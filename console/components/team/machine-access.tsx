@@ -6,7 +6,6 @@ import { useState } from "react"
 import { grantMachine, machineCapabilities, moveMachine, teamQuery, type Team } from "@/lib/teams"
 import { NativeSelect } from "@/components/native-select"
 import { ConfirmAction } from "@/components/list-toolbar"
-import { ListHead, ListRow, ListTable } from "@/components/list-table"
 import { RowMenus } from "@/components/row-menus"
 import { Section } from "@/components/section"
 import { Button } from "@/components/button"
@@ -14,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { ErrorMessage } from "@/components/error-reference"
+import { Table } from "@/components/data-table"
 
 type Grant = NonNullable<Team["machine_grants"]>[number]
 type Audience = { account: string }
@@ -34,6 +34,15 @@ function grantFor(team: Team, machineId: string, audience: Audience): Grant | un
 function grantedLabels(grant: Grant | undefined) {
   if (!grant?.active) return []
   return machineCapabilities.filter((c) => grant.capabilities.includes(c.id)).map((c) => c.label)
+}
+
+function whoHasAccess(team: Team, machineId: string) {
+  const whole = grantedLabels(grantFor(team, machineId, everyone)).length > 0
+  const people = (team.machine_grants ?? []).filter(
+    (g) => g.machine_id === machineId && g.audience === "selected_member" && g.active,
+  ).length
+  const who = [whole && "Team", people > 0 && `${people} ${people === 1 ? "person" : "people"}`]
+  return who.filter(Boolean).join(", ") || "No access"
 }
 
 /**
@@ -65,56 +74,42 @@ export function MachineAccess({
         body: "A machine in the team is not usable by members until you grant it. Grant the whole team, or one member, only what they need.",
       }}
     >
-      <ListTable data-machine-access>
-        <colgroup>
-          <col className="w-1/2" />
-          <col />
-          <col className="w-12" />
-        </colgroup>
-        <ListHead>
-          <th>Machine</th>
-          <th>Who has access</th>
-          <th aria-label="Actions" />
-        </ListHead>
-        <tbody className="divide-y divide-divider border-b border-divider">
-          {machines.map((m) => {
-            const whole = grantedLabels(grantFor(team, m.machine_id, everyone)).length > 0
-            const people = (team.machine_grants ?? []).filter(
-              (g) => g.machine_id === m.machine_id && g.audience === "selected_member" && g.active,
-            ).length
-            const who = [whole && "Team", people > 0 && `${people} ${people === 1 ? "person" : "people"}`]
-              .filter(Boolean)
-              .join(", ")
-            const row = (actions: React.ReactNode) => (
-              <ListRow key={m.machine_id}>
-                <td>
-                  <button
-                    type="button"
-                    aria-label={`Manage access to ${m.alias}`}
-                    onClick={() => setEditing(m.machine_id)}
-                    className="block w-full truncate text-left font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
-                  >
-                    {m.alias}
-                  </button>
-                </td>
-                <td className="truncate text-muted-foreground">{who || "No access"}</td>
-                <td className="text-right">{actions}</td>
-              </ListRow>
-            )
-            if (!admin || m.owner_team_id !== team.team_id) return row(null)
-            return (
-              <RowMenus
-                key={m.machine_id}
-                label={`Actions for ${m.alias}`}
-                entries={[
-                  { kind: "item", label: "Move to Personal", icon: UserIcon, onSelect: () => setMoving(m.machine_id) },
-                ]}
-                row={row}
-              />
-            )
-          })}
-        </tbody>
-      </ListTable>
+      <Table
+        data-machine-access
+        lastLine
+        items={machines}
+        rowKey={(m) => m.machine_id}
+        menu={(m, draw) =>
+          admin && m.owner_team_id === team.team_id ? (
+            <RowMenus
+              label={`Actions for ${m.alias}`}
+              entries={[
+                { kind: "item", label: "Move to Personal", icon: UserIcon, onSelect: () => setMoving(m.machine_id) },
+              ]}
+              row={draw}
+            />
+          ) : (
+            draw()
+          )
+        }
+        columns={[
+          {
+            header: "Machine",
+            className: "w-1/2",
+            cell: (m) => (
+              <button
+                type="button"
+                aria-label={`Manage access to ${m.alias}`}
+                onClick={() => setEditing(m.machine_id)}
+                className="block w-full truncate text-left font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+              >
+                {m.alias}
+              </button>
+            ),
+          },
+          { header: "Who has access", cell: (m) => whoHasAccess(team, m.machine_id) },
+        ]}
+      />
       {moving && (
         <ConfirmAction
           open

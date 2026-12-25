@@ -23,6 +23,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -506,26 +508,33 @@ func (c *Core) transferProgress(t *transfer, n int64) {
 	c.transferEvent(t, "sending", n, "")
 }
 
+// inboxFileIDs is the argument fileIds without repeats; false when it is not 1 to most Inbox file ids.
+func (a arguments) inboxFileIDs(most int) ([]string, bool) {
+	raw, _ := a["fileIds"].([]any)
+	if len(raw) == 0 || len(raw) > most {
+		return nil, false
+	}
+	ids := make([]string, 0, len(raw))
+	for _, v := range raw {
+		id, _ := v.(string)
+		if !api.ValidMachineInboxFileID(id) {
+			return nil, false
+		}
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids, true
+}
+
 // machineInboxDelete deletes up to 200 files over one native stream, each with its own single-use credential. A file
 // already gone or refused is a failed row; the call fails only when nothing was deleted. Once the machine itself fails
 // (unreachable, signed out), the remaining files get that failure without more calls.
 func (c *Core) machineInboxDelete(a arguments) (any, error) {
 	machineID := a.str("machineId")
-	raw, _ := a["fileIds"].([]any)
-	if machineID == "" || len(raw) == 0 || len(raw) > maxInboxDeletes {
-		return nil, failure("invalid_request", fmt.Sprintf("Choose a machine and 1 to %d files.", maxInboxDeletes), nil)
-	}
-	ids := make([]string, 0, len(raw))
-	seen := map[string]bool{}
-	for _, v := range raw {
-		id, _ := v.(string)
-		if !api.ValidMachineInboxFileID(id) {
-			return nil, failure("invalid_request", "One of these files cannot be deleted. Refresh the machine's Inbox.", nil)
-		}
-		if !seen[id] {
-			seen[id] = true
-			ids = append(ids, id)
-		}
+	ids, ok := a.inboxFileIDs(maxInboxDeletes)
+	if machineID == "" || !ok {
+		return nil, failure("invalid_request", fmt.Sprintf("Choose a machine and 1 to %d files of its Inbox.", maxInboxDeletes), nil)
 	}
 	s, err := c.currentSession()
 	if err != nil {
@@ -599,6 +608,54 @@ func (c *Core) deleteOne(s *session, machine *machineInboxStream, machineID stri
 		return nativeFailure(s, machineID, step, err)
 	}
 	return nil
+}
+
+// machineInboxSend has a machine send files and folders of its Inbox to another machine itself, as the console's Send to does. The
+// first call starts them and answers sendId; asked again with it, it says how far those of fileIds are. A send the machine
+// did not answer for is "unknown": asking again tells whether it ever started.
+func (c *Core) machineInboxSend(a arguments) (any, error) {
+	machineID, destination, sendID := a.str("machineId"), a.str("destinationId"), a.str("sendId")
+	ids, ok := a.inboxFileIDs(connectorprotocol.MaxSharedFiles)
+	if machineID == "" || destination == "" || destination == machineID || !ok {
+		return nil, failure("invalid_request", fmt.Sprintf("Choose another machine and 1 to %d files.", connectorprotocol.MaxSharedFiles), nil)
+	}
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, err
+	}
+	poll := sendID != ""
+	if !poll {
+		sendID = uuid.NewString()
+	}
+	const step = "Paperboat could not send this file"
+	sends := make([]map[string]any, 0, len(ids))
+	for chunk := range slices.Chunk(ids, api.MaxMachineInboxBatch) {
+		ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
+		machine, err := c.openMachineInbox(ctx, s, machineID, "send", chunk, step)
+		if err != nil && len(sends) == 0 {
+			cancel()
+			return nil, err
+		}
+		for i, id := range chunk {
+			row := map[string]any{"id": id, "state": "unknown"}
+			if machine != nil && err == nil {
+				state, err := api.SendMachineInboxFile(ctx, machine.http, machineID, machine.credentials[i], sendID+"-"+id, destination, poll)
+				var refused *api.APIError
+				switch {
+				case err == nil:
+					row["state"], row["sent"], row["size"], row["error"] = state.State, state.Sent, state.Size, state.Error
+				case errors.As(err, &refused):
+					row["state"], row["error"] = machinechannel.InboxSendFailed, refused.Code
+				}
+			}
+			sends = append(sends, row)
+		}
+		if machine != nil {
+			machine.close()
+		}
+		cancel()
+	}
+	return map[string]any{"sendId": sendID, "sends": sends}, nil
 }
 
 // teamInboxRequests is every pending request addressed to the user (the console's "Waiting for you"), up to
@@ -806,17 +863,13 @@ func shareFailure(step string, err error) error {
 	return remoteFailure(step, err)
 }
 
-const (
-	shareReadyWait = 30 * time.Second // the console's Share dialog shows the link once the edge routes it
-	shareReadyPoll = time.Second
-)
-
-// machineInboxShare makes a share link for one file of a machine's Inbox, as the console's Share dialog does
+// machineInboxShare makes one share link for files and folders of a machine's Inbox, as the console's Share dialog does
 // (console/lib/files.ts share, new-tunnel.tsx Starting): a file temporary tunnel until now+lifetime, then a bounded wait for
 // the edge to route it.
 func (c *Core) machineInboxShare(a arguments) (any, error) {
-	machineID, fileID, access, hours := a.str("machineId"), a.str("fileId"), a.str("accessMode"), a.integer("lifetimeHours")
-	if machineID == "" || !api.ValidMachineInboxFileID(fileID) || access != "public" && access != "private" || hours != 1 && hours != 8 && hours != 24 {
+	machineID, access, hours := a.str("machineId"), a.str("accessMode"), a.integer("lifetimeHours")
+	fileIDs, ok := a.inboxFileIDs(connectorprotocol.MaxSharedFiles)
+	if machineID == "" || !ok || access != "public" && access != "private" || hours != 1 && hours != 8 && hours != 24 {
 		return nil, failure("invalid_request", "This share link cannot be made. Update the app.", nil)
 	}
 	s, err := c.currentSession()
@@ -827,35 +880,26 @@ func (c *Core) machineInboxShare(a arguments) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(c.lifetime, shareReadyWait+30*time.Second)
+	ctx, cancel := context.WithTimeout(c.lifetime, time.Minute)
 	defer cancel()
 	step := "Paperboat could not make a share link"
 	expires := serverclock.Now().Add(time.Duration(hours) * time.Hour).UTC()
-	id, err := client.ShareMachineInboxFile(ctx, machineID, fileID, access, expires)
+	id, err := client.ShareMachineInboxFiles(ctx, machineID, fileIDs, access, expires)
 	if err != nil {
 		return nil, shareFailure(step, err)
 	}
-	for deadline := time.Now().Add(shareReadyWait); ; {
-		lease, err := client.GetTunnelLease(ctx, id)
-		if err != nil {
-			return nil, remoteFailure(step, err)
-		}
-		if link := publicURL(lease.Endpoint); link != "" && (lease.State == "ready" || lease.State == "origin_unavailable") {
-			if lease.UserDeadline != nil {
-				expires = lease.UserDeadline.UTC()
-			}
-			return map[string]any{"url": link, "expiresAt": expires.Format(time.RFC3339), "accessMode": lease.AccessMode}, nil
-		}
-		if lease.EndpointState == "ended" {
-			return nil, failure("machine_offline", step+": the machine went offline before the link was ready. Try again when it is back.", nil)
-		}
-		if time.Now().After(deadline) {
-			return nil, failure("busy", step+": the link is not ready yet. Try again in a minute.", nil)
-		}
-		select {
-		case <-ctx.Done():
-			return nil, failure("busy", step+": the link is not ready yet. Try again in a minute.", ctx.Err())
-		case <-time.After(shareReadyPoll):
-		}
+	lease, err := client.WaitInboxShare(ctx, id)
+	link := publicURL(lease.Endpoint)
+	switch {
+	case errors.Is(err, api.ErrInboxShareEnded):
+		return nil, failure("machine_offline", step+": the machine went offline before the link was ready. Try again when it is back.", nil)
+	case errors.Is(err, api.ErrInboxShareNotReady), err == nil && link == "":
+		return nil, failure("busy", step+": the link is not ready yet. Try again in a minute.", ctx.Err())
+	case err != nil:
+		return nil, remoteFailure(step, err)
 	}
+	if lease.UserDeadline != nil {
+		expires = lease.UserDeadline.UTC()
+	}
+	return map[string]any{"url": link, "expiresAt": expires.Format(time.RFC3339), "accessMode": lease.AccessMode}, nil
 }

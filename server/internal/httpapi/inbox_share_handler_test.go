@@ -15,11 +15,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
-func shareHTTP(t *testing.T, fileID, body, key string) *http.Request {
+// shareHTTP shares fileIDs, joined by commas.
+func shareHTTP(t *testing.T, fileIDs, body, key string) *http.Request {
 	t.Helper()
-	request := inboxHTTP(http.MethodPost, fileID+"/share", true, map[string]string{"Idempotency-Key": key})
-	request.SetPathValue("file_id", fileID)
-	request.Body = httpBody(body)
+	request := inboxHTTP(http.MethodPost, "share", true, map[string]string{"Idempotency-Key": key})
+	ids, _ := json.Marshal(strings.Split(fileIDs, ","))
+	request.Body = httpBody(`{"file_ids":` + string(ids) + `,` + strings.TrimPrefix(body, "{"))
 	return request
 }
 
@@ -65,6 +66,14 @@ func TestInboxShareCreatesAFileTunnelOnThatMachine(t *testing.T) {
 	if leases.createRequest.OwnerSessionID != first {
 		t.Fatal("owner session must be derived from the Idempotency-Key")
 	}
+
+	// Several files and folders in one link: their ids in the order asked, each one's size asked for.
+	both := validInboxFile + ",0000000000000001"
+	inbox.sized = nil
+	handler.ServeHTTP(httptest.NewRecorder(), shareHTTP(t, both, shareBody(8), "key-2"))
+	if leases.createRequest.Target.Address != both || len(inbox.sized) != 2 {
+		t.Fatalf("several: %+v, %d sizes", leases.createRequest.Target, len(inbox.sized))
+	}
 }
 
 func TestInboxShareRefusals(t *testing.T) {
@@ -79,7 +88,10 @@ func TestInboxShareRefusals(t *testing.T) {
 		code      string
 	}{
 		{"stranger", fakeInboxAuthority{err: usermachines.ErrNotFound}, &fakeInboxAPI{size: 1}, nil, validInboxFile, shareBody(1), "k", http.StatusNotFound, "user_machine_not_found"},
-		{"malformed id", fakeInboxAuthority{}, &fakeInboxAPI{size: 1}, nil, "../../etc/passwd", shareBody(1), "k", http.StatusNotFound, "inbox_file_not_found"},
+		{"malformed id", fakeInboxAuthority{}, &fakeInboxAPI{size: 1}, nil, "../../etc/passwd", shareBody(1), "k", http.StatusBadRequest, "invalid_request"},
+		{"no files", fakeInboxAuthority{}, &fakeInboxAPI{size: 1}, nil, "", shareBody(1), "k", http.StatusBadRequest, "invalid_request"},
+		{"one file twice", fakeInboxAuthority{}, &fakeInboxAPI{size: 1}, nil, validInboxFile + "," + validInboxFile, shareBody(1), "k", http.StatusBadRequest, "invalid_request"},
+		{"too large together", fakeInboxAuthority{}, &fakeInboxAPI{size: 600 << 10}, nil, validInboxFile + ",0000000000000001", shareBody(1), "k", http.StatusRequestEntityTooLarge, "file_too_large"},
 		{"not in inbox", fakeInboxAuthority{}, &fakeInboxAPI{sizeErr: inboxdispatch.ErrFileNotFound}, nil, validInboxFile, shareBody(1), "k", http.StatusNotFound, "inbox_file_not_found"},
 		{"too large", fakeInboxAuthority{}, &fakeInboxAPI{size: 2 << 20}, nil, validInboxFile, shareBody(1), "k", http.StatusRequestEntityTooLarge, "file_too_large"},
 		{"offline", fakeInboxAuthority{}, &fakeInboxAPI{sizeErr: inboxdispatch.ErrMachineOffline}, nil, validInboxFile, shareBody(1), "k", http.StatusConflict, "machine_offline"},

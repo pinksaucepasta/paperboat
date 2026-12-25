@@ -1,6 +1,7 @@
 "use client"
 
-import { DataTable, Name } from "@/components/data-table"
+import { CursorTable } from "@/components/cursor-table"
+import { Name } from "@/components/data-table"
 import { machineHref, Owner, personName } from "@/components/links"
 import { copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
@@ -44,7 +45,7 @@ export function MachinesList({
 }) {
   const list = useCursorList<Data<"/v1/admin/machines">>("/v1/admin/machines", filters, { refetchMs: 30_000 })
   return (
-    <DataTable
+    <CursorTable
       what="machines"
       list={list}
       rows={(d) => d.machines}

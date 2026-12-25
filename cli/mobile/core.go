@@ -87,9 +87,9 @@ type Core struct {
 	downloading int64
 	vpn         *vpnStack
 	inventory   inventory
-	names       sshnames.Checker // which machines have a name under the other domains (domains.go)
-	ca          *splitdns.CA     // this device's root, once it was needed (localCA)
-	dns         []string         // the underlying network's DNS servers, for forwarding
+	names       *sshnames.Checker // which machines have a name under the other domains, on this network (domains.go)
+	ca          *splitdns.CA      // this device's root, once it was needed (localCA)
+	dns         []string          // the underlying network's DNS servers, for forwarding
 	// privateDNS is the hostname Android's Private DNS is set to on the underlying network (strict mode), or "": Android
 	// then sends every query to it over TLS and none to the VPN, so machine names cannot resolve (AOSP
 	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so, on or off.
@@ -158,6 +158,7 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 	lifetime, stop := context.WithCancel(context.Background())
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13}
 	c := &Core{
+		names:   new(sshnames.Checker),
 		dataDir: dataDir, slot: slot, issuer: issuer, buildIssuer: build, customServer: issuer != build, deviceName: strings.TrimSpace(deviceName),
 		platform: platform, store: slotStore(dataDir, platform, slot),
 		tls:      tlsConfig,
@@ -266,6 +267,7 @@ func (c *Core) methods() map[string]handler {
 		"machines.inboxFolder":   c.machineInboxFolder,
 		"machines.inboxDownload": c.machineInboxDownload,
 		"machines.inboxDelete":   c.machineInboxDelete,
+		"machines.inboxSend":     c.machineInboxSend,
 		"machines.inboxShare":    c.machineInboxShare,
 		"teamInbox.requests":     c.teamInboxRequests,
 		"teamInbox.decide":       c.teamInboxDecide,

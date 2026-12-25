@@ -3,12 +3,14 @@ package daemoncmd
 import (
 	"context"
 	"maps"
+	"net"
 	"slices"
 	"strings"
 	"sync/atomic"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
@@ -21,8 +23,10 @@ type privateDomains struct {
 	names   sshnames.Checker
 }
 
-// privateNameLeadsHere is machineguard.NameLeadsHere; tests replace it.
-var privateNameLeadsHere = machineguard.NameLeadsHere
+// privateNameLeadsHere asks the resolver this computer's programs use; tests replace it.
+var privateNameLeadsHere = func(ctx context.Context, name string) (bool, error) {
+	return splitdns.NameLeadsHere(ctx, net.DefaultResolver, name)
+}
 
 func (d *privateDomains) served() []string {
 	if domains := d.serving.Load(); domains != nil {

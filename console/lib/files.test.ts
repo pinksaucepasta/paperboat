@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test"
 import {
   displayRequestFiles,
+  inboxNames,
+  inboxSize,
   liveNames,
   pickHost,
   sendForLater,
@@ -451,4 +453,33 @@ test("a waiting send says what it waits for", () => {
   expect(request({ stored: true })).toBe("Waiting in storage for laptop.")
   expect(request({ stored: true, status: "completed" })).toBeUndefined()
   expect(request({})).toBeUndefined()
+})
+
+test("several files and folders go by their number, one by its name, and a folder is as large as what it holds", () => {
+  const folder: InboxFile = { ...item("d1", "photos"), folder: true, items: 1000, size: 0 }
+  expect(inboxNames([folder])).toBe("photos")
+  expect(inboxNames([item("f1", "a.txt"), item("f2", "b.txt")])).toBe("2 files")
+  expect(inboxNames([folder, folder])).toBe("2 folders")
+  expect(inboxNames([folder, item("f1", "a.txt")])).toBe("2 files and folders")
+  expect(inboxSize(folder)).toBe("1,000+ items")
+  expect(inboxSize({ size: 0, folder: true, items: 1 })).toBe("1 item")
+})
+
+test("a folder on a machine that is not signed in as the person is not carried by the page", async () => {
+  const uploads: unknown[] = []
+  const steps = {
+    request: async () => ({ state: "not_signed_in", sent: 0, size: 5 }),
+    upload: () => uploads.push(1),
+    wait: async () => undefined,
+  } as unknown as Parameters<typeof sendInboxFile>[5]
+  const send = sendInboxFile(
+    homelab,
+    "personal",
+    { ...item("d1", "photos"), folder: true },
+    laptop,
+    () => undefined,
+    steps,
+  )
+  await expect(send.done).rejects.toThrow(/Run pb login there/)
+  expect(uploads).toEqual([])
 })

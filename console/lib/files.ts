@@ -212,6 +212,16 @@ export function inboxSize({ size, folder, items = 0 }: Pick<InboxFile, "size" | 
   return `${items.toLocaleString("en")}${items >= 1000 ? "+" : ""} ${items === 1 ? "item" : "items"}`
 }
 
+/** What several of an Inbox's files and folders are called together; one goes by its name. */
+export function inboxNames(files: InboxFile[]) {
+  if (files.length === 1) return files[0].name
+  const folders = files.filter((file) => file.folder).length
+  return `${files.length} ${!folders ? "files" : folders === files.length ? "folders" : "files and folders"}`
+}
+
+/** The most files and folders one link leads to (the server's file_ids). */
+export const maxSharedFiles = 100
+
 /** One machine's Inbox, read live from the machine, newest first. */
 export const inboxQuery = (machineId: string, workspace: string) =>
   queryOptions({

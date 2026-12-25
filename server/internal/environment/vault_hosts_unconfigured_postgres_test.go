@@ -52,7 +52,7 @@ func TestPostgresFreshHostBootstrapRequiresNeverConfiguredAccount(t *testing.T) 
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,configured_capabilities) VALUES ($1,$2,$3,'linux','amd64','/env-test','online','released',ARRAY['environment_injection']),($4,$5,$6,'linux','amd64','/env-test','online','released',ARRAY['environment_injection'])`, freshMachine, freshAccount, "env_"+suffix, markedMachine, markedAccount, "env_marked_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	service := NewService(store, nil, nil, "https://control.example")
+	service := NewService(store, "https://control.example")
 	request := VaultHostKeyRequest{
 		OperationID:            "fresh_host_" + suffix,
 		InstallationGeneration: 1,

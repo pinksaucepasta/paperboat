@@ -5,7 +5,8 @@ import { InvitePerson } from "@/components/customers/accounts"
 import { Button } from "@/components/button"
 import { ProhibitIcon } from "@phosphor-icons/react"
 import { BanDialog, UnbanDialog } from "@/components/customers/ban"
-import { DataTable, Name } from "@/components/data-table"
+import { CursorTable } from "@/components/cursor-table"
+import { Name } from "@/components/data-table"
 import { userHref } from "@/components/links"
 import { ListToolbar } from "@/components/list-toolbar"
 import { Page } from "@/components/page"
@@ -89,7 +90,7 @@ export default function UsersPage() {
           )}
         </ListToolbar>
         {inviting && <InvitePerson open onOpenChange={setInviting} />}
-        <DataTable
+        <CursorTable
           what="the users"
           list={list}
           rows={(d) => d.accounts}

@@ -62,7 +62,7 @@ func TestPostgresLayerObservationsReceiptFencesAndRevocation(t *testing.T) {
 	exec(`INSERT INTO environment_vault_scopes(workspace_id,owner_kind,owner_id,machine_id,key_epoch,revision,document_id,envelope,writer_public) VALUES('personal','personal',$1,'',1,1,$2,$3,$4)`, owner, document, []byte{1}, make([]byte, 32))
 	exec(`INSERT INTO environment_vault_layer_fences(workspace_id,owner_kind,owner_id,source_machine_id,generation) VALUES('personal','personal',$1,'',1)`, owner)
 	exec(`INSERT INTO environment_vault_layers(machine_id,workspace_id,owner_kind,owner_id,source_machine_id,delivery_generation,document_id,installation_generation,host_key_generation,applied_fence_generation,writer_account,writer_public,envelope) VALUES($1,'personal','personal',$2,'',1,$3,1,1,1,$2,$4,$5)`, machine, owner, document, make([]byte, 32), []byte{1})
-	service := NewService(store, nil, nil, "https://control.example")
+	service := NewService(store, "https://control.example")
 	observation := VaultLayerObservation{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: owner, DeliveryGeneration: 1, DocumentID: document, FenceGeneration: 1, HostRecipientKeyID: keyID, ObservationSeq: 2, State: "applied", ObservedAt: time.Now().UTC()}
 	in := VaultLayerObservationsPut{OperationID: "lo_op_" + suffix, Observations: []VaultLayerObservation{observation}}
 	if ack, err := service.RecordVaultLayerObservations(ctx, owner, machine, in); err != nil || !ack.Accepted || ack.OperationID != in.OperationID {

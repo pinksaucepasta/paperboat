@@ -759,6 +759,7 @@ jobs:
         uses: ./.github/actions/android-apk
         with:
           server-url: ${{ needs.release-authority.outputs.server_url }}
+          local-access-domain: ${{ needs.release-authority.outputs.local_access_domain }}
           dsn: ${{ vars.SENTRY_DSN_MOBILE }}
           release: ${{ env.RELEASE_VERSION }}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

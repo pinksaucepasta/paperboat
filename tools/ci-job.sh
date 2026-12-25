@@ -341,6 +341,7 @@ console_browser() { # against stub servers, no real one
   for _ in $(seq 60); do curl -s -o /dev/null --max-time 60 http://127.0.0.1:3171 && break; sleep 1; done
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-selfhost-words.mjs
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-folder-drop.mjs
+  mkdir -p /tmp/ci-output/shots; ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-inbox-folders.mjs
 }
 
 smoke_job() {

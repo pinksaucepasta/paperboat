@@ -3,6 +3,7 @@ description: Installs the pinned toolchain and builds the native libraries, the 
 
 inputs:
   server-url: {description: 'the control plane address built into the app', required: true}
+  local-access-domain: {description: 'the local access domain servers of people''s own have by default; empty (never in a release) = none', required: false, default: ''}
   dsn: {description: 'GlitchTip DSN of project mobile; empty turns error reporting off', required: false, default: ''}
   release: {description: 'release tag YYYY.MM.DD.X; empty = a branch build named dev-<sha>, version code 1', required: false, default: ''}
 
@@ -41,6 +42,7 @@ runs:
       shell: bash
       env:
         PAPERBOAT_RELEASE: ${{ inputs.release }}
+        PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN: ${{ inputs.local-access-domain }}
       run: mobile/tool/build-core.sh
     - name: Packages, and Gradle at the Maven Central mirror
       shell: bash

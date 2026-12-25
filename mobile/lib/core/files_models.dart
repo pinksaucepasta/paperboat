@@ -97,7 +97,39 @@ class DeleteResult {
   final List<({String id, String code, String message})> failed;
 }
 
-/// A link to one Inbox file, from `machines.inboxShare`.
+/// What several files and folders are called together; one goes by its name.
+String namesOf(List<RemoteFile> files) {
+  if (files.length == 1) return files.first.name;
+  final folders = files.where((f) => f.folder).length;
+  return '${files.length} ${folders == 0
+      ? 'files'
+      : folders == files.length
+      ? 'folders'
+      : 'files and folders'}';
+}
+
+/// The most files and folders one link leads to, and one send takes.
+const maxTogether = 100;
+
+/// How far a machine is with sending its Inbox files to another one, from `machines.inboxSend`.
+@immutable
+class InboxSends {
+  const InboxSends(this.sendId, this.sends);
+
+  factory InboxSends.fromJson(Json j) => InboxSends(asText(j['sendId']) ?? '', [
+    for (final s in asJsonList(j['sends']))
+      (
+        id: asText(s['id']) ?? '',
+        state: asText(s['state']) ?? 'unknown',
+        error: asText(s['error']) ?? '',
+      ),
+  ]);
+
+  final String sendId;
+  final List<({String id, String state, String error})> sends;
+}
+
+/// A link to files and folders of an Inbox, from `machines.inboxShare`.
 @immutable
 class ShareLink {
   const ShareLink({required this.url, this.expiresAt, this.accessMode = ''});

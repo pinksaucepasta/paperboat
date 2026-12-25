@@ -4,34 +4,81 @@ package mobile
 
 import (
 	"context"
+	"errors"
+	"net"
 	"slices"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
-// The server lists every domain the machines' names work under. The device answers those names itself, so they need no DNS record.
+// The server lists every domain the machines' names work under. The device answers those names itself,
+// once DNS says they are nobody else's.
 
-// machineNames are the endings of the machines' names in workspace. Without an answer from the server the last ones stand.
-func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain string, machines []api.UserMachine) sshnames.Endings {
-	last := c.inventory.endings()
+// machineNames are the endings of the machines' names in workspace, and the first domain the server lists that this device does
+// not take from it (domainAllowed), or "". Without an answer from the server the last ones stand.
+func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain string, machines []api.UserMachine) (names sshnames.Endings, refused string) {
 	client, err := c.unscopedClient(s)
 	if err != nil {
-		return last
+		return c.inventory.lastNames()
 	}
 	page, err := client.ListWorkspaces(ctx)
 	if err != nil {
-		return last
+		return c.inventory.lastNames()
 	}
-	names, _ := sshnames.New(domain, []string{domain}) // no names without a domain
+	names, _ = sshnames.New(domain, []string{domain}) // no names without a domain
 	for _, item := range page.Items {
 		if item.ID == workspace {
-			allowed := slices.DeleteFunc(item.MachineDomains, func(other string) bool { return other != domain && !c.domainAllowed(other) })
-			return names.WithDomains(c.names.Domains(ctx, domain, allowed, aliases(machines), client.CheckPrivateName))
+			var allowed []string
+			for _, other := range item.MachineDomains {
+				if other == domain || c.domainAllowed(other) {
+					allowed = append(allowed, other)
+				} else if refused == "" {
+					refused = other
+				}
+			}
+			c.mu.Lock()
+			checker := c.names
+			c.mu.Unlock()
+			checked := checker.Domains(ctx, domain, allowed, aliases(machines), func(ctx context.Context, host string) (bool, error) {
+				if ours, err := client.CheckPrivateName(ctx, host); err != nil || !ours {
+					return false, err
+				}
+				return c.leadsHere(ctx, host)
+			})
+			c.mu.Lock()
+			moved := c.names != checker
+			c.mu.Unlock()
+			if moved { // these are the last network's answers
+				return c.inventory.lastNames()
+			}
+			return names.WithDomains(checked), refused
 		}
 	}
-	return names
+	return names, ""
+}
+
+// leadsHere asks the network's own DNS servers in turn, as computers ask theirs: a company's internal wiki.<domain> stays the
+// company's when a machine is named wiki.
+func (c *Core) leadsHere(ctx context.Context, host string) (bool, error) {
+	err := errors.New("this network's DNS servers are not known yet")
+	for _, server := range c.upstreamDNS() {
+		resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, network, server)
+		}}
+		ours, asked := func() (bool, error) {
+			ctx, cancel := context.WithTimeout(ctx, dnsUDPWait)
+			defer cancel()
+			return splitdns.NameLeadsHere(ctx, resolver, host)
+		}()
+		if asked == nil {
+			return ours, nil
+		}
+		err = asked
+	}
+	return false, err
 }
 
 // aliases are the machines' names, each once. A phone has none.
@@ -47,11 +94,11 @@ func aliases(machines []api.UserMachine) []string {
 }
 
 // setNames takes the names read with a listing of workspace generation scope (see set).
-func (i *inventory) setNames(scope uint64, names sshnames.Endings) {
+func (i *inventory) setNames(scope uint64, names sshnames.Endings, refused string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if scope == i.scope && names.Canonical() == i.domain {
-		i.names = names
+		i.names, i.refused = names, refused
 	}
 }
 
@@ -59,6 +106,12 @@ func (i *inventory) endings() sshnames.Endings {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
 	return i.names
+}
+
+func (i *inventory) lastNames() (sshnames.Endings, string) {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	return i.names, i.refused
 }
 
 func (i *inventory) domains() []string {

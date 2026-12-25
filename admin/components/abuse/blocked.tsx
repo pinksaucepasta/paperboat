@@ -3,7 +3,8 @@
 import { useState } from "react"
 import { BlockDialog } from "@/components/abuse/block-dialogs"
 import { ActionDialog } from "@/components/action-dialog"
-import { DataTable, Name } from "@/components/data-table"
+import { CursorTable } from "@/components/cursor-table"
+import { Name } from "@/components/data-table"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Facts } from "@/components/page"
 import { Owner, personName } from "@/components/links"
@@ -80,7 +81,7 @@ export function Blocked() {
           Block
         </Button>
       </ListToolbar>
-      <DataTable
+      <CursorTable
         what="what is blocked"
         list={list}
         rows={(d) => d.blocks}

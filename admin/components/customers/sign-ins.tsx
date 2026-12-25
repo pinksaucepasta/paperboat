@@ -3,7 +3,8 @@
 import { ProhibitIcon, SignOutIcon } from "@phosphor-icons/react"
 import { BlockIPDialog } from "@/components/abuse/block-dialogs"
 import { ActionDialog } from "@/components/action-dialog"
-import { DataTable, Name, Table } from "@/components/data-table"
+import { CursorTable } from "@/components/cursor-table"
+import { Name, Table } from "@/components/data-table"
 import { Panel } from "@/components/page"
 import { copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
@@ -28,7 +29,7 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
   return (
     <>
       <Panel title="Signed in now">
-        <DataTable
+        <CursorTable
           what="the sign-ins"
           list={list}
           rows={(d) => d.sessions}

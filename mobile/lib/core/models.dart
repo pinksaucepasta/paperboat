@@ -360,16 +360,25 @@ class Machine {
 
 @immutable
 class MachineList {
-  const MachineList(this.machines, {this.localDomain, this.workspace});
+  const MachineList(
+    this.machines, {
+    this.localDomain,
+    this.refusedDomain,
+    this.workspace,
+  });
 
   factory MachineList.fromJson(Json j) => MachineList(
     [for (final m in asJsonList(j['machines'])) Machine.fromJson(m)],
     localDomain: asText(j['localDomain']),
+    refusedDomain: asText(j['refusedDomain']),
     workspace: asText(j['workspace']),
   );
 
   final List<Machine> machines;
   final String? localDomain;
+
+  /// A domain the chosen server uses that this phone does not take from it.
+  final String? refusedDomain;
 
   /// The id of the workspace these machines belong to; a reply for another one than the app shows is stale.
   final String? workspace;

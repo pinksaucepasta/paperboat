@@ -53,7 +53,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
     <>
       <LogTable
         query={query}
-        count={events.length}
+        items={events}
         what="activity"
         filtered={filtered}
         empty={{
@@ -64,24 +64,31 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
             : "Sign-ins, machines, terminals and changes to the workspace show up here.",
         }}
         columns={[
-          { title: "Time", className: "w-36", bar: "w-24", info },
-          !place.personal && { title: "Actor", className: "hidden w-[22%] sm:table-cell", bar: "w-28" },
-          { title: "Event", bar: "w-48" },
-          { title: "Target", className: "hidden w-[18%] md:table-cell", bar: "w-24" },
-          showMachine && { title: "Machine", className: "hidden w-[16%] lg:table-cell", bar: "w-20" },
-        ]}
-      >
-        {events.map((event) => {
-          const href = targetHref(event.target)
-          return (
-            <tr key={event.id} className="relative h-14 hover:bg-surface [&>td]:px-3" data-log-row={event.id}>
-              <td className="whitespace-nowrap text-muted-foreground tabular-nums">
-                <time dateTime={event.occurred_at} title={time.dateTime(event.occurred_at)}>
-                  {time.relative(event.occurred_at)}
-                </time>
-              </td>
-              {!place.personal && <td className="hidden truncate sm:table-cell">{actor(event)}</td>}
-              <td className="truncate">
+          {
+            header: "Time",
+            className: "w-36",
+            cellClassName: "text-muted-foreground tabular-nums",
+            bar: "w-24",
+            info,
+            cell: (event) => (
+              <time dateTime={event.occurred_at} title={time.dateTime(event.occurred_at)}>
+                {time.relative(event.occurred_at)}
+              </time>
+            ),
+          },
+          !place.personal && {
+            header: "Actor",
+            className: "hidden w-[22%] sm:table-cell",
+            cellClassName: "text-foreground",
+            bar: "w-28",
+            cell: actor,
+          },
+          {
+            header: "Event",
+            cellClassName: "text-foreground",
+            bar: "w-48",
+            cell: (event) => (
+              <>
                 {/* The whole row opens the details; links in other cells sit above this button. */}
                 <button
                   type="button"
@@ -102,33 +109,41 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
                     {event.reason && <span className="ml-2 text-muted-foreground">{reasonText(event.reason)}</span>}
                   </>
                 )}
-              </td>
-              <td className="hidden truncate md:table-cell">
-                {event.target?.name &&
-                  (href ? (
-                    <Link href={href} className="relative z-10 underline-offset-4 hover:underline">
-                      {event.target.name}
-                    </Link>
-                  ) : (
-                    event.target.name
-                  ))}
-              </td>
-              {showMachine && (
-                <td className="hidden truncate text-muted-foreground lg:table-cell">
-                  {event.machine && (
-                    <Link
-                      href={`/machines/${encodeURIComponent(event.machine.id)}/logs`}
-                      className="relative z-10 underline-offset-4 hover:text-foreground hover:underline"
-                    >
-                      {event.machine.name}
-                    </Link>
-                  )}
-                </td>
-              )}
-            </tr>
-          )
-        })}
-      </LogTable>
+              </>
+            ),
+          },
+          {
+            header: "Target",
+            className: "hidden w-[18%] md:table-cell",
+            cellClassName: "text-foreground",
+            bar: "w-24",
+            cell: ({ target }) => {
+              const href = targetHref(target)
+              return target?.name && href ? (
+                <Link href={href} className="relative z-10 underline-offset-4 hover:underline">
+                  {target.name}
+                </Link>
+              ) : (
+                target?.name
+              )
+            },
+          },
+          showMachine && {
+            header: "Machine",
+            className: "hidden w-[16%] lg:table-cell",
+            bar: "w-20",
+            cell: ({ machine }) =>
+              machine && (
+                <Link
+                  href={`/machines/${encodeURIComponent(machine.id)}/logs`}
+                  className="relative z-10 underline-offset-4 hover:text-foreground hover:underline"
+                >
+                  {machine.name}
+                </Link>
+              ),
+          },
+        ]}
+      />
       {open && <EventDrawer event={open} actor={actor(open)} place={place} onClose={() => setOpen(undefined)} />}
     </>
   )

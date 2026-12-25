@@ -9,6 +9,7 @@ import { InboxUploadFailed, uploadToInbox } from "@/lib/terminal/inbox-upload"
 import {
   fileKeys,
   holdersQuery,
+  inboxNames,
   inboxSize,
   sendForLater,
   sendInboxFile,
@@ -109,7 +110,7 @@ function UploadRow({ entry }: { entry: Upload }) {
 function statusLine(runs: Run[], busy: boolean, from?: string) {
   if (busy && runs.some((run) => run.by === "page")) return `Keep this page open until it is done.${pace(runs)}`
   if (busy && from && runs.some((run) => run.by === "machine"))
-    return `${from} is sending it. You can close this.${pace(runs)}`
+    return `${from} is sending ${runs[0].uploads.length === 1 ? "it" : "them"}. You can close this.${pace(runs)}`
   if (runs.length > 1) {
     if (busy) return `Sending to ${runs.length} machines…${pace(runs)}`
     const failed = runs.filter((run) => run.uploads.some((entry) => entry.state === "failed")).length
@@ -163,9 +164,9 @@ function fileStates(files: Item[], transferredBytes: number, filesDone: number):
  * until Paperboat is open on it. Files for a computer that is offline wait in storage, or on such a machine without it;
  * one of the person's own machines sends them there (sendForLater).
  *
- * With `inbox` the file is already in a machine's Inbox ("Send to…" on its row): that machine sends it to another machine
- * itself, or holds its own copy for a phone, and the page may close meanwhile. Only a machine that isn't signed in as this
- * person can't: then the page carries the file to the other machine.
+ * With `inbox` the files are already in a machine's Inbox ("Send to…"): that machine sends them to another machine
+ * itself, or holds its own copies for a phone, and the page may close meanwhile. Only a machine that isn't signed in as this
+ * person can't: then the page carries the files to the other machine.
  */
 export function SendFilesDialog({
   machine,
@@ -177,7 +178,7 @@ export function SendFilesDialog({
 }: {
   machine?: Machine
   phone?: PhoneMachine
-  inbox?: { machine: Pick<Machine, "id" | "alias">; file: InboxFile }
+  inbox?: { machine: Pick<Machine, "id" | "alias">; files: InboxFile[] }
   choose?: boolean
   files?: File[]
   onClose: () => void
@@ -191,7 +192,7 @@ export function SendFilesDialog({
   const carrier = inbox?.machine ?? carriers.find((entry) => entry.id === machine?.id) ?? carriers[0]
   // The app collects files, not folders.
   const options = all.filter(
-    (entry) => entry.id !== inbox?.machine.id && !(inbox?.file.folder && entry.kind === "phone"),
+    (entry) => entry.id !== inbox?.machine.id && !(entry.kind === "phone" && inbox?.files.some((file) => file.folder)),
   )
   // A phone opened from its own row or page is a destination before the list of phones has loaded.
   if (phone && !options.some((entry) => entry.id === phone.id)) options.push(phoneDestination(phone))
@@ -257,6 +258,47 @@ export function SendFilesDialog({
   const takenBy = (target: Destination) =>
     target.kind === "phone" ? holder!.id : isOfflineComputer(target) ? carrierFor(target).id : target.id
 
+  /** One Inbox file's send to one destination. It fails alone, as in its row. */
+  const sendOne = async (
+    run: number,
+    index: number,
+    file: InboxFile,
+    target: Destination,
+    place: Parameters<typeof sendInboxFile>[3],
+  ) => {
+    const { machine: from } = inbox!
+    const id = workspace?.id ?? "personal"
+    const one = (change: Partial<Upload>) => {
+      const changes: Partial<Upload>[] = []
+      changes[index] = change
+      update(run, changes)
+    }
+    try {
+      if (target.kind === "phone") await sendInboxFileToPhone(from.id, file.id, target.id, id)
+      else {
+        const send = sendInboxFile(from, id, file, place, ({ by, fraction }) => {
+          one({ progress: fraction })
+          setRuns((current) =>
+            current.map((entry, at) =>
+              at === run
+                ? {
+                    ...entry,
+                    by,
+                    sent: entry.uploads.reduce((sum, upload) => sum + upload.progress * upload.file.size, 0),
+                  }
+                : entry,
+            ),
+          )
+        })
+        cancels.current.push(send.cancel)
+        await send.done
+      }
+      one({ state: "sent", progress: 1 })
+    } catch (error) {
+      one({ state: "failed", error: (error as Error).message })
+    }
+  }
+
   /** One destination's send; it never rejects, so one failing destination never stops the others. */
   const sendTo = async (run: number, target: Destination, chosen: File[], count: number) => {
     const each = (change: Partial<Upload>) => Array.from({ length: count }, () => change)
@@ -267,27 +309,15 @@ export function SendFilesDialog({
       setRuns((current) => current.map((entry, at) => (at === run ? { ...entry, sent: transferredBytes } : entry)))
     }
     update(run, each({ state: "sending" }))
+    if (inbox) {
+      const place = waits ? { id: target.id, label: target.label, holderId } : target
+      await Promise.all(inbox.files.map((file, index) => sendOne(run, index, file, target, place)))
+      return
+    }
     try {
       if (target.kind === "phone" && chosen.some(isFolder))
         throw new Error("The phone app receives files, not folders. Send a zip of it.")
-      if (inbox && target.kind === "phone") {
-        await sendInboxFileToPhone(inbox.machine.id, inbox.file.id, target.id, workspace?.id ?? "personal")
-      } else if (inbox) {
-        const send = sendInboxFile(
-          inbox.machine,
-          workspace?.id ?? "personal",
-          inbox.file,
-          waits ? { id: target.id, label: target.label, holderId } : target,
-          ({ by, fraction }) => {
-            update(run, [{ progress: fraction }])
-            setRuns((current) =>
-              current.map((entry, at) => (at === run ? { ...entry, by, sent: fraction * inbox.file.size } : entry)),
-            )
-          },
-        )
-        cancels.current.push(send.cancel)
-        await send.done
-      } else if (waits) {
+      if (waits) {
         const from = carrierFor(target)
         const { id, label } = target
         const send = sendForLater(
@@ -353,7 +383,7 @@ export function SendFilesDialog({
     ])
   }
   const startFiles = (chosen: File[]) => start(chosen, chosen)
-  const startInbox = () => void (inbox && start([inbox.file], []))
+  const startInbox = () => void (inbox && start(inbox.files, []))
 
   // Files dropped on the page start as soon as there's a machine to take them.
   const started = useRef(false)
@@ -378,7 +408,7 @@ export function SendFilesDialog({
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
           <DialogTitle className={cn(inbox && "truncate pr-8")}>
-            {inbox ? `Send ${inbox.file.name}` : "Send files"}
+            {inbox ? `Send ${inboxNames(inbox.files)}` : "Send files"}
           </DialogTitle>
         </DialogHeader>
         {runs.length ? (

@@ -179,7 +179,7 @@ func plain(info fs.FileInfo) bool {
 // named in a path. info comes from Lstat or a directory listing, so a link shows itself and not what it leads to.
 func Visible(info fs.FileInfo) bool {
 	name := info.Name()
-	return plain(info) && utf8.ValidString(name) && !strings.ContainsRune(name, '\\') && !hiddenName(name) && !hiddenAttribute(info)
+	return plain(info) && utf8.ValidString(name) && !strings.ContainsRune(name, '\\') && !hiddenName(name) && !HiddenAttribute(info)
 }
 
 // shortName is a Windows 8.3 name: .git also opens as GIT~1.
@@ -188,5 +188,5 @@ var shortName = lazyre.New(`^[^.~]{1,6}~[0-9]+(\.[^.]{0,3})?$`)
 func hiddenName(name string) bool {
 	// HFS+ ignores invisible characters in names: an invisible one before ".git" still opens .git.
 	name = strings.TrimLeftFunc(name, func(r rune) bool { return unicode.Is(unicode.Cf, r) })
-	return strings.HasPrefix(name, ".") || runtime.GOOS == "windows" && shortName.MatchString(name)
+	return strings.HasPrefix(name, ".") || runtime.GOOS == "windows" && shortName.MatchString(strings.TrimRight(name, " ."))
 }

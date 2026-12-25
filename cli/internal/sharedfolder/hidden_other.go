@@ -4,5 +4,5 @@ package sharedfolder
 
 import "io/fs"
 
-// hiddenAttribute: elsewhere a leading dot hides a file.
-func hiddenAttribute(fs.FileInfo) bool { return false }
+// HiddenAttribute: elsewhere a leading dot hides a file.
+func HiddenAttribute(fs.FileInfo) bool { return false }

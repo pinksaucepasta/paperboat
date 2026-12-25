@@ -474,6 +474,7 @@ class FakeCore implements Core {
     return MachineList(
       rows,
       localDomain: list.localDomain,
+      refusedDomain: list.refusedDomain,
       workspace: list.workspace ?? workspace,
     );
   }
@@ -782,17 +783,37 @@ class FakeCore implements Core {
   }
 
   @override
+  Future<InboxSends> machineInboxSend(
+    String machineId,
+    List<String> fileIds,
+    String destinationId, {
+    String sendId = '',
+  }) async {
+    calls.add(
+      'machines.inboxSend $machineId ${fileIds.join(',')} $destinationId $sendId'
+          .trim(),
+    );
+    return InboxSends('s1', [
+      for (final id in fileIds)
+        (id: id, state: sendStates.removeAt(0), error: ''),
+    ]);
+  }
+
+  /// The states the next asks of `machines.inboxSend` answer, one per file.
+  var sendStates = <String>[];
+
+  @override
   Future<ShareLink> machineInboxShare(
     String machineId,
-    String fileId, {
+    List<String> fileIds, {
     required String accessMode,
     required int lifetimeHours,
   }) async {
     calls.add(
-      'machines.inboxShare $machineId $fileId $accessMode $lifetimeHours',
+      'machines.inboxShare $machineId ${fileIds.join(',')} $accessMode $lifetimeHours',
     );
     return ShareLink(
-      url: 'https://share.example.test/f/$fileId',
+      url: 'https://share.example.test/f/${fileIds.first}',
       expiresAt: DateTime.utc(2030),
       accessMode: accessMode,
     );

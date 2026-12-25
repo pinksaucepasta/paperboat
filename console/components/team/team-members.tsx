@@ -9,7 +9,6 @@ import {
   DotsThreeVerticalIcon,
   SignOutIcon,
   UserMinusIcon,
-  WarningCircleIcon,
 } from "@phosphor-icons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
@@ -47,7 +46,6 @@ import {
   type TeamRole,
 } from "@/lib/teams"
 import { setWorkspace } from "@/lib/workspace"
-import { cn } from "@/lib/utils"
 import { copyText } from "@/lib/clipboard"
 import { CopyButton } from "@/components/copy-button"
 import { InvitationLinks, InviteDialog } from "@/components/team/invite-dialog"
@@ -66,7 +64,7 @@ import { Button } from "@/components/button"
 import { Input } from "@/components/input"
 import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ListSkeleton, TableRowsSkeleton } from "@/components/skeletons"
+import { ListSkeleton } from "@/components/skeletons"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -77,8 +75,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
-import { ListHead, ListRow, ListTable } from "@/components/list-table"
 import { PageTitle } from "@/components/page-main"
+import { Table, type Column } from "@/components/data-table"
 
 /**
  * Who can do what, from the server's rules (teams/service.go Mutate, teams-business.md). A member
@@ -407,21 +405,7 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
           />
           <div className="flex flex-col gap-3">
             <ListToolbar search={{ value: "", onChange: () => {}, placeholder: "Search by name or email" }} />
-            <ListTable>
-              {membersHead}
-              <tbody className="divide-y divide-divider">
-                <TableRowsSkeleton
-                  rows={4}
-                  columns={[
-                    { bar: "w-32" },
-                    { className: "hidden lg:table-cell", bar: "w-40" },
-                    { bar: "w-16" },
-                    { className: "hidden md:table-cell", bar: "w-20" },
-                    { empty: true },
-                  ]}
-                />
-              </tbody>
-            </ListTable>
+            <Table items={undefined} columns={memberColumns} rowKey={memberKey} menu={memberMenu} placeholders={4} />
           </div>
         </section>
       ) : (
@@ -462,25 +446,34 @@ function Person({ email, name, you }: { email?: string; name?: string; you?: boo
   )
 }
 
-/** The members table's columns, the same while it loads. */
-const membersHead = (
-  <>
-    <colgroup>
-      <col />
-      <col className="hidden w-[34%] lg:table-column" />
-      <col className="w-32 sm:w-36" />
-      <col className="hidden w-36 md:table-column" />
-      <col className="w-12" />
-    </colgroup>
-    <ListHead>
-      <th>Member</th>
-      <th className="hidden lg:table-cell">Email</th>
-      <th>Role</th>
-      <th className="hidden md:table-cell">Joined</th>
-      <th aria-label="Actions" />
-    </ListHead>
-  </>
+type Member = { team: Team; member: TeamMember; email?: string; you: boolean; actor: TeamRole }
+
+const memberKey = ({ member }: Member) => member.account_id
+const memberMenu = (row: Member, draw: (menu?: React.ReactNode) => React.ReactElement) => (
+  <MemberMenu {...row} row={draw} />
 )
+
+/** The members table's columns, the same while it loads. */
+const memberColumns: Column<Member>[] = [
+  {
+    header: "Member",
+    bar: "w-32",
+    cell: ({ member, email, you }) => <Person email={email} name={member.display_name} you={you} />,
+  },
+  {
+    header: "Email",
+    className: "hidden w-[34%] lg:table-cell",
+    bar: "w-40",
+    cell: ({ member, email }) => (member.display_name ? email : ""),
+  },
+  { header: "Role", className: "w-32 sm:w-36", bar: "w-16", cell: (row) => <MemberRole {...row} /> },
+  {
+    header: "Joined",
+    className: "hidden w-36 md:table-cell",
+    bar: "w-20",
+    cell: ({ member }) => (member.joined_at ? <Time iso={member.joined_at} relative /> : "—"),
+  },
+]
 
 function MembersTable({
   team,
@@ -496,40 +489,76 @@ function MembersTable({
   actor: TeamRole
 }) {
   return (
-    <ListTable>
-      {membersHead}
-      <tbody className="divide-y divide-divider">
-        {members.map((member) => (
-          <MemberRow
-            key={member.account_id}
-            team={team}
-            member={member}
-            email={emails.get(member.account_id)}
-            you={member.account_id === me.id}
-            actor={actor}
-          />
-        ))}
-      </tbody>
-      {members.length === 0 && (
-        <caption className="caption-bottom py-12 text-sm text-muted-foreground">No members match</caption>
-      )}
-    </ListTable>
+    <Table
+      items={members.map((member) => ({
+        team,
+        member,
+        email: emails.get(member.account_id),
+        you: member.account_id === me.id,
+        actor,
+      }))}
+      columns={memberColumns}
+      rowKey={memberKey}
+      menu={memberMenu}
+      empty="No members match"
+    />
   )
 }
 
-function MemberRow({
+/** The role, which who may change it picks from a menu. */
+function MemberRole({ team, member, you, actor }: Member) {
+  const refresh = useRefreshTeam(team.team_id)
+  const can = permissions(actor, member, you, useFeature("billing"))
+  const role = useMutation({
+    mutationFn: (next: string) => teamAction(team, "role", { account_id: member.account_id, role: next }),
+    onSuccess: refresh,
+  })
+  return (
+    <>
+      {can.roles.length ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger className="flex items-center gap-1 rounded-sm whitespace-nowrap text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30">
+            {roleLabels[member.role]}
+            <CaretDownIcon className="size-3" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="min-w-64">
+            <DropdownMenuRadioGroup value={member.role} onValueChange={(next) => role.mutate(next as string)}>
+              {can.roles.map((value) => (
+                <DropdownMenuRadioItem key={value} value={value}>
+                  <span className="flex flex-col">
+                    {roleLabels[value]}
+                    <span className="text-xs text-muted-foreground">{roleDescriptions[value]}</span>
+                  </span>
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <span className="text-muted-foreground">{roleLabels[member.role] ?? member.role}</span>
+      )}
+      {member.directory_managed && (
+        <Badge variant="outline" className="mt-1 block w-fit font-normal text-muted-foreground">
+          Managed by directory
+        </Badge>
+      )}
+      {role.isError && (
+        <span className="block text-xs whitespace-normal text-destructive">
+          <ErrorMessage error={role.error} />
+        </span>
+      )}
+    </>
+  )
+}
+
+function MemberMenu({
   team,
   member,
   email,
   you,
   actor,
-}: {
-  team: Team
-  member: TeamMember
-  email?: string
-  you: boolean
-  actor: TeamRole
-}) {
+  row,
+}: Member & { row: (menu?: React.ReactNode) => React.ReactElement }) {
   const [confirm, setConfirm] = useShellState<"remove" | "transfer" | "leave" | null>(
     `team/team-members.tsx:confirm:${member.account_id}`,
     null,
@@ -537,10 +566,6 @@ function MemberRow({
   const refresh = useRefreshTeam(team.team_id)
   const sells = useFeature("billing")
   const can = permissions(actor, member, you, sells)
-  const role = useMutation({
-    mutationFn: (next: string) => teamAction(team, "role", { account_id: member.account_id, role: next }),
-    onSuccess: refresh,
-  })
   const who = member.display_name || email || "this member"
   // The row's "…" and right-click menu (RowMenus), as on every table.
   const entries: Entry[] = [
@@ -606,53 +631,7 @@ function MemberRow({
       {confirm === "leave" && <LeaveDialog team={team} onClose={() => setConfirm(null)} />}
     </>
   )
-  const row = (actions: React.ReactNode) => (
-    <ListRow>
-      <td>
-        <Person email={email} name={member.display_name} you={you} />
-      </td>
-      <td className="hidden truncate text-muted-foreground lg:table-cell">{member.display_name ? email : ""}</td>
-      <td>
-        {can.roles.length ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger className="flex items-center gap-1 rounded-sm whitespace-nowrap text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30">
-              {roleLabels[member.role]}
-              <CaretDownIcon className="size-3" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="min-w-64">
-              <DropdownMenuRadioGroup value={member.role} onValueChange={(next) => role.mutate(next as string)}>
-                {can.roles.map((value) => (
-                  <DropdownMenuRadioItem key={value} value={value}>
-                    <span className="flex flex-col">
-                      {roleLabels[value]}
-                      <span className="text-xs text-muted-foreground">{roleDescriptions[value]}</span>
-                    </span>
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : (
-          <span className="text-muted-foreground">{roleLabels[member.role] ?? member.role}</span>
-        )}
-        {member.directory_managed && (
-          <Badge variant="outline" className="mt-1 block w-fit font-normal text-muted-foreground">
-            Managed by directory
-          </Badge>
-        )}
-        {role.isError && (
-          <span className="block text-xs text-destructive">
-            <ErrorMessage error={role.error} />
-          </span>
-        )}
-      </td>
-      <td className="hidden text-muted-foreground md:table-cell">
-        {member.joined_at ? <Time iso={member.joined_at} relative /> : "—"}
-      </td>
-      <td className="text-right">{actions}</td>
-    </ListRow>
-  )
-  if (!entries.length) return row(null)
+  if (!entries.length) return row()
   return <RowMenus label={`Actions for ${who}`} entries={entries} dialogs={dialogs} row={row} />
 }
 
@@ -685,73 +664,71 @@ function InvitationsTable({
   })
   return (
     <>
-      <ListTable>
-        <colgroup>
-          <col />
-          <col className="hidden w-28 sm:table-column" />
-          <col className="hidden w-28 md:table-column" />
-          <col className="hidden w-28 md:table-column" />
-          <col className="w-40 sm:w-44" />
-        </colgroup>
-        <ListHead>
-          <th>Email</th>
-          <th className="hidden sm:table-cell">Role</th>
-          <th className="hidden md:table-cell">Invited by</th>
-          <th className="hidden md:table-cell">Expires</th>
-          <th aria-label="Actions" />
-        </ListHead>
-        <tbody className="divide-y divide-divider">
-          {invitations.map((invitation) => {
-            const by =
+      <Table
+        items={invitations}
+        rowKey={(invitation) => invitation.invitation_id}
+        empty="No pending invitations"
+        columns={[
+          {
+            header: "Email",
+            cell: (invitation) => (
+              <div className="flex min-w-0 items-center gap-2">
+                <Person email={invitation.email} />
+                {teamLive.mail && <Delivery invitation={invitation} />}
+              </div>
+            ),
+          },
+          {
+            header: "Role",
+            className: "hidden w-28 sm:table-cell",
+            cell: (invitation) => roleLabels[invitation.role] ?? invitation.role,
+          },
+          {
+            header: "Invited by",
+            className: "hidden w-28 md:table-cell",
+            cell: (invitation) =>
               invitation.created_by === me.id
                 ? "You"
-                : (names.get(invitation.created_by) ?? invitation.created_by_email ?? "—")
-            return (
-              <tr key={invitation.invitation_id} className="hover:bg-surface [&>td]:h-14 [&>td]:px-3 [&>td]:py-2">
-                <td>
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Person email={invitation.email} />
-                    {teamLive.mail && <Delivery invitation={invitation} />}
-                  </div>
-                </td>
-                <td className="hidden text-muted-foreground sm:table-cell">
-                  {roleLabels[invitation.role] ?? invitation.role}
-                </td>
-                <td className="hidden truncate text-muted-foreground md:table-cell">{by}</td>
-                <td className="hidden text-muted-foreground md:table-cell">
-                  <Time iso={invitation.expires_at} relative />
-                </td>
-                <td className="text-right max-sm:px-0!">
-                  <Button
-                    variant="ghost"
-                    disabled={!teamLive.mail || resend.isPending}
-                    title={
-                      !teamLive.mail
-                        ? notLiveTitle
-                        : mailOff
-                          ? "The old link stops working; the invitation gets 30 more days"
-                          : "Send the email again; the invitation gets 30 more days"
-                    }
-                    onClick={() => resend.mutate(invitation.invitation_id)}
-                  >
-                    {mailOff ? "New link" : "Resend"}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    disabled={revoke.isPending}
-                    onClick={() => revoke.mutate(invitation.invitation_id)}
-                  >
-                    Revoke
-                  </Button>
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-        {invitations.length === 0 && (
-          <caption className="caption-bottom py-12 text-sm text-muted-foreground">No pending invitations</caption>
-        )}
-      </ListTable>
+                : (names.get(invitation.created_by) ?? invitation.created_by_email ?? "—"),
+          },
+          {
+            header: "Expires",
+            className: "hidden w-28 md:table-cell",
+            cell: (invitation) => <Time iso={invitation.expires_at} relative />,
+          },
+          {
+            header: "Actions",
+            head: null,
+            className: "w-40 text-right sm:w-44",
+            cellClassName: "text-foreground max-sm:px-0",
+            cell: (invitation) => (
+              <>
+                <Button
+                  variant="ghost"
+                  disabled={!teamLive.mail || resend.isPending}
+                  title={
+                    !teamLive.mail
+                      ? notLiveTitle
+                      : mailOff
+                        ? "The old link stops working; the invitation gets 30 more days"
+                        : "Send the email again; the invitation gets 30 more days"
+                  }
+                  onClick={() => resend.mutate(invitation.invitation_id)}
+                >
+                  {mailOff ? "New link" : "Resend"}
+                </Button>
+                <Button
+                  variant="ghost"
+                  disabled={revoke.isPending}
+                  onClick={() => revoke.mutate(invitation.invitation_id)}
+                >
+                  Revoke
+                </Button>
+              </>
+            ),
+          },
+        ]}
+      />
       {link && <InvitationLinks made={[link]} onDone={() => setLink(undefined)} />}
     </>
   )

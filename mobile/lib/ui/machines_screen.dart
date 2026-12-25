@@ -141,6 +141,15 @@ class _MachinesScreenState extends State<MachinesScreen> {
                                   host: models.vpn.state.privateDns!,
                                 ),
                         ),
+                        ListenableBuilder(
+                          listenable: models.machines,
+                          builder: (context, _) =>
+                              models.machines.refusedDomain == null
+                              ? const SizedBox(width: double.infinity)
+                              : RefusedDomainNotice(
+                                  domain: models.machines.refusedDomain!,
+                                ),
+                        ),
                         const VpnCard(),
                         const ExitNodeRow(),
                         OpenTerminals(onAll: widget.onAllTerminals),

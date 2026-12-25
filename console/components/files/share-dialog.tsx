@@ -4,7 +4,7 @@ import { FileIcon, FolderIcon, UploadSimpleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { useMachines, useWorkspace, type Machine } from "@/lib/api"
-import { shareInboxFiles, pickHost, shareNewFiles, type InboxFile } from "@/lib/files"
+import { inboxNames, shareInboxFiles, pickHost, shareNewFiles, type InboxFile } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
 import { opensInBrowser } from "@/lib/tunnels"
 import { Choice } from "@/components/choice"
@@ -83,8 +83,8 @@ function rememberDestination(value: string) {
 export type ShareSource =
   /** New files: dropped or chosen in the dialog, or `files` already in hand. `machine` is the page's machine, if any. */
   | { kind: "upload"; machine?: Machine; files?: File[] }
-  /** A file or folder already in this machine's Inbox. */
-  | { kind: "inbox"; machine: Pick<Machine, "id" | "alias">; file: InboxFile }
+  /** Files and folders already in this machine's Inbox, all in one link. */
+  | { kind: "inbox"; machine: Pick<Machine, "id" | "alias">; files: InboxFile[] }
 
 export function ShareFileButton({ machine }: { machine?: Machine }) {
   const [open, setOpen] = useShellState("files/share-dialog.tsx:open", false)
@@ -131,7 +131,9 @@ export function ShareDialog({ source, onClose }: { source: ShareSource; onClose:
     >
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{source.kind === "inbox" ? `Share ${source.file.name}` : "Share a file or folder"}</DialogTitle>
+          <DialogTitle>
+            {source.kind === "inbox" ? `Share ${inboxNames(source.files)}` : "Share a file or folder"}
+          </DialogTitle>
         </DialogHeader>
         {shared ? (
           <Starting
@@ -216,19 +218,25 @@ function InboxBody({
   onCancel: () => void
 }) {
   const workspace = useWorkspace()
-  const opens = Boolean(source.file.folder) || opensInBrowser({ name: source.file.name, type: "" })
+  const [first, ...more] = source.files
+  const listed = more.length > 0 || Boolean(first.folder)
+  const opens = listed || opensInBrowser({ name: first.name, type: "" })
   const share = useMutation({
     mutationFn: () =>
-      shareInboxFiles(source.machine.id, [source.file.id], {
-        access: settings.access,
-        hours: settings.hours,
-        workspace: workspace?.id ?? "personal",
-      }),
+      shareInboxFiles(
+        source.machine.id,
+        source.files.map((file) => file.id),
+        {
+          access: settings.access,
+          hours: settings.hours,
+          workspace: workspace?.id ?? "personal",
+        },
+      ),
     onSuccess: (id) =>
       onShared({
         id,
         hostName: source.machine.alias,
-        name: source.file.name,
+        name: inboxNames(source.files),
         opens,
       }),
   })
@@ -236,8 +244,8 @@ function InboxBody({
     <>
       <SettingsRows settings={settings} />
       <p className="text-xs text-muted-foreground">
-        {source.file.folder
-          ? "It opens as a page that lists its files and downloads them all as a zip. Hidden files are left out."
+        {listed
+          ? "It opens as a page that lists the files and downloads them all as a zip. Hidden files are left out."
           : opens
             ? "It opens in the browser."
             : "It downloads when opened."}{" "}
