@@ -367,7 +367,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Create link'));
     await settle(tester);
-    expect(core.calls, contains('machines.inboxShare m1 d2,f3 public 24'));
+    expect(core.calls, contains('machines.inboxShare m1 d2,f3 7 public 24'));
     await tester.tapAt(const Offset(4, 4));
     await settle(tester);
     await tester.tap(find.byTooltip('Clear selection'));
