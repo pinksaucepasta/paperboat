@@ -37,10 +37,9 @@ func MaximumVaultTeamMembers() int { return limits.Teams().VaultMembers }
 // maximumVaultGrantsListed bounds the team grants one account lists at once (unchanged by the team size).
 const maximumVaultGrantsListed = 128
 
-// MaximumVaultTeamRotateBodyBytes is the largest POST teams/{id}/rotate body: every field at its protocol
-// maximum, base64url without padding, plus JSON quoting. 88,436,501 B (~84.3 MiB) for 10,000 members.
-func MaximumVaultTeamRotateBodyBytes() int {
-	members := MaximumVaultTeamMembers()
+// MaximumVaultTeamRotateBodyBytes is the largest POST teams/{id}/rotate body of a team with that many members: every
+// field at its protocol maximum, base64url without padding, plus JSON quoting. 88,436,501 B (~84.3 MiB) for 10,000.
+func MaximumVaultTeamRotateBodyBytes(members int) int {
 	return members*((MaximumTeamGrantBytes*8+5)/6+3) + // grant_envelopes
 		members*(maximumIdentifierBytes+3) + // remove_account_ids
 		(MaximumVaultScopeBytes*8+5)/6 + // scope_envelope

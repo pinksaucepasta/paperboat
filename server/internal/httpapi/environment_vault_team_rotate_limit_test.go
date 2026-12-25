@@ -37,20 +37,20 @@ func TestVaultTeamRotateBodyBoundFitsTenThousandMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(body) > environment.MaximumVaultTeamRotateBodyBytes() {
-		t.Fatalf("maximal request is %d bytes, bound %d", len(body), environment.MaximumVaultTeamRotateBodyBytes())
+	if len(body) > environment.MaximumVaultTeamRotateBodyBytes(environment.MaximumVaultTeamMembers()) {
+		t.Fatalf("maximal request is %d bytes, bound %d", len(body), environment.MaximumVaultTeamRotateBodyBytes(environment.MaximumVaultTeamMembers()))
 	}
 	decode := func(raw []byte) (bool, int) {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/v1/environment/teams/team_a/rotate", bytes.NewReader(raw))
-		limitEnvironmentJSON(w, r, int64(environment.MaximumVaultTeamRotateBodyBytes()))
+		limitEnvironmentJSON(w, r, int64(environment.MaximumVaultTeamRotateBodyBytes(environment.MaximumVaultTeamMembers())))
 		var out environment.VaultTeamRotate
 		return decodeStrictJSON(w, r, &out), w.Code
 	}
 	if ok, code := decode(body); !ok {
 		t.Fatalf("maximal 10,000-member rotate refused: %d", code)
 	}
-	over := append(bytes.TrimSuffix(body, []byte("}")), []byte(strings.Repeat(" ", environment.MaximumVaultTeamRotateBodyBytes()-len(body)+1)+"}")...)
+	over := append(bytes.TrimSuffix(body, []byte("}")), []byte(strings.Repeat(" ", environment.MaximumVaultTeamRotateBodyBytes(environment.MaximumVaultTeamMembers())-len(body)+1)+"}")...)
 	if ok, code := decode(over); ok || code != http.StatusBadRequest {
 		t.Fatalf("body over the bound accepted: ok=%v code=%d", ok, code)
 	}
