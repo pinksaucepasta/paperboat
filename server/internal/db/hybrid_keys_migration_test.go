@@ -10,7 +10,7 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// 1023 to 1026 take only keys of the hybrid size, 1027 removes what the X25519 keys sealed and 1028 validates, which
+// 1030 to 1033 take only keys of the hybrid size, 1034 removes what the X25519 keys sealed and 1035 validates, which
 // fails if a row of the old size stayed. An account without its old vault can make a new one.
 func TestHybridKeysMigration(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_MIGRATION_TEST_DATABASE_DSN")
@@ -43,7 +43,7 @@ func TestHybridKeysMigration(t *testing.T) {
 	if err = goose.SetDialect("postgres"); err != nil {
 		t.Fatal(err)
 	}
-	if err = goose.UpToContext(ctx, store.SQL(), migrationsDir, 1022); err != nil {
+	if err = goose.UpToContext(ctx, store.SQL(), migrationsDir, 1029); err != nil {
 		t.Fatal(err)
 	}
 	const digest = `'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'`
@@ -55,7 +55,7 @@ func TestHybridKeysMigration(t *testing.T) {
 	exec(`INSERT INTO paperboat.recording_key_grants(team_id,account_id,generation,recipient_sharing_public,sealed,granted_by) VALUES('personal:old_owner','old_owner',1,decode(repeat('01',32),'hex'),'old','old_owner')`)
 	exec(`INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,key_sealed,name_sealed)
  VALUES('rec_00000000-0000-4000-8000-000000000001','personal:old_owner','m_1','prod','sess_1','rule',1,now(),decode(repeat('01',80),'hex'),'old')`)
-	if err = goose.UpToContext(ctx, store.SQL(), migrationsDir, 1028); err != nil {
+	if err = goose.UpToContext(ctx, store.SQL(), migrationsDir, 1035); err != nil {
 		t.Fatal(err)
 	}
 	var left int
