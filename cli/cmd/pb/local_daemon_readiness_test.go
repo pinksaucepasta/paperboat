@@ -337,10 +337,5 @@ func TestMissingDaemonServiceNamesTheInstallCommand(t *testing.T) {
 	}
 }
 
-// wantInstallFix is the install command a missing service names: Windows' pb install asks for UAC itself.
-func wantInstallFix() string {
-	if runtime.GOOS == "windows" {
-		return "pb install"
-	}
-	return "sudo pb install"
-}
+// wantInstallFix is the install command a missing service names: pb install asks for administrator rights itself.
+func wantInstallFix() string { return "pb install" }

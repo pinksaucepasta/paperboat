@@ -49,7 +49,7 @@ func servePublicOnce(t *testing.T, origin string) []byte {
 	transport := &OriginHTTPTransport{}
 	t.Cleanup(transport.CloseIdleConnections)
 	forwarder := OriginStreamForwarder{Transport: transport, Inspector: inspector.NewStore()}
-	identity := CaptureIdentity{ResourceID: "preview_line", ResourceGeneration: 1, RouteGeneration: 1, TargetGeneration: 1, ExpiresAt: time.Now().Add(time.Minute)}
+	identity := CaptureIdentity{ResourceID: "tunnel_line", ResourceGeneration: 1, RouteGeneration: 1, TargetGeneration: 1, ExpiresAt: time.Now().Add(time.Minute)}
 	server, client := net.Pipe()
 	defer client.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)

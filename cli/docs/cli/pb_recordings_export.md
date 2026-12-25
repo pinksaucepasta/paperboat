@@ -7,8 +7,9 @@ Write a recording as an asciicast v2 file
 Write one recording as an asciicast v2 file that standard players read. -o names the file;
 without it the recording goes to standard output. The file is created readable by you only and
 an existing file is never overwritten; a partial file is removed if the export fails. Like a
-replay, the export is audited and needs your unlocked ENV vault. --archive reads the archived
-copy in the team bucket instead of asking the machine.
+replay, the export is audited and needs your unlocked ENV vault. A whole copy
+in the bucket is read first, else the machine's. --archive reads what the bucket holds of a
+recording that is not all there, for when the machine is offline.
 
 This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
 
@@ -26,7 +27,7 @@ pb recordings export <recording-id> [flags]
 ### Options
 
 ```
-      --archive         read the copy in the team bucket instead of asking the machine
+      --archive         read what the bucket holds, also when it is not the whole recording
   -h, --help            help for export
   -o, --output string   file to write; standard output when omitted
 ```

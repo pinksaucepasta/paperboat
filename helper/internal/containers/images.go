@@ -17,6 +17,12 @@ type Images struct {
 
 var imagePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,511}$`)
 
+var pinnedPattern = regexp.MustCompile(`^([a-zA-Z0-9][a-zA-Z0-9._:/-]*@)?sha256:[0-9a-f]{64}$`)
+
+// Pinned reports whether image is named by its content: name@sha256:… (from a registry), or sha256:… (the ID of an image built or
+// loaded on this machine). A tag can be moved to something else.
+func Pinned(image string) bool { return pinnedPattern.MatchString(image) }
+
 func (i Images) Image(capability string) (string, error) {
 	var image string
 	switch capability {

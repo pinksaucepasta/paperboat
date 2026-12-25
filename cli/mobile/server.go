@@ -14,6 +14,7 @@ import (
 	"golang.org/x/net/publicsuffix"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
@@ -91,9 +92,10 @@ func ascii(s string) bool {
 
 // domainAllowed: a server the user chose may only claim local names under its own registrable domain
 // (api.example.com may use boats.example.com). Otherwise a hostile server could make the device answer, and the local
-// CA sign, names of any site. The build's server is trusted with its configured domain.
+// CA sign, names of any site. The build's server is trusted with its configured domain, and any server may use the default
+// one official servers share: it is ours, its public names lead to the device itself, and no website is under it.
 func (c *Core) domainAllowed(domain string) bool {
-	if !c.customServer {
+	if !c.customServer || domain != "" && domain == buildinfo.DefaultLocalAccessDomain {
 		return true
 	}
 	u, err := url.Parse(c.issuer)

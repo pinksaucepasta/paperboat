@@ -160,10 +160,10 @@ export const terminalThemes: readonly TerminalTheme[] = [
   ),
 ]
 
-/**
- * The chosen theme, or, until someone picks one, Paperboat Dark or Light to suit the console's
- * appearance.
- */
+/** The choice that is no theme: Paperboat Dark or Light, to suit the console's appearance. */
+export const automaticTheme = "automatic"
+
+/** The chosen theme. Automatic, no choice and a theme this console does not have are Paperboat Dark or Light. */
 export function resolveTerminalTheme(id: string | null, appAppearance: "dark" | "light"): TerminalTheme {
   return (
     terminalThemes.find((entry) => entry.id === id) ??

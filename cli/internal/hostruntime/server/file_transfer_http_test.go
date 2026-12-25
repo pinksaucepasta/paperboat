@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 )
 
 type readProbe struct{ reads int }
@@ -245,6 +246,14 @@ func TestFileTransferHTTPResumesCompletesAndRangesOpaqueContent(t *testing.T) {
 		handler.ServeHTTP(response, request)
 		if response.Code != http.StatusOK {
 			t.Fatalf("complete attempt=%d status=%d %s", attempt, response.Code, response.Body.String())
+		}
+		var done completeFileTransferResponse
+		if err := json.Unmarshal(response.Body.Bytes(), &done); err != nil {
+			t.Fatal(err)
+		}
+		listed, err := inbox.Find(filepath.Dir(done.Result.Path), done.Result.FileID) // what a share link names
+		if err != nil || listed.Name != filepath.Base(done.Result.Path) {
+			t.Fatalf("the sender was told the id %q of %s: %+v, %v", done.Result.FileID, done.Result.Path, listed, err)
 		}
 	}
 	etag := `"sha256:` + transferDigest(data) + `"`

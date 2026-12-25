@@ -1,23 +1,28 @@
 package server
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
-	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox/inboxtest"
+	"github.com/pinksaucepasta/paperboat/cli/internal/sharedfolder"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 )
 
 func machineChannelFixture(t *testing.T) (*Dispatcher, string, func(Authorization, machinechannel.Request) (json.RawMessage, []byte, string)) {
 	t.Helper()
-	root := t.TempDir()
+	root := inboxtest.Key(t, t.TempDir())
 	d := &Dispatcher{config: DispatcherConfig{InboxPath: func() (string, error) { return root, nil }}}
 	return d, root, func(authorization Authorization, request machinechannel.Request) (json.RawMessage, []byte, string) {
 		t.Helper()
@@ -26,7 +31,7 @@ func machineChannelFixture(t *testing.T) (*Dispatcher, string, func(Authorizatio
 		if outcome.ErrorCode != "" {
 			return nil, nil, outcome.ErrorCode
 		}
-		stream, has, err := d.openMachineStream(authorization, payload, outcome)
+		stream, has, err := d.openMachineStream(context.Background(), authorization, payload, outcome)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,7 +105,7 @@ func TestMachineChannelRefusals(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("hello"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	id := inbox.FileID("a.txt")
+	id := inboxtest.FileID("a.txt")
 	list := machinechannel.Request{Action: machinechannel.ActionInboxList}
 	for name, tc := range map[string]struct {
 		authorization Authorization
@@ -115,10 +120,24 @@ func TestMachineChannelRefusals(t *testing.T) {
 		"over a range":     {machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: id, Length: machinechannel.MaxInboxRange + 1}, "invalid_request"},
 		"past the end":     {machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: id, Offset: 6, Length: 1}, "invalid_request"},
 		"negative offset":  {machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: id, Offset: -1, Length: 1}, "invalid_request"},
-		"a file not there": {machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: inbox.FileID("b.txt"), Length: 1}, machinechannel.ErrorInboxFileNotFound},
+		"a file not there": {machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: inboxtest.FileID("b.txt"), Length: 1}, machinechannel.ErrorInboxFileNotFound},
 	} {
 		if _, _, code := call(tc.authorization, tc.request); code != tc.code {
 			t.Errorf("%s: %q, want %q", name, code, tc.code)
+		}
+	}
+	for _, name := range []string{".paperboat-receipts.json", ".paperboat-links.json"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, action := range []string{machinechannel.ActionInboxList, machinechannel.ActionInboxRead, machinechannel.ActionInboxDelete} {
+			request := machinechannel.Request{Action: action, FileID: inboxtest.FileID(name)}
+			if action == machinechannel.ActionInboxRead {
+				request.Length = 1
+			}
+			if _, _, code := call(machineInbox, request); code != machinechannel.ErrorInboxFileNotFound || !storedAs(root, name) {
+				t.Errorf("%s of %s: %q", action, name, code)
+			}
 		}
 	}
 	d.config.Capabilities = capabilitiesOff{}
@@ -171,3 +190,137 @@ func (v claimsVerifier) Verify(context.Context, string, auth.Policy) (auth.Claim
 type anyPolicy struct{}
 
 func (anyPolicy) Policy(protocol.Frame) (auth.Policy, error) { return auth.Policy{}, nil }
+
+func TestMachineChannelBrowsesReadsAndDeletesAFolder(t *testing.T) {
+	d, root, call := machineChannelFixture(t)
+	big := bytes.Repeat([]byte("0123456789"), 15<<10)
+	for name, body := range map[string][]byte{"project/a.txt": []byte("hello"), "project/src/big.bin": big, "project/.env": []byte("secret")} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, body, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linked := os.Symlink("a.txt", filepath.Join(root, "project", "link.txt")) == nil // Windows may refuse links
+	id := inboxtest.FileID("project")
+	list := func(request machinechannel.Request) inboxListing {
+		t.Helper()
+		request.Action = machinechannel.ActionInboxList
+		answer, _, code := call(machineInbox, request)
+		var listing inboxListing
+		if code != "" || json.Unmarshal(answer, &listing) != nil {
+			t.Fatalf("list %s %q", answer, code)
+		}
+		return listing
+	}
+	if top := list(machinechannel.Request{}); top.Total != 1 || !top.Items[0].Folder || top.Items[0].Items != 3 || top.LeftOut {
+		t.Fatalf("inbox %+v", top)
+	}
+	inside := list(machinechannel.Request{FileID: id})
+	if inside.Total != 3 || inside.Items[0].Name != "src" || !inside.Items[0].Folder || inside.Items[1].Name != ".env" || inside.Items[2].Name != "a.txt" || inside.LeftOut != linked {
+		t.Fatalf("folder %+v", inside)
+	}
+	nested := list(machinechannel.Request{FileID: inside.Items[0].ID})
+	if nested.Total != 1 || nested.Items[0].Name != "big.bin" || nested.LeftOut {
+		t.Fatalf("nested %+v", nested)
+	}
+	if _, got, code := call(machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: nested.Items[0].ID, Length: machinechannel.MaxInboxRange}); code != "" || !bytes.Equal(got, big) {
+		t.Fatalf("a file in the folder: %d bytes %q", len(got), code)
+	}
+	if _, got, code := call(machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: inside.Items[1].ID, Length: 100}); code != "" || string(got) != "secret" {
+		t.Fatalf(".env: %q %q", got, code)
+	}
+
+	// The whole folder, in two ranges of the same zip.
+	read := machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: id, Length: 100_000}
+	answer, first, code := call(machineInbox, read)
+	var declared machinechannel.InboxRange
+	if code != "" || json.Unmarshal(answer, &declared) != nil || declared.Name != "project.zip" || declared.Etag == "" {
+		t.Fatalf("%s %q", answer, code)
+	}
+	read.Offset, read.Length, read.Etag = 100_000, machinechannel.MaxInboxRange, declared.Etag
+	_, rest, code := call(machineInbox, read)
+	if code != "" || int64(len(first)+len(rest)) != declared.Size {
+		t.Fatalf("%d and %d of %d bytes, %q", len(first), len(rest), declared.Size, code)
+	}
+	whole := append(first, rest...)
+	archive, err := zip.NewReader(bytes.NewReader(whole), int64(len(whole)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range archive.File {
+		names = append(names, entry.Name)
+		content, err := entry.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.Copy(io.Discard, content); err != nil { // checks the crc
+			t.Errorf("%s: %v", entry.Name, err)
+		}
+		content.Close()
+	}
+	if !slices.Equal(names, []string{"project/", "project/.env", "project/a.txt", "project/src/", "project/src/big.bin"}) {
+		t.Fatalf("zip holds %q", names)
+	}
+	d.inboxArchives.archives = nil // forgotten: the unchanged folder is laid out the same
+	if _, again, code := call(machineInbox, read); code != "" || !bytes.Equal(again, rest) {
+		t.Fatalf("after it was forgotten: %d bytes %q", len(again), code)
+	}
+	if err := os.WriteFile(filepath.Join(root, "project", "b.txt"), []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.inboxArchives.archives = nil
+	if _, _, code := call(machineInbox, read); code != machinechannel.ErrorInboxFileChanged {
+		t.Fatalf("a changed folder: %q", code)
+	}
+
+	for name, tc := range map[string]struct {
+		request machinechannel.Request
+		code    string
+	}{
+		"out of the folder":   {machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: inboxtest.FileID("project/../project/a.txt"), Length: 1}, machinechannel.ErrorInboxFileNotFound},
+		"a link in it":        {machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: inboxtest.FileID("project/link.txt"), Length: 1}, machinechannel.ErrorInboxFileNotFound},
+		"a listing of a file": {machinechannel.Request{Action: machinechannel.ActionInboxList, FileID: inside.Items[2].ID}, machinechannel.ErrorInboxFileNotFound},
+		"a path for an id":    {machinechannel.Request{Action: machinechannel.ActionInboxList, FileID: "project/src"}, "invalid_request"},
+	} {
+		if _, _, code := call(machineInbox, tc.request); code != tc.code {
+			t.Errorf("%s: %q, want %q", name, code, tc.code)
+		}
+	}
+	if _, _, code := call(Authorization{BrowserMachine: true}, machinechannel.Request{Action: machinechannel.ActionInboxList, FileID: id}); code != "not_found_or_forbidden" {
+		t.Errorf("without the inbox scope: %q", code)
+	}
+	if _, _, code := call(machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxDelete, FileID: id}); code != "" {
+		t.Fatalf("delete: %q", code)
+	}
+	if _, err := os.Stat(filepath.Join(root, "project")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the folder is still there: %v", err)
+	}
+}
+
+func TestInboxArchivesForgetTheLeastRecentlyUsed(t *testing.T) {
+	root, cache := inboxtest.Key(t, t.TempDir()), &inboxArchives{}
+	layout := func(name string) *sharedfolder.Archive {
+		t.Helper()
+		time.Sleep(2 * time.Millisecond) // uses that a coarse clock tells apart
+		if err := os.MkdirAll(filepath.Join(root, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		archive, err := cache.archive(root, inboxtest.FileID(name), name, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return archive
+	}
+	first, second := layout("0"), layout("1")
+	for _, name := range []string{"2", "3"} {
+		layout(name)
+	}
+	if layout("0") != first {
+		t.Fatal("an unchanged folder was laid out anew, without the crcs read before")
+	}
+	layout("4")
+	if cache.use(inboxArchiveEtag(first), root, inboxtest.FileID("0")) == nil || cache.use(inboxArchiveEtag(second), root, inboxtest.FileID("1")) != nil {
+		t.Fatal("the least recently used one is not the one forgotten")
+	}
+}

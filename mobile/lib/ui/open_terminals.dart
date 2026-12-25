@@ -183,7 +183,6 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final running = terminal.running ?? terminal.title;
     return Semantics(
       button: true,
       child: Card.outlined(
@@ -195,6 +194,7 @@ class _Card extends StatelessWidget {
             machine,
             sessionId: terminal.id,
             name: terminal.name,
+            named: terminal.named,
           ),
           child: Container(
             width: min(200, MediaQuery.sizeOf(context).width * 0.6),
@@ -205,13 +205,13 @@ class _Card extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  terminal.name,
+                  terminal.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: text.titleSmall,
                 ),
                 Text(
-                  [machine.alias, ?running].join(' · '),
+                  [machine.alias, ?terminal.activity].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),

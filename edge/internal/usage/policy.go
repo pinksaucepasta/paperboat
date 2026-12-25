@@ -15,7 +15,7 @@ const (
 	ReportBytes = 64 << 20
 )
 
-// The usage limits live here and nowhere else. Every preview is a new route, so counters would
+// The usage limits live here and nowhere else. Every temporary tunnel is a new route, so counters would
 // otherwise grow with a week of churn: past MaxCounters the oldest already-delivered ones are
 // evicted; if none is delivered the edge keeps serving and alerts.
 const (

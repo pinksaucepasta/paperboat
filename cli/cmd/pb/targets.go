@@ -15,8 +15,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localwait"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"golang.org/x/term"
@@ -32,7 +32,7 @@ const environmentUserMachine = "machine"
 
 func selectEnvironment(ctx context.Context, client *api.Client, title string) (string, error) {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return "", errors.New("an environment is required in non-interactive use")
+		return "", errors.New("a machine is required in non-interactive use")
 	}
 	var machines []api.UserMachine
 	load := func(loadCtx context.Context) error {
@@ -106,7 +106,7 @@ func defaultEnvironmentFrom(machines []api.UserMachine, rememberedID, workspace 
 				return rememberedID, nil
 			}
 		}
-		return "", fmt.Errorf("last environment %q is not available in the selected %s workspace; choose a machine in this workspace or run `pb switch <workspace>`", rememberedID, workspaceDisplayName(workspace))
+		return "", fmt.Errorf("last machine %q is not available in the selected %s workspace; choose a machine in this workspace or run `pb switch <workspace>`", rememberedID, workspaceDisplayName(workspace))
 	}
 	if len(machines) == 1 {
 		return machines[0].ID, nil
@@ -118,7 +118,7 @@ func defaultEnvironmentFrom(machines []api.UserMachine, rememberedID, workspace 
 	for _, machine := range machines {
 		choices = append(choices, fmt.Sprintf("%s (%s)", machine.Alias, machine.ID))
 	}
-	return "", fmt.Errorf("multiple environments are available: %s; choose one with `pb <machine>`", strings.Join(choices, ", "))
+	return "", fmt.Errorf("multiple machines are available: %s; choose one with `pb <machine>`", strings.Join(choices, ", "))
 }
 
 func defaultWorkspaceEnvironment(ctx context.Context, commandContext *command.Context, client *api.Client, cfg *config.Config) (string, error) {
@@ -311,19 +311,31 @@ func phoneIfNotFound(ctx context.Context, client *api.Client, requested string, 
 	return *phone, nil
 }
 
+// namesHere are the endings machine names work under on this computer, from the daemon's snapshot; the zero value without one.
+func namesHere(ctx context.Context) sshnames.Endings {
+	snapshot, err := hostDependenciesOf(ctx).warmSnapshot(ctx)
+	if err != nil {
+		return sshnames.Endings{}
+	}
+	return snapshot.SSHNames()
+}
+
+// namesHereOr is namesHere, or the endings the server publishes when no daemon answers.
+func namesHereOr(ctx context.Context, client *api.Client) sshnames.Endings {
+	names := namesHere(ctx)
+	if names.Canonical() == "" && client != nil {
+		names, _ = managedSSHNames(ctx, client)
+	}
+	return names
+}
+
 // bareMachineName takes a managed SSH ending off a machine's full name (homelab.<ending>), so every command takes the name
 // ssh takes. Only a dotted value costs a lookup: the daemon's snapshot, else the server when client is set.
 func bareMachineName(ctx context.Context, client *api.Client, requested string) string {
 	if !strings.Contains(requested, ".") {
 		return requested
 	}
-	var names sshnames.Endings
-	if snapshot, err := hostDependenciesOf(ctx).warmSnapshot(ctx); err == nil {
-		names = snapshot.SSHNames()
-	}
-	if names.Canonical() == "" && client != nil {
-		names, _ = managedSSHNames(ctx, client)
-	}
+	names := namesHereOr(ctx, client)
 	if name, ok := names.Cut(requested); ok {
 		return name
 	}

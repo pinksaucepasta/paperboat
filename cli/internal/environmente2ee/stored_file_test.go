@@ -3,12 +3,15 @@ package environmente2ee
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 func TestStoredFileKeyAddressedToExistingMachineKeys(t *testing.T) {
@@ -22,30 +25,30 @@ func TestStoredFileKeyAddressedToExistingMachineKeys(t *testing.T) {
 	key := bytes.Repeat([]byte{0x71}, 32)
 	defer clear(key)
 	digest := strings.Repeat("ab", 32)
-	first, err := ecdh.X25519().GenerateKey(rand.Reader)
+	first, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := ecdh.X25519().GenerateKey(rand.Reader)
+	second, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, recipient := range []struct {
 		machine string
-		host    *ecdh.PrivateKey
-		other   *ecdh.PrivateKey
+		host    hybridkemtest.Key
+		other   hybridkemtest.Key
 	}{{"machine_first", first, second}, {"machine_second", second, first}} {
 		t.Run(recipient.machine, func(t *testing.T) {
 			c := StoredFileClaims{RequestID: "request_stored", ManifestDigest: digest,
-				MachineID: recipient.machine, HostPublic: recipient.host.PublicKey().Bytes(), WriterPublic: writer}
+				MachineID: recipient.machine, HostPublic: recipient.host.Public, WriterPublic: writer}
 			raw, err := SealStoredFileKey(ctx, c, key, sign)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if bytes.Contains(raw, key) || len(raw) > 2048 {
+			if bytes.Contains(raw, key) || len(raw) > storedfiles.MaxSealedKeyBytes {
 				t.Fatal("sealed key leaked plaintext or exceeded its wire limit")
 			}
-			opened, err := OpenStoredFileKey(ctx, raw, writer, recipient.host.Bytes(), c.RequestID, digest, c.MachineID)
+			opened, err := OpenStoredFileKey(ctx, raw, writer, recipient.host.Private, c.RequestID, digest, c.MachineID)
 			if err != nil || !bytes.Equal(opened, key) {
 				t.Fatal("existing ENV machine key did not open the exact transfer key", err)
 			}
@@ -54,11 +57,11 @@ func TestStoredFileKeyAddressedToExistingMachineKeys(t *testing.T) {
 				name, request, digest, machine string
 				private, writer                []byte
 			}{
-				{"request", "request_other", digest, c.MachineID, recipient.host.Bytes(), writer},
-				{"manifest", c.RequestID, strings.Repeat("cd", 32), c.MachineID, recipient.host.Bytes(), writer},
-				{"machine", c.RequestID, digest, "machine_other", recipient.host.Bytes(), writer},
-				{"host-key", c.RequestID, digest, c.MachineID, recipient.other.Bytes(), writer},
-				{"sender", c.RequestID, digest, c.MachineID, recipient.host.Bytes(), bytes.Repeat([]byte{9}, 32)},
+				{"request", "request_other", digest, c.MachineID, recipient.host.Private, writer},
+				{"manifest", c.RequestID, strings.Repeat("cd", 32), c.MachineID, recipient.host.Private, writer},
+				{"machine", c.RequestID, digest, "machine_other", recipient.host.Private, writer},
+				{"host-key", c.RequestID, digest, c.MachineID, recipient.other.Private, writer},
+				{"sender", c.RequestID, digest, c.MachineID, recipient.host.Private, bytes.Repeat([]byte{9}, 32)},
 			} {
 				t.Run(wrong.name, func(t *testing.T) {
 					got, err := OpenStoredFileKey(ctx, raw, wrong.writer, wrong.private, wrong.request, wrong.digest, wrong.machine)
@@ -70,13 +73,13 @@ func TestStoredFileKeyAddressedToExistingMachineKeys(t *testing.T) {
 			}
 			tampered := bytes.Clone(raw)
 			tampered[len(tampered)-1] ^= 1
-			if got, err := OpenStoredFileKey(ctx, tampered, writer, recipient.host.Bytes(), c.RequestID, digest, c.MachineID); err == nil {
+			if got, err := OpenStoredFileKey(ctx, tampered, writer, recipient.host.Private, c.RequestID, digest, c.MachineID); err == nil {
 				clear(got)
 				t.Fatal("tampered signature accepted")
 			}
 			canceled, cancel := context.WithCancel(ctx)
 			cancel()
-			if _, err := OpenStoredFileKey(canceled, raw, writer, recipient.host.Bytes(), c.RequestID, digest, c.MachineID); !errors.Is(err, context.Canceled) {
+			if _, err := OpenStoredFileKey(canceled, raw, writer, recipient.host.Private, c.RequestID, digest, c.MachineID); !errors.Is(err, context.Canceled) {
 				t.Fatal("cancellation was lost", err)
 			}
 			if _, err := SealStoredFileKey(canceled, c, key, sign); !errors.Is(err, context.Canceled) {
@@ -95,23 +98,23 @@ func TestStoredFileKeyRejectsUnknownSignedClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer clear(signer)
-	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	host, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	digest := strings.Repeat("ab", 32)
 	// Even a valid sender signature cannot add a restriction this client does
 	// not understand. Signed authorization claims remain an exact array.
-	claims, err := encode([]any{storedFileKeyDomain, uint64(1), "request_stored", digest,
-		"machine_first", host.PublicKey().Bytes(), writer, "unknown-restriction"})
+	claims, err := encode([]any{storedFileKeyDomain, uint64(vaultprotocol.FormatVersion), "request_stored", digest,
+		"machine_first", host.Public, writer, "unknown-restriction"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := sealVaultDelivery(context.Background(), storedFileKeyDomain, claims, host.PublicKey().Bytes(), signer.Seed(), bytes.Repeat([]byte{0x71}, 32))
+	raw, err := sealVaultDelivery(context.Background(), storedFileKeyDomain, claims, host.Public, signer.Seed(), bytes.Repeat([]byte{0x71}, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if key, err := OpenStoredFileKey(context.Background(), raw, writer, host.Bytes(), "request_stored", digest, "machine_first"); !errors.Is(err, ErrInvalid) {
+	if key, err := OpenStoredFileKey(context.Background(), raw, writer, host.Private, "request_stored", digest, "machine_first"); !errors.Is(err, ErrInvalid) {
 		clear(key)
 		t.Fatal("unknown signed claim accepted", err)
 	}

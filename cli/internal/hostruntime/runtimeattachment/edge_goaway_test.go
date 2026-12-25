@@ -17,7 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
@@ -75,7 +75,7 @@ func nextEdge(t *testing.T, h *runtimeCarrierHarness, within time.Duration) edge
 }
 
 // hubFor waits for the live carrier hub to edgeID.
-func hubFor(t *testing.T, service *Service, edgeID string) *preview.DataCarrierPreviewHub {
+func hubFor(t *testing.T, service *Service, edgeID string) *tunnellease.DataCarrierLeaseHub {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		hubs, _ := service.Hubs()
@@ -90,7 +90,7 @@ func hubFor(t *testing.T, service *Service, edgeID string) *preview.DataCarrierP
 }
 
 // served: a request the edge opens on route reaches the host.
-func served(t *testing.T, edge *connector.DataCarrier, registration *preview.DataCarrierPreviewRegistration, id string) {
+func served(t *testing.T, edge *connector.DataCarrier, registration *tunnellease.DataCarrierLeaseRegistration, id string) {
 	t.Helper()
 	edgeOpen(t, edge, edgeRequest("route-held", id, "http"))
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
@@ -112,7 +112,7 @@ func exchange(t *testing.T, from io.Writer, to io.Reader, text string) {
 }
 
 // Edge deploy (make-before-break): the edge process says it is draining while the host holds an open
-// stream on its carrier (a terminal or preview). The host dials the replacement carrier to the same
+// stream on its carrier (a terminal or temporary tunnel). The host dials the replacement carrier to the same
 // edge at once and stays attached on the same hub: the held stream keeps working, every request
 // the edge opens before and after the switch (on either carrier) arrives, the old process closing its carrier takes
 // nothing offline, and host-opened streams use the replacement.
@@ -240,7 +240,7 @@ func TestEdgeGoawayInAThreeNodeAnswerKeepsTheOtherCarriersServing(t *testing.T) 
 		dial := nextEdge(t, h, 5*time.Second)
 		edges[dial.edgeID] = dial.edge
 	}
-	routes := map[string]*preview.DataCarrierPreviewRegistration{}
+	routes := map[string]*tunnellease.DataCarrierLeaseRegistration{}
 	for id := range edges {
 		route, err := hubFor(t, h.service, id).Register("route-held")
 		if err != nil {
@@ -331,7 +331,7 @@ func TestEdgeGoawayKeepsAHeldTunnelConnectionAndServesTheNextOnTheReplacement(t 
 	defer origin.Close()
 	defer close(release)
 	const tunnelID, routeID = "tunnel_engine", "route_engine"
-	payload := fmt.Sprintf(`{"schema":"paperboat.preview-tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":%q,"generation":1,"name":"engine","desired_state":"active","access_mode":"public","stable_endpoint":"https://brave-blue-beacon-0421.tunnel.example.test","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[{"id":%q,"name":"default","protocol":"http","match_type":"catch_all","path_prefix":null,"origin_scheme":"http","origin_address":%q,"preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,"connect_timeout_ms":10000,"idle_timeout_ms":90000,"max_concurrent_streams":16,"desired_state":"active"}]}`, tunnelID, routeID, strings.TrimPrefix(origin.URL, "http://"))
+	payload := fmt.Sprintf(`{"schema":"paperboat.tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":%q,"generation":1,"name":"engine","desired_state":"active","access_mode":"public","stable_endpoint":"https://brave-blue-beacon-0421.tunnel.example.test","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[{"id":%q,"name":"default","protocol":"http","match_type":"catch_all","path_prefix":null,"origin_scheme":"http","origin_address":%q,"preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,"connect_timeout_ms":10000,"idle_timeout_ms":90000,"max_concurrent_streams":16,"desired_state":"active"}]}`, tunnelID, routeID, strings.TrimPrefix(origin.URL, "http://"))
 	snapshot, err := hoststate.NewConfigSnapshot(tunnelID, 1, []byte(payload))
 	if err != nil {
 		t.Fatal(err)
@@ -345,9 +345,9 @@ func TestEdgeGoawayKeepsAHeldTunnelConnectionAndServesTheNextOnTheReplacement(t 
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
 	})
 	h := startRuntimeCarrier(t, ctx, runtimeCarrierOptions{expiry: time.Now().Add(time.Hour), status: func() int { return http.StatusOK }, other: tunnels,
-		tweak: func(a *admission) { a.EndpointsServed, a.TunnelEndpointsServed = true, true }})
+		tweak: func(a *admission) { a.TunnelEndpointsServed = true }})
 	old := nextEdge(t, h, 5*time.Second)
-	engine := &EngineTunnels{Service: h.service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}}
+	engine := &EngineTunnels{Service: h.service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}, Keeper: testKeeper(t, nil)}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

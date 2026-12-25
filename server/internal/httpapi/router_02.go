@@ -23,7 +23,10 @@ import (
 	"github.com/getsentry/sentry-go"
 	"github.com/google/uuid"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 func recoverer(logger *slog.Logger, next http.Handler) http.Handler {
@@ -50,6 +53,9 @@ func timeout(duration time.Duration, logger *slog.Logger, next http.Handler) htt
 		limit := duration
 		if r.URL.Path == githubCallbackPath {
 			limit = max(limit, githubConnectTimeout)
+		}
+		if vaultBodyLimit(r.URL.Path) > 0 {
+			limit = max(limit, vaultBodyTime(r))
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), limit)
 		defer cancel()
@@ -108,9 +114,9 @@ func isReleaseDownload(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, "/tuf/") || strings.HasPrefix(r.URL.Path, "/helper-releases/tuf/")
 }
 
-// streamingRoutePath matches the GET routes that hold a response or socket open by design: the preview and
-// tunnel event streams and the edge's browser-terminal control socket. Each one bounds its own lifetime.
-var streamingRoutePath = regexp.MustCompile(`^/v1/(previews/[^/]+/events|tunnels/[^/]+/events|edge/browser-terminal/control)$`)
+// streamingRoutePath matches the GET routes that hold a response or socket open by design: the tunnel
+// event stream and the edge's browser-terminal control socket. Each one bounds its own lifetime.
+var streamingRoutePath = regexp.MustCompile(`^/v1/(tunnels/[^/]+/events|edge/browser-terminal/control)$`)
 
 // isStreamingRoute reports whether r is on the streaming allow-list, the only routes that skip the request
 // timeout. Request headers never decide it: an ordinary route asked for text/event-stream or an upgrade is
@@ -124,8 +130,8 @@ func isStreamingRoute(r *http.Request) bool {
 		// representation is an ordinary request and keeps the request timeout.
 		return !strings.HasSuffix(r.URL.Path, "/events") || acceptsEventStream(r)
 	}
-	// The edge's endpoint pull is held up to runtimewire.MaximumEndpointWaitMilliseconds for a change.
-	return (r.Method == http.MethodPost && isMachineEventsWait(r.URL.Path)) || isReleaseDownload(r) || (r.Method == http.MethodPost && r.URL.Path == runtimewire.EdgeEndpointPullPath)
+	// The edge's tunnel-change pull is held up to its wait limit for a change.
+	return (r.Method == http.MethodPost && isMachineEventsWait(r.URL.Path)) || isReleaseDownload(r) || (r.Method == http.MethodPost && r.URL.Path == runtimewire.EdgeTunnelChangesPath)
 }
 
 // acceptsEventStream reports whether the client asked for a text/event-stream representation. It picks the
@@ -142,13 +148,89 @@ func acceptsEventStream(r *http.Request) bool {
 	return false
 }
 
+// vaultBodyTime is how long a request that carries a place's variables may take, by the size it announces.
+func vaultBodyTime(r *http.Request) time.Duration {
+	return vaultprotocol.UploadTime(min(r.ContentLength, vaultBodyLimit(r.URL.Path)))
+}
+
+// allowVaultBodyTime reads the body past the server-wide ReadTimeout; call it only after authentication.
+func allowVaultBodyTime(w http.ResponseWriter, r *http.Request) {
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(vaultBodyTime(r)))
+}
+
+// vaultSmallBody is the size up to which a body of variables needs no turn: what the other ENV routes take.
+const vaultSmallBody = 2 << 20
+
+// vaultUploadsPerAccount is how many large bodies of variables one account sends to this server at once. Two, so
+// that a retry does not wait for the connection it replaces.
+const vaultUploadsPerAccount = 2
+
+type vaultUploadTurns struct {
+	turns chan struct{}
+	users int
+}
+
+var (
+	vaultUploadsMu sync.Mutex
+	vaultUploads   = map[string]*vaultUploadTurns{}
+)
+
+// admitVaultUpload gives a signed-in account's body of variables its longer time. A large one waits for one of the
+// account's own turns, so no account holds up another or fills the server's memory. It is false when the request ended.
+func admitVaultUpload(w http.ResponseWriter, r *http.Request, account string) (release func(), ok bool) {
+	allowVaultBodyTime(w, r)
+	if r.ContentLength >= 0 && r.ContentLength <= vaultSmallBody {
+		return func() {}, true
+	}
+	vaultUploadsMu.Lock()
+	own := vaultUploads[account]
+	if own == nil {
+		own = &vaultUploadTurns{turns: make(chan struct{}, vaultUploadsPerAccount)}
+		vaultUploads[account] = own
+	}
+	own.users++
+	vaultUploadsMu.Unlock()
+	leave := func() {
+		vaultUploadsMu.Lock()
+		defer vaultUploadsMu.Unlock()
+		if own.users--; own.users == 0 {
+			delete(vaultUploads, account)
+		}
+	}
+	select {
+	case own.turns <- struct{}{}:
+		return func() { <-own.turns; leave() }, true
+	case <-r.Context().Done():
+		leave()
+		return nil, false
+	}
+}
+
+// vaultBodyLimit is the body limit of a route that carries a place's variables, 0 for every other route.
+func vaultBodyLimit(path string) int64 {
+	switch {
+	case strings.HasPrefix(path, "/v1/environment/teams/") && strings.HasSuffix(path, "/rotate"):
+		return int64(vaultprotocol.TeamRotateBytes(environment.MaximumVaultTeamMembers()))
+	case strings.HasPrefix(path, "/v1/environment/scopes/") && strings.HasSuffix(path, "/records"), strings.HasPrefix(path, "/v1/environment/rotate-personal/"):
+		return environment.MaximumVaultRecordsBodyBytes
+	}
+	return 0
+}
+
 func bodyLimit(limit int64, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestLimit := limit
-		if strings.HasPrefix(r.URL.Path, "/v1/environment-") || strings.Contains(r.URL.Path, "/environment-manifests/") {
+		if vault := vaultBodyLimit(r.URL.Path); vault > 0 {
+			requestLimit = vault
+		} else if strings.HasPrefix(r.URL.Path, "/v1/environment-") || strings.Contains(r.URL.Path, "/environment-manifests/") {
 			requestLimit = 3 << 20
 		} else if strings.HasPrefix(r.URL.Path, "/v1/environment/") {
 			requestLimit = 2 << 20
+		} else if strings.Contains(r.URL.Path, "/recording-key") || strings.Contains(r.URL.Path, "/recipes") || strings.Contains(r.URL.Path, "/env-vaults") {
+			requestLimit = 4 << 20 // a key sealed to 1,000 people or machines; each route has its own lower bound
+		}
+		if strings.HasPrefix(r.URL.Path, "/v1/team-inbox/") {
+			requestLimit = storedfiles.MaxMetadataBytes // the parts and 128 machines' keys of files that wait
 		}
 		if r.Body != nil && requestLimit > 0 {
 			r.Body = http.MaxBytesReader(w, r.Body, requestLimit)
@@ -372,9 +454,29 @@ var signInRoutes = map[string]bool{
 	"POST /v1/operator/email":          true,
 	"POST /v1/operator/setup":          true,
 	// Second-factor codes are guessable at six digits, so they are limited like passwords.
-	"POST /v1/operator/mfa/verify":         true,
-	"POST /v1/operator/mfa/enroll/confirm": true,
-	"POST /v1/operator/mfa/recovery-codes": true,
+	"POST /v1/operator/mfa/verify":          true,
+	"POST /v1/operator/mfa/enroll/confirm":  true,
+	"POST /v1/operator/mfa/recovery-codes":  true,
+	"POST /v1/operator/mfa/replace":         true,
+	"POST /v1/operator/mfa/replace/confirm": true,
+	"POST /v1/operator/password":            true,
+	// Sign-in with this server's own accounts (own_accounts_handlers.go): every attempt at a password, a code or a link.
+	"POST /v1/auth/password/sign-in":             true,
+	"POST /v1/auth/password/sign-up":             true,
+	"POST /v1/auth/password/forgot":              true,
+	"PUT /v1/auth/password":                      true,
+	"POST /v1/auth/links/inspect":                true,
+	"POST /v1/auth/links/use":                    true,
+	"POST /v1/auth/second-factor/verify":         true,
+	"POST /v1/auth/second-factor/setup/confirm":  true,
+	"POST /v1/auth/second-factor/recovery-codes": true,
+	"POST /v1/auth/second-factor/turn-off":       true,
+	"POST /oauth2/register":                      true,
+	"GET /oauth2/authorize":                      true,
+	"POST /oauth2/token":                         true,
+	"POST /oauth2/revoke":                        true,
+	// Each join with a good token makes this server dial an address.
+	"POST /v1/selfhost/join": true, "POST /v1/selfhost/installation/join": true, "POST /v1/selfhost/installation/node": true, "POST /v1/selfhost/installation/pages": true,
 }
 
 // failureLimitedRoutes exchange a secret (enrollment token, pairing verifier, join code) before
@@ -383,7 +485,6 @@ var signInRoutes = map[string]bool{
 // "Protect Against Automated Attacks"; same Check-then-Allow-on-failure shape as apiTokenAuth).
 var failureLimitedRoutes = map[string]bool{
 	"POST /v1/machines/pairings":              true,
-	"POST /v1/machines/pairings/reset":        true,
 	"POST /v1/machines/pairings/owner":        true,
 	"POST /v1/machines/pairings/installation": true,
 	"POST /v1/helper-enrollments":             true,
@@ -427,7 +528,13 @@ func signInLimitWith(limiter *ratelimit.Limiter, renewals *renewalRefusals, next
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/helper-identity-renewals" && renewals.serve(w, r, next) {
 			return
 		}
-		if signInRoutes[r.Method+" "+r.URL.Path] {
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/recording-shares/") {
+			// Anybody may open a shared recording, and each open reaches its owner's machine.
+			if ok, wait := limiter.Allow("recording-share:" + limitedAddress(r)); !ok {
+				writeRateLimited(w, r, wait)
+				return
+			}
+		} else if signInRoutes[r.Method+" "+r.URL.Path] || strings.HasPrefix(r.URL.Path, "/v1/auth/providers/") {
 			if ok, wait := limiter.Allow("sign-in:" + limitedAddress(r)); !ok {
 				writeRateLimited(w, r, wait)
 				return

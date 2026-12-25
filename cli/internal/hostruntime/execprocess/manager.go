@@ -49,10 +49,6 @@ const (
 	StateSignaled   State = "signaled"
 	StateCanceled   State = "canceled"
 	StateFailed     State = "failed"
-
-	maximumProcessEnvironmentEntries    = 272
-	maximumProcessEnvironmentEntryBytes = 128 + 1 + 32_767
-	maximumProcessEnvironmentBytes      = 320 << 10
 )
 
 type State string
@@ -109,7 +105,7 @@ type Config struct {
 	// DetachedLinger is how long a command with no attached client keeps
 	// running; it outlasts the client's reattach window (pb exec: ~30 s).
 	DetachedLinger time.Duration
-	// Recordings records the commands started WithRecording; nil records none.
+	// Recordings records the commands started with recordings.WithRequest; nil records none.
 	Recordings *recordings.Service
 }
 
@@ -306,11 +302,15 @@ func (m *Manager) Start(ctx context.Context, request Request) (ExecutionService,
 	m.operations[request.OperationID] = execution
 	m.active++
 	m.mu.Unlock()
-	if record := RecordingRequest(ctx); record != nil {
+	if record := recordings.RequestFrom(ctx); record != nil {
 		// A rule recording that cannot start leaves the command unrecorded, as a terminal's; one asked for is never
 		// skipped silently.
-		if execution.startRecording(*record) != nil && record.Trigger == recordings.TriggerManual {
-			execution.finish(ctx, StateFailed, Result{ExitedAt: m.config.Clock()}, wire.ErrorUnavailable)
+		if err := execution.startRecording(*record); err != nil && record.Trigger == recordings.TriggerManual {
+			code := wire.ErrorUnavailable
+			if errors.Is(err, recordings.ErrStorage) {
+				code = wire.ErrorStorage
+			}
+			execution.finish(ctx, StateFailed, Result{ExitedAt: m.config.Clock()}, code)
 			return execution, false, nil
 		}
 	}
@@ -912,9 +912,6 @@ func (e *Execution) signalLocked() {
 }
 
 func validBaseEnvironment(values []string) bool {
-	if len(values) > maximumProcessEnvironmentEntries {
-		return false
-	}
 	seen := map[string]bool{}
 	total := 0
 	for _, entry := range values {
@@ -922,7 +919,7 @@ func validBaseEnvironment(values []string) bool {
 		key, value, ok := strings.Cut(entry, "=")
 		folded := envinject.FoldName(key)
 		// Base names come from the owner's own environment block, which holds names such as ProgramFiles(x86).
-		if !ok || key == "" || strings.ContainsAny(key, "\x00\r\n") || len(entry) > maximumProcessEnvironmentEntryBytes || total > maximumProcessEnvironmentBytes || strings.ContainsRune(value, '\x00') || seen[folded] {
+		if !ok || key == "" || strings.ContainsAny(key, "\x00\r\n") || len(entry) > pty.MaximumProcessEnvironmentEntryBytes || total > pty.MaximumProcessEnvironmentBytes || strings.ContainsRune(value, '\x00') || seen[folded] {
 			return false
 		}
 		seen[folded] = true

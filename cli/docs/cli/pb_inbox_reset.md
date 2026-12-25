@@ -4,9 +4,9 @@ Restore the default Inbox directory
 
 ### Synopsis
 
-Restore the default receiving directory, ~/Paperboat/Inbox, for future files. Files already
-delivered stay where they are, and the account's team request policy is unchanged. Use
-pb inbox set to choose another directory.
+Restore the default receiving directory for future files: Paperboat in your Downloads folder,
+~/Paperboat/Inbox on a Mac. Files already delivered stay where they are, and the account's
+team request policy is unchanged. Use pb inbox set to choose another directory.
 
 JSON output is supported with --json.
 

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
@@ -268,6 +270,13 @@ func runHostChild(command *cobra.Command) error {
 				return 0, err
 			}
 			return work.OpenSSHStreams(ctx)
+		}
+		daemon.Whois = func(ctx context.Context, network string, address netip.AddrPort) (appidentity.Visitor, error) {
+			work, err := currentHostChildWork()
+			if err != nil {
+				return appidentity.Visitor{}, err
+			}
+			return work.Whois(ctx, network, address)
 		}
 		daemon.HostFileTransfers = func(ctx context.Context) (int, error) {
 			work, err := currentHostChildWork()

@@ -2,44 +2,66 @@ package activity
 
 import (
 	"context"
+	"strings"
+	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
 // PruneBatch bounds one prune transaction.
 const PruneBatch = 500
 
-// Prune deletes one bounded batch of events past their workspace plan's retention and reports
-// how many it deleted. It is the only deleter: the database refuses any other deletion and any
-// deletion of an event younger than the shortest retention (reject_audit_event_mutation).
+// trimBatch bounds the chunks one prune transaction rewrites, trimAfter is how long an expired event may stay in one: reads
+// leave it out at once, and a chunk that spans a week is rewritten once a day instead of every minute.
+const (
+	trimBatch = 50
+	trimAfter = 24 * time.Hour
+)
+
+// Pack moves events past audit.PackAfter into compressed chunks, one workspace a call, and reports how many it moved.
+func (s *Service) Pack(ctx context.Context) (int64, error) { return audit.Pack(ctx, s.db) }
+
+// Prune deletes one bounded batch of events past their workspace plan's retention, whole chunks of them included, and
+// reports how many rows and chunks it deleted. It is the only deleter: the database refuses any other deletion and any
+// deletion of an event younger than the shortest retention (reject_audit_event_mutation, reject_audit_chunk_mutation).
 func (s *Service) Prune(ctx context.Context) (int64, error) {
 	var deleted int64
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT set_config('paperboat.audit_prune','on',true)`); err != nil {
+		deleted = 0
+		var now time.Time
+		if err := tx.QueryRow(ctx, `SELECT now() FROM set_config('paperboat.audit_prune','on',true)`).Scan(&now); err != nil {
 			return err
 		}
-		// Everything past the longest retention; then personal workspaces past Pro's; then
-		// personal workspaces on Free past Free's. Each uses its own index and is bounded.
-		// The last is audit_retention_class()='free' as a set: the function ran once per paid event on every prune.
-		free, pro, team := s.cfg.AuditRetentionFree.Seconds(), s.cfg.AuditRetentionPro.Seconds(), s.cfg.AuditRetentionTeam.Seconds()
+		// Everything past the longest retention; then personal workspaces past Pro's; then personal workspaces on Free past
+		// Free's. The last is audit_retention_class()='free' as a set: the function ran once per paid event on every prune.
 		for _, step := range []struct {
-			query  string
-			cutoff float64
+			workspaces string
+			retention  time.Duration
 		}{
-			{`DELETE FROM audit_events WHERE id IN (SELECT id FROM audit_events WHERE created_at < now()-make_interval(secs=>$1)
- ORDER BY created_at, id LIMIT $2 FOR UPDATE SKIP LOCKED)`, team},
-			{`DELETE FROM audit_events WHERE id IN (SELECT id FROM audit_events WHERE activity_workspace_id LIKE 'personal:%'
- AND created_at < now()-make_interval(secs=>$1) ORDER BY created_at, id LIMIT $2 FOR UPDATE SKIP LOCKED)`, pro},
-			{`DELETE FROM audit_events WHERE id IN (SELECT id FROM audit_events WHERE activity_workspace_id LIKE 'personal:%'
- AND created_at < now()-make_interval(secs=>$1) AND activity_workspace_id NOT IN (SELECT 'personal:'||w.user_id FROM billing_workspaces w WHERE w.team_id IS NULL AND w.user_id IS NOT NULL
-  AND billing_workspace_paid_until(w)>now())
- ORDER BY created_at, id LIMIT $2 FOR UPDATE SKIP LOCKED)`, free},
+			{`true`, s.cfg.AuditRetentionTeam},
+			{`{workspace} LIKE 'personal:%'`, s.cfg.AuditRetentionPro},
+			{`{workspace} LIKE 'personal:%' AND {workspace} NOT IN (SELECT 'personal:'||w.user_id FROM billing_workspaces w WHERE w.team_id IS NULL AND w.user_id IS NOT NULL
+  AND billing_workspace_paid_until(w)>now())`, s.cfg.AuditRetentionFree},
 		} {
-			tag, err := tx.Exec(ctx, step.query, step.cutoff, PruneBatch)
-			if err != nil {
+			cutoff := now.Add(-step.retention)
+			for _, query := range []string{
+				`DELETE FROM audit_events WHERE cursor_sequence IN (SELECT cursor_sequence FROM audit_events WHERE created_at<$1 AND ` +
+					strings.ReplaceAll(step.workspaces, "{workspace}", "activity_workspace_id") + ` ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)`,
+				`DELETE FROM audit_chunks WHERE id IN (SELECT id FROM audit_chunks WHERE first_at<$1 AND last_at<$1 AND ` +
+					strings.ReplaceAll(step.workspaces, "{workspace}", "workspace_id") + ` ORDER BY first_at LIMIT $2 FOR UPDATE SKIP LOCKED)`,
+			} {
+				tag, err := tx.Exec(ctx, query, cutoff, PruneBatch)
+				if err != nil {
+					return err
+				}
+				deleted += tag.RowsAffected()
+			}
+			if _, err := audit.RewriteChunksTx(ctx, tx, func(e *audit.Row) bool { return !e.CreatedAt.Before(cutoff) },
+				`first_at<$1 AND last_at>=$2 AND `+strings.ReplaceAll(step.workspaces, "{workspace}", "workspace_id")+` ORDER BY first_at LIMIT $3`,
+				cutoff.Add(-trimAfter), cutoff, trimBatch); err != nil {
 				return err
 			}
-			deleted += tag.RowsAffected()
 		}
 		return nil
 	})

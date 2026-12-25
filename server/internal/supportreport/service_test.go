@@ -182,12 +182,12 @@ func TestCaptureFailureRetainsSafeCauseWhenSentryIsDisabled(t *testing.T) {
 	defer s.Close()
 	s.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ref := NewReference()
-	ctx, finish := s.Begin(context.Background(), "http_previews", ref, "")
+	ctx, finish := s.Begin(context.Background(), "http_tunnels", ref, "")
 	finish("failed")
 	ctx = WithFailureIdentity(ctx, "user_a", "request_42")
 	ctx = serverdiagnostics.WithCorrelationID(ctx, "request_42")
 	wrapped := &privateDiagnosticError{cause: syscall.ETIMEDOUT}
-	fault := CaptureFromContext(ctx, "paperboat-server", "http_previews", "http_handler", "billing_unavailable", WithDiagnosticStatus(http.StatusServiceUnavailable, wrapped))
+	fault := CaptureFromContext(ctx, "paperboat-server", "http_tunnels", "http_handler", "billing_unavailable", WithDiagnosticStatus(http.StatusServiceUnavailable, wrapped))
 	if fault.ErrorMessage != "HTTP response failed: <redacted> diagnostic text: connection timed out" || fault.SupportReference != ref || fault.CorrelationID != "request_42" || fault.Cause != "network_timeout" {
 		t.Fatalf("capture lost safe cause/correlation or leaked error text: %+v", fault)
 	}
@@ -209,9 +209,9 @@ func TestExpectedRetryable503IsPersistedWithoutSentryException(t *testing.T) {
 	}
 	defer s.Close()
 	s.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
-	ctx, finish := s.Begin(context.Background(), "http_previews", NewReference(), "")
+	ctx, finish := s.Begin(context.Background(), "http_tunnels", NewReference(), "")
 	finish("failed")
-	fault := CaptureFromContext(ctx, "paperboat-server", "http_previews", "http_handler", "edge_admission_unavailable", WithExpectedRetryableStatus(http.StatusServiceUnavailable, syscall.ETIMEDOUT))
+	fault := CaptureFromContext(ctx, "paperboat-server", "http_tunnels", "http_handler", "edge_admission_unavailable", WithExpectedRetryableStatus(http.StatusServiceUnavailable, syscall.ETIMEDOUT))
 	queued := <-s.queue
 	if fault.Cause != "network_timeout" || fault.HTTPStatus != http.StatusServiceUnavailable || fault.Severity != "warning" {
 		t.Fatalf("expected retryable response lost diagnostic metadata: %+v", fault)
@@ -327,7 +327,7 @@ func TestCaptureFromContextWithoutReporterLogsSafeProjectionAndSource(t *testing
 	ctx := serverdiagnostics.WithCorrelationID(context.Background(), "request_fallback_42")
 	ctx = WithFailureIdentity(ctx, "user_a", "request_fallback_42", NewReference())
 	err := &privateDiagnosticError{cause: syscall.ETIMEDOUT}
-	fault := CaptureFromContext(ctx, "paperboat-server", "http_previews", "http_handler", "internal_error", WithDiagnosticStatus(http.StatusServiceUnavailable, err))
+	fault := CaptureFromContext(ctx, "paperboat-server", "http_tunnels", "http_handler", "internal_error", WithDiagnosticStatus(http.StatusServiceUnavailable, err))
 	if fault.ErrorMessage != "HTTP response failed: <redacted> diagnostic text: connection timed out" || fault.Cause != "network_timeout" || fault.HTTPStatus != http.StatusServiceUnavailable || fault.CorrelationID != "request_fallback_42" {
 		t.Fatalf("local fallback lost safe cause/correlation or leaked private error text: %+v", fault)
 	}

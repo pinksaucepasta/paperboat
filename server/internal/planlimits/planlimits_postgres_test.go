@@ -12,6 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 func testStore(t *testing.T) *db.DB {
@@ -115,22 +117,16 @@ func TestMachineLimitsAtTheirBoundariesPostgres(t *testing.T) {
 	if u := usage[Machines]; u.Used != 150 || u.Limit != nil {
 		t.Fatalf("team usage %+v, want 150 used and no advertised limit", u)
 	}
-	limits := config.Default().Billing.Limits
-	limits.Machines.TeamCeiling = 150
-	Configure(limits, "")
-	t.Cleanup(func() { Configure(config.Default().Billing.Limits, "") })
+	limits.SetForTest(t, limits.Team, func(l *limits.Limits) { l.Machines = 150 })
 	refused(t, check(t, store, Scope{Team: team}, Machines), Team, 150)
 }
 
-// Previews and tunnels count together, only while active; open browser terminals count distinct
+// Temporary and lasting tunnels count together, only while active; an ended or expired one never counts; open browser terminals count distinct
 // terminal sessions, so a reconnect or another viewer of an open terminal is always admitted.
 func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	limits := config.Default().Billing.Limits
-	limits.Publications.Free, limits.BrowserTerminals.Free = 2, 1
-	Configure(limits, "")
-	t.Cleanup(func() { Configure(config.Default().Billing.Limits, "") })
+	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications, l.BrowserTerminals = 2, 1 })
 	x := fmt.Sprint(time.Now().UnixNano())
 	user, machine := "pl_pu_"+x, "pl_pm_"+x
 	exec := func(q string, args ...any) {
@@ -141,7 +137,7 @@ func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		bg := context.Background()
-		for _, q := range []string{`DELETE FROM paperboat.native_usage_authorities WHERE machine_id=$1`, `DELETE FROM paperboat.preview_leases WHERE owner_machine_id=$1`, `DELETE FROM paperboat.tunnels WHERE created_by_host_id=$1`, `DELETE FROM paperboat.user_machines WHERE id=$1`} {
+		for _, q := range []string{`DELETE FROM paperboat.native_usage_authorities WHERE machine_id=$1`, `DELETE FROM paperboat.tunnels WHERE created_by_host_id=$1`, `DELETE FROM paperboat.user_machines WHERE id=$1`} {
 			_, _ = store.SQL().ExecContext(bg, q, machine)
 		}
 		_, _ = store.SQL().ExecContext(bg, `DELETE FROM paperboat.users WHERE id=$1`, user)
@@ -150,19 +146,23 @@ func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$1,'pl-pub','linux','amd64','/w','online','occupied')`, machine, user)
 	exec(`UPDATE paperboat.user_machines SET online=true WHERE id=$1`, machine)
 	personal := Scope{Account: user}
-	preview := func(id, state string) {
+	past := time.Now().Add(-time.Minute)
+	leased := func(name string, l testutil.LeasedTunnel) {
 		t.Helper()
-		exec(`INSERT INTO paperboat.preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,lease_deadline,owner_session_kind,terminal_state,stopped_at)
- VALUES($1,$5,$2,$2,$3,'s','http','127.0.0.1:1',now()+interval '1 hour','foreground',$4,CASE WHEN $4='active' THEN NULL ELSE now() END)`, id, user, machine, state, "https://plpv"+fmt.Sprint(len(id))+"-"+x+".preview.example.test")
+		l.ID, l.Host, l.Account, l.Machine = "pl_"+name+"_"+x, "pl-"+name+"-"+x+".tunnels.example.test", user, machine
+		l.Insert(t, store.SQL())
 	}
-	preview("pl_pv_stopped_"+x, "stopped")
-	preview("pl_pv_live_"+x, "active")
+	leased("stopped", testutil.LeasedTunnel{EndReason: "stopped"})
+	// Ran out, and the worker has not deleted them yet: they serve nothing any more, so they hold no place.
+	leased("lapsed", testutil.LeasedTunnel{Created: past.Add(-time.Hour), Deadline: past})
+	leased("expired", testutil.LeasedTunnel{Created: past.Add(-time.Hour), Deadline: past, Expires: past})
+	leased("live", testutil.LeasedTunnel{})
 	if err := check(t, store, personal, Publications); err != nil {
-		t.Fatalf("one active preview of 2: %v", err)
+		t.Fatalf("one running temporary tunnel of 2: %v", err)
 	}
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state) VALUES($1,$2,'t',$5,$4,$3,$2,'active')`, "pl_tn_"+x, user, machine, "https://pltn-"+x+".tunnel.example.test", "endpoint_"+uuid.NewString())
 	refused(t, check(t, store, personal, Publications), Free, 2)
-	// Only live counts (user rule): with the machine offline its preview and tunnel serve nothing.
+	// Only live counts (user rule): with the machine offline its tunnels serve nothing.
 	exec(`UPDATE paperboat.user_machines SET online=false,state='offline' WHERE id=$1`, machine)
 	if err := check(t, store, personal, Publications); err != nil {
 		t.Fatalf("publications of an offline machine counted: %v", err)
@@ -198,12 +198,12 @@ func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 	}
 	refused(t, browser("term_b_"+x), Free, 1)
 
-	// A workspace on its own edges has no plan limit on previews and tunnels, only the internal ceiling (config, never a plan limit).
+	// A workspace on its own edges has no limit on tunnels.
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state) VALUES($1,$2,'t',$5,$4,$3,$2,'active')`, "pl_tn2_"+x, user, machine, "https://pltn2-"+x+".tunnel.example.test", "endpoint_"+uuid.NewString())
 	refused(t, check(t, store, personal, Publications), Free, 2)
 	exec(`INSERT INTO paperboat.selfhost_pool_policies(capability,mode,scope_kind,scope_id,installation_ids) VALUES('tunnel','self-hosted-only','account',$1,'{}')`, user)
 	if err := check(t, store, personal, Publications); err != nil {
-		t.Fatalf("a self-hosted workspace was limited to its plan's previews and tunnels: %v", err)
+		t.Fatalf("a self-hosted workspace was limited to its plan's tunnels: %v", err)
 	}
 	// Browser terminals always go through Paperboat's edges: the plan's limit still applies on your own edges.
 	refused(t, browser("term_b_"+x), Free, 1)
@@ -219,7 +219,7 @@ func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 		}
 		return out[kind]
 	}
-	for _, kind := range []Kind{Publications, PublicTCP, PublicUDP} {
+	for _, kind := range []Kind{Publications, RawTunnels} {
 		if u := usage(kind); u.Limit != nil || !u.SelfHosted {
 			t.Fatalf("%s usage on its own edges = %+v, want no limit and self_hosted", kind, u)
 		}
@@ -230,22 +230,13 @@ func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 	if u := usage(Machines); u.Limit == nil || u.SelfHosted {
 		t.Fatalf("machines are not an edge limit: %+v", u)
 	}
-	// The ceiling still protects the database: set tiny here, it refuses the next one.
-	ceiling := limits
-	ceiling.SelfHostedCeiling = 1
-	Configure(ceiling, "")
-	var refusal *LimitError
-	if err := check(t, store, personal, Publications); !errors.As(err, &refusal) || refusal.Limit != 1 {
-		t.Fatalf("the internal ceiling did not apply: %v", err)
-	}
-	Configure(limits, "")
 	exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$1`, user)
 	refused(t, check(t, store, personal, Publications), Free, 2)
 }
 
-// Public raw-TCP tunnels (user decisions 2026-10-27, 2026-11-28): Free 0, Pro 10 per account, a team 10 per paid seat
-// pooled; only live ones count and a workspace on a self-hosted edge is not limited.
-func TestPublicTCPLimitsPostgres(t *testing.T) {
+// Tunnels with public TCP or UDP (user decisions 2026-11-28, 2026-12-23): Free 0, Pro 10 per account, a team 10 per paid seat
+// pooled, one count for both; only live ones count and a workspace on a self-hosted edge is not limited.
+func TestRawTunnelLimitsPostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
 	Configure(config.Default().Billing.Limits, "https://console.example.test/billing")
@@ -297,9 +288,9 @@ func TestPublicTCPLimitsPostgres(t *testing.T) {
 	}
 	personal := Scope{Account: user}
 	// Free includes none (user decision 2026-11-28): the first one is refused with limit 0.
-	refused(t, check(t, store, personal, PublicTCP), Free, 0)
+	refused(t, check(t, store, personal, RawTunnels), Free, 0)
 	var refusal *LimitError
-	if !errors.As(check(t, store, personal, PublicTCP), &refusal) || refusal.Code() != "public_tcp_limit_reached" || refusal.BillingURL == "" {
+	if !errors.As(check(t, store, personal, RawTunnels), &refusal) || refusal.Code() != "raw_tunnels_limit_reached" || refusal.BillingURL == "" {
 		t.Fatalf("refusal %+v", refusal)
 	}
 	// One made before the decision keeps existing (it is counted as used) and new ones stay refused.
@@ -309,11 +300,11 @@ func TestPublicTCPLimitsPostgres(t *testing.T) {
 		if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) { out, err = UsageTx(ctx, tx, personal); return }); err != nil {
 			t.Fatal(err)
 		}
-		return out[PublicTCP]
+		return out[RawTunnels]
 	}(); u.Used != 1 || u.Limit == nil || *u.Limit != 0 {
 		t.Fatalf("Free usage with a pre-existing tunnel %+v, want 1 of 0", u)
 	}
-	refused(t, check(t, store, personal, PublicTCP), Free, 0)
+	refused(t, check(t, store, personal, RawTunnels), Free, 0)
 	// No change for private access and public HTTP on Free: a tcp_private route is never counted and a new
 	// tunnel (HTTP) still fits the publications limit.
 	exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id)
@@ -323,7 +314,7 @@ func TestPublicTCPLimitsPostgres(t *testing.T) {
 		if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) { out, err = UsageTx(ctx, tx, personal); return }); err != nil {
 			t.Fatal(err)
 		}
-		return out[PublicTCP]
+		return out[RawTunnels]
 	}(); u.Used != 1 {
 		t.Fatalf("a private TCP route counted as public TCP: %+v", u)
 	}
@@ -331,60 +322,76 @@ func TestPublicTCPLimitsPostgres(t *testing.T) {
 		t.Fatalf("a public HTTP tunnel on Free was refused: %v", err)
 	}
 	exec(`DELETE FROM paperboat.tunnel_routes WHERE id='rte_private_'||$1`, first)
-	// UDP has its own count and limit, also on the number a TCP tunnel uses (user decision 2026-12-22).
-	exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id,public_tcp_listener_id,public_tcp_port,idle_timeout_ms)
- SELECT 'rte_udp_'||$1,$1,'udp','udp','managed',match_hostname,'udp','127.0.0.1:2',false,$2,$2,'listener_udp_'||$1,public_tcp_port,300000 FROM paperboat.tunnel_routes WHERE id='rte_'||$1`, first, user)
-	counts := func() [2]int {
+	// TCP and UDP on one tunnel count once, and so does UDP alone (user decision 2026-12-23).
+	addUDP := func(id string) {
+		t.Helper()
+		exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id,public_tcp_listener_id,public_tcp_port,idle_timeout_ms)
+ SELECT 'rte_udp_'||$1,$1,'udp','udp','managed',match_hostname,'udp','127.0.0.1:2',false,$2,$2,'listener_udp_'||$1,public_tcp_port,300000 FROM paperboat.tunnel_routes WHERE id='rte_'||$1`, id, user)
+	}
+	used := func() int {
 		t.Helper()
 		var out map[Kind]Usage
 		if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) { out, err = UsageTx(ctx, tx, personal); return }); err != nil {
 			t.Fatal(err)
 		}
-		return [2]int{out[PublicTCP].Used, out[PublicUDP].Used}
+		return out[RawTunnels].Used
 	}
-	if used := counts(); used != [2]int{1, 1} {
-		t.Fatalf("one TCP and one UDP tunnel count as %v", used)
-	}
-	if err := check(t, store, personal, PublicUDP); !errors.As(err, &refusal) || refusal.Code() != "public_udp_limit_reached" || refusal.Limit != 0 {
-		t.Fatalf("public UDP on Free: %v", err)
+	addUDP(first)
+	if n := used(); n != 1 {
+		t.Fatalf("a tunnel with TCP and UDP counts as %d", n)
 	}
 	exec(`UPDATE paperboat.tunnel_routes SET desired_state='deleted',deleted_at=now() WHERE id='rte_'||$1`, first)
-	if used := counts(); used != [2]int{0, 1} {
-		t.Fatalf("one UDP tunnel alone counts as %v", used)
+	if n := used(); n != 1 {
+		t.Fatalf("a tunnel with UDP alone counts as %d", n)
+	}
+	// checkRoute is the check a new public TCP or UDP route of the tunnel meets.
+	checkRoute := func(scope Scope, id string) error {
+		return store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return CheckRawTunnelTx(ctx, tx, scope, id) })
+	}
+	if err := checkRoute(personal, first); err != nil {
+		t.Fatalf("a second route on a counted tunnel was refused: %v", err)
 	}
 	// Only live ones count on Pro below: delete the pre-existing one.
 	exec(`UPDATE paperboat.tunnel_routes SET desired_state='deleted',deleted_at=now() WHERE tunnel_id=$1`, first)
 	// Free on a self-hosted tunnel edge (the workspace edge mode decides where its tunnels are served; a
 	// self-host placement exists only in that mode): public TCP is allowed on any plan, not counted.
 	tunnelTCP("")
-	refused(t, check(t, store, personal, PublicTCP), Free, 0)
+	refused(t, check(t, store, personal, RawTunnels), Free, 0)
+	refused(t, checkRoute(personal, first), Free, 0) // its routes are gone
 	exec(`INSERT INTO paperboat.selfhost_pool_policies(capability,mode,scope_kind,scope_id,installation_ids) VALUES('tunnel','self-hosted-only','account',$1,'{}')`, user)
-	if err := check(t, store, personal, PublicTCP); err != nil {
+	if err := checkRoute(personal, "a new tunnel"); err != nil {
 		t.Fatalf("a self-hosted workspace was limited: %v", err)
 	}
+	exec(`UPDATE paperboat.tunnels SET desired_state='active' WHERE account_id=$1`, user)
 	exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$1`, user)
 	// Pro: 10 per account.
 	exec(`INSERT INTO paperboat.billing_workspaces(id,user_id,provider_customer_id,provider_subscription_id,product_code,state,quantity,period_start,period_end) VALUES($1,$2,$3,$4,'pro-month','active',1,now()-interval '1 hour',now()+interval '1 hour')`, "bw_p_"+x, user, "cus_"+x, "sub_"+x)
-	for i := 0; i < 8; i++ {
-		tunnelTCP("")
+	for i := range 8 {
+		id := tunnelTCP("")
+		if i%2 == 0 { // some with both, some with UDP alone
+			addUDP(id)
+		}
+		if i%4 == 0 {
+			exec(`UPDATE paperboat.tunnel_routes SET desired_state='deleted',deleted_at=now() WHERE id='rte_'||$1`, id)
+		}
 	}
-	if err := check(t, store, personal, PublicTCP); err != nil {
+	if err := check(t, store, personal, RawTunnels); err != nil {
 		t.Fatalf("9 of 10 on Pro: %v", err)
 	}
-	tunnelTCP("")
-	refused(t, check(t, store, personal, PublicTCP), Pro, 10)
-	if err := check(t, store, personal, PublicUDP); err != nil {
-		t.Fatalf("a full TCP limit refused UDP: %v", err)
+	tenth := tunnelTCP("")
+	refused(t, checkRoute(personal, "the 11th tunnel"), Pro, 10)
+	if err := checkRoute(personal, tenth); err != nil {
+		t.Fatalf("a UDP route on a tunnel with TCP was refused at the limit: %v", err)
 	}
 	// Only live ones count: a tunnel of an offline machine serves nothing.
 	exec(`UPDATE paperboat.user_machines SET online=false WHERE id=$1`, machine)
-	if err := check(t, store, personal, PublicTCP); err != nil {
+	if err := check(t, store, personal, RawTunnels); err != nil {
 		t.Fatalf("a tunnel of an offline machine counted: %v", err)
 	}
 	exec(`UPDATE paperboat.user_machines SET online=true WHERE id=$1`, machine)
 	// No change for paid public TCP on a self-hosted edge: Pro at its limit is still allowed there.
 	exec(`INSERT INTO paperboat.selfhost_pool_policies(capability,mode,scope_kind,scope_id,installation_ids) VALUES('tunnel','self-hosted-only','account',$1,'{}')`, user)
-	if err := check(t, store, personal, PublicTCP); err != nil {
+	if err := check(t, store, personal, RawTunnels); err != nil {
 		t.Fatalf("Pro on a self-hosted edge was limited: %v", err)
 	}
 	exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$1`, user)
@@ -398,7 +405,7 @@ func TestPublicTCPLimitsPostgres(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		return out[PublicTCP]
+		return out[RawTunnels]
 	}
 	if u := usage(personal); u.Used != 10 || u.Limit == nil || *u.Limit != 10 {
 		t.Fatalf("Pro usage %+v, want 10 of 10", u)
@@ -410,14 +417,11 @@ func TestPublicTCPLimitsPostgres(t *testing.T) {
 	for i := 0; i < 19; i++ {
 		tunnelTCP(team)
 	}
-	if err := check(t, store, teamScope, PublicTCP); err != nil {
+	if err := check(t, store, teamScope, RawTunnels); err != nil {
 		t.Fatalf("19 of 20 on a two-seat team: %v", err)
 	}
 	tunnelTCP(team)
-	refused(t, check(t, store, teamScope, PublicTCP), Team, 20)
-	if err := check(t, store, teamScope, PublicUDP); err != nil {
-		t.Fatalf("a full TCP pool refused UDP: %v", err)
-	}
+	refused(t, check(t, store, teamScope, RawTunnels), Team, 20)
 	if u := usage(Scope{Team: team}); u.Used != 20 || u.Limit == nil || *u.Limit != 20 {
 		t.Fatalf("team usage %+v, want 20 of 20 (10 per paid seat)", u)
 	}
@@ -425,7 +429,7 @@ func TestPublicTCPLimitsPostgres(t *testing.T) {
 	if u := usage(Scope{Team: team}); u.Limit != nil {
 		t.Fatalf("a self-hosted team is not limited, usage %+v", u)
 	}
-	if err := check(t, store, teamScope, PublicTCP); err != nil {
+	if err := check(t, store, teamScope, RawTunnels); err != nil {
 		t.Fatalf("a team on a self-hosted edge was limited: %v", err)
 	}
 	exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$1`, team)

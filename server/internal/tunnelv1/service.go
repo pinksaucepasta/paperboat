@@ -13,11 +13,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net"
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,7 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/naming"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelendpoint"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -49,16 +49,17 @@ type Service struct {
 // API is the narrow lifecycle surface consumed by the HTTP router. Route,
 // domain, connector, events, and logs remain separate follow-up boundaries.
 type API interface {
-	CreateTunnel(context.Context, previewtunnelapi.RequestContext, CreateTunnelRequest) (MutationResult, error)
-	MakePreviewPermanent(ctx context.Context, request previewtunnelapi.RequestContext, previewID, name string, input MutationInput) (MutationResult, error)
-	ListTunnels(context.Context, previewtunnelapi.RequestContext, string, int) (TunnelPage, error)
-	GetTunnel(context.Context, previewtunnelapi.RequestContext, string) (TunnelView, error)
-	PatchTunnel(context.Context, previewtunnelapi.RequestContext, string, PatchTunnelRequest) (MutationResult, error)
-	CheckSubdomain(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, label string) (SubdomainCheck, error)
-	PauseTunnel(context.Context, previewtunnelapi.RequestContext, string, MutationInput) (MutationResult, error)
-	ResumeTunnel(context.Context, previewtunnelapi.RequestContext, string, MutationInput) (MutationResult, error)
-	DeleteTunnel(context.Context, previewtunnelapi.RequestContext, string, MutationInput) (MutationResult, error)
-	Status(context.Context, previewtunnelapi.RequestContext, string) (HealthView, error)
+	CreateTunnel(context.Context, tunnelapi.RequestContext, CreateTunnelRequest) (MutationResult, error)
+	MakeLasting(ctx context.Context, request tunnelapi.RequestContext, tunnelID, name string, input MutationInput) (MutationResult, error)
+	ListTunnels(context.Context, tunnelapi.RequestContext, string, int) (TunnelPage, error)
+	CountRunningTunnels(context.Context, tunnelapi.RequestContext) (*TunnelCounts, error)
+	GetTunnel(context.Context, tunnelapi.RequestContext, string) (TunnelView, error)
+	PatchTunnel(context.Context, tunnelapi.RequestContext, string, PatchTunnelRequest) (MutationResult, error)
+	CheckSubdomain(ctx context.Context, request tunnelapi.RequestContext, tunnelID, label, protocol string) (SubdomainCheck, error)
+	PauseTunnel(context.Context, tunnelapi.RequestContext, string, MutationInput) (MutationResult, error)
+	ResumeTunnel(context.Context, tunnelapi.RequestContext, string, MutationInput) (MutationResult, error)
+	DeleteTunnel(context.Context, tunnelapi.RequestContext, string, MutationInput) (MutationResult, error)
+	Status(context.Context, tunnelapi.RequestContext, string) (HealthView, error)
 }
 
 func NewService(repository TunnelRepository, config Config) (*Service, error) {
@@ -136,11 +137,19 @@ func ValidateCreateRequest(input CreateTunnelRequest) error {
 			return err
 		}
 	}
-	_, err := normalizeOriginRequest(input.Origin)
-	return err
+	origin, err := normalizeOriginRequest(input.Origin)
+	if err != nil {
+		return err
+	}
+	if input.UDPOrigin != nil {
+		if _, err := normalizeOriginRequest(*input.UDPOrigin); err != nil {
+			return err
+		}
+	}
+	return checkAddressChoice(input, origin.Scheme)
 }
 
-func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.RequestContext, input CreateTunnelRequest) (MutationResult, error) {
+func (s *Service) CreateTunnel(ctx context.Context, request tunnelapi.RequestContext, input CreateTunnelRequest) (MutationResult, error) {
 	if err := s.authorize(request, true, "write"); err != nil {
 		return MutationResult{}, err
 	}
@@ -166,6 +175,23 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		return MutationResult{}, err
 	}
 	input.Origin = origin
+	if err := checkAddressChoice(input, origin.Scheme); err != nil {
+		return MutationResult{}, err
+	}
+	if accessMode != AccessPublic && input.Region != "" {
+		return MutationResult{}, regionChoiceError{"A region can be chosen for public TCP and UDP tunnels only."}
+	}
+	if input.UDPOrigin != nil {
+		if origin, err = normalizeOriginRequest(*input.UDPOrigin); err != nil {
+			return MutationResult{}, err
+		}
+		input.UDPOrigin = &origin
+	}
+	if input.Subdomain != "" {
+		if err := validateSubdomain(input.Subdomain, s.reserved); err != nil {
+			return MutationResult{}, err
+		}
+	}
 	if input.ExpiresAt != nil && !input.ExpiresAt.After(now) {
 		return MutationResult{}, fmt.Errorf("%w: expires_at must be in the future", ErrInvalidInput)
 	}
@@ -186,6 +212,9 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 	endpoint, err := s.endpoint(name, endpointID)
 	if err != nil {
 		return MutationResult{}, fmt.Errorf("allocate stable tunnel endpoint: %w", err)
+	}
+	if input.Subdomain != "" {
+		endpoint = "https://" + addressHost(endpoint, input.Subdomain)
 	}
 	if err := validateStableEndpointForID(endpoint, endpointID); err != nil {
 		return MutationResult{}, err
@@ -218,27 +247,35 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		}
 		result, err := s.repository.Create(ctx, CreateRecord{
 			OperationID: operationID, TunnelID: tunnelID, StableEndpointID: endpointID, StableEndpoint: endpoint,
-			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin,
+			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin, UDPOrigin: input.UDPOrigin, Region: input.Region, ChosenAddress: input.Subdomain != "",
 			ExpiresAt: expiresAt, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash,
 			ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor), HostID: request.Actor.HostID,
 			RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID,
 			AuditEventID: auditID, PublicTCPPortMin: s.publicTCPPortMin, PublicTCPPortMax: s.publicTCPPortMax, NewID: s.newID,
 		})
 		if errors.Is(err, ErrEndpointConflict) {
+			if input.Subdomain != "" {
+				return MutationResult{}, ErrSubdomainTaken
+			}
 			continue
 		}
 		if err != nil {
 			return MutationResult{}, err
 		}
-		view := s.mutationView(result, request.RequestID)
-		// Best effort: the create is done; a failed read only leaves the field out (pb then says nothing extra).
-		views := []TunnelView{view.Tunnel}
-		if s.addViewFacts(ctx, "", views) == nil {
-			view.Tunnel.EffectiveAccess, view.Tunnel.UpgradeURL = views[0].EffectiveAccess, views[0].UpgradeURL
-		}
-		return view, nil
+		return s.describedMutation(ctx, result, request.RequestID), nil
 	}
 	return MutationResult{}, ErrEndpointConflict
+}
+
+// describedMutation is the mutation's view with who can open the tunnel now. Best effort: the change is done, and a failed
+// read only leaves the fields out.
+func (s *Service) describedMutation(ctx context.Context, result MutationRecord, requestID string) MutationResult {
+	view := s.mutationView(result, requestID)
+	if views, err := tunnelViews(ctx, s.repository, "", []dbsqlc.Tunnel{result.Tunnel}); err == nil {
+		view.Tunnel.EffectiveAccess, view.Tunnel.UpgradeURL, view.Tunnel.Region = views[0].EffectiveAccess, views[0].UpgradeURL, views[0].Region
+		view.Tunnel.AllowedViewers, view.Tunnel.OpenToAccessRules = views[0].AllowedViewers, views[0].OpenToAccessRules
+	}
+	return view
 }
 
 // defaultAccessMode is who can open a tunnel whose creator did not choose: the workspace policy's default_access.
@@ -260,15 +297,13 @@ func (s *Service) defaultAccessMode(ctx context.Context, account, scheme string)
 	return mode, err
 }
 
-func (s *Service) ListTunnels(ctx context.Context, request previewtunnelapi.RequestContext, rawCursor string, limit int) (TunnelPage, error) {
-	if _, selected := workspace.FromContext(ctx); !selected {
-		ctx = workspace.WithContext(ctx, workspace.Scope{ID: "personal"})
-	}
+func (s *Service) ListTunnels(ctx context.Context, request tunnelapi.RequestContext, rawCursor string, limit int) (TunnelPage, error) {
+	ctx = inWorkspace(ctx)
 	if err := s.authorize(request, false, "read"); err != nil {
 		return TunnelPage{}, err
 	}
-	if limit < 1 || limit > previewtunnelapi.MaximumPageLimit {
-		return TunnelPage{}, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidInput, previewtunnelapi.MaximumPageLimit)
+	if limit < 1 || limit > tunnelapi.MaximumPageLimit {
+		return TunnelPage{}, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidInput, tunnelapi.MaximumPageLimit)
 	}
 	var after *ListPosition
 	if strings.TrimSpace(rawCursor) != "" {
@@ -278,40 +313,42 @@ func (s *Service) ListTunnels(ctx context.Context, request previewtunnelapi.Requ
 		}
 		after = &position
 	}
-	rows, err := s.repository.List(ctx, request.Actor.AccountID, after, limit+1)
+	rows, err := s.repository.List(ctx, request.Actor.AccountID, after, limit)
 	if err != nil {
 		return TunnelPage{}, err
 	}
-	hasMore := len(rows) > limit
-	if hasMore {
-		rows = rows[:limit]
-	}
-	// A first page that is not full holds every tunnel, so its length is the total: no second pass over the policy function.
-	total := len(rows)
-	if hasMore || after != nil {
-		if total, err = s.repository.Count(ctx, request.Actor.AccountID); err != nil {
-			return TunnelPage{}, err
-		}
-	}
-	page := TunnelPage{Items: make([]TunnelView, 0, len(rows)), Total: total}
-	for _, row := range rows {
-		page.Items = append(page.Items, tunnelView(row))
-	}
-	if err := s.addViewFacts(ctx, "", page.Items); err != nil {
+	page := TunnelPage{Total: rows.Total, Counts: rows.Counts}
+	if page.Items, err = tunnelViews(ctx, s.repository, "", rows.Rows); err != nil {
 		return TunnelPage{}, err
 	}
-	if hasMore && len(rows) > 0 {
-		last := rows[len(rows)-1]
-		cursor, cursorErr := s.cursors.Encode(workspaceCursorPrincipal(ctx, request.Actor.AccountID), ListPosition{CreatedAt: last.CreatedAt, ID: last.ID})
-		if cursorErr != nil {
-			return TunnelPage{}, cursorErr
+	if rows.More && len(rows.Rows) > 0 {
+		last := rows.Rows[len(rows.Rows)-1]
+		position := ListPosition{CreatedAt: last.CreatedAt, ID: last.ID,
+			Paused: last.DesiredState == DesiredPaused && workspace.InventoryFiltersFromContext(ctx).State == StateCurrent}
+		if page.NextCursor, err = s.cursors.Encode(workspaceCursorPrincipal(ctx, request.Actor.AccountID), position); err != nil {
+			return TunnelPage{}, err
 		}
-		page.NextCursor = cursor
 	}
 	return page, nil
 }
 
-func (s *Service) GetTunnel(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID string) (TunnelView, error) {
+// CountRunningTunnels counts the live and the paused tunnels, whatever state the filters ask for.
+func (s *Service) CountRunningTunnels(ctx context.Context, request tunnelapi.RequestContext) (*TunnelCounts, error) {
+	if err := s.authorize(request, false, "read"); err != nil {
+		return nil, err
+	}
+	return s.repository.CountRunning(inWorkspace(ctx), request.Actor.AccountID)
+}
+
+// inWorkspace is the request's workspace, the personal one when it names none.
+func inWorkspace(ctx context.Context) context.Context {
+	if _, selected := workspace.FromContext(ctx); !selected {
+		return workspace.WithContext(ctx, workspace.Scope{ID: "personal"})
+	}
+	return ctx
+}
+
+func (s *Service) GetTunnel(ctx context.Context, request tunnelapi.RequestContext, tunnelID string) (TunnelView, error) {
 	if err := s.authorize(request, false, "read"); err != nil {
 		return TunnelView{}, err
 	}
@@ -324,50 +361,76 @@ func (s *Service) GetTunnel(ctx context.Context, request previewtunnelapi.Reques
 	if err != nil {
 		return TunnelView{}, err
 	}
-	views := []TunnelView{tunnelView(tunnel)}
-	if err := s.addViewFacts(ctx, viewer, views); err != nil {
+	views, err := tunnelViews(ctx, s.repository, viewer, []dbsqlc.Tunnel{tunnel})
+	if err != nil {
 		return TunnelView{}, err
+	}
+	if views[0].AccessChoices, err = s.repository.AccessChoices(ctx, viewer, tunnelID); err != nil {
+		return TunnelView{}, err
+	}
+	if !tunnel.OwnerTeamID.Valid { // "My team" is a choice for a team's tunnel
+		views[0].AccessChoices = slices.DeleteFunc(views[0].AccessChoices, func(choice string) bool { return choice == AccessTeam })
 	}
 	return views[0], nil
 }
 
-// addViewFacts sets, on the views, AddressChange (tunnels that are moving to a new address or whose last move failed)
-// and EffectiveAccess with UpgradeURL: a public tunnel with an HTTP route on the Free plan is signin_required_free
+// viewFactsReader is the part of Repository a view needs beyond its row.
+type viewFactsReader interface {
+	ViewFacts(ctx context.Context, accountIDs, tunnelIDs []string) (ViewFacts, error)
+}
+
+// tunnelViews describes the rows. It sets Target and RouteCount, AddressChange (tunnels that are moving to a new address or
+// whose last move failed) and EffectiveAccess with UpgradeURL: a public tunnel with an HTTP route on the Free plan is signin_required_free
 // (paperboat.workspace_navigation_gated, the edge snapshot's own test).
-// A page can hold tunnels of several owners (a team's, one shared with the viewer): each owner's are asked for together.
+// A page can hold tunnels of several owners (a team's, one shared with the viewer).
+//
+// Region is set on tunnels with public TCP or UDP ports.
+//
+// Lease and Domains are set on temporary tunnels.
 //
 // AttachedTeamIDs is set only on a tunnel the viewer owns; "" sets it on none.
-func (s *Service) addViewFacts(ctx context.Context, viewer string, views []TunnelView) error {
-	byOwner := map[string][]string{}
-	for i := range views {
-		byOwner[views[i].AccountID] = append(byOwner[views[i].AccountID], views[i].ID)
+func tunnelViews(ctx context.Context, repository viewFactsReader, viewer string, rows []dbsqlc.Tunnel) ([]TunnelView, error) {
+	views := make([]TunnelView, 0, len(rows))
+	for _, row := range rows {
+		views = append(views, tunnelView(row))
 	}
-	changes, gated, attached := map[string]tunnelshared.AddressChange{}, map[string]bool{}, map[string][]string{}
-	for owner, ids := range byOwner {
-		found, err := s.repository.ViewFacts(ctx, owner, ids)
-		if err != nil {
-			return err
-		}
-		maps.Copy(changes, found.AddressChanges)
-		maps.Copy(gated, found.NavigationGated)
-		maps.Copy(attached, found.AttachedTeams)
+	owners, ids := make([]string, len(rows)), make([]string, len(rows))
+	for i, row := range rows {
+		owners[i], ids[i] = row.AccountID, row.ID
+	}
+	facts, err := repository.ViewFacts(ctx, owners, ids)
+	if err != nil {
+		return nil, err
 	}
 	for i := range views {
 		views[i].EffectiveAccess, views[i].UpgradeURL = views[i].AccessMode, ""
-		if gated[views[i].ID] {
+		if facts.NavigationGated[views[i].ID] {
 			views[i].EffectiveAccess, views[i].UpgradeURL = tunnelshared.EffectiveAccessSignInFree, planlimits.BillingURL()
 		}
-		if change, ok := changes[views[i].ID]; ok {
+		if change, ok := facts.AddressChanges[views[i].ID]; ok {
 			views[i].AddressChange = &change
 		}
+		if region, ok := facts.EntryRegions[views[i].ID]; ok {
+			views[i].Region = &region.Region
+		}
+		if count, ok := facts.AllowedViewers[views[i].ID]; ok {
+			views[i].AllowedViewers = &count
+		}
+		views[i].OpenToAccessRules = facts.AccessRules[views[i].ID]
+		if found, ok := facts.Targets[views[i].ID]; ok {
+			views[i].Target, views[i].RouteCount, views[i].Protocols = &found.Target, found.Routes, found.Protocols
+		}
 		if views[i].AccountID == viewer {
-			views[i].AttachedTeamIDs = attached[views[i].ID]
+			views[i].AttachedTeamIDs = facts.AttachedTeams[views[i].ID]
+		}
+		if lease, ok := facts.Leases[views[i].ID]; ok {
+			lease.describe(&views[i], facts.LeaseDomains[views[i].ID])
 		}
 	}
-	return nil
+	return views, nil
 }
 
-func (s *Service) PatchTunnel(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID string, input PatchTunnelRequest) (MutationResult, error) {
+func (s *Service) PatchTunnel(ctx context.Context, request tunnelapi.RequestContext, tunnelID string, input PatchTunnelRequest) (MutationResult, error) {
 	if err := s.authorize(request, false, "write"); err != nil {
 		return MutationResult{}, err
 	}
@@ -375,11 +438,8 @@ func (s *Service) PatchTunnel(ctx context.Context, request previewtunnelapi.Requ
 	if scopeErr != nil {
 		return MutationResult{}, scopeErr
 	}
-	if shared && input.AccessMode != nil && strings.TrimSpace(*input.AccessMode) == AccessPublic {
-		return MutationResult{}, ErrMachinePublicationDenied
-	}
 	if shared && input.Subdomain != nil {
-		return MutationResult{}, previewtunnelapi.ErrForbidden // a machine grant manages a tunnel; its owner picks the address
+		return MutationResult{}, tunnelapi.ErrForbidden // a machine grant manages a tunnel; its owner picks the address
 	}
 	now := s.now().UTC()
 	if err := validateMutationInput(input.MutationInput, true); err != nil {
@@ -436,22 +496,22 @@ func (s *Service) PatchTunnel(ctx context.Context, request previewtunnelapi.Requ
 	if err != nil {
 		return MutationResult{}, err
 	}
-	return s.mutationView(result, request.RequestID), nil
+	return s.describedMutation(ctx, result, request.RequestID), nil
 }
 
-func (s *Service) PauseTunnel(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID string, input MutationInput) (MutationResult, error) {
+func (s *Service) PauseTunnel(ctx context.Context, request tunnelapi.RequestContext, tunnelID string, input MutationInput) (MutationResult, error) {
 	return s.transition(ctx, request, tunnelID, DesiredPaused, input)
 }
 
-func (s *Service) ResumeTunnel(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID string, input MutationInput) (MutationResult, error) {
+func (s *Service) ResumeTunnel(ctx context.Context, request tunnelapi.RequestContext, tunnelID string, input MutationInput) (MutationResult, error) {
 	return s.transition(ctx, request, tunnelID, DesiredActive, input)
 }
 
-func (s *Service) DeleteTunnel(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID string, input MutationInput) (MutationResult, error) {
+func (s *Service) DeleteTunnel(ctx context.Context, request tunnelapi.RequestContext, tunnelID string, input MutationInput) (MutationResult, error) {
 	return s.transition(ctx, request, tunnelID, DesiredDeleted, input)
 }
 
-func (s *Service) transition(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, desiredState string, input MutationInput) (MutationResult, error) {
+func (s *Service) transition(ctx context.Context, request tunnelapi.RequestContext, tunnelID, desiredState string, input MutationInput) (MutationResult, error) {
 	if err := s.authorize(request, false, "write"); err != nil {
 		return MutationResult{}, err
 	}
@@ -487,7 +547,7 @@ func (s *Service) transition(ctx context.Context, request previewtunnelapi.Reque
 	return s.mutationView(result, request.RequestID), nil
 }
 
-func (s *Service) Status(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID string) (HealthView, error) {
+func (s *Service) Status(ctx context.Context, request tunnelapi.RequestContext, tunnelID string) (HealthView, error) {
 	if err := s.authorize(request, false, "read"); err != nil {
 		return HealthView{}, err
 	}
@@ -531,7 +591,7 @@ func (s *Service) ReconcileExpired(ctx context.Context, input ExpiryReconcileReq
 		input.Now = s.now().UTC()
 	}
 	var err error
-	request := previewtunnelapi.RequestContext{RequestID: input.RequestID, CorrelationID: input.CorrelationID}
+	request := tunnelapi.RequestContext{RequestID: input.RequestID, CorrelationID: input.CorrelationID}
 	request, err = normalizeRequestContext(request, s.newID)
 	if err != nil {
 		return nil, err
@@ -573,8 +633,8 @@ func (s *Service) SettleAddressMoves(ctx context.Context, input ExpiryReconcileR
 	})
 }
 
-func (s *Service) authorize(request previewtunnelapi.RequestContext, requireHost bool, action string) error {
-	if err := previewtunnelapi.Authorize(request.Actor, previewtunnelapi.AccessRequest{
+func (s *Service) authorize(request tunnelapi.RequestContext, requireHost bool, action string) error {
+	if err := tunnelapi.Authorize(request.Actor, tunnelapi.AccessRequest{
 		AccountID: request.Actor.AccountID, Resource: "tunnels", Action: action, RequireHost: requireHost,
 	}); err != nil {
 		return err
@@ -583,14 +643,14 @@ func (s *Service) authorize(request previewtunnelapi.RequestContext, requireHost
 		// The machine verifier supplies one structural machine identity. Keep
 		// the two fields equal at this boundary so a caller cannot combine a
 		// valid host ID with an unrelated machine/session identity.
-		return previewtunnelapi.ErrHostActorRequired
+		return tunnelapi.ErrHostActorRequired
 	}
 	return nil
 }
 
 func (s *Service) mutationView(record MutationRecord, requestID string) MutationResult {
 	return MutationResult{
-		Tunnel: tunnelView(record.Tunnel), Operation: previewtunnelapi.OperationView(record.Operation, requestID),
+		Tunnel: tunnelView(record.Tunnel), Operation: tunnelapi.OperationView(record.Operation, requestID),
 		Replayed: record.Replayed, Changed: record.Changed,
 	}
 }
@@ -599,10 +659,10 @@ func tunnelView(row dbsqlc.Tunnel) TunnelView {
 	view := TunnelView{
 		Schema: Schema, Kind: "tunnel", ID: row.ID, AccountID: row.AccountID, Name: row.Name,
 		DesiredState: row.DesiredState, AccessMode: row.AccessMode, Generation: row.Generation,
-		ETag: previewtunnelapi.ETag("tunnel", row.ID, row.Generation), StableEndpointID: row.StableEndpointID,
+		ETag: tunnelapi.ETag("tunnel", row.ID, row.Generation), StableEndpointID: row.StableEndpointID,
 		StableEndpoint: row.StableEndpoint, CreatedByHostID: row.CreatedByHostID,
 		CreatedByActorID: row.CreatedByActorID, SummaryCode: row.SummaryCode,
-		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
+		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(), OwnerTeamID: row.OwnerTeamID.String,
 	}
 	if row.ExpiresAt.Valid {
 		expiresAt := row.ExpiresAt.Time.UTC()
@@ -871,7 +931,7 @@ func randomID(prefix string) (string, error) {
 
 func randomEndpointID() (string, error) { return randomID("endpoint") }
 
-func auditActorType(actor previewtunnelapi.Actor) string {
+func auditActorType(actor tunnelapi.Actor) string {
 	if strings.TrimSpace(actor.HostID) != "" {
 		return "host"
 	}
@@ -881,7 +941,7 @@ func auditActorType(actor previewtunnelapi.Actor) string {
 	return "user"
 }
 
-func auditActorIDForActor(actor previewtunnelapi.Actor) string {
+func auditActorIDForActor(actor tunnelapi.Actor) string {
 	if strings.TrimSpace(actor.HostID) != "" {
 		return actor.HostID
 	}
@@ -893,29 +953,22 @@ type requestContextIDFailure struct{ cause error }
 func (requestContextIDFailure) Error() string   { return "request context ID allocation failed" }
 func (e requestContextIDFailure) Unwrap() error { return e.cause }
 
-func normalizeRequestContext(request previewtunnelapi.RequestContext, newID func(prefix string) (string, error)) (previewtunnelapi.RequestContext, error) {
+func normalizeRequestContext(request tunnelapi.RequestContext, newID func(prefix string) (string, error)) (tunnelapi.RequestContext, error) {
 	if strings.TrimSpace(request.RequestID) == "" {
 		value, err := newID("request")
 		if err != nil {
-			return previewtunnelapi.RequestContext{}, requestContextIDFailure{cause: err}
+			return tunnelapi.RequestContext{}, requestContextIDFailure{cause: err}
 		}
 		request.RequestID = value
 	}
 	if strings.TrimSpace(request.CorrelationID) == "" {
 		value, err := newID("correlation")
 		if err != nil {
-			return previewtunnelapi.RequestContext{}, requestContextIDFailure{cause: err}
+			return tunnelapi.RequestContext{}, requestContextIDFailure{cause: err}
 		}
 		request.CorrelationID = value
 	}
 	return request, nil
-}
-
-func nullableStringValue(value sql.NullString) string {
-	if !value.Valid {
-		return ""
-	}
-	return value.String
 }
 
 func workspaceCursorPrincipal(ctx context.Context, account string) string {

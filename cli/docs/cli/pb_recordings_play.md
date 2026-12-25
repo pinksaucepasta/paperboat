@@ -7,8 +7,9 @@ Replay a recording in this terminal
 Replay one recording in this terminal at its recorded pace. --speed scales the pace and
 --idle-limit caps any pause between frames (default 2s); both must be positive. The replay
 is audited and needs your ENV vault unlocked; if it is locked the command says to run
-pb env unlock. --archive replays the archived copy in the team bucket instead of asking the
-machine, which is useful when the machine is offline.
+pb env unlock. A whole copy in the bucket is played first, else the
+machine's. --archive plays what the bucket holds of a recording that is not all there, for when
+the machine is offline.
 
 This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
 
@@ -27,7 +28,7 @@ pb recordings play <recording-id> [flags]
 ### Options
 
 ```
-      --archive               replay the copy in the team bucket instead of asking the machine
+      --archive               replay what the bucket holds, also when it is not the whole recording
   -h, --help                  help for play
       --idle-limit duration   longest pause between frames (default 2s)
       --speed float           playback speed (default 1)

@@ -73,7 +73,7 @@ def availability(pb, machine_id, mode):
 # A service is turned off on a machine by a deny rule in its owner's personal policy (src "*", dst the machine); the
 # deny beats the owner too. The deny is added to the saved policy and the saved version is restored afterwards.
 SERVICES = {'terminal': ('terminal', 'exec'), 'managed_ssh': ('managed_ssh',), 'files': ('files',),
-            'preview_tunnel': ('preview_manage', 'tunnel_manage', 'private_access')}
+            'tunnels': ('tunnel_manage', 'private_access')}
 
 
 def saved_policy(pb):

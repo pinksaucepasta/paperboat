@@ -23,7 +23,11 @@ type fakeBucket struct {
 	getURL    string // when set, PresignGet returns it for every key
 }
 
-func (b *fakeBucket) StoreFor(context.Context, *db.Tx, string) (teambucket.ObjectStore, error) {
+func (b *fakeBucket) ServerStore(context.Context, string) (teambucket.ObjectStore, error) {
+	return nil, teambucket.ErrNotFound
+}
+
+func (b *fakeBucket) OwnStore(context.Context, *db.Tx, string) (teambucket.ObjectStore, error) {
 	if b.prefix == "none" {
 		return nil, teambucket.ErrNotFound
 	}
@@ -39,6 +43,8 @@ func (b *fakeBucket) PresignGet(_ context.Context, key string, _ time.Duration) 
 	}
 	return shared.Authority{URL: "https://bucket.example.test/" + key + "?get"}, nil
 }
+func (b *fakeBucket) DefaultStorage() bool { return false }
+
 func (b *fakeBucket) Delete(_ context.Context, key string) error {
 	if b.deleteErr != nil {
 		return b.deleteErr
@@ -120,14 +126,22 @@ func TestPostgresRecordingsArchive(t *testing.T) {
 	if !strings.HasSuffix(strings.Split(out.Segments[1].URL, "?")[0], "/000001.seg") || !strings.HasSuffix(out.Segments[1].URL, "?get") {
 		t.Fatalf("segment urls = %+v", out.Segments)
 	}
+	// Asked for the whole recording, an unfinished copy is refused, and a refusal is no replay in the audit log.
+	whole := recording.ReplayRequest{Source: recording.SourceBucket, Complete: true}
+	if _, err := f.s.Replay(f.ctx, f.member, recID, whole); !errors.Is(err, ErrNotArchived) {
+		t.Fatalf("an unfinished copy asked for as whole = %v", err)
+	}
+	if _, err := f.s.Replay(f.ctx, f.member, recID, recording.ReplayRequest{Complete: true, CLIClientSessionID: "cli_" + f.member}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("complete without the bucket = %v", err)
+	}
 	var audited int
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='team.recording_replayed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'source'='bucket'`, f.team, f.member).Scan(&audited); err != nil || audited != 1 {
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.replayed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'source'='bucket'`, f.team, f.member).Scan(&audited); err != nil || audited != 1 {
 		t.Fatalf("bucket replay audit events = %d, %v", audited, err)
 	}
 	if err := f.s.Archived(f.ctx, f.prod, recID, 3); err != nil {
 		t.Fatal(err)
 	}
-	if out, err = f.s.Replay(f.ctx, f.member, recID, recording.ReplayRequest{Source: recording.SourceBucket}); err != nil || !out.Final || len(out.Segments) != 3 {
+	if out, err = f.s.Replay(f.ctx, f.member, recID, whole); err != nil || !out.Final || len(out.Segments) != 3 {
 		t.Fatalf("complete archive = %+v, %v", out, err)
 	}
 

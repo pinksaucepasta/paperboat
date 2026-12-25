@@ -44,7 +44,7 @@ WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHE
 		name, change, restore string
 		want                  error
 	}{
-		{"disabled receive", `UPDATE paperboat.user_machines SET configured_capabilities='{}' WHERE id=$1`, `UPDATE paperboat.user_machines SET configured_capabilities=ARRAY['terminal_host','file_receive','preview_launch'] WHERE id=$1`, ErrMachineCapabilityUnavailable},
+		{"disabled receive", `UPDATE paperboat.user_machines SET configured_capabilities='{}' WHERE id=$1`, `UPDATE paperboat.user_machines SET configured_capabilities=ARRAY['terminal_host','file_receive','tunnel_host'] WHERE id=$1`, ErrMachineCapabilityUnavailable},
 		{"unobserved receive", `UPDATE paperboat.user_machines SET observed_capabilities=ARRAY['terminal_host'] WHERE id=$1`, `UPDATE paperboat.user_machines SET observed_capabilities=configured_capabilities WHERE id=$1`, ErrMachineOffline},
 		{"offline", `UPDATE paperboat.user_machines SET online=false WHERE id=$1`, `UPDATE paperboat.user_machines SET online=true WHERE id=$1`, ErrMachineOffline},
 		{"released seat", `UPDATE paperboat.user_machines SET seat_state='released' WHERE id=$1`, `UPDATE paperboat.user_machines SET seat_state='occupied' WHERE id=$1`, ErrMachineOffline},

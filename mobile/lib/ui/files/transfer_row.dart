@@ -15,9 +15,10 @@ String transferWord(Transfer t, {bool download = false}) => switch (t.phase) {
   TransferPhase.preparing => 'Preparing',
   TransferPhase.sending => download ? 'Downloading' : 'Sending',
   TransferPhase.waiting => 'Waiting',
+  TransferPhase.done when t.link != null => 'Link ready',
   TransferPhase.done => download ? 'Downloaded' : 'Sent',
   TransferPhase.failed => 'Failed',
-  TransferPhase.cancelled => 'Cancelled',
+  TransferPhase.cancelled => 'Canceled',
 };
 
 /// "Transfers", with a way to take the finished ones off the list.
@@ -150,6 +151,12 @@ class TransferRow extends StatelessWidget {
               tooltip: 'Retry transfer',
               onPressed: () => _run(context, () => models.files.retry(tr.id)),
               icon: const Icon(Icons.refresh, size: 20),
+            )
+          else if (tr.link case final link?)
+            IconButton(
+              tooltip: 'Copy link',
+              onPressed: () => copyText(context, link.url, 'link'),
+              icon: const Icon(Icons.content_copy, size: 20),
             )
           else
             const SizedBox(width: Space.x4),

@@ -8,7 +8,7 @@ import (
 )
 
 // TokenScopeRowsTx checks an API token scope against the workspace's current policy (machine,
-// tag, preview and tunnel names) and returns its enforcement rows for api_token_scope_rules. For a creator who may not
+// tag and tunnel names) and returns its enforcement rows for api_token_scope_rules. For a creator who may not
 // read the policy, a name they cannot reach is refused as one that does not exist.
 func TokenScopeRowsTx(ctx context.Context, tx *db.Tx, w Workspace, creator string, scope []policy.ScopeEntry) ([]policy.Row, policy.Errors, error) {
 	cur, err := policyTx(ctx, tx, w)

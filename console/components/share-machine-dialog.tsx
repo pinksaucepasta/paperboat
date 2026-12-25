@@ -1,5 +1,6 @@
 "use client"
 
+import { WorkspacePicker } from "@/components/workspace-picker"
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
@@ -18,10 +19,10 @@ import { changeTeamMachine, moveMachine, teamMachinesQuery } from "@/lib/teams"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { NativeSelect } from "@/components/native-select"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
@@ -52,12 +53,15 @@ function useShareMachine(onDone: () => void) {
       const waiting = updated.machine_requests?.some((r) => r.machine_id === machine.id && r.state === "pending")
       if (waiting) toast.success(`${machine.alias} is waiting for an owner or admin of ${team.name}`)
       else
-        toast.success(move ? `${machine.alias} moved to ${team.name}` : `${machine.alias} is shared with ${team.name}`, {
-          action: {
-            label: "Set access",
-            onClick: () => router.push(`/team?team=${encodeURIComponent(team.id)}#machine-access`),
+        toast.success(
+          move ? `${machine.alias} moved to ${team.name}` : `${machine.alias} is shared with ${team.name}`,
+          {
+            action: {
+              label: "Set access",
+              onClick: () => router.push(`/team?team=${encodeURIComponent(team.id)}#machine-access`),
+            },
           },
-        })
+        )
       onDone()
     },
   })
@@ -75,7 +79,17 @@ function MembersGet({ team }: { team: Workspace | undefined }) {
   )
 }
 
-function ShareFooter({ share, onCancel, disabled, move }: { share: Share; onCancel: () => void; disabled: boolean; move?: boolean }) {
+function ShareFooter({
+  share,
+  onCancel,
+  disabled,
+  move,
+}: {
+  share: Share
+  onCancel: () => void
+  disabled: boolean
+  move?: boolean
+}) {
   // Done counts as busy: the button keeps its word while the dialog fades out.
   const busy = share.isPending || share.isSuccess
   return (
@@ -100,7 +114,9 @@ function ShareFooter({ share, onCancel, disabled, move }: { share: Share; onCanc
 /** Reads where the machine stands before the dialog opens (the pointer or focus is on its button). */
 export function useReadTeams() {
   const queryClient = useQueryClient()
-  const teams = useApiQuery(workspacesQuery).data?.filter((workspace) => workspace.kind === "team" && !needsSso(workspace))
+  const teams = useApiQuery(workspacesQuery).data?.filter(
+    (workspace) => workspace.kind === "team" && !needsSso(workspace),
+  )
   return () => teams?.forEach((team) => void queryClient.prefetchQuery(teamMachinesQuery(team.id)))
 }
 
@@ -207,11 +223,11 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
       {sharedRows && (
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium">Shared with</span>
-          <ul className="flex flex-col divide-y divide-divider">
+          <ul className="flex max-h-56 flex-col divide-y divide-divider overflow-y-auto">
             {loading && (
               <li className="flex min-h-11 items-center justify-between">
                 <Skeleton className="h-3.5 w-32" />
-                <Skeleton className="h-7 w-20" />
+                <Skeleton className="h-8 w-20" />
               </li>
             )}
             {already.map(({ team, waiting }) => (
@@ -245,28 +261,22 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
           <Field className="gap-1.5">
             <FieldLabel htmlFor="share-machine-team">Team</FieldLabel>
             {loading ? (
-              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-8 w-full" />
             ) : (
-              <NativeSelect
+              <WorkspacePicker
                 id="share-machine-team"
+                label="Team"
+                workspaces={offered.map((entry) => entry.team)}
                 value={team?.id ?? ""}
-                disabled={open.length === 0 || share.isPending}
-                onChange={(event) => {
-                  setChosen(event.target.value)
+                placeholder={open.length ? "Choose a team" : "No team can take it now"}
+                disabled={share.isPending}
+                note={(each) => offered.find((entry) => entry.team.id === each.id)?.refused}
+                unavailable={(each) => Boolean(offered.find((entry) => entry.team.id === each.id)?.refused)}
+                onChange={(next) => {
+                  setChosen(next)
                   share.reset()
                 }}
-              >
-                {!team && (
-                  <option value="" disabled>
-                    {open.length ? "Choose a team" : "No team can take it now"}
-                  </option>
-                )}
-                {offered.map(({ team, refused }) => (
-                  <option key={team.id} value={team.id} disabled={Boolean(refused)}>
-                    {refused ? `${team.name} (${refused})` : team.name}
-                  </option>
-                ))}
-              </NativeSelect>
+              />
             )}
             <MembersGet team={team} />
           </Field>
@@ -312,7 +322,8 @@ export function PickMachine({ team, onDone }: { team: Workspace; onDone: () => v
   )
   const loading = personal.isPending || !me || inTeam.isPending
 
-  if (personal.isError) return <LoadError what="your machines" error={personal.error} retry={() => personal.refetch()} />
+  if (personal.isError)
+    return <LoadError what="your machines" error={personal.error} retry={() => personal.refetch()} />
   if (!loading && !yours?.length)
     return (
       <p className="text-sm text-muted-foreground">
@@ -343,7 +354,7 @@ export function PickMachine({ team, onDone }: { team: Workspace; onDone: () => v
       <Field className="gap-1.5">
         <FieldLabel htmlFor="share-machine-machine">Machine</FieldLabel>
         {loading ? (
-          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-8 w-full" />
         ) : (
           <NativeSelect
             id="share-machine-machine"

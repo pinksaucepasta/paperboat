@@ -10,6 +10,7 @@ const sources = {
   keygen: "https://man.openbsd.org/ssh-keygen",
   openssh: "https://www.openssh.org/",
   portable: "https://www.openssh.org/portable.html",
+  windows: "https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-overview",
   vscode: "https://code.visualstudio.com/docs/remote/ssh",
   tmux: "https://man.openbsd.org/tmux",
   mosh: "https://mosh.org/",
@@ -38,15 +39,17 @@ const c = cells(sources, {
   env_secrets: ["With sops; you wire up delivery", "sops"],
   env_where: ["Wherever your scripts decrypt them", "sops"],
   config_sync: ["A dotfiles repo and your own scripts"],
-  preview_url: ["With ssh -R or frp on your server", "ssh"],
-  preview_inspect: ["No", "frp"],
-  preview_private: ["Yes, frp private proxies or ssh -L", "frp"],
+  tunnel_quick: ["With ssh -R or frp on your server", "ssh"],
+  tunnel_inspect: ["No", "frp"],
+  tunnel_private: ["Yes, frp private proxies or ssh -L", "frp"],
   tunnel_permanent: ["Yes, frp or rathole on your server", "frp"],
   tunnel_domains: ["Yes, frp custom domains and subdomains", "frp"],
   tunnel_protocols: ["TCP, UDP, HTTP and HTTPS with frp", "frp"],
   tunnel_dns: ["You add DNS records and certificates", "frp"],
   private_network: ["ssh -L and -J, host by host", "ssh"],
   private_names: ["No; host and port by hand", "ssh"],
+  network_subnet: ["With ssh -w tunnels, set up by hand", "ssh"],
+  network_exit: ["ssh -D, for apps that use SOCKS", "ssh"],
   no_client: ["Yes, plain ssh, with a reachable port", "ssh"],
   containers: ["Yes, plain sshd, with a reachable port", "sshd"],
   setup_one_line: ["Your own scripts"],
@@ -64,7 +67,8 @@ const c = cells(sources, {
   outage: ["Yes, no vendor service in the path"],
   updates: ["You patch each host yourself"],
   automation: ["Yes, ssh in scripts, with exit codes", "ssh"],
-  platforms: ["Unix-like OSes, and Cygwin on Windows", "portable"],
+  mcp: ["No", "openssh"],
+  platforms: ["Unix-like OSes; an optional feature on Windows", "windows"],
   pricing_model: ["Free software; you pay for servers", "openssh"],
   free_tier: ["Free and open source", "openssh"],
 })
@@ -73,7 +77,8 @@ export const diy: Product = {
   slug: "diy",
   label: "DIY",
   tagline: "Replace ssh, tmux, frp, sops and your scripts with one install.",
-  description: "Paperboat vs a DIY stack of ssh, tmux, frp and scripts: what you build yourself and what one install covers.",
+  description:
+    "Paperboat vs a DIY stack of ssh, tmux, frp and scripts: what you build yourself and what one install covers.",
   verdict:
     "A DIY stack is plain ssh through a jump host, tmux or mosh for sessions, scp and rsync for files, sops for secrets and frp for tunnels, each part chosen and run by you. Paperboat covers the same jobs in one install, and your ssh tools keep working with it.",
   pickThem: [
@@ -83,27 +88,39 @@ export const diy: Product = {
     "You prefer to pick each tool, such as mosh for roaming or sops for secrets.",
   ],
   pickUs: [
-    "You want sessions, files, secrets, tunnels and previews without wiring tools together.",
+    "You want sessions, files, secrets and tunnels without wiring tools together.",
     "You would rather not patch a jump host or place keys on every machine.",
     "You want recordings, roles and an audit log without building them.",
     "You work on Linux, macOS and Windows and want the same commands on each.",
   ],
   glance: [
-    { label: "Keeps running when you disconnect", them: c.terminal_persistent, us: "Yes, sessions keep running on the machine" },
+    {
+      label: "Keeps running when you disconnect",
+      them: c.terminal_persistent,
+      us: "Yes, sessions keep running on the machine",
+    },
     { label: "Shows the output you missed", them: c.terminal_replay, us: "Yes, replays what you missed on reconnect" },
-    { label: "Record and replay sessions", them: c.terminal_record, us: "Yes, on every plan, encrypted on the machine" },
+    {
+      label: "Record and replay sessions",
+      them: c.terminal_record,
+      us: "Yes, on every plan, encrypted on the machine",
+    },
     { label: "Keys handled for you", them: c.ssh_keys, us: "Yes, keys and host trust handled" },
     { label: "End-to-end encrypted variables", them: c.env_secrets, us: "Yes, end-to-end encrypted" },
-    { label: "Public link in one command", them: c.preview_url, us: "Yes, pb preview 3000" },
+    { label: "Public link in one command", them: c.tunnel_quick, us: "Yes, pb 3000" },
     { label: "Permanent addresses", them: c.tunnel_permanent, us: "Yes, names that stay" },
-    { label: "Set up any number of machines in one command", them: c.setup_one_line, us: "Yes, recipes: access, secrets, config, tunnels" },
+    {
+      label: "Set up any number of machines in one command",
+      them: c.setup_one_line,
+      us: "Yes, recipes: access, secrets, config, tunnels",
+    },
     { label: "Audit log", them: c.audit_log, us: "On every plan, kept 30 days to a year" },
     { label: "How you pay", them: c.pricing_model, us: "By bandwidth through our servers; Team per seat" },
   ],
   gains: [
     {
       title: "One install, not six tools",
-      body: "Sessions, files, secrets, tunnels, previews and recordings come with the same pb command. There is nothing to wire together or keep in step.",
+      body: "Sessions, files, secrets, tunnels and recordings come with the same pb command. There is nothing to wire together or keep in step.",
     },
     {
       title: "Keys and host trust handled",
@@ -123,7 +140,7 @@ export const diy: Product = {
     },
     {
       title: "Team controls already built",
-      body: "Team adds five roles, audit log export with SIEM and S3 streaming, and recordings archived to your own S3 bucket.",
+      body: "Team adds five roles, audit log export or sending to your own server or S3 bucket, and recordings archived to your own S3 bucket.",
     },
   ],
   theyWin: [
@@ -161,7 +178,10 @@ export const diy: Product = {
   },
   switching: [
     { text: "Install Paperboat on one machine and open a terminal on it. Windows uses a PowerShell installer." },
-    { text: "Point your ssh tools at the generated host names. Keep your own ssh config for anything else.", code: "pb ssh devbox" },
+    {
+      text: "Point your ssh tools at the generated host names. Keep your own ssh config for anything else.",
+      code: "pb ssh devbox",
+    },
     { text: "Move secrets into Paperboat variables, and point config sync at your dotfiles repository." },
     { text: "Replace tmux sessions, scp scripts and frp configs with terminals, send and tunnels as you go." },
   ],
@@ -180,7 +200,7 @@ export const diy: Product = {
     },
     {
       q: "Can I still self-host?",
-      a: "Yes. Relays and tunnel servers can run on your own servers on every plan, and pbh installing the server and console is in progress.",
+      a: "In part. You can run your own region, which carries your tunnels and relayed traffic, on every plan. There is no installer for the server and console yet.",
     },
     {
       q: "Can I keep using my dotfiles repository?",

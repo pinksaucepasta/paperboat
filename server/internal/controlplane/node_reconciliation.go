@@ -52,7 +52,7 @@ func (s *EdgeService) ReconcileStaleNodes(ctx context.Context, cutoff time.Time,
 			if _, err := tx.Queries().AdvanceControlRoutesForNodeLoss(ctx, dbsqlc.AdvanceControlRoutesForNodeLossParams{EdgeNodeID: nodeID, Now: now}); err != nil {
 				return err
 			}
-			if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "edge.node_stale", ResourceType: "edge_node", ResourceID: node.ID, IdempotencyKey: fmt.Sprintf("edge.node_stale:%s:%d", node.ID, node.Version), Metadata: map[string]any{"cutoff": cutoff}}); err != nil {
+			if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "node.went_silent", ResourceType: "edge_node", ResourceID: node.ID, IdempotencyKey: fmt.Sprintf("node.went_silent:%s:%d", node.ID, node.Version), Metadata: map[string]any{"cutoff": cutoff}}); err != nil {
 				return err
 			}
 			attemptCount++
@@ -120,7 +120,7 @@ WHERE id=$1 AND version=$3 AND state='draining'`, node.id, now, node.version)
 			if _, err := tx.Queries().AdvanceControlRoutesForNodeLoss(ctx, dbsqlc.AdvanceControlRoutesForNodeLossParams{EdgeNodeID: nodeID, Now: now}); err != nil {
 				return err
 			}
-			if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "edge.node_drain_expired", ResourceType: "edge_node", ResourceID: node.id, IdempotencyKey: fmt.Sprintf("edge.node_drain_expired:%s:%d", node.id, node.version), Metadata: map[string]any{"drain_deadline": node.deadline}}); err != nil {
+			if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "node.drained", ResourceType: "edge_node", ResourceID: node.id, IdempotencyKey: fmt.Sprintf("node.drained:%s:%d", node.id, node.version), Metadata: map[string]any{"drain_deadline": node.deadline}}); err != nil {
 				return err
 			}
 			attemptCount++

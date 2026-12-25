@@ -14,7 +14,7 @@ const (
 
 	CapabilityTerminal     = "terminal"
 	CapabilityFileTransfer = "file_transfer"
-	CapabilityPreview      = "preview"
+	CapabilityTunnel       = "tunnel"
 )
 
 // Descriptor is the connection descriptor of one machine.

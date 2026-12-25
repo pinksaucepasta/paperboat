@@ -11,7 +11,7 @@ import (
 )
 
 // Append-heavy tables with a few thousand rows a day never reached the default 0.2 insert / 0.1 analyze scale factors
-// (audit_events at 366k rows, resource_bandwidth_events at 631k rows: statistics 25x stale), so each carries its own.
+// (audit_events at 366k rows, the usage reports at 631k rows: statistics 25x stale), so each carries its own.
 func TestAppendHeavyTablesCarryAutovacuumScaleFactorsOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -30,7 +30,7 @@ func TestAppendHeavyTablesCarryAutovacuumScaleFactorsOnPostgres(t *testing.T) {
 	if err := Migrate(ctx, store); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"audit_events", "resource_bandwidth_events", "flow_events"} {
+	for _, table := range []string{"audit_events", "bandwidth_events", "flow_events"} {
 		var options string
 		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(array_to_string(reloptions, ','), '') FROM pg_class WHERE oid = ('paperboat.'||$1)::regclass`, table).Scan(&options); err != nil {
 			t.Fatal(err)

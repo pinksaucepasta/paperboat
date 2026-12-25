@@ -20,7 +20,8 @@ import (
 	"time"
 )
 
-// CA manages a local self-signed root certificate authority for Paperboat.
+// CA is a computer's or phone's root, which never leaves it. It carries no name limit, so a domain added later needs no second
+// approval. Its owner (the machine guard, the phone's gateway) asks it only for names it has checked.
 type CA struct {
 	mu        sync.RWMutex
 	caCert    *x509.Certificate
@@ -30,51 +31,16 @@ type CA struct {
 }
 
 const (
-	leafCertificateLifetime = 30 * 24 * time.Hour
+	leafCertificateLifetime = 48 * time.Hour
 	minimumLeafLifetime     = 24 * time.Hour
 	leafBackdate            = time.Hour
 )
 
-// LoadOrCreateConstrainedCA owns a root that can sign only names beneath the
-// validated private suffix. Existing unconstrained or differently constrained
-// roots are rejected and preserved for explicit operator recovery.
-func LoadOrCreateConstrainedCA(caDir, suffix string) (*CA, error) {
-	clean, err := NormalizeBrowserDomain(suffix)
-	if err != nil {
-		return nil, err
-	}
-	return loadOrCreateCA(caDir, clean)
-}
+// ErrKeyUnreadable is a root whose key this computer cannot open, such as one restored from another computer.
+var ErrKeyUnreadable = errors.New("the local HTTPS key cannot be opened on this computer")
 
-// LoadConstrainedCA loads an already provisioned root. Runtime callers cannot
-// recreate retired roots, even if deletion races a certificate request.
-func LoadConstrainedCA(directory, domain string) (*CA, error) {
-	clean, err := NormalizeBrowserDomain(domain)
-	if err != nil {
-		return nil, err
-	}
-	certBytes, err := readCAFile(filepath.Join(directory, "rootCA.pem"), 16<<10)
-	if err != nil {
-		return nil, err
-	}
-	keyBytes, err := readCAFile(filepath.Join(directory, "rootCA-key.pem"), 16<<10)
-	if err != nil {
-		return nil, err
-	}
-	cert, key, err := parseCA(certBytes, keyBytes, time.Now())
-	if err != nil {
-		return nil, err
-	}
-	if !cert.PermittedDNSDomainsCritical || len(cert.PermittedDNSDomains) != 1 || !CAConstraintMatches(cert.PermittedDNSDomains[0], clean) {
-		return nil, errors.New("approved CA namespace does not match protected selection")
-	}
-	if cert.NotAfter.Before(time.Now().Add(minimumLeafLifetime)) {
-		return nil, errors.New("approved CA expires too soon; reinstall Paperboat to renew local HTTPS trust")
-	}
-	return &CA{caCert: cert, caKey: key, caCertPEM: certBytes, directory: directory}, nil
-}
-
-func loadOrCreateCA(caDir, suffix string) (*CA, error) {
+// LoadOrCreateRoot owns the root in caDir, which can sign for any domain (IssueCertificateFor).
+func LoadOrCreateRoot(caDir string) (*CA, error) {
 	if err := os.MkdirAll(caDir, 0700); err != nil {
 		return nil, fmt.Errorf("create ca dir %s: %w", caDir, err)
 	}
@@ -89,15 +55,16 @@ func loadOrCreateCA(caDir, suffix string) (*CA, error) {
 
 	if errCert == nil && errKey == nil {
 		now := time.Now()
+		keyBytes, err := openCAKey(keyBytes)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrKeyUnreadable, err)
+		}
 		cert, key, err := parseCA(certBytes, keyBytes, now)
 		if err != nil {
 			return nil, fmt.Errorf("load existing Paperboat CA (reinstall Paperboat for scoped local HTTPS trust repair (state retained at %s and %s)): %w", certPath, keyPath, err)
 		}
 		if cert.NotAfter.Before(now.Add(minimumLeafLifetime)) {
 			return nil, fmt.Errorf("existing Paperboat CA expires at %s and cannot issue a certificate valid for 24 hours; reinstall Paperboat to renew local HTTPS trust (state retained at %s and %s)", cert.NotAfter.UTC().Format(time.RFC3339), certPath, keyPath)
-		}
-		if suffix != "" && (!cert.PermittedDNSDomainsCritical || len(cert.PermittedDNSDomains) != 1 || !CAConstraintMatches(cert.PermittedDNSDomains[0], suffix)) {
-			return nil, errors.New("existing Paperboat CA is not constrained to the active private suffix")
 		}
 		ca.caCert, ca.caKey, ca.caCertPEM = cert, key, certBytes
 		return ca, nil
@@ -129,10 +96,8 @@ func loadOrCreateCA(caDir, suffix string) (*CA, error) {
 		IsCA:                  true,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 		BasicConstraintsValid: true,
-	}
-	if suffix != "" {
-		caTemplate.PermittedDNSDomainsCritical = true
-		caTemplate.PermittedDNSDomains = []string{suffix} // the domain itself and every name beneath it (RFC 5280 4.2.1.10)
+		MaxPathLenZero:        true, // no certificate authority beneath it
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 
 	caDer, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &privKey.PublicKey, privKey)
@@ -148,7 +113,11 @@ func loadOrCreateCA(caDir, suffix string) (*CA, error) {
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDer})
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(privKey)})
 
-	if err := atomicWrite(keyPath, keyPEM, 0600); err != nil {
+	sealedKey, err := sealCAKey(keyPEM)
+	if err != nil {
+		return nil, fmt.Errorf("seal ca key: %w", err)
+	}
+	if err := atomicWrite(keyPath, sealedKey, 0600); err != nil {
 		_ = os.Remove(keyPath)
 		return nil, fmt.Errorf("write rootCA-key.pem: %w", err)
 	}
@@ -175,8 +144,11 @@ func (c *CA) CertPEM() []byte {
 	return append([]byte(nil), c.caCertPEM...)
 }
 
-// IssueCertificate issues a dynamic TLS leaf certificate for domain patterns (e.g. "*.homelab.pprbt", "homelab.pprbt").
-func (c *CA) IssueCertificate(domains []string) ([]byte, []byte, error) {
+// IssueCertificateFor issues a leaf whose names are all domain or beneath it, wildcards included.
+func (c *CA) IssueCertificateFor(domain string, domains []string) ([]byte, []byte, error) {
+	if clean, err := NormalizeBrowserDomain(domain); err != nil || clean != domain {
+		return nil, nil, errors.New("this certificate authority does not sign for that domain")
+	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
@@ -195,23 +167,14 @@ func (c *CA) IssueCertificate(domains []string) ([]byte, []byte, error) {
 		return nil, nil, fmt.Errorf("generate leaf serial: %w", err)
 	}
 
-	if !c.caCert.PermittedDNSDomainsCritical || len(c.caCert.PermittedDNSDomains) != 1 {
-		return nil, nil, errors.New("leaf issuance requires a constrained browser CA")
-	}
-	domain := strings.TrimPrefix(c.caCert.PermittedDNSDomains[0], ".")
-	if clean, err := NormalizeBrowserDomain(domain); err != nil || clean != domain {
-		return nil, nil, errors.New("invalid browser CA constraint")
-	}
 	var dnsNames []string
-	var ipAddresses []net.IP
 
 	for _, d := range domains {
 		d = strings.TrimSpace(strings.ToLower(d))
 		if d == "" || len(d) > 253 || strings.ContainsAny(d, "/:@") {
 			return nil, nil, errors.New("invalid certificate name")
 		}
-		apex := d == domain && c.caCert.PermittedDNSDomains[0] == domain // only a CA constrained to the domain itself covers it
-		if net.ParseIP(d) != nil || !apex && !strings.HasSuffix(d, "."+domain) || strings.Contains(strings.TrimPrefix(d, "*."), "*") {
+		if net.ParseIP(d) != nil || d != domain && !strings.HasSuffix(d, "."+domain) || strings.Contains(strings.TrimPrefix(d, "*."), "*") {
 			return nil, nil, errors.New("certificate name is outside local browser namespace")
 		}
 		for _, label := range strings.Split(strings.TrimPrefix(d, "*."), ".") {
@@ -220,11 +183,6 @@ func (c *CA) IssueCertificate(domains []string) ([]byte, []byte, error) {
 			}
 		}
 		dnsNames = append(dnsNames, d)
-	}
-
-	commonName := "localhost"
-	if len(dnsNames) > 0 {
-		commonName = dnsNames[0]
 	}
 
 	now := time.Now()
@@ -243,14 +201,13 @@ func (c *CA) IssueCertificate(domains []string) ([]byte, []byte, error) {
 		SerialNumber: serialNumber,
 		Subject: pkix.Name{
 			Organization: []string{"Paperboat Domain"},
-			CommonName:   commonName,
+			CommonName:   dnsNames[0],
 		},
 		NotBefore:             notBefore,
 		NotAfter:              notAfter,
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		DNSNames:              dnsNames,
-		IPAddresses:           ipAddresses,
 		BasicConstraintsValid: true,
 		CRLDistributionPoints: []string{"http://" + BrowserGatewayIP + CRLPath(c.caCert.Raw)},
 	}
@@ -329,9 +286,3 @@ func readCAFile(path string, limit int64) ([]byte, error) {
 func (c *CA) CRLPath() string { c.mu.RLock(); defer c.mu.RUnlock(); return CRLPath(c.caCert.Raw) }
 
 func (c *CA) ExpiresAt() time.Time { c.mu.RLock(); defer c.mu.RUnlock(); return c.caCert.NotAfter }
-
-// CAConstraintMatches reports whether a local CA's single permitted DNS constraint scopes it to domain:
-// ".<domain>" (names beneath it, older CAs) or "<domain>" (the domain itself too, which the bare-domain page needs).
-func CAConstraintMatches(constraint, domain string) bool {
-	return domain != "" && (constraint == domain || constraint == "."+domain)
-}

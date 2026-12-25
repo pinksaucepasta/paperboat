@@ -2,7 +2,6 @@ package config
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,14 +9,22 @@ import (
 	"errors"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 const passwordVaultCustodyVersion = 1
 
+// passwordVaultRequestBytes bounds one operation's request: every record of a
+// full place and the rest of the request around them. A team's new key also
+// carries one sealed key per member: vaultprotocol.MaximumTeamRotateBytes.
+const passwordVaultRequestBytes = vaultprotocol.MaximumRecordsBytes + (1 << 20)
+
 // passwordVaultRecordBytes bounds the JSON representation before it is handed
 // to encoding/json. The record can contain two envelopes and two plaintext key
-// payloads, each at its contract limit, plus a small amount of metadata.
-const passwordVaultRecordBytes = 2*((environmente2ee.MaximumVaultBytes+environmente2ee.MaximumScopeBytes)*4/3+4) + (2 << 20)
+// payloads, each at its contract limit, one operation at its limit, plus a small
+// amount of metadata. The largest operation changes the key of the largest team.
+const passwordVaultRecordBytes = 2*((environmente2ee.MaximumVaultBytes+environmente2ee.MaximumScopeBytes)*4/3+4) + vaultprotocol.MaximumTeamRotateBytes + (1 << 20)
 
 // PasswordVaultRecordMaximumBytes bounds custody on both native secure stores
 // and the authenticated local daemon transport.
@@ -143,7 +150,7 @@ func clearPasswordVaultCustodyPayloads(record *passwordVaultCustodyRecord) {
 
 func passwordVaultSecretRef(issuer, accountID string) string {
 	digest := sha256.Sum256([]byte(issuer + "\x00" + accountID + "\x00password_vault"))
-	return "environment-password-vault-v1-" + hex.EncodeToString(digest[:16])
+	return "environment-password-vault-v2-" + hex.EncodeToString(digest[:16])
 }
 
 func normalizePasswordVaultCoordinates(s ProfileStore, issuer, accountID string) (string, string, error) {
@@ -179,8 +186,7 @@ func validatePasswordVaultPayload(payload, envelope []byte) error {
 	if !bytes.Equal(signer.Public().(ed25519.PublicKey), protection.WriterPublic) {
 		return ErrPasswordVaultInvalid
 	}
-	sharing, err := ecdh.X25519().NewPrivateKey(keys.SharingPrivate)
-	if err != nil || !bytes.Equal(sharing.PublicKey().Bytes(), protection.SharingPublic) {
+	if !hybridkem.IsPair(keys.SharingPrivate, protection.SharingPublic) {
 		return ErrPasswordVaultInvalid
 	}
 	return nil
@@ -200,7 +206,11 @@ func validatePasswordVaultEnvelope(head environmente2ee.VaultHead, envelope []by
 
 func validatePasswordVaultRecord(record PasswordVaultRecord, issuer, accountID string) error {
 	if op := record.Operation; op != nil {
-		if len(op.Request) == 0 || len(op.Request) > 1<<20 || !json.Valid(op.Request) {
+		limit := passwordVaultRequestBytes
+		if op.Kind == "team-rotate" {
+			limit = vaultprotocol.MaximumTeamRotateBytes
+		}
+		if len(op.Request) == 0 || len(op.Request) > limit || !json.Valid(op.Request) {
 			return ErrPasswordVaultInvalid
 		}
 		switch op.Kind {

@@ -14,17 +14,24 @@ import (
 type boundedAcquire struct {
 	*queryObserver
 	timeout time.Duration
+	nested  *nestedAcquires // tests only
 }
 
 type acquireCancelKey struct{}
 
 func (b boundedAcquire) TraceAcquireStart(ctx context.Context, _ *pgxpool.Pool, _ pgxpool.TraceAcquireStartData) context.Context {
+	b.nested.starting(ctx)
 	bounded, cancel := context.WithTimeout(ctx, b.timeout)
 	return context.WithValue(bounded, acquireCancelKey{}, cancel)
 }
 
-func (b boundedAcquire) TraceAcquireEnd(ctx context.Context, _ *pgxpool.Pool, _ pgxpool.TraceAcquireEndData) {
+func (b boundedAcquire) TraceAcquireEnd(ctx context.Context, _ *pgxpool.Pool, data pgxpool.TraceAcquireEndData) {
+	b.nested.acquired(data.Conn)
 	if cancel, ok := ctx.Value(acquireCancelKey{}).(context.CancelFunc); ok {
 		cancel()
 	}
+}
+
+func (b boundedAcquire) TraceRelease(_ *pgxpool.Pool, data pgxpool.TraceReleaseData) {
+	b.nested.released(data.Conn)
 }

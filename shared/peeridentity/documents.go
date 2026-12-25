@@ -48,10 +48,3 @@ type EnrollmentDocument struct {
 	ExpiresAt     string `json:"expires_at"`
 	SafetyCode    string `json:"safety_code"`
 }
-
-type CLIEndpointRequestDocument struct {
-	OperationID   string `json:"operation_id"`
-	EndpointID    string `json:"endpoint_id"`
-	Generation    uint64 `json:"generation"`
-	QUICPublicKey string `json:"quic_public_key"`
-}

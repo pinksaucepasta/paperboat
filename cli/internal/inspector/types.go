@@ -18,7 +18,7 @@ var (
 	ErrDropped         = errors.New("inspector dropped capture under budget pressure")
 )
 
-// Fixed v1 budgets from the preview-tunnel-v1 contract. Byte units are binary.
+// Fixed v1 budgets from the tunnel-v1 contract. Byte units are binary.
 // DaemonMaxBytes bounds the stored records and InflightMaxBytes the buffers of
 // running requests, so the store holds at most 64 MiB.
 const (

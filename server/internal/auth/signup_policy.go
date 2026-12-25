@@ -3,9 +3,16 @@ package auth
 import (
 	"context"
 	"errors"
+	"strings"
+
 	"github.com/jackc/pgx/v5"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
+	"github.com/pinksaucepasta/paperboat/server/internal/ipblocks"
+	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 // EmailAlreadyRegisteredError refuses a new provider identity whose canonical
@@ -22,7 +29,7 @@ func (e *EmailAlreadyRegisteredError) Error() string {
 // provider subject signs into its account; a new subject gets a new account
 // unless its canonical address is taken (any spelling), which is refused. The canonical lock
 // makes concurrent first-use aliases create at most one account.
-func resolveWorkOSIdentity(ctx context.Context, tx *db.Tx, profile WorkOSProfile) (string, string, error) {
+func resolveProviderIdentity(ctx context.Context, tx *db.Tx, profile SignInProfile) (string, string, error) {
 	canonical, err := emailpolicy.Normalize(ctx, tx, profile.Email)
 	if err != nil {
 		return "", "", err
@@ -49,7 +56,7 @@ func resolveWorkOSIdentity(ctx context.Context, tx *db.Tx, profile WorkOSProfile
 		}
 		other = other && existing != ""
 		if other && !profile.EmailVerified {
-			return canonical, id, &WorkOSVerificationError{Reason: "email_not_verified"}
+			return canonical, id, &SignInError{Reason: "email_not_verified"}
 		}
 		if other {
 			return canonical, id, &EmailAlreadyRegisteredError{Existing: existing}
@@ -74,9 +81,136 @@ func resolveWorkOSIdentity(ctx context.Context, tx *db.Tx, profile WorkOSProfile
 	// An unverified address must not learn whether an account exists.
 	// canonical and id come back so the caller reports a ban first.
 	if !profile.EmailVerified {
-		return canonical, id, &WorkOSVerificationError{Reason: "email_not_verified"}
+		return canonical, id, &SignInError{Reason: "email_not_verified"}
 	}
 	// The existing account's id is returned with the refusal so the caller can
 	// report a ban on it first; it is never used to sign in.
 	return canonical, id, &EmailAlreadyRegisteredError{Existing: existing}
+}
+
+var (
+	// ErrAccountExists: the address belongs to an account already, in any spelling.
+	ErrAccountExists = errors.New("this address already has an account")
+	// ErrRegistrationsOff and ErrNotOnList: the sign-in rules let nobody, or not this person, make an account.
+	ErrRegistrationsOff = errors.New("this server takes only invited people")
+	ErrNotOnList        = errors.New("this address is not on the list of who may make an account")
+)
+
+// NewAccount is a person who gets an account on a server with its own accounts.
+type NewAccount struct {
+	Email, Name string
+	// Proven: the address is theirs, by a mail or by a provider the admin trusts for it.
+	Proven bool
+	// Invited: by a link or by a team. The registration rules do not apply, and only the team that invited them takes them in.
+	Invited bool
+	// Admitted: the rules let them sign up when they asked; the confirmed address only finishes that. Switching registrations
+	// off still stops it.
+	Admitted bool
+	Method   string // password, link, or the provider
+}
+
+// JoinedTeam is the team a new person joined by itself.
+type JoinedTeam struct {
+	ID   string `json:"team_id"`
+	Name string `json:"name"`
+}
+
+// MayRegister applies the rules to somebody without an invitation.
+func MayRegister(rules signinrules.Rules, email string, proven bool, address string) error {
+	switch {
+	case rules.Registrations == signinrules.RegistrationsOff:
+		return ErrRegistrationsOff
+	case !rules.MayRegister(email, proven, address):
+		return ErrNotOnList
+	}
+	return nil
+}
+
+// CreateAccountTx is the one place where a server with its own accounts makes an account, whichever way the person came: the
+// registration rules, the bans, one account per address, and joining the team for new people. It takes the team's lock, so
+// call it before anything else that locks teams.
+func CreateAccountTx(ctx context.Context, tx *db.Tx, in NewAccount) (userID string, joined *JoinedTeam, err error) {
+	rules, err := signinrules.Read(ctx, tx)
+	if err != nil {
+		return "", nil, err
+	}
+	address := audit.ClientFrom(ctx).IP
+	if err = ipblocks.Check(ctx, tx, address); err != nil {
+		return "", nil, mapIPBlocked(err)
+	}
+	if !in.Invited {
+		if err = MayRegister(rules, in.Email, in.Proven, address); err != nil && !(in.Admitted && errors.Is(err, ErrNotOnList)) {
+			return "", nil, err
+		}
+		if rules.JoinTeamID != "" && in.Proven {
+			if err = teams.LockTeam(ctx, tx, rules.JoinTeamID); err != nil {
+				return "", nil, err
+			}
+		}
+	}
+	canonical, err := emailpolicy.Normalize(ctx, tx, in.Email)
+	if err != nil {
+		return "", nil, err
+	}
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,174))`, canonical); err != nil {
+		return "", nil, err
+	}
+	userID = newID("user")
+	if err = checkNotBanned(ctx, tx, userID, canonical, userID); err != nil {
+		return "", nil, err
+	}
+	var taken bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE canonical_email=$1 OR paperboat.canonical_email_address(primary_email)=$1)`, canonical).Scan(&taken); err != nil {
+		return "", nil, err
+	}
+	if taken {
+		return "", nil, ErrAccountExists
+	}
+	// The account is its own sign-in subject: no provider stands behind it.
+	if _, err = tx.Exec(ctx, `INSERT INTO users(id,workos_subject,primary_email,canonical_email,email_verified,display_name,status) VALUES($1,$1,$2,$3,$4,$5,'active')`,
+		userID, strings.ToLower(strings.TrimSpace(in.Email)), canonical, in.Proven, in.Name); err != nil {
+		return "", nil, err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO user_credentials(user_id,joins_team) VALUES($1,$2)`, userID, !in.Invited); err != nil {
+		return "", nil, err
+	}
+	if err = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user.registered", ResourceType: "user", ResourceID: userID,
+		IdempotencyKey: "user.registered:" + userID, Metadata: map[string]any{"method": in.Method, "invited": in.Invited}}); err != nil {
+		return "", nil, err
+	}
+	if in.Proven && !in.Invited {
+		joined, err = joinChosenTeamTx(ctx, tx, rules, userID)
+	}
+	return userID, joined, err
+}
+
+// joinChosenTeamTx puts a new person with a confirmed address into the team for new people, once.
+func joinChosenTeamTx(ctx context.Context, tx *db.Tx, rules signinrules.Rules, userID string) (*JoinedTeam, error) {
+	tag, err := tx.Exec(ctx, `UPDATE user_credentials SET joins_team=false WHERE user_id=$1 AND joins_team`, userID)
+	if err != nil || tag.RowsAffected() == 0 || rules.JoinTeamID == "" {
+		return nil, err
+	}
+	name, ok, err := teams.JoinNewAccountTx(ctx, tx, userID, rules.JoinTeamID)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &JoinedTeam{ID: rules.JoinTeamID, Name: name}, nil
+}
+
+// ConfirmAddressTx notes that the account's address is theirs, and lets a new person join the team for new people now.
+func ConfirmAddressTx(ctx context.Context, tx *db.Tx, userID string) (*JoinedTeam, error) {
+	rules, err := signinrules.Read(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if rules.JoinTeamID != "" {
+		if err = teams.LockTeam(ctx, tx, rules.JoinTeamID); err != nil {
+			return nil, err
+		}
+	}
+	tag, err := tx.Exec(ctx, `UPDATE users SET email_verified=true,updated_at=now(),version=version+1 WHERE id=$1 AND NOT email_verified`, userID)
+	if err != nil || tag.RowsAffected() == 0 {
+		return nil, err
+	}
+	return joinChosenTeamTx(ctx, tx, rules, userID)
 }

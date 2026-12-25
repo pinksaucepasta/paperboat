@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
@@ -61,7 +62,7 @@ func TestCovKeysSaveKeyRefusesBadMachineKeyWithoutWritingAndSavesGoodKey(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(public, wantPublic) || len(public) != 32 {
+	if !bytes.Equal(public, wantPublic) || len(public) != hybridkem.PublicKeySize {
 		t.Fatalf("saved key public half = %v, want %v", public, wantPublic)
 	}
 	loaded, ok, err := recipekey.Load(cfg.Path())

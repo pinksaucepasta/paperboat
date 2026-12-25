@@ -1,5 +1,5 @@
 // Package telemetry is the one definition of Paperboat's canonical telemetry
-// contract: events, the bounded in-process event log, and the preview/tunnel
+// contract: events, the bounded in-process event log, and the tunnel
 // resource envelopes (health, event, log entry, error). The host runtime, the
 // edge and the control plane all produce it, so one decoder reads every side.
 //

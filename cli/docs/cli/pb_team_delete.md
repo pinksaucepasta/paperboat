@@ -7,7 +7,7 @@ Delete a team
 Delete a team. Team-owned machines are revoked; personal resources stay with their owners.
 Check pb team get first for machines and attached resources.
 
---confirm must repeat the exact team ID, so a typo cannot delete the wrong team.
+In a terminal pb asks you to type the team's name; a script passes --yes.
 The change applies to the team as it is now. A script that must not act on a team it has not
 seen can pass --generation with the number from pb team get: any other generation is refused.
 
@@ -20,16 +20,16 @@ pb team delete <team> [flags]
 ### Examples
 
 ```
-  pb team delete acme --confirm acme
+  pb team delete acme
 ```
 
 ### Options
 
 ```
-      --confirm string    exact team identifier
       --generation uint   refuse the change unless this is the team's current generation (default: the current one)
   -h, --help              help for delete
       --json              print canonical JSON
+      --yes               do not ask for confirmation
 ```
 
 ### Options inherited from parent commands

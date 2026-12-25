@@ -19,7 +19,7 @@ func TestDoctorCountsRecentMachineCredentialRefusals(t *testing.T) {
 		line(now.Add(-30*time.Minute), "control_request_failed", "machine_control", "401"),
 		line(now.Add(-20*time.Minute), "control_request_failed", "machine_control", "401"),
 		line(now.Add(-10*time.Minute), "control_request_failed", "machine_control", "401"),
-		line(now.Add(-5*time.Minute), "control_request_failed", "preview_attachment", "401"),
+		line(now.Add(-5*time.Minute), "control_request_failed", "tunnel_attachment", "401"),
 		line(now.Add(-5*time.Minute), "control_request_failed", "machine_control", "503"),
 		"not json",
 	}, "\n")

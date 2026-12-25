@@ -54,7 +54,7 @@ def run(t):
 
     extra = ['--reauth']
     if t.broken('forgot-account'):
-        device.pb('auth', 'logout', timeout=60).ok()
+        device.pb('logout', timeout=60).ok()
         extra = []
 
     with t.step('the wrong account approves and pb refuses'):

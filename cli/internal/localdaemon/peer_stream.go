@@ -128,7 +128,7 @@ func TunnelPeerStreamOpener(stopping context.Context, peerTunnel *tunnel.PeerTer
 			}
 		}
 		cursor := &tunnel.LocalPeerCursorBridge{Stopping: stopping}
-		target := &resolver.TerminalTarget{LoginUser: terminalPayload.LoginUser, Protocol: terminalPayload.Protocol, Debug: terminalPayload.Debug, EnvironmentID: request.EnvironmentID, Auth: resolver.AuthTarget{Scopes: terminalPayload.Scopes, Token: request.Credential, ExpiresAt: request.Deadline.UTC().Format("2006-01-02T15:04:05Z07:00"), ResourceID: request.AccessSessionID, UsageSessionID: request.UsageSessionID, Offline: request.Offline}, SessionID: terminalPayload.SessionID, CWD: terminalPayload.CWD, Env: terminalPayload.Environment, Cols: terminalPayload.Columns, Rows: terminalPayload.Rows, RestartIfNotRunning: terminalPayload.RestartIfNotRunning, ReplayHistory: terminalPayload.ReplayHistory, AfterSequence: terminalPayload.AfterSequence, InputAttachmentID: terminalPayload.InputAttachmentID, SequenceSink: cursor.RecordSequence, ReplayGapSink: cursor.RecordReplayGap, LaunchWarningSink: cursor.RecordLaunchWarnings}
+		target := &resolver.TerminalTarget{LoginUser: terminalPayload.LoginUser, Protocol: terminalPayload.Protocol, Debug: terminalPayload.Debug, EnvironmentID: request.EnvironmentID, Auth: resolver.AuthTarget{Scopes: terminalPayload.Scopes, Token: request.Credential, ExpiresAt: request.Deadline.UTC().Format("2006-01-02T15:04:05Z07:00"), ResourceID: request.AccessSessionID, UsageSessionID: request.UsageSessionID, Offline: request.Offline}, SessionID: terminalPayload.SessionID, SessionName: terminalPayload.SessionName, CWD: terminalPayload.CWD, Env: terminalPayload.Environment, Cols: terminalPayload.Columns, Rows: terminalPayload.Rows, RestartIfNotRunning: terminalPayload.RestartIfNotRunning, Record: terminalPayload.Record, ReplayHistory: terminalPayload.ReplayHistory, AfterSequence: terminalPayload.AfterSequence, InputAttachmentID: terminalPayload.InputAttachmentID, SequenceSink: cursor.RecordSequence, ReplayGapSink: cursor.RecordReplayGap, LaunchWarningSink: cursor.RecordLaunchWarnings}
 		if request.Offline && request.Workspace != "personal" { // "personal" is the request default, not a choice
 			target.Workspace = request.Workspace
 		}
@@ -211,7 +211,7 @@ func TunnelPeerStreamOpener(stopping context.Context, peerTunnel *tunnel.PeerTer
 				defer func() { terminalInputOwners.finish(terminalPayload.InputOwner, request.MachineID, target, time.Now()) }()
 			}
 			if link, ok := remote.(tunnel.RecordingController); ok && request.Consumer == "terminal" {
-				defer attachedTerminals.add(link)()
+				defer attachedTerminals.add(link, request.MachineID)()
 			}
 			if request.Consumer == "terminal" && terminalPayload.Debug {
 				reportLocalPeerBridgeFailure(lifetime, tunnel.ServeLocalPeerDebugTerminalConn(lifetime, server, remote, cursor))

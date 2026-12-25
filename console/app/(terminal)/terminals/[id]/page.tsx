@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
-import { Session } from "@/components/with-session"
+import { ServerMaintenance, Session } from "@/components/with-session"
 import { queryKeys } from "@/lib/query-keys"
 import { readGeneration } from "@/lib/server/prefetch"
 import { TerminalTabs } from "@/components/terminal/terminal-tabs"
@@ -23,9 +23,11 @@ async function Terminal({ params }: Pick<PageProps<"/terminals/[id]">, "params">
     <Session
       reads={() => [
         { key: queryKeys.terminal(id), path: `terminal-sessions/${encodeURIComponent(id)}/sharing` },
+        { key: queryKeys.preferences, path: "me/preferences" }, // the terminal theme
         readGeneration,
       ]}
     >
+      <ServerMaintenance />
       <TerminalTabs id={id} />
     </Session>
   )

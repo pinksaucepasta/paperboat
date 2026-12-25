@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
@@ -29,6 +30,10 @@ func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 	mux.Handle("DELETE /v1/app-deliveries/{delivery_id}", connect(appDeliveryFinish(opts.Machines)))
 	// The sender says the machine has every file of the delivery: pb with its bearer, the console with its cookie.
 	mux.Handle("POST /v1/apps/{app_id}/deliveries/{delivery_id}/held", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireCSRF(opts.Auth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, appDeliveryHeld(opts.Machines))))))
+	mux.Handle("DELETE /v1/apps/{app_id}/deliveries/{delivery_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireCSRF(opts.Auth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, appDeliveryCancel(opts.Machines))))))
+	if opts.TeamInbox != nil {
+		mux.Handle("POST /v1/team-inbox/requests/{request_id}/held/descriptor", connect(heldFilesGrant(opts.Machines)))
+	}
 	if opts.Inbox != nil {
 		// A file already in a machine's Inbox: console only, like the browser's own sends.
 		mux.Handle("POST /v1/machines/{machine_id}/inbox/{file_id}/send", requireAuth(opts.Auth, requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, inboxSendToApp(opts.Machines, opts.Inbox)))))
@@ -56,7 +61,7 @@ func appSetDevice(service *usermachines.Service) http.HandlerFunc {
 		case errors.Is(err, usermachines.ErrNotFound):
 			writeError(w, r, http.StatusNotFound, "app_not_found", "That phone is not signed in to this account.")
 		case errors.Is(err, usermachines.ErrInvalidPhoneDevice):
-			writeError(w, r, http.StatusBadRequest, "invalid_request", "model, os_version and app_version are short texts without line breaks.")
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "model, os_version and app_version are short texts without line breaks; push_address is an address of Google's push service.")
 		default:
 			writeError(w, r, http.StatusInternalServerError, "apps_unavailable", "What this phone runs on could not be saved. Retry.", err)
 		}
@@ -81,6 +86,7 @@ func appSendDescriptor(service *usermachines.Service) http.HandlerFunc {
 		if !decodeStrictJSON(w, r, &body) {
 			return
 		}
+		r = withSSONamed(r, p.User.ID, usermachines.SSOSubject{Machine: body.SourceMachineID})
 		grant, err := service.SendToApp(r.Context(), p.User.ID, body.SourceMachineID, r.PathValue("app_id"), p.Client.SessionID, body.BatchID, body.FileCount, usermachines.TransferIntent{Mode: body.TransferMode, DeclaredBytes: body.DeclaredBytes})
 		if writeAppDeliveryError(w, r, err) {
 			return
@@ -97,6 +103,21 @@ func appDeliveryHeld(service *usermachines.Service) http.HandlerFunc {
 			return
 		}
 		if writeAppDeliveryError(w, r, service.KeepAppDelivery(r.Context(), p.User.ID, r.PathValue("app_id"), r.PathValue("delivery_id"))) {
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// appDeliveryCancel is Cancel beside a send that waits for a phone.
+func appDeliveryCancel(service *usermachines.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principalFromContext(r.Context())
+		if !ok {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to cancel the files.")
+			return
+		}
+		if writeAppDeliveryError(w, r, service.CancelAppDelivery(r.Context(), p.User.ID, r.PathValue("app_id"), r.PathValue("delivery_id"))) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -121,6 +142,7 @@ func appBrowserDelivery(service *usermachines.Service) http.HandlerFunc {
 		if !decodeStrictJSON(w, r, &body) {
 			return
 		}
+		r = withSSONamed(r, p.User.ID, usermachines.SSOSubject{Session: body.TerminalSessionID})
 		held, err := service.HoldBrowserAppDelivery(r.Context(), p.User.ID, r.PathValue("app_id"), body.TerminalSessionID, body.FileCount, usermachines.TransferIntent{Mode: "automatic", DeclaredBytes: body.DeclaredBytes})
 		if errors.Is(err, usermachines.ErrInvalidTransferIntent) {
 			writeError(w, r, http.StatusBadRequest, "invalid_transfer_intent", "terminal_session_id, a file_count of 1 to 10000 and declared_bytes of at least 1 are required.")
@@ -204,6 +226,8 @@ func writeAppDeliveryError(w http.ResponseWriter, r *http.Request, err error) bo
 		writeError(w, r, http.StatusNotFound, "not_found", "The app, machine or delivery was not found.")
 	case errors.Is(err, usermachines.ErrMachineCapabilityUnavailable):
 		writeError(w, r, http.StatusConflict, "machine_capability_unavailable", "This machine does not receive files, so it cannot hold them for the app. Turn on receiving files on it.")
+	case errors.Is(err, teaminbox.ErrHoldRefused):
+		writeError(w, r, http.StatusConflict, "hold_not_allowed", "The team's policy (hold_files) does not allow this machine to hold files for your phone. Send from one of your own machines.")
 	case errors.Is(err, usermachines.ErrMachineOffline):
 		writeError(w, r, http.StatusConflict, "machine_offline", "The machine holding the files is offline.")
 	default:

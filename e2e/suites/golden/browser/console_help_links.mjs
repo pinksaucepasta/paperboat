@@ -1,4 +1,4 @@
-// G-27: the status page answers from the signed-in console; Docs and Support are links in the Help menu at the foot of the
+// G-27: the status page answers from the signed-in console; Docs and Support are links in the account menu at the foot of the
 // sidebar that point at the configured targets. Docs and Support are only read, never fetched: the docs site may not be live and a mailto has
 // nothing to fetch.
 import { check, drive, fail, see } from "./lib.mjs"
@@ -20,8 +20,8 @@ await drive(async (h) => {
     page.$$eval(selector, (anchors) =>
       anchors.map((anchor) => ({ label: (anchor.getAttribute("aria-label") || anchor.innerText || "").trim(), href: anchor.getAttribute("href") })))
 
-  h.step("Docs and Support are in the Help menu with the configured targets")
-  await page.getByRole("button", { name: "Help", exact: true }).click()
+  h.step("Docs and Support are in the account menu with the configured targets")
+  await page.locator('[data-slot="sidebar-footer"] button').first().click()
   await page.getByRole("menu").first().waitFor({ timeout: 5000 }).catch(() => {})
   const help = await snapshot(HELP_LINKS)
   const seen = help.map(({ label, href }) => `${label || "(no label)"} -> ${href}`).join("; ")

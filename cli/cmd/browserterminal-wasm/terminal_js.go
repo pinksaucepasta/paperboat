@@ -34,6 +34,7 @@ func parseTerminalConfig(value js.Value) (terminalConfig, error) {
 		RootPublicKey:     stringProperty(value, "root_public_key"),
 		RootFingerprint:   stringProperty(value, "root_fingerprint"),
 		TerminalSessionID: stringProperty(value, "terminal_session_id"),
+		TerminalName:      stringProperty(value, "terminal_name"),
 		Role:              stringProperty(value, "role"),
 		FromSequence:      0,
 		AtLiveBoundary:    value.Get("at_live_boundary").Type() == js.TypeBoolean && value.Get("at_live_boundary").Bool(),
@@ -333,7 +334,7 @@ func (connection *browserTerminal) sendAttach(writer io.Writer, fromSequence uin
 	if err != nil {
 		return "", err
 	}
-	payload, err := json.Marshal(map[string]any{"action": "attach", "session_id": connection.config.TerminalSessionID, "from_sequence": fromSequence, "at_live_boundary": atLiveBoundary})
+	payload, err := json.Marshal(map[string]any{"action": "attach", "session_id": connection.config.TerminalSessionID, "name": connection.config.TerminalName, "from_sequence": fromSequence, "at_live_boundary": atLiveBoundary})
 	if err != nil {
 		return "", err
 	}
@@ -466,6 +467,9 @@ func (connection *browserTerminal) readTerminalStream(stream io.Reader) error {
 				return &terminalConnectError{state: "denied", code: serverError.Code, message: "Terminal access was revoked. Ask its owner to restore access."}
 			}
 			return &terminalConnectError{state: "transport-error", code: "protocol_error", message: "The machine ended the terminal connection."}
+		}
+		if frame.Type == "event" && connection.deliverUploadEvent(frame) {
+			continue
 		}
 		if frame.Type == "event" && connection.config.Mode == connectionModeMachine {
 			continue // a range is whole by its bytes, not by its end event
@@ -712,7 +716,7 @@ func (connection *browserTerminal) sendResize(columns, rows uint16) error {
 	return nil
 }
 
-// sendActivity sends the focus frame: a viewer never controls, so it sends nothing.
+// sendActivity sends the in-use frame: a viewer never controls, so it sends nothing.
 func (connection *browserTerminal) sendActivity() error {
 	connection.mu.Lock()
 	defer connection.mu.Unlock()
@@ -756,25 +760,48 @@ func (connection *browserTerminal) writeLoop(writer io.Writer, ws *browserWSConn
 		}
 		ws.fail(err)
 	}
+	write := func(item terminalWrite) bool {
+		var err error
+		if !connection.stopping.Load() {
+			// Only this loop writes application frames, so the marker holds for exactly this item's records.
+			ws.fileRecords.Store(item.file)
+			for _, payload := range item.payloads {
+				if err = writeApplicationFrame(writer, item.kind, payload); err != nil {
+					break
+				}
+			}
+			ws.fileRecords.Store(false)
+		}
+		if err != nil {
+			fail(err)
+		}
+		return err == nil
+	}
 	for {
 		select {
 		case <-ws.done:
 			return
-		case item := <-connection.writes.items:
-			var err error
-			if !connection.stopping.Load() {
-				// Only this loop writes application frames, so the marker holds for exactly this item's records.
-				ws.fileRecords.Store(item.file)
-				for _, payload := range item.payloads {
-					if err = writeApplicationFrame(writer, item.kind, payload); err != nil {
-						break
-					}
-				}
-				ws.fileRecords.Store(false)
-			}
+		case item := <-connection.writes.items: // typing goes ahead of a file
+			ok := write(item)
 			connection.writes.release(item)
-			if err != nil {
-				fail(err)
+			if !ok {
+				return
+			}
+			continue
+		default:
+		}
+		select {
+		case <-ws.done:
+			return
+		case item := <-connection.writes.items:
+			ok := write(item)
+			connection.writes.release(item)
+			if !ok {
+				return
+			}
+			continue
+		case item := <-connection.uploadWrites:
+			if !write(item) {
 				return
 			}
 			continue

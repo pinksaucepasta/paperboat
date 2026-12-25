@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 
 	"github.com/spf13/cobra"
 )
@@ -285,8 +286,14 @@ func TestWakeMapsMissingMACToWhatToDo(t *testing.T) {
 	fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`]}}`)
 	fake.on("POST /v1/services/svc_1/wake", 409, `{"error":{"code":"no_mac","message":"no mac"}}`)
 	code, _, errOut := runServiceCLI(t, url, "wake", "nas.homelab")
-	if code == 0 || !strings.Contains(errOut, "pb discover homelab") {
+	if code == 0 || !strings.Contains(errOut, "Turn nas on once so homelab can learn how to wake it.") {
 		t.Fatalf("code=%d err=%s", code, errOut)
+	}
+	fake, url = newServiceFake(t)
+	fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`]}}`)
+	fake.on("POST /v1/services/svc_1/wake", 409, `{"error":{"code":"machine_offline","message":"offline"}}`)
+	if code, _, errOut = runServiceCLI(t, url, "wake", "nas.homelab"); code == 0 || !strings.Contains(errOut, "homelab is offline, so nas can't be reached or woken.") {
+		t.Fatalf("offline: code=%d err=%s", code, errOut)
 	}
 	fake, url = newServiceFake(t)
 	fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`]}}`)
@@ -304,7 +311,7 @@ func TestDiscoverWaitsForTheScanAndPrintsPublishHints(t *testing.T) {
 		{"ip":"192.168.1.20","mac":"aa:bb:cc:dd:ee:ff","vendor":"Acme","names":["nas.local."],"sources":["arp","mdns"],"mdns_services":[{"type":"_ssh._tcp","port":22},{"type":"_http._tcp","port":80}],"last_seen":"2026-12-15T10:00:04Z"},
 		{"ip":"192.168.1.31","names":[],"sources":["arp"],"mdns_services":[],"last_seen":"2026-12-15T10:00:04Z"},
 		{"ip":"192.168.1.40","names":["tv"],"sources":["mdns"],"mdns_services":[],"published_service_id":"svc_1","last_seen":"2026-12-15T10:00:04Z"}]}}`)
-	code, out, errOut := runServiceCLIIn(withDiscover(2*time.Second, time.Millisecond), t, url, "discover", "homelab", "--warm")
+	code, out, errOut := runServiceCLIIn(withDiscover(2*time.Second, time.Millisecond), t, url, "discover", "homelab")
 	if code != 0 {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}
@@ -506,7 +513,7 @@ func withPortCheck(wait, poll time.Duration) context.Context {
 func TestServiceAddressesAreTheOnesThisComputerServes(t *testing.T) {
 	host := lanroute.HostID("svc_lan", netip.MustParseAddr("192.168.1.50"))
 	moved := map[string]string{"svc_nas": "127.100.200.1", host: "127.100.200.2"}
-	services := servicesHere([]api.Service{{ID: "svc_nas", Address: "127.100.128.5"}, {ID: "svc_cam", Address: "127.100.128.6"}}, moved)
+	services := servicesHere([]api.Service{{ID: "svc_nas", Address: "127.100.128.5"}, {ID: "svc_cam", Address: "127.100.128.6"}}, moved, sshnames.Endings{})
 	hosts := subnetHostsHere("svc_lan", []api.SubnetHost{{IP: "192.168.1.50", Address: "127.100.128.7"}, {IP: "192.168.1.51", Address: "127.100.128.8"}}, moved)
 	got := []string{services[0].Address, services[1].Address, hosts[0].Address, hosts[1].Address}
 	if want := []string{"127.100.200.1", "127.100.128.6", "127.100.200.2", "127.100.128.8"}; !slices.Equal(got, want) {

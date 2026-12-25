@@ -142,13 +142,13 @@ func TestServiceBrowserAliasAuthorizesItsCertificate(t *testing.T) {
 	if err := g.replaceAliases(t.Context(), conn, "1000", map[string]string{name: splitdns.BrowserGatewayHostname}); err != nil {
 		t.Fatalf("the service alias: %v", err)
 	}
-	if !g.certificateRequestAuthorizedDomain(conn, "1000", name, "home", testBrowserDomain) {
+	if !g.leafAuthorized(conn, "1000", leafRequest{local: name, domain: testBrowserDomain, alias: "home"}) {
 		t.Fatal("the service alias does not authorize its certificate")
 	}
 	if base, port, ok := splitdns.ParseServicePortHostname("8123."+name, testBrowserDomain); !ok || base != name || port != 8123 {
 		t.Fatalf("service port host: %q %d %v", base, port, ok)
 	}
-	if g.certificateRequestAuthorizedDomain(conn, "1000", "cam.home."+testBrowserDomain, "home", testBrowserDomain) {
+	if g.leafAuthorized(conn, "1000", leafRequest{local: "cam.home." + testBrowserDomain, domain: testBrowserDomain, alias: "home"}) {
 		t.Fatal("a name that is no alias was authorized")
 	}
 	if err := g.replaceAliases(t.Context(), conn, "1000", map[string]string{name: "other.home." + testBrowserDomain}); err == nil {

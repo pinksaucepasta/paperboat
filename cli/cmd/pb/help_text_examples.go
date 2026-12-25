@@ -17,8 +17,6 @@ var exampleHelpTexts = map[string]helpText{
 	"pb config force": {Example: `
   pb config force pull homelab
   pb config force push homelab .zshrc --yes`},
-	"pb config local-access domain set": {Example: `
-  pb config local-access domain set boats.example.com`},
 	"pb config repository connect": {Example: `
   pb config repository connect https://git.example.com/me/dotfiles.git --name dotfiles`},
 	"pb config repository credentials remove": {Example: `
@@ -28,12 +26,6 @@ var exampleHelpTexts = map[string]helpText{
 	"pb config status-bar set": {Example: `
   pb config status-bar set mode auto
   pb config status-bar set theme dark`},
-	"pb config team-default-adopt": {Example: `
-  pb config team-default-adopt acme`},
-	"pb config team-default-set": {Example: `
-  pb config team-default-set acme dotfiles`},
-	"pb config team-default-unadopt": {Example: `
-  pb config team-default-unadopt acme`},
 	"pb config unassign": {Example: `
   pb config unassign homelab`},
 	"pb env set": {Example: `
@@ -47,11 +39,11 @@ var exampleHelpTexts = map[string]helpText{
 	"pb env team grant": {Example: `
   pb env team grant team_abc123 account_abc123`},
 	"pb env team reset": {Example: `
-  pb env team reset team_abc123 --confirm "RESET ENV TEAM team_abc123"`},
+  pb env team reset team_abc123`},
 	"pb env team revoke": {Example: `
-  pb env team revoke team_abc123 --remove account_abc123 --confirm "ROTATE ENV TEAM team_abc123"`},
+  pb env team revoke team_abc123 --remove account_abc123`},
 	"pb env team rotate": {Example: `
-  pb env team rotate team_abc123 --confirm "ROTATE ENV TEAM team_abc123"`},
+  pb env team rotate team_abc123 --yes`},
 	"pb env vault create": {Example: `
   pb env vault create staging`},
 	"pb env vault delete": {Example: `
@@ -68,6 +60,12 @@ var exampleHelpTexts = map[string]helpText{
   pb session unshare session_abc123`},
 	"pb team activity export": {Example: `
   pb team activity export acme --output activity.csv`},
+	"pb account bucket get": {Example: `
+  pb account bucket get`},
+	"pb account bucket remove": {Example: `
+  pb account bucket remove`},
+	"pb account bucket set": {Example: `
+  pb account bucket set --endpoint https://s3.example.com --region eu-1 --bucket my-files --access-key-id KEYID`},
 	"pb team bucket get": {Example: `
   pb team bucket get acme`},
 	"pb team bucket remove": {Example: `

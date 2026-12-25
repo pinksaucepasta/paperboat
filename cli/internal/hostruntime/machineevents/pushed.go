@@ -12,21 +12,25 @@ func NewPushed() *Hub {
 }
 
 // Push forwards topic wakes and stream health. Healthy heartbeats renew the
-// lease without waking consumers. Recovery wakes every consumer and the audit
-// uploader, including after a worker restart or an expired heartbeat lease.
+// lease without waking consumers. Recovery wakes the audit uploader, and every
+// consumer unless the break was short (see shortBreak).
 func (h *Hub) Push(topics []Topic, healthy bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	wasHealthy := h.healthy && !h.lastPush.IsZero() && time.Since(h.lastPush) < PushHealthLifetime
-	h.healthy, h.lastPush = healthy, time.Now()
+	short := h.shortBreakLocked()
+	h.setHealthyLocked(healthy)
+	h.lastPush = time.Now()
 	if healthy && !wasHealthy {
 		select {
 		case h.recovered <- struct{}{}:
 		default:
 		}
-		for _, subs := range h.subs {
-			for _, sub := range subs {
-				sub.notify()
+		if !short {
+			for _, subs := range h.subs {
+				for _, sub := range subs {
+					sub.notify()
+				}
 			}
 		}
 	}

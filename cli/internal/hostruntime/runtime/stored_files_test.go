@@ -5,7 +5,6 @@ package runtime
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -35,6 +34,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/sendlist"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedfiles"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
@@ -122,6 +122,84 @@ func TestStoredFileControlProofAndLostReceiptRetry(t *testing.T) {
 	}
 }
 
+// What a machine kept for this computer is opened from where that machine put it, without storage, and published once:
+// nothing happens before it is there, and a lost receipt is sent again without publishing twice.
+func TestStoredFileControlOpensWhatAMachineKept(t *testing.T) {
+	root := t.TempDir()
+	plaintext := []byte("waited on another machine")
+	delivery, prepared, material := storedControlTestDelivery(t, plaintext)
+	delivery.Held = true
+	durable, err := store.Open(t.Context(), store.Config{Root: filepath.Join(root, "state")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer durable.Close()
+	inbox := filepath.Join(root, "Inbox")
+	receiver, err := filetransfer.New(filetransfer.Config{Root: filepath.Join(root, "spool"), Store: durable, LocalMachineID: "machine_recipient", PublishRoot: func() (string, error) { return inbox, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := runtimeidentity.Open(runtimeidentity.Config{StateRoot: filepath.Join(root, "identity")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := &storedControlTestCounts{}
+	backend := storedControlTestServer(t, identity, delivery, "https://bucket.example.test", inbox, plaintext, counts)
+	defer backend.Close()
+	key := identity.Current()
+	if err := identity.SaveRegistration(runtimeidentity.Registration{ServerURL: backend.URL, MachineID: "machine_recipient", EnvironmentID: "environment_recipient", PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: inbox, InstallationGeneration: 1, UpdatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	client := api.New(backend.URL, clientconfig.Credential{}, backend.Client())
+	client.SetMachineAuth(storedPullTestCredential{identity: identity})
+	var operations atomic.Int32
+	control := &storedFileControl{client: client, bucket: http.DefaultClient, keys: storedPullTestKeys{material: material}, receiver: receiver, machine: "machine_recipient", operationID: func() (string, error) { return fmt.Sprintf("stored-test-operation-%d", operations.Add(1)), nil }}
+	if err := control.pull(t.Context()); err != nil || counts.downloads.Load() != 0 {
+		t.Fatalf("before the files are here: %v, %d downloads", err, counts.downloads.Load())
+	}
+
+	sealed := prepared.Sealed()
+	raw, err := io.ReadAll(sealed.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := receiver.Create(t.Context(), filetransfer.CreateRequest{BatchID: "held:request_1", SourceMachineID: "machine_holder", DestinationMachineID: "request_1", DeliveryClientID: "request_1", SessionID: "request_1", InitiatingUserID: "account_holder",
+		Files: []filetransfer.File{{Basename: "sealed", Size: sealed.Size, SHA256: hex.EncodeToString(sealed.SHA256[:])}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := receiver.Append(t.Context(), created[0].ID, 0, bytes.NewReader(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := receiver.Complete(t.Context(), created[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	// Its arrival ends the wait for the next check.
+	if control.waitForFiles(t.Context(), func(ctx context.Context, _ time.Duration) bool { <-ctx.Done(); return false }, time.Hour) != true {
+		t.Error("the arrival did not start a check")
+	}
+	if _, err := os.Stat(inbox); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the sealed file is in the Inbox: %v", err)
+	}
+
+	var lost *api.ResponseLostError
+	if err := control.pull(t.Context()); !errors.As(err, &lost) {
+		t.Fatalf("lost receipt = %v", err)
+	}
+	for range 2 {
+		if err := control.pull(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := os.ReadDir(inbox)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "proof.bin" {
+		t.Errorf("Inbox = %v, %v; want the file once", entries, err)
+	}
+	if _, _, err := receiver.HeldSend(t.Context(), "request_1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the sealed copy is still here: %v", err)
+	}
+}
+
 type storedControlTestCounts struct{ reads, lists, downloads, receipts atomic.Int32 }
 
 func storedControlTestServer(t *testing.T, identity *runtimeidentity.Store, delivery wire.Delivery, bucketURL, inbox string, plaintext []byte, counts *storedControlTestCounts) *httptest.Server {
@@ -183,12 +261,12 @@ func storedControlTestServer(t *testing.T, identity *runtimeidentity.Store, deli
 
 func storedControlTestDelivery(t *testing.T, plaintext []byte) (wire.Delivery, *storedfiles.Prepared, environmentkey.Material) {
 	t.Helper()
-	private, err := ecdh.X25519().GenerateKey(rand.Reader)
+	private, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	material := environmentkey.Material{Generation: 1}
-	copy(material.Private[:], private.Bytes())
+	copy(material.Private[:], private.Private)
 	t.Cleanup(material.Destroy)
 	writer, err := runtimeidentity.Open(runtimeidentity.Config{StateRoot: filepath.Join(t.TempDir(), "sender-identity")})
 	if err != nil {
@@ -212,7 +290,7 @@ func storedControlTestDelivery(t *testing.T, plaintext []byte) (wire.Delivery, *
 		}
 	})
 	signer := writer.Current()
-	sealed, err := environmente2ee.SealStoredFileKey(t.Context(), environmente2ee.StoredFileClaims{RequestID: "request_1", ManifestDigest: manifest, MachineID: "machine_recipient", HostPublic: private.PublicKey().Bytes(), WriterPublic: signer.Public()}, key, signer.Sign)
+	sealed, err := environmente2ee.SealStoredFileKey(t.Context(), environmente2ee.StoredFileClaims{RequestID: "request_1", ManifestDigest: manifest, MachineID: "machine_recipient", HostPublic: private.Public, WriterPublic: signer.Public()}, key, signer.Sign)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,11 +344,11 @@ func writeStoredControlTestData(t *testing.T, w http.ResponseWriter, data any) {
 
 func TestOpenFileListsLeavesOutAnotherMachinesList(t *testing.T) {
 	_, _, material := storedControlTestDelivery(t, []byte("x"))
-	private, err := ecdh.X25519().NewPrivateKey(material.Private[:])
+	private, err := hybridkemtest.KeyOf(material.Private[:])
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := ecdh.X25519().GenerateKey(rand.Reader)
+	other, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +362,7 @@ func TestOpenFileListsLeavesOutAnotherMachinesList(t *testing.T) {
 	for id, host := range map[string]struct {
 		machine string
 		key     []byte
-	}{"request_mine": {"machine_recipient", private.PublicKey().Bytes()}, "request_other": {"machine_other", other.PublicKey().Bytes()}} {
+	}{"request_mine": {"machine_recipient", private.Public}, "request_other": {"machine_other", other.Public}} {
 		request := api.SendPrepareRequest{RequestID: id}
 		key, digest, err := sendlist.Seal(t.Context(), &request, files, map[string][]byte{host.machine: host.key}, signer)
 		if err != nil {

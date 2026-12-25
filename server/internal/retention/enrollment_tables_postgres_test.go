@@ -3,19 +3,20 @@ package retention
 import (
 	"context"
 	"fmt"
-	"github.com/google/uuid"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
 // Helper enrollments, machine pairings, pairing reset receipts and account deletion jobs are bounded; each case
-// deletes a finished row past its window and keeps a recent one and a live one. A deleted preview domain and a
-// deleted tunnel domain go once the 30-day window and their 7-day hostname hold are over, never while the hold runs.
+// deletes a finished row past its window and keeps a recent one and a live one. A deleted
+// tunnel domain goes once the 30-day window and its 7-day hostname hold are over, never while the hold runs.
 func TestRetentionBoundsEnrollmentsAndHeldDomainsOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -98,19 +99,8 @@ SELECT $1||k,$1,'workos_user',k,st,c,d FROM (VALUES
  ('_j_done_recent','done',now()-interval '10 days',now()-interval '10 days'),('_j_queued_old','queued',now()-interval '100 days',NULL::timestamptz))
  v(k,st,c,d)`, user)
 
-	// Preview and tunnel domains deleted 40 days ago: hold over (deleted), hold still running (kept); one deleted 10
+	// Tunnel domains deleted 40 days ago: hold over (deleted), hold still running (kept); one deleted 10
 	// days ago (kept, inside the window) and one live.
-	exec(`INSERT INTO paperboat.preview_leases(owner_session_kind,id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,
-target_address,lease_deadline,created_at,terminal_state)
-VALUES('foreground',$1||'_preview','https://'||replace($1,'_','-')||'.preview.example.test',$1,$1,$1||'_host','s','http','127.0.0.1:3000',now()+interval '1 hour',now(),'active')`, user)
-	wsP := strings.ReplaceAll(uuid.NewString(), "-", "")
-	exec(`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+wsP, user, wsP+".example.test")
-	exec(`INSERT INTO paperboat.preview_domains(id,account_id,preview_id,preview_generation,hostname,match_type,ownership_challenge_reference,dns_target,
-conflict_state,quarantine_until,deleted_at,workspace_domain_id)
-SELECT $1||'_pd'||k,$1,$1||'_preview',1,k||'.'||$1||'.preview-domains.example.test','exact','c','t',
- CASE WHEN q IS NULL THEN 'clear' ELSE 'quarantined' END,q,d,CASE WHEN d IS NULL THEN $2::text END
-FROM (VALUES('old',now()-interval '33 days',now()-interval '40 days'),('hold',now()+interval '1 day',now()-interval '40 days'),
- ('recent',now()-interval '3 days',now()-interval '10 days'),('live',NULL::timestamptz,NULL::timestamptz)) v(k,q,d)`, user, "wsd_"+wsP)
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,
 created_by_actor_id) SELECT $1||'_tunnel',$1,'t','active','private',1,'endpoint_'||u,'https://'||u||'.tunnels.example.test',$1||'_host',$1
 FROM (SELECT gen_random_uuid()::text u) w`, user)
@@ -137,7 +127,6 @@ FROM (VALUES('old',now()-interval '33 days',now()-interval '40 days'),('hold',no
 		"user_machine_pairing_resets": {`SELECT string_agg(replace(enrollment_id,$1,'')||':'||enrollment_generation,',' ORDER BY enrollment_id,enrollment_generation)
 FROM paperboat.user_machine_pairing_resets WHERE account_id=$1`, "_p_live:1,_p_retry:2"},
 		"account_deletion_jobs": {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.account_deletion_jobs WHERE user_id=$1`, "_j_done_recent,_j_queued_old"},
-		"preview_domains":       {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.preview_domains WHERE account_id=$1`, "_pdhold,_pdlive,_pdrecent"},
 		"tunnel_domains":        {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.tunnel_domains WHERE account_id=$1`, "_tdhold,_tdlive,_tdrecent"},
 	} {
 		var got string

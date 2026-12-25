@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"strings"
-	"time"
 
 	"golang.org/x/net/idna"
 
@@ -16,15 +15,14 @@ import (
 var ErrInvalid = errors.New("invalid TLS certificate binding")
 
 // TargetKind identifies the owner of a domain/certificate binding. A certificate is always bound to exactly
-// one durable route or one foreground preview lease; the discriminator keeps a preview identifier from being
-// read as a durable tunnel route (or vice versa) when a binding is retried or distributed.
+// one tunnel route or to a wildcard bundle; the discriminator keeps one from being read as the other when a binding is
+// retried or distributed.
 type TargetKind string
 
 const (
 	TargetDurableRoute TargetKind = "durable_route"
-	TargetPreviewLease TargetKind = "preview_lease"
-	// TargetPlatformWildcard is a Paperboat-owned wildcard bundle (preview or tunnel). It is distributed to
-	// every eligible edge process, so its binding carries no route or lease identity.
+	// TargetPlatformWildcard is a Paperboat-owned wildcard bundle. It is distributed to
+	// every eligible edge process, so its binding carries no route identity.
 	TargetPlatformWildcard TargetKind = "platform_wildcard"
 	// TargetWorkspaceDomain is a workspace domain's own wildcard order, known to the server only: its
 	// certificate is never distributed under this kind (each hostname under the domain is its own target), so
@@ -33,37 +31,24 @@ const (
 )
 
 // CertificateTarget is the immutable target identity shared by issuance, persistence, distribution and
-// readiness checks. Exactly one of RouteID or PreviewID is populated according to Kind; preview
-// generations fence lease reuse.
+// readiness checks.
 type CertificateTarget struct {
-	Kind              TargetKind
-	DomainID          string
-	AccountID         string
-	TunnelID          string
-	RouteID           string
-	PreviewID         string
-	PreviewGeneration uint64
-	PreviewState      string
-	PreviewExpiresAt  time.Time
+	Kind      TargetKind
+	DomainID  string
+	AccountID string
+	TunnelID  string
+	RouteID   string
 }
 
-// KindValue is the canonical discriminator; an unset Kind is inferred from the preview identity.
+// KindValue is the canonical discriminator; an unset Kind is a tunnel route.
 func (t CertificateTarget) KindValue() TargetKind {
 	if t.Kind != "" {
 		return t.Kind
 	}
-	if t.PreviewID != "" || t.PreviewGeneration != 0 {
-		return TargetPreviewLease
-	}
 	return TargetDurableRoute
 }
 
-func (t CertificateTarget) hasNoOwner() bool {
-	return t.TunnelID == "" && t.RouteID == "" && t.PreviewID == "" && t.PreviewGeneration == 0 && t.PreviewState == "" && t.PreviewExpiresAt.IsZero()
-}
-
-// Validate checks the target's shape. Whether a preview lease is still active is the caller's policy
-// (PreviewActive), as is refusing TargetWorkspaceDomain.
+// Validate checks the target's shape. Refusing TargetWorkspaceDomain is the caller's policy.
 func (t CertificateTarget) Validate() error {
 	if !ValidIdentifier(t.DomainID) || !ValidIdentifier(t.AccountID) {
 		return fmt.Errorf("%w: target identity is invalid", ErrInvalid)
@@ -76,16 +61,9 @@ func (t CertificateTarget) Validate() error {
 		if t.Kind != "" && !ValidIdentifier(t.RouteID) {
 			return fmt.Errorf("%w: durable target route is invalid", ErrInvalid)
 		}
-		if t.PreviewID != "" || t.PreviewGeneration != 0 || t.PreviewState != "" || !t.PreviewExpiresAt.IsZero() {
-			return fmt.Errorf("%w: durable target contains preview identity", ErrInvalid)
-		}
-	case TargetPreviewLease:
-		if t.TunnelID != "" || t.RouteID != "" || !ValidIdentifier(t.PreviewID) || t.PreviewGeneration == 0 {
-			return fmt.Errorf("%w: preview target identity is invalid", ErrInvalid)
-		}
 	case TargetPlatformWildcard, TargetWorkspaceDomain:
-		if !t.hasNoOwner() {
-			return fmt.Errorf("%w: wildcard target contains route or lease identity", ErrInvalid)
+		if t.TunnelID != "" || t.RouteID != "" {
+			return fmt.Errorf("%w: wildcard target contains a route identity", ErrInvalid)
 		}
 	default:
 		return fmt.Errorf("%w: target kind is invalid", ErrInvalid)
@@ -93,14 +71,9 @@ func (t CertificateTarget) Validate() error {
 	return nil
 }
 
-// PreviewActive reports whether a preview-lease target carries an active state and an expiry.
-func (t CertificateTarget) PreviewActive() bool {
-	return t.KindValue() == TargetPreviewLease && t.PreviewState == "active" && !t.PreviewExpiresAt.IsZero()
-}
-
 // Key is the target's replay and storage key.
 func (t CertificateTarget) Key() string {
-	return strings.Join([]string{string(t.KindValue()), t.DomainID, t.AccountID, t.TunnelID, t.RouteID, t.PreviewID, fmt.Sprint(t.PreviewGeneration)}, "\x00")
+	return strings.Join([]string{string(t.KindValue()), t.DomainID, t.AccountID, t.TunnelID, t.RouteID}, "\x00")
 }
 
 var dnsNamePattern = lazyre.New(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$`)
@@ -132,7 +105,7 @@ func NormalizeHostname(raw string) (string, bool, error) {
 	return host, wildcard, nil
 }
 
-// ValidIdentifier is the shape of every account, domain, tunnel, route and preview identifier in a target.
+// ValidIdentifier is the shape of every account, domain, tunnel and route identifier in a target.
 func ValidIdentifier(value string) bool {
 	if len(value) < 3 || len(value) > 128 || strings.TrimSpace(value) != value || strings.ContainsAny(value, "\r\n\x00") {
 		return false

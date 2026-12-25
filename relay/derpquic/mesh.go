@@ -372,6 +372,18 @@ func (l *meshLink) send(f meshFrame) {
 	}
 }
 
+// offer queues frames that may be lost, a question for a grant or the parts of an answer: all of them, or none when half the
+// queue is taken. The question is asked again with a later packet, at most once a second, and what send queues has room.
+func (l *meshLink) offer(frames ...meshFrame) {
+	if len(l.ctrl)+len(frames) > cap(l.ctrl)/2 {
+		l.m.drop(dropControlOverflow)
+		return
+	}
+	for _, f := range frames {
+		l.send(f)
+	}
+}
+
 // run serves one link: register (snapshot first), then the control reader here and the writers and the datagram
 // reader beside it, until the connection ends; then withdraw everything the peer held.
 func (m *Mesh) run(l *meshLink) {
@@ -584,11 +596,22 @@ func (m *Mesh) answerNeed(l *meshLink, f meshFrame) error {
 	var namespace [32]byte
 	if p := s.freshestGrantLocked(route); p != nil {
 		tokens, namespace = slices.Clone(p.tokens), p.namespace
+		conns := []*peerConn{p}
+		if d := s.dups[route]; d != nil {
+			conns = d.members
+		}
+		for _, q := range conns {
+			if q.grant.Generation <= f.Outdated {
+				q.sendOutdated()
+			}
+		}
 	}
 	s.mu.Unlock()
+	answer := make([]meshFrame, 0, len(tokens))
 	for _, token := range tokens {
-		l.send(meshFrame{Kind: meshGrant, Key: f.Key, Namespace: namespaceHex(namespace), Token: token})
+		answer = append(answer, meshFrame{Kind: meshGrant, Key: f.Key, Namespace: namespaceHex(namespace), Token: token})
 	}
+	l.offer(answer...)
 	return nil
 }
 
@@ -611,6 +634,9 @@ func (m *Mesh) acceptGrant(l *meshLink, f meshFrame) error {
 		switch {
 		case sameGrantIdentity(old.grant, g):
 			g = mergeGrants(old.grant, g)
+			if len(g.Memberships) == len(old.grant.Memberships) && g.ExpiresAt == old.grant.ExpiresAt {
+				return nil // nothing new: replacing it would drop the packets that wait under it
+			}
 		case g.Generation < old.grant.Generation:
 			return nil
 		}
@@ -619,8 +645,9 @@ func (m *Mesh) acceptGrant(l *meshLink, f meshFrame) error {
 	return nil
 }
 
-// needGrant asks the relay that forwarded a packet for its sender's grants, at most once a second per sender.
-func (m *Mesh) needGrant(l *meshLink, route key.NodePublic) {
+// needGrant asks the relay that forwarded a packet for its sender's grants, at most once a second per sender. outdated is
+// the generation of the one held here if the sender's peer has a newer one, else 0.
+func (m *Mesh) needGrant(l *meshLink, route key.NodePublic, outdated uint64) {
 	now := time.Now()
 	m.mu.Lock()
 	if last, ok := m.needed[route]; ok && now.Sub(last) < meshNeedEvery {
@@ -640,7 +667,7 @@ func (m *Mesh) needGrant(l *meshLink, route key.NodePublic) {
 	}
 	m.needed[route] = now
 	m.mu.Unlock()
-	l.send(meshFrame{Kind: meshNeedGrant, Key: KeyString(route)})
+	l.offer(meshFrame{Kind: meshNeedGrant, Key: KeyString(route), Outdated: outdated})
 }
 
 // deliver hands a packet that arrived over a link to the local destination. It never forwards: a packet from the
@@ -655,21 +682,43 @@ func (m *Mesh) deliver(l *meshLink, p meshPacket) {
 	m.mu.Unlock()
 	if rs == nil || rs.via != l {
 		m.drop(dropNoGrant)
-		m.needGrant(l, p.peer)
+		m.needGrant(l, p.peer, 0)
 		return
 	}
 	s := m.s
+	refused, behind := false, uint64(0)
+	defer func() { // after the unlock
+		if refused {
+			m.needGrant(l, p.peer, behind)
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	allowed := func(q *peerConn) bool { return s.authorizedRemoteLocked(rs, q, p.control, now) }
+	msg := packet{data: p.data, control: p.control}
+	if s.awaitsLocked(p.dst, p.peer, msg, now) {
+		m.drop(dropUnpaired)
+		return
+	}
 	q := s.peers[p.dst]
+	if d := s.dups[p.dst]; d != nil {
+		q = s.memberForLocked(d, p.dst, p.peer, msg, now, allowed)
+	}
 	switch {
 	case q == nil:
 		m.loopRefused.Add(1)
 		m.drop(dropNoDestination)
 	case s.draining && !now.Before(s.deadline):
 		m.drop(dropDraining)
-	case !s.authorizedRemoteLocked(rs, q, p.control, now):
+	case !allowed(q):
 		m.drop(dropUnpaired)
+		// The sender may have renewed its grant since this relay got it, or have to: its own relay tells it.
+		if refused = now.Sub(rs.asked) >= meshNeedEvery; refused {
+			rs.asked = now
+			if outdated(rs.grant, q.grant) {
+				behind = rs.grant.Generation
+			}
+		}
 	default:
 		if q.out.push(queued{packet: packet{peer: rs.root, data: p.data, control: p.control}, remote: rs}) {
 			m.received.Add(1)

@@ -35,7 +35,7 @@ def main():
             expected[path.name] = digest
         # Receiver verification and cleanup use only our exact random filenames.
         cleanup = ("from pathlib import Path\n"
-                   "root=Path.home()/'Paperboat/Inbox'\n"
+                   "root=" + windows_target.UNIX_INBOX + "\n"
                    "names=" + repr(list(expected)) + "\n"
                    "for name in names:\n"
                    " assert name.startswith(" + repr(prefix + '-') + ") and Path(name).name==name\n"
@@ -46,7 +46,7 @@ def main():
             if len(batch['transfers']) != len(expected):
                 raise RuntimeError('multi-file batch lost a transfer receipt')
             verify = ("from pathlib import Path\nimport hashlib,json\n"
-                      "root=Path.home()/'Paperboat/Inbox'\n"
+                      "root=" + windows_target.UNIX_INBOX + "\n"
                       "expected=" + repr(expected) + "\n"
                       "assert all(hashlib.sha256((root/name).read_bytes()).hexdigest()==digest for name,digest in expected.items())\n"
                       "print('PB_MULTI_FILE_VERIFIED')\n")

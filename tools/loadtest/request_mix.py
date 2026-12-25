@@ -7,7 +7,8 @@ machine-side requests by path (ids collapsed), divides by the number of machines
 them against perf_budgets.BUDGETS['request_mix']. Staging only; edge, node and trust calls and the edge's
 Go-http-client/1.1 are not machine requests. Prints one JSON receipt with numbers only.
 With LOG_CMD set (e.g. ssh to the Compose host's `docker compose logs --no-log-prefix --since $START --until $END server`) the
-log comes from that command instead of journalctl, START/END in RFC 3339.
+log comes from that command instead of journalctl, START/END in RFC 3339. The server must run with
+PAPERBOAT_LOG_LEVEL=debug: at the default level it logs only failed and slow requests.
 Usage: request_mix.py --machines 2 [--seconds 600] [--unit pb-staging-server] [--budget request_mix|stream_open] [--version dev-<sha>-x]
 """
 import argparse
@@ -34,6 +35,8 @@ def counts(unit, start, end, version=None):
     else:
         log = subprocess.run(['sudo', 'journalctl', '-u', unit, '--since', start, '--until', end, '--no-pager', '-o', 'cat'],
                              capture_output=True, text=True, timeout=120, check=True).stdout
+    if 'level=DEBUG msg=http_request' not in log:  # must not look like idle machines
+        sys.exit('request_mix: no answered requests in the log; does the server run with PAPERBOAT_LOG_LEVEL=debug?')
     out = collections.Counter()
     for line in log.splitlines():
         if 'msg=http_request' not in line or SKIP.search(line):

@@ -25,15 +25,19 @@ type event struct {
 type stopRequest struct{ actor, reason string }
 
 // recorder owns one recording. Only its goroutine touches buffer, carry and the segment chain; mu
-// guards meta, which State, Join and List read.
+// guards meta and title, which State, Join, Title and List use.
 type recorder struct {
 	service *Service
 	dataKey []byte
 	sealed  recording.SealedKey
 	quota   int64
 
-	mu   sync.Mutex
-	meta Meta
+	team  Key
+	first string // the title sealed at the start
+
+	mu    sync.Mutex
+	meta  Meta
+	title string
 
 	events  chan event
 	queued  atomic.Int64
@@ -50,7 +54,7 @@ type recorder struct {
 }
 
 func newRecorder(s *Service, p *Prepared, header []byte) *recorder {
-	r := &recorder{service: s, dataKey: p.dataKey, sealed: p.sealed, quota: p.quota, meta: p.meta,
+	r := &recorder{service: s, dataKey: p.dataKey, sealed: p.sealed, quota: p.quota, meta: p.meta, team: p.team, first: p.title, title: p.title,
 		events: make(chan event, 4096), stop: make(chan stopRequest, 1), ended: make(chan struct{}), opened: p.meta.StartedAt}
 	r.buffer.Write(header)
 	return r
@@ -229,6 +233,11 @@ func (r *recorder) end(actor, reason string) {
 	now := r.service.config.Now().UTC()
 	r.mu.Lock()
 	r.meta.EndedAt, r.meta.EndReason, r.meta.StoppedBy = &now, reason, actor
+	if r.title != r.first {
+		if sealed, err := recording.SealCommand(r.team.Public, r.meta.ID, r.team.Generation, r.title); err == nil {
+			r.meta.CommandSealed = sealed
+		}
+	}
 	meta := r.meta
 	meta.Accounts = append([]string(nil), meta.Accounts...)
 	r.mu.Unlock()

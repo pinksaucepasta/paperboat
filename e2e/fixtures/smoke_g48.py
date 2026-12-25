@@ -6,7 +6,7 @@ OK_BYTES = (5 << 20) - (100 << 10)   # 4.9 MiB: syncs
 BIG_BYTES = (5 << 20) + 1            # one byte over the 5 MiB config file limit: refused
 NAME_129 = 'G48_' + 'A' * 125        # 129 bytes: one over the 128-byte ENV name limit
 VALUE_OVER = 'v' * ((256 << 10) + 1)  # one byte over the 256 KiB live limit of an ENV value
-TTL_OVER = '25h'                     # over the 24 h preview maximum
+TTL_OVER = '25h'                     # over the 24 h temporary tunnel maximum
 LEAKS = ('goroutine', '.go:', 'sql:', 'pq:', 'dial tcp', 'runtime error', 'panic:')
 
 

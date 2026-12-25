@@ -462,7 +462,7 @@ func TestPasswordVaultCommandBadRecoveryLeavesVaultCustodyUnchanged(t *testing.T
 	}
 }
 
-func TestPasswordVaultResetRequiresExactConfirmationBeforePrompt(t *testing.T) {
+func TestPasswordVaultResetNeedsConfirmationBeforePrompt(t *testing.T) {
 	fixture := newCommandVaultFixture(t)
 	prompted := false
 	ctx := withEnvDependencies(t.Context(), func(d *envDependencies) {
@@ -474,12 +474,12 @@ func TestPasswordVaultResetRequiresExactConfirmationBeforePrompt(t *testing.T) {
 			return nil, errors.New("unexpected password prompt")
 		}
 	})
-	_, _, err := executePasswordVaultCommand(t, ctx, "reset", "--confirm", "RESET ENV wrong-account")
-	if err == nil || !strings.Contains(err.Error(), "RESET ENV <account_id>") {
+	_, _, err := executePasswordVaultCommand(t, ctx, "reset")
+	if err == nil {
 		t.Fatalf("reset confirmation error=%v", err)
 	}
 	if prompted {
-		t.Fatal("reset requested a password before validating typed confirmation")
+		t.Fatal("reset requested a password before it was confirmed")
 	}
 	if _, err := fixture.store.LoadPasswordVault(commandVaultIssuer, commandVaultAccount); !errors.Is(err, config.ErrSecretNotFound) {
 		t.Fatalf("invalid reset changed local custody: %v", err)
@@ -499,15 +499,15 @@ func TestPasswordVaultRemoveDeletesOnlyLocalCustodyAfterTypedConfirmation(t *tes
 			return fixture.manager, nil
 		}
 	})
-	if _, _, err := executePasswordVaultCommand(t, ctx, "remove", "--confirm", "REMOVE LOCAL ENV wrong-account"); err == nil {
-		t.Fatal("wrong local-custody confirmation unexpectedly succeeded")
+	if _, _, err := executePasswordVaultCommand(t, ctx, "remove"); err == nil {
+		t.Fatal("remove without --yes unexpectedly succeeded")
 	}
 	local, err := fixture.store.LoadPasswordVault(commandVaultIssuer, commandVaultAccount)
 	if err != nil {
-		t.Fatalf("wrong confirmation changed local custody: %v", err)
+		t.Fatalf("unconfirmed remove changed local custody: %v", err)
 	}
 	local.Clear()
-	stdout, _, err := executePasswordVaultCommand(t, ctx, "remove", "--confirm", "REMOVE LOCAL ENV "+commandVaultAccount)
+	stdout, _, err := executePasswordVaultCommand(t, ctx, "remove", "--yes")
 	if err != nil || !strings.Contains(stdout, "The variables themselves were not changed") {
 		t.Fatalf("remove output=%q err=%v", stdout, err)
 	}
@@ -519,19 +519,19 @@ func TestPasswordVaultRemoveDeletesOnlyLocalCustodyAfterTypedConfirmation(t *tes
 	}
 }
 
-func TestPersonalRotationCancelRequiresAccountBoundConfirmation(t *testing.T) {
+func TestPersonalRotationCancelNeedsConfirmation(t *testing.T) {
 	fixture := newCommandVaultFixture(t)
 	ctx := withEnvDependencies(t.Context(), func(d *envDependencies) {
 		d.passwordVault = func(*cobra.Command) (environmentmanager.PasswordVault, error) {
 			return fixture.manager, nil
 		}
 	})
-	_, _, err := executePasswordVaultCommand(t, ctx, "rotate", "cancel", "--confirm", "CANCEL ENV ROTATE other-account")
-	if err == nil || !errors.Is(err, errUsage) || err.Error() != "rotation cancel requires --confirm `CANCEL ENV ROTATE <account_id>`" || strings.Contains(err.Error(), "other-account") {
+	_, _, err := executePasswordVaultCommand(t, ctx, "rotate", "cancel")
+	if err == nil {
 		t.Fatalf("rotation cancel confirmation error=%v", err)
 	}
 	if _, err := fixture.store.LoadPasswordVault(commandVaultIssuer, commandVaultAccount); !errors.Is(err, config.ErrSecretNotFound) {
-		t.Fatalf("wrong confirmation changed local vault custody: %v", err)
+		t.Fatalf("unconfirmed cancel changed local vault custody: %v", err)
 	}
 }
 
@@ -641,19 +641,19 @@ func (c *commandVaultControl) GetVaultRecord(_ context.Context, coordinate api.V
 	}
 	return api.VaultRecordState{}, &api.APIError{Status: 404}
 }
-func (c *commandVaultControl) PutVaultRecords(_ context.Context, coordinate api.VaultLayerCoordinate, in api.VaultRecordsPut) (api.VaultRecordsResult, error) {
+func (c *commandVaultControl) PutVaultRecords(_ context.Context, coordinate api.VaultLayerCoordinate, in api.VaultRecordsPut) (api.VaultRecordsWritten, error) {
 	local, err := c.store.LoadPasswordVault(commandVaultIssuer, commandVaultAccount)
 	if err != nil {
-		return api.VaultRecordsResult{}, err
+		return api.VaultRecordsWritten{}, err
 	}
 	defer local.Clear()
 	var staged api.VaultRecordsPut
 	if local.Operation == nil || local.Operation.Kind != "records-put" || local.Operation.WorkspaceID != coordinate.WorkspaceID || local.Operation.OwnerKind != coordinate.OwnerKind || local.Operation.OwnerID != coordinate.OwnerID || local.Operation.MachineID != coordinate.MachineID || json.Unmarshal(local.Operation.Request, &staged) != nil || !reflect.DeepEqual(staged, in) {
-		return api.VaultRecordsResult{}, errors.New("record operation not exactly staged")
+		return api.VaultRecordsWritten{}, errors.New("record operation not exactly staged")
 	}
 	keys, err := environmente2ee.ParseVaultKeys(local.Payload)
 	if err != nil {
-		return api.VaultRecordsResult{}, err
+		return api.VaultRecordsWritten{}, err
 	}
 	defer keys.Clear()
 	writer := scopeWriterPublic(keys.WriterSeed)
@@ -661,7 +661,7 @@ func (c *commandVaultControl) PutVaultRecords(_ context.Context, coordinate api.
 	key := commandVaultRecordKey(coordinate)
 	prior := c.records[key]
 	next := api.VaultRecordsResult{Sequence: prior.Sequence + 1, Records: append([]api.VaultRecordState{}, prior.Records...)}
-	out := api.VaultRecordsResult{Sequence: next.Sequence}
+	out := api.VaultRecordsWritten{Sequence: next.Sequence}
 	for _, mutation := range in.Records {
 		raw, err := base64.RawURLEncoding.Strict().DecodeString(mutation.Envelope)
 		if err != nil {
@@ -693,7 +693,6 @@ func (c *commandVaultControl) PutVaultRecords(_ context.Context, coordinate api.
 		} else {
 			next.Records[index] = state
 		}
-		out.Records = append(out.Records, state)
 	}
 	if c.records == nil {
 		c.records = map[string]api.VaultRecordsResult{}

@@ -15,7 +15,8 @@
 
 /* Sections are parted by one hairline at the content edges, never by bands of colour. */
 .section-tint {
-  background: linear-gradient(var(--rule), var(--rule)) top center / min(calc(100% - var(--gutter) * 2), var(--max)) 1px no-repeat;
+  background: linear-gradient(var(--rule), var(--rule)) top center / min(calc(100% - var(--gutter) * 2), var(--max)) 1px
+    no-repeat;
 }
 
 .section + .section:not(.section-tint, .sea, .section-rule) {
@@ -195,8 +196,6 @@
   box-decoration-break: clone;
 }
 
-
-
 /* Not inside a transcript or a button: there the whole block is code already. */
 pre code,
 button code {
@@ -347,23 +346,32 @@ button code {
   padding-right: 0;
 }
 
-/* On a phone, a two-column table of facts stacks each row: the label, then what is true about it. */
+/* On a phone, a two-column table of facts stacks each row: the label, then what is true about it. A wider one does too with
+   .stack, each cell naming its column. */
 @media (max-width: 639px) {
-  .facts:not(.table) thead:has(th:nth-child(2):last-child) {
+  .facts:not(.table) thead:has(th:nth-child(2):last-child),
+  .facts.stack thead {
     display: none;
   }
 
-  .facts:not(.table) tbody tr:has(> :nth-child(2):last-child) {
+  .facts:not(.table) tbody tr:has(> :nth-child(2):last-child),
+  .facts.stack tbody tr {
     display: grid;
     gap: 2px;
     padding-block: var(--s3);
     border-bottom: 0.5px solid var(--rule);
   }
 
-  .facts:not(.table) tbody tr:has(> :nth-child(2):last-child) > * {
+  .facts:not(.table) tbody tr:has(> :nth-child(2):last-child) > *,
+  .facts.stack tbody tr > * {
     width: auto;
     padding: 0;
     border: 0;
+  }
+
+  .facts.stack td::before {
+    content: attr(data-label) ": ";
+    color: var(--ink);
   }
 }
 
@@ -412,7 +420,8 @@ footer {
 /* A section opening on a hairline across the frame; it keeps its full top space. */
 .section.section-rule {
   padding-top: var(--section);
-  background: linear-gradient(var(--rule), var(--rule)) top center / min(calc(100% - var(--gutter) * 2), var(--max)) 1px no-repeat;
+  background: linear-gradient(var(--rule), var(--rule)) top center / min(calc(100% - var(--gutter) * 2), var(--max)) 1px
+    no-repeat;
 }
 
 /* Centered section opening: heading, one grey line. */
@@ -427,7 +436,6 @@ footer {
 .center-head .lede {
   max-width: 56ch;
 }
-
 
 /* The home page: Geist headings at weight 500, white rounded cards on the ground. */
 .d-title {
@@ -502,7 +510,9 @@ footer {
   background: var(--paper);
   border: 0.5px solid var(--rule);
   border-radius: 9px;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 32px rgb(0 0 0 / 0.07);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.04),
+    0 12px 32px rgb(0 0 0 / 0.07);
   overflow: hidden;
 }
 
@@ -796,8 +806,7 @@ footer {
 /* 04 Kyoto dusk: night sky into a low orange sun. Dots. */
 .g-kyoto {
   background:
-    var(--dots),
-    radial-gradient(60% 50% at 50% 105%, #e66527, transparent 70%),
+    var(--dots), radial-gradient(60% 50% at 50% 105%, #e66527, transparent 70%),
     radial-gradient(50% 45% at 15% 10%, rgb(30 61 142 / 0.7), transparent 70%),
     linear-gradient(175deg, #0a1633 0%, #1e3d8e 38%, #5294a8 66%, #ebae7e 88%, #e66527 100%);
 }
@@ -805,8 +814,7 @@ footer {
 /* 12 Fuji morning: pale sky, warm haze, blue ridge at the foot. Contour lines. */
 .g-fuji {
   background:
-    var(--lines),
-    radial-gradient(55% 45% at 85% 15%, #f4eae2, transparent 70%),
+    var(--lines), radial-gradient(55% 45% at 85% 15%, #f4eae2, transparent 70%),
     radial-gradient(60% 40% at 20% 100%, rgb(62 88 121 / 0.55), transparent 70%),
     linear-gradient(170deg, #f4eae2 0%, #ecc888 34%, #c8b78e 58%, #7980a7 84%, #3e5879 100%);
 }
@@ -814,8 +822,7 @@ footer {
 /* 11 Low tide: sea-glass shallows to deep water. Wave lines. */
 .g-tide {
   background:
-    var(--lines),
-    radial-gradient(60% 45% at 80% 8%, #cbd5c7, transparent 70%),
+    var(--lines), radial-gradient(60% 45% at 80% 8%, #cbd5c7, transparent 70%),
     radial-gradient(55% 50% at 10% 95%, rgb(10 20 36 / 0.6), transparent 70%),
     linear-gradient(168deg, #cbd5c7 0%, #96b1ad 28%, #3e767e 60%, #173c4a 84%, #0a1424 100%);
 }
@@ -833,8 +840,7 @@ footer {
 /* 09 Sage horizon: deep blue water, a teal band, a sunset edge. Dots. */
 .g-sage {
   background:
-    var(--dots),
-    radial-gradient(55% 40% at 95% 100%, rgb(248 150 88 / 0.85), transparent 70%),
+    var(--dots), radial-gradient(55% 40% at 95% 100%, rgb(248 150 88 / 0.85), transparent 70%),
     radial-gradient(60% 50% at 10% 0%, #0e1a31, transparent 70%),
     linear-gradient(160deg, #0e1a31 0%, #284872 34%, #709fc4 62%, #308887 84%, #f89658 100%);
 }
@@ -842,8 +848,7 @@ footer {
 /* 05 Harbor dawn: slate water and a rose light. Film grain. */
 .g-harbor {
   background:
-    var(--grain),
-    radial-gradient(60% 50% at 90% 95%, #d0a89e, transparent 70%),
+    var(--grain), radial-gradient(60% 50% at 90% 95%, #d0a89e, transparent 70%),
     radial-gradient(55% 45% at 10% 5%, #0f1a38, transparent 70%),
     linear-gradient(165deg, #0f1a38 0%, #2b3953 30%, #62687c 58%, #b288a7 82%, #d0a89e 100%);
 }
@@ -851,8 +856,7 @@ footer {
 /* 15 Tottori dunes: blue dusk over sand. Hatching for the engraved, mezzotint feel. */
 .g-dunes {
   background:
-    var(--hatch),
-    radial-gradient(60% 45% at 85% 100%, #cca371, transparent 70%),
+    var(--hatch), radial-gradient(60% 45% at 85% 100%, #cca371, transparent 70%),
     radial-gradient(55% 45% at 10% 0%, #1a2b4a, transparent 70%),
     linear-gradient(170deg, #1a2b4a 0%, #476285 34%, #b2b4af 64%, #cca371 86%, #a8733f 100%);
 }

@@ -14,19 +14,14 @@ func (s *Service) AuthorizeIngress(ctx context.Context, input AuthorizeInput) (D
 	if err != nil || !decision.Allowed {
 		return decision, err
 	}
-	if (input.Request.ResourceKind != ResourceTunnel && input.Request.ResourceKind != ResourcePreview) || input.Request.Protocol != ProtocolHTTP {
+	if input.Request.ResourceKind != ResourceTunnel || input.Request.Protocol != ProtocolHTTP {
 		return decision, nil
 	}
 	if s.ingress == nil {
 		return Decision{}, ErrIdentityUnavailable
 	}
 	evidence := connectorprotocol.PrivateAccessOpen{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessKind, Grant: input.Grant, Request: connectorprotocol.PrivateAccessRequest(input.Request)}
-	var current connectorprotocol.IngressDecision
-	if input.Request.ResourceKind == ResourcePreview {
-		current, err = s.ingress.RestrictedPreview(ctx, input.Edge.NodeID, input.Edge.ProcessEpoch, evidence)
-	} else {
-		current, err = s.ingress.RestrictedRoute(ctx, input.Edge.NodeID, input.Edge.ProcessEpoch, "private", input.Request.RouteID, input.Request.Host)
-	}
+	current, err := s.ingress.RestrictedRoute(ctx, input.Edge.NodeID, input.Edge.ProcessEpoch, "private", input.Request.RouteID, input.Request.Host)
 	if err != nil {
 		if pureExpectedPrivateAccessError(err, connectorprotocol.ErrIngressDenied) {
 			return s.deny(ctx, input, ReasonWrongRoute, s.clock().UTC(), "ingress")

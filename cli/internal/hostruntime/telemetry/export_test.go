@@ -17,7 +17,7 @@ func TestExportSnapshotsKeepCumulativeValuesAndFixedDimensions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err = r.Record("paperboat_runtime_serve_latency_seconds", 2, map[string]string{"stage": "readiness", "owner": "foreground", "result": "ok"}); err != nil {
+	if err = r.Record(MetricHealthProbeLatency, 2, map[string]string{"dimension": "edge"}); err != nil {
 		t.Fatal(err)
 	}
 	samples := r.exportSamples()
@@ -30,9 +30,9 @@ func TestExportSnapshotsKeepCumulativeValuesAndFixedDimensions(t *testing.T) {
 			if s.Value != 1 {
 				t.Fatal("counter changed")
 			}
-		case "paperboat_runtime_serve_latency_seconds_sum_snapshot":
+		case MetricHealthProbeLatency + "_sum_snapshot":
 			sum = s.Value == 2
-		case "paperboat_runtime_serve_latency_seconds_count_snapshot":
+		case MetricHealthProbeLatency + "_count_snapshot":
 			count = s.Value == 1
 		}
 	}

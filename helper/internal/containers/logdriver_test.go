@@ -186,7 +186,7 @@ func TestSetupJournalWritesTheCapOnceAndKeepsIt(t *testing.T) {
 	calls := fakeJournalHost(t, false)
 	t.Setenv(MaxSizeEnv, "1G")
 	var out strings.Builder
-	journald, err := SetupJournal(t.Context(), &out)
+	journald, err := SetupJournal(t.Context(), os.Getenv, &out)
 	if err != nil || !journald {
 		t.Fatalf("SetupJournal = %v, %v; output %s", journald, err, out.String())
 	}
@@ -201,14 +201,14 @@ func TestSetupJournalWritesTheCapOnceAndKeepsIt(t *testing.T) {
 	if want := "rsyslogd -N1\nsystemctl try-restart rsyslog\nsystemctl restart systemd-journald\njournalctl --flush\n"; string(ran) != want {
 		t.Fatalf("host commands %q, want %q", ran, want)
 	}
-	if strings.Contains(out.String(), "WARNING") || !strings.Contains(out.String(), "capped at 1.0 GiB") {
+	if strings.Contains(out.String(), "WARNING") || !strings.Contains(out.String(), "Logs: up to ") {
 		t.Fatalf("report: %s", out.String())
 	}
 	// An update runs pbh install without the operator's environment: the cap stays and nothing restarts.
 	t.Setenv(MaxSizeEnv, "")
 	t.Setenv(KeepFreeEnv, "")
 	os.Remove(calls)
-	if journald, err := SetupJournal(t.Context(), io.Discard); err != nil || !journald {
+	if journald, err := SetupJournal(t.Context(), os.Getenv, io.Discard); err != nil || !journald {
 		t.Fatalf("second SetupJournal = %v, %v", journald, err)
 	}
 	if again, _ := os.ReadFile(JournalDropIn); string(again) != string(dropIn) {
@@ -222,7 +222,7 @@ func TestSetupJournalWritesTheCapOnceAndKeepsIt(t *testing.T) {
 func TestSetupJournalRefusesAnInvalidSizeAndChangesNothing(t *testing.T) {
 	calls := fakeJournalHost(t, false)
 	t.Setenv(KeepFreeEnv, "ten")
-	if _, err := SetupJournal(t.Context(), io.Discard); err == nil || !strings.Contains(err.Error(), KeepFreeEnv) {
+	if _, err := SetupJournal(t.Context(), os.Getenv, io.Discard); err == nil || !strings.Contains(err.Error(), KeepFreeEnv) {
 		t.Fatalf("SetupJournal error = %v, want one naming %s", err, KeepFreeEnv)
 	}
 	for _, path := range []string{JournalDropIn, syslogRule, calls} {
@@ -240,7 +240,7 @@ func TestSetupJournalFallsBackWhenJournaldRefuses(t *testing.T) {
 	os.MkdirAll(filepath.Dir(JournalDropIn), 0o755)
 	os.WriteFile(JournalDropIn, []byte(previous), 0o644)
 	t.Setenv(MaxSizeEnv, "2G")
-	if journald, err := SetupJournal(t.Context(), io.Discard); err != nil || journald {
+	if journald, err := SetupJournal(t.Context(), os.Getenv, io.Discard); err != nil || journald {
 		t.Fatalf("SetupJournal = %v, %v, want json files without an error", journald, err)
 	}
 	if kept, _ := os.ReadFile(JournalDropIn); string(kept) != previous {
@@ -248,7 +248,7 @@ func TestSetupJournalFallsBackWhenJournaldRefuses(t *testing.T) {
 	}
 	os.Remove(JournalDropIn)
 	var out strings.Builder
-	journald, err := SetupJournal(t.Context(), &out)
+	journald, err := SetupJournal(t.Context(), os.Getenv, &out)
 	if err != nil || journald {
 		t.Fatalf("SetupJournal = %v, %v, want json files without an error", journald, err)
 	}
@@ -267,7 +267,7 @@ func TestSetupJournalWarnsWhenDockerHasNoJournaldDriver(t *testing.T) {
 	os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\necho '[\"json-file\"]'\n"), 0o755)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	var out strings.Builder
-	if journald, err := SetupJournal(t.Context(), &out); err != nil || journald {
+	if journald, err := SetupJournal(t.Context(), os.Getenv, &out); err != nil || journald {
 		t.Fatalf("SetupJournal = %v, %v, want json files", journald, err)
 	}
 	if !strings.Contains(out.String(), "no journald log driver") {
@@ -286,7 +286,7 @@ func TestLastValue(t *testing.T) {
 // Uninstall removes exactly what SetupJournal added and restarts what read it; a rerun finds nothing to do.
 func TestRemoveJournalSetupUndoesSetupJournal(t *testing.T) {
 	calls := fakeJournalHost(t, false)
-	if _, err := SetupJournal(t.Context(), io.Discard); err != nil {
+	if _, err := SetupJournal(t.Context(), os.Getenv, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	os.Remove(calls)

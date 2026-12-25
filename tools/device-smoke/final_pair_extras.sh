@@ -9,9 +9,9 @@
 #   revoke   C036: two fresh pairs; one revokes the other by exact id (`pb machine revoke`, revoked_machine.py revoke),
 #            then the revoked machine checks it lost access at once and does not hammer the server (verify).
 #   history  the target is the PREVIOUS official release (asset of that release, installed and paired fresh; the Latest when
-#            PREVIOUS is empty), the peer the official Latest; real history on the target (background preview, tunnel, a held
+#            PREVIOUS is empty), the peer the official Latest; real history on the target (background temporary tunnel, tunnel, a held
 #            terminal, a transfer in flight), then `pb update` (paperboatd installs the Latest now) while all of it runs:
-#            transfer byte-identical, preview and tunnel on the same URLs, the same shell answers (update_survival.py --terminal).
+#            transfer byte-identical, temporary and lasting tunnel on the same URLs, the same shell answers (update_survival.py --terminal).
 #            With a fourth argument, a local build file, the update goes to that build instead (`pb update --from FILE`, the dev-target form
 #            used while no newer official release exists).
 #   reinstall  fresh official install + pair, then BINARY (a dev build; the third argument) runs `pb install` twice over the running
@@ -183,5 +183,5 @@ EOF
 )
 MACHINE_IDS=$(sed -n 's/^MACHINE_ID=\(machine_[0-9a-f-]*\)$/\1/p' <<<"$out" | tr '\n' ' ')
 official=$(sed -n 's/^OFFICIAL_[^=]*=//p' <<<"$out" | head -1) final=$(sed -n 's/^FINAL_[^=]*=//p' <<<"$out" | head -1)
-grep -qx HISTORY_OK <<<"$out" && finish PASS "official '$official' updated in place to '$final' with a preview, a tunnel, a held terminal and a transfer running; all survived"
+grep -qx HISTORY_OK <<<"$out" && finish PASS "official '$official' updated in place to '$final' with a temporary, a tunnel, a held terminal and a transfer running; all survived"
 finish FAIL "$(grep -v "^MACHINE_ID=\|^OFFICIAL_\|^FINAL_" <<<"$out" | tail -n 3 | cut -c1-300 | tr "\n" " ")"

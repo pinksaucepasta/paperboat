@@ -33,13 +33,9 @@ func TestTLSBoundaryRejectsUnpinnedOrUnauthenticatedConfigs(t *testing.T) {
 }
 
 func TestCanonicalQUICConfigDisablesZeroRTTAndDatagrams(t *testing.T) {
-	for _, class := range []Class{ClassInteractive, ClassPreview, ClassTransfer} {
+	for _, class := range []Class{ClassInteractive, ClassTransfer} {
 		config := quicConfig(DevelopmentSessionConfig(class))
-		wantUni := int64(-1)
-		if class == ClassPreview {
-			wantUni = 16
-		}
-		if config.Allow0RTT || config.EnableDatagrams || config.MaxIncomingStreams <= 0 || config.MaxIncomingUniStreams != wantUni || config.KeepAlivePeriod != 3*time.Second || config.MaxIdleTimeout != 2*time.Minute || config.InitialPacketSize != 1200 || config.DisablePathMTUDiscovery {
+		if config.Allow0RTT || config.EnableDatagrams || config.MaxIncomingStreams <= 0 || config.MaxIncomingUniStreams != -1 || config.KeepAlivePeriod != 3*time.Second || config.MaxIdleTimeout != 2*time.Minute || config.InitialPacketSize != 1200 || config.DisablePathMTUDiscovery {
 			t.Fatalf("class=%d config=%+v", class, config)
 		}
 	}

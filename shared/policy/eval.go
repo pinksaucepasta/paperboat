@@ -20,13 +20,11 @@ type Decision struct {
 
 var allPorts = []PortRange{{From: 1, To: 65535}}
 
-// Enforced is the access to show: Grants without private_access when the team switch is off, and without a preview made
-// permanent, whose grants are its tunnel's too.
+// Enforced is the access to show: Grants without private_access when the team switch is off.
 func (c Compiled) Enforced() []Grant {
 	out := make([]Grant, 0, len(c.Grants))
 	for _, g := range c.Grants {
-		_, permanent := c.x.permanent[g.Target]
-		if !permanent && (c.AllowPrivateAccess || g.Action != ActionPrivateAccess) {
+		if c.AllowPrivateAccess || g.Action != ActionPrivateAccess {
 			out = append(out, g)
 		}
 	}
@@ -34,7 +32,7 @@ func (c Compiled) Enforced() []Grant {
 }
 
 // owns is the owner default, which only a full-port deny on a machine service takes away: a personal machine's owner may
-// do everything on it in the personal workspace and use it as an exit node in any workspace, the owner of a preview or
+// do everything on it in the personal workspace and use it as an exit node in any workspace, the owner of a
 // tunnel, or of the personal machine it runs on, may always inspect and replay it, the publisher of a host or subnet
 // service may reach it, and the team owner keeps the team ENV.
 func (c Compiled) owns(account string, t Target, action string) bool {
@@ -54,8 +52,8 @@ func (c Compiled) owns(account string, t Target, action string) bool {
 		// The team owner always keeps the team ENV, as today (a vault needs a key holder).
 		m, ok := c.x.byAccount[account]
 		return ok && m.Role == "owner" && (action == ActionENVRead || action == ActionENVWrite)
-	case "preview", "tunnel":
-		r, ok := c.x.resourceIDs[t.Kind+":"+t.ID]
+	case "tunnel":
+		r, ok := c.x.resourceIDs[t.ID]
 		if !ok || !inspector {
 			return false
 		}
@@ -66,14 +64,14 @@ func (c Compiled) owns(account string, t Target, action string) bool {
 }
 
 // matching returns the grants in gs that answer (account, t, action): the target's own, and
-// for a preview or tunnel also the grant on the machine it runs on.
+// for a tunnel also the grant on the machine it runs on.
 func (c Compiled) matching(gs []Grant, account string, t Target, action string) []Grant {
 	var out []Grant
 	if g, ok := findGrant(gs, account, t, action); ok {
 		out = append(out, g)
 	}
-	if t.Kind == "preview" || t.Kind == "tunnel" {
-		if r, ok := c.x.resourceIDs[t.Kind+":"+t.ID]; ok {
+	if t.Kind == "tunnel" {
+		if r, ok := c.x.resourceIDs[t.ID]; ok {
 			if g, ok := findGrant(gs, account, Target{Kind: "machine", ID: r.MachineID}, action); ok {
 				out = append(out, g)
 			}
@@ -253,7 +251,7 @@ func RunTests(d Document, c Compiled) Errors {
 		}
 		tg, tok := c.x.target(t.Dst)
 		if !tok {
-			e.add(pointer(p, "dst"), "unknown_target", "%q is not a machine, preview, tunnel, service or env:team of this workspace", t.Dst)
+			e.add(pointer(p, "dst"), "unknown_target", "%q is not a machine, tunnel, service or env:team of this workspace", t.Dst)
 		}
 		if !ok || !tok {
 			continue

@@ -9,8 +9,8 @@ import (
 	"io"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
-	"github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatetunnelproxy"
 )
 
 // windowsRegressionAccessSource is intentionally inert. The PAC failure is
@@ -18,7 +18,7 @@ import (
 // only hostd lifecycle ownership and never opens a network connection.
 type windowsRegressionAccessSource struct{}
 
-func (windowsRegressionAccessSource) Snapshot(context.Context) ([]privatepreviewproxy.AccessRoute, error) {
+func (windowsRegressionAccessSource) Snapshot(context.Context) ([]privatetunnelproxy.AccessRoute, error) {
 	return nil, nil
 }
 
@@ -39,32 +39,32 @@ func (windowsRegressionPAC) Remove(context.Context) error { return nil }
 
 // TestWindowsPACFailureLeavesOwnerSessionLeasesUsable protects the failure
 // boundary that was broken on Windows test machine: an interactive-user PAC failure is
-// optional in a LocalSystem hostd process and must not tear down the preview
+// optional in a LocalSystem hostd process and must not tear down the temporary tunnel
 // owner-session manager. Shutdown still closes the manager and rejects later
 // acquisition.
 func TestWindowsPACFailureLeavesOwnerSessionLeasesUsable(t *testing.T) {
 	runtimeDone := make(chan struct{})
-	owners, err := preview.NewRuntimeOwnerSessionRegistry(preview.RuntimeOwnerSessionRegistryConfig{
+	owners, err := tunnellease.NewRuntimeOwnerSessionRegistry(tunnellease.RuntimeOwnerSessionRegistryConfig{
 		MachineID: "machine_windows_regression", RuntimeDone: runtimeDone,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ownerLeases, err := preview.NewOwnerSessionLeaseManager(preview.OwnerSessionLeaseManagerConfig{
+	ownerLeases, err := tunnellease.NewOwnerSessionLeaseManager(tunnellease.OwnerSessionLeaseManagerConfig{
 		MachineID: "machine_windows_regression", ControlToken: "local-control-token", Registry: owners,
 		Random: bytes.NewReader(bytes.Repeat([]byte{0x41}, 64)),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	privateAccess, err := privatepreviewproxy.NewAccessService(privatepreviewproxy.AccessServiceConfig{
-		Proxy:        privatepreviewproxy.AccessProxyConfig{Source: windowsRegressionAccessSource{}},
+	privateAccess, err := privatetunnelproxy.NewAccessService(privatetunnelproxy.AccessServiceConfig{
+		Proxy:        privatetunnelproxy.AccessProxyConfig{Source: windowsRegressionAccessSource{}},
 		Configurator: windowsRegressionPAC{recoverErr: errors.New("interactive user registry unavailable")},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	assembly := &productionPreviewAssembly{
+	assembly := &productionLeaseAssembly{
 		privateAccess: privateAccess,
 		owners:        owners,
 		ownerLeases:   ownerLeases,
@@ -72,11 +72,11 @@ func TestWindowsPACFailureLeavesOwnerSessionLeasesUsable(t *testing.T) {
 	}
 
 	if err := assembly.Start(context.Background()); err != nil {
-		t.Fatalf("optional Windows PAC failure stopped preview assembly: %v", err)
+		t.Fatalf("optional Windows PAC failure stopped temporary tunnel assembly: %v", err)
 	}
-	lease, err := ownerLeases.Acquire(preview.OwnerSessionLeaseRequest{
-		Target: preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:8080"},
-	}, "preview-owner-regression-1")
+	lease, err := ownerLeases.Acquire(tunnellease.OwnerSessionLeaseRequest{
+		Target: tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:8080"},
+	}, "tunnel-owner-regression-1")
 	if err != nil {
 		t.Fatalf("owner-session acquisition after isolated PAC failure: %v", err)
 	}
@@ -87,9 +87,9 @@ func TestWindowsPACFailureLeavesOwnerSessionLeasesUsable(t *testing.T) {
 	if err := assembly.Shutdown(context.Background()); err != nil {
 		t.Fatalf("assembly shutdown: %v", err)
 	}
-	if _, err := ownerLeases.Acquire(preview.OwnerSessionLeaseRequest{
-		Target: preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:8080"},
-	}, "preview-owner-regression-2"); !errors.Is(err, preview.ErrOwnerSessionLeaseLost) {
+	if _, err := ownerLeases.Acquire(tunnellease.OwnerSessionLeaseRequest{
+		Target: tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:8080"},
+	}, "tunnel-owner-regression-2"); !errors.Is(err, tunnellease.ErrOwnerSessionLeaseLost) {
 		t.Fatalf("acquisition after assembly shutdown = %v, want owner-session lease lost", err)
 	}
 }

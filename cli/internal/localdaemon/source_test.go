@@ -224,6 +224,27 @@ func TestIssuePeerStreamGoesOfflineOnlyWhenPaperboatIsUnreachable(t *testing.T) 
 	}
 }
 
+// While Paperboat is under maintenance no exec or SSH starts by the host's own rules, which would not ask the server.
+func TestIssuePeerStreamIsRefusedDuringMaintenance(t *testing.T) {
+	on := true
+	source := AuthenticatedMachineSource{ServerURL: "https://control.example.test", Auth: &standingAuthSource{}, SourceMachineID: "source_1",
+		Maintenance: func(context.Context) error {
+			if on {
+				return api.MaintenanceRefusal(http.StatusServiceUnavailable, "maintenance", nil)
+			}
+			return nil
+		}}
+	request := localapi.PeerStreamRequest{Workspace: "personal", Schema: localapi.PeerStreamSchemaV1, Consumer: "exec", MachineID: "machine_1", EnvironmentID: "environment_1", MachineGeneration: 1, OperationID: "operation_1", Deadline: time.Now().UTC().Add(time.Minute), MaximumBytes: 1024, Payload: json.RawMessage(`{"operation_id":"operation_1"}`)}
+	var refused *api.APIError
+	if result, err := source.IssuePeerStream(t.Context(), request); !errors.As(err, &refused) || refused.Code != "maintenance" || result.Offline {
+		t.Fatalf("during maintenance: result=%+v err=%v", result, err)
+	}
+	on = false
+	if result, err := source.IssuePeerStream(t.Context(), request); err != nil || !result.Offline {
+		t.Fatalf("after maintenance: result=%+v err=%v", result, err)
+	}
+}
+
 type standingAuthSource struct {
 	rotatingAuthSource
 	perOperation bool

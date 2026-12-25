@@ -44,3 +44,42 @@ func TestFenceRefusalLogsVerifiedAccountAndEndpoint(t *testing.T) {
 		t.Fatal("refusal log exposed the signed credential")
 	}
 }
+
+func TestASecondConnectionOfAKeyIsLoggedOnceASecond(t *testing.T) {
+	f := newFixture(t)
+	s, address, _ := f.start("127.0.0.1:0")
+	logs, err := os.CreateTemp(t.TempDir(), "shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logs.Close()
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+	defer slog.SetDefault(previous)
+
+	k, cert := key.NewNode().Public(), certificate(t)
+	grant := f.grant(k, cert, "updated-endpoint")
+	for range maxRouteConnections + 1 {
+		connect(t, f.client(address, cert, grant))
+	}
+	if got := s.Snapshot().SharedKeys; got != 1 {
+		t.Fatalf("%d keys with several connections, want 1", got)
+	}
+	var got string
+	eventually(t, func() bool {
+		data, err := os.ReadFile(logs.Name())
+		got = string(data)
+		return err == nil && strings.Contains(got, "too many for its key")
+	})
+	for _, want := range []string{"relay key has several connections", "connections=2", "generation=1", "account_id=" + grant.AccountID, "endpoint_id=" + grant.EndpointID} {
+		if !strings.Contains(got, want) {
+			t.Errorf("log missing %q: %s", want, got)
+		}
+	}
+	if lines := strings.Count(got, "several connections"); lines > 2 {
+		t.Errorf("%d lines within a second or two: %s", lines, got)
+	}
+	if strings.Contains(got, k.String()) || strings.Contains(got, grant.WireGuardPublicKey) {
+		t.Error("the log names the key")
+	}
+}

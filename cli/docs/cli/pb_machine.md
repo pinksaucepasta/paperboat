@@ -46,7 +46,7 @@ pb machine [flags]
 ### SEE ALSO
 
 * [pb](pb.md)	 - Your machines, terminals, links and files
-* [pb machine add](pb_machine_add.md)	 - Print Linux/macOS and Windows machine enrollment commands
+* [pb machine add](pb_machine_add.md)	 - Add another machine: print its install command and wait for it to join
 * [pb machine availability](pb_machine_availability.md)	 - Set machine sleep availability
 * [pb machine list](pb_machine_list.md)	 - List enrolled machines
 * [pb machine rename](pb_machine_rename.md)	 - Rename a machine

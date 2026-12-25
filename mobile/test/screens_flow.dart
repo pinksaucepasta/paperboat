@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,8 +9,10 @@ import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/app_models.dart';
+import 'package:paperboat/ui/exit_node.dart';
 import 'package:paperboat/state/settings.dart';
 import 'package:paperboat/ui/terminal/terminal_prefs.dart';
+import 'package:paperboat/ui/terminal/terminal_themes.dart';
 import 'package:paperboat/ui/terminal/terminal_view.dart';
 
 import 'fake_core.dart';
@@ -126,16 +130,17 @@ Future<List<String>> screensFlow(
         lastActiveAt: DateTime.now().subtract(const Duration(days: 2)),
       ),
     ];
-    core.previews = [
-      const PreviewLink(
+    core.tunnels = [
+      const TunnelLink(
         id: 'p1',
-        url: 'https://3000-nas.preview.example.test',
+        name: '',
+        url: 'https://3000-nas.tunnel.example.test',
         target: 'localhost:3000',
         state: 'active',
+        status: 'ready',
         machineId: 'm1',
+        access: 'me',
       ),
-    ];
-    core.tunnels = [
       const TunnelLink(
         id: 't1',
         name: 'api',
@@ -221,6 +226,15 @@ Future<List<String>> screensFlow(
     await settle();
     core.emit(vpnOn);
     await shot('07-home-vpn-on');
+    // The exit node sheet: each machine's dot behind its name.
+    core.exits = const ExitNodes([
+      ExitNode(id: 'm1', alias: 'homelab', online: true),
+      ExitNode(id: 'm2', alias: 'laptop'),
+    ]);
+    await tap(find.byType(ExitNodeRow));
+    await shot('07b-exit-node');
+    await tester.tapAt(const Offset(20, 20));
+    await settle();
     core.emit(
       const VpnEvent(
         VpnState(
@@ -232,6 +246,16 @@ Future<List<String>> screensFlow(
     );
     await shot('08-home-vpn-error');
     core.emit(vpnOn);
+    core.emit(
+      MaintenanceEvent(
+        on: true,
+        text: 'We are moving the database. Nothing is lost.',
+        expectedEnd: DateTime.now().add(const Duration(hours: 2)),
+      ),
+    );
+    await shot('08b-home-maintenance');
+    core.emit(const MaintenanceEvent(on: false));
+    await settle();
     await tap(find.byTooltip('Actions for nas'));
     await shot('09-machine-menu');
     await tap(find.text('Change icon'));
@@ -304,8 +328,6 @@ Future<List<String>> screensFlow(
     await boot(core);
     await tap(machineNamed('nas'));
     await shot('13-details-terminals');
-    await tap(find.textContaining('Previews').first);
-    await shot('13b-details-previews');
     await tap(find.textContaining('Tunnels').first);
     await shot('13c-details-tunnels');
     await tap(find.byTooltip('Details'));
@@ -324,8 +346,8 @@ Future<List<String>> screensFlow(
     await settle();
     await tap(machineNamed('pi'));
     await shot('15-details-not-set-up');
-    await tap(find.textContaining('Previews').first);
-    await shot('15b-details-previews-empty');
+    await tap(find.textContaining('Tunnels').first);
+    await shot('15b-details-tunnels-empty');
     await tester.pageBack();
     await settle();
     await tap(machineNamed('laptop'));
@@ -333,15 +355,185 @@ Future<List<String>> screensFlow(
   });
 
   await step(() async {
+    core = signedOut();
+    await boot(core);
+    core.emit(const ServerLinkEvent('https://paperboat.example.test'));
+    await shot('03b-sign-in-server-link');
+  });
+
+  // Server transfers and an installed certificate: their state is a dot behind the name.
+  await step(() async {
+    core = home()
+      ..serverTransfers = [
+        const ServerTransfer(
+          id: 's1',
+          files: [(name: 'big.iso', size: 4096)],
+          destinationName: 'nas',
+          committedBytes: 1024,
+          totalBytes: 4096,
+          state: ServerTransferState.sending,
+        ),
+        const ServerTransfer(
+          id: 's2',
+          files: [(name: 'photos.zip', size: 4096)],
+          destinationName: 'nas',
+          committedBytes: 1024,
+          totalBytes: 4096,
+          state: ServerTransferState.paused,
+        ),
+        const ServerTransfer(
+          id: 's3',
+          files: [(name: 'old.zip', size: 1)],
+          totalBytes: 1,
+          sourceName: 'laptop',
+          destinationName: 'nas',
+          state: ServerTransferState.failed,
+        ),
+      ];
+    await boot(core);
+    await goTo('Files');
+    await shot('37-files-server-transfers');
+  });
+  await step(() async {
+    core = home()..caInstalled = true;
+    await boot(core);
+    await tap(find.byTooltip('Account and settings'));
+    await reach(tester, find.text('Browser HTTPS'));
+    await shot('38-settings-certificate');
+  });
+
+  // A device's details in each state of Wake, once on a small phone, and the list with the machine offline.
+  const card = '3c:5a:b4:12:9f:01';
+  for (final (name, state, mac, named, online, open, width) in const [
+    ('36d-services-device', '', card, true, true, true, null),
+    ('36e-wake-checking', 'waiting', card, true, true, true, null),
+    ('36f-wake-did-not', 'no_answer', card, true, true, true, null),
+    ('36h-wake-unknown-card', '', '', true, true, true, null),
+    ('36i-wake-only', '', card, false, true, true, null),
+    ('36j-wake-360', '', card, true, true, true, 360.0),
+    ('36g-services-offline', '', card, true, false, false, null),
+  ]) {
+    await step(() async {
+      core = home()
+        ..wake = {
+          's1': WakeStatus(mac: mac, state: state),
+          's2': const WakeStatus(),
+        }
+        ..onMachines = () async => MachineList([
+          Machine.fromJson({
+            'id': 'm1',
+            'alias': 'nas',
+            'online': online,
+            'platform': 'linux',
+            'deviceType': 'server',
+            'canTerminal': true,
+            'lanServices': [
+              {
+                'id': 's1',
+                'name': 'desk-pc',
+                'kind': 'host',
+                'target': '192.168.1.30',
+                'ports': '22,3389',
+                if (named) 'host': 'desk-pc.nas.example.test',
+                'localAddress': '127.100.128.7',
+                'address': '100.127.128.7',
+              },
+              {
+                'id': 's2',
+                'name': 'printer',
+                'kind': 'host',
+                'target': '192.168.1.20',
+                'ports': '80',
+              },
+            ],
+          }),
+        ], localDomain: 'example.test');
+      final phone = tester.view.physicalSize;
+      if (width != null) {
+        tester.view.physicalSize =
+            Size(width, 800) * tester.view.devicePixelRatio;
+      }
+      await boot(core);
+      await tap(machineNamed('nas'));
+      await tap(find.textContaining('Services').first);
+      if (open) {
+        await tap(find.text('desk-pc'));
+        // The sheet drags up, then scrolls to its actions, as a thumb does.
+        await tester.drag(find.text('Name'), const Offset(0, -900));
+        await settle();
+      }
+      await shot(name);
+      tester.view.physicalSize = phone;
+    });
+  }
+
+  // What a machine publishes, and a machine that publishes nothing.
+  await step(() async {
+    const mac = '3c:5a:b4:12:9f:01';
+    core = home()
+      ..wake = {'s1': const WakeStatus(mac: mac), 's2': const WakeStatus()}
+      ..onMachines = () async => MachineList([
+        Machine.fromJson({
+          'id': 'm1',
+          'alias': 'nas',
+          'online': true,
+          'platform': 'linux',
+          'deviceType': 'server',
+          'canManage': true,
+          'canTerminal': true,
+          'apps': [
+            {
+              'name': 'jellyfin',
+              'port': 8096,
+              'host': 'jellyfin.nas.example.test',
+            },
+          ],
+          'lanServices': [
+            {
+              'id': 's1',
+              'name': 'printer',
+              'kind': 'host',
+              'target': '192.168.1.20',
+              'ports': '80',
+              'address': '100.127.128.5',
+              'host': 'printer.nas.example.test',
+            },
+            {
+              'id': 's2',
+              'name': 'desk-pc',
+              'kind': 'host',
+              'target': '192.168.1.30',
+              'ports': '22,3389',
+              'address': '100.127.128.7',
+              'host': 'desk-pc.nas.example.test',
+            },
+          ],
+        }),
+        laptop,
+      ], localDomain: 'example.test');
+    await boot(core);
+    await tap(machineNamed('nas'));
+    await tap(find.textContaining('Services').first);
+    await shot('36-services');
+    await tester.pageBack();
+    await settle();
+    await tap(machineNamed('laptop'));
+    await tap(find.textContaining('Services').first);
+    await shot('36b-services-empty');
+    await tap(find.byTooltip('Open in browser'));
+    await shot('36c-browser-nothing-published');
+  });
+
+  await step(() async {
     core = home()
       ..listError = failure(
         'network',
-        'Paperboat could not list your previews. Check the connection. Support reference: support_ab12.',
+        'Paperboat could not list your tunnels. Check the connection. Support reference: support_ab12.',
       );
     await boot(core);
     await tap(machineNamed('nas'));
-    await tap(find.textContaining('Previews').first);
-    await shot('16b-details-previews-error');
+    await tap(find.textContaining('Tunnels').first);
+    await shot('16b-details-tunnels-error');
   });
 
   await step(() async {
@@ -403,14 +595,14 @@ Future<List<String>> screensFlow(
           name: 'report.pdf',
           size: 1536000,
           receivedAt: DateTime.now().subtract(const Duration(minutes: 5)),
-          fromMachine: 'nas',
+          folder: 'Downloads/Paperboat',
         ),
         InboxFile(
           id: 'f2',
           name: 'backup.tar.gz',
           size: 84000000,
           receivedAt: DateTime.now().subtract(const Duration(hours: 3)),
-          fromMachine: 'nas',
+          folder: 'Downloads/Paperboat',
         ),
       ]);
     await boot(core);
@@ -430,8 +622,19 @@ Future<List<String>> screensFlow(
     );
     await shot('18-files-sending');
     await tap(find.text('Send files'));
+    await shot('19-files-choose-what');
+    await tap(find.text('Choose files'));
     await shot('19-files-choose-machine');
-    await tap(find.text('Galaxy Tab'));
+    await tap(find.widgetWithText(FilterChip, 'home'));
+    await shot('19-files-choose-tag-on');
+    await tap(find.widgetWithText(FilterChip, 'home'));
+    await tap(find.text('Add all 5'));
+    await shot('19a-files-chosen');
+    await tap(find.byTooltip('Remove nas'));
+    await tap(find.byTooltip('Remove laptop'));
+    await tap(find.byTooltip('Remove pi'));
+    await tap(find.byTooltip('Remove Pixel 9'));
+    await tap(find.text('Send to Galaxy Tab'));
     core.emit(
       const TransferEvent(
         Transfer(
@@ -446,6 +649,104 @@ Future<List<String>> screensFlow(
       ),
     );
     await shot('19b-files-sent-to-phone');
+  });
+
+  // A folder received on this phone: in the Inbox, opened, and ticked in both.
+  await step(() async {
+    core = home()
+      ..onInbox = (() async => InboxList([
+        InboxFile(
+          id: 'd1',
+          name: 'project',
+          isFolder: true,
+          items: 2,
+          receivedAt: DateTime.now().subtract(const Duration(minutes: 3)),
+          fromMachine: 'nas',
+          folder: 'Downloads/Paperboat',
+        ),
+        InboxFile(
+          id: 'f1',
+          name: 'report.pdf',
+          size: 1536000,
+          receivedAt: DateTime.now().subtract(const Duration(hours: 1)),
+          folder: 'Downloads/Paperboat',
+        ),
+      ]))
+      ..receivedFolders = {
+        'd1': const [
+          InboxFile(id: 'd2', name: 'src', isFolder: true, items: 4),
+          InboxFile(id: 'f2', name: 'readme.md', size: 4300),
+        ],
+      };
+    await boot(core);
+    await goTo('Files');
+    await shot('17b-files-received-folder');
+    await tap(find.text('project'));
+    await shot('17c-received-folder');
+    await tester.longPress(find.text('src'));
+    await settle();
+    await tap(find.text('readme.md'));
+    await shot('17d-received-folder-selected');
+    await tap(find.byTooltip('Clear selection'));
+    await tester.pageBack();
+    await settle();
+    await tester.longPress(find.text('project'));
+    await settle();
+    await tap(find.text('report.pdf'));
+    await shot('17e-files-received-selected');
+  });
+
+  // Many machines and tags: the tags leave the list its room.
+  await step(() async {
+    const tags = [
+      'backup', 'build', 'ci', 'db', 'edge', 'gpu', //
+      'home', 'office', 'prod', 'staging', 'test', 'web',
+    ];
+    core = home()
+      ..onMachines = () async => MachineList([
+        for (var i = 0; i < 40; i++)
+          Machine(
+            id: 'many$i',
+            alias: '${tags[i % 12]}-${i ~/ 12 + 1}',
+            online: i % 5 != 4,
+            platform: 'linux',
+            deviceType: 'server',
+            canReceiveFiles: i % 5 != 4,
+            canReceiveLater: i % 5 == 4,
+            lastSeenAt: DateTime.now().subtract(Duration(hours: i + 1)),
+            tags: ['tag:${tags[i % 12]}', 'tag:${tags[(i + 5) % 12]}'],
+          ),
+      ]);
+    await boot(core);
+    await goTo('Files');
+    await tap(find.text('Send files'));
+    await tap(find.text('Choose files'));
+    await shot('19d-files-choose-of-40');
+    await tap(find.widgetWithText(FilterChip, 'backup'));
+    await tap(find.textContaining('Add all'));
+    await shot('19d-files-chosen-of-40');
+  });
+
+  await step(() async {
+    core = home()
+      ..onInbox = () async => InboxList(
+        [
+          InboxFile(
+            id: 'report.pdf',
+            name: 'report.pdf',
+            size: 1536000,
+            receivedAt: DateTime.now().subtract(const Duration(minutes: 5)),
+          ),
+        ],
+        unsaved: (
+          count: 1,
+          message: 'Paperboat can no longer write to the folder chosen for received files. Choose a folder again.',
+          fix: 'folder',
+        ),
+      );
+    await boot(core);
+    await goTo('Files');
+    await shot('19c-files-not-saved');
   });
 
   await step(() async {
@@ -518,8 +819,6 @@ Future<List<String>> screensFlow(
     await settle();
     await tap(find.widgetWithText(ChoiceChip, 'Closed'));
     await shot('25b-terminals-closed');
-    await goTo('Previews');
-    await shot('26-previews');
     await goTo('Tunnels');
     await shot('27-tunnels');
   });
@@ -553,6 +852,50 @@ Future<List<String>> screensFlow(
     phase(TerminalPhase.attached);
     await tap(find.byTooltip('More'));
     await shot('29b-terminal-menu');
+    await tap(find.text('Search'));
+    await tester.enterText(find.byType(TextField), 'error');
+    await shot('29b2-terminal-search');
+    await tap(find.byTooltip('Close search'));
+    await tap(find.byTooltip('Write a prompt'));
+    await shot('29g-composer-empty');
+    core.onPick = () async => const [
+      LocalFile(uri: 'content://x/1', name: 'screen.png', size: 3),
+      LocalFile(uri: 'content://x/2', name: 'log.png', size: 3),
+    ];
+    core.thumbnails['content://x/1'] = _pixel(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOwylsKAAIzAU6mNwY4AAAAAElFTkSuQmCC',
+    );
+    core.thumbnails['content://x/2'] = _pixel(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOo7Y8CAALzAWciXiYJAAAAAElFTkSuQmCC',
+    );
+    await tester.enterText(
+      find.byType(TextField),
+      'The retry test fails since this morning. These are the screen and the log; find out why.',
+    );
+    await tap(find.byTooltip('Add a picture'));
+    await tap(find.text('Choose photos'));
+    await tap(find.text('Send'));
+    void upload(TransferPhase state, [String? message]) => core.emit(
+      TransferEvent(
+        Transfer(
+          id: 't1',
+          name: '2 files',
+          sent: 4,
+          size: 6,
+          phase: state,
+          message: message,
+        ),
+      ),
+    );
+    upload(TransferPhase.sending);
+    await shot('29h-composer-uploading');
+    upload(TransferPhase.failed, 'The connection to nas dropped.');
+    await shot('29i-composer-failed');
+    await tap(find.byTooltip('Remove screen.png'));
+    await tap(find.byTooltip('Remove log.png'));
+    await tester.enterText(find.byType(TextField), '');
+    await tap(find.byTooltip('Close the composer'));
+    await tap(find.byTooltip('More'));
     await tap(find.text('Close terminal'));
     await shot('29c-terminal-close');
     await tap(find.text('Cancel'));
@@ -602,11 +945,30 @@ Future<List<String>> screensFlow(
   // The list opens on the theme in use, far down: Solarized Light.
   await step(() async {
     core = home();
-    await boot(core, stored: {'terminal.theme': 'solarized-light'});
+    core.accountTheme = 'solarized-light';
+    await boot(core);
     await tap(find.byTooltip('Account and settings'));
     await tap(find.text('Terminal settings'));
     await tap(find.text('Theme'));
     await shot('32c-terminal-theme-picker-selected-visible');
+  });
+
+  // A terminal's own theme menu, after a pick for this phone, and what the settings then say.
+  await step(() async {
+    core = home();
+    await boot(core);
+    await tap(machineNamed('nas'));
+    await tap(find.text('New terminal'));
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
+    await tap(find.byTooltip('More'));
+    await tap(find.text('Theme'));
+    await tap(find.text('Paperboat Dark'));
+    await shot('32d-terminal-theme-this-phone');
+    await tester.tapAt(const Offset(200, 150)); // beside the sheet
+    await settle();
+    await tap(find.byTooltip('More'));
+    await tap(find.text('Terminal settings'));
+    await shot('32e-terminal-settings-own-theme');
   });
 
   await step(() async {
@@ -632,13 +994,234 @@ Future<List<String>> screensFlow(
     await tap(find.text('Create link'));
     await shot('33b-share-link-dialog');
   });
+
+  // Something new under a link: the choices, the upload, a link that failed after it, and the finished one.
+  await step(() async {
+    core = home();
+    await boot(core);
+    await goTo('Files');
+    await tap(find.byTooltip('Share a file or folder'));
+    await tap(find.text('Choose files'));
+    if (find.byType(AlertDialog).evaluate().isEmpty) {
+      await tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('nas'),
+        ),
+      );
+    }
+    await shot('33c-share-new');
+    Future<void> now(Transfer t) async {
+      core.emit(TransferEvent(t));
+      await settle();
+    }
+
+    await tap(find.text('Create link'));
+    await now(
+      const Transfer(
+        id: 't1',
+        machineId: 'm1',
+        name: 'photo.jpg',
+        sent: 1024,
+        size: 2048,
+        phase: TransferPhase.sending,
+        share: true,
+      ),
+    );
+    await shot('33d-share-new-sending');
+    await now(
+      const Transfer(
+        id: 't1',
+        machineId: 'm1',
+        name: 'photo.jpg',
+        sent: 2048,
+        size: 2048,
+        phase: TransferPhase.failed,
+        share: true,
+        message: 'The files arrived, but there is no link yet. Paperboat could not make a share link: nas is offline. Try again when it is back.',
+      ),
+    );
+    await shot('33e-share-new-no-link');
+    await now(
+      Transfer(
+        id: 't1',
+        machineId: 'm1',
+        name: 'photo.jpg',
+        sent: 2048,
+        size: 2048,
+        phase: TransferPhase.done,
+        share: true,
+        link: ShareLink(
+          id: 'prv_01',
+          url: 'https://quiet-river-7.tunnel.example.test',
+          expiresAt: DateTime.now().add(const Duration(hours: 24)),
+          access: 'anyone',
+        ),
+      ),
+    );
+    await shot('33f-share-new-link');
+    await tester.tapAt(const Offset(4, 4));
+    await settle();
+    await shot('33g-share-new-under-files');
+  });
+
+  // A machine's Inbox with folders, an opened one, a selection, and where it can be sent.
+  await step(() async {
+    core = home()
+      ..otherPhones = [
+        const Phone(id: 'p1', name: 'Pixel 9', online: true),
+        Phone(
+          id: 'p2',
+          name: 'Galaxy Tab',
+          lastSeenAt: DateTime.now().subtract(const Duration(hours: 2)),
+        ),
+      ]
+      ..remoteFiles = [
+        const RemoteFile(id: 'd1', name: 'project', folder: true, items: 3),
+        const RemoteFile(id: 'd2', name: 'photos', folder: true, items: 1000),
+        RemoteFile(
+          id: 'f1',
+          name: 'backup.tar',
+          size: 2048,
+          receivedAt: DateTime.now().subtract(const Duration(hours: 2)),
+        ),
+        const RemoteFile(id: 'f2', name: 'notes.txt', size: 12),
+      ]
+      ..folderLeftOut = true
+      ..remoteFolders = {
+        'd1': const [
+          RemoteFile(id: 'd3', name: 'src', folder: true, items: 4),
+          RemoteFile(id: 'f3', name: 'readme.md', size: 4300),
+          RemoteFile(id: 'f4', name: 'go.mod', size: 210),
+        ],
+      };
+    await boot(core);
+    await goTo('Files');
+    Finder inSheet(String text) => find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.text(text),
+    );
+    await tap(find.byTooltip('Show another Inbox'));
+    await tap(inSheet('nas'));
+    await shot('33c-remote-inbox-folders');
+    await tap(find.text('project'));
+    await shot('33d-remote-folder');
+    await tester.longPress(find.text('src'));
+    await settle();
+    await tap(find.text('readme.md'));
+    await shot('33d2-remote-folder-selected');
+    await tap(find.byTooltip('Clear selection'));
+    await tester.pageBack();
+    await settle();
+    await tester.longPress(find.text('backup.tar'));
+    await settle();
+    await tap(find.text('notes.txt'));
+    await shot('33e-remote-inbox-selected');
+    await tap(find.byTooltip('Send selected files'));
+    await tap(inSheet('laptop'));
+    await tap(inSheet('Galaxy Tab'));
+    await shot('33f-remote-inbox-send');
+  });
   return failures;
 }
 
 Widget _same(Widget app) => app;
 
-/// The native terminal is not here: a dark surface stands in, with none of the test placeholder's text.
+/// A one-pixel PNG of one colour, stretched over a thumbnail.
+Uint8List _pixel(String base64) => base64Decode(base64);
+
+/// The native terminal is not here: a few rows stand in, drawn as the view draws a search (the marked match on the
+/// selection colour, the other matches underlined), so the pictures of what lies over a terminal can be judged.
 Widget _blankTerminal(BuildContext context, TerminalViewRequest request) {
-  request.onCreated(FakeTerminalController()..request = request);
-  return const ColoredBox(color: Color(0xFF14161B));
+  final controller = _StandInController()..request = request;
+  request.onCreated(controller);
+  return _StandIn(controller, request.theme);
+}
+
+class _StandInController extends FakeTerminalController {
+  final searched = ValueNotifier('');
+
+  @override
+  Future<({int total, int index})> search(String text, int step) async {
+    searched.value = text;
+    return (total: 41, index: 2);
+  }
+}
+
+const _rows = [
+  r'~/api $ go test ./...',
+  'ok    api/auth      0.412s',
+  'ok    api/billing   1.038s',
+  '--- FAIL: TestRetry (0.02s)',
+  '    retry.go:41: error: timeout',
+  '    retry.go:52: error: no route',
+  'FAIL  api/store     2.114s',
+  r'~/api $ grep -c error build.log',
+  '41',
+  r'~/api $ ',
+];
+
+class _StandIn extends StatelessWidget {
+  const _StandIn(this.controller, this.theme);
+
+  final _StandInController controller;
+  final TerminalTheme theme;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+      fontFamily: 'JetBrainsMono',
+      fontSize: 12,
+      height: 1.5,
+      color: theme.foregroundColor,
+    );
+    return ColoredBox(
+      color: theme.backgroundColor,
+      child: ValueListenableBuilder(
+        valueListenable: controller.searched,
+        builder: (context, needle, _) {
+          // The newest match is at the bottom; the third newest is the marked one, as the count says.
+          final total = needle.isEmpty
+              ? 0
+              : _rows.fold(0, (n, row) => n + row.split(needle).length - 1);
+          var seen = 0;
+          TextSpan line(String row) {
+            if (needle.isEmpty) return TextSpan(text: '$row\n');
+            final parts = row.split(needle);
+            return TextSpan(
+              children: [
+                for (var i = 0; i < parts.length; i++) ...[
+                  TextSpan(text: parts[i]),
+                  if (i < parts.length - 1)
+                    TextSpan(
+                      text: needle,
+                      style: ++seen == total - 2
+                          ? TextStyle(
+                              backgroundColor: Color(
+                                0xFF000000 | theme.selection,
+                              ),
+                            )
+                          : const TextStyle(
+                              decoration: TextDecoration.underline,
+                            ),
+                    ),
+                ],
+                const TextSpan(text: '\n'),
+              ],
+            );
+          }
+
+          return Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text.rich(
+              TextSpan(children: [for (final row in _rows) line(row)]),
+              style: style,
+              softWrap: false,
+              overflow: TextOverflow.clip,
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
