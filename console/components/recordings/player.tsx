@@ -81,7 +81,11 @@ export function Player({ cast }: { cast: Cast }) {
         cursorBlink: false,
         styleCell,
       })
+      const focused = document.activeElement
       await term.init()
+      // The renderer takes the focus for typing; nobody types here, and the seek bar or button in use keeps it.
+      if (host.contains(document.activeElement)) (document.activeElement as HTMLElement).blur()
+      if (focused instanceof HTMLElement && focused !== document.body) focused.focus({ preventScroll: true })
       if (build !== buildRef.current) return term.destroy()
       term.setThemeColors(terminalThemeColors(theme))
       term.write(output)
@@ -146,14 +150,15 @@ export function Player({ cast }: { cast: Cast }) {
     const key = ready && playerKey(event)
     if (!key) return
     event.preventDefault()
+    event.stopPropagation()
     if ("toggle" in key) toggle()
     else if ("move" in key) void seek(Math.min(cast.duration, Math.max(0, clockRef.current + key.move)))
     else setSpeed(speeds[Math.min(speeds.length - 1, Math.max(0, speeds.indexOf(speed) + (key.faster ? 1 : -1)))])
   })
   useEffect(() => {
     const listener = (event: KeyboardEvent) => onKey(event)
-    window.addEventListener("keydown", listener)
-    return () => window.removeEventListener("keydown", listener)
+    window.addEventListener("keydown", listener, true) // before the terminal, which would take it as typing
+    return () => window.removeEventListener("keydown", listener, true)
   }, [])
 
   // Drawn again with every frame while playing, and a long recording has very many events.

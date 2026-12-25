@@ -505,10 +505,9 @@ export type PlayerKey = { toggle: true } | { move: number } | { faster: boolean 
 export function playerKey(event: KeyboardEvent): PlayerKey | undefined {
   if (event.ctrlKey || event.metaKey || event.altKey) return
   const on = (where: string) => Boolean((event.target as Element | null)?.closest?.(where))
-  if (
-    on('input:not([type="range"]), textarea, [contenteditable], [role="dialog"], [role="alertdialog"], [role="menu"]')
-  )
-    return
+  if (on('[role="dialog"], [role="alertdialog"], [role="menu"]')) return
+  // The terminal's own text field is in the way of selecting text, not a place to type.
+  if (on('input:not([type="range"]), textarea, [contenteditable]') && !on(".terminal-host")) return
   if (event.key === " " && !event.repeat && !on("button, a")) return { toggle: true }
   if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !on('[role="group"], [role="toolbar"]'))
     return { move: event.key === "ArrowLeft" ? -5 : 5 }

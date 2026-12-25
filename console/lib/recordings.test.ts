@@ -272,6 +272,7 @@ test("the player's keys, and where they are left alone", () => {
   expect(press(" ", ["button"])).toBeUndefined() // the button acts itself
   expect(press(" ", [], { repeat: true })).toBeUndefined()
   expect(press("ArrowRight", ["textarea"])).toBeUndefined()
+  expect(press("ArrowRight", ["textarea", ".terminal-host"])).toEqual({ move: 5 }) // the picture was clicked
   expect(press(" ", ['[role="dialog"]'])).toBeUndefined()
   expect(press("ArrowRight", [], { metaKey: true })).toBeUndefined()
   expect(press("a")).toBeUndefined()
