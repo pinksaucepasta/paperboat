@@ -79,7 +79,7 @@ const crypto = [
   [
     "ENV values",
     "AES-256-GCM. The vault keys are sealed with HPKE (X25519 and ML-KEM-768). Your password goes through argon2id.",
-    "On your machines. Each machine gets values encrypted to its own key.",
+    "On your machines. Each machine gets only the keys of the sets of values meant for it.",
   ],
   [
     "Recordings",
@@ -272,7 +272,7 @@ const faq = [
         <div class="prose">
           <p>
             A connection never falls back to something weaker. If one path is blocked, <code>pb</code> takes another
-            with the same encryption. If a certificate or an access check fails, the connection ends.
+            with the same encryption, and every path checks the same certificates.
           </p>
           <p>
             With a <a href="/features/self-hosting/">region of your own</a>, your tunnels and relayed traffic stay off
@@ -351,8 +351,9 @@ const faq = [
             password and your recovery code are never sent to us.
           </p>
           <p>
-            A machine gets only the values you select for it, encrypted to its own key. It never gets your personal or
-            team keys. Unlocked keys are kept in the system's credential store. Where there is none, as on a headless
+            A machine gets only the sets of values meant for it: yours, its own, or a team's it belongs to. Each set has
+            a key of its own, encrypted for that machine. The key of your whole vault never leaves the devices you
+            unlock it on. Unlocked keys are kept in the system's credential store. Where there is none, as on a headless
             server, they stay in memory for 15 minutes and are never written to disk.
           </p>
           <p>
