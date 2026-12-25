@@ -2995,6 +2995,7 @@ heartbeats
 held
 held_back
 held_deliveries
+held_machine_id
 held_since
 hello
 help
@@ -3027,9 +3028,15 @@ history_retention
 history_unavailable
 hmac
 hold
+hold_files
+hold_not_allowed
 hold_seconds
 holder
+holder_machine_id
 holder_miss
+holder_offline
+holder_signed_out
+holder_unavailable
 holders
 holding
 holds
@@ -6068,6 +6075,7 @@ reads
 ready
 ready_by_direct
 ready_by_relay
+ready_deliveries
 ready_routes
 real
 reason
@@ -7331,6 +7339,7 @@ sign_in_per_minute
 sign_in_provider
 sign_in_providers
 sign_in_ranges
+sign_in_saved
 sign_in_unavailable
 sign_ms
 signal
@@ -7341,6 +7350,7 @@ signed
 signed-in
 signed_in
 signed_in_at
+signed_in_session
 signed_in_with
 signed_out
 signed_up

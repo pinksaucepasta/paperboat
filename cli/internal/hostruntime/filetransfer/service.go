@@ -269,7 +269,7 @@ func (s *Service) append(ctx context.Context, id string, offset int64, body io.R
 			return storageFailure(err)
 		}
 		var lease time.Time
-		if transfer.DestinationMachineID == s.config.LocalMachineID {
+		if transfer.DestinationMachineID == s.config.LocalMachineID || transfer.DestinationMachineID == transfer.DeliveryClientID { // here, or held for an app
 			lease = s.config.Now().Add(time.Duration(s.config.Policy.Current().DeliveryTimeoutSeconds) * time.Second)
 		}
 		if err := s.config.Store.CommitFileTransferOffset(commitCtx, id, transfer.CommittedOffset, upTo, lease); err != nil {

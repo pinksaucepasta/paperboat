@@ -65,6 +65,7 @@ var ssoOpenRoutes = map[string]string{
 	"GET /v1/team-inbox/manifest-grants":                  "leaves the team's requests out",
 	"GET /v1/team-inbox/requests":                         "leaves the team's requests out",
 	"POST /v1/teams":                                      "a new team of one's own",
+	"POST /v1/team-inbox/requests/{request_id}/cancel":    "taking a send of one's own back",
 }
 
 const (
@@ -130,6 +131,7 @@ func ssoQueries() map[string]string {
 		"GET /v1/search":                                           "q=box",
 		"GET /v1/billing/workspaces/teams/{team_id}/seats/preview": "quantity=2",
 		"GET /v1/team-inbox/send-mode":                             "source_machine_id=ssowalk_own&destination_machine_id=" + ssoMachine,
+		"GET /v1/team-inbox/holders":                               "source_machine_id=ssowalk_own&destination_machine_id=" + ssoMachine,
 		"GET /v1/team-inbox/manifest-grants":                       "request_id=ssowalk_request",
 		"GET /v1/tunnels/subdomain-availability":                   "subdomain=walk&protocol=http",
 		"GET /v1/tunnels/{tunnel_id}/subdomain-availability":       "subdomain=walk",
@@ -465,6 +467,12 @@ func newSSOWalk(t *testing.T) *ssoWalk {
 	return w
 }
 
+// turnRequest makes the received request a held one the admin sent, and back.
+func (w *ssoWalk) turnRequest() {
+	w.exec(`UPDATE paperboat.team_inbox_requests SET sender_account=recipient_account,recipient_account=sender_account,
+ held_machine_id=CASE WHEN held_machine_id IS NULL THEN 'ssowalk_own' END,stored_prefix=CASE WHEN held_machine_id IS NULL THEN '' END WHERE request_id='ssowalk_request'`)
+}
+
 func (w *ssoWalk) exec(query string, args ...any) {
 	w.t.Helper()
 	if _, err := w.server.Store().SQL().ExecContext(w.t.Context(), query, args...); err != nil {
@@ -604,6 +612,10 @@ func TestEveryRouteOfATeamAsksForItsSSOSignInPostgres(t *testing.T) {
 		extra := w.queries[r.name]
 		ask := func(query string) {
 			walked++
+			if strings.HasSuffix(r.path, "/held/descriptor") { // of a send of one's own that waits on a machine
+				w.turnRequest()
+				defer w.turnRequest()
+			}
 			if answer := w.refused(r, "?"+strings.Trim(query+"&"+extra, "&")); answer != "" {
 				t.Errorf("%s (%s): %s", r.name, query, answer)
 			}

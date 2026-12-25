@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
@@ -32,7 +33,7 @@ func heldFilesGrant(service *usermachines.Service) http.HandlerFunc {
 		} else {
 			grant, err = service.PushHeldFiles(r.Context(), p.User.ID, p.Client.SessionID, in.HolderMachineID, r.PathValue("request_id"))
 		}
-		for _, inbox := range []error{teaminbox.ErrNotFound, teaminbox.ErrPending, teaminbox.ErrConflict, teaminbox.ErrInvalid} {
+		for _, inbox := range []error{teaminbox.ErrNotFound, teaminbox.ErrPending, teaminbox.ErrConflict, teaminbox.ErrInvalid, teams.ErrSSORequired} {
 			if errors.Is(err, inbox) {
 				teamInboxError(w, r, err)
 				return

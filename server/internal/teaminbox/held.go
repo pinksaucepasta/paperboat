@@ -61,7 +61,7 @@ type HolderList struct {
 
 // holdersTx are the machines that can keep what sender sends to destination, a machine of team ("" is personal): online,
 // receiving files from the sender, signed in to pb by somebody who may send files to destination, and allowed by the
-// policy. only names one machine to ask about, "" asks for all.
+// policy, the sender's own first. only names one machine to ask about, "" asks for all.
 func holdersTx(ctx context.Context, tx *db.Tx, sender, destination, team, only string) (found []Holder, refused bool, err error) {
 	mayHold, err := teams.HoldFilesTx(ctx, tx, team)
 	if err != nil {
@@ -71,7 +71,7 @@ func holdersTx(ctx context.Context, tx *db.Tx, sender, destination, team, only s
  FROM user_machines h WHERE h.id IN (SELECT id FROM user_machines WHERE user_id=$1
   UNION SELECT b.resource_id FROM team_resource_bindings b WHERE b.team_id=$3 AND b.resource_kind='machine' AND b.active)
  AND ($4='' OR h.id=$4) AND h.id<>$2 AND h.deleted_at IS NULL AND h.revoked_at IS NULL AND `+receiving("h")+`
- AND machine_capability_allowed($1,h.id,'files') AND `+signedInTo("$2")+` ORDER BY 3,2,1 LIMIT 200`, sender, destination, team, only)
+ AND machine_capability_allowed($1,h.id,'files') AND `+signedInTo("$2")+` ORDER BY h.user_id=$1 AND h.owner_team_id IS NULL DESC,h.owner_team_id=$3 DESC NULLS LAST,2,1 LIMIT 200`, sender, destination, team, only)
 	if err != nil {
 		return nil, false, err
 	}
@@ -287,13 +287,15 @@ func (s *Service) HeldRequests(ctx context.Context, machine string, ids []string
 		if err != nil {
 			return err
 		}
+		rules := map[string]func(kind string) bool{}
 		for _, r := range found {
 			if r.Live {
-				mayHold, err := teams.HoldFilesTx(ctx, tx, r.Team)
-				if err != nil {
-					return err
+				if rules[r.Team] == nil {
+					if rules[r.Team], err = teams.HoldFilesTx(ctx, tx, r.Team); err != nil {
+						return err
+					}
 				}
-				if r.Live = mayHold(r.Kind); !r.Live {
+				if r.Live = rules[r.Team](r.Kind); !r.Live {
 					if _, err := tx.Exec(ctx, `UPDATE team_inbox_requests SET status='revoked',decision_generation=decision_generation+1,updated_at=$2 WHERE request_id=$1 AND status IN('pending','approved','consumed')`, r.ID, s.now()); err != nil {
 						return err
 					}

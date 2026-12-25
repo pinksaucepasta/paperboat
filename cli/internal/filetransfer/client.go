@@ -257,6 +257,10 @@ func (c *Client) VerifyPolicy(ctx context.Context, expected Policy) error {
 	return nil
 }
 
+// ErrHeldBatchEnded: the machine gave up an earlier upload of this batch (idle for too long, or canceled) and deleted
+// what it had. The files need a new batch.
+var ErrHeldBatchEnded = errors.New("the machine no longer holds the start of this batch")
+
 func (c *Client) sendBatchPlaintext(ctx context.Context, batchID, sessionID string, sources []Source) (Batch, error) {
 	if c.binding.SourceMachineID == "" || c.binding.DestinationMachineID == "" || c.binding.InitiatingUserID == "" || c.binding.SourceMachineID == c.binding.DestinationMachineID || len(sources) < 1 || len(sources) > DefaultMaxBatchFiles {
 		return Batch{}, errors.New("file transfer batch must contain at least one file and at most the batch bound")
@@ -303,6 +307,9 @@ func (c *Client) sendBatchPlaintext(ctx context.Context, batchID, sessionID stri
 				return batch, errors.New("file transfer manifest does not match the requested batch")
 			}
 			seen[manifest.TransferID] = true
+			if c.Held && (manifest.State == "canceled" || manifest.State == "failed") {
+				return batch, ErrHeldBatchEnded
+			}
 		}
 	}
 	workers := c.MaxConcurrent

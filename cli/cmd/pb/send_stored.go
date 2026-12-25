@@ -113,6 +113,17 @@ func prepareSend(ctx context.Context, client *api.Client, in api.SendPrepareRequ
 // key is the K that sealed the request's file list in prepareSend; it also seals the parts. hold, set when a machine
 // keeps the files instead of storage, puts them there.
 func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Client, request api.TeamInboxRequest, sources []filetransfer.Source, key []byte, destination string, jsonOutput bool, hold func(context.Context, filetransfer.Source, *sendTransferOutput) error) (resultErr error) {
+	kept := false
+	if hold != nil {
+		// A send that fails ends on the server too: nothing waits for days, and sending again delivers once.
+		defer func() {
+			if !kept {
+				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+				defer cancel()
+				_, _ = client.CancelTeamInboxRequest(cleanup, request.RequestID)
+			}
+		}()
+	}
 	if len(key) != 32 {
 		return errors.New("the files started to be kept in storage during this send; retry the transfer")
 	}
@@ -203,10 +214,6 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 	stopOutput(uploadErr == nil)
 	if uploadErr != nil {
 		if hold != nil {
-			// A copy that is not complete never arrives: the send ends now instead of waiting for days.
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-			defer cancel()
-			_, _ = client.CancelTeamInboxRequest(cleanup, request.RequestID)
 			return transferCut(friendlyCommandError(uploadErr))
 		}
 		return uploadErr
@@ -214,6 +221,7 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 	if _, err := afterSSOSignIn(ctx, waiting, func() (struct{}, error) { return struct{}{}, client.StoredFileUploaded(ctx, request.RequestID) }); err != nil {
 		return friendlyCommandError(err)
 	}
+	kept = true
 	if jsonOutput {
 		return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": map[string]any{"request_id": request.RequestID, "team_id": request.TeamID, "destination_machine_id": request.DestinationMachineID, "status": request.Status, "held_machine_id": request.HeldMachineID, "stored": true, "uploaded": true, "expires_at": request.ExpiresAt}})
 	}
@@ -231,10 +239,15 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 }
 
 // afterSSOSignIn runs call again while the team's SSO sign-in is due, so an upload it ran out in goes on after the sender
-// signed in, here in another terminal or in the console. It says so once and gives up after sendQueueWait.
+// signed in, here in another terminal or in the console. It says so once and gives up after sendQueueWait. A lost answer
+// is asked for again too.
 func afterSSOSignIn[T any](ctx context.Context, waiting func(string), call func() (T, error)) (T, error) {
 	timings, said := timingsOf(ctx), false
 	return retryWhile(withTimings(ctx, func(t *commandTimings) { t.machineBlipInterval = timings.sendQueuePoll }), timings.sendQueueWait, func(err error) bool {
+		var lost *api.ResponseLostError
+		if errors.As(err, &lost) {
+			return true // the calls made here can be repeated
+		}
 		var refused *api.APIError
 		due := errors.As(err, &refused) && refused.Code == api.TeamSSORequiredCode
 		if due && !said {

@@ -69,9 +69,15 @@ func (f *storedFixture) held(holder string) Request {
 
 func (f *storedFixture) keep(r Request, destination string) {
 	f.t.Helper()
+	recipients, err := f.s.StoredRecipients(f.ctx, f.sender, r.RequestID)
+	if err != nil || !slices.ContainsFunc(recipients, func(m wire.Recipient) bool { return m.MachineID == destination }) {
+		f.t.Fatalf("the machines to seal for = %+v, %v", recipients, err)
+	}
 	metadata := f.metadata()
-	if destination != f.destination {
-		metadata.SealedKeys = map[string][]byte{destination: metadata.SealedKeys[f.destination]}
+	key := metadata.SealedKeys[f.destination]
+	metadata.SealedKeys = map[string][]byte{}
+	for _, m := range recipients {
+		metadata.SealedKeys[m.MachineID] = key
 	}
 	if err := f.s.PutStored(f.ctx, f.sender, r.RequestID, metadata); err != nil {
 		f.t.Fatal(err)
@@ -348,8 +354,10 @@ func TestPostgresHeldSendEnds(t *testing.T) {
 			if _, err := f.s.CancelStored(f.ctx, f.recipient, r.RequestID); !errors.Is(err, ErrNotFound) {
 				f.t.Errorf("the recipient canceled the send: %v", err)
 			}
-			if _, err := f.s.CancelStored(f.ctx, f.sender, r.RequestID); err != nil {
-				f.t.Error(err)
+			for range 2 { // the second after a lost answer
+				if got, err := f.s.CancelStored(f.ctx, f.sender, r.RequestID); err != nil || got.Status != "revoked" {
+					f.t.Errorf("cancel = %q, %v", got.Status, err)
+				}
 			}
 		}},
 		"declined": {"declined", func(f *storedFixture, r Request) {

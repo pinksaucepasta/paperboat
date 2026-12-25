@@ -327,6 +327,9 @@ func TestStoredSendGoesOnAfterTheSSOSignIn(t *testing.T) {
 			}
 		case "uploaded":
 			if !due(w, action) {
+				if refused[action] == 3 { // its answer is lost on the way
+					panic(http.ErrAbortHandler)
+				}
 				writeAPIData(t, w, map[string]bool{"uploaded": true})
 			}
 		}

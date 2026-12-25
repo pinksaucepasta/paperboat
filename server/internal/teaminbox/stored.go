@@ -533,6 +533,10 @@ func (s *Service) CancelStored(ctx context.Context, sender, id string) (Request,
 		if r.SenderAccount != sender || !r.Stored {
 			return ErrNotFound
 		}
+		if r.Status == "revoked" { // canceled already: the first answer was lost
+			out = r
+			return nil
+		}
 		tag, err := tx.Exec(ctx, `UPDATE team_inbox_requests SET status='revoked',decision_generation=decision_generation+1,updated_at=$2 WHERE request_id=$1 AND status IN('pending','approved','consumed')`, id, s.now())
 		if err != nil {
 			return err

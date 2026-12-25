@@ -193,6 +193,7 @@ func init() {
 			"file.requested":               "asked to send files",
 			"file.answered":                "answered a file request",
 			"file.received":                "received a file",
+			"file.canceled":                "canceled a file transfer",
 			"file.completed":               "finished a file transfer",
 			"bucket.configured":            "set up their own bucket",
 			"bucket.removed":               "removed their own bucket",

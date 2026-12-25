@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -71,14 +72,27 @@ func moveSealed(ctx context.Context, client *api.Client, peer *localapi.Client, 
 	describe := func(ctx context.Context) (api.AppDeliveryGrant, error) {
 		return client.HeldFilesDescriptor(ctx, requestID, holder)
 	}
-	grant, err := describe(ctx)
-	if err != nil {
-		return err
+	for attempt := 0; ; attempt++ {
+		grant, err := describe(ctx)
+		if err != nil {
+			return err
+		}
+		if grant.DeliveryID != requestID || grant.MachineID == "" {
+			return errors.New("the server's descriptor does not match this send; retry the transfer")
+		}
+		// The id is the same for every process that carries this send on, until the other machine gave the batch up.
+		batchID := "held:" + requestID
+		if attempt > 0 {
+			batchID += ":" + strconv.Itoa(attempt)
+		}
+		err = moveSealedBatch(ctx, client, peer, grant, batchID, name, sealed, describe, committed, waiting)
+		if !errors.Is(err, filetransfer.ErrHeldBatchEnded) {
+			return err
+		}
 	}
-	if grant.DeliveryID != requestID || grant.MachineID == "" {
-		return errors.New("the server's descriptor does not match this send; retry the transfer")
-	}
-	batchID := "held:" + requestID
+}
+
+func moveSealedBatch(ctx context.Context, client *api.Client, peer *localapi.Client, grant api.AppDeliveryGrant, batchID, name string, sealed filetransfer.Source, describe func(context.Context) (api.AppDeliveryGrant, error), committed func(string, int64), waiting func(string)) error {
 	native, done, err := openHeldUpload(ctx, client, peer, grant.MachineID, batchID, api.TransferDeclaration{Mode: "automatic", Bytes: sealed.Size}, grant, describe)
 	if err != nil {
 		return err
@@ -86,7 +100,7 @@ func moveSealed(ctx context.Context, client *api.Client, peer *localapi.Client, 
 	defer done()
 	defer native.Close()
 	native.DestinationName, native.Committed, native.Waiting = name, committed, waiting
-	_, err = native.SendBatch(ctx, batchID, requestID, []filetransfer.Source{sealed})
+	_, err = native.SendBatch(ctx, batchID, grant.DeliveryID, []filetransfer.Source{sealed})
 	return err
 }
 
