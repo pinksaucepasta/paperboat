@@ -33,7 +33,7 @@ func TestFailedFirstInstallKeepsPbWhileTheServiceStillAnswers(t *testing.T) {
 	}
 	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
 	err := h.install(context.Background(), request, loginAccount, nil)
-	if !errors.Is(err, ErrStillAnswering) || !strings.Contains(err.Error(), "sudo pb uninstall") {
+	if !errors.Is(err, ErrStillAnswering) || !strings.Contains(err.Error(), "run `pb uninstall`") {
 		t.Fatalf("failed install with a running service = %v", err)
 	}
 	for _, path := range []string{h.binary, h.unitPath, statedir.InstallFile()} {

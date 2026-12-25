@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// Owners and admins accept, decline and list machines waiting to join a team, and switch the rule.
+// Owners and admins accept, decline and list machines waiting to join a team.
 func TestTeamMachineAdmissionCommands(t *testing.T) {
 	var actions []map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -56,10 +56,7 @@ func TestTeamMachineAdmissionCommands(t *testing.T) {
 	if out := run1("team", "machine", "decline", "team_1", "machine_9", "--generation", "7"); !strings.Contains(out, "Declined machine machine_9") {
 		t.Fatalf("decline=%q", out)
 	}
-	if out := run1("team", "machine", "approval", "team_1", "off"); !strings.Contains(out, "join right away") {
-		t.Fatalf("approval=%q", out)
-	}
-	if len(actions) != 3 || actions[0]["action"] != "approve" || actions[0]["expected_generation"] != float64(7) || actions[0]["machine_id"] != "machine_9" || actions[1]["action"] != "decline" || actions[2]["action"] != "machine_approval" || actions[2]["approve_new_machines"] != false {
+	if len(actions) != 2 || actions[0]["action"] != "approve" || actions[0]["expected_generation"] != float64(7) || actions[0]["machine_id"] != "machine_9" || actions[1]["action"] != "decline" {
 		t.Fatalf("actions=%v", actions)
 	}
 }

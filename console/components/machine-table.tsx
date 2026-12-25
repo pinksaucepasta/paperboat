@@ -1,5 +1,6 @@
 "use client"
 
+import { cn } from "@/lib/utils"
 import { DeviceIcon } from "@/components/device-icon"
 import { LaptopIcon } from "@phosphor-icons/react"
 import Link from "next/link"
@@ -32,13 +33,15 @@ import { TagChips } from "@/components/machine-tags"
 import { AddMachineDialog } from "@/components/add-machine-dialog"
 import { MachineRowMenus } from "@/components/machine-actions"
 import { MachineQueryProvider, useMachineQuery, useMachineUrl } from "@/components/machine-query"
-import { MachineAddressStack } from "@/components/machine-address"
+import { MachineIP, MachineNameAddress } from "@/components/machine-address"
 import { InfoTip } from "@/components/info-tip"
 import { ListToolbar, openedUrl, UrlValues } from "@/components/list-toolbar"
 import { PhoneRow } from "@/components/phone-rows"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { MachineUpdate } from "@/components/machine-update"
-import { MachineDot, machineVersion, type Letters } from "@/components/machine-status"
+import { MachineDot, machineVersion } from "@/components/machine-status"
+import { type Letters } from "@/components/status-dot"
+import { useExitNodes } from "@/components/services/exit-nodes"
 import { ServicesView } from "@/components/services/services-view"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -46,6 +49,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { LoadError } from "@/components/load-error"
 import { ShellTab } from "@/components/shell-scripts"
 import { TableRowsSkeleton } from "@/components/skeletons"
+import { ListHead, ListRow, ListTable } from "@/components/list-table"
 
 export function MachineTable() {
   const { data: me } = useApiQuery(meQuery)
@@ -69,15 +73,34 @@ export function MachineTable() {
   const pages = usePages(query, tab)
   // Every tab is listed with the same search and filters: the other tab's first page gives its count.
   const filters = Object.fromEntries(applied)
-  const direct = useMachineList(workspace?.id, parsed.text, filters, tab === "direct" ? pages.page : 1, "direct", tab === "direct")
-  const recipe = useMachineList(workspace?.id, parsed.text, filters, tab === "recipes" ? pages.page : 1, "recipe", tab === "recipes")
+  const direct = useMachineList(
+    workspace?.id,
+    parsed.text,
+    filters,
+    tab === "direct" ? pages.page : 1,
+    "direct",
+    tab === "direct",
+  )
+  const recipe = useMachineList(
+    workspace?.id,
+    parsed.text,
+    filters,
+    tab === "recipes" ? pages.page : 1,
+    "recipe",
+    tab === "recipes",
+  )
   const machines = tab === "recipes" ? recipe : direct
   const list = machines
   const recipeTab = tab === "recipes"
   // The Services tab has a search of its own, so its count is always of every service.
   const services = useApiQuery(servicesQuery(workspace?.id ?? "", undefined, "", 1))
+  const exits = useExitNodes(tab === "services").items.length
   const titles = { direct: "Machines", recipes: "From recipes", services: "Services" }
-  const totals = { direct: direct.data?.total, recipes: recipe.data?.total, services: services.data?.total }
+  const totals = {
+    direct: direct.data?.total,
+    recipes: recipe.data?.total,
+    services: services.data && services.data.total + exits,
+  }
   const failed = { direct: direct.isError, recipes: recipe.isError, services: services.isError }
   // Until its list answers, or when it does not, the recipes tab is there if it was the last time: the tabs hold still.
   const lastRecipes = useLastCount(`machines-recipes:${workspace?.id ?? ""}`, filtered ? undefined : totals.recipes)
@@ -89,14 +112,15 @@ export function MachineTable() {
   }))
   const { isPending, isError, error, refetch } = list
   // The cards' count (already loaded with them, and refreshed by them) sizes the loading rows.
-  const summary = useApiQuery({ ...machineSummaryQuery(workspace?.id ?? ""), enabled: Boolean(workspace), refetchInterval: false })
+  const summary = useApiQuery({
+    ...machineSummaryQuery(workspace?.id ?? ""),
+    enabled: Boolean(workspace),
+    refetchInterval: false,
+  })
   const shown = machines.data?.items
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
-  const lastRows = useLastCount(
-    `machines:${workspaceId}:${tab}:${query}:${pages.page}`,
-    shown?.length,
-  )
+  const lastRows = useLastCount(`machines:${workspaceId}:${tab}:${query}:${pages.page}`, shown?.length)
   const total = list.data?.total ?? 0
   const url = useMachineUrl()
 
@@ -136,32 +160,35 @@ export function MachineTable() {
 
       <div {...tabPanelProps(tab, "machines")}>
         {/* Fixed column widths: loading data (or a long name) never moves the columns. */}
-        <table className="w-full table-fixed text-sm">
+        <ListTable>
           <colgroup>
             <col />
             {recipeTab && <col className="hidden w-[16%] md:table-column" />}
-            <col className="hidden w-[32%] md:table-column lg:w-[36%] xl:w-[28%]" />
-            <col className="hidden w-[20%] xl:table-column" />
-            <col className="hidden w-34 lg:table-column" />
+            <col className={cn("hidden md:table-column xl:w-60", recipeTab ? "w-[30%]" : "w-[36%]")} />
+            {!recipeTab && <col className="hidden w-40 min-[1400px]:table-column" />}
+            <col className="hidden w-36 xl:table-column" />
+            <col className={cn("hidden w-28", recipeTab ? "xl:table-column" : "lg:table-column")} />
+            {!recipeTab && <col className="hidden w-36 min-[1400px]:table-column" />}
             <col className="w-20" />
           </colgroup>
-          <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-            <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-              <th>Machine</th>
-              {recipeTab && <th className="hidden md:table-cell">Recipe</th>}
-              <th className="hidden md:table-cell">
-                <span className="inline-flex items-center gap-1">
-                  <span className="trim-cap">Address</span>
-                  <InfoTip label="About addresses">
-                    Open it from any of your machines with Paperboat, by name or IP.
-                  </InfoTip>
-                </span>
-              </th>
-              <th className="hidden xl:table-cell">Running</th>
-              <th className="hidden lg:table-cell">Version</th>
-              <th aria-label="Actions" />
-            </tr>
-          </thead>
+          <ListHead>
+            <th>Machine</th>
+            {recipeTab && <th className="hidden md:table-cell">Recipe</th>}
+            <th className="hidden md:table-cell">
+              <span className="inline-flex items-center gap-1">
+                <span className="trim-cap">Address</span>
+                <InfoTip label="About addresses">
+                  The name works everywhere, the IP on computers running pb. The IP for a phone is in the machine’s
+                  details.
+                </InfoTip>
+              </span>
+            </th>
+            {!recipeTab && <th className="hidden min-[1400px]:table-cell">IP</th>}
+            <th className="hidden xl:table-cell">Running</th>
+            <th className={cn("hidden", recipeTab ? "xl:table-cell" : "lg:table-cell")}>Version</th>
+            {!recipeTab && <th className="hidden min-[1400px]:table-cell">System</th>}
+            <th aria-label="Actions" />
+          </ListHead>
           <tbody className="divide-y divide-divider">
             {isPending && (
               <TableRowsSkeleton
@@ -170,16 +197,18 @@ export function MachineTable() {
                 columns={[
                   { bar: "w-28", dot: true },
                   ...(recipeTab ? [{ className: "hidden md:table-cell", bar: "w-20" }] : []),
-                  { className: "hidden md:table-cell", bar: "w-40", second: "w-24" },
+                  { className: "hidden md:table-cell", bar: "w-40" },
+                  ...(recipeTab ? [] : [{ className: "hidden min-[1400px]:table-cell", bar: "w-24" }]),
                   { className: "hidden xl:table-cell", bar: "w-32" },
-                  { className: "hidden lg:table-cell", bar: "w-24", second: "w-20" },
+                  { className: cn("hidden", recipeTab ? "xl:table-cell" : "lg:table-cell"), bar: "w-20" },
+                  ...(recipeTab ? [] : [{ className: "hidden min-[1400px]:table-cell", bar: "w-24" }]),
                   { empty: true },
                 ]}
               />
             )}
             {shown?.map((machine) =>
               isPhone(machine) ? (
-                <PhoneRow key={machine.id} phone={machine} />
+                <PhoneRow key={machine.id} phone={machine} showRecipe={recipeTab} />
               ) : (
                 <MachineRow
                   key={machine.id}
@@ -196,7 +225,7 @@ export function MachineTable() {
               ),
             )}
           </tbody>
-        </table>
+        </ListTable>
         {isError && <LoadError what="machines" error={error} retry={() => refetch()} />}
         {list.data && <ListPager page={list.data.page} size={cursorPageSize} total={total} go={pages.go} />}
         {list.data && total === 0 && !filtered && (
@@ -247,7 +276,7 @@ function useMachineList(
   })
 }
 
-const idle: RunningCounts = { terminals: 0, tunnels: 0, previews: 0 }
+const idle: RunningCounts = { terminals: 0, tunnels: 0 }
 
 function MachineRow({
   machine,
@@ -271,7 +300,7 @@ function MachineRow({
     <MachineRowMenus
       machine={machine}
       row={(actions) => (
-        <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
+        <ListRow>
           <td>
             <div className="flex h-[1lh] min-w-0 items-center gap-2">
               <DeviceIcon type={machine.device_type} />
@@ -279,10 +308,13 @@ function MachineRow({
                 <span className="block truncate-x trim-cap">{machine.alias}</span>
               </Link>
               <MachineDot machine={machine} letters={letters} />
+              {subtitle && <span className="shrink-0 text-xs text-muted-foreground">{subtitle}</span>}
               {/* Above the row's link overlay, so a tag filters instead of opening the machine. */}
-              <TagChips tags={machine.tags} className="relative z-10 hidden max-w-1/2 shrink-0 flex-nowrap overflow-hidden sm:inline-flex" />
+              <TagChips
+                tags={machine.tags}
+                className="relative z-10 hidden max-w-1/2 shrink-0 flex-nowrap overflow-hidden sm:inline-flex"
+              />
             </div>
-            {subtitle && <div className="truncate text-xs text-muted-foreground">{subtitle}</div>}
           </td>
           {showRecipe && (
             <td className="hidden md:table-cell">
@@ -298,8 +330,13 @@ function MachineRow({
             </td>
           )}
           <td className="hidden md:table-cell">
-            <MachineAddressStack machine={machine} />
+            <MachineNameAddress machine={machine} />
           </td>
+          {!showRecipe && (
+            <td className="hidden min-[1400px]:table-cell">
+              <MachineIP machine={machine} />
+            </td>
+          )}
           <td className="hidden xl:table-cell">
             {machine.reach ? (
               <span className="block truncate text-muted-foreground">{reachLabel(machine.reach)}</span>
@@ -307,22 +344,21 @@ function MachineRow({
               <Running counts={running} />
             )}
           </td>
-          <td className="hidden whitespace-nowrap lg:table-cell">
+          <td className={cn("hidden whitespace-nowrap", showRecipe ? "xl:table-cell" : "lg:table-cell")}>
             {!machine.reach && (
-              <>
-                <span className="inline-flex items-center gap-1.5 font-mono text-code text-muted-foreground">
-                  {machineVersion(machine)}
-                  <MachineUpdate machine={machine} />
-                </span>
-                <div className="text-xs text-muted-foreground">
-                  {formatPlatform(machine.platform)}{" "}
-                  <span className="text-muted-foreground/70">{machine.architecture}</span>
-                </div>
-              </>
+              <span className="inline-flex items-center gap-1.5 font-mono text-code text-muted-foreground">
+                {machineVersion(machine)}
+                <MachineUpdate machine={machine} />
+              </span>
             )}
           </td>
+          {!showRecipe && (
+            <td className="hidden truncate text-muted-foreground min-[1400px]:table-cell">
+              {!machine.reach && `${formatPlatform(machine.platform)} ${machine.architecture}`}
+            </td>
+          )}
           <td className="text-right">{actions}</td>
-        </tr>
+        </ListRow>
       )}
     />
   )
@@ -331,7 +367,6 @@ function MachineRow({
 const runningKinds = [
   { key: "terminals", short: "term", one: "terminal", many: "terminals" },
   { key: "tunnels", short: "tun", one: "tunnel", many: "tunnels" },
-  { key: "previews", short: "prev", one: "preview", many: "previews" },
 ] as const
 
 /** What the machine is running, abbreviated on one line, every kind always shown; full words on hover. */
@@ -419,7 +454,8 @@ function useTab(): [MachineTab, (tab: MachineTab) => void] {
     else address.searchParams.delete("tab")
     address.searchParams.delete("page")
     // A search or an open service belongs to its own kind of list: machines, or services.
-    if ((next === "services") !== (tab === "services")) ["q", "service"].forEach((key) => address.searchParams.delete(key))
+    if ((next === "services") !== (tab === "services"))
+      ["q", "service", "type"].forEach((key) => address.searchParams.delete(key))
     window.history.replaceState(null, "", address)
     openedUrl(address.href)
   }

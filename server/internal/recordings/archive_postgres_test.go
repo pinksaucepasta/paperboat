@@ -23,7 +23,11 @@ type fakeBucket struct {
 	getURL    string // when set, PresignGet returns it for every key
 }
 
-func (b *fakeBucket) StoreFor(context.Context, *db.Tx, string) (teambucket.ObjectStore, error) {
+func (b *fakeBucket) ServerStore(context.Context, string) (teambucket.ObjectStore, error) {
+	return nil, teambucket.ErrNotFound
+}
+
+func (b *fakeBucket) OwnStore(context.Context, *db.Tx, string) (teambucket.ObjectStore, error) {
 	if b.prefix == "none" {
 		return nil, teambucket.ErrNotFound
 	}
@@ -39,6 +43,8 @@ func (b *fakeBucket) PresignGet(_ context.Context, key string, _ time.Duration) 
 	}
 	return shared.Authority{URL: "https://bucket.example.test/" + key + "?get"}, nil
 }
+func (b *fakeBucket) DefaultStorage() bool { return false }
+
 func (b *fakeBucket) Delete(_ context.Context, key string) error {
 	if b.deleteErr != nil {
 		return b.deleteErr
@@ -121,7 +127,7 @@ func TestPostgresRecordingsArchive(t *testing.T) {
 		t.Fatalf("segment urls = %+v", out.Segments)
 	}
 	var audited int
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='team.recording_replayed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'source'='bucket'`, f.team, f.member).Scan(&audited); err != nil || audited != 1 {
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.replayed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'source'='bucket'`, f.team, f.member).Scan(&audited); err != nil || audited != 1 {
 		t.Fatalf("bucket replay audit events = %d, %v", audited, err)
 	}
 	if err := f.s.Archived(f.ctx, f.prod, recID, 3); err != nil {

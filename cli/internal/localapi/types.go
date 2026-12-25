@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -128,11 +129,13 @@ type PeerTerminalPayload struct {
 	Protocol            string            `json:"protocol"`
 	Debug               bool              `json:"debug,omitempty"`
 	SessionID           string            `json:"session_id,omitempty"`
+	SessionName         string            `json:"session_name,omitempty"`
 	CWD                 string            `json:"cwd,omitempty"`
 	Environment         map[string]string `json:"environment,omitempty"`
 	Columns             uint16            `json:"columns,omitempty"`
 	Rows                uint16            `json:"rows,omitempty"`
 	RestartIfNotRunning bool              `json:"restart_if_not_running,omitempty"`
+	Record              bool              `json:"record,omitempty"`
 	ReplayHistory       bool              `json:"replay_history,omitempty"`
 	AfterSequence       int               `json:"after_sequence,omitempty"`
 	InputAttachmentID   string            `json:"input_attachment_id,omitempty"`
@@ -166,10 +169,7 @@ type PeerProbeResult struct {
 
 const RelayInventorySchemaV1 = "paperboat.relay-inventory/v1"
 
-// WorkerOpenSSHTimeout is how long the daemon waits for the hostd worker's SSH count; OpenConnectionsTimeout is how
-// long an update guard waits for the daemon's whole /v1/connections answer, which includes that wait. The guard must
-// outlast the worker query: a slow but alive worker would otherwise be counted as zero and the update would end its
-// sessions.
+// WorkerOpenSSHTimeout is how long the daemon waits for one answer of the hostd worker.
 const (
 	WorkerOpenSSHTimeout = 5 * time.Second
 )
@@ -177,8 +177,8 @@ const (
 // OpenConnectionsSchemaV1 versions the answer to GET /v1/connections.
 const OpenConnectionsSchemaV1 = "paperboat.open-connections/v1"
 
-// OpenConnections is what the daemon carries for commands right now. An update replaces the daemon
-// and ends these, so it asks first.
+// OpenConnections is what the daemon carries from this computer right now. An update restarts the daemon and ends
+// these, so a manual one asks first. Connections to this computer go on through an update and are not counted.
 type OpenConnections struct {
 	Schema   string `json:"schema"`
 	SSH      int    `json:"ssh"`
@@ -286,7 +286,7 @@ func (s CompletionSnapshot) Validate() error {
 		return ErrInvalidResponse
 	}
 	for _, item := range s.Items {
-		if !oneOf(item.Kind, "machine", "preview", "session", "transfer_target") || !safeCompletionValue(item.Value) || !safeText(item.Description) || item.EnvironmentID != "" && !safeValue(item.EnvironmentID) {
+		if !oneOf(item.Kind, "machine", "tunnel", "session", "transfer_target") || !safeCompletionValue(item.Value) || !safeText(item.Description) || item.EnvironmentID != "" && !safeValue(item.EnvironmentID) {
 			return ErrInvalidResponse
 		}
 	}
@@ -371,7 +371,7 @@ type MachineStatus struct {
 	StandbyPath        string              `json:"standby_path,omitempty"`
 	RelayRegion        string              `json:"relay_region,omitempty"`
 	TransferReadiness  string              `json:"transfer_readiness"`
-	PreviewReadiness   string              `json:"preview_readiness"`
+	LeaseReadiness     string              `json:"tunnel_readiness"`
 	SSHReadiness       string              `json:"ssh_readiness"`
 	// SSHUser and SSHPort are the machine's managed SSH target (its setup user and sshd port) when listed.
 	SSHUser string `json:"ssh_user,omitempty"`
@@ -399,10 +399,10 @@ type TransportConsumer struct {
 	RelayRegion     string `json:"relay_region,omitempty"`
 }
 
-// OfflineOnly reports a daemon whose only health item is that it cannot reach the Paperboat server, or that this
+// OfflineOnly reports a daemon whose only health item is that the Paperboat server is down or in maintenance, or that this
 // computer's network is down: an update commits on it and the machine reconnects later (update matrix S11).
 func (s Snapshot) OfflineOnly() bool {
-	return len(s.Health) == 1 && (s.Health[0].Code == "control_plane_unavailable" || s.Health[0].Code == "network_down")
+	return len(s.Health) == 1 && oneOf(s.Health[0].Code, "control_plane_unavailable", maintenance.Code, "network_down")
 }
 
 type Snapshot struct {
@@ -417,6 +417,8 @@ type Snapshot struct {
 	// SSHEndings every ending it answers, the one to show first. Read them with SSHNames.
 	SSHDomain  string   `json:"ssh_domain,omitempty"`
 	SSHEndings []string `json:"ssh_endings,omitempty"`
+	// MachineDomains are the domains machine names work under on this computer, the one to show first at the front.
+	MachineDomains []sshnames.Domain `json:"machine_domains,omitempty"`
 	// HomeRelay is the relay this machine advertises as its home to its peers: its own lowest latency reachable relay,
 	// from its periodic probes (each machine's relay path is RelayRegion). Absent while no relay is usable.
 	HomeRelay *HomeRelay `json:"home_relay,omitempty"`
@@ -564,7 +566,7 @@ func (s Snapshot) SSHNames() sshnames.Endings {
 	if err != nil {
 		return sshnames.Endings{}
 	}
-	return names
+	return names.WithDomains(s.MachineDomains)
 }
 
 func (s Snapshot) Validate() error {
@@ -596,7 +598,7 @@ func (s Snapshot) Validate() error {
 // daemon-owned envelope. Consumers of derived contracts can validate the
 // machine without manufacturing an authenticated Snapshot.
 func (m MachineStatus) Validate() error {
-	if !safeValue(m.ID) || !safeText(m.Alias) || !oneOf(m.RuntimeState, "starting", "ready", "degraded", "offline", "stopped", "failed") || !transportSummary(m.SelectedPath, m.ActiveConsumers, m.TransportConsumers, m.StandbyPath, m.RelayRegion) || !readiness(m.TransferReadiness) || !readiness(m.PreviewReadiness) || !readiness(m.SSHReadiness) || !natMapping(m.NATMappingIPv4) || !natMapping(m.NATMappingIPv6) || !captivePortal(m.CaptivePortal) || !pmtu(m.PMTU) || !routerProtocol(m.RouterProtocol) || !routerMapping(m.RouterMapping) || !mappingLifetime(m.MappingLifetime) || !oneOf(m.UpdateHealth, "unknown", "healthy", "recovery_required") {
+	if !safeValue(m.ID) || !safeText(m.Alias) || !oneOf(m.RuntimeState, "starting", "ready", "degraded", "offline", "stopped", "failed") || !transportSummary(m.SelectedPath, m.ActiveConsumers, m.TransportConsumers, m.StandbyPath, m.RelayRegion) || !readiness(m.TransferReadiness) || !readiness(m.LeaseReadiness) || !readiness(m.SSHReadiness) || !natMapping(m.NATMappingIPv4) || !natMapping(m.NATMappingIPv6) || !captivePortal(m.CaptivePortal) || !pmtu(m.PMTU) || !routerProtocol(m.RouterProtocol) || !routerMapping(m.RouterMapping) || !mappingLifetime(m.MappingLifetime) || !oneOf(m.UpdateHealth, "unknown", "healthy", "recovery_required") {
 		return ErrInvalidResponse
 	}
 	for _, item := range m.Health {
@@ -696,7 +698,7 @@ func safeValue(value string) bool {
 }
 
 func safeText(value string) bool {
-	return value != "" && len(value) <= 512 && !strings.ContainsAny(value, "\x00\r\n")
+	return value != "" && len(value) <= maximumText && !strings.ContainsAny(value, "\x00\r\n")
 }
 
 // LocalBusy is the answer to GET /v1/local/busy on the work socket: paperboatd's updater waits while it is busy.

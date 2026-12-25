@@ -9,38 +9,53 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 func uninstall(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("uninstall", flag.ContinueOnError)
 	removeData := fs.Bool("remove-data", false, "also delete protected identity, credentials and configuration")
-	confirm := fs.Bool("confirm-remove-data", false, "explicitly confirm permanent data deletion")
+	yes := fs.Bool("yes", false, "with --remove-data: delete without asking")
 	if done, err := parseFlags(fs, args, out); done {
 		return err
 	}
 	if fs.NArg() != 0 {
 		return usage("unexpected uninstall arguments")
 	}
-	if *removeData != *confirm {
-		return usage("data deletion requires both --remove-data and --confirm-remove-data; omit both to retain state")
+	ask := *removeData && !*yes
+	if ask && confirmInput() == nil {
+		return usage("not a terminal: add --yes to delete the data without asking")
 	}
 	if !isRoot() {
 		return elevate(ctx, append([]string{"uninstall"}, args...), out)
+	}
+	if ask && !askYes(confirmInput(), out, "Delete everything Paperboat keeps on this machine (identity, keys, settings, files and the database pbh made)? This cannot be undone.") {
+		fmt.Fprintln(out, "Nothing changed.")
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, serviceCommandTimeout+45*time.Second) // the stop drains the edge
 	defer cancel()
 	return runUninstall(ctx, uninstallEnvFor(), *removeData, out)
 }
 
-// isRoot and uninstallEnvFor are what the command line wires to the real host; tests replace them.
+// isRoot, uninstallEnvFor and confirmInput are what the command line wires to the real host; tests replace them.
 var (
 	isRoot          = func() bool { return os.Geteuid() == 0 }
 	elevate         = elevated
 	uninstallEnvFor = defaultUninstallEnv
+	confirmInput    = func() io.Reader { // nil without a terminal to ask on
+		if !isTerminal(os.Stdin) {
+			return nil
+		}
+		return os.Stdin
+	}
 )
 
 // uninstallEnv is everything uninstall touches outside its own logic, so a test points it at a temp tree and fakes
@@ -61,34 +76,67 @@ func defaultUninstallEnv() uninstallEnv {
 		unitDir: systemUnitDir, runtimeDir: systemdRuntimeDir,
 		paths: defaultHostPaths(defaultState), binaries: defaultBinaries, binary: "/usr/local/bin/pbh",
 		teardown: func(ctx context.Context) error {
-			if containers.ServerInstalled(defaultState) {
-				return containers.TeardownServer(ctx, defaultState, false)
+			var err error
+			if containers.ServerInstalled(defaultState) || containers.PagesInstalled(defaultState) {
+				err = containers.TeardownServer(ctx, defaultState, false)
 			}
-			return containers.Teardown(ctx, defaultState)
+			if databaseIsOurs() {
+				err = errors.Join(err, database.Uninstall(ctx, true))
+			}
+			if !containers.ServerInstalled(defaultState) || nodeInstalled(defaultState) {
+				err = errors.Join(err, containers.Teardown(ctx, defaultState))
+			}
+			return err
 		},
 		removeLogs: containers.RemoveJournalSetup,
 		removeLocal: func() error {
-			if containers.ServerInstalled(defaultState) {
-				return removeServerLocal(defaultState)
+			if _, err := containers.LoadMachine(defaultState); containers.ServerInstalled(defaultState) || databaseIsOurs() || !errors.Is(err, os.ErrNotExist) {
+				return removeMainLocal(defaultState)
 			}
-			return selfhost.RemoveLocal(defaultState)
+			return errors.Join(database.ForgetMachineKeys(), selfhost.RemoveLocal(defaultState))
 		},
 	}
 }
 
-// removeServerLocal deletes a server installation's local data: the proxy's certificates and the state directory.
-// The database is the owner's and is never touched.
-func removeServerLocal(dir string) error {
+// databaseIsOurs reports whether pbh runs the database on this machine, or began to: after a restore that failed there is a
+// database and no settings file.
+func databaseIsOurs() bool {
+	return database.Installed() || slices.Contains(strings.Split(strings.ReplaceAll(pbhSetting(installation.PartsHere), " ", ""), ","), string(installation.Database))
+}
+
+// removeMainLocal deletes what a main machine keeps: the proxy's certificates, the settings and the state directory.
+// A database pbh made goes too; one the owner brought is never touched.
+func removeMainLocal(dir string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	if err := containers.TeardownServer(ctx, dir, true); err != nil {
 		return err
 	}
+	if databaseIsOurs() {
+		if err := database.Uninstall(ctx, false); err != nil {
+			return err
+		}
+	}
+	if err := database.ForgetMachineKeys(); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(filepath.Dir(settingsPath), restoredFiles)); err != nil {
+		return err
+	}
+	if err := os.Remove(settingsPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	_ = os.Remove(containers.SitesFolder)
+	_ = os.Remove(filepath.Dir(settingsPath)) // only when nothing else is in it
 	return os.RemoveAll(dir)
 }
 
 // runUninstall is safe to rerun: a step that already happened is skipped, a failed one leaves what a rerun needs.
 func runUninstall(ctx context.Context, env uninstallEnv, removeData bool, out io.Writer) error {
+	last := "Remove this node in the console too: Network, its region, the node, Remove."
+	if m, err := containers.LoadMachine(filepath.Dir(env.paths.record)); err == nil && !slices.Contains(m.Parts, installation.Server) {
+		last = "Remove this machine in the admin panel too: Main servers, the machine, Remove machine."
+	}
 	touched, err := stopServices(ctx, env.systemctl, env.unitDir)
 	if err != nil {
 		return err
@@ -119,11 +167,14 @@ func runUninstall(ctx context.Context, env uninstallEnv, removeData bool, out io
 		if err := env.removeLocal(); err != nil {
 			return err
 		}
-		fmt.Fprintln(out, "Self-host containers, service and explicitly confirmed local data removed.")
+		fmt.Fprintln(out, "Self-host containers, service and local data removed.")
 	} else {
 		fmt.Fprintln(out, "Self-host containers and service removed; protected identity, credentials and configuration retained for reinstall.")
 	}
-	fmt.Fprintln(out, "Remove the node from Dashboard → Network to revoke its registry entry.")
+	if left, _ := os.ReadDir(containers.SitesFolder); len(left) > 0 {
+		fmt.Fprintf(out, "The files of your other websites stay in %s; nothing serves them now.\n", containers.SitesFolder)
+	}
+	fmt.Fprintln(out, last)
 	return nil
 }
 

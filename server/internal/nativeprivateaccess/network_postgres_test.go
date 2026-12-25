@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 // A published LAN service is reachable by its publisher on any port, by others only on the ports a service: rule of
@@ -142,7 +143,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 
 	// A rule on a service is no permission on its machine.
 	var held []string
-	if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(json_agg(c),'[]') FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access']) c
+	if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(json_agg(c),'[]') FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage','private_access']) c
 	 WHERE paperboat.machine_capability_allowed($1,$2,c) OR paperboat.team_machine_capability_allowed($1,$3,$2,c)`, member, machine, team).Scan(jsonInto{&held}); err != nil || len(held) != 0 {
 		t.Errorf("a rule on a service gave its machine's %v, %v", held, err)
 	}
@@ -249,6 +250,43 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	}
 	if err := current(memberExit); err != nil {
 		t.Fatalf("exit current: %v", err)
+	}
+	// With the team's SSO sign-in due, whom a rule lets in is told so. Nobody gets in, and whom no rule lets in reads the
+	// plain refusal.
+	nas := "pn_nas2" + s
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES($1,'machine','nas2',$2,$3,'host','192.168.1.20','127.100.128.9')`, nas, machine, publisher)
+	rule(false, member, "service", nas, "private_access", 22, 22)
+	exec(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, team)
+	for _, c := range []struct {
+		actor, kind, service, address string
+		want                          error
+	}{
+		{member, "machine_lan_service", nas, "192.168.1.20:22", teams.ErrSSORequired},
+		{member, "machine_exit", "", "93.184.216.34:443", teams.ErrSSORequired},
+		{stranger, "machine_lan_service", nas, "192.168.1.20:22", ErrDenied},
+		{stranger, "machine_exit", "", "93.184.216.34:443", ErrDenied},
+	} {
+		if _, err := grant(c.actor, c.kind, c.service, c.address); err != c.want {
+			t.Errorf("SSO sign-in due, %s to %s: %v, want %v", c.actor, c.address, err, c.want)
+		}
+	}
+	// Whoever published a service reaches it without a rule.
+	exec(`UPDATE paperboat.machine_port_names SET created_by=$2 WHERE id=$1`, nas, stranger)
+	if _, err := grant(stranger, "machine_lan_service", nas, "192.168.1.20:22"); err != teams.ErrSSORequired {
+		t.Errorf("SSO sign-in due, the publisher: %v", err)
+	}
+	exec(`UPDATE paperboat.machine_port_names SET created_by=$2 WHERE id=$1`, nas, publisher)
+	exec(`UPDATE paperboat.team_members SET sso_exempt=true WHERE team_id=$1 AND account_id=$2`, team, member)
+	if _, err := grant(member, "machine_lan_service", nas, "192.168.1.20:22"); err != nil {
+		t.Fatalf("an exempt member: %v", err)
+	}
+	var recorded bool
+	if err := store.SQL().QueryRowContext(ctx, `SELECT sso_bypass_recorded_at IS NOT NULL FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2`, team, member).Scan(&recorded); err != nil || !recorded {
+		t.Fatalf("an exempt member's access without the SSO sign-in is recorded: %v %v", recorded, err)
+	}
+	exec(`UPDATE paperboat.teams SET sso_required=false WHERE team_id=$1`, team)
+	if memberExit, err = grant(member, "machine_exit", "", "93.184.216.34:443"); err != nil { // the due sign-in may have ended the first
+		t.Fatal(err)
 	}
 
 	// A deny on a published host closes it on every route of the machine: itself, the subnet around it, a second service on

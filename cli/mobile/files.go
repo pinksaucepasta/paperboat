@@ -34,8 +34,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// The device's Paperboat Inbox: files received from machines, in the app's private storage (the laptop's is
-// ~/Paperboat/Inbox, cli/internal/inbox/inbox.go:543-549). Kotlin opens and shares them through a FileProvider.
+// The device's Paperboat Inbox: files received from machines, in the app's private storage until Kotlin
+// moves them to the phone's Downloads/Paperboat (SavedFiles.kt); a computer's go there at once (inbox.DefaultPath).
 // inboxDir is the current account's received files (Inbox/<slot>: the Android FileProvider shares Inbox/ and below).
 func (c *Core) inboxDir() string { return filepath.Join(c.dataDir, "Inbox", c.slot) }
 
@@ -117,9 +117,10 @@ var (
 	prepareSendLease = func(ctx context.Context, s *session, info resolver.ConnectInfo, operationID string) (tunnel.DirectTransferStreamOpener, error) {
 		return s.tunnel.PrepareNativeFileTransfer(ctx, info, operationID)
 	}
-	sendBatch = func(ctx context.Context, native *filetransfer.NativeClient, batchID, sessionID string, sources []filetransfer.Source) error {
-		_, err := native.SendBatch(ctx, batchID, sessionID, sources)
-		return err
+	// The paths are where the machine published the files, in the order of sources.
+	sendBatch = func(ctx context.Context, native *filetransfer.NativeClient, batchID, sessionID string, sources []filetransfer.Source) ([]string, error) {
+		batch, err := native.SendBatch(ctx, batchID, sessionID, sources)
+		return batch.Paths, err
 	}
 )
 
@@ -130,9 +131,10 @@ type transfer struct {
 	id, machineID, name string
 	batchID, requestID  string
 	operationID         string
-	appID               string // the phone it is for; machineID is empty then
-	holder              string // the machine that holds a phone's files, kept between attempts once it has bytes
-	note                string // what the "done" event says: where a closed phone's files wait (mu)
+	appID               string   // the phone it is for; machineID is empty then
+	holder              string   // the machine that holds a phone's files, kept between attempts once it has bytes
+	note                string   // what the "done" event says: where a closed phone's files wait (mu)
+	paths               []string // where a machine put the sent files, on the "done" event (mu)
 	// incoming: a download from a machine's Inbox (files_remote.go) of fileID, not a send.
 	incoming bool
 	fileID   string
@@ -339,7 +341,7 @@ func (c *Core) forgetTransfer(t *transfer) {
 
 func (c *Core) transferEvent(t *transfer, state string, sent int64, message string) {
 	t.mu.Lock()
-	size, saved := t.size, t.saved
+	size, saved, paths := t.size, t.saved, t.paths
 	t.mu.Unlock()
 	fields := map[string]any{"transferId": t.id, "machineId": t.machineID, "name": t.name, "sent": sent, "size": size, "state": state}
 	if t.incoming && state == "done" && saved != "" {
@@ -347,6 +349,9 @@ func (c *Core) transferEvent(t *transfer, state string, sent int64, message stri
 	}
 	if message != "" {
 		fields["message"] = message
+	}
+	if state == "done" && len(paths) > 0 {
+		fields["paths"] = paths
 	}
 	if t.incoming {
 		fields["incoming"] = true
@@ -431,12 +436,13 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 		return err
 	})
 	if err != nil {
+		var refused *api.APIError
+		if errors.As(err, &refused) && refused.Code == "send_mode_changed" {
+			t.newRequest() // Retry asks for the send mode again
+		}
 		return sendFailure(machine.Alias, err)
 	}
 	request := prepared.Request
-	if request.Stored {
-		return failure("refused", storedSendRefusal, nil)
-	}
 	if request.Status == "consumed" {
 		request.Status = "approved" // a retry after a lost answer: the first call consumed the approval
 	}
@@ -492,8 +498,6 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 	return nil
 }
 
-const storedSendRefusal = "This team keeps sent files in its storage, which this device cannot send to yet. Send from a computer."
-
 // sealedSend is a send as Paperboat's servers hear of it, and what shows the receiving machine that it is the approved one.
 type sealedSend struct {
 	request  api.SendPrepareRequest
@@ -506,9 +510,6 @@ func sealSend(ctx context.Context, client *api.Client, request api.SendPrepareRe
 	mode, err := client.TeamInboxSendMode(ctx, request.SourceMachineID, request.DestinationMachineID)
 	if err != nil {
 		return nil, err
-	}
-	if mode.Stored {
-		return nil, failure("refused", storedSendRefusal, nil)
 	}
 	if mode.Own {
 		sendlist.Count(&request, files)
@@ -636,7 +637,13 @@ func (c *Core) upload(ctx context.Context, s *session, t *transfer, to sendTarge
 	native.Waiting = func(message string) { c.transferEvent(t, "waiting", t.committed(), message) }
 	c.transferEvent(t, "sending", t.committed(), "")
 	for attempt := 1; ; attempt++ {
-		err = sendBatch(sendCtx, native, t.batchID, to.sessionID, t.sources)
+		var paths []string
+		paths, err = sendBatch(sendCtx, native, t.batchID, to.sessionID, t.sources)
+		if err == nil && to.sessionID == "" { // a phone's files are held, not published
+			t.mu.Lock()
+			t.paths = paths
+			t.mu.Unlock()
+		}
 		var resume *filetransfer.ResumeRequiredError
 		if err == nil || sendCtx.Err() != nil || !errors.As(err, &resume) || attempt == sendAttempts {
 			break
@@ -720,13 +727,16 @@ func sendFailure(alias string, err error) error {
 	if errors.As(err, &refused) {
 		switch refused.Code {
 		case "machine_offline":
+			if refused.Details["no_team_storage"] == true {
+				return failure("offline", alias+" is offline. Tap Retry when it is back. A team owner or admin can connect storage for the team; files sent from a computer then wait there.", err)
+			}
 			return failure("offline", alias+" is offline. Tap Retry when it is back.", err)
 		case "app_delivery_limit":
 			return failure("refused", "Too many sends already wait for "+alias+". Open Paperboat on it to receive them, then tap Retry.", err)
 		case "transfer_too_large":
 			return failure("too_large", "These files are larger than Automatic sends allow. Send fewer at a time, or turn on Unlimited in the console.", err)
 		case "send_mode_changed":
-			return failure("refused", "This team keeps sent files in its storage, which this phone cannot send to yet. Send from a computer.", err)
+			return failure("refused", "The machine changed during this send. Tap Retry.", err)
 		case "team_inbox_declined":
 			return failure("declined", "The owner of "+alias+" declined these files.", err)
 		}

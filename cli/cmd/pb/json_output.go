@@ -8,7 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -138,9 +139,9 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		}
 		return result.FailedStep != ""
 	})
-	if boundedErrorWalk(err, func(cause error) bool { return cause == preview.ErrOwnerSessionLeaseLimit }) {
-		result.Code, result.Category, result.StateChanged = "preview_session_limit_reached", "conflict", false
-		result.Recovery = "Stop a preview you no longer need with pb preview stop, then retry."
+	if boundedErrorWalk(err, func(cause error) bool { return cause == tunnellease.ErrOwnerSessionLeaseLimit }) {
+		result.Code, result.Category, result.StateChanged = "tunnel_session_limit_reached", "conflict", false
+		result.Recovery = "Stop a temporary tunnel you no longer need with pb tunnel delete, then retry."
 	}
 	owner := soleCommandOwner(err)
 	switch typed := owner.(type) {
@@ -276,6 +277,9 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		result.Code, result.Category, result.StateChanged = "file_transfer_limit_exceeded", "conflict", false
 		result.Recovery = "Send fewer or smaller files."
 	case *localapi.RemoteError:
+		if recordingRefusals[typed.Code] != "" {
+			result.Code, result.Category, result.Retryable, result.StateChanged = typed.Code, "conflict", false, false
+		}
 		if recovery, ok := localAPIFailureRecovery(typed.Code); ok {
 			result.Code, result.Category, result.Retryable, result.StateChanged = typed.Code, "unavailable_retryable", true, false
 			result.Recovery = recovery
@@ -284,6 +288,10 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 			result.Code, result.Category, result.StateChanged, result.Retryable = localapi.TokenScopeCode, "authorization_or_entitlement", false, false
 			result.Recovery = "Use an API token whose scope includes this machine and action, or sign in with `pb login`."
 		}
+		if typed.Code == api.TeamSSORequiredCode {
+			result.Code, result.Category, result.StateChanged, result.Retryable = api.TeamSSORequiredCode, "authorization_or_entitlement", false, false
+			result.Recovery = "Run `pb login` and sign in through your company's identity provider, then retry."
+		}
 		if typed.Code == localapi.RecipeReachCode {
 			result.Code, result.Category, result.StateChanged, result.Retryable = localapi.RecipeReachCode, "authorization_or_entitlement", false, false
 			result.Recovery = "Add this machine and action to the recipe's \"reach\" list and run `pb recipe update`."
@@ -291,8 +299,8 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 	case commandRejection:
 		if failure.kind == commandRejected && typed.valid() {
 			result.Code, result.Category, result.Message = "operation_refused", "conflict", typed.Error()
-			if typed.reason == commandRejectPreviewAllowList {
-				result.Code, result.StateChanged, result.Retryable = "preview_allow_list_not_saved", false, true
+			if typed.reason == commandRejectTemporaryAllowList {
+				result.Code, result.StateChanged, result.Retryable = "tunnel_allow_list_not_saved", false, true
 				result.Recovery = "Run `pb login` if this computer is not signed in, then retry."
 			}
 			if typed.reason == commandRejectUpdateVerification {
@@ -339,7 +347,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		if safeID := safeTunnelCreateTarget(typed.TunnelID); safeID != "" {
 			result.Target = safeID
 			if typed.Stage == tunnelViewerAllowStage {
-				result.Recovery = "Only the owner can open the tunnel. Run the same command again to retry saving the --allow list, or set it on the tunnel's page in the console."
+				result.Recovery = "Only the owner can open the tunnel. Run the same command again to retry saving the --allow list, or choose \"People I choose\" on the tunnel's page in the console."
 			} else if recovery := safeTunnelCreateRecoveryCommand(safeID, typed.RecoveryCommand); recovery != "" {
 				result.Recovery = "Run `" + recovery + "`."
 			} else {
@@ -392,6 +400,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		result.Retryable, result.OutcomeUncertain = false, true
 		result.Recovery = responseLostRecovery
 	}
+	classifyUpdateJSONFailure(err, &result)
 	return result
 }
 
@@ -421,6 +430,12 @@ func safeTunnelCreateIdentifier(value string, prefixes ...string) bool {
 	return true
 }
 
+// canonicalHostname reports whether a host name is written the one way the server stores it.
+func canonicalHostname(value string) bool {
+	host, err := api.NormalizeHostname(value)
+	return err == nil && host == value
+}
+
 func safeTunnelCreateRecoveryCommand(tunnelID, recovery string) string {
 	if tunnelID == "" || len(recovery) > 240 {
 		return ""
@@ -432,15 +447,43 @@ func safeTunnelCreateRecoveryCommand(tunnelID, recovery string) string {
 	switch {
 	case len(parts) == 4 && (parts[2] == "show" || parts[2] == "status") && parts[3] == tunnelID:
 		return recovery
-	case len(parts) == 8 && parts[2] == "domain" && parts[3] == "add" && parts[4] == tunnelID && validTunnelCLIHostname(parts[5]) && parts[6] == "--route" && safeTunnelCreateIdentifier(parts[7], "route_"):
+	case len(parts) == 8 && parts[2] == "domain" && parts[3] == "add" && parts[4] == tunnelID && canonicalHostname(parts[5]) && parts[6] == "--route" && safeTunnelCreateIdentifier(parts[7], "route_"):
 		return recovery
-	case len(parts) == 6 && parts[2] == "domain" && (parts[3] == "instructions" || parts[3] == "verify") && parts[4] == tunnelID && validTunnelCLIHostname(parts[5]):
+	case len(parts) == 6 && parts[2] == "domain" && (parts[3] == "instructions" || parts[3] == "verify") && parts[4] == tunnelID && canonicalHostname(parts[5]):
 		return recovery
 	case len(parts) == 5 && parts[2] == "route" && parts[3] == "list" && parts[4] == tunnelID:
 		return recovery
 	default:
 		return ""
 	}
+}
+
+// classifyUpdateJSONFailure names the three ways an update ends that a person or script acts on; each left the
+// installed version as it was.
+func classifyUpdateJSONFailure(err error, result *cliJSONError) {
+	// boundedErrorWalk, not errors.As: that never returns on a chain that wraps itself.
+	boundedErrorWalk(err, func(current error) bool {
+		if _, ok := current.(updateRolledBack); ok {
+			result.Code, result.Category, result.StateChanged, result.Retryable = "update_rolled_back", "conflict", false, false
+			result.Recovery = "Run `pb update status` to see the failed version's last output."
+			return true
+		}
+		service, ok := current.(*adminapi.Error)
+		if !ok {
+			return false
+		}
+		switch service.Code {
+		case adminapi.CodeUpdateBusy:
+			result.Code, result.Category, result.StateChanged, result.Retryable = service.Code, "conflict", false, true
+			result.Recovery = "Wait for the running update or install to finish, then run pb update again."
+		case adminapi.CodeDiskFull:
+			result.Code, result.Category, result.StateChanged, result.Retryable = service.Code, "local_io", false, true
+			result.Recovery = "Free space on the disk that holds pb, then run pb update again."
+		default:
+			return false
+		}
+		return true
+	})
 }
 
 // cliJSONMessageMax bounds error.message (cli output contract): long enough for every authored refusal, the
@@ -460,7 +503,7 @@ func boundedCLIJSONMessage(value string) string {
 // refusal, or another field, is not echoed.
 func planLimitJSONDetails(e *api.APIError) map[string]any {
 	switch e.Code {
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "public_udp_limit_reached":
+	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
 	default:
 		return nil
 	}

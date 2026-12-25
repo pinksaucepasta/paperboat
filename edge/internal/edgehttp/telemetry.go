@@ -5,11 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/health"
-	"github.com/pinksaucepasta/paperboat/shared/logging"
-	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
-	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
-	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 	"io"
 	"net"
 	"net/http"
@@ -20,6 +15,12 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/logging"
+	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
+	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
 
@@ -51,11 +52,10 @@ const (
 
 var (
 	requestRouteKinds = map[string]struct{}{
-		"preview_public_https_wss": {},
-		"tunnel_https_wss":         {},
-		"tunnel_tcp":               {},
-		"tunnel_udp":               {},
-		"tunnel_private_tcp":       {},
+		"tunnel_https_wss":   {},
+		"tunnel_tcp":         {},
+		"tunnel_udp":         {},
+		"tunnel_private_tcp": {},
 	}
 )
 

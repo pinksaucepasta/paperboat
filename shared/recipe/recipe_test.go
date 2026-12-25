@@ -13,13 +13,13 @@ func TestParseExamples(t *testing.T) {
   "max_machines": 20,
   "remove_after_offline": "30m",
   "env": {"vaults": ["canary-env"]},
-  "preview": [{"port": 3000, "ttl": "2h"},], // trailing comma
+  "tunnel": [{"port": 3000, "ttl": "2h"},], // trailing comma
 }`
 	r, err := Parse("ci.jsonc", []byte(ci))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Expires != "90d" || r.MaxMachines != 20 || r.Env == nil || !r.Env.Shell || r.Preview[0].TTL != "2h" || r.OfflineAfter().Minutes() != 30 {
+	if r.Expires != "90d" || r.MaxMachines != 20 || r.Env == nil || !r.Env.Shell || r.Tunnel[0].TTL != "2h" || r.OfflineAfter().Minutes() != 30 {
 		t.Fatalf("recipe = %+v", r)
 	}
 	again, err := Parse("ci.jsonc", r.Canonical())
@@ -56,7 +56,7 @@ func TestParseErrors(t *testing.T) {
 		{"{\"tags\": [],\n\"max_machines\": \"20\"}", `ci.jsonc:2:17: max_machines must be a whole number, like "max_machines": 20.`},
 		{"{\"remove_after_offline\": \"1m\"}", `ci.jsonc:1:26: remove_after_offline must be a duration like "30m", "12h" or "7d" (5m to 30d).`},
 		{"{\"expires\": \"400d\"}", `ci.jsonc:1:2: expires must be at most 365d. Rotate the recipe to extend it.`},
-		{"{\"preview\": [{\"ttl\": \"2h\"}]}", `ci.jsonc:1:14: a preview needs "port", like "port": 3000.`},
+		{"{\"tunnel\": [{\"ttl\": \"2h\"}]}", `ci.jsonc:1:13: a tunnel needs "port" or "from", not both.`},
 		{"{\"tunnel\": [{\"port\": 1, \"from\": \"http://x\"}]}", `a tunnel needs "port" or "from", not both.`},
 		{"{\"reach\": [{\"dst\": [\"tag:ci\"],\n\"allow\": [\"ssh\"]}]}", `ci.jsonc:2:10: allow has unknown action "ssh". Did you mean "managed_ssh"? Actions: pb policy schema`},
 		{`{"env": {"shell": false}}`, `"env" needs "vaults"`},

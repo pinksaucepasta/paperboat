@@ -16,7 +16,6 @@ type regionalSelection struct {
 	samples     uint8
 	offered     string
 	lastSeen    time.Time // the last sweep that measured the selected node
-	misses      int       // sweeps in a row that did not
 	// homeRegion is the region of this machine's own preferred relay (home_relay.go), or empty. A new selection takes
 	// it over a region whose pair RTT is not clearly better: a pair score that only differs by noise kept a far
 	// relay although the near one worked.
@@ -46,10 +45,9 @@ func validRegionalScores(scores []regionalScore) bool {
 	return true
 }
 
-// choose picks from one sweep. mayMiss says a sweep without the selected node may be a lost probe (still listed, not
-// refused, the same peer): the node is then kept for at least two sweeps and regionalHeardWindow, like Tailscale's
-// preferred DERP (net/netcheck/netcheck.go PreferredDERPFrameTime), and choose returns no score.
-func (s *regionalSelection) choose(now time.Time, scores []regionalScore, mayMiss bool) (regionalScore, string) {
+// choose picks from the relays that answered one sweep. The selected one is kept unless it is not among them, or another
+// was clearly better for regionalDwell.
+func (s *regionalSelection) choose(now time.Time, scores []regionalScore) (regionalScore, string) {
 	s.offered = ""
 	if now.IsZero() || !validRegionalScores(scores) {
 		s.clearCandidate()
@@ -81,19 +79,13 @@ func (s *regionalSelection) choose(now time.Time, scores []regionalScore, mayMis
 	}
 	if active.node.NodeID == "" {
 		s.clearCandidate()
-		if s.selected != "" && mayMiss {
-			s.misses++
-			if s.misses < 2 || now.Sub(s.lastSeen) < regionalHeardWindow {
-				return regionalScore{}, "selected_node_missed"
-			}
-		}
 		s.offered = best.node.NodeID
 		if s.selected == "" {
 			return best, "initial_common_node"
 		}
 		return best, "selected_node_unreachable"
 	}
-	s.offered, s.lastSeen, s.misses = active.node.NodeID, now, 0
+	s.offered, s.lastSeen = active.node.NodeID, now
 	// Within its region the active node is kept while listed and healthy (moving would break the
 	// session); the server's least-loaded-first order applies only when a node is needed.
 	// Hysteresis applies to the region: the active node's region against the best region.
@@ -122,7 +114,7 @@ func (s *regionalSelection) commit(node string, now time.Time) {
 		return
 	}
 	if s.selected != node {
-		s.selected, s.selectedAt, s.lastSeen, s.misses = node, now, now, 0
+		s.selected, s.selectedAt, s.lastSeen = node, now, now
 		s.clearCandidate()
 	}
 }

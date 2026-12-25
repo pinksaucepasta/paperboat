@@ -1,6 +1,6 @@
 ## pb team bucket get
 
-Show the team's bucket and its uses
+Show the team's bucket
 
 ### Synopsis
 

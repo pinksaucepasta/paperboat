@@ -411,33 +411,6 @@
       }
     },
     {
-      "name": "paperboat_edge_preview_allocations_total",
-      "kind": "counter",
-      "labels": {
-        "outcome": [
-          "canceled",
-          "expired",
-          "failed",
-          "rejected",
-          "success"
-        ]
-      }
-    },
-    {
-      "name": "paperboat_edge_preview_lease_cleanup_total",
-      "kind": "counter",
-      "labels": {
-        "reason": [
-          "edge_lost",
-          "expiry",
-          "owner_lost",
-          "shutdown",
-          "stop",
-          "unknown"
-        ]
-      }
-    },
-    {
       "name": "paperboat_edge_protocol_upgrades_total",
       "kind": "counter",
       "labels": {
@@ -499,7 +472,6 @@
           "timeout"
         ],
         "route_kind": [
-          "preview_public_https_wss",
           "tunnel_https_wss",
           "tunnel_private_tcp",
           "tunnel_tcp",
@@ -512,7 +484,6 @@
       "kind": "histogram",
       "labels": {
         "route_kind": [
-          "preview_public_https_wss",
           "tunnel_https_wss",
           "tunnel_private_tcp",
           "tunnel_tcp",
@@ -544,7 +515,6 @@
           "success"
         ],
         "route_kind": [
-          "preview_public_https_wss",
           "tunnel_https_wss",
           "tunnel_private_tcp",
           "tunnel_tcp",
@@ -587,7 +557,6 @@
       "kind": "histogram",
       "labels": {
         "route_kind": [
-          "preview_public_https_wss",
           "tunnel_https_wss",
           "tunnel_private_tcp",
           "tunnel_tcp",
@@ -663,14 +632,14 @@
           "origin_tls",
           "origin_unreachable",
           "other",
-          "preview_owner_offline",
-          "preview_reconnecting",
-          "preview_starting",
           "publication_blocked",
           "request_body_timeout",
           "request_body_too_large",
           "request_headers_too_large",
           "route_unavailable",
+          "tunnel_owner_offline",
+          "tunnel_reconnecting",
+          "tunnel_starting",
           "upstream_unavailable"
         ],
         "status": [

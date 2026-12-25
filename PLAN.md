@@ -215,7 +215,7 @@ consumers. 1.4c's shared admission/reattach packages also move into `shared/`.
 
 Generic UDP, SDK, WebTransport browser terminal, remote desktop,
 PostHog, agent skill (all in WHITEBOARD.md), desktop app, e2e harness. Operator admin
-console frontend: **USER DECIDES**. Inspector capture/replay: `pb preview inspect/replay` ships only if
+console frontend: **USER DECIDES**. Inspector capture/replay: `pb tunnel inspect/replay` ships only if
 it already works (F7-07 checks it); the console inspector is F17 (user decision 2026-10-22).
 
 ---
@@ -287,7 +287,7 @@ Each feature lists: **What** (the user-facing capability), **Surfaces** (CLI, co
 Prerequisite: the user has formatted deployment-host and said so.
 
 - S1-01: **No domain is hardcoded anywhere** (AGENTS.md). Remove every domain literal from code in all modules. Find them with `grep -rnE "pprbt\.dev|pprbt\.app|ppr\.boats|paperboat\.cloud"` (today `local.pprbt.dev` ~43 files, `get.pprbt.dev` ~19, `api.pprbt.dev` ~12, `preview.pprbt.dev`/`tunnels.pprbt.dev` ~7 each). Sources: server/tunnel/relay = deployment configuration; CLI/daemon = API address from build config (`DefaultServerURL`, overridable with `--server`), all other domains from a server discovery response fetched at login/pair and cached; console = environment config + the same discovery response; marketing = site config; tests = `example.test`. Afterwards the grep returns nothing in code.
-- S1-02: Local access names: `<machine>.ppr.boats`, `<port>.<machine>.ppr.boats` (lazy URL), `<machine>.ppr.boats:<port>`; local CA name constraint and leaves use the configured local domain; OpenSSH aliases `<machine>.<local domain>`. DNS is done (not on Cloudflare; already verified 2026-10-14: `x.ppr.boats` and `3000.x.ppr.boats` → `127.100.0.1`); never automate ppr.boats DNS.
+- S1-02: Local access names: `<machine>.ppr.boats`, `<port>.<machine>.ppr.boats` (lazy URL), `<machine>.ppr.boats:<port>`; leaves use the domains the server lists; OpenSSH aliases `<machine>.<local domain>`. DNS is done (not on Cloudflare; already verified 2026-10-14: `x.ppr.boats` and `3000.x.ppr.boats` → `127.100.0.1`); never automate ppr.boats DNS.
 - S1-03: Previews and tunnels at `<generated-address>.pprbt.app` (stable, from the existing name generator, never derived from a name); preview names immutable; tunnel rename (label only) in server, CLI and console with the address shown next to the name.
 - S1-04: Console origin `app.paperboat.cloud` and marketing `paperboat.cloud` configured for production (links, CORS/allowed origins, WorkOS redirects) while the dev console keeps https://console.example.test — configuration only.
 - S1-05: Unit tests use the configured test domain; switching the deployment's domains in configuration works without a code change (verify once).
@@ -426,17 +426,17 @@ or another folder explicitly; then macOS asks once for that choice.
 ### F7. Previews
 
 **What:** share a local port as a temporary public (or private/team) URL `<name>.pprbt.app`.
-**Surfaces:** `pb preview …`; console Previews (create, stop, list).
+**Surfaces:** `pb tunnel <port|url|path>`; console Tunnels (create, delete, list).
 **Known:** owner-preview discovery fix from Phase B (re-verify); console/NOTES.md "Previews
 and tunnels" (no stop time, no ETag in preview leases, `team` access mode not exposed).
 
-- F7-01: `pb preview <port>` foreground and `--background`; URL opens in a browser from another network — on L, M, W.
+- F7-01: `pb tunnel <port>` foreground and `--background`; URL opens in a browser from another network — on L, M, W.
 - F7-02: `--ttl` expiry, `stop`, `delete`, `list`, `status` behave as documented.
 - F7-03: `--private` (only you) and `--team` (team grant) enforce access; others are refused.
 - F7-04: Preview survives daemon restart (background) and ends cleanly when the origin stops.
 - F7-05: HTTP/1.1, HTTP/2, HTTP/3, WebSocket and large bodies work through a preview.
 - F7-06: Console: create a preview, see stop/expiry times, stop it.
-- F7-07: `pb preview inspect/replay`: verify if it works; otherwise hide it from the product.
+- F7-07: `pb tunnel inspect/replay`: verify if it works; otherwise hide it from the product.
 
 ### F8. Tunnels
 
@@ -464,10 +464,11 @@ ignores `state` and returns deleted tombstones (console/NOTES.md).
 
 - F9-01: `https://<port>.<m>.<local domain>` and `https://<m>.<local domain>:<port>` open with trusted HTTPS from every client platform — all pairs.
 - F9-02: Raw TCP via `127.100.x.x` and `pb access machine <m> --port <p> --listen 127.0.0.1:<q>`.
-- F9-03: `pb config local-access` alias, domain and proxy settings apply and reset correctly.
+- F9-03: a workspace's own domain for private access works on every computer and phone of the workspace with nothing to run there.
 - F9-04: Access is denied without permission; revoking access ends active flows.
 - F9-05: Works over direct P2P and over relay fallback (block UDP to force relay).
 - F9-06: `pb edge list`, `pb relay list` correct; console Network shows edges, relays and real latency.
+- F9-12: private access domains the server's admin adds in the admin panel reach every computer and phone by themselves; all work, one is shown.
 
 ### F10. ENV
 
@@ -596,7 +597,7 @@ the machine (`cli/internal/inspector`); the console reads them over the same end
 encrypted browser channel as the browser terminal, never through the server.
 **Surfaces:** console preview or tunnel page → See requests (one page for both; a tunnel per address); daemon browser capability; server
 browser-credential authorization. Same capture store, redaction and replay rules as
-`pb preview inspect/replay` (F7-07). maintainer owns the feature across cli/ (A), server/ (B) and
+`pb tunnel inspect/replay` (F7-07). maintainer owns the feature across cli/ (A), server/ (B) and
 console/ (C), keeping each change small and logging what it touched.
 
 **Design (coordinator approved option B, 2026-10-22).** A machine-scoped browser channel with no
@@ -671,7 +672,7 @@ parts (no per-role login lists, no conditions language).
   the owner's alone). One rule's targets are all machines/tags, all previews/tunnels, or ENV.
 - **Actions.** Today's machine capabilities (`teams.MachineCapabilities`, one owner):
   `terminal`, `exec`, `managed_ssh` (pb ssh/scp/sftp/rsync), `files`, `preview_manage`,
-  `tunnel_manage`, `private_access`; `inspect` and `replay` (F17 inspector and `pb preview
+  `tunnel_manage`, `private_access`; `inspect` and `replay` (F17 inspector and `pb tunnel
   inspect/replay`, also tunnels; on a machine they cover every preview and tunnel it
   publishes; exact-match as today: nothing implies them and `inspect` does not imply
   `replay`); `env_read`, `env_write` on `env:team`. `"*"` = every machine action.
@@ -959,8 +960,10 @@ and `role:auditor` are added next to `role:owner`, `role:admin`, `role:member`; 
   `sso_verified_at` is within the team's **SSO session length** (setting, default 7 days, 1–30,
   limits in config). It is a guardrail in maintainer's `decide()` step 1 and in the team reads, with
   the typed error `team_sso_required` and the sign-in URL; the CLI prints "Sign in through your
-  company's SSO: pb login". Like every credential gate (1.4c) it gates starting work only; it
-  never cuts an admitted connection. Removal (directory or admin) cuts at once.
+  company's SSO: pb login". Once the sign-in runs out, open connections end at
+  their next check: in the browser and private access within about 10 seconds, native terminals, exec,
+  SSH and transfers when the machine renews its list of who may connect (at most 25 minutes while it
+  reaches Paperboat). Removal (directory or admin) cuts at once.
 - Invitations go only to addresses in verified domains while enforced.
 - **Break-glass:** the owner and up to 5 members marked **SSO exempt** (owners/admins set it;
   for contractors and emergency admins) keep access without SSO, so a broken IdP never locks the
@@ -1063,7 +1066,7 @@ IdP's job), SAML-only Paperboat accounts without email.
 - F19-01: Roles billing and auditor with the permission matrix in one place; every team endpoint and SQL role check uses it; `role:billing`/`role:auditor` policy subjects; change role in API, CLI and console.
 - F19-02: SSO setup: team ↔ WorkOS organization, Admin Portal links for domain verification, SSO and directory sync (owners/admins only); domain, connection and directory state follow WorkOS events.
 - F19-03: SSO sign-in: a verified-domain email signs in through the team's IdP (SP- and IdP-initiated, console and `pb login`); the SSO verification is recorded per team member; JIT provisioning when enabled.
-- F19-04: Require SSO: review of who loses access before turning on; without a recent SSO sign-in the team is refused with `team_sso_required` everywhere (console, API, CLI, API tokens, new connections) while admitted connections continue; invitations limited to verified domains; owner and SSO-exempt members keep access, each bypass recorded; turning it off restores access.
+- F19-04: Require SSO: review of who loses access before turning on; without a recent SSO sign-in the team is refused with `team_sso_required` everywhere (console, API, CLI, API tokens, new connections), and open connections end at their next check (browser and private access about 10 s, native at most 25 min); invitations limited to verified domains; owner and SSO-exempt members keep access, each bypass recorded; turning it off restores access.
 - F19-05: Directory provisioning: directory users become members (or held invitations until first sign-in) with the role from the group mapping; seats added automatically; directory-managed members refuse manual edits; initial and daily reconcile.
 - F19-06: Directory deprovisioning: a deleted or suspended directory user is removed within one event poll; active sessions end immediately, the member's team API tokens are revoked, shared machines leave the team; the owner is never removed; the personal account is untouched.
 - F19-07: Audit log records every access and admin event of 'Recorded' with the documented shape (actor incl. API token and directory, target, result and denial reason, IP, user agent); never contents or secrets; append-only; retention per plan from config.
@@ -1104,10 +1107,10 @@ shape so secret scanners find leaks.
 
 #### 1. Three recipes
 
-**CI runner: tests with ENV and a preview** (`ci.toml`)
+**CI runner: tests with ENV and a temporary tunnel** (`ci.toml`)
 
 ```toml
-# A GitHub Actions runner: canary secrets for the tests, a 2-hour preview of the app.
+# A GitHub Actions runner: canary secrets for the tests, a 2-hour link to the app.
 tags = ["ci"]
 max_machines = 20
 remove_after_offline = "30m"
@@ -1115,7 +1118,7 @@ remove_after_offline = "30m"
 [env]
 vaults = ["canary-env"]
 
-[[preview]]
+[[tunnel]]
 port = 3000
 ttl = "2h"
 ```
@@ -1125,7 +1128,7 @@ ttl = "2h"
 - run: curl -fsSL https://get.pprbt.dev/install | bash
   env: { PB_RECIPE: "${{ secrets.PB_RECIPE }}" }
 - run: pb env run -- npm test
-- run: npm start &        # the recipe's preview serves port 3000 for 2 hours
+- run: npm start &        # the recipe's tunnel serves port 3000 for 2 hours
 ```
 
 **Homelab VM fleet: config pulled from a repo, a tunnel per VM** (`homelab.toml`)
@@ -1252,7 +1255,6 @@ Error: ci.toml:9:1: unknown section [envs]. Did you mean [env]?
 Error: ci.toml:4:16: max_machines must be a whole number, like max_machines = 20.
 Error: ci.toml:5:24: remove_after_offline must be a duration like "30m", "12h" or "7d" (5m to 30d).
 Error: ci.toml:2:1: expires must be at most 365d. Rotate the recipe to extend it.
-Error: ci.toml:12:1: [[preview]] needs port, like port = 3000.
 Error: ci.toml:16:1: [[tunnel]] needs port or from, not both.
 Error: ci.toml:19:7: allow has unknown action "ssh". Did you mean "managed_ssh"? Actions: pb policy schema
 Error: vault "canary" does not exist in workspace acme. Your vaults: canary-env, prod-env. Did you mean "canary-env"?
@@ -1304,7 +1306,7 @@ Paperboat: this machine is already paired to workspace other-team as build-3. To
 this recipe instead, remove it first (pb uninstall), then run the installer again.
 
 Paperboat: paired fv-az512-118, but the preview did not start: workspace acme has reached its
-plan's preview limit. Stop a preview (pb preview list, pb preview stop <name>). Paperboat
+plan's preview limit. Delete one (pb tunnel list, pb tunnel delete <name>). Paperboat
 retries every few minutes; pb doctor shows the state. (exit status 3)
 ```
 
@@ -1329,10 +1331,8 @@ JSON strictly again (`shared/recipe`) and stores both (the source keeps comments
 | `[env]` `vaults` | vault names in the recipe's workspace, required in `[env]` | ENV delivery + `pb env load` / `pb env run`, decrypting with the recipe key |
 | `[env]` `shell` | bool, default `true` | `pb env hook --install` for the installing user |
 | `[config]` `repository` | a connected repository's name, required in `[config]` | `pb config repository connect` (already done by the creator) + `pb config sync apply --repository <name>` with machine mode `pull_only`; approval = the recipe's creation |
-| `[[preview]]` `port` | 1–65535, required | `pb preview <port> --background` |
-| `[[preview]]` `ttl`, `private`, `team`, `host_header`, `domain` | as the flags; `ttl` default `1h`, max `24h` | `--ttl`, `--private`, `--team`, `--host-header`, `--domain` |
 | `[[tunnel]]` `name` | default the machine name (tunnel names need not be unique) | `pb tunnel create <name>` |
-| `[[tunnel]]` `port` or `from`, `private`, `team`, `domain`, `duration` | exactly one of `port`/`from` | `--port`, `--from`, `--private`, `--team`, `--domain`, `--duration` |
+| `[[tunnel]]` `port` or `from`, `private`, `team`, `domain`, `ttl` | exactly one of `port`/`from` | `--port`, `--from`, `--private`, `--team`, `--domain`, `--ttl` |
 
 Rules: config is pull only (many machines must not push to one repository); new repository
 revisions apply without review only if the repository's shared file sets
@@ -1615,7 +1615,7 @@ closed (stream reset, one rate-limited diagnostic) for an unknown or expired rou
 worker or daemon restart (endpoint ids, routes, lease deadlines) is persisted in the existing worker state root, so
 previews/tunnels return on the same URL after restart or update (F14-02).
 
-*Preview (step 3).* `pb preview <port>` -> local API -> worker: `Register(kind=preview, one http route, lease)`; the URL is
+*Preview (step 3).* `pb tunnel <port>` -> local API -> worker: `Register(kind=preview, one http route, lease)`; the URL is
 printed when `Handle.Ready()` fires (one control round trip, no dial); the lease renews through the same call
 (`owner_lease*`, `owner_sessions`, `session_renew` become the endpoint lease renewer); stop/expiry = `Release`. Private/team
 previews keep today's access checks (`private_access`, binding validation) inside the route policy; origin health and
@@ -2844,7 +2844,7 @@ Ours is equal or better on reconnect backoff (full jitter; ngrok-go has none), p
 | H4 | An unknown JWT kid triggers a synchronous JWKS refresh before signature check, no cooldown/single-flight (attacker-chosen kid = 1 upstream fetch per request) | `cli/internal/hostruntime/auth/verifier.go:198-212, jwks.go:146-173` | Teleport cache with miss TTL and coalescing | A | verified: TestJWKSRefreshCooldownCollapsesUnknownKeyMisses green on the round 29 tree (dev-c7467151; cli and shared unchanged to 8385e540, GitHub run 40247518028, -race) (fix a04222d9); no CHECKLIST row |
 | S7 | Stripe seat change (45 s timeout) runs inside a transaction holding the global teams.Lock, reconciled up to 128 ops/minute: every team write on the platform waits on Stripe latency | `server/internal/billing/workspace_seats.go:172-218` | NB: row locks, no provider call inside a lock | B | open, briefed |
 | S8 | Teams are hard-capped at 128 members against the 1k-member target; team list reads ≥6 statements per team with unpaged member/grant/machine arrays | `server/internal/teams/types.go:25, store.go:379-420` | NB: paginated peers/users | B (product limit: coordinator) | open, briefed |
-| S9 | Bandwidth gate cache is wiped whole at 4,096 accounts: beyond that each hot-path request does a DB lookup and a denied account fails open while billing is slow | `server/internal/bandwidthgate/gate.go:92-99` | Teleport ratelimit: per-entry TTL sweep | B | open, briefed |
+| S9 | Bandwidth gate cache is wiped whole at 4,096 accounts: beyond that each hot-path request does a DB lookup and a denied account fails open while billing is slow | `server/ee/bandwidthgate/gate.go:92-99` | Teleport ratelimit: per-entry TTL sweep | B | open, briefed |
 | S10 | SSO identity sync re-marks every stale team dirty on every 5 s tick (no `AND NOT dirty`) and does one OR-joined UPDATE per WorkOS event | `server/internal/teamidentity/sync.go:36-40, 89-99` | HS: per-node timers, no rescans | B | open, briefed |
 | E1 | Tunnel-domain certificates have no retry backoff: failed/rate-limited domains are picked every 1 s tick (CAA + lock + ACME order each time) and the ACME RetryAt is discarded; the preview variant has a 1-minute backoff | `server/internal/db/queries/tunnel_certificate_domains_v1.sql:8-40 vs :93; tunnelv1/certificate_worker.go:79-119` | TS ipn/ipnlocal/cert.go: renew near expiry, honor Retry-After; cloudflared: no per-tick reissue | B | open, briefed |
 | E2 | Every connector heartbeat (5 s) re-reads the full tunnel config snapshot (≤4 MiB) from the DB and re-parses it; the server never offers deltas (OfferDelta has no caller); ~2 row writes per heartbeat | `server/internal/connectorprotocol/transport.go:438-446, sql_store.go:423-460,809-870, persistence.go:424-432` | cloudflared: remote config pushed on version change only; TS: delta map after the first | B (M for the connector side) | fixed (live in server .96): 181a3ebf (connector heartbeat on an unchanged config reads no snapshot payload; TestControlTransportPersistsReadyHeartbeatAndGenerationSafeDisconnect); legacy connectors still go with step 5 |
@@ -3058,7 +3058,7 @@ Ours is equal or better on reconnect backoff (full jitter; ngrok-go has none), p
 | `server/internal/audit` | 175 | B/Q | Teleport lib/events (audit log, retention, pgevents) | done | checked, nothing |
 | `server/internal/auditstream` | 770 | B/Q | Teleport lib/events (audit log, retention, pgevents) | done | checked, nothing |
 | `server/internal/auth` | 2137 | B/Q | Teleport lib/auth (CA rotation, tokens); TS controlbase (Noise), tka | done | checked, nothing |
-| `server/internal/bandwidthgate` | 224 | B/Q | Teleport lib/usagereporter; — | done | S9 |
+| `server/ee/bandwidthgate` | 224 | B/Q | Teleport lib/usagereporter; — | done | S9 |
 | `server/internal/billing` | 3885 | B/Q | Teleport lib/usagereporter; — | done | S7 |
 | `server/internal/browseraccess` | 1743 | B/Q | zrok controller (shares, frontends, reserved names, limits, metrics); cloudflared ingress rules; Teleport lib/proxy, lib/reversetunnel | done | checked, nothing |
 | `server/internal/browseringress` | 180 | B/Q | zrok controller (shares, frontends, reserved names, limits, metrics); cloudflared ingress rules; Teleport lib/proxy, lib/reversetunnel | done | checked, nothing |
@@ -3466,7 +3466,7 @@ Ruled out, with evidence:
 Edge side fixed (maintainer, 2026-10-26): a request to a preview admitted on the edge but not yet attached got a 404 (RouteState hides pending admissions); it now waits up to 3 s for the route, else 503 `preview_starting` with Retry-After 1 (TestAdmittedPreviewWaitsForItsRouteInsteadOfNotFound). Still open: the edge answering the first requests before the new preview's route serves them (a no-cors fetch
 resolves on an edge error too), or the carrier's run restarting (its exit Revokes the policy and captures). The
 check now reports unsent requests, stops when nothing arrives, and leaves capture on. ~/lanei/loop.sh logs the
-origin's hits and the daemon's own list (pb preview inspect), so the next occurrence names the side.
+origin's hits and the daemon's own list (pb tunnel inspect), so the next occurrence names the side.
 
 
 #### Managed SSH: review and fixes (maintainer, review 2026-10-26, waits for coordinator review)

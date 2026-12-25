@@ -11,16 +11,17 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb access machine](pb_access_machine.md) | Forward a local port to an authorized machine service |
 | [pb access tunnel](pb_access_tunnel.md) | Open private TCP access to a private tunnel route |
 | [pb account](pb_account.md) | Manage your Paperboat account |
+| [pb account bucket](pb_account_bucket.md) | Your own S3-compatible bucket (servers without plans) |
+| [pb account bucket get](pb_account_bucket_get.md) | Show your bucket |
+| [pb account bucket remove](pb_account_bucket_remove.md) | Disconnect your bucket |
+| [pb account bucket set](pb_account_bucket_set.md) | Connect or change your bucket |
 | [pb account delete](pb_account_delete.md) | Show where to delete your Paperboat account |
 | [pb api-token](pb_api-token.md) | Create, list and revoke workspace API tokens |
 | [pb api-token create](pb_api-token_create.md) | Create an API token and print its secret once |
 | [pb api-token list](pb_api-token_list.md) | List API tokens |
 | [pb api-token revoke](pb_api-token_revoke.md) | Revoke an API token |
-| [pb auth](pb_auth.md) | Sign in, sign out and switch accounts |
-| [pb auth login](pb_auth_login.md) | Add this computer to your account, or sign in again, through browser approval |
-| [pb auth logout](pb_auth_logout.md) | Sign out on this computer |
+| [pb auth](pb_auth.md) | Show and manage the signed-in account |
 | [pb auth status](pb_auth_status.md) | Show the active Paperboat account |
-| [pb auth switch](pb_auth_switch.md) | Switch the active Personal or team workspace |
 | [pb bugreport](pb_bugreport.md) | Upload a redacted diagnostic bundle and print its support reference |
 | [pb completion](pb_completion.md) | Generate the autocompletion script for the specified shell |
 | [pb completion bash](pb_completion_bash.md) | Generate the autocompletion script for bash |
@@ -33,7 +34,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb config conflict list](pb_config_conflict_list.md) | List current path conflicts |
 | [pb config conflict resolve](pb_config_conflict_resolve.md) | Choose the machine or repository version |
 | [pb config conflict show](pb_config_conflict_show.md) | Show a current path conflict |
-| [pb config customize](pb_config_customize.md) | Customize local shortcuts, command defaults, and TUI appearance |
+| [pb config customize](pb_config_customize.md) | Import, check or reset local shortcuts, command defaults and appearance |
 | [pb config customize explain](pb_config_customize_explain.md) | Show command expansion without executing it |
 | [pb config customize import](pb_config_customize_import.md) | Validate and replace local preferences from a JSON file |
 | [pb config customize path](pb_config_customize_path.md) | Print the local preference file path |
@@ -41,11 +42,8 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb config customize show](pb_config_customize_show.md) | Show the local preference document |
 | [pb config customize validate](pb_config_customize_validate.md) | Validate preferences without executing any action |
 | [pb config force](pb_config_force.md) | Force a scoped configuration direction |
-| [pb config local-access](pb_config_local-access.md) | Configure the local browser domain |
-| [pb config local-access domain](pb_config_local-access_domain.md) | Set the local browser domain |
-| [pb config local-access domain reset](pb_config_local-access_domain_reset.md) | Restore the default local browser domain |
-| [pb config local-access domain set](pb_config_local-access_domain_set.md) | Set and apply the local browser domain |
-| [pb config local-access show](pb_config_local-access_show.md) | Show the local browser domain |
+| [pb config local-access](pb_config_local-access.md) | Show the domains of private addresses |
+| [pb config local-access show](pb_config_local-access_show.md) | Show the domains of private addresses |
 | [pb config path](pb_config_path.md) | Print the config file path |
 | [pb config repository](pb_config_repository.md) | Connect custom Git repositories and manage machine credentials |
 | [pb config repository connect](pb_config_repository_connect.md) | Check and connect an HTTPS, SSH, or local Git repository |
@@ -67,11 +65,8 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb config sync path](pb_config_sync_path.md) | Show the authoritative machine configuration path |
 | [pb config sync schema](pb_config_sync_schema.md) | Print the config sync file JSON Schema |
 | [pb config sync validate](pb_config_sync_validate.md) | Review the effective file configuration on this machine |
-| [pb config team-default-adopt](pb_config_team-default-adopt.md) | Adopt a team default using your provider access |
-| [pb config team-default-set](pb_config_team-default-set.md) | Set a team's default pull repository |
-| [pb config team-default-unadopt](pb_config_team-default-unadopt.md) | Stop inheriting a team configuration default |
 | [pb config unassign](pb_config_unassign.md) | Remove a config repository assignment |
-| [pb config unset](pb_config_unset.md) | Remove a local configuration value |
+| [pb config unset](pb_config_unset.md) | Put a configuration value back to its default |
 | [pb connect](pb_connect.md) | Open a terminal on a machine |
 | [pb daemon](pb_daemon.md) | Take this machine online or offline and show Paperboat's state |
 | [pb daemon restart](pb_daemon_restart.md) | Restart Paperboat's connection and terminals host on this machine |
@@ -84,11 +79,11 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb domain](pb_domain.md) | Add your own domains to the workspace |
 | [pb domain add](pb_domain_add.md) | Add a domain and show its DNS records |
 | [pb domain list](pb_domain_list.md) | List the workspace's domains |
-| [pb domain remove](pb_domain_remove.md) | Remove a domain no tunnel or preview uses |
+| [pb domain remove](pb_domain_remove.md) | Remove a domain no tunnel uses |
 | [pb domain show](pb_domain_show.md) | Show a domain's DNS records, status and uses |
 | [pb domain verify](pb_domain_verify.md) | Check a domain's DNS now and wait until it is verified |
-| [pb edge](pb_edge.md) | Inspect the regions tunnels and previews are served from |
-| [pb edge list](pb_edge_list.md) | List the regions tunnels and previews are served from |
+| [pb edge](pb_edge.md) | Inspect the regions tunnels are served from |
+| [pb edge list](pb_edge_list.md) | List the regions tunnels are served from |
 | [pb env](pb_env.md) | Set environment variables for your machines or your team |
 | [pb env grants](pb_env_grants.md) | Accept team keys other members gave you |
 | [pb env grants sync](pb_env_grants_sync.md) | Accept team keys now (pb env unlock does it too) |
@@ -98,7 +93,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb env import](pb_env_import.md) | Set every variable in a .env file |
 | [pb env init](pb_env_init.md) | Set up variables: choose the password that encrypts them |
 | [pb env list](pb_env_list.md) | List variables and who each is set for |
-| [pb env load](pb_env_load.md) | Load your workspace ENV into the current shell |
 | [pb env lock](pb_env_lock.md) | Lock your variables on this machine |
 | [pb env names](pb_env_names.md) | List the names of the ENV variables commands on this machine receive (never values) |
 | [pb env names access](pb_env_names_access.md) | Show or set whether commands on machines can list ENV names in this workspace |
@@ -124,7 +118,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb env vault create](pb_env_vault_create.md) | Create a vault |
 | [pb env vault delete](pb_env_vault_delete.md) | Delete a vault and its variables |
 | [pb env vault list](pb_env_vault_list.md) | List the workspace's vaults |
-| [pb environments](pb_environments.md) | List enrolled machines available to this account |
 | [pb exec](pb_exec.md) | Run one command on a machine |
 | [pb exit](pb_exit.md) | Send browser traffic through one of your machines |
 | [pb exit off](pb_exit_off.md) | Stop sending browser traffic through an exit node |
@@ -145,7 +138,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb logout](pb_logout.md) | Sign out on this computer |
 | [pb ls](pb_ls.md) | List your machines (short for pb machine list) |
 | [pb machine](pb_machine.md) | List, add, rename and remove machines |
-| [pb machine add](pb_machine_add.md) | Print Linux/macOS and Windows machine enrollment commands |
+| [pb machine add](pb_machine_add.md) | Add another machine: print its install command and wait for it to join |
 | [pb machine availability](pb_machine_availability.md) | Set machine sleep availability |
 | [pb machine list](pb_machine_list.md) | List enrolled machines |
 | [pb machine rename](pb_machine_rename.md) | Rename a machine |
@@ -167,16 +160,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb policy versions](pb_policy_versions.md) | List saved policy versions |
 | [pb port](pb_port.md) | Set a machine's front desk |
 | [pb port front-desk](pb_port_front-desk.md) | Show or set where unnamed addresses of a machine go |
-| [pb preview](pb_preview.md) | Expose a local target through a temporary preview |
-| [pb preview access](pb_preview_access.md) | Show or change who can open this preview |
-| [pb preview delete](pb_preview_delete.md) | Delete a temporary preview |
-| [pb preview inspect](pb_preview_inspect.md) | Show daemon-local HTTP captures |
-| [pb preview ip-rules](pb_preview_ip-rules.md) | Show or set which client addresses may open this preview |
-| [pb preview list](pb_preview_list.md) | List temporary previews |
-| [pb preview make-permanent](pb_preview_make-permanent.md) | Make a preview permanent: same link, no time limit |
-| [pb preview replay](pb_preview_replay.md) | Send one captured HTTP request again, as it was or edited |
-| [pb preview status](pb_preview_status.md) | Show temporary preview status |
-| [pb preview stop](pb_preview_stop.md) | Stop a temporary preview |
 | [pb recipe](pb_recipe.md) | Create and manage recipes that pair and set up machines |
 | [pb recipe create](pb_recipe_create.md) | Create a recipe from a file and print its token once |
 | [pb recipe list](pb_recipe_list.md) | List the workspace's recipes |
@@ -193,6 +176,8 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb recordings key status](pb_recordings_key_status.md) | Show the team's recording key generation, whether you hold a copy and who is waiting for one |
 | [pb recordings list](pb_recordings_list.md) | List the recordings you may see |
 | [pb recordings play](pb_recordings_play.md) | Replay a recording in this terminal |
+| [pb recordings share](pb_recordings_share.md) | Share a recording by link, or show and change its link |
+| [pb recordings share stop](pb_recordings_share_stop.md) | Stop sharing a recording |
 | [pb recordings start](pb_recordings_start.md) | Start recording the terminal session you are attached to |
 | [pb recordings stop](pb_recordings_stop.md) | Stop the recording of the terminal session you are attached to |
 | [pb relay](pb_relay.md) | List the relays your connections may use |
@@ -240,14 +225,14 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team](pb_team.md) | Manage teams, members and permissions |
 | [pb team accept](pb_team_accept.md) | Accept an invitation bound to this account |
 | [pb team activity](pb_team_activity.md) | Search the team audit log (owners, admins, auditors) |
-| [pb team activity export](pb_team_activity_export.md) | Export the team audit log as CSV or JSON |
+| [pb team activity export](pb_team_activity_export.md) | Export the team audit log as CSV or JSON lines |
 | [pb team attach](pb_team_attach.md) | Attach or detach an explicitly selected personal resource |
 | [pb team bucket](pb_team_bucket.md) | The team's own S3-compatible bucket (owners and admins) |
-| [pb team bucket get](pb_team_bucket_get.md) | Show the team's bucket and its uses |
+| [pb team bucket get](pb_team_bucket_get.md) | Show the team's bucket |
 | [pb team bucket remove](pb_team_bucket_remove.md) | Disconnect the team's bucket |
 | [pb team bucket set](pb_team_bucket_set.md) | Connect or change the team's bucket |
 | [pb team cancel-invite](pb_team_cancel-invite.md) | Cancel an outstanding invitation |
-| [pb team create](pb_team_create.md) | Create a team by paying for its seats |
+| [pb team create](pb_team_create.md) | Create a team |
 | [pb team decline](pb_team_decline.md) | Decline an invitation bound to this account |
 | [pb team delete](pb_team_delete.md) | Delete a team |
 | [pb team get](pb_team_get.md) | Show one team: members, machines and permissions |
@@ -258,7 +243,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team leave](pb_team_leave.md) | Leave a team |
 | [pb team list](pb_team_list.md) | List teams |
 | [pb team machine](pb_team_machine.md) | Share machines and manage exact team access |
-| [pb team machine approval](pb_team_machine_approval.md) | Set whether machines members add wait for an owner or admin |
 | [pb team machine approve](pb_team_machine_approve.md) | Accept a machine a member asked to add to the team |
 | [pb team machine decline](pb_team_machine_decline.md) | Decline a machine a member asked to add to the team |
 | [pb team machine grant](pb_team_machine_grant.md) | Set all-member or selected-member machine capabilities |
@@ -281,28 +265,33 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team sso status](pb_team_sso_status.md) | Show SSO connection, verified domains, Require SSO and exemptions |
 | [pb team transfer](pb_team_transfer.md) | Transfer team ownership |
 | [pb trust](pb_trust.md) | Set up browser HTTPS for local services (shows the certificate prompt again) |
-| [pb tunnel](pb_tunnel.md) | Share a port on an address that stays the same |
+| [pb tunnel](pb_tunnel.md) | Share a local app, and manage every link you made |
 | [pb tunnel access](pb_tunnel_access.md) | Show or change who can open this tunnel |
-| [pb tunnel address](pb_tunnel_address.md) | Change a durable tunnel's public address |
-| [pb tunnel create](pb_tunnel_create.md) | Create a durable tunnel |
+| [pb tunnel address](pb_tunnel_address.md) | Change a tunnel's public address |
+| [pb tunnel create](pb_tunnel_create.md) | Create a tunnel |
 | [pb tunnel delete](pb_tunnel_delete.md) | Delete endpoints and routes while preserving user DNS records |
 | [pb tunnel doctor](pb_tunnel_doctor.md) | Diagnose tunnel health |
 | [pb tunnel domain](pb_tunnel_domain.md) | Serve a tunnel at hostnames under your workspace's domains |
 | [pb tunnel domain add](pb_tunnel_domain_add.md) | Serve a tunnel route at a hostname under a verified workspace domain (pb domain add) |
 | [pb tunnel domain list](pb_tunnel_domain_list.md) | List tunnel domains |
 | [pb tunnel domain remove](pb_tunnel_domain_remove.md) | Stop serving a tunnel at a hostname |
-| [pb tunnel extend](pb_tunnel_extend.md) | Move a durable tunnel's time limit to now plus --ttl |
+| [pb tunnel extend](pb_tunnel_extend.md) | Move a tunnel's time limit to now plus --ttl |
 | [pb tunnel inspect](pb_tunnel_inspect.md) | Show daemon-local HTTP captures |
 | [pb tunnel ip-rules](pb_tunnel_ip-rules.md) | Show or set which client addresses may open this tunnel |
-| [pb tunnel list](pb_tunnel_list.md) | List durable tunnels |
+| [pb tunnel key](pb_tunnel_key.md) | Manage access keys, for scripts and webhooks that can't sign in |
+| [pb tunnel key create](pb_tunnel_key_create.md) | Create an access key and show it once |
+| [pb tunnel key delete](pb_tunnel_key_delete.md) | Delete an access key, by name or ID |
+| [pb tunnel key list](pb_tunnel_key_list.md) | List access keys |
+| [pb tunnel list](pb_tunnel_list.md) | List tunnels |
 | [pb tunnel logs](pb_tunnel_logs.md) | Show tunnel logs |
+| [pb tunnel make-permanent](pb_tunnel_make-permanent.md) | Keep a temporary tunnel: same link, no time limit |
 | [pb tunnel pause](pb_tunnel_pause.md) | Pause new traffic while preserving tunnel identity and configuration |
 | [pb tunnel policy](pb_tunnel_policy.md) | Manage permission to activate a private port on demand |
 | [pb tunnel policy allow](pb_tunnel_policy_allow.md) | Allow on-demand access to an exact machine port |
 | [pb tunnel policy get](pb_tunnel_policy_get.md) | Show an on-demand port policy |
 | [pb tunnel policy list](pb_tunnel_policy_list.md) | List on-demand port policies (their IDs and generations) |
 | [pb tunnel policy revoke](pb_tunnel_policy_revoke.md) | Revoke an on-demand port policy |
-| [pb tunnel rename](pb_tunnel_rename.md) | Rename a durable tunnel |
+| [pb tunnel rename](pb_tunnel_rename.md) | Rename a tunnel |
 | [pb tunnel replay](pb_tunnel_replay.md) | Send one captured HTTP request again, as it was or edited |
 | [pb tunnel resume](pb_tunnel_resume.md) | Resume new traffic for a preserved tunnel |
 | [pb tunnel route](pb_tunnel_route.md) | Manage tunnel routes |
@@ -310,14 +299,15 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb tunnel route list](pb_tunnel_route_list.md) | List tunnel routes |
 | [pb tunnel route remove](pb_tunnel_route_remove.md) | Remove a tunnel route |
 | [pb tunnel route update](pb_tunnel_route_update.md) | Update a tunnel route |
-| [pb tunnel show](pb_tunnel_show.md) | Show a durable tunnel |
+| [pb tunnel show](pb_tunnel_show.md) | Show a tunnel |
 | [pb tunnel status](pb_tunnel_status.md) | Show tunnel health |
 | [pb uninstall](pb_uninstall.md) | Completely remove Paperboat from this machine |
-| [pb update](pb_update.md) | Update pb from the signed Paperboat release |
+| [pb update](pb_update.md) | Update pb to the version your server runs |
 | [pb update bundle](pb_update_bundle.md) | Save an official update and its signed proof for offline installation |
-| [pb update check](pb_update_check.md) | Check the signed Paperboat release without installing it |
+| [pb update check](pb_update_check.md) | Check which version your server runs, without installing it |
 | [pb update settings](pb_update_settings.md) | View or change automatic update settings |
 | [pb update status](pb_update_status.md) | Show installed Paperboat update state |
 | [pb version](pb_version.md) | Print the pb version |
 | [pb wait](pb_wait.md) | Wait for a machine readiness condition |
 | [pb wake](pb_wake.md) | Wake a published LAN host with Wake-on-LAN |
+| [pb whois](pb_whois.md) | Show who is connecting to an app on this machine |

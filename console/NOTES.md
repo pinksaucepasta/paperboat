@@ -21,10 +21,9 @@ owns it.
 - **Team `suspended` is not in OpenAPI.** `GET /v1/teams/{id}` returns `suspended`, but `TeamTeam` omits it, so
   `lib/teams.ts` adds it by hand; the Team page shows a recovery notice from it.
 
-- **Unknown `/v1/` paths answer 401, not 404.** The control plane's `/v1/` fallback is the
-  edge-control handler (`router.go`), so a path it doesn't serve looks like an expired session
-  (`unauthenticated`). The console now confirms with `/v1/me` before sending anyone to sign in
-  (`lib/api.ts`); unknown routes should return 404 `not_found`.
+- **An endpoint the server does not have answers 404 `not_on_this_server`** (an older server, or one without that
+  feature). What a server has is `features` in `GET /v1/client-configuration`: show or offer an optional thing only when
+  its name is there.
 
 - **API answers are checked at the boundary** (W-08). `lib/api-schema.d.ts` (types) and
   `lib/api-responses.generated.json` (the shape of each answer's `data`) are generated from
@@ -63,17 +62,14 @@ owns it.
   says "Showing 200 of N" and typing searches the whole workspace on the server (`?q=`).
 - **Machine hostname.** The payload carries no hostname; the console builds `<alias>.<domain>` from
   `local_access_base_domain` in `GET /v1/client-configuration` (`clientConfigQuery`, no domain is
-  hardcoded). The same response gives `installer_base_url` for the self-host install command.
+  hardcoded) and, first, from the workspace's own domain (see "Machine domains"). The same response gives `installer_base_url` for the self-host install command.
 - **Updates are personal only.** `GET /v1/machines/update-summary` uses the personal workspace,
   so team machines show no update state. Update = request + approve a maintenance approval; if
   the approve call fails, the pending request remains until it expires.
-- **Custom machine domain.** Not yet: see "Machine domains".
 - **Hide my email.** Replaces the address with random letters of the same shape. A per-browser preference (`lib/privacy.ts`) until the control plane stores
   it so the CLI and other clients can honor it too.
-- **Previews and tunnels.** One tunnel resource underneath, but two products for users: Previews (temporary, ngrok-like) and Tunnels
-  (durable, Cloudflare-Tunnel-like). The console shows them as two tabs of Tunnels (`TunnelTabs`), and "Make permanent"
-  turns a preview into a tunnel. The API still has separate `/v1/previews` and
-  `/v1/tunnels`.
+- **Tunnels.** One server resource; a temporary tunnel is one with a `lease`. The console shows one list (`TunnelList`),
+  read page by page from `GET /v1/tunnels` (no `lifetime` = both kinds, with counts). "Make permanent" drops the lease.
 - **Install commands.** `/v1/machine-enrollments` returns a token and a POSIX template; the
   console extracts the installer address from `bootstrap_command` (`curl -fsSL <installer> | sh`) and builds both
   shells' commands (`lib/enrollment.ts`): one address for both (it serves `install.sh` to curl and `install.ps1` to
@@ -84,15 +80,14 @@ owns it.
 
 ## Gaps found while adding history, config, ENV and team controls (2026-11-16)
 
-- **Preview readiness is machine-only.** `GET /v1/previews/{id}/readiness` needs the owner machine's signed proof, so the
-  console cannot read it; the preview page shows the lease state instead.
+- **Readiness is machine-only.** `GET /v1/tunnels/{id}/readiness` needs the owner machine's signed proof, so the
+  console cannot read it; a temporary tunnel's page shows the lease state instead.
 - **Events and logs have no total.** `/events` and `/logs` page forward by cursor (oldest first), so History shows
   Previous/Next and the range, not "of N".
-- **Attached state is not in the payload.** A preview or tunnel does not say which teams it is attached to
+- **Attached state is not in the payload.** A tunnel does not say which teams it is attached to
   (`team_resource_bindings`), so its Team section offers Attach and Detach without a current state.
-- **Team grants on previews and tunnels need an attached resource.** `POST /v1/teams/{id}/grants` refuses one that is not
+- **Team grants on tunnels need an attached resource.** `POST /v1/teams/{id}/grants` refuses one that is not
   bound; the grant dialog lists the team workspace's resources.
-- **Team default adoption replaces every machine's assignment** with a pull-only one (`AdoptTeamDefault`), so the console asks first.
 
 ## Sections waiting on server APIs
 
@@ -129,12 +124,13 @@ The sidebar has these sections; each needs the listed control-plane support.
 
 ## Machine domains
 
-Machines answer on `<name>.<local_access_base_domain>` only (`lib/machine-domains.ts`). Machine
-addresses on your own domains need, in order: the server delivering a workspace's verified domains
-to its machines (machine policy or heartbeat); `pb` accepting several browser domains and asking
-once per machine for administrator approval of each domain's local HTTPS certificate authority,
-reporting per domain whether it is approved. Until then the Domains page lists your domains for
-tunnels and previews only.
+Machines and services answer on `<name>.<domain>` under every domain in `machine_domains` (`GET /v1/workspaces`). The server
+decides the order, and the first is the one to show: the workspace's own, else the default of the server's admin, else
+`local_access_base_domain`. `lib/machine-domains.ts` takes the list as it is and gives the addresses down to
+`local_access_base_domain`, which always works; the machine's Address menu and the service panel list them. A name with a DNS
+record of its own (www) leads elsewhere, so each shown name is asked about once an hour (`GET /v1/private-names/{name}`) and such a
+machine is shown under the next domain. The browser never tries a private address itself: that would raise Chrome's prompt for
+devices on the local network.
 
 ## Bandwidth card
 
@@ -154,9 +150,8 @@ Limitations, all from the missing per-machine count API:
 
 - The console groups three inventories by machine: `GET /v1/terminal-sessions?state=running`
   (`target.machine_id`, account-wide, first 200 only since it pages by offset),
-  `GET /v1/tunnels?state=active` (`created_by_host_id`, the creating machine's ID) and
-  `GET /v1/previews?state=active` (`owner_machine_id`), following cursors up to 10 pages of 200.
-  Large accounts can undercount. A counts field on the machine list would replace all three.
+  `GET /v1/tunnels?state=active` (`created_by_host_id`, the creating machine's ID), following cursors up to 10 pages of 200.
+  Large accounts can undercount. A counts field on the machine list would replace both.
 - A tunnel can have connectors on several machines; it is counted on the machine that created it.
 - The three lists refresh every 30 seconds, separately from the machine list (15 seconds).
 
@@ -181,23 +176,26 @@ Product decisions so far, and what the console will show:
   member (uses what they are granted).
 - **Adding a machine** to a team shares a machine its member owns (a machine is always owned by
   the person who adds it; `transfer_to_team` stays an explicit, separate action). Owners and admins
-  add directly. With the team setting "Approve new machines" on (the default) a member's machine
+  add directly. Unless the team's policy file says `"approve_new_machines": false`, a member's machine
   waits as a request until an owner or admin accepts it on the team page ("Machines waiting") or
   with `pb team machine approve|decline`; the member sees it waiting, can withdraw it, and sees a
   decline. Activity records the request and the answer. Access still needs separate grants.
+- **Team settings are lines of the policy file** (`approve_new_machines`, `allow_private_access`, `record`,
+  `recording_view`, `recording_sharing`, `recording_start`). The team page only renames (the name in its header),
+  and leaves or deletes. Saving a policy that records makes the first recording key; the recordings list shows the
+  key only when it needs a person (copies to give, a key nobody holds) and has "Replace key" in its "…" menu.
 - **Machine access** (team page, owners/admins and a machine's owner): per team machine, "Manage
   access" sets what everyone in the team, or one member, may use: terminal, run commands, SSH/SCP/SFTP,
-  files, previews, tunnels and Private network access (`POST /v1/teams/{team}/machine-grants`). Nothing
+  files, tunnels and Private network access (`POST /v1/teams/{team}/machine-grants`). Nothing
   is allowed until granted; unticking everything switches the grant off.
 - **Default access is shown while enrolling:** "Who can use it: everyone in the team" with what
-  they can do (terminal, files, SSH, previews, tunnels), changeable there and later on the
+  they can do (terminal, files, SSH, tunnels), changeable there and later on the
   machine's Access section.
 - **Moving machines:** personal → team by the machine's owner (team member; needs approval when a
   member does it); team → personal by an owner/admin, into their own Personal. Moving ends live
   sessions, removes the machine's machine-scoped environment values (they belong to the old
   owner's vault; the confirmation says how many), switches config sync to the new owner's
-  default, revokes old access grants, and asks to rename on a name clash. Public previews and
-  tunnels are stopped as part of the move (listed in the confirmation) instead of blocking it.
+  default, revokes old access grants, and asks to rename on a name clash. Public tunnels are stopped as part of the move (listed in the confirmation) instead of blocking it.
 
 Backend gaps against this (current behaviour in brackets):
 
@@ -213,7 +211,7 @@ Backend gaps against this (current behaviour in brackets):
   separate `POST /v1/teams/{id}/machine-grants`; a bound machine without one is unusable].
 - Team → personal transfer: server and CLI built (`transfer_to_personal`, back to the enroller, who must still be in the team); the console has no action for it yet (PLAN Log request).
 - Moving wipes machine-scoped env values, ends sessions, stops public publications [the move is
-  rejected while public previews/tunnels exist; env handling unspecified].
+  rejected while public tunnels exist; env handling unspecified].
 - Members leaving: what happens to machines they shared [unspecified].
 
 ## Environment
@@ -241,7 +239,7 @@ uses and what it replaces.
 
 ## Machine capabilities
 
-Capabilities (terminal, sessions, file transfer, previews, environment) are not user-toggleable.
+Capabilities (terminal, sessions, file transfer, tunnels, environment) are not user-toggleable.
 The console shows only what affects use, and does not offer switches to turn them off.
 **Keep awake** and **Allow sleep** are the two values of one availability setting
 (`desired_mode` is `keep_awake` or `allow_sleep`); the machine page shows it as "Keep awake: On/Off"; those who manage the machine change it from a
@@ -260,8 +258,12 @@ console engine (WTerm + Ghostty, end-to-end encrypted through the WASM worker in
 the terminal and People panel). "New terminal" on a machine opens `/terminals/new`; the page's "+" adds another terminal
 on the same machine, and the arrow beside it (or a right click or long press on "+") one on any machine. Both show the
 terminal at once: the renderer, the WASM runtime and the server's start run side by side, keys typed meanwhile are held,
-and the connection opens when the start answers, without waiting for `/sharing`. All tabs stay connected. Tabs live
-in the page (reload keeps the shown terminal only, like the mobile app). Not yet exercised
+and the connection opens when the start answers, without waiting for `/sharing`. All tabs stay connected. A tab splits
+into panes, each its own terminal (`lib/terminal/panes.ts`); tabs, panes and sizes are remembered per account and
+workspace in this browser (ids and sizes only). Every pane is a connection, so each counts toward the plan's
+browser-terminal limit. `scripts/check-terminal-panes.mjs` checks splits against the stub. The owner's older output
+loads after the attach (`lib/terminal/history.ts`) and the bar searches it; `scripts/check-terminal-history.mjs`
+checks both. Not yet exercised
 against a live machine from this console; that needs a signed-in browser on the console origin.
 
 Server gaps the UI works around:
@@ -301,47 +303,54 @@ Server gaps the UI works around:
   still writes to `paperboat-dashboard/public/terminal`; copy into the console's
   `public/terminal` when the WASM changes, or point the script here once the old dashboard retires.
 
-## Previews and tunnels
+## Tunnels
 
-One server resource (`paperboat.preview-tunnel/v1`) with two lifecycles. The console lists,
+One server resource (`paperboat.tunnel/v1`), temporary (with a `lease`) or lasting. The console lists,
 inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps:
 
-- **Previews are created from the console**: `POST /v1/previews` with the browser session and a
-  `foreground` owner (a fresh `console_<random>` session ID), which the server dispatches to the machine's
-  daemon (`preview_launch`); the dialog polls `GET /v1/previews/{id}` until `ready`. `local_lease` sessions are only for
-  the CLI's own hostd lease; the console must send `foreground`.
-- **Tunnels are created from the console** with `POST /v1/machines/{id}/tunnels`: the server checks that the machine is the
+- **One New tunnel dialog.** On your own machine it makes a tunnel (with `expires_at` when it is for a while); on a machine
+  somebody shares with you, where only the owner's machine could make one, a web app becomes a temporary tunnel.
+- **Its Address field**, for a web app, is the subdomain (or the name under your domain) and the tunnel's name in one. The suffix shown is the
+  `domain` of `GET …/subdomain-availability`, which also says whether the name is free; the console builds no address itself.
+- **TCP / UDP**: "Both" is one tunnel with `udp_origin` beside its TCP `origin`, on one public port. Its address is
+  the region's name and the port, given by the server when it is created, so many tunnels share the host name
+  (`default_hostname` of `GET /v1/regions/own`). Address is asked only where the workspace has a domain that can stand in front. Anyone with the address can connect: private use needs no tunnel. Where the plan has no public
+  ports, the tab shows the machine's private address (`assigned_ip`, and the same x.y as 100.127.x.y on a phone) instead of a form.
+- **"Only me"** covers a private link and a Free workspace's public one, which is closed to everyone else too (`linkAudience`).
+  Choosing it always asks for `private`, so the link stays closed after an upgrade. A team's private link without a list
+  is not that: "Its owner, and whoever an access rule allows" (`open_to_access_rules`).
+- **Temporary tunnels are created from the console**: `POST /v1/tunnels` with a `lease` whose owner is `foreground`
+  (a fresh `console_<random>` session ID); the machine finds it in its tunnel list and serves it, and the
+  dialog polls `GET /v1/tunnels/{id}` until `lease.state` is `ready`. `local_lease` sessions are only for the CLI's own
+  hostd lease; the console must send `foreground`.
+- **Lasting tunnels are created from the console** with `POST /v1/machines/{id}/tunnels`: the server checks that the machine is the
   person's own, online and allowed to publish in the workspace, then asks it with a single-use credential; the machine
   makes the tunnel with its own signed `POST /v1/tunnels`, as `pb tunnel create` on it does. A machine of someone else is
   listed as "Not yours".
-- **Tunnel address is not editable.** The server patches only `name`, `access_mode` and `expires_at`
-  (`TunnelPatchRequest`); the address is generated, so the console renames the tunnel only.
+- **Tunnel address is not editable** once made. The server patches only `name`, `access_mode` and `expires_at`
+  (`TunnelPatchRequest`), so the console renames the tunnel only.
 - **Share a file (drop.new-style) lives on the Files page.**
   Files has "Share a file" next to Send files and "Share link…" in each Inbox row's menu (`components/files/share-dialog.tsx`,
-  one dialog for both); the links are previews, so Previews keeps listing them. The server stays out of the file's
+  one dialog for both); the links are temporary tunnels, so Tunnels keeps listing them. The server stays out of the file's
   path: a new file is uploaded into the chosen machine's Inbox over the terminal's encrypted connection
-  (`uploadToInbox`, the same as Send files; the machine must host terminals, receive files and serve previews), the
+  (`uploadToInbox`, the same as Send files; the machine must host terminals, receive files and serve tunnels), the
   Inbox file is found by the name the machine published, then `POST /v1/machines/{id}/inbox/{file_id}/share`
-  (`access_mode`, `expires_at`; answers a preview lease or operation) shares it. "Share link…" on an existing Inbox
-  file calls the same endpoint. The machine serves the one file as a preview (inline for HTML, Markdown, PDF, images
-  and text, `Content-Disposition: attachment` for the rest; the preview ends with the link). Where a new file is hosted is
+  (`access_mode`, `expires_at`; answers a tunnel or an operation) shares it. "Share link…" on an existing Inbox
+  file calls the same endpoint. The machine serves the one file as a temporary tunnel (inline for HTML, Markdown, PDF, images
+  and text, `Content-Disposition: attachment` for the rest; the tunnel ends with the link). Where a new file is hosted is
   `Destination` in the share dialog: machines now, "Team storage" later as one more kind.
 - **Public hostnames** are the console's name for a route plus, for your own domain, its domain
   binding; adding/removing one does both calls. Removing a domain then a route is two requests,
   so a failure in between leaves the route; the row stays and can be removed again.
-- **Preview leases carry no ETag in the body** (tunnels, routes and domains do), so stopping one
-  reads it first for the `ETag` header. Put `etag` on `PreviewLease`.
-- **No stop time on previews.** Ended previews show `last_renewed_at` (or their deadline) as
-  "Ended". Add `stopped_at`/`ended_at`.
+- **No stop time.** Ended temporary tunnels show `lease.last_renewed_at` as "Ended". Add `stopped_at`/`ended_at`.
 - **`team` access.** The server accepts `access_mode: team` and the CLI has `--team`, but the
   OpenAPI enum is `public | private`, so the console offers only those two.
-- **Tunnel list filters.** `GET /v1/tunnels` ignores `state` and returns deleted tombstones; the
-  console drops `deleted`. `summary_code` values (`ready`, `pending`, `route_unavailable`,
+- **Tunnel states.** `summary_code` values (`ready`, `pending`, `route_unavailable`,
   `custom_domain_required`, `expired`) aren't enumerated in the OpenAPI document.
 - **Route and domain endpoints** are registered only when the server has `TunnelResources`
   configured; elsewhere they 404 and the sections show the error.
 - **Relay** forwards `If-Match` now (tunnel, route and domain changes need it).
-- Not yet exercised against real previews/tunnels; checked with stubbed API data only.
+- Not yet exercised against real tunnels; checked with stubbed API data only.
 
 ## Files (machine Inboxes)
 
@@ -352,8 +361,9 @@ end-to-end encrypted channel (`lib/terminal/machine-channel.ts`; the contract is
 - `POST /v1/machines/{id}/browser-ticket?workspace=` checks access and issues a single-use ticket for the page's key: 404
   `user_machine_not_found` for machines whose Inbox you may not manage (owner, or team owner/admin only), 409 `machine_offline`.
   One connection per machine for the whole page, closed 45 s after its last use.
-- `inbox-list` → `{ total, items: [{ id, name, size, received_at }] }`, newest 200; `inbox-delete`; `inbox-read` gives one range of
-  at most 1 MiB. `lib/inbox-download.ts` reads ranges in parallel, writes files of 32 MiB and more to the browser's private storage
+- `inbox-list` → `{ total, items: [{ id, name, size, received_at }] }`, newest 200; `inbox-delete`; `inbox-send` starts a send to
+  another machine and, asked again with the same `send_id`, says how far it is; `inbox-read` gives one range of
+  at most 1 MiB. `lib/inbox-download.ts` reads about a second of the line in parallel, writes files of 32 MiB and more to the browser's private storage
   instead of memory, and after a lost connection goes on where it stopped if the file is unchanged.
 - Browser checks on a stub answer in the machine's place with `scripts/machine-stub.mjs`.
 
@@ -367,8 +377,10 @@ through `FilePasteUploader` and closes the session (it counts toward the plan's 
 machine holds its files until the app collects them: the page's machine or the first that can, changeable as "Held on". The phone
 may be closed. The upload ends with `POST /v1/apps/{app_id}/deliveries/{id}/held`, which makes the delivery last as long as
 machines keep transfers (7 days) instead of 30 minutes. A file already in an Inbox is held by its own machine
-(`POST /v1/machines/{id}/inbox/{file_id}/send`), so its bytes pass through neither the browser nor the server; to another machine it
-is read into the browser and uploaded.
+(`POST /v1/machines/{id}/inbox/{file_id}/send`); to another machine that machine sends it itself (`inbox-send` on the machine
+channel runs `pb send` there) and the page may close meanwhile. A machine that is signed in as somebody else or not at all answers
+`not_signed_in` before anything is sent; then the page pipes the file (`pipedInboxFile` into `uploadToInbox`, a few MiB in memory)
+with the viewer's own rights and must stay open. A send that has started never changes its way.
 Machines record no sender, so there is no From column.
 Team Inbox requests use the existing `GET /v1/team-inbox/requests` and `POST …/{id}/approve|decline`
 (`expected_generation`); they carry account IDs only, so a request reads "A teammate wants to send…".
@@ -385,7 +397,8 @@ experimental visual editor; commit 75c21a7d05 removed both pages by mistake and 
 - **Access** (Workspace group): Policy file (server validation as you type, Format, Review changes before
   Save), Test, History (Diff/Restore). `config_sync` rules are part of the policy file; there is no separate
   Config sync tab (0c7351ed97). API tokens are the last tab (`/access?tab=tokens`, `/access/tokens/new`): they need no
-  right to see the policy. A member who may not see it has two tabs: What you can reach, and API tokens.
+  right to see the policy. A member who may not see it has two tabs: What you can reach, and API tokens. A token is
+Full access only when it has neither `scope` (machine actions) nor `permissions` (areas: none, read, change).
 - **Recipes** (Configure group, top-level `/recipes`, not under Settings): list, show, new and edit as a file
   (server error lines with line:column), rotate and revoke with a code, the token shown once; recipes that
   read a vault need ENV unlocked (`lib/recipe-vaults.ts`, `lib/recipe-token.ts`).
@@ -403,63 +416,60 @@ their reasons. By decision, conflicts are only reported; they're resolved on the
 `reason` and `recovery_actions` values aren't enumerated in the OpenAPI document, so the console
 shows them humanized (`changed_both_sides` → "Changed both sides").
 
-Layout (2026-11-16): the GitHub block is only the account link; repositories (any Git URL, GitHub ones
-pickable once linked) are their own list; "Team default" shows only in a team workspace.
+Layout: the GitHub block is only the account link; your repositories (any Git URL, GitHub ones pickable once
+linked) are their own list in Personal. A team's owners and admins see "Team repositories"
+(`/v1/teams/{id}/config-repositories`): GitHub repositories the team reads through its own connection, read only.
 
 Policy-chosen repositories (FEAT-CONFIGREPOS): `config_sync` rules are edited in the policy file like every other section (Access → Policy file;
 its errors read in plain words, and the hint under the file names the section). A machine's
 Config sync tab shows `GET /v1/machines/{id}/config-rule` as a Policy rule section. "Chosen by" (machine
 detail and the all-machines table) is the status row's `source`: `machine`, `tag_rule`, `recipe`,
-`team_default`. Each repository says "Used by N machines" (`machine_count`); owners and admins choose or
-change the team default from the Config page's Team default row (same dialog as the team page, which marks
-the current default from `team_default`), any connected repository including a Git URL.
+`team`. Each repository says "Used by N machines" (`machine_count`). Which machines use a team repository is the
+policy's `config_sync`; `allow_other_repository: false` there takes the choice away from the machine's owner.
 
 ## Domains page
 
-Workspace domains (`lib/workspace-domains.ts`, `components/domains/`), on `GET/POST /v1/domains`,
-`GET/DELETE /v1/domains/{id}` and `POST /v1/domains/{id}/check`. A domain is added once; its panel
+Workspace domains (`lib/workspace-domains.ts`, `components/domains/workspace-domains.tsx`; the list, its panel and the DNS
+records are in `packages/ui`, which the admin panel uses for the private access domains of the whole server), on `GET/POST /v1/domains`,
+`GET/DELETE /v1/domains/{id}` and `POST /v1/domains/{id}/check`. Adding one asks what it is for, tunnels or private access
+(`purpose`, at most one private per workspace). Record names are shown relative to the DNS zone they go in, which
+`/api/dns-zone` finds by the nearest SOA record. A domain is added once; a tunnels domain's panel
 shows the DNS records (the `_acme-challenge` CNAME that proves control, the `*.domain` record that
 routes names to Paperboat through the one `domains.<tunnel base>` target, an optional apex ALIAS/ANAME
 record with an A/AAAA fallback note), live verification (polled every 5 s while DNS or
-the certificate is pending), the one wildcard certificate, and the tunnel and preview hostnames that
+the certificate is pending), the one wildcard certificate, and the tunnel hostnames that
 use it. Removing is refused while anything uses it. Tunnels ("Add a public hostname") and new
-previews pick a name under a verified domain (`HostnameInput`); there is no DNS step per hostname.
-Paperboat's own machine domain (`local_access_base_domain`) is listed first for machine addresses
-only. Custom machine-address domains were a browser-only stand-in and are gone until the server
-delivers domains to machines (see "Machine domains").
+tunnels pick a name under a verified domain (`HostnameInput`); there is no DNS step per hostname.
+A private domain has two records (the `_paperboat` CNAME that proves control and `*.domain` to the address every computer
+answers itself), no certificate of ours and no users to list. Paperboat's own machine domain (`local_access_base_domain`) is
+listed first.
 
 ## Network (self-hosted relays and tunnel servers)
 
-`components/network/` (`network-page.tsx`: tabs Domains at `/network/domains`, which `/network` shows too (`default-domains` and
-the domain list), and Regions at `/network/regions` (`regions-section`, `routing-section`); `/network/regions/<region>` is `region-page`), `lib/network.ts`, on the `/v1/selfhost/...` API. **Your regions**
-replaces the old flat server table: the
-regions list (`GET /v1/selfhost/regions`, `POST`, `PATCH/DELETE /v1/selfhost/regions/{id}`; the slug is the id
-and never changes, the name is console-only) gives one row per region, empty ones too, that opens the region's page; the machines inside it (Edges and Relays
-sections, a machine running both is in both) come from the paged, searchable installations list, grouped by node (relay, edge or both) and by region slug.
-Add relay / Add edge (per region, role fixed): the installer command carries `--relay|--edge --region <slug>`,
-then the address and one-time code it prints are paired with `POST /v1/selfhost/enrollments` plus
-`expect_region` / `expect_capability` (400 `invalid_request` names the mismatch), then a live wait polls the
-installation until it is ready. Check public access (`verify-ingress`), Drain, Drain and move, Resume, Update and
-Remove machine stay per installation. The two pools: relays `mixed | self-hosted-only` (account scope always),
-edges `managed-only | self-hosted-only` (workspace scope). **Users see regions, never Paperboat's nodes:** the Network page lists none of Paperboat's regions, edges or relays.
-The workspace's pair (`GET/PUT /v1/edges/pair`, Routing > Tunnels and previews) is two regions, both Paperboat's or both
-your own (`kind`); choosing Paperboat's sends the first two ready regions of `GET /v1/edges`, unnamed.
-Both regions of a pair serve at once and every machine stays connected to both, so nothing is called primary or backup. Only the admin
-panel lists nodes. Gaps:
+`components/network/`: `network-page.tsx` has the tabs Domains (`/network/domains`, which `/network` shows too) and Regions
+(`/network/regions`: `regions-section`, `routing-section`); `/network/regions/<region>` is `region-page`. API calls are in
+`lib/network.ts`, on `/v1/selfhost/...`. **Users see regions, never Paperboat's nodes.**
 
-- Phase 2 (a one-command install carrying an enrollment secret, no pasted address and code) is not built: see
-  the operators' notes. The dialog's steps are command, pair, wait.
-- Team scope sends the workspace ID (the team slug) as `scope_id`; confirm the server's team scope
-  takes the slug, not an internal ID.
-- Installations carry no region-level health, so the list can't show it; `ready`
-  is the only health signal. Tunnel readiness doesn't say whether public access was verified.
-- Per-tunnel placement (`/v1/selfhost/placements/...`) isn't in the console yet; it belongs on
-  the tunnel's page once a workspace uses its own tunnel servers.
-- The server rejects switching tunnel servers while previews or tunnels run
-  (409 `previews_running`, `details.items` names them; browser terminals always use Paperboat's edges and never block it). Change edges lists them and, after a typed
-  confirmation, stops them (previews end, tunnels pause) and switches; then it shows
-  the workspace's tunnel hostnames with their DNS and certificate state, as the server points them at
-  the new edges. It lists the first ten tunnels' hostnames: there is no workspace-wide hostname list.
+- **Regions** have a name and an ID. The ID is typed at creation, never changes and is part of TCP and UDP tunnel
+  addresses; the name can be changed. Only a region with no servers that no workspace uses can be removed.
+- **Region page:** one Servers list (`server-table`); a row opens the server's Sheet (`server-panel`): address, what it
+  runs, ports, version and Update, name and ID, Remove.
+- **Add node** (`selfhost/add-dialog`, shared with the admin panel): `POST selfhost/joins` returns the install line once, `GET selfhost/joins/{id}` is
+  polled every 3 s until it has a `server_id`; then the same dialog shows what the server runs and its ports.
+- **Runs** (`server-runs`): `PATCH selfhost/servers/{id}` with `{tunnels}` or `{relay}`. Turning tunnels off moves them
+  first. The console asks before turning a role off (or removing) when nothing else takes over (`useOutage`).
+- **Ports** (`server-ports`): the rules come from the server (`shared/edgeports` `ServerPorts`), each open, closed or not
+  checked. `firewall` names the server's own firewall when it is the one blocking; otherwise it is the cloud provider's.
+  `POST .../port-check` checks again.
+- One own region is enough; a backup region is optional, and with two both serve at once, every machine stays connected to
+  both, and neither is called primary or backup.
+- The two pools: relays `mixed | self-hosted-only` (account scope always), edges `managed-only | self-hosted-only`
+  (workspace scope). The workspace's pair (`GET/PUT /v1/edges/pair`, Routing) is Paperboat's or your own (`kind`).
+- The server rejects switching tunnel servers while tunnels run (409 `tunnels_running`, `details.items` names them;
+  browser terminals always use Paperboat's and never block it). `switch-edges` lists them and, after a typed
+  confirmation, stops them and switches, then shows the tunnel hostnames with their DNS and certificate state (the first
+  ten tunnels': there is no workspace-wide hostname list).
+- Gap: per-tunnel placement (`/v1/selfhost/placements/...`) isn't in the console yet.
 
 ## Services
 
@@ -510,13 +520,14 @@ Tailscale-grade machine page would also need, reported by the daemon and stored 
 
 ## Product analytics (PostHog)
 
-`lib/analytics.ts`: explicit events, no SDK, no autocapture, no session replay, no cookies. Build env:
-`NEXT_PUBLIC_POSTHOG_KEY` and `NEXT_PUBLIC_POSTHOG_HOST` (public browser key; in `.env.local`, never in git).
+`lib/analytics.ts`: explicit events, no SDK, no autocapture, no session replay, no cookies. Run-time env:
+`PAPERBOAT_POSTHOG_KEY` and `PAPERBOAT_POSTHOG_HOST` (public browser key, handed to the browser by
+`/runtime-config.js`, `packages/ui/lib/runtime-config.ts`; in `.env.local`, never in git).
 Without them, with Do Not Track or Global Privacy Control, or with Settings → Privacy → "Share usage
 statistics" off (per browser), nothing is sent; a blocked request is ignored. The marketing site, the console and the
 server send to the same PostHog project; every event carries `app` = `site`, `console` or `server` to split them.
 Events carry the account's server id and coarse properties only: never email, machine or team name, command, file
-name, query string or content. Nothing runs in apps behind previews or tunnels.
+name, query string or content. Nothing runs in apps behind tunnels.
 
 Every console event also carries `$session_id` (random per tab, sessionStorage), `$pathname` / `$current_url` (the
 route template, e.g. `/machines/[machineId]`, never an id, a name or a query), `$host`, and `$browser`, `$os`,
@@ -531,25 +542,24 @@ IP data capture configuration; the console no longer sends `$geoip_disable`).
 | `add_machine_started` | console | Add machine dialog got its pairing token | `workspace_kind` |
 | `machine_paired` | console | the server reports the enrollment `ready` with a machine | `workspace_kind`, `via` |
 | `cli_approved` | console | the server accepted the approval on `/cli/authorize` | `enroll` |
-| `preview_created` | console | the server accepted a preview from the console | `workspace_kind`, `access`, `own_address` |
-| `tunnel_created` | console | the server answered a tunnel created from the console | `workspace_kind`, `access` |
+| `tunnel_created` | console | the server answered a tunnel created from the console | `workspace_kind`, `access`, `temporary`, `own_address` |
 | `invitation_accepted` | console | the server accepted a team invitation | `role` |
 | `checkout_completed` | console | billing shows the plan after the page waited for Stripe's webhook | `workspace_kind`, `product` |
 | `signed_up` | server | an account was created (the first sign-in of a new person, in `auth.VerifyCallback`) | |
 | `signed_in` | server | an account signed in | |
-| `plan_changed` | server | a workspace's plan or state changed: a Stripe reconcile (`billing.plan_changed` audit row) or an operator grant/revoke | `plan`, `state` |
+| `plan_changed` | server | a workspace's plan or state changed: a Stripe reconcile (`plan.changed` audit row) or an operator grant/revoke | `plan`, `state` |
 | `machine_enrolled` | server | a machine was created by `pb pair`/recipe (`via` = cli) or approved in the console (`via` = console) | `via` |
 | `team_created` | server | a team was created | |
-| `feature_used` | server | first use of a feature by an account, at most once a day: terminal, exec, transfer, ssh (native usage reports), preview, tunnel, env (vault created), recipe | `feature` |
+| `feature_used` | server | first use of a feature by an account, at most once a day: terminal, exec, transfer, ssh (native usage reports), tunnel, env (vault created), recipe | `feature` |
 
-The server sends `signed_in`, `machine_enrolled`, `team_created`, `plan_changed` and the preview/tunnel/env/recipe `feature_used` events by
+The server sends `signed_in`, `machine_enrolled`, `team_created`, `plan_changed` and the tunnel/env/recipe `feature_used` events by
 reading its audit log (`server/internal/posthogcapture`, one worker, replay-safe by event id) and the terminal, exec,
 transfer and ssh ones when a host reports usage; `PAPERBOAT_POSTHOG_CAPTURE_HOST` and `_KEY` turn it on. The admin
 Analytics page (Website / Console) reads these through `server/internal/posthogquery`.
 
 Verified end to end on 2026-11-16: `scripts/check-analytics.mjs` pairs a machine through the Add machine dialog and creates a
-preview through the New preview dialog on the live console, and records that the browser sent `add_machine_started`,
-`machine_paired` and `preview_created` and that the analytics host answered each with HTTP 200
+tunnel through the New tunnel dialog on the live console, and records that the browser sent `add_machine_started`,
+`machine_paired` and `tunnel_created` and that the analytics host answered each with HTTP 200
 (`private smoke receipt console-analytics-20261116.txt`). The check cannot read PostHog's own event list (no personal
 API key is kept here), so "arrived" means accepted by its capture endpoint.
 

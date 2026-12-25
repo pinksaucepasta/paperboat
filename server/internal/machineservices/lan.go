@@ -39,7 +39,7 @@ const wakeLifetime = 10 * time.Minute
 // ErrDiscoveryBusy refuses a discovery requested less than DiscoveryInterval after the previous one.
 var ErrDiscoveryBusy = errors.New("discovery requested too recently")
 
-// ErrMachineOffline refuses a discovery for a machine that is not online to run it.
+// ErrMachineOffline refuses a discovery or a wake for a machine that is not online to run it.
 var ErrMachineOffline = errors.New("machine is offline")
 
 // ErrNotRequested refuses discovery results nobody asked for (or for an older request).
@@ -178,6 +178,11 @@ func (s *Service) RecordDiscovery(ctx context.Context, machine string, report wi
 		} else if n == 0 {
 			return ErrNotRequested
 		}
+		if report.Error == "" {
+			if e = learnScannedMACs(ctx, tx, machine, items); e != nil {
+				return e
+			}
+		}
 		subnets, e := subnetServicesTx(ctx, tx, machine)
 		if e != nil {
 			return e
@@ -194,6 +199,44 @@ func (s *Service) RecordDiscovery(ctx context.Context, machine string, report wi
 			if e = publishSubnetHostsTx(ctx, tx, machine); e != nil {
 				return e
 			}
+		}
+		return tx.Commit()
+	})
+}
+
+// learnScannedMACs gives the machine's host services that have no MAC the one a scan saw at their address.
+func learnScannedMACs(ctx context.Context, tx *sql.Tx, machine string, items []byte) error {
+	result, e := tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names n SET mac=(i->>'mac')::macaddr FROM jsonb_array_elements($2::jsonb) i
+ WHERE n.machine_id=$1 AND n.kind='host' AND n.mac IS NULL AND n.target=i->>'ip' AND coalesce(i->>'mac','')<>''`, machine, items)
+	if e != nil {
+		return e
+	}
+	if n, e := result.RowsAffected(); e != nil || n == 0 {
+		return e
+	}
+	return publishPortNames(ctx, tx, "", workspace.Scope{}, wire.ScopeMachine, machine)
+}
+
+// RecordMAC stores the MAC the publishing machine saw at a host service's target, when the service has none.
+func (s *Service) RecordMAC(ctx context.Context, machine string, l wire.LearnedMAC) error {
+	return db.RetrySerializable(ctx, func() (resultErr error) {
+		tx, e := db.BeginSerializable(ctx, s.DB)
+		if e != nil {
+			return e
+		}
+		defer captureServiceRollback(tx, &resultErr)
+		result, e := tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET mac=coalesce(mac,$4::macaddr) WHERE id=$1 AND machine_id=$2 AND kind='host' AND target=$3`,
+			l.ServiceID, machine, l.Target, l.MAC)
+		if e != nil {
+			return e
+		}
+		if n, e := result.RowsAffected(); e != nil {
+			return e
+		} else if n == 0 {
+			return ErrNotRequested
+		}
+		if e = publishPortNames(ctx, tx, "", workspace.Scope{}, wire.ScopeMachine, machine); e != nil {
+			return e
 		}
 		return tx.Commit()
 	})
@@ -228,7 +271,7 @@ func (s *Service) RecordProbe(ctx context.Context, machine string, p wire.ProbeR
 		if ports = unionPorts(ports, wire.UDPPorts(p.OpenUDPPorts)); subnet {
 			_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_subnet_hosts SET ports=nullif($2,''),ports_check_requested_at=NULL WHERE service_id=$1 AND ip=$3::inet`, p.ServiceID, ports, p.Target)
 		} else {
-			_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET ports=nullif($2,''),ports_check_requested_at=NULL WHERE id=$1`, p.ServiceID, ports)
+			_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET ports=nullif($2,''),ports_check_requested_at=NULL,mac=coalesce(mac,nullif($3,'')::macaddr) WHERE id=$1`, p.ServiceID, ports, p.MAC)
 		}
 		if e != nil {
 			return e
@@ -240,11 +283,14 @@ func (s *Service) RecordProbe(ctx context.Context, machine string, p wire.ProbeR
 	})
 }
 
-// LANRequests hands a machine its pending discovery, the host services whose common ports to check, and its wake
-// requests: fetching them takes the wake requests over (a request older than wakeLifetime is dropped instead of
+// macsPerFetch bounds the host services a machine is asked to learn the MAC of.
+const macsPerFetch = 64
+
+// LANRequests hands a machine its pending discovery, the host services whose common ports to check, those whose MAC is
+// unknown, and its wake requests: fetching them takes the wake requests over (a request older than wakeLifetime is dropped instead of
 // sent). A check stays listed until its result or probeAnswerWait; the machine skips one it is already running.
 func (s *Service) LANRequests(ctx context.Context, machine string) (out wire.LANRequests, resultErr error) {
-	out.Probes, out.Wakes = []wire.ProbeRequest{}, []wire.WakeRequest{}
+	out.Probes, out.Wakes, out.MACs = []wire.ProbeRequest{}, []wire.WakeRequest{}, []wire.MACRequest{}
 	tx, e := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if e != nil {
 		return out, e
@@ -276,23 +322,78 @@ func (s *Service) LANRequests(ctx context.Context, machine string) (out wire.LAN
 	if e = withServiceCleanupFailure(probes.Err(), probes.Close()); e != nil {
 		return out, e
 	}
-	rows, e := tx.QueryContext(ctx, `WITH taken AS (DELETE FROM paperboat.machine_lan_wakes WHERE machine_id=$1 RETURNING service_id,requested_at)
-SELECT n.id,n.mac::text,n.target FROM taken JOIN paperboat.machine_port_names n ON n.id=taken.service_id
-WHERE taken.requested_at>now()-$2::integer*interval '1 second' AND n.kind='host' AND n.mac IS NOT NULL ORDER BY n.id`, machine, seconds(wakeLifetime))
-	if e != nil {
+	if out.MACs, e = unknownMACs(ctx, tx, machine); e != nil {
 		return out, e
 	}
-	for rows.Next() {
-		var w wire.WakeRequest
-		if e = rows.Scan(&w.ServiceID, &w.MAC, &w.Target); e != nil {
-			return out, withServiceCleanupFailure(e, rows.Close())
-		}
-		out.Wakes = append(out.Wakes, w)
-	}
-	if e = withServiceCleanupFailure(rows.Err(), rows.Close()); e != nil {
+	if out.Wakes, e = takeWakes(ctx, tx, machine); e != nil {
 		return out, e
 	}
 	return out, tx.Commit()
+}
+
+// takeWakes hands the machine the wake requests it has not taken yet; one older than wakeLifetime is never sent.
+func takeWakes(ctx context.Context, tx *sql.Tx, machine string) (out []wire.WakeRequest, resultErr error) {
+	rows, e := tx.QueryContext(ctx, `WITH taken AS (UPDATE paperboat.machine_lan_wakes SET taken=true
+ WHERE machine_id=$1 AND NOT taken AND requested_at>now()-$2::integer*interval '1 second' RETURNING service_id,requested_at)
+SELECT n.id,n.mac::text,n.target,coalesce(n.ports,''),taken.requested_at FROM taken JOIN paperboat.machine_port_names n ON n.id=taken.service_id
+WHERE n.kind='host' AND n.mac IS NOT NULL ORDER BY n.id`, machine, seconds(wakeLifetime))
+	if e != nil {
+		return nil, e
+	}
+	defer func() { resultErr = withServiceCleanupFailure(resultErr, rows.Close()) }()
+	out = []wire.WakeRequest{}
+	for rows.Next() {
+		var w wire.WakeRequest
+		var ports string
+		if e = rows.Scan(&w.ServiceID, &w.MAC, &w.Target, &ports, &w.RequestedAt); e != nil {
+			return nil, e
+		}
+		w.Ports = wire.FirstTCPPorts(ports, wire.MaxWakePorts)
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// RecordWake stores what became of a wake request the machine took, and shows it to viewers.
+func (s *Service) RecordWake(ctx context.Context, machine string, w wire.WakeReport) error {
+	return db.RetrySerializable(ctx, func() (resultErr error) {
+		tx, e := db.BeginSerializable(ctx, s.DB)
+		if e != nil {
+			return e
+		}
+		defer captureServiceRollback(tx, &resultErr)
+		result, e := tx.ExecContext(ctx, `UPDATE paperboat.machine_lan_wakes SET answered=CASE WHEN $4='' THEN $5::boolean END,error=$4
+ WHERE service_id=$1 AND machine_id=$2 AND requested_at=$3 AND taken AND answered IS NULL AND error=''`, w.ServiceID, machine, w.RequestedAt, w.Error, w.Answered)
+		if e != nil {
+			return e
+		}
+		if n, e := result.RowsAffected(); e != nil {
+			return e
+		} else if n == 0 {
+			return ErrNotRequested
+		}
+		if e = publishPortNames(ctx, tx, "", workspace.Scope{}, wire.ScopeMachine, machine); e != nil {
+			return e
+		}
+		return tx.Commit()
+	})
+}
+
+func unknownMACs(ctx context.Context, tx *sql.Tx, machine string) (out []wire.MACRequest, resultErr error) {
+	rows, e := tx.QueryContext(ctx, `SELECT id,target FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host' AND mac IS NULL ORDER BY id LIMIT $2`, machine, macsPerFetch)
+	if e != nil {
+		return nil, e
+	}
+	defer func() { resultErr = withServiceCleanupFailure(resultErr, rows.Close()) }()
+	out = []wire.MACRequest{}
+	for rows.Next() {
+		var m wire.MACRequest
+		if e = rows.Scan(&m.ServiceID, &m.Target); e != nil {
+			return nil, e
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
 }
 
 // ExitNodeOffered reports whether a machine is offered as an exit node, to its managers.

@@ -12,14 +12,22 @@ import { recordingArgs, type BrowserTerminalAPI } from "@/lib/terminal/browser-t
 // change of arguments or encoding on either side fails here instead of in a browser.
 
 type Reply = { error?: string; message?: string; result?: unknown }
-const terminal = () => (globalThis as unknown as { paperboatBrowserTerminal: Record<string, (...args: unknown[]) => unknown> }).paperboatBrowserTerminal
+const terminal = () =>
+  (globalThis as unknown as { paperboatBrowserTerminal: Record<string, (...args: unknown[]) => unknown> })
+    .paperboatBrowserTerminal
 const vault = (json: string) =>
-  (globalThis as unknown as { paperboatEnvironmentVault: (json: string) => Promise<string> }).paperboatEnvironmentVault(json)
+  (globalThis as unknown as { paperboatEnvironmentVault: (json: string) => Promise<string> }).paperboatEnvironmentVault(
+    json,
+  )
 
 async function start(dir: string, wasm: string, ready: () => unknown) {
   const assets = join(import.meta.dir, "..", "public", dir)
   createRequire(import.meta.url)(join(assets, "wasm_exec.js"))
-  const go = new (globalThis as unknown as { Go: new () => { importObject: WebAssembly.Imports; run(i: WebAssembly.Instance): Promise<void> } }).Go()
+  const go = new (
+    globalThis as unknown as {
+      Go: new () => { importObject: WebAssembly.Imports; run(i: WebAssembly.Instance): Promise<void> }
+    }
+  ).Go()
   const { instance } = await WebAssembly.instantiate(readFileSync(join(assets, wasm)), go.importObject)
   void go.run(instance)
   for (let i = 0; i < 500 && !ready(); i++) await new Promise((r) => setTimeout(r, 10))
@@ -28,8 +36,16 @@ async function start(dir: string, wasm: string, ready: () => unknown) {
 
 beforeAll(async () => {
   // Each module ships its own wasm_exec.js (the vault may be TinyGo's); load one after the other.
-  await start("terminal", "browserterminal.wasm", () => (globalThis as { paperboatBrowserTerminal?: unknown }).paperboatBrowserTerminal)
-  await start("environment-vault", "environment-vault.wasm", () => (globalThis as { paperboatEnvironmentVault?: unknown }).paperboatEnvironmentVault)
+  await start(
+    "terminal",
+    "browserterminal.wasm",
+    () => (globalThis as { paperboatBrowserTerminal?: unknown }).paperboatBrowserTerminal,
+  )
+  await start(
+    "environment-vault",
+    "environment-vault.wasm",
+    () => (globalThis as { paperboatEnvironmentVault?: unknown }).paperboatEnvironmentVault,
+  )
 })
 
 const recordingID = "rec_00000000-0000-4000-8000-000000000000"
@@ -38,12 +54,17 @@ test("the terminal module takes recordingRead and recordingControl with the cons
   // A valid call reaches the connection lookup (none here); wrong arguments are refused before it.
   const read = (await terminal().recordingRead(...recordingArgs.read("connection_missing", recordingID))) as Reply
   expect(read.error).toBe("connection_closed")
-  const control = (await terminal().recordingControl(...recordingArgs.control("connection_missing", "record-start"))) as Reply
+  const control = (await terminal().recordingControl(
+    ...recordingArgs.control("connection_missing", "record-start"),
+  )) as Reply
   expect(control.error).toBe("connection_closed")
 })
 
 test("the terminal module takes machineRequest and machineRead with the console's arguments", async () => {
-  const request = (await terminal().machineRequest("connection_missing", { action: "inbox-delete", file_id: "0123456789abcdef" })) as Reply
+  const request = (await terminal().machineRequest("connection_missing", {
+    action: "inbox-delete",
+    file_id: "0123456789abcdef",
+  })) as Reply
   expect(request.error).toBe("connection_closed")
   const read = (await terminal().machineRead("connection_missing", {
     action: "inbox-read",
@@ -68,11 +89,16 @@ test("the terminal module starts a connection of every kind the console opens", 
     if ("error" in identity) throw new Error(identity.message)
     // Nothing answers at this address: a config the module accepts gets an id, and the connection is left at once.
     const url = "wss://127.0.0.1:1/v1/browser-terminal"
-    const started = await api.connect(identity.id, connectConfig(url, [BROWSER_E2EE_SUBPROTOCOL, TICKET_PREFIX + random()], "machine_1", pin, use), () => undefined)
+    const started = await api.connect(
+      identity.id,
+      connectConfig(url, [BROWSER_E2EE_SUBPROTOCOL, TICKET_PREFIX + random()], "machine_1", pin, use),
+      () => undefined,
+    )
     if (started.id) api.leave(started.id)
     return started
   }
-  for (const use of [shell, ...channelModes.map((mode) => ({ mode }))]) expect(await connect(use)).toEqual({ id: expect.stringMatching(/^connection_/) })
+  for (const use of [shell, ...channelModes.map((mode) => ({ mode }))])
+    expect(await connect(use)).toEqual({ id: expect.stringMatching(/^connection_/) })
   expect(await connect({ mode: "other" as never })).toMatchObject({ error: "invalid_request" })
 })
 
@@ -96,7 +122,11 @@ test("the vault module makes a recording key from the console's request and answ
 
 test("the vault module takes a segment file as base64url inside the one JSON request", async () => {
   // An unknown handle is refused by the engine itself; a request it can't read answers "Invalid ENV operation."
-  const request = recordingVaultRequest({ action: "recording-segment", handle: "handle_missing", file: toBase64(new Uint8Array(4096).fill(250)) })
+  const request = recordingVaultRequest({
+    action: "recording-segment",
+    handle: "handle_missing",
+    file: toBase64(new Uint8Array(4096).fill(250)),
+  })
   expect(request.file).toMatch(/^[A-Za-z0-9_-]+$/)
   const reply = JSON.parse((await vault(JSON.stringify(request))) ?? "null") as { error?: string } | null
   expect(reply?.error).toBeDefined()

@@ -1,7 +1,9 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +11,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -22,17 +26,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 )
-
-func TestWorkOSVerifierUsesConfiguredAPIKeyForCodeExchange(t *testing.T) {
-	cfg := config.Default()
-	cfg.Secrets.WorkOSClientID = "client_test"
-	cfg.Secrets.WorkOSAPIKey = "sk_test_configured"
-
-	verifier := workOSVerifier(cfg)
-	if verifier.ClientID != cfg.Secrets.WorkOSClientID || verifier.APIKey != cfg.Secrets.WorkOSAPIKey {
-		t.Fatal("WorkOS code exchange is not configured with the client ID and API key")
-	}
-}
 
 func TestNewRejectsInjectedCertificateRuntimeWhenManagedCertificatesAreDisabled(t *testing.T) {
 	cfg := config.Default()
@@ -74,9 +67,6 @@ func TestCertificateRuntimePreservesSecretResolutionCancellation(t *testing.T) {
 		AccountKeyReference:             "secret://test/account",
 		MasterKeyReference:              "secret://test/master",
 		DNSProvider:                     "cloudflare",
-		DNSZoneID:                       "zone-test",
-		PublicDNSZoneID:                 "zone-test",
-		DNSTokenReference:               "secret://test/dns",
 		ChallengeZone:                   "challenge.example",
 		CAAResolver:                     "127.0.0.1:53",
 		DistributionCredentialReference: "secret://test/distribution",
@@ -360,12 +350,16 @@ func configureAppTestDatabase(t *testing.T, cfg *config.Config) {
 	if err = db.Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
+	// Which edition ran on the database last is another test's business.
+	if _, err = store.SQL().Exec(`DELETE FROM paperboat.installation_edition`); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // A rollout sends SIGUSR1 to the retired server: its workers stop (worker leadership passes to the new
 // version) while the server keeps running for its held connections, and a later stop is clean (F21-04).
 // Its per-process listeners (machine events, mint withdrawals) keep running: the waits it still holds
-// must be woken by a change, not by the 5 s recheck.
+// must be woken by a change, not by the 5 s recheck. A held sign-in poll ends on the same signal as the event waits.
 func TestDrainSignalStopsWorkersButKeepsServing(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -377,6 +371,7 @@ func TestDrainSignalStopsWorkersButKeepsServing(t *testing.T) {
 	}
 	cfg := config.Default()
 	configureAppTestDatabase(t, &cfg)
+	cfg.Secrets.EncryptionKey, cfg.Secrets.SessionKeys = "drain-test-encryption-key", []string{"drain-test-session-key"}
 	cfg.HTTP.Address = address
 	application, err := New(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
@@ -401,8 +396,60 @@ func TestDrainSignalStopsWorkersButKeepsServing(t *testing.T) {
 	go func() { runDone <- application.Run(runCtx) }()
 	<-started
 	<-listening
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) { // the workers start before the port opens
+		conn, err := net.Dial("tcp", address)
+		if err == nil {
+			_ = conn.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+	}
+	signIn := func(path string, body map[string]any) (int, []byte) {
+		raw, _ := json.Marshal(body)
+		response, err := http.Post("http://"+address+path, "application/json", bytes.NewReader(raw))
+		if err != nil {
+			t.Error(err)
+			return 0, nil
+		}
+		defer response.Body.Close()
+		answer, _ := io.ReadAll(response.Body)
+		return response.StatusCode, answer
+	}
+	status, answer := signIn("/v1/auth/device/authorize", map[string]any{"client_id": cfg.CLIAuth.ClientID, "client_label": "drain", "device_type": "desktop", "os": "linux", "scopes": cfg.CLIAuth.AllowedScopes})
+	var grant struct {
+		Data struct {
+			DeviceCode string `json:"device_code"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(answer, &grant); err != nil || status != http.StatusOK {
+		t.Fatalf("sign-in status=%d err=%v", status, err)
+	}
+	heldPoll := make(chan string, 1)
+	go func() {
+		status, answer := signIn("/v1/auth/device/token", map[string]any{"client_id": cfg.CLIAuth.ClientID, "device_code": grant.Data.DeviceCode, "wait_seconds": 10})
+		if status != http.StatusBadRequest || !bytes.Contains(answer, []byte("authorization_pending")) {
+			heldPoll <- "status " + strconv.Itoa(status)
+			return
+		}
+		heldPoll <- ""
+	}()
+	select {
+	case <-heldPoll:
+		t.Fatal("the sign-in poll was not held")
+	case <-time.After(time.Second):
+	}
 	if err := syscall.Kill(os.Getpid(), syscall.SIGUSR1); err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case failure := <-heldPoll:
+		if failure != "" {
+			t.Fatalf("held sign-in poll on drain: %s, want authorization_pending", failure)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("drain signal left a held sign-in poll on the retired server")
 	}
 	select {
 	case <-stopped:
@@ -498,5 +545,14 @@ func TestRequestInFlightAtShutdownCompletesWithItsAnswer(t *testing.T) {
 	}
 	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatalf("run error = %v", err)
+	}
+}
+
+func TestOnlyAServerWithoutPlansTakesTheLogDays(t *testing.T) {
+	cfg := config.Default()
+	cfg.Business.AuditLog = 60 * 24 * time.Hour
+	_, err := New(Options{Config: cfg, Edition: Edition{Parts: func(Core) (Parts, error) { return Parts{}, nil }}})
+	if err == nil || !strings.Contains(err.Error(), "PAPERBOAT_AUDIT_LOG_DAYS") {
+		t.Fatalf("a server with plans starts with the log days set: %v", err)
 	}
 }

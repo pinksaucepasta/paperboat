@@ -34,11 +34,14 @@ func (s AuthenticatedMachineSource) CaptivePortal(ctx context.Context) bool {
 }
 
 type AuthenticatedMachineSource struct {
-	ServerURL       string
-	Auth            config.AuthSource
-	SSHLocalReady   bool
-	SSHLocalCode    string
-	HTTPClient      *http.Client
+	ServerURL     string
+	Auth          config.AuthSource
+	SSHLocalReady bool
+	SSHLocalCode  string
+	HTTPClient    *http.Client
+	// Maintenance is the server's refusal while it is under maintenance (controlbackoff.Transport.Maintenance): SSH and exec
+	// ask it because the host's own rules would admit them without the server.
+	Maintenance     func(context.Context) error
 	SourceMachineID string
 	// Account is the account the menu bar app shows (ReadAccount), from what the daemon's refresh already read; nil
 	// on a computer without the app. It asks the server only for the Team Inbox counts, when readInbox says so.
@@ -61,6 +64,11 @@ func (s AuthenticatedMachineSource) IssuePeerStream(ctx context.Context, request
 	}
 	if err := api.ValidateWorkspaceSelector(request.Workspace); err != nil {
 		return request, err
+	}
+	if s.Maintenance != nil {
+		if err := s.Maintenance(ctx); err != nil {
+			return request, err
+		}
 	}
 	var expires time.Time
 	var token string
@@ -155,19 +163,19 @@ func (s AuthenticatedMachineSource) ListCompletionItems(ctx context.Context, mac
 	}
 	client := api.New(s.ServerURL, credential, s.HTTPClient)
 	items := machineCompletionItems(machines)
-	// Machine names complete even when the preview or session lists cannot be read: those lists are
+	// Machine names complete even when the temporary tunnel or session lists cannot be read: those lists are
 	// only added to them. The failure is still returned for the refresh to report.
-	var previews []localapi.CompletionItem
+	var leases []localapi.CompletionItem
 	var partial error
 	var wait sync.WaitGroup
 	wait.Go(func() {
-		previews, partial = previewCompletionItems(ctx, client, machines, maximumCompletionItems-len(items))
+		leases, partial = tunnelCompletionItems(ctx, client, machines, maximumCompletionItems-len(items))
 	})
 	// One catalog page for the caller's own sessions on every machine, stored rows only: listing
 	// each machine separately cost N requests per daemon per refresh (O(N²) across an account).
 	sessions, err := client.SharedTerminalSessionsFiltered(ctx, url.Values{"owner": {"mine"}, "closed": {"false"}})
 	wait.Wait()
-	items = append(items, previews...)
+	items = append(items, leases...)
 	if err != nil {
 		partial = errors.Join(partial, inventorySourceFailure("completion_list", err))
 	}

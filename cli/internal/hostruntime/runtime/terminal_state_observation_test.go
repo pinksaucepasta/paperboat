@@ -129,9 +129,19 @@ func TestRuntimeObservationAppliesTerminalSessionOrders(t *testing.T) {
 	if err := s.Send(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	want := []reported{{"ts_closed", "closed"}, {"ts_kept", "running"}}
+	want := []reported{{"ts_closed", "closed"}, {"ts_kept", "running"}, {"ts_deleted", "deleted"}}
 	if len(reports) != 2 || !slices.Equal(reports[1], want) {
 		t.Fatalf("reports = %+v, want a second report right away with %+v", reports, want)
+	}
+	// A session still being deleted is not named as deleted yet.
+	terminals = fakeTerminalList{{ID: "ts_deleting", State: session.Deleted}}
+	if snapshot, err := s.snapshot(context.Background(), 0); err != nil || strings.Contains(string(snapshot.body), "ts_deleting") {
+		t.Fatalf("a session being deleted is reported: %s, %v", snapshot.body, err)
+	}
+	// A list that could not be read says nothing.
+	terminals = nil
+	if snapshot, err := s.snapshot(context.Background(), 0); err != nil || !strings.Contains(string(snapshot.body), `"terminal_sessions":null`) {
+		t.Fatalf("a failed list is reported as %s, %v", snapshot.body, err)
 	}
 	// The last session is deleted too: the host still says so ([]), so the server can settle the delete.
 	terminals = fakeTerminalList{}
@@ -154,16 +164,52 @@ func (*stuckTerminals) Close(context.Context, string) (session.Snapshot, error) 
 	return session.Snapshot{}, nil
 }
 
+// leftOutTerminals is ordered to delete only sessions the list left out, which the router's Close does not find.
+type leftOutTerminals struct{ stuckTerminals }
+
+func (*leftOutTerminals) Close(_ context.Context, id string) (session.Snapshot, error) {
+	if id == "ts_dead" { // its process has ended and cannot be started
+		return session.Snapshot{}, session.ErrOwnerUnavailable
+	}
+	return session.Snapshot{}, session.ErrSessionUnknown
+}
+
+func (f *leftOutTerminals) Delete(id string) error {
+	if id == "ts_failing" {
+		return session.ErrOwnerUnavailable
+	}
+	return f.fakeTerminalList.Delete(id)
+}
+
 func (f *stuckTerminals) List() []session.Snapshot { return f.fakeTerminalList[:1] }
 
 // Orders never hold back the rest of the answer: a shell that will not end still lets the heartbeat be accepted (its
-// receipt, written after the policies, exists), a session the observation did not list is not touched, and a close
-// that changes nothing on the server is sent again at most once, not in a loop.
+// receipt, written after the policies, exists), a close that changes nothing on the server is sent again at most once, not
+// in a loop. A session the observation did not list is not closed, but deleted, and that is reported once; so is one the
+// host does not have, and not one whose delete failed.
 func TestRuntimeObservationTerminalOrdersNeverHoldBackTheAnswer(t *testing.T) {
 	sends := 0
+	var deleted [][]string
+	orderOnce := false
+	orders := []map[string]string{{"id": "ts_a", "action": "close"}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sends++
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"terminal_session_orders": []map[string]string{{"id": "ts_a", "action": "close"}, {"id": "ts_unlisted", "action": "delete"}}}})
+		var body struct {
+			TerminalSessions []struct{ ID, State string } `json:"terminal_sessions"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		var named []string
+		for _, terminal := range body.TerminalSessions {
+			if terminal.State == "deleted" {
+				named = append(named, terminal.ID)
+			}
+		}
+		slices.Sort(named)
+		deleted = append(deleted, named)
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"terminal_session_orders": orders}})
+		if orderOnce {
+			orders = nil
+		}
 	}))
 	defer server.Close()
 	sender := func(terminals interface {
@@ -183,6 +229,7 @@ func TestRuntimeObservationTerminalOrdersNeverHoldBackTheAnswer(t *testing.T) {
 		t.Fatalf("receipt %v after %d sends; want the heartbeat accepted once", err, sends)
 	}
 	sends = 0
+	orders = append(orders, map[string]string{"id": "ts_unlisted", "action": "close"})
 	stuck := &stuckTerminals{fakeTerminalList{{ID: "ts_a", State: session.Running, Generation: 1}, {ID: "ts_unlisted", State: session.Running}}}
 	if err := sender(stuck, "").Send(context.Background()); err != nil {
 		t.Fatal(err)
@@ -191,7 +238,21 @@ func TestRuntimeObservationTerminalOrdersNeverHoldBackTheAnswer(t *testing.T) {
 		t.Fatalf("%d sends for a close the server keeps ordering; want the observation and one report after it", sends)
 	}
 	if len(stuck.fakeTerminalList) != 2 {
-		t.Fatalf("a session the observation did not list was deleted: %+v", stuck.fakeTerminalList)
+		t.Fatalf("an unlisted session ordered closed was deleted: %+v", stuck.fakeTerminalList)
+	}
+
+	sends, deleted, orderOnce = 0, nil, true
+	orders = []map[string]string{{"id": "ts_unlisted", "action": "delete"}, {"id": "ts_gone", "action": "delete"}, {"id": "ts_failing", "action": "delete"}, {"id": "ts_dead", "action": "delete"}}
+	leftOut := &leftOutTerminals{stuckTerminals{fakeTerminalList{{ID: "ts_a", State: session.Running, Generation: 1}, {ID: "ts_unlisted", State: session.Closed}, {ID: "ts_failing", State: session.Closed}, {ID: "ts_dead", State: session.Closed}}}}
+	s := sender(leftOut, "")
+	if err := s.Send(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(leftOut.fakeTerminalList) != 2 || sends != 2 || deleted[0] != nil || !slices.Equal(deleted[1], []string{"ts_dead", "ts_gone", "ts_unlisted"}) {
+		t.Fatalf("%d sends name %v as deleted, the host keeps %+v; want ts_unlisted and ts_dead deleted, and named with ts_gone in the second", sends, deleted, leftOut.fakeTerminalList)
+	}
+	if snapshot, err := s.snapshot(context.Background(), 0); err != nil || strings.Contains(string(snapshot.body), `"deleted"`) {
+		t.Fatalf("deleted terminals are named again: %s, %v", snapshot.body, err)
 	}
 }
 

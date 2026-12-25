@@ -49,7 +49,10 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
     expect(find.text('report.pdf'), findsOneWidget);
-    expect(find.text('1.5 KB · 5 min ago · from nas'), findsOneWidget);
+    expect(
+      find.text('1.5 KB · 5 minutes ago · from nas · only in Paperboat'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('report.pdf'));
     await settle(tester);
@@ -69,7 +72,7 @@ void main() {
     await openFiles(tester);
     expect(find.text('13 files'), findsOneWidget);
     await tester.enterText(
-      find.widgetWithText(TextField, 'Search received files'),
+      find.widgetWithText(TextField, 'Search files'),
       'report',
     );
     await settle(tester);
@@ -77,26 +80,76 @@ void main() {
     expect(find.text('log-0.txt'), findsNothing);
     expect(find.text('Showing 1 of 13 files'), findsOneWidget);
     await tester.enterText(
-      find.widgetWithText(TextField, 'Search received files'),
+      find.widgetWithText(TextField, 'Search files'),
       'zzz',
     );
     await settle(tester);
-    expect(find.text('No files match this search'), findsOneWidget);
+    expect(find.text('No files match “zzz”'), findsOneWidget);
   });
 
-  testWidgets('a received file can be saved to the device', (tester) async {
-    final core = FakeCore()..onInbox = () async => InboxList([report]);
-    await pumpApp(tester, core);
-    await openFiles(tester);
-    await tester.tap(find.byTooltip('Actions for report.pdf'));
-    await settle(tester);
-    await tester.tap(find.text('Save to phone'));
-    await settle(tester);
-    expect(core.calls, contains('inbox.save f1'));
-    expect(
-      find.text('Saved to Downloads/Paperboat as saved-f1'),
-      findsOneWidget,
-    );
+  testWidgets(
+    'a received file says where it is, and Delete file says from where',
+    (tester) async {
+      const saved = InboxFile(
+        id: 'content://media/7',
+        name: 'photo.jpg',
+        size: 10,
+        folder: 'Downloads/Paperboat',
+      );
+      final core = FakeCore()..onInbox = () async => const InboxList([saved]);
+      await pumpApp(tester, core);
+      await openFiles(tester);
+      expect(find.text('10 B · Downloads/Paperboat'), findsOneWidget);
+      await tester.tap(find.byTooltip('Actions for photo.jpg'));
+      await settle(tester);
+      expect(find.text('Save to phone'), findsNothing);
+      await tester.tap(find.text('Delete'));
+      await settle(tester);
+      expect(
+        find.text('Deleted photo.jpg from Downloads/Paperboat'),
+        findsOneWidget,
+      );
+      expect(core.calls, isNot(contains('inbox.delete content://media/7')));
+      await tester.tap(find.text('Undo'));
+      await settle(tester);
+      expect(find.text('photo.jpg'), findsOneWidget);
+    },
+  );
+
+  for (final (fix, button, call) in [
+    ('folder', 'Choose folder', 'files.chooseSaveFolder'),
+    ('storage', 'Allow', 'inbox.saveAgain'),
+    ('retry', 'Try again', 'inbox.saveAgain'),
+  ]) {
+    testWidgets('files that could not be saved say why and offer $button', (
+      tester,
+    ) async {
+      final core = FakeCore()
+        ..onInbox = () async => InboxList(
+          [report],
+          unsaved: (count: 1, message: 'This is why.', fix: fix),
+        );
+      await pumpApp(tester, core);
+      await openFiles(tester);
+      expect(find.text('1 file is only in Paperboat'), findsOneWidget);
+      expect(find.text('This is why.'), findsOneWidget);
+      await tester.tap(find.text(button));
+      await settle(tester);
+      expect(core.calls, contains(call));
+    });
+  }
+
+  test('inbox.list says where each file is and what is not saved', () {
+    final list = InboxList.fromJson({
+      'files': [
+        {'id': 'a', 'name': 'a', 'folder': 'Photos'},
+        {'id': 'b', 'name': 'b'},
+      ],
+      'unsaved': {'count': 1, 'message': 'why', 'fix': 'folder'},
+    });
+    expect(list.files.map((f) => f.folder), ['Photos', null]);
+    expect(list.unsaved, (count: 1, message: 'why', fix: 'folder'));
+    expect(InboxList.fromJson(const {'files': []}).unsaved, isNull);
   });
 
   testWidgets('an Inbox that cannot load offers Retry', (tester) async {
@@ -127,7 +180,7 @@ void main() {
       await settle(tester);
       expect(find.text('nas'), findsOneWidget);
       expect(find.text('Pixel'), findsOneWidget);
-      expect(find.text('Closed · last seen 2 h ago'), findsOneWidget);
+      expect(find.text('Last seen 2 hours ago'), findsOneWidget);
       for (final (name, open) in [('Pixel', true), ('Tablet', false)]) {
         final dot = find.descendant(
           of: find.ancestor(of: find.text(name), matching: find.byType(Row)),
@@ -199,7 +252,7 @@ void main() {
     expect(find.text('Send photo.jpg to'), findsOneWidget);
     expect(find.text('nas'), findsOneWidget);
     expect(find.text('laptop'), findsOneWidget);
-    expect(find.text('Last seen 3 h ago'), findsOneWidget);
+    expect(find.text('Last seen 3 hours ago'), findsOneWidget);
 
     await tester.tap(find.text('nas'));
     await settle(tester);
@@ -231,7 +284,7 @@ void main() {
 
     core.emit(TransferEvent(transfer(TransferPhase.cancelled)));
     await settle(tester);
-    expect(find.text('To nas · Cancelled'), findsOneWidget);
+    expect(find.text('To nas · Canceled'), findsOneWidget);
     await tester.tap(find.byTooltip('Retry transfer'));
     await settle(tester);
     expect(core.calls, contains('files.retry t1'));
@@ -258,7 +311,7 @@ void main() {
     expect(find.text(reason), findsOneWidget);
     await tester.tap(find.text('Copy details'));
     await settle(tester);
-    expect(find.text('Copied error details'), findsOneWidget);
+    expect(find.text('Error details copied'), findsOneWidget);
   });
 
   testWidgets('no receiving error, no card', (tester) async {

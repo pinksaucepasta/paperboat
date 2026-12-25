@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 type VaultLayerCoordinate = vaultprotocol.VaultLayerCoordinate
@@ -80,6 +81,7 @@ func parseVaultLayer(raw []byte, issuer string, writer PasswordVaultMetadata) (v
 
 // Workspace membership authorizes shared Team injection. It never grants access
 // to another member's private layers or adds terminal/SSH execution authority.
+// It asks for no SSO sign-in: hosts and recipients pass it too. A person acts through authorizeVaultScopeTx.
 func requireVaultWorkspaceMemberTx(ctx context.Context, tx *db.Tx, account, workspace string) error {
 	var active, paid bool
 	if !validIdentifier(account) || !validIdentifier(workspace) || workspace == "personal" {
@@ -258,13 +260,13 @@ func machineWorkspaceTx(ctx context.Context, tx *db.Tx, machineOwner, machine st
 	return workspace, err
 }
 
-// VaultHostLayerContext is VaultLayerContext for a launch the host asks about. A team workspace is the one the client
+// VaultHostLayerContext is layerContext for a launch the host asks about. A team workspace is the one the client
 // selected (`pb --workspace`) on a launch admitted from the host's standing rule, so it is checked here: the actor needs an
 // active exec or terminal grant on this machine in that team (the grant also fixes which team may own the machine).
-// "personal" and empty keep their meaning in VaultLayerContext.
+// "personal" and empty keep their meaning in layerContext.
 func (s *Service) VaultHostLayerContext(ctx context.Context, machineOwner, machine, actor, workspace string) (VaultLayerContext, error) {
 	if workspace == "" || workspace == "personal" || !validIdentifier(actor) || !validIdentifier(workspace) {
-		return s.VaultLayerContext(ctx, machineOwner, machine, actor, workspace)
+		return s.layerContext(ctx, machineOwner, machine, actor, workspace)
 	}
 	var granted bool
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -276,13 +278,28 @@ func (s *Service) VaultHostLayerContext(ctx context.Context, machineOwner, machi
 	if err != nil {
 		return VaultLayerContext{WorkspaceID: workspace, ActorAccountID: actor, MachineID: machine, Layers: []VaultLayerDelivery{}}, err
 	}
-	return s.VaultLayerContext(ctx, machineOwner, machine, actor, workspace)
+	return s.layerContext(ctx, machineOwner, machine, actor, workspace)
 }
 
-// VaultLayerContext is what a host launch gets for (workspace, actor). An empty workspace means the machine's own (a launch
+// VaultLayerContext is layerContext for the person actor themself, who needs the SSO sign-in of a team they name.
+func (s *Service) VaultLayerContext(ctx context.Context, machineOwner, machine, actor, workspace string) (VaultLayerContext, error) {
+	if workspace != "" && workspace != "personal" {
+		if err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			if err := requireVaultWorkspaceMemberTx(ctx, tx, actor, workspace); err != nil {
+				return err
+			}
+			return teams.SSOGuardTx(ctx, tx, workspace, actor)
+		}); err != nil {
+			return VaultLayerContext{WorkspaceID: workspace, ActorAccountID: actor, MachineID: machine, Layers: []VaultLayerDelivery{}}, err
+		}
+	}
+	return s.layerContext(ctx, machineOwner, machine, actor, workspace)
+}
+
+// layerContext is what a host launch gets for (workspace, actor). An empty workspace means the machine's own (a launch
 // the host admitted from its standing rule names no workspace): the server picks it from the machine record, then applies the
 // same membership checks as for a named one, so personal ENV never reaches a team machine and a non-member gets none.
-func (s *Service) VaultLayerContext(ctx context.Context, machineOwner, machine, actor, workspace string) (VaultLayerContext, error) {
+func (s *Service) layerContext(ctx context.Context, machineOwner, machine, actor, workspace string) (VaultLayerContext, error) {
 	if workspace == "" {
 		err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
 			workspace, err = machineWorkspaceTx(ctx, tx, machineOwner, machine)

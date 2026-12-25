@@ -54,8 +54,8 @@ func edgeRegions(hosted []api.HostedEdge, own []api.SelfhostInstallation) []edge
 }
 
 func edgeCommand() *cobra.Command {
-	root := &cobra.Command{Use: "edge", Short: "Inspect the regions tunnels and previews are served from", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error { return command.Help() }}
-	list := &cobra.Command{Use: "list", Short: "List the regions tunnels and previews are served from", Long: `List the regions tunnels and previews are served from for the active
+	root := &cobra.Command{Use: "edge", Short: "Inspect the regions tunnels are served from", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error { return command.Help() }}
+	list := &cobra.Command{Use: "list", Short: "List the regions tunnels are served from", Long: `List the regions tunnels are served from for the active
 workspace. Managed-only mode lists Paperboat's regions. Self-hosted-only mode
 lists only your own servers, one row per server under the region you gave it,
 including ones that are currently unavailable. It never falls back to

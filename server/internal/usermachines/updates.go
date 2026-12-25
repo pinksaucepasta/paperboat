@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"regexp"
 	"strings"
 	"time"
@@ -111,7 +112,7 @@ func ValidateUpdateObservation(o UpdateObservation, now time.Time) error {
 		if !updateCodePattern.MatchString(o.ErrorCode) {
 			return ErrUpdateObservationInvalid
 		}
-	} else if o.ErrorCode != "" {
+	} else if o.ErrorCode != "" && (o.State != "deferred" || !updateCodePattern.MatchString(o.ErrorCode)) { // what a waiting update waits for
 		return ErrUpdateObservationInvalid
 	}
 	if !now.IsZero() && o.ObservedAt.After(now.UTC().Add(5*time.Minute)) {
@@ -141,7 +142,9 @@ func (s *Service) RecordUpdateObservation(ctx context.Context, environmentID, us
 	}
 	// Lock the installation before reading its observation, which may not exist yet.
 	// Every reporter for this machine sees the previous report and the current generation.
-	return s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	var replaced *dbsqlc.UserMachineUpdateObservation
+	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		replaced = nil // of an attempt that is repeated
 		var generation int64
 		err := tx.QueryRow(ctx, `SELECT installation_generation FROM user_machines
 WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL FOR NO KEY UPDATE`, userMachineID, environmentID).Scan(&generation)
@@ -198,12 +201,21 @@ WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL FOR NO KEY UPDATE`, use
 			WorkerGeneration: int64(observation.WorkerGeneration), OsBootID: observation.OSBootID,
 			RollbackCount: int64(observation.RollbackCount), ObservedAt: observation.ObservedAt.UTC(), PayloadHash: payloadHash,
 		})
+		if current.WorkerGeneration != int64(observation.WorkerGeneration) || current.CurrentVersion != observation.CurrentVersion {
+			replaced = &current
+		}
 		// Only what the machine list shows of an update moves its topic: the periodic rewrite of the same state does not.
 		if err != nil || current.State == observation.State && current.CurrentVersion == observation.CurrentVersion && current.TargetVersion.String == observation.TargetVersion && current.ErrorCode.String == observation.ErrorCode {
 			return err
 		}
 		return machineevents.PublishMachineUpdate(ctx, tx, userMachineID)
 	})
+	if err == nil && replaced != nil {
+		slog.InfoContext(ctx, "machine worker replaced", "machine_id", userMachineID,
+			"old_worker_generation", replaced.WorkerGeneration, "worker_generation", observation.WorkerGeneration,
+			"old_version", replaced.CurrentVersion, "version", observation.CurrentVersion)
+	}
+	return err
 }
 
 func (s *Service) GetUpdateObservation(ctx context.Context, userID, userMachineID string) (UpdateObservation, error) {
@@ -260,7 +272,7 @@ func (s *Service) FleetUpdateSummary(ctx context.Context, userID string, options
   WHERE t.team_id=$4 AND t.deleted_at IS NULL AND NOT t.suspended
    AND member.account_id=$1 AND member.active)
   AND ((m.owner_team_id=$4 AND machine_management_allowed($1,m.id))
-   OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) capability
+   OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) capability
     WHERE team_machine_capability_allowed($1,$4,m.id,capability)))))
  AND ($2='' OR position(lower($2) in lower(m.id||' '||m.alias))>0)
  AND ($3='' OR coalesce(o.state,'not_reporting')=$3)`
@@ -375,7 +387,7 @@ func (s *Service) RequestMaintenanceApproval(ctx context.Context, userID, userMa
 		if s.audit == nil {
 			return nil
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.maintenance_approval_requested", ResourceType: "user_machine_maintenance_approval", ResourceID: row.ID, IdempotencyKey: "user_machine.maintenance_approval_requested:" + row.ID, Metadata: map[string]any{"machine_id": userMachineID, "action": action, "target_version": targetVersion}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.update_requested", ResourceType: "user_machine_maintenance_approval", ResourceID: row.ID, IdempotencyKey: "machine.update_requested:" + row.ID, Metadata: map[string]any{"machine_id": userMachineID, "action": action, "target_version": targetVersion}})
 	})
 	return result, err
 }
@@ -457,7 +469,7 @@ func (s *Service) DecideMaintenanceApproval(ctx context.Context, userID, userMac
 		if s.audit == nil {
 			return nil
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.maintenance_approval_decided", ResourceType: "user_machine_maintenance_approval", ResourceID: row.ID, IdempotencyKey: "user_machine.maintenance_approval_decided:" + row.ID + ":" + decision, Metadata: map[string]any{"machine_id": userMachineID, "decision": decision, "target_version": row.TargetVersion}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.update_answered", ResourceType: "user_machine_maintenance_approval", ResourceID: row.ID, IdempotencyKey: "machine.update_answered:" + row.ID + ":" + decision, Metadata: map[string]any{"machine_id": userMachineID, "decision": decision, "target_version": row.TargetVersion}})
 	})
 	return result, err
 }

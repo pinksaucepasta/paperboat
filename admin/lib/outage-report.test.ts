@@ -16,7 +16,10 @@ const { outageOver, reportOutage, useOutageSink } = await import("@/lib/outage-r
 let clock = 0
 const realFetch = globalThis.fetch
 let answer: (url: string) => Promise<Response>
-const refused = () => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED", message: "connect 10.0.0.7:8080" } }))
+const refused = () =>
+  Promise.reject(
+    Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED", message: "connect 10.0.0.7:8080" } }),
+  )
 const context = (path: string[]) => ({ params: Promise.resolve({ path }) })
 const cookie = { cookie: "pb-operator-session=s" }
 // The routes read `nextUrl` as Next's NextRequest does.
@@ -28,7 +31,10 @@ const signedIn = () => Response.json({ data: { role: "admin", mfa: "verified" } 
 beforeEach(() => {
   events.length = 0
   clock += 1e9 // each test starts long after the last one: the per-site cooldown does not carry over
-  useOutageSink((error, tags) => events.push({ error, tags }), () => clock)
+  useOutageSink(
+    (error, tags) => events.push({ error, tags }),
+    () => clock,
+  )
   for (const site of ["admin-relay", "admin-status-me", "admin-status-provider", "x"]) outageOver(site)
   globalThis.fetch = ((input: Request | URL | string) => answer(String(input))) as unknown as typeof fetch
 })
@@ -54,6 +60,51 @@ describe("one event per streak", () => {
     expect(events[0].tags).toEqual({ site: "x", cause_code: "ECONNREFUSED" })
     expect(String(events[0].error.stack)).toContain("outage-report.test.ts")
     expect(JSON.stringify([events[0].error, events[0].tags])).not.toContain("10.0.0.7")
+  })
+})
+
+describe("the problems of our own production", () => {
+  const mute = (origin: string, seq = "7") =>
+    status.POST(
+      new Request(`https://admin.example.test/api/status/problems/${seq}/mute`, {
+        method: "POST",
+        headers: { ...cookie, origin },
+        body: '{"muted":true}',
+      }) as never,
+      context(["problems", seq, "mute"]),
+    )
+  const as = (role: string, calls: string[]) => (url: string) => {
+    calls.push(url)
+    return Promise.resolve(
+      url.endsWith("/v1/operator/me")
+        ? Response.json({ data: { role, mfa: "verified" } })
+        : Response.json({ open: [], at: 1 }),
+    )
+  }
+
+  test("admin and operations read them; support and billing never reach the service", async () => {
+    for (const [role, code] of [
+      ["admin", 200],
+      ["operations", 200],
+      ["support", 403],
+      ["billing", 403],
+    ] as const) {
+      const calls: string[] = []
+      answer = as(role, calls)
+      const response = await status.GET(asNext("https://admin.example.test/api/status/problems"), context(["problems"]))
+      expect(response.status).toBe(code)
+      expect(calls.includes("https://status.example.test/api/admin/problems")).toBe(code === 200)
+    }
+  })
+
+  test("muting needs the panel's own origin and a problem's number", async () => {
+    const calls: string[] = []
+    answer = as("admin", calls)
+    expect((await mute("https://evil.example.test")).status).toBe(403)
+    expect((await mute("https://admin.example.test", "..")).status).toBe(404)
+    expect(calls).toHaveLength(0)
+    expect((await mute("https://admin.example.test")).status).toBe(200)
+    expect(calls.at(-1)).toBe("https://status.example.test/api/admin/problems/7/mute")
   })
 })
 
@@ -86,13 +137,15 @@ describe("the panel's sites", () => {
   })
 
   test("a status service that answers a fault is reported once, a 4xx is not", async () => {
-    answer = (url) => Promise.resolve(url.includes("/v1/operator/me") ? signedIn() : Response.json({ error: "boom" }, { status: 500 }))
+    answer = (url) =>
+      Promise.resolve(url.includes("/v1/operator/me") ? signedIn() : Response.json({ error: "boom" }, { status: 500 }))
     for (let i = 0; i < 200; i++) expect((await statusState()).status).toBe(500)
     expect(events).toHaveLength(1)
     expect(events[0].error.message).toContain("admin-status-provider")
     events.length = 0
     outageOver("admin-status-provider")
-    answer = (url) => Promise.resolve(url.includes("/v1/operator/me") ? signedIn() : Response.json({ error: "bad" }, { status: 400 }))
+    answer = (url) =>
+      Promise.resolve(url.includes("/v1/operator/me") ? signedIn() : Response.json({ error: "bad" }, { status: 400 }))
     expect((await statusState()).status).toBe(400)
     expect(events).toHaveLength(0)
   })
@@ -117,19 +170,24 @@ describe("flapping and hang-ups", () => {
       return refused()
     }
     const url = "https://admin.example.test/api/v1/operator/me"
-    const request = Object.assign(new Request(url, { headers: cookie, signal: controller.signal }), { nextUrl: new URL(url) }) as never
+    const request = Object.assign(new Request(url, { headers: cookie, signal: controller.signal }), {
+      nextUrl: new URL(url),
+    }) as never
     expect((await relay.GET(request, context(["operator", "me"]))).status).toBe(502)
     expect(events).toHaveLength(0)
   })
 
   test("a status service that answers 4xx ends its streak", async () => {
-    answer = (url) => Promise.resolve(url.includes("/v1/operator/me") ? signedIn() : Response.json({ error: "boom" }, { status: 500 }))
+    answer = (url) =>
+      Promise.resolve(url.includes("/v1/operator/me") ? signedIn() : Response.json({ error: "boom" }, { status: 500 }))
     await statusState()
     expect(events).toHaveLength(1)
-    answer = (url) => Promise.resolve(url.includes("/v1/operator/me") ? signedIn() : Response.json({ error: "bad" }, { status: 400 }))
+    answer = (url) =>
+      Promise.resolve(url.includes("/v1/operator/me") ? signedIn() : Response.json({ error: "bad" }, { status: 400 }))
     await statusState()
     clock += 61_000
-    answer = (url) => Promise.resolve(url.includes("/v1/operator/me") ? signedIn() : Response.json({ error: "boom" }, { status: 500 }))
+    answer = (url) =>
+      Promise.resolve(url.includes("/v1/operator/me") ? signedIn() : Response.json({ error: "boom" }, { status: 500 }))
     await statusState()
     expect(events).toHaveLength(2)
   })

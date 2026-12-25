@@ -86,3 +86,18 @@ func TestDefaultRandomGeneratorIsSafeForConcurrentUse(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestAutomaticNamesAreTheOnesNobodyChose(t *testing.T) {
+	made, err := Session(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{
+		made: true, "default": true, "shell-12": true,
+		"deploy": false, "Terminal 15": false, "calm-amber": false, "calm-amber-kitchen": false, "Calm-amber-harbor": false, "shell-x": false, "": false,
+	} {
+		if Automatic(name) != want {
+			t.Errorf("Automatic(%q) = %v", name, !want)
+		}
+	}
+}

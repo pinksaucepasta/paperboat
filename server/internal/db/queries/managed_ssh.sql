@@ -15,7 +15,7 @@ RETURNING *;
 
 -- name: ResolveMachineSSHHostKeyAuthorityForUpdate :one
 -- NO KEY UPDATE / SHARE: neither blocks the foreign-key checks (KEY SHARE) of rows that name the machine or its owner
--- (an audit row, a preview lease), which deadlocked with this lock held (prod 2026-11-20 05:55 and 06:07 IST).
+-- (an audit row, a tunnel lease), which deadlocked with this lock held (prod 2026-11-20 05:55 and 06:07 IST).
 SELECT machine.id AS user_machine_id, machine.user_id, machine.installation_generation
 FROM user_machines machine
 JOIN users owner ON owner.id = machine.user_id

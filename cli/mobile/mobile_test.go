@@ -65,6 +65,7 @@ func (f *fakePlatform) SecretDelete(string) error        { return nil }
 func (f *fakePlatform) Event(line string)                { f.events = append(f.events, line) }
 func (f *fakePlatform) TerminalOutput(string, []byte)    {}
 func (f *fakePlatform) TerminalReset(string)             {}
+func (f *fakePlatform) TerminalHistory(string, []byte)   {}
 func (f *fakePlatform) Interfaces() (string, error) {
 	if f.interfaces != "" {
 		return f.interfaces, nil
@@ -312,7 +313,13 @@ func TestServerReferenceIsTheOneShownAndReported(t *testing.T) {
 	server := supportref.New()
 	var faults []errorreport.Fault
 	t.Cleanup(errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) }))
-	shown := c.shown("signIn", failure("network", "Paperboat could not start sign-in. Check the connection and try again.", &api.APIError{Status: 400, Code: "invalid_request", SupportReference: server}))
+	refused := failure("network", "Paperboat could not start sign-in. Check the connection and try again.", &api.APIError{Status: 400, Code: "invalid_request", SupportReference: server})
+	// With reports off, as before a sign-in or on another server, the server's reference is still in the server's log.
+	if quiet := c.shown("signIn", refused); quiet.reference != server || len(faults) != 0 {
+		t.Fatalf("reports off: shown %q, %d reported; want the server's %q and none", quiet.reference, len(faults), server)
+	}
+	allowReports(t)
+	shown := c.shown("signIn", refused)
 	if shown.reference != server {
 		t.Fatalf("shown reference %q, want the server's %q", shown.reference, server)
 	}
@@ -341,6 +348,7 @@ func TestServerReferenceIsTheOneShownAndReported(t *testing.T) {
 // wrong" after picking a file, with nothing to look up).
 func TestShownErrorsNameTheStepAndCarryAReference(t *testing.T) {
 	c := testCore(t)
+	allowReports(t)
 	unexpected := c.shown("terminal", syscall.EIO)
 	if !strings.HasPrefix(unexpected.text(), "Opening the terminal failed.") || !strings.Contains(unexpected.text(), "Support reference: support_") {
 		t.Fatalf("unexpected failure: %q", unexpected.text())
@@ -401,6 +409,7 @@ func TestEveryShownReferenceHasAnEvent(t *testing.T) {
 	sent := &sentEvents{}
 	defer errorreport.Install(errorreport.NewReporterOn(sent))()
 	c := testCore(t)
+	allowReports(t)
 	for _, area := range []string{"terminal", "files"} {
 		shown := c.shown(area, connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "Retry.", syscall.ETIMEDOUT))
 		if shown.reference == "" {
@@ -421,6 +430,7 @@ func TestEveryShownReferenceHasAnEvent(t *testing.T) {
 
 func TestFailureStreakIsReportedOnce(t *testing.T) {
 	c := testCore(t)
+	allowReports(t)
 	broken := failure("server", "Paperboat could not list the Inbox.", syscall.EIO)
 	sent := 0
 	for range 5 {
@@ -580,7 +590,7 @@ func TestChosenServerOnlyPinsItsOwnDomain(t *testing.T) {
 // the device once compared with "active", so no machine ever offered a terminal or took files (pbvm2, 2026-12-15).
 func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 	// One machine exactly as the test server listed it to its account.
-	const listed = `{"permissions":["terminal","exec","managed_ssh","files","preview_manage","tunnel_manage","private_access"],
+	const listed = `{"permissions":["terminal","exec","managed_ssh","files","tunnel_manage","private_access"],
 		"id":"machine_83d685c7","alias":"mobiletest-m1","state":"online","online":true,"platform":"linux",
 		"capabilities":{"file_receive":{"configured":true,"observed":true},"terminal_host":{"configured":true,"observed":true}},
 		"assigned_ip":"127.100.1.1"}`
@@ -812,6 +822,7 @@ func TestVPNStateNamesPrivateDNS(t *testing.T) {
 // reference, gone once a collection connects again or the account signs out.
 func TestReceiveFailureShowsInTheInboxWithItsStep(t *testing.T) {
 	c := testCore(t)
+	allowReports(t)
 	c.receiveFailed(t.Context(), connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "This phone tries again on its own.", syscall.ETIMEDOUT))
 	listed, err := c.inboxList(nil)
 	if err != nil {

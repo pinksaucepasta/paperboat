@@ -4,7 +4,7 @@ Show tunnel health
 
 ### Synopsis
 
-Show current health for one durable tunnel, by ID or name. A route that is configured is not
+Show current health for one tunnel, by ID or name. A route that is configured is not
 necessarily ready to serve. --watch keeps refreshing every --interval (250ms to 1m, default 1s)
 until interrupted.
 
@@ -42,5 +42,5 @@ pb tunnel status <tunnel> [flags]
 
 ### SEE ALSO
 
-* [pb tunnel](pb_tunnel.md)	 - Share a port on an address that stays the same
+* [pb tunnel](pb_tunnel.md)	 - Share a local app, and manage every link you made
 

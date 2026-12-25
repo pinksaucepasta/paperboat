@@ -939,8 +939,7 @@ class WindowsUninstallParent(unittest.TestCase):
         batch = g33.uninstall_parent_batch(r'C:\Program Files\Paperboat\bin\pb.exe', r'C:\w\receipt.json',
                                            r'C:\w\rc.txt', r'C:\w\release')
         lines = batch.splitlines()
-        self.assertIn(r'"C:\Program Files\Paperboat\bin\pb.exe" uninstall --confirmation "UNINSTALL PAPERBOAT" '
-                      r'--hostname "%COMPUTERNAME%" --json > "C:\w\receipt.json" 2>&1', lines)
+        self.assertIn(r'"C:\Program Files\Paperboat\bin\pb.exe" uninstall --yes --json > "C:\w\receipt.json" 2>&1', lines)
         # the exit code is read on the next line, so it is the uninstall's, and the wait follows it
         self.assertEqual(lines[2], r'echo %ERRORLEVEL%>"C:\w\rc.txt"')
         self.assertIn(r'if exist "C:\w\release" goto pbe2e-done', lines)

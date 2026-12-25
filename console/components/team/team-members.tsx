@@ -1,18 +1,39 @@
 "use client"
 
-import { CaretDownIcon, CrownSimpleIcon, SignOutIcon, UserMinusIcon } from "@phosphor-icons/react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { StatusDot } from "@/components/status-dot"
+import { HoverTip } from "@/components/hover-tip"
+import {
+  CaretDownIcon,
+  CopyIcon,
+  CrownSimpleIcon,
+  DotsThreeVerticalIcon,
+  SignOutIcon,
+  UserMinusIcon,
+  WarningCircleIcon,
+} from "@phosphor-icons/react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { useState } from "react"
-import { meQuery, useApiQuery, useWorkspace, workspacesQuery, type Me, type Workspace } from "@/lib/api"
-import { billingKey, billingQuery, notLiveTitle, seatsUsedLabel } from "@/lib/billing"
+import { toast } from "sonner"
+import { useFeature } from "@/lib/features"
+import {
+  clientConfigQuery,
+  meQuery,
+  useApiQuery,
+  useWorkspace,
+  workspacesQuery,
+  type Me,
+  type Workspace,
+} from "@/lib/api"
+import { billingKey, useBilling, notLiveTitle, seatsUsedLabel } from "@/lib/billing"
 import {
   changeTeamMachine,
   assignableRoles,
   cancelInvitation,
   resendInvitation,
   memberEmails,
+  memberNames,
   roleDescriptions,
   roleLabels,
   roleOrder,
@@ -27,44 +48,46 @@ import {
 } from "@/lib/teams"
 import { setWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
+import { copyText } from "@/lib/clipboard"
 import { CopyButton } from "@/components/copy-button"
-import { InviteDialog } from "@/components/team/invite-dialog"
-import { TeamConfigDefault } from "@/components/team/team-config-default"
+import { InvitationLinks, InviteDialog } from "@/components/team/invite-dialog"
 import { TeamSecurity } from "@/components/team/team-security"
-import { RecordingSettings } from "@/components/recordings/recording-settings"
 import { TeamStorage } from "@/components/team/team-storage"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { Time } from "@/components/time"
 import { MachineAccess } from "@/components/team/machine-access"
-import { DangerZone as DangerZonePanel, Section, SettingRow } from "@/components/section"
+import { DangerRow, DangerZone as DangerZonePanel, Section } from "@/components/section"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { LoadError } from "@/components/load-error"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { Button } from "@/components/button"
+import { Input } from "@/components/input"
+import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Switch } from "@/components/ui/switch"
 import { ListSkeleton, TableRowsSkeleton } from "@/components/skeletons"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { ListHead, ListRow, ListTable } from "@/components/list-table"
+import { PageTitle } from "@/components/page-main"
 
 /**
  * Who can do what, from the server's rules (teams/service.go Mutate, teams-business.md). A member
  * managed by the company directory changes role only through the directory, and can always leave.
  */
-function permissions(actor: TeamRole, target: TeamMember, you: boolean) {
+function permissions(actor: TeamRole, target: TeamMember, you: boolean, sells: boolean) {
   const owner = actor === "owner"
   const managed = Boolean(target.directory_managed)
-  const roles = you || managed ? [] : assignableRoles(actor, target.role)
+  const roles = you || managed ? [] : assignableRoles(actor, target.role, sells)
   return {
     roles,
     transfer: owner && !you && !managed,
@@ -84,22 +107,19 @@ function useRefreshTeam(teamId: string) {
     ])
 }
 
-type TeamTab = "members" | "security" | "recordings" | "storage"
-const tabTitles = { members: "Members", security: "Security", recordings: "Recordings", storage: "Storage" }
+type TeamTab = "members" | "security" | "storage"
+const tabTitles = { members: "Members", security: "Security", storage: "Storage" }
 
-/**
- * The tabs a role sees. Security (SSO, directory) and recording settings are for the owner and admins to change and
- * auditors to see; the team's bucket is for the owner and admins only.
- */
-function teamTabs(role: TeamRole): TeamTab[] {
-  if (role === "owner" || role === "admin")
-    return teamLive.security ? ["members", "security", "recordings", "storage"] : ["members", "recordings", "storage"]
-  if (role === "auditor") return teamLive.security ? ["members", "security", "recordings"] : ["members", "recordings"]
+/** The tabs a role sees. Security (SSO, directory) is for the owner, admins and auditors; the bucket for owner and admins. */
+function teamTabs(role: TeamRole, sso: boolean): TeamTab[] {
+  const security: TeamTab[] = teamLive.security && sso ? ["security"] : []
+  if (role === "owner" || role === "admin") return ["members", ...security, "storage"]
+  if (role === "auditor") return ["members", ...security]
   return ["members"]
 }
 
 function TeamTabs({ team, role, tab }: { team: string; role: TeamRole; tab: TeamTab }) {
-  const tabs = teamTabs(role)
+  const tabs = teamTabs(role, useFeature("team_sso"))
   if (tabs.length < 2) return null
   return (
     <div className="-mb-4">
@@ -119,8 +139,9 @@ function TeamTabs({ team, role, tab }: { team: string; role: TeamRole; tab: Team
 export function TeamManage({ workspace }: { workspace: Workspace }) {
   const team = useApiQuery(teamQuery(workspace.id))
   const invitations = useApiQuery(teamInvitationsQuery(workspace.id))
-  const billing = useApiQuery(billingQuery(workspace))
+  const billing = useBilling(workspace)
   const me = useApiQuery(meQuery)
+  const sso = useFeature("team_sso")
   const [view, setView] = useShellState<"members" | "invitations">("team/team-members.tsx:view", "members")
   const [search, setSearch] = useShellState("team/team-members.tsx:search", "")
   const [inviting, setInviting] = useShellState("team/team-members.tsx:inviting", false)
@@ -133,7 +154,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
     setSeenLink(linked)
     setSearch(linked)
   }
-  const tab = tabParam === "security" || tabParam === "recordings" || tabParam === "storage" ? tabParam : "members"
+  const tab = tabParam === "security" || tabParam === "storage" ? tabParam : "members"
 
   if (team.isPending || me.isPending) return <TeamSkeleton workspace={workspace} tab={tab} />
   if (team.isError) return <LoadError what="the team" error={team.error} retry={() => team.refetch()} />
@@ -141,6 +162,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
 
   const emails = memberEmails(team.data, invitations.data)
   emails.set(me.data.id, me.data.email)
+  const names = memberNames(team.data)
   const actor = (team.data.members.find((m) => m.account_id === me.data!.id)?.role ?? "member") as TeamRole
   // Members and settings are managed by the owner and admins; billing admins and auditors only see them.
   const admin = actor === "owner" || actor === "admin"
@@ -161,45 +183,43 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   const usedSeats = billing.data?.seats_used ?? members.length
   const freeSeats = billing.data ? Math.max(0, billing.data.seats_bought - billing.data.seats_used) : undefined
   const name = team.data.display_name || team.data.team_id
-  const tabs = teamTabs(actor)
+  const tabs = teamTabs(actor, sso)
   const shows = (id: TeamTab) => tab === id && tabs.includes(id)
 
   return (
     <div className="flex flex-col gap-10">
-      <header className="flex flex-wrap items-center gap-4">
+      <header className="flex items-center gap-3">
         <TeamAvatar name={name} />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{name}</h1>
-          <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-            <span>
-              {members.length} {members.length === 1 ? "member" : "members"}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <TeamTitle team={team.data} canRename={admin && teamLive.rename} />
+          <p className="flex min-w-0 items-center gap-x-1.5 text-xs whitespace-nowrap text-muted-foreground">
+            <span className="truncate">
+              {roleLabels[actor]} · {members.length} {members.length === 1 ? "member" : "members"}
             </span>
             {seats ? (
-              <>
-                <span aria-hidden className="max-sm:hidden">·</span>
+              <span className="max-sm:hidden">
+                ·{" "}
                 <Link href="/billing" className="hover:text-foreground hover:underline">
                   {seatsUsedLabel(usedSeats, seats)}
                 </Link>
-              </>
+              </span>
             ) : null}
-            <span aria-hidden className="max-sm:hidden">·</span>
-            <span>Your role: {roleLabels[actor]}</span>
+            <TeamIdLine id={team.data.team_id} />
           </p>
         </div>
         {admin && (
-          <Button size="lg" disabled={team.data.suspended} onClick={() => setInviting(true)}>
+          <Button disabled={team.data.suspended} onClick={() => setInviting(true)}>
             Invite members
           </Button>
         )}
+        <TeamIdMenu id={team.data.team_id} />
       </header>
 
-      {team.data.suspended && <SuspendedNotice owner={actor === "owner"} />}
+      {team.data.suspended && <SuspendedNotice billing={actor === "owner" || actor === "billing"} />}
 
       <TeamTabs team={team.data.team_id} role={actor} tab={tab} />
       {shows("security") ? (
-        <TeamSecurity team={team.data} emails={emails} />
-      ) : shows("recordings") ? (
-        <RecordingSettings team={team.data} emails={emails} admin={admin} owner={actor === "owner"} />
+        <TeamSecurity team={team.data} names={names} />
       ) : shows("storage") ? (
         <TeamStorage team={team.data.team_id} admin={admin} />
       ) : (
@@ -224,15 +244,13 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
               ) : invitations.isError ? (
                 <LoadError what="invitations" error={invitations.error} retry={() => invitations.refetch()} />
               ) : (
-                <InvitationsTable team={team.data} invitations={shownInvites} emails={emails} me={me.data} />
+                <InvitationsTable team={team.data} invitations={shownInvites} names={names} me={me.data} />
               )}
             </div>
           </section>
 
-          <MachineAccess team={team.data} admin={admin} accountId={me.data.id} emails={emails} />
+          <MachineAccess team={team.data} admin={admin} accountId={me.data.id} names={names} />
 
-          {admin && <TeamSettings team={team.data} owner={actor === "owner"} />}
-          {admin && <TeamConfigDefault team={team.data.team_id} />}
           <DangerZone team={team.data} owner={actor === "owner"} />
         </>
       )}
@@ -247,19 +265,110 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   )
 }
 
+/** The team's name; an owner or admin edits it in place, like a machine's (machine-identity.tsx). */
+function TeamTitle({ team, canRename }: { team: Team; canRename: boolean }) {
+  const [editing, setEditing] = useShellState<boolean>("team/team-members.tsx:editing")
+  if (editing && canRename) return <TeamTitleEditor team={team} onDone={() => setEditing(false)} />
+  return (
+    <div className="group/title flex min-w-0 items-center gap-1">
+      <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">
+        {team.display_name || team.team_id}
+      </h1>
+      {canRename && <EditPencil label="Edit name" returned={editing === false} onClick={() => setEditing(true)} />}
+    </div>
+  )
+}
+
+function TeamTitleEditor({ team, onDone }: { team: Team; onDone: () => void }) {
+  const refresh = useRefreshTeam(team.team_id)
+  const queryClient = useQueryClient()
+  const current = team.display_name || team.team_id
+  const [name, setName] = useShellState("team/team-members.tsx:name", current)
+  const next = name.trim()
+  const rename = useMutation({
+    mutationFn: () => teamAction(team, "rename", { name: next }),
+    onSuccess: async () => {
+      await refresh()
+      await queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
+      onDone()
+    },
+  })
+  return (
+    <form
+      className="flex min-w-0 flex-col gap-1"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (next === current) onDone()
+        else if (next) rename.mutate()
+      }}
+      onKeyDown={(event) => event.key === "Escape" && !rename.isPending && onDone()}
+    >
+      <div className="flex min-w-0 items-center gap-1">
+        <Input
+          autoFocus
+          aria-label="Team name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          size={Math.max(name.length, 4)}
+          className={`${inPlaceInput} font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <InPlaceButtons pending={rename.isPending} invalid={!next} onCancel={onDone} />
+      </div>
+      {rename.isError && (
+        <p className="text-xs text-destructive">
+          <ErrorMessage error={rename.error} />
+        </p>
+      )}
+    </form>
+  )
+}
+
+/** The team's ID, for pb commands and the API: the end of the header's line, on a phone its menu. */
+function TeamIdLine({ id }: { id: string }) {
+  return (
+    <span className="flex items-center gap-1 max-lg:hidden">
+      · Team ID <span className="font-mono text-foreground">{id}</span>
+      <CopyButton value={id} label="Copy team ID" />
+    </span>
+  )
+}
+
+function TeamIdMenu({ id }: { id: string }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<Button variant="ghost" size="icon-lg" aria-label="Team menu" className="-ml-2 lg:hidden" />}
+      >
+        <DotsThreeVerticalIcon />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={async () => (await copyText(id)) && toast.success("Team ID copied")}>
+          <CopyIcon />
+          Copy team ID
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 /** A suspended team keeps its members but nothing else works (409 team_suspended on changes). */
-function SuspendedNotice({ owner }: { owner: boolean }) {
+function SuspendedNotice({ billing }: { billing: boolean }) {
+  const sells = useFeature("billing")
   return (
     <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg bg-destructive/5 px-4 py-3 text-sm dark:bg-destructive/10">
       <span className="text-destructive">
-        This team is suspended: members, machines and sharing are paused until the owner restores it.
+        This team is suspended: members, machines and sharing are paused until it is restored.
       </span>
-      {owner ? (
+      {!sells ? (
+        <span className="text-muted-foreground">Ask your admin to restore it.</span>
+      ) : billing ? (
         <Button nativeButton={false} render={<Link href="/billing" />}>
           Restore billing
         </Button>
       ) : (
-        <span className="text-muted-foreground">Ask the team owner to restore the team.</span>
+        <span className="text-muted-foreground">Ask the team’s owner or a billing admin to restore it.</span>
       )}
     </div>
   )
@@ -271,21 +380,16 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
   const admin = role === "owner" || role === "admin"
   return (
     <div className="flex flex-col gap-10">
-      <header className="flex flex-wrap items-center gap-4">
+      <header className="flex items-center gap-3">
         <TeamAvatar name={workspace.name} />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{workspace.name}</h1>
-          <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-            {/* Members, then seats: two lines on a phone, like the loaded header. */}
-            <Skeleton className="my-1 h-3 w-20" />
-            <span aria-hidden className="max-sm:hidden">·</span>
-            <Skeleton className="my-1 h-3 w-28" />
-            <span aria-hidden className="max-sm:hidden">·</span>
-            <span>Your role: {roleLabels[role]}</span>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <PageTitle>{workspace.name}</PageTitle>
+          <p className="flex items-center gap-x-1.5 text-xs text-muted-foreground">
+            {roleLabels[role]} · <Skeleton className="my-0.5 h-3 w-20" />
           </p>
         </div>
         {admin && (
-          <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+          <Button tabIndex={-1} aria-hidden className="pointer-events-none">
             Invite members
           </Button>
         )}
@@ -303,20 +407,21 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
           />
           <div className="flex flex-col gap-3">
             <ListToolbar search={{ value: "", onChange: () => {}, placeholder: "Search by name or email" }} />
-            <table className="w-full table-fixed text-sm">
+            <ListTable>
               {membersHead}
               <tbody className="divide-y divide-divider">
                 <TableRowsSkeleton
                   rows={4}
                   columns={[
-                    { bar: "w-32", second: "w-40" },
+                    { bar: "w-32" },
+                    { className: "hidden lg:table-cell", bar: "w-40" },
                     { bar: "w-16" },
                     { className: "hidden md:table-cell", bar: "w-20" },
                     { empty: true },
                   ]}
                 />
               </tbody>
-            </table>
+            </ListTable>
           </div>
         </section>
       ) : (
@@ -339,23 +444,20 @@ function TeamAvatar({ name }: { name: string }) {
 function Person({ email, name, you }: { email?: string; name?: string; you?: boolean }) {
   const label = name || email || "Pending sign-in"
   return (
-    <div className="flex min-w-0 items-center gap-3">
+    <div className="flex min-w-0 items-center gap-3" title={email}>
       <Avatar className="size-8 max-sm:hidden">
         <AvatarFallback className="bg-muted text-xs font-medium">
           {(name || email || "?").slice(0, 2).toUpperCase()}
         </AvatarFallback>
       </Avatar>
-      <div className="flex min-w-0 flex-col">
-        <span className="flex items-center gap-2 font-medium">
-          <span className="truncate">{label}</span>
-          {you && (
-            <Badge variant="secondary" className="trim-cap">
-              You
-            </Badge>
-          )}
-        </span>
-        {name && email && <span className="truncate text-xs text-muted-foreground">{email}</span>}
-      </div>
+      <span className="flex min-w-0 items-center gap-2 font-medium">
+        <span className="truncate">{label}</span>
+        {you && (
+          <Badge variant="secondary" className="trim-cap">
+            You
+          </Badge>
+        )}
+      </span>
     </div>
   )
 }
@@ -363,20 +465,20 @@ function Person({ email, name, you }: { email?: string; name?: string; you?: boo
 /** The members table's columns, the same while it loads. */
 const membersHead = (
   <>
-      <colgroup>
-        <col />
-        <col className="w-32 sm:w-36" />
-        <col className="hidden w-36 md:table-column" />
-        <col className="w-12" />
-      </colgroup>
-      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-          <th>Member</th>
-          <th>Role</th>
-          <th className="hidden md:table-cell">Joined</th>
-          <th aria-label="Actions" />
-        </tr>
-      </thead>
+    <colgroup>
+      <col />
+      <col className="hidden w-[34%] lg:table-column" />
+      <col className="w-32 sm:w-36" />
+      <col className="hidden w-36 md:table-column" />
+      <col className="w-12" />
+    </colgroup>
+    <ListHead>
+      <th>Member</th>
+      <th className="hidden lg:table-cell">Email</th>
+      <th>Role</th>
+      <th className="hidden md:table-cell">Joined</th>
+      <th aria-label="Actions" />
+    </ListHead>
   </>
 )
 
@@ -394,7 +496,7 @@ function MembersTable({
   actor: TeamRole
 }) {
   return (
-    <table className="w-full table-fixed text-sm">
+    <ListTable>
       {membersHead}
       <tbody className="divide-y divide-divider">
         {members.map((member) => (
@@ -411,7 +513,7 @@ function MembersTable({
       {members.length === 0 && (
         <caption className="caption-bottom py-12 text-sm text-muted-foreground">No members match</caption>
       )}
-    </table>
+    </ListTable>
   )
 }
 
@@ -433,7 +535,8 @@ function MemberRow({
     null,
   )
   const refresh = useRefreshTeam(team.team_id)
-  const can = permissions(actor, member, you)
+  const sells = useFeature("billing")
+  const can = permissions(actor, member, you, sells)
   const role = useMutation({
     mutationFn: (next: string) => teamAction(team, "role", { account_id: member.account_id, role: next }),
     onSuccess: refresh,
@@ -480,7 +583,7 @@ function MemberRow({
         open={confirm === "remove"}
         onOpenChange={(open) => !open && setConfirm(null)}
         title={`Remove ${who}?`}
-        description={`${who} loses access to the team’s machines, environment and config now. The seat stays in the plan until its end date and can be reused.`}
+        description={`${who} loses access to the team’s machines, environment and config now.${sells ? " The seat stays in the plan until its end date and can be reused." : ""}`}
         action="Remove"
         pending="Removing…"
         mutation={{
@@ -492,7 +595,7 @@ function MemberRow({
         open={confirm === "transfer"}
         onOpenChange={(open) => !open && setConfirm(null)}
         title={`Make ${who} the owner?`}
-        description={`${who} becomes owner with billing and delete rights. You become a member; only ${who} can give ownership back.`}
+        description={`${who} becomes owner with ${sells ? "billing and delete" : "delete"} rights. You become a member; only ${who} can give ownership back.`}
         action="Transfer ownership"
         pending="Transferring…"
         mutation={{
@@ -504,10 +607,11 @@ function MemberRow({
     </>
   )
   const row = (actions: React.ReactNode) => (
-    <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
+    <ListRow>
       <td>
         <Person email={email} name={member.display_name} you={you} />
       </td>
+      <td className="hidden truncate text-muted-foreground lg:table-cell">{member.display_name ? email : ""}</td>
       <td>
         {can.roles.length ? (
           <DropdownMenu>
@@ -546,7 +650,7 @@ function MemberRow({
         {member.joined_at ? <Time iso={member.joined_at} relative /> : "—"}
       </td>
       <td className="text-right">{actions}</td>
-    </tr>
+    </ListRow>
   )
   if (!entries.length) return row(null)
   return <RowMenus label={`Actions for ${who}`} entries={entries} dialogs={dialogs} row={row} />
@@ -555,15 +659,17 @@ function MemberRow({
 function InvitationsTable({
   team,
   invitations,
-  emails,
+  names,
   me,
 }: {
   team: Team
   invitations: TeamInvitation[]
-  emails: Map<string, string>
+  names: Map<string, string>
   me: Me
 }) {
   const refresh = useRefreshTeam(team.team_id)
+  const mailOff = useQuery(clientConfigQuery).data?.features.includes("mail") === false
+  const [link, setLink] = useState<{ email: string; url: string }>()
   const revoke = useMutation({
     mutationFn: (id: string) => cancelInvitation(team, id),
     onSuccess: refresh,
@@ -571,74 +677,83 @@ function InvitationsTable({
   })
   const resend = useMutation({
     mutationFn: (id: string) => resendInvitation(team, id),
-    onSuccess: refresh,
-    onError: (error) => errorToast("The invitation wasn’t sent again", error),
+    onSuccess: async ({ email = "", url }) => {
+      if (url) setLink({ email, url })
+      await refresh()
+    },
+    onError: (error) => errorToast(mailOff ? "No new link was made" : "The invitation wasn’t sent again", error),
   })
   return (
-    <table className="w-full table-fixed text-sm">
-      <colgroup>
-        <col />
-        <col className="hidden w-28 sm:table-column" />
-        <col className="hidden w-28 md:table-column" />
-        <col className="hidden w-28 md:table-column" />
-        <col className="w-40" />
-      </colgroup>
-      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+    <>
+      <ListTable>
+        <colgroup>
+          <col />
+          <col className="hidden w-28 sm:table-column" />
+          <col className="hidden w-28 md:table-column" />
+          <col className="hidden w-28 md:table-column" />
+          <col className="w-40 sm:w-44" />
+        </colgroup>
+        <ListHead>
           <th>Email</th>
           <th className="hidden sm:table-cell">Role</th>
           <th className="hidden md:table-cell">Invited by</th>
           <th className="hidden md:table-cell">Expires</th>
           <th aria-label="Actions" />
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-divider">
-        {invitations.map((invitation) => {
-          const by =
-            invitation.created_by === me.id
-              ? "You"
-              : (invitation.created_by_email ?? emails.get(invitation.created_by) ?? "—")
-          return (
-            <tr key={invitation.invitation_id} className="hover:bg-surface [&>td]:h-14 [&>td]:px-3 [&>td]:py-2">
-              <td>
-                <Person email={invitation.email} />
-                <span className="block text-xs text-muted-foreground sm:hidden">
+        </ListHead>
+        <tbody className="divide-y divide-divider">
+          {invitations.map((invitation) => {
+            const by =
+              invitation.created_by === me.id
+                ? "You"
+                : (names.get(invitation.created_by) ?? invitation.created_by_email ?? "—")
+            return (
+              <tr key={invitation.invitation_id} className="hover:bg-surface [&>td]:h-14 [&>td]:px-3 [&>td]:py-2">
+                <td>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Person email={invitation.email} />
+                    {teamLive.mail && <Delivery invitation={invitation} />}
+                  </div>
+                </td>
+                <td className="hidden text-muted-foreground sm:table-cell">
                   {roleLabels[invitation.role] ?? invitation.role}
-                </span>
-                {teamLive.mail && <Delivery invitation={invitation} />}
-              </td>
-              <td className="hidden text-muted-foreground sm:table-cell">
-                {roleLabels[invitation.role] ?? invitation.role}
-              </td>
-              <td className="hidden truncate text-muted-foreground md:table-cell">{by}</td>
-              <td className="hidden text-muted-foreground md:table-cell">
-                <Time iso={invitation.expires_at} relative />
-              </td>
-              <td className="text-right">
-                <Button
-                  variant="ghost"
-                  disabled={!teamLive.mail || resend.isPending}
-                  title={teamLive.mail ? "Send the email again; the invitation gets 30 more days" : notLiveTitle}
-                  onClick={() => resend.mutate(invitation.invitation_id)}
-                >
-                  Resend
-                </Button>
-                <Button
-                  variant="ghost"
-                  disabled={revoke.isPending}
-                  onClick={() => revoke.mutate(invitation.invitation_id)}
-                >
-                  Revoke
-                </Button>
-              </td>
-            </tr>
-          )
-        })}
-      </tbody>
-      {invitations.length === 0 && (
-        <caption className="caption-bottom py-12 text-sm text-muted-foreground">No pending invitations</caption>
-      )}
-    </table>
+                </td>
+                <td className="hidden truncate text-muted-foreground md:table-cell">{by}</td>
+                <td className="hidden text-muted-foreground md:table-cell">
+                  <Time iso={invitation.expires_at} relative />
+                </td>
+                <td className="text-right max-sm:px-0!">
+                  <Button
+                    variant="ghost"
+                    disabled={!teamLive.mail || resend.isPending}
+                    title={
+                      !teamLive.mail
+                        ? notLiveTitle
+                        : mailOff
+                          ? "The old link stops working; the invitation gets 30 more days"
+                          : "Send the email again; the invitation gets 30 more days"
+                    }
+                    onClick={() => resend.mutate(invitation.invitation_id)}
+                  >
+                    {mailOff ? "New link" : "Resend"}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    disabled={revoke.isPending}
+                    onClick={() => revoke.mutate(invitation.invitation_id)}
+                  >
+                    Revoke
+                  </Button>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+        {invitations.length === 0 && (
+          <caption className="caption-bottom py-12 text-sm text-muted-foreground">No pending invitations</caption>
+        )}
+      </ListTable>
+      {link && <InvitationLinks made={[link]} onDone={() => setLink(undefined)} />}
+    </>
   )
 }
 
@@ -646,27 +761,26 @@ const deliveryLabels = {
   queued: "Sending email…",
   sent: "Email sent",
   failed: "Email failed, resend it",
-  unconfigured: "Email not set up, share the link",
+  unconfigured: "Not emailed",
 } as const
 
-/** Whether the invitation email went out, under the address (Resend via the server's outbox). */
+/** Whether the invitation email went out: a dot behind the address (Resend via the server's outbox). */
 function Delivery({ invitation }: { invitation: TeamInvitation }) {
-  if (!invitation.delivery_state) return null
+  const { delivery_state: state, last_sent_at: at } = invitation
+  if (!state) return null
   return (
-    <span
-      className={cn(
-        "block text-xs sm:pl-11",
-        invitation.delivery_state === "failed" ? "text-destructive" : "text-muted-foreground",
-      )}
-    >
-      {deliveryLabels[invitation.delivery_state]}
-      {invitation.delivery_state === "sent" && invitation.last_sent_at && (
-        <>
-          {" "}
-          <Time iso={invitation.last_sent_at} relative />
-        </>
-      )}
-    </span>
+    <>
+      <HoverTip
+        label={deliveryLabels[state]}
+        content={
+          <StatusDot online={state === "sent"} warn={state === "queued"} bad={state === "failed"} letters="small" />
+        }
+      >
+        {deliveryLabels[state]}
+        {state === "sent" && at && <Time iso={at} relative />}
+      </HoverTip>
+      {state === "failed" && <span className="shrink-0 text-destructive max-lg:hidden">{deliveryLabels.failed}</span>}
+    </>
   )
 }
 
@@ -745,108 +859,6 @@ function MachineRequests({ team, admin, me }: { team: Team; admin: boolean; me: 
   )
 }
 
-function TeamSettings({ team, owner }: { team: Team; owner: boolean }) {
-  const refresh = useRefreshTeam(team.team_id)
-  const queryClient = useQueryClient()
-  const [name, setName] = useShellState("team/team-members.tsx:name", team.display_name || team.team_id)
-  const rename = useMutation({
-    mutationFn: () => teamAction(team, "rename", { name: name.trim() }),
-    onSuccess: async () => {
-      await refresh()
-      await queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
-    },
-  })
-  const changed = name.trim() !== (team.display_name || team.team_id)
-  const privateAccess = useMutation({
-    mutationFn: (on: boolean) => teamAction(team, "private_access", { allow_private_access: on }),
-    onSuccess: async () => {
-      await refresh()
-      await queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
-    },
-  })
-  const approval = useMutation({
-    mutationFn: (on: boolean) => teamAction(team, "machine_approval", { approve_new_machines: on }),
-    onSuccess: async () => {
-      await refresh()
-      await queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
-    },
-  })
-  return (
-    <Section title="Settings">
-      <SettingRow
-        label="Approve new machines"
-        htmlFor="team-approval"
-        description="Machines added by members wait for an owner or admin to accept them."
-      >
-        <Switch
-          id="team-approval"
-          checked={team.approve_new_machines ?? true}
-          disabled={approval.isPending}
-          onCheckedChange={(on) => approval.mutate(on)}
-          aria-label="Approve new machines"
-        />
-      </SettingRow>
-      {approval.isError && (
-        <p className="py-2 text-sm text-destructive">
-          <ErrorMessage error={approval.error} />
-        </p>
-      )}
-      <SettingRow
-        label="Allow private access"
-        htmlFor="team-private-access"
-        description="Members can reach ports on the team’s shared machines over the private network."
-      >
-        <Switch
-          id="team-private-access"
-          checked={team.allow_private_access ?? false}
-          disabled={privateAccess.isPending}
-          onCheckedChange={(on) => privateAccess.mutate(on)}
-          aria-label="Allow private access"
-        />
-      </SettingRow>
-      {privateAccess.isError && (
-        <p className="py-2 text-sm text-destructive">
-          <ErrorMessage error={privateAccess.error} />
-        </p>
-      )}
-      {owner && (
-        <SettingRow label="Team name" htmlFor="team-name">
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (changed && name.trim()) rename.mutate()
-            }}
-            title={teamLive.rename ? undefined : notLiveTitle}
-          >
-            <Input
-              id="team-name"
-              className="w-40 sm:w-56"
-              value={name}
-              disabled={!teamLive.rename}
-              onChange={(event) => setName(event.target.value)}
-            />
-            <Button type="submit" variant="outline" disabled={!teamLive.rename || !changed || rename.isPending}>
-              Save
-            </Button>
-          </form>
-        </SettingRow>
-      )}
-      <SettingRow label="Team ID">
-        <span className="flex items-center gap-1 font-mono text-code">
-          {team.team_id}
-          <CopyButton value={team.team_id} label="Copy team ID" />
-        </span>
-      </SettingRow>
-      {rename.isError && (
-        <p className="py-2 text-sm text-destructive">
-          <ErrorMessage error={rename.error} />
-        </p>
-      )}
-    </Section>
-  )
-}
-
 function LeaveDialog({ team, onClose }: { team: Team; onClose: () => void }) {
   const queryClient = useQueryClient()
   return (
@@ -870,20 +882,23 @@ function LeaveDialog({ team, onClose }: { team: Team; onClose: () => void }) {
 
 /** Owners delete (billing must be cancelled first); everyone else leaves. DESIGN.md: Danger zone. */
 function DangerZone({ team, owner }: { team: Team; owner: boolean }) {
+  const sells = useFeature("billing")
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
   const [open, setOpen] = useState(false)
   return (
-    <DangerZonePanel
-      title={owner ? "Delete team" : "Leave team"}
-      description={
-        owner
-          ? "Members lose access, team ENV and config are deleted, and machines return to their owners. Cancel the plan in Billing first."
-          : "You lose access to the team’s machines, environment and config."
-      }
-      action={owner ? "Delete team" : "Leave team"}
-      onAction={() => setOpen(true)}
-    >
+    <DangerZonePanel>
+      <DangerRow
+        title={owner ? "Delete team" : "Leave team"}
+        description={
+          owner
+            ? "Members lose access, team ENV and config are deleted, and machines return to their owners." +
+              (sells ? " Cancel the plan in Billing first." : "")
+            : "You lose access to the team’s machines, environment and config."
+        }
+        action={owner ? "Delete team" : "Leave team"}
+        onAction={() => setOpen(true)}
+      />
       {open && !owner && <LeaveDialog team={team} onClose={() => setOpen(false)} />}
       {owner && (
         <ConfirmAction

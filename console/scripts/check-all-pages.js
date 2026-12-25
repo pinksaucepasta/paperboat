@@ -93,7 +93,7 @@
   }
 
   const idPrefix =
-    /^(machine|tunnel|preview|user|session|team|domain|route|connector|environment|operation|request|support|file|edge|op|evt|inv)_/
+    /^(machine|tunnel|user|session|team|domain|route|connector|environment|operation|request|support|file|edge|op|evt|inv)_/
   const hidden = "code, pre, input, textarea, script, style, [class*=font-mono], [data-allow-raw], svg"
   const visibleText = () => {
     const root = document.querySelector("main")
@@ -134,10 +134,10 @@
     errors = []
     failures = []
     window.next.router.push(route)
-    const arrived = await until(
-      () => location.pathname === route || (route !== "/" && location.pathname.startsWith(route)),
-      30000,
-    )
+    const arrived = await until(() => {
+      const at = location.pathname + (route.includes("?") ? location.search : "")
+      return at === route || (route !== "/" && at.startsWith(route))
+    }, 30000)
     if (!arrived) {
       flag(route, "navigation", `stayed on ${location.pathname}`)
       return
@@ -171,7 +171,11 @@
       // "… above" names the action higher up the page: there has to be one before the line.
       if (!actionable && /\babove\b/i.test(text))
         actionable = [...document.querySelectorAll("main a[href], main button")].some(
-          (b) => !b.closest("[role=tablist], nav") && !b.disabled && !b.closest(hidden) && b.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING,
+          (b) =>
+            !b.closest("[role=tablist], nav") &&
+            !b.disabled &&
+            !b.closest(hidden) &&
+            b.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING,
         )
       if (!actionable) flag(route, "empty state without a next action", text)
     }
@@ -216,7 +220,6 @@
     "/",
     "/?tab=services",
     "/tunnels",
-    "/previews",
     "/network/domains",
     "/network/regions",
     "/files",
@@ -233,7 +236,7 @@
   ]
   if (machine) {
     routes.push(`/machines/${machine}`)
-    for (const tab of ["terminals", "previews", "tunnels", "files", "environment", "config", "usage", "logs"])
+    for (const tab of ["terminals", "tunnels", "files", "environment", "config", "usage", "logs"])
       routes.push(`/machines/${machine}/${tab}`)
   }
   if (tunnelId) routes.push(`/tunnels/${tunnelId}`)

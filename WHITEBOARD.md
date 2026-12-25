@@ -16,7 +16,7 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PL rows). Existing 
 - **PL-08** Sleep/wake/lid presence flips, sessions recover: `xpc_daily.py`, `terminal_lifecycle.py`
 - **PL-09** Server deploy: no 5xx storm, machines back within 30 s: `staging_edge_outage.py`, `update_outage.py`
 - **PL-10** Free plan limits refuse, naming the limit and upgrade path: `free_plan.py`, free_plan fixture
-- **PL-11** Free TCP gating: refused; Pro succeeds, debit matches: `public_tcp_limit_test.go`, `test_public_tcp_plan_gate.py` [wip]
+- **PL-11** Free TCP gating: refused; Pro succeeds, debit matches: `raw_tunnel_limit_test.go`, `test_public_tcp_plan_gate.py` [wip]
 - **PL-12** Team 10,000th member refused, billing unaffected: `team_seat_limit.py` [wip]
 - **PL-13** ENV bounds 128 / batch 256 KiB: oversized refused whole: `env_scopes.py`, `env_delivery.py`
 - **PL-14** Config sync 5 MiB refused, 4.9 MiB syncs: `config_sync_lifecycle.py`
@@ -184,14 +184,7 @@ All failed once on `hermes` and passed its rerun unless said otherwise.
   RetentionBatches (1.59 s against 1 s), workspace WorkspaceNames, apitokens APITokenLifecycle (fixture fixed).
 - 0/4: recordings PostgresRecordingsArchive.
 - 30 s statement_timeout (57014), pressure round only: resourceusage LargeHistoryFullPage 1/12 on cee16401d1, 0/11 on
-  base; teams TeamAtTenThousandMembers 1/5 on both. On `hermes` the ten-thousand-member grant also took 7.7 s against
-  6 s. Both pass their reruns.
-- app PerformanceBudgets on `hermes` only: team billing p50 199.7 ms against 50 ms (24 round trips on a slow disk);
-  10.4 ms on the pool runner. Fewer round trips on that route is the real improvement.
-
-### Private proxy refusal path can be spammed by a local user (P3 review, 29 Nov)
-Each refused loopback client costs an inline socket scan (macOS: every process of the user) and one CaptureFailure in
-`privatepreviewproxy/peer_owner.go`. Another local user can repeat it. Bound it: rate-limit both per minute.
+  base. It passes its reruns.
 
 ### macOS peer-relay failover is one-sided (28 Nov)
 After direct-path loss, server→client stays on DERP for 35 s while client→server moves to the peer relay (no drop; transfers succeed). Seen once in TestPeerRelayOnlyDialUnderCPUStarvation under CPU starvation on macOS -race (1 of 4); 20 of 20 passed on a fresh run. Evidence: paperboat-private/test-logs/trackb-0dd1470ef/mac-native-x4.log (failed run), paperboat-private/test-logs/trackb-flake20/mac5-x20.log.
@@ -209,8 +202,8 @@ WorkOSVerificationError{Reason:"email_not_verified"} has HTTPStatus 0, so the ca
 - Future: emailed one-time code to confirm account deletion. Today an existing browser session can count as a fresh
   sign-in: a plain `/auth/sign-in` silently reuses the AuthKit session and `server/internal/auth/auth.go:237` stamps it
   now (seen live). Lead to verify against real tokens: the WorkOS access token's `auth_time` claim.
-- Unproven (29 Nov): the "account deleted" notice email step of `console-account-delete` (the rehearsal runs mail
-  record-only). Check it in the full E2E with real mail on.
+- Unproven (29 Nov): the "account deleted" notice email step of `console-account-delete` (mail was off
+  in the rehearsal). Check it in the test inbox in the full E2E.
 
 ### Recovery path when a user's WorkOS identity changes (L36)
 Sign-in refuses a new WorkOS subject whose canonical address already has an account (F13-07, no alias merge). If WorkOS ever gives a real user a new subject for the same address (user deleted and recreated), they get email_already_registered with no way back in. Rare; after launch add a support-driven re-link (verified exact-address match, audited).
@@ -221,16 +214,8 @@ After a payment ends a lapsed grace, the webhook opens the paid usage window in 
 ### Billing: Stripe moves period_start during a lapse (B2 follow-up, 28 Nov)
 If Stripe starts a new period while the workspace is still unpaid, the Free row is split at the new period start, not at the payment, and late reports between the two use the paid allowance. Fix: when the workspace was past_due/unpaid with its grace expired, the webhook splits at the payment time instead of period_start.
 
-### Drop control_tunnel_nodes.capacity_limit
-Until the commit that lists columns explicitly, the generated `RETURNING *` / `SELECT *` queries (edge register, heartbeat, stale list) read `control_tunnel_nodes.capacity_limit`, so dropping it under such a server fails every edge heartbeat. Only one deploy after that commit ships: `SET LOCAL lock_timeout = '5s'; ALTER TABLE paperboat.control_tunnel_nodes DROP COLUMN capacity_limit;` (forward-only Down, `-- contract-after:` the newest migration in that shipped deploy), then `make generate`.
-
-### Scale: team writes at 10,000 members (30 Nov)
-Team writes now read only the caller's and target's member rows. Measured at 9,999 members (pool runner): ENV grant 1.65-2.16 s, role change 434-555 ms. Role change breakdown: policy member list (policyInventoryTx) loaded twice, about 122 ms each; the peer-policy triggers on `UPDATE team_members` (80 ms) and `UPDATE teams SET generation` (76 ms). Each of those triggers runs peer_policy_team_keys (migration 334), which publishes a key for every member and machine of the team. Plan, Opus-low critical: (1) publish one team-level peer-policy key and have peers/relays resolve membership, instead of one key per member; (2) compile policy from a member lookup limited to the referenced members/emails, with the same result as the full inventory. Target: a team write under 100 ms at 9,999 members; then tighten TestPostgresTeamAtTenThousandMembers to 100 ms.
-12-02 (after migration 537, statement-level team_members peer_network triggers): the 57014 in TestPostgresTeamAtTenThousandMembers is gone (0 in 20 runs under GOMAXPROCS=2 -p 8 -race pressure; before 2/2 died in the per-row trigger chain). Under that artificial pressure the ENV grant at 9,999 members still takes 6.9-7.5 s against the test's 6 s limit (large_team_postgres_test.go:149): 9/20 runs, timing only, correct results; normal suite passes. Perf item, same plan as above.
-
-### Scale: peer-network config fan-out
-Machines get deltas since the signed configuration delta landed (`ConfigurationDelta`). Left: check in production that "peer network configuration
-slow" builds and predicate-lock pressure on a 100+ machine account are really gone; if not, cap the build cost per account.
+### Drop browser_machine_credentials
+Access keys replaced it (migration 804) and nothing reads or writes it any more, but the server before that deploy still prunes it. Only one deploy after access keys ship: `SET LOCAL lock_timeout = '5s'; DROP TABLE paperboat.browser_machine_credentials;` (forward-only Down, `-- contract-after:` the newest migration in that deploy), take it out of `retention_postgres_test.go`, then `make generate`.
 
 ### At launch: rehearsal DB backups (30 Nov)
 At launch: clear the rehearsal DB backups on coolify.
@@ -238,19 +223,18 @@ At launch: clear the rehearsal DB backups on coolify.
 ### Edge: send a WebSocket close frame when a preview stream ends (30 Nov)
 When an edge restarts or a carrier ends, visitors' WebSockets get a bare TCP close (EOF) with no close frame. Send 1001 (going away) on edge shutdown and 1011 when the carrier is lost, so clients can tell a restart from an error. Close frames are written only at upgrade time today (edge/internal/edgehttp/policy.go writeWebSocketClose). Most clients reconnect either way.
 
-### Before real users: a proper log plan (30 Nov)
-Server logs one line per request, about 90% of the volume, and it grows in step with the number of devices. Decide sampling, levels and retention before real traffic. User: not now, plan it then.
+### Disk per machine (23 Dec)
+Steady state for a Team machine active 4 h a day with 8 audit events: about 1,350 KB, so about 19,000 machines in the 26 GB a 40 GB
+host has left (row sizes measured, rows per machine assumed, 20 % free for vacuum). In KB, and what it could shrink to: audit log of
+a year 495 (packed already), finished operations of 7 days 153 (80 with 16-byte ids), usage per hour of 90 days 148 (50 with daily
+sums after 8 days, which loses the older hours), edge authorities 105 (60 with a hashed key), access sessions 94 (55 with 16-byte
+ids), ended previews 83 (50, the same way). All of it: about 26,000 machines. Decided: nothing now.
 
 ### From the final launch batch (26 Nov): recorded, after launch
 Measured during the 22-26 Nov fix batch; none makes first use feel broken, so they wait.
-- **Team revocation** 4.8 s at 1,000 machines (119 ms at 10, 561 ms at 100); branch `fix/revoke-set`.
 - **Parallel opens group commit:** worse on a slow disk (4/20 vs 19/20 at 120 s), parked.
-- **Slow or stalled disk:** daemon syncs ~1/s at idle; cold pair on a slow disk > 100 s to first open; closing a terminal 5-9 s on a stalled disk; a new ssh session waits on its audit write.
-- **exec/ssh right after a daemon restart:** limits 5 s / 10 s; Mac peer exec once missed 5 s.
 - **Managed SSH:** a stopped sshd reaches the machine list after up to ~82 s by design (2 probes 30-35 s apart + 10 s poll); `pb ssh` itself refuses in ~2 s.
-- **Config builds:** cap per account at 4 (p99 114 -> 26 ms measured). Cached peer document up to 9 min stale for another owner's host. Team change notices 22 ms at 1,000 members.
-- **Edge with permanently refused credentials** keeps its 5 s control loop (~45 % CPU for 12 days on a stale staging edge); `edge` control loop has no backoff or exit on 401.
-- **100-session typing run** (lag fix proven at 22 sessions).
+- **Cached peer document** up to 9 min stale for another owner's host. Team change notices 22 ms at 1,000 members.
 - **Not reproduced, watch for:** `pb ssh` stalled ~115 s with the store locked (Windows not checked); 4 min "offline" after a same-version install.
 - **DNS cache for relay/edge QUIC dials** and the carrier TCP fallback (`connector/data_carrier_endpoint.go:164`).
 - **Unreliable test:** `TestForwardExecInputSwitchesConnectionsAndReplaysTheJournal` fails in a 20x run on main.
@@ -262,7 +246,6 @@ User rule: before launch, fix what a user would notice or feel; the rest waits h
 - **Path display:** `pb status` / the client can briefly show "direct" while traffic goes through the relay (seen on a self-hosted relay). The smoke's strict path check reports it.
 - **`pb relay list`** shows only the region ("eu Europe"), no node name: decide whether that is intended.
 - **Relay admission:** a relay logged a transient "relay admission refused ... fence generation 7" after a resume.
-- **Windows SSH setup time:** about 200 ms over budget (smoke `ssh-setup-time`: 1322 ms, allowed 1142 ms on 26 Nov).
 - **Update gate logging:** the hostd journal has no start/end line per update gate operation, only unclassified diagnostic events.
 - **Self-host enrolment (operator only):** send the edge domains and browser access in the claim (node reports inspect version 2, optional `edge_config`, server sends it only to v2). Open review finding: a stopped or restarted `pbh` can leave the runtime handoff behind, so an old tunnel runs unsupervised. Work kept unpushed on local branch `fix/enrol-claim-edge-config`.
 - **release.yml:** `always()` ignores cancellation in two jobs.
@@ -280,7 +263,7 @@ User rule: before launch, fix what a user would notice or feel; the rest waits h
 
 ### DMCA designated agent — after launch (user 2026-11-19)
 
-- Register the agent at dmca.copyright.gov ($6, 3 years), using the address already on the legal pages and abuse@mail.paperboat.cloud.
+- Register the agent at dmca.copyright.gov ($6, 3 years), using the address already on the legal pages and contact@mail.paperboat.cloud.
 - The form needs a phone number: use a forwarding number (e.g. Google Voice), never a personal mobile. The site shows none.
 - Stripe requires a public support phone (shown on receipts) and will not remove it: swap it for the same forwarding number.
 - Amend the designation when the company is incorporated.
@@ -296,14 +279,6 @@ A switch per feature that turns it fully on or off for a whole workspace (for ex
 tunnels, ENV, recordings). Off means off everywhere: the server refuses it, every `pb` command and console page says it is turned off,
 and what is already running stops. Open: who flips it (the workspace's owners and admins, Paperboat's operators in the admin panel, or
 both), whether a team can also lock a feature on, and how it sits next to the existing team access rules.
-
-### Every plan limit editable in the admin panel (user 2026-11-24)
-
-Today the panel changes the Free monthly allowance and a product's allowance, and overrides counts for one workspace. Plan-wide speed
-caps (slow speed after the allowance, relay speed, terminal cap), count limits (machines, previews and tunnels, browser terminals,
-public TCP, viewers) and the team per-seat allowance are server configuration and need a restart. Make all of them editable per plan
-in the panel, audited, and picked up by servers, edges and relays without a restart. Check first whether the panel's team allowance
-field changes a paid team's pool at all (the pool is TeamPerSeatBytes times seats).
 
 ### Regions per plan (user 2026-11-24)
 
@@ -323,7 +298,7 @@ DNS record per domain on every edge, and a rule for which domain a new name gets
 
 Support, Sentry and abuse dispositions; backup and maintenance writes; selfhost verify-ingress and pools as an operator;
 usage-key and mint-key lists (the panel asks for ids today); release-authority approve/reject and staged rollout; SSH CA
-list and revoke; a server API to pre-mint or cancel a `pbh` enrolment code (today `pbh selfhost code` mints it on the
+list and revoke; a server API to pre-mint or cancel a `pbh` enrolment code (today only an install line does on the
 node, 15 min). Launch-day operator needs (operator management and MFA reset, session revoke, plan grants, server-node
 resume) are being built before launch.
 
@@ -465,17 +440,6 @@ honest support limitations; the beta must not block native SSH/editor workflows.
 - Post-launch (decided 2026-11-30): Tailscale-style single-process non-root mode as the long-term design. Today user mode (usermode.Env, set by `pb daemon --foreground` as non-root) still runs the system layout's pieces as separate processes (supervisor, session owner, hostd, its own sshd on 22022) with custody checks widened to "root or the invoking user" through usermode.TrustedOwner. tailscaled runs unprivileged as one process with userspace networking and built-in SSH; converge on that (one process, no catalog/descriptor custody, built-in SSH from the line above) once launch is out.
 - Post-launch (decided 2026-11-30): a built-in Go SSH server in pb for containers with no sshd, as Tailscale SSH (ssh/tailssh: gliderssh + x/crypto/ssh, incubator re-exec, ~10k lines incl. SFTP/forwarding/recording) and NetBird (client/ssh/server: gliderlabs/ssh on 22022, ~15 files) do. Today pb never speaks SSH server-side: it bridges the peer stream to a local sshd (managedssh/bridge.go:100) and the client is real OpenSSH (ProxyCommand + KnownHostsCommand), so scp/rsync/-L/-R/agent forwarding come free. Built-in needs server + auth + su/setuid incubator + new pkg/sftp + both forwarding directions + agent: >=1500-2500 lines plus OpenSSH-compat bugs. Launch uses openssh-server from the distro package manager, started by pb when there is no init.
 
-### `pb pair` below 8 s on Linux
-
-After the 2026-11-26 fixes pb pair takes ~11.5 s in a container (was ~19 s). What is left, measured
-(journal, ms from pair start): enrollment and sudo ~2.9 s, carrier start ~1.3 s, hostd start ~1.2 s
-(Type=notify after the worker boots), remaining systemd reloads ~0.4 s, bind restart to return ~2 s.
-Also: nothing is printed between "Administrator approval is required..." and "ready" (now ~8 s);
-progress text is a product call. Evidence: paperboat-private fix-batch-1122/pair-timing.
-Next: (1) one shared keep-alive transport for the pre-sudo clients (api/http.go:34,
-enrollment/client.go:331, machinecontrol): each opens a new TCP+TLS connection (~0.25 s from
-linuxpool-4), ~1-1.5 s per pair; (2) trace a carrier and a hostd start to find their ~1.2 s each.
-
 ### Tunnel-only mode without a Paperboat machine (and an official container image)
 
 `pb tunnel run --token <token>` for a Docker container, Kubernetes pod or CI job, like
@@ -615,15 +579,11 @@ An in-process control server using the real control protocol and real `pb` binar
 
 ### From the final launch batch (26 Nov)
 
-- Mac first open right after a daemon restart: handshake_lease takes 0.9–1.4 s and no other dial holds the token, so the cause is still unknown. Next step: trace inside acquireHandshake and the warm channel, and check that the step timer measures what it says. Other costs: application_authenticate ~0.7 s, 3 stream_authorize/admission calls in series ~0.5 s, resolve ~0.4 s. Evidence: fixwr/first-open-steps.md §7.
 - **Machine-event fan-out (2026-11-26):** `private_routes` and `machine_services` are account-wide topics, so one
   machine's route or service change wakes every machine of the account. On the 72-machine smoke account that was ≈41
   moves/min (private_routes 16, machine_services 12, peer_network 8, inventory 5) and ≈35–38 wait answers/min per host
   process. Publish those two topics only to machines that can use the route or service (migrations 217/448, ~10× fewer
   answers); 800 ms coalescing alone saves ~1.4×, so it was not done.
-- **Relay update failover (2026-11-27):** updating the only relay of a region drops relayed connections for 5–50 s
-  (no relay handover: the old relay stops before the new one is ready). Not a launch blocker: launch has EU and US
-  regions. Once a US node exists, check that relayed pairs fail over to the other region during a relay update.
 - **Pre-launch live checks to turn into E2E rows (2026-11-27):** new Windows computer reaching peers outbound; GitHub
   disconnect and reconnect; drain and resume of one relay (staging only); `pb doctor` with an offline peer; parallel
   fleet install and pairing; web terminal keys typed in the first second; Windows service remove and reinstall.
@@ -657,25 +617,6 @@ An in-process control server using the real control protocol and real `pb` binar
 - **localapi peer stream half-close (2026-11-28):** when the server closes its send side first while the client is
   still uploading, the client's later half-close counts as a hangup (`cli/internal/localapi/peer_hangup_unix.go:98`)
   and the last unread upload bytes can be lost. Pre-existing, Linux and macOS; found in review of 7303fd6df.
-
-### Host service on demand (Linux/macOS) — after launch (held 2026-12-02)
-
-The root `host-service` idles at ~24 MB Pss on every Linux/macOS machine even though keep-awake is off by default.
-- **Windows keeps it always on:** it also handles `activate_update` (hostservice/server_windows.go:239), managed-SSH
-  `reconcile_ssh_authorized_keys` (:254), diagnostics and the lid policy.
-- **Linux/macOS:** only `apply_availability` + `diagnostics` (hostservice/server.go). Readers of its socket: hostd's
-  availability client (availability/availability_unix.go:125), `pb daemon status` (daemoncmd/service_status_unix.go:16),
-  doctor (hostruntimecmd/doctor_unix.go:207,213,232). With no state file it starts with DesiredMode keep_awake until
-  hostd applies allow_sleep.
-- **Dead code to remove then:** `--listen-address` is parsed but unused on Unix (hostruntimecmd/host_service_unix.go:27).
-- **Design (path trigger):** hostd (unprivileged) can't start a root unit, and launchd socket activation needs cgo.
-  hostd creates a user-owned flag file in a persistent per-uid dir; systemd `.path` (PathExists) / launchd
-  `KeepAlive{PathState}` starts the service (also at boot offline). On allow_sleep the service restores sleep, removes
-  the flag and exits 0; hostd treats "no flag + no socket + allow_sleep" as observed; doctor/status treat an inactive
-  unit as healthy when the flag is absent.
-- **Touches:** unit/plist rendering (new .path unit, PathState), service/composition.go host component (no start or
-  probe at install; .path unit through update/rollback/uninstall), availability client, server exit on allow_sleep,
-  doctor, status, purge. Estimate 4–6 h plus device checks (fresh install, on/off, reboot, update, uninstall: no orphans).
 
 ## Stray planning files: open items by area (swept 30 Nov)
 
@@ -746,7 +687,7 @@ Open items from `research/` and the repo-root planning files that were not yet o
 - Pangolin adopt: bound labels, suppress transient-failure logs [research/pangolin-design-20261130.md:175]
 - Pangolin adopt: key auth limits by credential ID [research/pangolin-design-20261130.md:178]
 - Pangolin adopt: drain device sockets in stages on restart [research/pangolin-design-20261130.md:183]
-- Config conflict compare removed for launch (11-30, user): server endpoint POST /v1/config-sync/environments/{id}/conflicts/{rev}/connection, its admission table, the config_compare peer scope and the host reader are unreachable (no client calls them); remove them with openapi + generated api-schema.d.ts after launch.
+- Config conflict compare removed for launch (11-30, user): its server endpoint is gone (12-24). The admission table, the config_compare credential class and peer scope and the host reader are still unreachable; remove them after launch.
 - Container send as the enrolled machine (Tailscale/NetBird model): server route authenticating the machine credential + permission rule (initiator, team machines, audit), hostd send endpoint, CLI routing. Post-launch; user decision 12-01.
 - Inventory-driven uninstall (install-time manifest), post-launch (user decision 12-01): today uninstall re-discovers what to remove at uninstall time (final_inventory gate cli purge_unix.go:414 leftovers(); purge stages purge_unix.go:573-835; Windows install_windows.go:2483, purge_sweep_windows.go:456; machine guard live enumeration; ownedpaths allowlist). Only install-metadata.json is persisted, so anything uninstall does not know to look for is missed (repeated leftover bugs 11-25..12-01). Proposal: install records every unit/service, process, dir, PATH hook, cert, firewall rule, scheduled task, registry entry and account it creates in one manifest; uninstall removes exactly that, stops every pb process of the install, and fails if anything remains. Risks: rollback journals for partial installs, the shared multi-account machine guard (recordsRemain purge_unix.go:386), process races. Size (from code, unchallenged): ~700-900 impl + 500-700 test lines, ~10 files, 24-40 h. Reference how Tailscale/NetBird uninstall before design.
 - Home relay from magicsock's netcheck (Tailscale model), post-launch (user decision 12-02). Today our self-probe (cli/internal/peertransport/tailnet/home_relay.go, daemoncmd/relay_latency.go newRelayWatcher) picks home and mesh sets it: engine.go:187 `lb.homeDERP = reg.RegionID`, regional.go:82-97 `homeDERP = regions[0]`, engine_backend.go:124 derpRegionIDLocked, ordered by relayRegionsSelectedFirst (regional_recovery.go:799,802, authorized_udp.go:295). Plan: (1) feed the fork's control-connected signal from renewal state (success → health GotStreamedMapResponse, failure → SetOutOfPollNetMap, health/health.go:740/757): without it magicsock maybeSetNearestDERP (wgengine/magicsock/derp.go:192) never moves home after the first pick; (2) home = NetInfo.PreferredDERP (engine SetNetInfoCallback), remove homeDERP/regions[0]; (3) delete home_relay.go + watcher; (4) pb status home from engine, pb relay list latency from GetLastNetcheckReport with ReSTUN on demand (idle engines stop periodic netcheck after 45 s). Netcheck works against our relays as-is (STUN on the WSS port, relay main.go:256; regionForNode STUNPort). Parked WIP: local branch wip-netcheck-home in the t3-477e08d4 worktree. Size ~2 h + suites. Measure home + failover in G-32 before shipping.

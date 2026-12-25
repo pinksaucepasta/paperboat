@@ -15,7 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/spf13/cobra"
 )
 
@@ -47,12 +47,12 @@ func TestViewerAllowFlagIsCheckedBeforeAnythingIsCreated(t *testing.T) {
 		want string
 		args []string
 	}{
-		{"allow", []string{"preview", "3000", "--allow", "*"}},
-		{"allow", []string{"preview", "3000", "--allow", "*@com"}},
+		{"allow", []string{"tunnel", "3000", "--allow", "*"}},
+		{"allow", []string{"tunnel", "3000", "--allow", "*@com"}},
 		{"allow", []string{"tunnel", "create", "demo", "--port", "3000", "--allow", "*"}},
 		{"allow", []string{"tunnel", "create", "demo", "--from", "tcp://127.0.0.1:22", "--allow", "a@x.com"}},
 		// The two flags cannot be combined; pb words every flag conflict this way.
-		{"arguments are invalid", []string{"preview", "3000", "--team", "--allow", "a@x.com"}},
+		{"arguments are invalid", []string{"tunnel", "3000", "--team", "--allow", "a@x.com"}},
 		{"arguments are invalid", []string{"tunnel", "create", "demo", "--port", "3000", "--team", "--allow", "a@x.com"}},
 	} {
 		command := newRootCommand()
@@ -67,7 +67,7 @@ func TestViewerAllowFlagIsCheckedBeforeAnythingIsCreated(t *testing.T) {
 
 func TestTunnelCreateAllowListDigestKeepsTheOldOneWithoutAList(t *testing.T) {
 	digest := func(allowed ...string) string {
-		value, err := tunnelCreateRequestDigest("demo", "private", "http", "127.0.0.1:3000", "", 0, nil, allowed)
+		value, err := tunnelCreateRequestDigest("demo", "private", "http", "127.0.0.1:3000", "", "", "", 0, nil, allowed, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -95,7 +95,7 @@ func (s *allowTunnelServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	tunnel := validCommandTunnel()
 	tunnel.Generation, tunnel.ETag, tunnel.AccessMode = 1, `"tunnel:tun_1:1"`, "private"
 	answer := func(data any) { _ = json.NewEncoder(w).Encode(map[string]any{"data": data}) }
-	const policy = "/v1/browser-access/policies/tunnel/tun_1/route_1"
+	const policy = "/v1/browser-access/policies/tunnel/tun_1"
 	switch r.Method + " " + r.URL.Path {
 	case "POST /v1/tunnels":
 		var body api.TunnelCreateInput
@@ -148,11 +148,11 @@ func runAllowTunnelCreateWith(t *testing.T, deps tunnelDependencies) (string, er
 	return output.String(), err
 }
 
-func TestTunnelCreateAllowSavesTheListOnItsPrivateRoute(t *testing.T) {
+func TestTunnelCreateAllowSavesTheListOfItsPrivateTunnel(t *testing.T) {
 	pause := viewerAllowSavePause
 	viewerAllowSavePause = time.Millisecond
 	t.Cleanup(func() { viewerAllowSavePause = pause })
-	// The first save answers not_found (the route is not listed yet) and the second 202 (edges still converging).
+	// The first save answers not_found (the tunnel is not listed yet) and the second 202 (edges still converging).
 	server := &allowTunnelServer{t: t, putStatus: []int{http.StatusNotFound, http.StatusAccepted}, putCode: "not_found"}
 	output, err := runAllowTunnelCreate(t, server)
 	if err != nil {
@@ -169,17 +169,17 @@ func TestTunnelCreateAllowSavesTheListOnItsPrivateRoute(t *testing.T) {
 	}
 }
 
-func TestTunnelCreateAllowFailureSaysOnlyTheOwnerCanOpenIt(t *testing.T) {
+func TestTunnelCreateAllowFailureSaysTheListWasNotSaved(t *testing.T) {
 	server := &allowTunnelServer{t: t, putStatus: []int{http.StatusConflict}, putCode: "native_access_widening_denied"}
 	_, err := runAllowTunnelCreate(t, server)
 	var partial *TunnelCreateChangedError
 	if !errors.As(err, &partial) || partial.Stage != tunnelViewerAllowStage || partial.TunnelID != "tun_1" {
 		t.Fatalf("error = %#v", err)
 	}
-	if slices.Index(server.requests, "PUT /v1/browser-access/policies/tunnel/tun_1/route_1") < 0 || strings.Count(strings.Join(server.requests, "\n"), "PUT ") != 1 {
+	if slices.Index(server.requests, "PUT /v1/browser-access/policies/tunnel/tun_1") < 0 || strings.Count(strings.Join(server.requests, "\n"), "PUT ") != 1 {
 		t.Fatalf("a final refusal was retried or never sent: %v", server.requests)
 	}
-	if message := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(message, "only you can open it") || !strings.Contains(message, "tun_1") {
+	if message := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(message, "created private, but saving its --allow list failed") || !strings.Contains(message, "tun_1") {
 		t.Fatalf("message = %q", message)
 	}
 }
@@ -199,30 +199,30 @@ func TestTunnelCreateAllowRerunSavesTheListTheFirstRunCouldNot(t *testing.T) {
 	}
 }
 
-func allowPreviewRun(t *testing.T, refuse bool) (requests []string, stderr, stdout string, runErr error) {
+func allowTemporaryRun(t *testing.T, refuse bool) (requests []string, stderr, stdout string, runErr error) {
 	t.Helper()
 	var mu sync.Mutex
 	var ownerSessionID string
 	saved := api.ViewerPolicy{}
-	const policy = "/v1/browser-access/policies/preview/prv_cli_1/prv_cli_1"
-	lease := func(state string) map[string]any {
-		value := previewCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", state)
-		value["access_mode"], value["route_id"] = "private", "prv_cli_1"
+	const policy = "/v1/browser-access/policies/tunnel/prv_cli_1"
+	lease := func(state string) leaseDocument {
+		value := temporaryCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "local_lease", "http", "127.0.0.1:3000", state)
+		value["access_mode"] = "private"
 		return value
 	}
-	server := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
+	server := newTemporaryCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
 		mu.Lock()
 		defer mu.Unlock()
 		requests = append(requests, r.Method+" "+r.URL.Path)
 		switch r.Method + " " + r.URL.Path {
-		case "POST /v1/previews":
+		case "POST /v1/tunnels":
 			if body["access_mode"] != "private" {
 				t.Errorf("--allow created access_mode %#v", body["access_mode"])
 			}
-			ownerSessionID, _ = body["owner_session_id"].(string)
-			return lease("connecting"), `"ptv1:preview_lease:cHJ2X2NsaV8x:1"`, http.StatusOK
-		case "GET /v1/previews/prv_cli_1":
-			return lease("ready"), `"ptv1:preview_lease:cHJ2X2NsaV8x:1"`, http.StatusOK
+			ownerSessionID, _ = requestLease(body)["owner_session_id"].(string)
+			return lease("connecting"), `"ptv1:tunnel:cHJ2X2NsaV8x:1"`, http.StatusOK
+		case "GET /v1/tunnels/prv_cli_1":
+			return lease("ready"), `"ptv1:tunnel:cHJ2X2NsaV8x:1"`, http.StatusOK
 		case "GET " + policy:
 			return saved, "", http.StatusOK
 		case "PUT " + policy:
@@ -231,10 +231,10 @@ func allowPreviewRun(t *testing.T, refuse bool) (requests []string, stderr, stdo
 			}
 			saved = api.ViewerPolicy{Audience: "specific_emails", AllowedEmails: []string{"*@company.test"}, Configured: true, Generation: 1}
 			return saved, "", http.StatusOK
-		case "DELETE /v1/previews/prv_cli_1":
+		case "DELETE /v1/tunnels/prv_cli_1":
 			value := lease("stopped")
 			value["allocation_state"], value["edge_state"] = "released", "down"
-			return value, `"ptv1:preview_lease:cHJ2X2NsaV8x:2"`, http.StatusOK
+			return value, `"ptv1:tunnel:cHJ2X2NsaV8x:2"`, http.StatusOK
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			return nil, "", http.StatusTeapot
@@ -242,30 +242,31 @@ func allowPreviewRun(t *testing.T, refuse bool) (requests []string, stderr, stdo
 	})
 	defer server.Close()
 	client := api.New(server.URL, config.Credential{AccessToken: "test-token"}, server.Client())
-	deps := defaultPreviewDependencies()
+	deps := defaultTunnelDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
 	deps.isTerminal = func(*cobra.Command) bool { return false }
-	carrier := &cliPreviewCarrier{ready: make(chan struct{})}
-	deps.carrier = func(context.Context, preview.LeaseTarget, string, string) (preview.Carrier, error) {
+	carrier := &productionOwnerLeaseCarrier{ready: make(chan struct{}), owner: make(chan string, 1)}
+	owners := ownedByThisComputer(t, &deps)
+	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	command := previewCobraCommandV1()
-	var out, errOut lockedPreviewWriter
+	command := tunnelCobraCommandV1()
+	var out, errOut lockedTemporaryWriter
 	command.SetOut(&out)
 	command.SetErr(&errOut)
 	command.SetArgs([]string{"3000", "--allow", "*@company.test"})
 	result := make(chan error, 1)
-	go func() { result <- command.ExecuteContext(context.WithValue(ctx, previewDependenciesKey{}, deps)) }()
+	go func() { result <- command.ExecuteContext(context.WithValue(ctx, tunnelDependenciesKey{}, deps)) }()
 	deadline := time.After(30 * time.Second)
 	for !refuse && out.Len() == 0 {
 		select {
 		case err := <-result:
-			t.Fatalf("preview ended before it was published: %v", err)
+			t.Fatalf("temporary tunnel ended before it was published: %v", err)
 		case <-deadline:
-			t.Fatal("preview was not published")
+			t.Fatal("temporary tunnel was not published")
 		default:
 			time.Sleep(5 * time.Millisecond)
 		}
@@ -276,37 +277,37 @@ func allowPreviewRun(t *testing.T, refuse bool) (requests []string, stderr, stdo
 	select {
 	case runErr = <-result:
 	case <-time.After(30 * time.Second):
-		t.Fatal("preview command did not end")
+		t.Fatal("temporary tunnel command did not end")
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	if owners.count(http.MethodDelete) != 1 { // released, so this computer's service ends the tunnel
+		t.Fatalf("owner lease calls %v", owners.methods())
+	}
 	return slices.Clone(requests), string(errOut.Bytes()), string(out.Bytes()), runErr
 }
 
-func TestPreviewAllowPublishesAPrivatePreviewWithItsList(t *testing.T) {
-	requests, stderr, stdout, err := allowPreviewRun(t, false)
+func TestTemporaryAllowPublishesAPrivateTemporaryWithItsList(t *testing.T) {
+	requests, stderr, stdout, err := allowTemporaryRun(t, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(requests, "PUT /v1/browser-access/policies/preview/prv_cli_1/prv_cli_1") {
+	if !slices.Contains(requests, "PUT /v1/browser-access/policies/tunnel/prv_cli_1") {
 		t.Fatalf("requests = %v", requests)
 	}
-	if !strings.Contains(stderr, "you and *@company.test") || !strings.Contains(stdout, "Preview ready") {
+	if !strings.Contains(stderr, "you and *@company.test") || !strings.Contains(stdout, "Tunnel ready") {
 		t.Fatalf("stderr = %q, stdout = %q", stderr, stdout)
 	}
 }
 
-func TestPreviewAllowFailureStopsThePreviewAndNeverPrintsItsAddress(t *testing.T) {
-	requests, _, stdout, err := allowPreviewRun(t, true)
+func TestTemporaryAllowFailureStopsTheTemporaryAndNeverPrintsItsAddress(t *testing.T) {
+	_, _, stdout, err := allowTemporaryRun(t, true)
 	var rejection commandRejection
-	if !errors.As(err, &rejection) || rejection.reason != commandRejectPreviewAllowList {
+	if !errors.As(err, &rejection) || rejection.reason != commandRejectTemporaryAllowList {
 		t.Fatalf("error = %v", err)
 	}
-	if strings.Contains(stdout, "preview.example.test") {
-		t.Fatalf("the address of an unshared preview was printed: %q", stdout)
-	}
-	if !slices.Contains(requests, "DELETE /v1/previews/prv_cli_1") {
-		t.Fatalf("the preview was not stopped: %v", requests)
+	if strings.Contains(stdout, "tunnel.example.test") {
+		t.Fatalf("the address of an unshared temporary tunnel was printed: %q", stdout)
 	}
 	if message := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(message, "Nobody but you could open it") {
 		t.Fatalf("message = %q", message)

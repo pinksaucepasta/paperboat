@@ -51,7 +51,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/offlineaudit"
 	peeridentityenrollment "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/peeridentity"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/process"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
@@ -125,7 +124,8 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	// Every control-plane loop shares this transport, so a computer removed from the account asks the
 	// control plane about its identity rarely instead of once per loop iteration.
 	// The watch is outermost: the ENV lookup asks the transport it was given whether the control plane is known down.
-	transport = &controlWatch{next: &controlbackoff.Transport{Base: errorreport.ReferenceTransport(transport, controlURL.String()), Host: controlURL.Host}}
+	brake := &controlbackoff.Transport{Base: errorreport.ReferenceTransport(transport, controlURL.String()), Host: controlURL.Host}
+	transport = &controlWatch{next: brake}
 	operationID := func() (string, error) {
 		id, err := uuid.NewRandom()
 		if err != nil {
@@ -228,7 +228,8 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if err != nil {
 		return nil, err
 	}
-	revocationRefresh.events = machineEvents.Subscribe(machineevents.TopicMachineAccess)
+	// A rule that ends a held file or terminal moves the machine's config topic (teams policy_store.go).
+	revocationRefresh.events = machineEvents.Subscribe(machineevents.TopicMachineAccess, machineevents.TopicConfig)
 	reachable := machineEvents.Recovered()
 	authorizationRefresh := serviceGroup{machineEvents, newDaemonEventForwarder(machineEvents, machineID, pushDaemonEvents), &jwksRefreshService{cache: cache}, revocationRefresh}
 	authorizationRefresh = append(authorizationRefresh, newLANRequestService(controlURL, transport, managedSSHIdentity, operationID, machineEvents))
@@ -283,7 +284,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	{
 		runtimeEndpoint := controlURL.ResolveReference(&url.URL{Path: "/v1/runtime-observations"}).String()
 		scope := workerServiceScope()
-		capabilities := []string{"file_receive", "preview_launch", "terminal_host", "session_host", "keep_awake"}
+		capabilities := []string{"file_receive", "tunnel_host", "terminal_host", "session_host", "keep_awake"}
 		// Presence must not queue behind the work-plane token source. Managed
 		// SSH, peer enrollment, and availability all share renewingTokens and a
 		// single renewal mutex; when one of those calls is slow, a liveness
@@ -298,23 +299,24 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 			return nil, observationTokensErr
 		}
 		updaterClient := adminUpdateState{}
-		sender := &runtimeObservationSender{endpoint: runtimeEndpoint, tokens: observationTokens, proofs: enrollment.ProofSource{StateRoot: runtimeConfig.StateRoot}, operationID: operationID, environmentID: identity.EnvironmentID, machineID: machineID, reporterVersion: version, reporterSHA256: executableSHA256(), client: &http.Client{Transport: errorreport.TransportOperation(transport, controlURL.String(), "runtime_observation"), Timeout: 10 * time.Second, CheckRedirect: rejectRuntimePolicyRedirect}, availability: updateHealthAvailability{availabilityService, updaterClient}, receiptPath: ServerHeartbeatReceiptPath(runtimeConfig.StateRoot), machineServicesNoticePath: filepath.Join(runtimeConfig.StateRoot, "runtime", MachineServicesNoticeFile), installationGeneration: uint64(machineRegistration.InstallationGeneration), workerGeneration: bootState.Generation, osBootID: bootState.OSBootID, lazyBootID: lazyBootID, lazyStartedAt: lazyStartedAt, serviceScope: scope, transferPolicy: transferPolicy, capabilitiesController: capabilityController, capabilities: capabilities}
+		sender := &runtimeObservationSender{recorded: make(chan struct{}), endpoint: runtimeEndpoint, tokens: observationTokens, proofs: enrollment.ProofSource{StateRoot: runtimeConfig.StateRoot}, operationID: operationID, environmentID: identity.EnvironmentID, machineID: machineID, reporterVersion: version, reporterSHA256: executableSHA256(), client: &http.Client{Transport: errorreport.TransportOperation(transport, controlURL.String(), "runtime_observation"), Timeout: 10 * time.Second, CheckRedirect: rejectRuntimePolicyRedirect}, availability: updateHealthAvailability{availabilityService, updaterClient}, receiptPath: ServerHeartbeatReceiptPath(runtimeConfig.StateRoot), machineServicesNoticePath: filepath.Join(runtimeConfig.StateRoot, "runtime", MachineServicesNoticeFile), installationGeneration: uint64(machineRegistration.InstallationGeneration), workerGeneration: bootState.Generation, osBootID: bootState.OSBootID, lazyBootID: lazyBootID, lazyStartedAt: lazyStartedAt, serviceScope: scope, transferPolicy: transferPolicy, capabilitiesController: capabilityController, capabilities: capabilities}
 		// Revoked access, a withdrawn port, a moved route or a policy change drops every remembered grant at once.
 		sender.machineServiceGrants.changed = machineEvents.Subscribe(machineevents.TopicMachineAccess, machineevents.TopicMachineServices, machineevents.TopicPrivateRoutes, machineevents.TopicConfig).Changed()
+		sender.takeOverMachineServices(machineServicesHandoverPath(runtimeConfig.StateRoot), environ(TakeoverEnv) != "")
 		machineServiceObserver = sender
 		if runtimeLayers != nil {
 			sender.layers = runtimeLayers
 		}
 		sender.updater = updaterClient
 		// The response of this POST carries the policies the server sets (machine services, transfer, capabilities, availability,
-		// recording): their topics (config, recording_policy) send an observation at once, otherwise it is a 4-minute heartbeat
-		// plus a send on change.
+		// recording): the topics of what they are made of (settings, rules, teams and members, private TCP tunnels) send an
+		// observation at once, otherwise it is an hourly heartbeat plus a send on change.
 		ownerStoppedFile, goodbyeFile := environ(OwnerStoppedFileEnv), environ(GoodbyeFileEnv)
 		runtimeObservation = &runtimeObservationService{sender: sender, interval: 10 * time.Second, heartbeat: runtimeObservationHeartbeat, timeout: 10 * time.Second,
 			ownerStopped: func() bool {
 				return ownerStoppedFile != "" && hostdproto.OwnerStoppedAt(ownerStoppedFile) || goodbyeFile != "" && hostdproto.OwnerStoppedAt(goodbyeFile)
 			},
-			wake:         machineEvents.Subscribe(machineevents.TopicConfig, machineevents.TopicRecordingPolicy).Changed(),
+			wake:         machineEvents.Subscribe(machineevents.TopicConfig, machineevents.TopicRecordingPolicy, machineevents.TopicMachineAccess, machineevents.TopicTunnels).Changed(),
 			servicesWake: machineEvents.Subscribe(machineevents.TopicMachineServices).Changed()}
 	}
 	workspaceRoot := environ("PAPERBOAT_WORKSPACE_ROOT")
@@ -357,17 +359,18 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	}
 	offlineAuditUploads := newOfflineAuditService(offlineAudit, controlURL, machineID, runtimeConfig.StateRoot, transport, renewingTokens, operationID, reachable)
 	runtimeService := serviceGroup{availabilityService, runtimeObservation, offlineAuditUploads}
-	previewAssembly, err := newProductionPreviewAssembly(productionPreviewAssemblyConfig{
+	leaseAssembly, err := newProductionLeaseAssembly(productionLeaseAssemblyConfig{
 		ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, MachineID: machineID, InstallationGeneration: machineRegistration.InstallationGeneration, BootID: lazyBootID, OSBootID: bootState.OSBootID,
 		LocalControlToken: localControlToken, Transport: transport, RunContext: ctx,
-		InspectorStore: inspectorStore, InspectorRegistry: inspectorRegistry, InspectorHTTP: inspectorService, InboxPath: inboxPath,
+		InspectorStore: inspectorStore, InspectorRegistry: inspectorRegistry,
 		PrivateRoutesEvents: machineEvents.Subscribe(machineevents.TopicPrivateRoutes),
-		PreviewsChanged:     machineEvents.Subscribe(machineevents.TopicPreviews).Changed(),
 	})
 	if err != nil {
 		return nil, err
 	}
-	managedSSHHost, managedSSHService, err := newProductionManagedSSH(controlURL.String(), transport, machineRegistration, identityStore.Registration, managedSSHIdentity, newManagedSSHCASets(cache, runtimeConfig.StateRoot), uint64(bootState.Generation), nativeWorkerEpoch, capabilityController, machineEvents.Subscribe(machineevents.TopicMachineAccess), SSHSessionAudit(offlineAudit))
+	caSets := newManagedSSHCASets(cache, runtimeConfig.StateRoot)
+	caSets.policyOn = capabilityController.managedSSHOn
+	managedSSHHost, managedSSHService, err := newProductionManagedSSH(controlURL.String(), transport, machineRegistration, identityStore.Registration, managedSSHIdentity, caSets, uint64(bootState.Generation), nativeWorkerEpoch, capabilityController, machineEvents.Subscribe(machineevents.TopicMachineAccess), SSHSessionAudit(offlineAudit))
 	if err != nil {
 		return nil, err
 	}
@@ -388,21 +391,17 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 			return server.BrowserTerminalIdentity{}, err
 		}
 		return productionBrowserTerminalIdentity(runtimeConfig.StateRoot, machineID, uint64(machineRegistration.InstallationGeneration))
-	}, AuthorizationService: authorizationRefresh, NetworkMonitor: networkChanges, PreviewDispatcher: previewAssembly, CreateTunnel: previewAssembly.createTunnel, PreviewRecovery: previewAssembly, PreviewOwnerSessions: previewAssembly.OwnerSessionLeases(), RuntimeObservationService: runtimeService, RecordTerminalJoin: runtimeObservation.sender.RecordTerminalJoin, RecordExecEnd: ExecEndAudit(offlineAudit), ManagedEnvironment: managedEnvironment, Metrics: metrics, HealthTracker: healthTracker, LocalControlToken: localControlToken, Inspector: inspectorService, ManagedSSH: managedSSHHost, ManagedSSHService: managedSSHService, Capabilities: capabilityController}
+	}, AuthorizationService: authorizationRefresh, NetworkMonitor: networkChanges, PrivateTCPAccess: leaseAssembly.PrivateTCPAccess(), CreateTunnel: leaseAssembly.createTunnel, LeaseRecovery: leaseAssembly, LeaseOwnerSessions: leaseAssembly.OwnerSessionLeases(), RuntimeObservationService: runtimeService, Retire: runtimeObservation.Retire, RecordTerminalJoin: runtimeObservation.sender.RecordTerminalJoin, RecordExecEnd: ExecEndAudit(offlineAudit), ManagedEnvironment: managedEnvironment, Metrics: metrics, HealthTracker: healthTracker, LocalControlToken: localControlToken, Inspector: inspectorService, ManagedSSH: managedSSHHost, ManagedSSHService: managedSSHService, Capabilities: capabilityController}
 	if descriptor := environ("PAPERBOAT_RUNTIME_LISTEN_FD"); descriptor != "" {
 		dependencies.Listener = inheritedRuntimeListener(descriptor, listen)
 	}
 	var engineTunnels *runtimeattachment.EngineTunnels
 	{
-		// Not private_routes: it moves for every preview and route of the whole account, and the attachment answer holds
-		// only this machine's edges, previews and tunnels.
-		attachment, attachErr := runtimeattachment.New(runtimeattachment.Config{ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, Transport: transport, MachineID: machineID, WorkerGeneration: bootState.Generation, InstallationGeneration: uint64(machineRegistration.InstallationGeneration), ListenAddress: listen, Wake: machineEvents.Subscribe(machineevents.TopicPreviews, machineevents.TopicTunnels).Changed()})
+		// Not private_routes: it moves for every tunnel and route of the whole account, and the attachment answer holds
+		// only this machine's edges, tunnels.
+		attachment, attachErr := runtimeattachment.New(runtimeattachment.Config{ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, Transport: transport, MachineID: machineID, WorkerGeneration: bootState.Generation, InstallationGeneration: uint64(machineRegistration.InstallationGeneration), ListenAddress: listen, Wake: machineEvents.Subscribe(machineevents.TopicTunnels).Changed(), EdgesChanged: machineEvents.Subscribe(machineevents.TopicEdges).Changed(), Recorded: runtimeObservation.sender.recorded})
 		if attachErr != nil {
 			return nil, attachErr
-		}
-		// Previews are endpoint routes on this agent's runtime carriers (PLAN 3a).
-		if bindErr := previewAssembly.runtime.BindAgentCarriers(attachment); bindErr != nil {
-			return nil, errors.Join(ErrProductionInvalid, bindErr)
 		}
 		dependencies.RuntimeAttachmentService = attachment
 		runtimeObservation.sender.carriers = attachment
@@ -413,12 +412,12 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 			return nil, errors.Join(ErrProductionInvalid, originErr)
 		}
 		streams.Inspector, streams.Registry, streams.InspectorHTTP = inspectorStore, inspectorRegistry, inspectorService
-		engineTunnels = &runtimeattachment.EngineTunnels{Service: attachment, Forwarder: *streams, Prober: prober, Events: machineEvents.Subscribe(machineevents.TopicTunnels)}
+		streams.Transport.InboxPath = inboxPath
+		engineTunnels = &runtimeattachment.EngineTunnels{Service: attachment, Forwarder: *streams, Prober: prober, Keeper: leaseAssembly.keeper, Events: machineEvents.Subscribe(machineevents.TopicTunnels)}
 	}
-	nativePrivateValidators := []productionNativePrivateValidator{localNativePrivateValidator(previewAssembly.dispatcher)}
-	lanAccess := newLANDialer(machineServiceObserver.nativePrivateGrant, machineID, lazyBootID, machineRegistration.InstallationGeneration)
+	lanAccess := newLANDialer(machineServiceObserver.nativePrivateGrant, machineID, machineServiceObserver.machineServicesBootID(), machineRegistration.InstallationGeneration)
 	privateUDP := lanAccess.openUDP(&tunnelmanager.UDPOrigins{})
-	nativePrivateValidators = append(nativePrivateValidators, machineServiceObserver.validateMachineService, lanAccess.validate)
+	nativePrivateValidators := []productionNativePrivateValidator{machineServiceObserver.validateMachineService, lanAccess.validate}
 	// Private access is open only while the policy leaves it on here: checked at admission and at every lease poll, so
 	// turning it off also ends the connections that run (both dispatch paths use these validators).
 	for index, validator := range nativePrivateValidators {
@@ -427,14 +426,13 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	dependencies.EngineTunnels = engineTunnels
 	if nativeDispatch == nil {
 		dependencies.NativePeerFactory = func(serve func(net.Conn) error, transferHandler http.Handler) (Service, error) {
-			return newProductionNativePeerService(productionNativePeerConfig{controlURL: controlURL.String(), issuer: issuer, stateRoot: runtimeConfig.StateRoot, machineID: machineID, generation: uint64(machineRegistration.InstallationGeneration), transport: transport, identity: managedSSHIdentity, keys: cache, authorizer: authorizer, serve: serve, transfer: transferHandler, ssh: managedSSHHost, privateCurrent: productionNativeCurrent(nativePrivateValidators...), privateDial: lanAccess.Dial, privateUDP: privateUDP, inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP), inspectorStore: inspectorStore, usage: dependencies.Bandwidth, offlineAudit: offlineAudit, networkEvents: machineEvents.Subscribe(hostRenewalTopics...)})
+			return newProductionNativePeerService(productionNativePeerConfig{maintenance: brake.Maintenance, controlURL: controlURL.String(), issuer: issuer, stateRoot: runtimeConfig.StateRoot, machineID: machineID, generation: uint64(machineRegistration.InstallationGeneration), transport: transport, identity: managedSSHIdentity, keys: cache, authorizer: authorizer, serve: serve, transfer: transferHandler, ssh: managedSSHHost, privateCurrent: productionNativeCurrent(nativePrivateValidators...), privateDial: lanAccess.Dial, privateUDP: privateUDP, inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP), usage: dependencies.Bandwidth, offlineAudit: offlineAudit, networkEvents: machineEvents.Subscribe(hostRenewalTopics...)})
 		}
 	}
 	if nativeDispatch != nil {
 		dispatchConfig := *nativeDispatch
 		dispatchConfig.Authorize = (&productionNativePeerService{config: productionNativePeerConfig{controlURL: controlURL.String(), transport: transport, identity: managedSSHIdentity, authorizer: authorizer, inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP)}}).inspectorNetworkAuthorizer()
 		dispatchConfig.Current = productionNativeCurrent(nativePrivateValidators...)
-		dispatchConfig.CaptureStore = inspectorStore
 		dispatchConfig.DialPrivate = lanAccess.Dial
 		dispatchConfig.OpenPrivateUDP = privateUDP
 		dependencies.NativeDispatch = &dispatchConfig
@@ -799,7 +797,7 @@ func waitForPeerEnrollment(ctx context.Context, enrollment peerEnrollmentEnsurer
 // newInspectorService creates the daemon's one shared inspector capture
 // store, replay registry and loopback HTTP service. Captures stay in memory;
 // a restart deletes them, but the capture switches the owner set survive it
-// for every preview that resumes. Every operation re-verifies the caller's grant
+// for every tunnel and for every temporary tunnel that resumes. Every operation re-verifies the caller's grant
 // against live server authority over the host's machine identity; there is no
 // local-owner substitution.
 func newInspectorService(controlURL, stateRoot string, transport http.RoundTripper) (*inspectorapi.Service, *inspector.Store, *inspector.Registry, error) {
@@ -812,13 +810,8 @@ func newInspectorService(controlURL, stateRoot string, transport http.RoundTripp
 		return nil, nil, nil, err
 	}
 	store := inspector.NewStore()
-	// An unreadable background file resumes nothing (its own loader reports it), so no policy is kept either.
-	resumable, _ := preview.NewBackgroundStore(filepath.Join(stateRoot, "preview", "background-previews.json")).Load()
-	resumes := map[string]bool{}
-	for _, record := range resumable {
-		resumes[record.Request.PreviewID] = true
-	}
-	if err := store.RestorePolicies(filepath.Join(stateRoot, "preview", "inspector-policies.json"), func(id string) bool { return resumes[id] }); err != nil {
+	// shortcut: the setting of a tunnel deleted while the daemon was down stays in the file (2000 fit), upgrade when the server names deleted routes
+	if err := store.RestorePolicies(filepath.Join(stateRoot, "tunnel", "inspector-policies.json")); err != nil {
 		return nil, nil, nil, err
 	}
 	registry := inspector.NewRegistry()
@@ -843,7 +836,7 @@ func writeLocalControlToken(stateRoot string) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(directory, "local-control-token")
-	if err := atomicfile.Write(path, []byte(token), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
+	if err := atomicfile.Write(path, []byte(token), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true}); err != nil {
 		return "", err
 	}
 	return token, nil
@@ -862,7 +855,7 @@ func writeWorkerLocal(stateRoot, listenAddress string) error {
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return err
 	}
-	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
+	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true})
 }
 
 func validatedMachineShellUnix(path string) (string, error) {

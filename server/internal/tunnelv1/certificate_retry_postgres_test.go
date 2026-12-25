@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
@@ -125,11 +126,12 @@ func (i *fanoutIssuer) saw(hostname string) bool {
 type fanoutLock struct {
 	*testMemoryIssuanceLock
 	failingDomain string
+	err           error
 }
 
-func (l fanoutLock) Acquire(ctx context.Context, domainID, owner string, generation uint64, now, until time.Time) (bool, error) {
+func (l *fanoutLock) Acquire(ctx context.Context, domainID, owner string, generation uint64, now, until time.Time) (bool, error) {
 	if domainID == l.failingDomain {
-		return false, errors.New("issuance lock store rejected the domain")
+		return false, l.err
 	}
 	return l.testMemoryIssuanceLock.Acquire(ctx, domainID, owner, generation, now, until)
 }
@@ -176,7 +178,7 @@ VALUES($1,'default','v1',$2,'ready',true,$3,1,ARRAY['edge']::text[],'test','doma
 	})
 	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id,desired_state) SELECT environment_id,environment_id,user_id,'active' FROM paperboat.user_machines WHERE id=$1 ON CONFLICT DO NOTHING`, host)
 	exec(`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port) SELECT $1,environment_id,'runtime_https_wss',$1||'.runtime.example.test','127.0.0.1',38080 FROM paperboat.user_machines WHERE id=$2`, carrierRoute, host)
-	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,active,ready) SELECT $1,m.id,m.user_id,m.installation_generation,1,'process_fanout',1,$2,$3,m.public_identity_key,1,$4,$4,'{}',$5::timestamptz+interval '1 hour',true,true FROM paperboat.user_machines m WHERE m.id=$6`, carrierRoute, edge, epoch, session, now, host)
+	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,active,ready) SELECT $1,m.id,m.user_id,m.installation_generation,1,'process_fanout',1,$2,$3,m.public_identity_key,1,$4,$4,'{}',$5::timestamptz+interval '1 hour',true,true FROM paperboat.user_machines m WHERE m.id=$6`, carrierRoute, edge, epoch, session, now, host)
 	workspaceDomains := map[string]string{}
 	for _, domain := range []struct{ id, hostname string }{{blocked, blockedHost}, {next, nextHost}} {
 		ws := strings.ReplaceAll(uuid.NewString(), "-", "")
@@ -187,11 +189,12 @@ VALUES ($1,$2,$3,$4,$5,'exact',$1,$5,'managed','issuing','ready','clear',$6)`, d
 	}
 
 	issuer := &fanoutIssuer{}
+	locks := &fanoutLock{testMemoryIssuanceLock: newTestMemoryIssuanceLock(), failingDomain: blocked, err: errors.New("issuance lock store rejected the domain")}
 	store, err := tunnelcert.NewSQLStore(f.database)
 	if err != nil {
 		t.Fatal(err)
 	}
-	coordinator, err := tunnelcert.NewCoordinator(tunnelcert.Config{Store: store, Locks: fanoutLock{testMemoryIssuanceLock: newTestMemoryIssuanceLock(), failingDomain: blocked}, Keys: tunnelcert.ReferenceKeySource{Keys: map[string][]byte{"master/current": make([]byte, 32)}}, Issuer: issuer, WorkspaceCertificates: issuer, CAA: tunnelcert.MemoryCAA{Result: tunnelcert.CAAResult{State: "ready"}}, Distributor: &tunnelcert.MemoryDistributor{Targets: make(map[string]bool), Active: make(map[string]bool)}, MasterKeyReference: "master/current", OwnerID: "certificate-fanout-worker"})
+	coordinator, err := tunnelcert.NewCoordinator(tunnelcert.Config{Store: store, Locks: locks, Keys: tunnelcert.ReferenceKeySource{Keys: map[string][]byte{"master/current": make([]byte, 32)}}, Issuer: issuer, WorkspaceCertificates: issuer, CAA: tunnelcert.MemoryCAA{Result: tunnelcert.CAAResult{State: "ready"}}, Distributor: &tunnelcert.MemoryDistributor{Targets: make(map[string]bool), Active: make(map[string]bool)}, MasterKeyReference: "master/current", OwnerID: "certificate-fanout-worker"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,5 +216,18 @@ VALUES ($1,$2,$3,$4,$5,'exact',$1,$5,'managed','issuing','ready','clear',$6)`, d
 	}
 	if attempts != 1 || !retryAt.Valid || !retryAt.Time.After(time.Now()) || state != "failed" || code != "certificate_issuance_failed" {
 		t.Fatalf("failing domain = attempts %d retry %+v state %q code %q, want 1, a future retry, failed, certificate_issuance_failed", attempts, retryAt, state, code)
+	}
+
+	// A pass cut off by a restart of our own database is no failed attempt: the domain stays due.
+	exec(`UPDATE paperboat.tunnel_domains SET certificate_retry_at=$2 WHERE id=$1`, blocked, now)
+	locks.err = db.ErrConnectionLost
+	if _, err := worker.Reconcile(ctx, 500); !errors.Is(err, db.ErrConnectionLost) {
+		t.Fatalf("a pass without the database ended with %v", err)
+	}
+	if err := f.database.SQL().QueryRowContext(ctx, `SELECT certificate_failure_attempts, certificate_retry_at FROM paperboat.tunnel_domains WHERE id=$1`, blocked).Scan(&attempts, &retryAt); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 1 || !retryAt.Time.Equal(now) {
+		t.Fatalf("a cut-off pass was recorded as a failed attempt: attempts %d retry %v", attempts, retryAt.Time)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,13 +22,22 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/keyedlock"
 	"golang.org/x/crypto/curve25519"
 )
 
-// The function keeps the expanded authorization view's plan across configuration requests.
-const inspectorAdmissionsQuery = `SELECT * FROM paperboat.peer_network_inspector_admissions($1,$2,$3,$4)`
+// accessGrantsQuery is every access an endpoint ($2 of account $1) has open, in one round trip: access sessions, inspectors,
+// config compares and recording replays from the CLI. A replay (recordings.admitNativeTx) reaches the machine until the
+// viewer's latest ticket for the recording expires, while the account may still replay there; like a config compare's,
+// its scope's resource is what the ticket is for. The functions keep their plans across requests.
+const accessGrantsQuery = `SELECT kind,id,cli,machine,cli_account,machine_account,expiry,granted,terminal_session,session_role FROM (
+ SELECT 1 AS part,'machine_access' AS kind,a.* FROM paperboat.peer_network_access_sessions($1,$2,$3,$4) WITH ORDINALITY a(id,cli,machine,cli_account,machine_account,expiry,granted,terminal_session,session_role,n)
+ UNION ALL SELECT 2,'inspector',i.id,i.cli,i.machine,i.cli_account,i.machine_account,i.expiry,NULL,'','',i.n FROM paperboat.peer_network_inspector_admissions($2,$1,$3,$5) WITH ORDINALITY i(id,cli,machine,cli_account,machine_account,expiry,n)
+ UNION ALL SELECT 3,'config_compare',c.id,c.cli,c.machine,c.cli_account,c.machine_account,c.expiry,NULL,'','',c.n FROM paperboat.peer_network_config_compares($1,$2,$3,$6) WITH ORDINALITY c(id,cli,machine,cli_account,machine_account,expiry,n)
+ UNION ALL SELECT 4,'recording',r.id,r.cli,r.machine,r.cli_account,r.machine_account,r.expiry,NULL,'','',r.n FROM paperboat.peer_network_recording_admissions($2,$1,$3,$7) WITH ORDINALITY r(id,cli,machine,cli_account,machine_account,expiry,n)) g
+ ORDER BY part,n`
 
 // networkConfigLimit bounds one signed configuration or regional candidate token (a relay grant has its own,
 // smaller bound, peernetwork.MaxGrantBytes);
@@ -85,9 +95,29 @@ type NetworkConfigResult struct {
 	RelayGrants        []string                        `json:"relay_grants"`
 }
 
+// dbConn is where a step of a configuration runs: one connection held for the request's steps in a row, or the pool. On a
+// busy server every connection taken from the pool is a wait of its own, and one build took six.
+type dbConn interface {
+	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+// onConn runs use on one connection of the pool.
+func (s *NetworkService) onConn(ctx context.Context, use func(*sql.Conn) error) error {
+	conn, err := s.store.SQL().Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	return use(conn)
+}
+
 type NetworkService struct {
 	endpointBuilds keyedlock.Locks
 	basisBuilds    keyedlock.Locks
+	policyBuilds   keyedlock.Locks // buildsPerAccount
 	store          *db.DB
 	signer         interface {
 		SignNetworkConfiguration(peernetwork.Configuration) (string, error)
@@ -108,7 +138,12 @@ type NetworkService struct {
 	sent sentConfigurations
 	// Each account's mesh as of its latest mesh_seq read here (mesh_cache.go).
 	mesh meshCache
+	// ownRelays: every relay is announced as the account's own (UseOwnRelays).
+	ownRelays bool
 }
+
+// UseOwnRelays says that every relay belongs to whoever runs the server, so an Unlimited file transfer may cross any of them.
+func (s *NetworkService) UseOwnRelays() { s.ownRelays = true }
 
 func NewNetworkService(store *db.DB, signer interface {
 	SignNetworkConfiguration(peernetwork.Configuration) (string, error)
@@ -118,7 +153,8 @@ func NewNetworkService(store *db.DB, signer interface {
 	if store == nil || signer == nil || issuer == "" {
 		return nil, ErrInvalid
 	}
-	return &NetworkService{store: store, signer: signer, issuer: issuer, now: time.Now, cache: newPolicyCache()}, nil
+	return &NetworkService{store: store, signer: signer, issuer: issuer, now: time.Now, cache: newPolicyCache(),
+		policyBuilds: keyedlock.Locks{Slots: buildsPerAccount}}, nil
 }
 
 // Register records a peer endpoint registration. Its serializable transaction is replayed after a
@@ -219,15 +255,13 @@ func (s *NetworkService) registerAttempt(ctx context.Context, in NetworkRegistra
 	if _, err = tx.ExecContext(ctx, `DELETE FROM paperboat.peer_network_registration_operations o WHERE o.user_id=$1 AND o.endpoint_id=$2 AND o.operation_id IN (SELECT operation_id FROM paperboat.peer_network_registration_operations WHERE user_id=$1 AND endpoint_id=$2 ORDER BY key_generation DESC,created_at DESC,operation_id DESC OFFSET 64)`, in.UserID, in.EndpointID); err != nil {
 		return NetworkRegistrationResult{}, err
 	}
-	eventType := "peer_network.key_rotated"
+	eventType := "network_keys.rotated"
 	if created {
-		eventType = "peer_network.key_registered"
+		eventType = "network_keys.registered"
 	} else if equalBytes(currentWireGuard, in.WireGuardPublicKey) && equalBytes(currentDisco, in.DiscoPublicKey) && !equalBytes(currentCertificate, in.QUICCertificateFingerprint) {
-		eventType = "peer_network.certificate_rebound"
+		eventType = "network_certificate.renewed"
 	}
-	auditID := "aud_peer_network_" + hex.EncodeToString(hash[:16])
-	metadata, _ := json.Marshal(map[string]any{"endpoint_id": in.EndpointID, "role": in.Role, "key_generation": currentGen, "virtual_address": address})
-	if _, err = tx.ExecContext(ctx, `INSERT INTO paperboat.audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,idempotency_key,metadata,created_at) VALUES($1,$2,'user',$3,'peer_network_identity',$4,$5,$6::jsonb,$7) ON CONFLICT (event_type,resource_type,resource_id,idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`, auditID, in.UserID, eventType, in.EndpointID, in.OperationID, metadata, now); err != nil {
+	if err = audit.WriteSQLTx(ctx, tx, audit.Event{ID: "aud_peer_network_" + hex.EncodeToString(hash[:16]), ActorUserID: in.UserID, ActorType: audit.ActorUser, EventType: eventType, ResourceType: "peer_network_identity", ResourceID: in.EndpointID, IdempotencyKey: in.OperationID, Metadata: map[string]any{"endpoint_id": in.EndpointID, "role": in.Role, "key_generation": currentGen, "virtual_address": address}}); err != nil {
 		return NetworkRegistrationResult{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -333,50 +367,61 @@ func (s *NetworkService) configuration(ctx context.Context, in NetworkConfigRequ
 	if in.HomeRelay != "" {
 		homeRelay = in.HomeRelay
 	}
-	if err := s.markAdmittedSessions(ctx, in, live["machine_access"], now); err != nil {
-		return NetworkConfigResult{}, err
-	}
 	// An endpoint that holds a base and reports no endpoints may be answered unchanged: its generation is bumped
 	// only once its answer differs (one account change
 	// woke N renewals that each bumped and re-signed; NetBird sends updates to affected peers only:
 	// ref/netbird/management/server/peer.go:1594-1622).
 	maybeUnchanged := in.BaseGeneration != 0 && in.Endpoints == nil
-	start, cacheable := s.cache.begin()
+	key := policyDocKey(in, live)
 	step := time.Now()
-	err = s.store.SQL().QueryRowContext(ctx, endpointsUpdate, now, in.UserID, in.EndpointID, endpoints, endpointPublishInterval.Seconds(), homeRelay, !maybeUnchanged).
-		Scan(&generation)
-	trace.generation = time.Since(step)
-	if err == sql.ErrNoRows {
-		return NetworkConfigResult{}, ErrDenied
-	}
+	var doc *policyDoc
+	err = s.onConn(ctx, func(conn *sql.Conn) error {
+		if err := markAdmittedSessions(ctx, conn, in, live["machine_access"], now); err != nil {
+			return err
+		}
+		err := conn.QueryRowContext(ctx, endpointsUpdate, now, in.UserID, in.EndpointID, endpoints, endpointPublishInterval.Seconds(), homeRelay, !maybeUnchanged).
+			Scan(&generation)
+		trace.generation = time.Since(step)
+		if err == sql.ErrNoRows {
+			return ErrDenied
+		}
+		if err != nil {
+			return err
+		}
+		if s.policySync != nil {
+			if err = s.policySync(ctx); err != nil {
+				return err
+			}
+		}
+		if doc = s.cache.get(in.EndpointID, key, now); doc == nil {
+			return nil
+		}
+		if !s.current(ctx, conn, doc) {
+			doc = nil
+			return nil
+		}
+		_, err = s.relayNodes(ctx, conn, in.UserID, now) // the answer reads them next, then without a connection
+		return err
+	})
 	if err != nil {
 		return NetworkConfigResult{}, err
-	}
-	key := policyDocKey(in, live)
-	if s.policySync != nil {
-		if err = s.policySync(ctx); err != nil {
-			return NetworkConfigResult{}, err
-		}
-	}
-	doc := s.cache.get(in.EndpointID, key, now)
-	if doc != nil && !s.current(ctx, doc) {
-		doc = nil
 	}
 	trace.hit = doc != nil
 	if doc == nil {
 		step = time.Now()
-		if doc, err = s.buildPolicy(ctx, in, live, now); err != nil {
+		if doc, err = s.buildAndStorePolicy(ctx, in, live, key, now); err != nil {
 			return NetworkConfigResult{}, err
 		}
 		trace.build = time.Since(step)
-		doc.liveKey = key
-		if cacheable {
-			s.cache.put(in.EndpointID, doc, start)
-		}
 	}
 	trace.peers = len(doc.peers)
+	if len(doc.relayTeams) > 0 {
+		if _, err = s.store.SQL().ExecContext(ctx, recordRelayTeams, in.UserID, in.EndpointID, doc.relayTeams); err != nil {
+			return NetworkConfigResult{}, err
+		}
+	}
 	if maybeUnchanged {
-		nodes, err := s.relayNodes(ctx, in.UserID, now)
+		nodes, err := s.relayNodes(ctx, s.store.SQL(), in.UserID, now)
 		if err != nil {
 			return NetworkConfigResult{}, err
 		}
@@ -384,7 +429,7 @@ func (s *NetworkService) configuration(ctx context.Context, in NetworkConfigRequ
 		if s.sent.unchanged(in.EndpointID, in.BaseGeneration, uint64(generation), digest, now) {
 			return NetworkConfigResult{Unchanged: true}, nil
 		}
-		if err = s.store.SQL().QueryRowContext(ctx, generationBump, in.UserID, in.EndpointID).Scan(&generation); err != nil {
+		if err = s.store.SQL().QueryRowContext(ctx, generationBump, in.UserID, in.EndpointID, doc.relayTeams).Scan(&generation); err != nil {
 			return NetworkConfigResult{}, err
 		}
 	}
@@ -399,17 +444,45 @@ func policyDocKey(in NetworkConfigRequest, live map[string][]string) string {
 	return fmt.Sprintf("%s\x02%s\x02%t\x02%s", in.UserID, in.Authority, len(in.AdmittedScopes) > 0, liveKey(live))
 }
 
-// buildPolicy is the policy part of an endpoint's configuration, read from one snapshot: its binding, every peer
-// with its scopes, the refresh hint, and until when the result holds without a notification (policy_cache.go).
-func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigRequest, live map[string][]string, now time.Time) (*policyDoc, error) {
-	untilRevoked := in.Authority == AuthorityUntilRevoked
-	// Read before the snapshot opens, so the snapshot sees the shared mesh it brought up to date and no connection is
-	// held while waiting for another endpoint's build.
-	basis, err := s.accountBasis(ctx, in.UserID, now)
+// buildsPerAccount is how many of one account's documents a server builds at once. A change to a large account wakes all
+// its endpoints together; without the bound their builds take every database connection from the other accounts. A burst
+// of 150 is done as fast at 2 as at 4, 8 or without a bound, and another account's p99 is 0.13 s, 0.26 s, 1 s and 3 s.
+const buildsPerAccount = 2
+
+// buildAndStorePolicy builds the endpoint's document in one of its account's build slots and keeps it in the cache.
+func (s *NetworkService) buildAndStorePolicy(ctx context.Context, in NetworkConfigRequest, live map[string][]string, key string, now time.Time) (*policyDoc, error) {
+	unlock, err := s.policyBuilds.Lock(ctx, in.UserID)
 	if err != nil {
 		return nil, err
 	}
-	tx, err := s.store.SQL().BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	defer unlock()
+	start, cacheable := s.cache.begin() // before the build's snapshot: put refuses a document a later change may miss
+	var doc *policyDoc
+	err = s.onConn(ctx, func(conn *sql.Conn) error { // after the slot: the account's waiting builds hold no connection
+		if doc, err = s.buildPolicy(ctx, conn, in, live, now); err != nil {
+			return err
+		}
+		doc.liveKey = key
+		if cacheable {
+			s.cache.put(in.EndpointID, doc, start)
+		}
+		_, err = s.relayNodes(ctx, conn, in.UserID, now) // the answer reads them next, then without a connection
+		return err
+	})
+	return doc, err
+}
+
+// buildPolicy is the policy part of an endpoint's configuration, read from one snapshot: its binding, every peer
+// with its scopes, the refresh hint, and until when the result holds without a notification (policy_cache.go).
+func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in NetworkConfigRequest, live map[string][]string, now time.Time) (*policyDoc, error) {
+	untilRevoked := in.Authority == AuthorityUntilRevoked
+	// Read before the snapshot opens, so the snapshot sees the shared mesh it brought up to date and no snapshot is
+	// held while waiting for another endpoint's build.
+	basis, err := s.accountBasis(ctx, conn, in.UserID, now)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
@@ -421,29 +494,11 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.cli_client_session_id,a.user_machine_id,a.user_id,m.user_id,a.expires_at,array_to_json(a.capabilities),coalesce(a.terminal_session_id,''),coalesce(a.terminal_role,'')
-		FROM paperboat.user_machine_access_sessions a
-		JOIN paperboat.cli_client_sessions c ON c.id=a.cli_client_session_id AND c.user_id=a.user_id AND c.state='active' AND c.revoked_at IS NULL
-		JOIN paperboat.user_machines m ON m.id=a.user_machine_id AND m.environment_id=a.environment_id AND m.revoked_at IS NULL AND m.deleted_at IS NULL
-		JOIN paperboat.control_environments e ON e.id=a.environment_id AND e.owner_user_id=m.user_id AND e.desired_state='active' AND e.revoked_at IS NULL
-		JOIN paperboat.users actor ON actor.id=a.user_id AND actor.status='active'
-		JOIN paperboat.users owner ON owner.id=m.user_id AND owner.status='active'
-		WHERE a.state='active' AND a.revoked_at IS NULL
- AND (a.expires_at>$3 OR a.id=ANY($4::text[]))
-		AND ((a.cli_client_session_id=$2 AND a.user_id=$1) OR (a.user_machine_id=$2 AND m.user_id=$1))
-		AND ((a.machine_service_port IS NOT NULL AND paperboat.machine_service_session_allowed(a.id))
-		 OR (a.terminal_role IN ('viewer','interactive') AND a.team_id IS NOT NULL AND m.state='online' AND m.online AND m.configured_capabilities @> ARRAY['terminal_host'] AND m.observed_capabilities @> ARRAY['terminal_host']
-		 AND paperboat.terminal_session_role(a.user_id,a.terminal_session_id)=a.terminal_role
-		 AND EXISTS(SELECT 1 FROM paperboat.teams t JOIN paperboat.team_members tm ON tm.team_id=t.team_id AND tm.account_id=a.user_id JOIN paperboat.team_resource_bindings b ON b.team_id=t.team_id AND b.resource_kind='terminal_session' AND b.resource_id=a.terminal_session_id AND b.active LEFT JOIN paperboat.team_terminal_session_grants sg ON sg.team_id=t.team_id AND sg.terminal_session_id=a.terminal_session_id AND sg.audience='selected_member' AND sg.account_id=a.user_id LEFT JOIN paperboat.team_terminal_session_grants ag ON ag.team_id=t.team_id AND ag.terminal_session_id=a.terminal_session_id AND ag.audience='all_members' WHERE t.team_id=a.team_id AND t.deleted_at IS NULL AND paperboat.team_paid_entitled(t.team_id) AND tm.active AND tm.membership_generation=a.terminal_membership_generation AND b.generation=a.terminal_binding_generation AND CASE WHEN sg.account_id IS NOT NULL THEN sg.generation ELSE ag.generation END=a.terminal_grant_generation))
-		 OR (a.machine_service_port IS NULL AND coalesce(a.terminal_role,'owner')='owner' AND a.team_id IS NULL AND a.user_id=m.user_id AND m.owner_team_id IS NULL)
-		 OR (coalesce(a.terminal_role,'owner')='owner' AND a.team_id IS NOT NULL AND NOT ('private_access'=ANY(a.capabilities)) AND NOT EXISTS(
-		  SELECT 1 FROM unnest(a.capabilities) capability
-		  WHERE NOT paperboat.team_machine_capability_allowed(a.user_id,a.team_id,a.user_machine_id,capability))))
-		-- Within the bound every client's newest session comes first, so one client's many cannot push out another's.
-		ORDER BY (a.id=ANY($4::text[])) DESC, (a.expires_at>$3) DESC, row_number() OVER (PARTITION BY a.cli_client_session_id ORDER BY a.expires_at DESC, a.id), a.expires_at DESC, a.id LIMIT 257`, in.UserID, in.EndpointID, now, live["machine_access"])
+	rows, err := tx.QueryContext(ctx, accessGrantsQuery, in.UserID, in.EndpointID, now, live["machine_access"], live["inspector"], live["config_compare"], live["recording"])
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	type grantRow struct {
 		id, cli, machine, cliAccount, machineAccount, kind, terminalSession, terminalRole string
 		expiry                                                                            time.Time
@@ -453,16 +508,18 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 	for rows.Next() {
 		var g grantRow
 		var rawCapabilities []byte
-		if err = rows.Scan(&g.id, &g.cli, &g.machine, &g.cliAccount, &g.machineAccount, &g.expiry, &rawCapabilities, &g.terminalSession, &g.terminalRole); err != nil {
-			rows.Close()
+		if err = rows.Scan(&g.kind, &g.id, &g.cli, &g.machine, &g.cliAccount, &g.machineAccount, &g.expiry, &rawCapabilities, &g.terminalSession, &g.terminalRole); err != nil {
 			return nil, unavailableWithCause(err)
+		}
+		if g.kind != "machine_access" {
+			g.capabilities = []string{g.kind}
+			grants = append(grants, g)
+			continue
 		}
 		var storedCapabilities []string
 		if err = json.Unmarshal(rawCapabilities, &storedCapabilities); err != nil {
-			rows.Close()
 			return nil, unavailableWithCause(err)
 		}
-		g.kind = "machine_access"
 		if g.terminalRole == "viewer" || g.terminalRole == "interactive" {
 			g.capabilities = []string{"terminal"}
 			grants = append(grants, g)
@@ -475,10 +532,9 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 			case "terminal", "exec", "managed_ssh", "private_access":
 			case "files":
 				projected = "file_transfer"
-			case "preview_manage", "tunnel_manage":
+			case "tunnel_manage":
 				continue
 			default:
-				rows.Close()
 				slog.Warn("peer network authority unavailable", "site", "network.go:326")
 				return nil, ErrUnavailable
 			}
@@ -490,91 +546,10 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 		sort.Strings(g.capabilities)
 		grants = append(grants, g)
 	}
-	rowErr := rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
 	rows.Close()
-	if rowErr != nil {
-		return nil, rowErr
-	}
-	inspectorRows, err := tx.QueryContext(ctx, inspectorAdmissionsQuery, in.EndpointID, in.UserID, now, live["inspector"])
-	if err != nil {
-		return nil, err
-	}
-	for inspectorRows.Next() {
-		var g grantRow
-		if err = inspectorRows.Scan(&g.id, &g.cli, &g.machine, &g.cliAccount, &g.machineAccount, &g.expiry); err != nil {
-			inspectorRows.Close()
-			return nil, err
-		}
-		g.kind = "inspector"
-		g.capabilities = []string{"inspector"}
-		grants = append(grants, g)
-	}
-	err = inspectorRows.Err()
-	inspectorRows.Close()
-	if err != nil {
-		return nil, err
-	}
-
-	compareRows, err := tx.QueryContext(ctx, `SELECT DISTINCT ON (a.assignment_id,a.native_cli_session_id,a.machine_id) a.assignment_id,a.native_cli_session_id,a.machine_id,a.account_id,a.account_id,a.expires_at
- FROM config_compare_admissions a
- JOIN cli_client_sessions c ON c.id=a.native_cli_session_id AND c.user_id=a.account_id AND c.state='active' AND c.revoked_at IS NULL
- JOIN users u ON u.id=a.account_id AND u.status='active'
- JOIN user_machines m ON m.id=a.machine_id AND m.user_id=a.account_id AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.installation_generation=a.installation_generation
- JOIN control_config_assignments assignment ON assignment.id=a.assignment_id AND assignment.version=a.assignment_version AND assignment.machine_id=a.machine_id AND assignment.consent_state='accepted'
- JOIN control_config_sync_statuses status ON status.environment_id=a.environment_id AND status.assignment_id=a.assignment_id AND status.machine_id=a.machine_id AND status.installation_generation=a.installation_generation AND status.remote_revision=a.expected_remote_revision
- WHERE ((a.native_cli_session_id=$2 AND a.account_id=$1) OR (a.machine_id=$2 AND a.account_id=$1))
- AND (a.expires_at>$3 OR a.assignment_id=ANY($4::text[]))
- AND ((a.workspace_id='personal' AND assignment.adopted_team_id IS NULL) OR (assignment.adopted_team_id=a.workspace_id AND EXISTS(SELECT 1 FROM teams t JOIN team_members member USING(team_id) WHERE t.team_id=a.workspace_id AND t.deleted_at IS NULL AND NOT t.suspended AND member.account_id=a.account_id AND member.active)))
- AND EXISTS(SELECT 1 FROM jsonb_array_elements(status.conflicts) conflict WHERE conflict->>'path'=a.config_path AND conflict->>'revision'=a.conflict_revision) ORDER BY a.assignment_id,a.native_cli_session_id,a.machine_id,a.expires_at DESC LIMIT 257`, in.UserID, in.EndpointID, now, live["config_compare"])
-	if err != nil {
-		return nil, err
-	}
-	for compareRows.Next() {
-		var g grantRow
-		if err = compareRows.Scan(&g.id, &g.cli, &g.machine, &g.cliAccount, &g.machineAccount, &g.expiry); err != nil {
-			compareRows.Close()
-			return nil, err
-		}
-		g.kind = "config_compare"
-		g.capabilities = []string{"config_compare"}
-		grants = append(grants, g)
-	}
-	err = compareRows.Err()
-	compareRows.Close()
-	if err != nil {
-		return nil, err
-	}
-	// A session recording replay from the CLI (recordings.admitNativeTx): the viewer's endpoint reaches the machine
-	// for capability recording until its latest ticket for the recording expires, while the account may still replay
-	// there (a personal machine's owner always may). The scope's resource is the recording (the ticket's resource_id), as config_compare's is its assignment.
-	recordingRows, err := tx.QueryContext(ctx, `SELECT DISTINCT ON (a.recording_id, a.native_cli_session_id, a.machine_id) a.recording_id, a.native_cli_session_id, a.machine_id, a.account_id, m.user_id, a.expires_at
- FROM recording_native_admissions a
- JOIN cli_client_sessions c ON c.id = a.native_cli_session_id AND c.user_id = a.account_id AND c.state = 'active' AND c.revoked_at IS NULL
- JOIN users u ON u.id = a.account_id AND u.status = 'active'
- JOIN user_machines m ON m.id = a.machine_id AND m.revoked_at IS NULL AND m.deleted_at IS NULL
- LEFT JOIN teams t ON t.team_id = paperboat.recording_team(m.id) AND t.deleted_at IS NULL AND NOT t.suspended
- WHERE ((a.native_cli_session_id = $1 AND a.account_id = $2) OR (a.machine_id = $1 AND m.user_id = $2))
- AND (a.expires_at > $3 OR a.recording_id = ANY($4::text[]))
- AND ((paperboat.recording_team(m.id) IS NULL AND m.user_id = a.account_id) OR NOT isempty(paperboat.workspace_policy_rule_ports(a.account_id, t.team_id, a.machine_id, 'recording_view')))
- ORDER BY a.recording_id, a.native_cli_session_id, a.machine_id, a.expires_at DESC LIMIT 257`, in.EndpointID, in.UserID, now, live["recording"])
-	if err != nil {
-		return nil, err
-	}
-	for recordingRows.Next() {
-		var g grantRow
-		if err = recordingRows.Scan(&g.id, &g.cli, &g.machine, &g.cliAccount, &g.machineAccount, &g.expiry); err != nil {
-			recordingRows.Close()
-			return nil, err
-		}
-		g.kind = "recording"
-		g.capabilities = []string{"recording"}
-		grants = append(grants, g)
-	}
-	err = recordingRows.Err()
-	recordingRows.Close()
-	if err != nil {
-		return nil, err
-	}
 	// Work the endpoint already runs leads, so the grant and scope bounds drop the newest grants, never a running
 	// stream (Linux test VM: ~3 exec grants/s pushed a held exec or terminal out after ~45 s and its scope lease closed it).
 	slices.SortStableFunc(grants, func(a, b grantRow) int {
@@ -670,6 +645,8 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 		p.Scopes = append(p.Scopes, personalNetworkScope(self, binding, meshExpiry))
 		scopes++
 	}
+	var memberSSOEnd sql.NullTime
+	var relayTeams []string
 	if untilRevoked && self.Role == peernetwork.RoleMachine {
 		offline, err := offlineAccessPeers(ctx, tx, self, now, meshEntries, basis.mesh.validUntil)
 		if err != nil {
@@ -677,6 +654,7 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 		}
 	offlinePeers:
 		for _, o := range offline {
+			memberSSOEnd = o.ssoEnd // the same in every row
 			p := byPeer[o.binding.EndpointID]
 			if p == nil {
 				if len(byPeer) >= maximumAccountEndpoints {
@@ -711,19 +689,38 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 		}
 		signals = append(signals, accountSignal{others, signal})
 	}
-	if err = tx.Commit(); err != nil { // no connection is held while another endpoint's build of the hosts is awaited
+	teams, err := teamKeys(ctx, tx, policyKeys(self, byPeer))
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil { // no snapshot is held while another endpoint's build of the hosts is awaited
 		return nil, err
 	}
 	// A host names no token session (offlineAccessPeers), so its scopes would be answered by none; a scoped token's
-	// session does not learn of the hosts at all.
-	if untilRevoked && self.Role == peernetwork.RoleCLI && !scoped {
-		hosts, err := s.teamHosts(ctx, self.AccountID, basis.entitlement, now)
+	// session does not learn of the hosts at all. An open session may pair either with one all the same, so its grant
+	// depends on their teams whatever the document names.
+	if self.Role == peernetwork.RoleCLI {
+		hosts, err := s.teamHosts(ctx, conn, self.AccountID, basis.entitlement, now)
 		if err != nil {
 			return nil, err
 		}
 		signals = append(signals, hosts.signals...)
-	teamHosts:
+		for _, key := range hosts.keys {
+			if strings.HasPrefix(key, "team:") {
+				teams = append(teams, key)
+			}
+		}
 		for _, h := range hosts.hosts {
+			relayTeams = append(relayTeams, h.teams...)
+		}
+		slices.Sort(relayTeams)
+		relayTeams = slices.Compact(relayTeams)
+		named := hosts.hosts
+		if !untilRevoked || scoped {
+			named = nil
+		}
+	teamHosts:
+		for _, h := range named {
 			p := byPeer[h.binding.EndpointID]
 			if p == nil {
 				if len(byPeer) >= maximumAccountEndpoints {
@@ -774,7 +771,12 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 	if end := basis.entitlement; !end.IsZero() && end.Before(validUntil) {
 		validUntil = end
 	}
-	return &policyDoc{self: self, peers: peers, expiry: expiry, validUntil: validUntil, keys: policyKeys(self, peers), signals: signals}, nil
+	if memberSSOEnd.Valid && memberSSOEnd.Time.Before(validUntil) {
+		validUntil = memberSSOEnd.Time
+	}
+	keys := append(policyKeys(self, byPeer), teams...)
+	slices.Sort(keys)
+	return &policyDoc{self: self, peers: peers, expiry: expiry, validUntil: validUntil, keys: slices.Compact(keys), signals: signals, relayTeams: relayTeams}, nil
 }
 
 // signConfiguration signs one request's answer from a policy document: the configuration under this request's
@@ -788,7 +790,7 @@ func (s *NetworkService) signConfiguration(ctx context.Context, in NetworkConfig
 	if len(token) > networkConfigLimit {
 		return NetworkConfigResult{}, ErrResourceLimit
 	}
-	nodes, err := s.relayNodes(ctx, in.UserID, now)
+	nodes, err := s.relayNodes(ctx, s.store.SQL(), in.UserID, now)
 	if err != nil {
 		return NetworkConfigResult{}, err
 	}
@@ -1060,7 +1062,7 @@ func (s *NetworkService) regionalCandidates(rows []relayNodeRow, accountID, endp
 		if len(pin) != 0 {
 			n.TLSSPKISHA256 = base64.RawURLEncoding.EncodeToString(pin)
 		}
-		if selfHosted {
+		if selfHosted || s.ownRelays {
 			n.Hosting = peernetwork.HostingSelfHosted
 		}
 		if r.tunnelHost != "" && n.TLSSPKISHA256 != "" { // the tunnel carries only the pinned TLS, never system-root trust
@@ -1134,11 +1136,11 @@ const admittedSeenEvery = 10 * time.Minute
 // markAdmittedSessions records that this endpoint still names its expired access sessions as admitted (an open stream
 // outlives the credential), so the usermachines sweeper keeps them; one that nobody names is retired once a whole
 // document lifetime has passed without it. Only the endpoint's own sessions, and only expired ones, are written.
-func (s *NetworkService) markAdmittedSessions(ctx context.Context, in NetworkConfigRequest, ids []string, now time.Time) error {
+func markAdmittedSessions(ctx context.Context, conn dbConn, in NetworkConfigRequest, ids []string, now time.Time) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	_, err := s.store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_access_sessions SET admitted_seen_at=$1
+	_, err := conn.ExecContext(ctx, `UPDATE paperboat.user_machine_access_sessions SET admitted_seen_at=$1
  WHERE id=ANY($2::text[]) AND state='active' AND expires_at<$1 AND (admitted_seen_at IS NULL OR admitted_seen_at<$1::timestamptz-make_interval(secs=>$5))
  AND ((cli_client_session_id=$3 AND user_id=$4) OR user_machine_id=$3)`, now, ids, in.EndpointID, in.UserID, admittedSeenEvery.Seconds())
 	return err

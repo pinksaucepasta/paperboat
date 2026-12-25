@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
@@ -28,14 +28,7 @@ func TestAttachQueuesBehindAnotherWriterOfTheMachineOnPostgres(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newAgentFixture(t, "mlock_"+strings.ReplaceAll(c.name, " ", "_"))
 			ctx := f.ctx
-			lease := f.prefix + "_preview"
-			f.exec(t, `INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
-VALUES($1,$2,$3,$3,$4,'owner_session_mlock','foreground','http','127.0.0.1:3000','team',now()+interval '10 minutes')`, lease, "https://"+strings.ReplaceAll(f.prefix, "_", "-")+".preview.example.test", f.account, f.machine)
-			if err := f.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-				return endpoints.RegisterPreviewTx(ctx, tx, endpoints.Preview{LeaseID: lease, AccountID: f.account, AgentMachineID: f.machine, AccessMode: "team", Endpoint: "https://" + strings.ReplaceAll(f.prefix, "_", "-") + ".preview.example.test"})
-			}); err != nil {
-				t.Fatal(err)
-			}
+			f.lease(t, testutil.LeasedTunnel{ID: f.prefix + "_lease", Host: strings.ReplaceAll(f.prefix, "_", "-") + ".tunnels.example.test", AccessMode: "team"})
 			request := f.request
 			request.Capabilities = []string{runtimewire.CapabilityEndpoints}
 			if _, err := f.service.Attach(ctx, f.proof, request); err != nil { // creates the carrier row and the assignments
@@ -94,7 +87,7 @@ func TestFiftyMachinesAttachAtOnceOnPostgres(t *testing.T) {
 	// Real edges have verified public ingress, so the workspace's edge set exists after the first attach (the fixture's
 	// nodes are unverified, and an edge set over no usable edge is never created: every attach rebuilt it).
 	f.exec(t, `UPDATE control_tunnel_nodes SET public_ingress_verified_at=now() WHERE id IN ($1,$2)`, f.node, f.backupNode)
-	proofs := []previewattachment.MachineProof{f.proof}
+	proofs := []carrierauth.MachineProof{f.proof}
 	for i := range 49 {
 		machine, env, route := fmt.Sprintf("%s_m%02d", f.prefix, i), fmt.Sprintf("%s_e%02d", f.prefix, i), fmt.Sprintf("%s_r%02d", f.prefix, i)
 		public, _, err := ed25519.GenerateKey(rand.Reader)
@@ -105,7 +98,7 @@ func TestFiftyMachinesAttachAtOnceOnPostgres(t *testing.T) {
 		f.exec(t, `INSERT INTO user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,public_identity_key,installation_generation,worker_generation,configured_capabilities) VALUES ($1,$2,$3,$4,'linux','amd64','/workspace','online','occupied',$5,1,1,ARRAY['terminal_host']::text[])`, machine, f.account, env, fmt.Sprintf("fifty-%02d", i), base64.RawURLEncoding.EncodeToString(public))
 		f.exec(t, `INSERT INTO control_routes(id,environment_id,kind,public_host,target_host,target_port) VALUES($1,$2,'runtime_https_wss',$3,'127.0.0.1',38080)`, route, env, machine+".runtime.example.test")
 		f.exec(t, `INSERT INTO control_connector_generations(environment_id,machine_id,connector_id,generation,edge_pool,state) VALUES($1,$2,'runtime',1,'default','pending')`, env, machine)
-		proofs = append(proofs, previewattachment.MachineProof{UserID: f.account, MachineID: machine, OperationID: fmt.Sprintf("operation_fifty_%02d", i), InstallationGeneration: 1})
+		proofs = append(proofs, carrierauth.MachineProof{UserID: f.account, MachineID: machine, OperationID: fmt.Sprintf("operation_fifty_%02d", i), InstallationGeneration: 1})
 	}
 	t.Cleanup(func() {
 		for _, q := range []string{`DELETE FROM runtime_carrier_attachments WHERE machine_id LIKE $1||'_m%'`, `DELETE FROM user_machines WHERE id LIKE $1||'_m%'`, `DELETE FROM control_environments WHERE id LIKE $1||'_e%'`} {

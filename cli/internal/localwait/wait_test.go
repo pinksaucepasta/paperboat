@@ -56,7 +56,7 @@ func waitSnapshot(generation uint64, machine localapi.MachineStatus) localapi.Sn
 }
 
 func waitMachine() localapi.MachineStatus {
-	return localapi.MachineStatus{ID: "machine_1", Alias: "Studio Mac", Eligible: true, RuntimeState: "offline", Generation: 4, SelectedPath: "none", TransferReadiness: "degraded", PreviewReadiness: "degraded", SSHReadiness: "unavailable", NATMappingIPv4: "unknown", NATMappingIPv6: "unknown", CaptivePortal: "unknown", PMTU: "unknown", RouterProtocol: "unknown", RouterMapping: "unknown", MappingLifetime: "unknown", UpdateHealth: "unknown"}
+	return localapi.MachineStatus{ID: "machine_1", Alias: "Studio Mac", Eligible: true, RuntimeState: "offline", Generation: 4, SelectedPath: "none", TransferReadiness: "degraded", LeaseReadiness: "degraded", SSHReadiness: "unavailable", NATMappingIPv4: "unknown", NATMappingIPv6: "unknown", CaptivePortal: "unknown", PMTU: "unknown", RouterProtocol: "unknown", RouterMapping: "unknown", MappingLifetime: "unknown", UpdateHealth: "unknown"}
 }
 
 func TestWaitReadinessProgressionAndBoundMachineIdentity(t *testing.T) {

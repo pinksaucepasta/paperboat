@@ -26,10 +26,10 @@ VALUES($1,$2,'web',1,'http','managed',$4,'http','127.0.0.1:3000','not_applicable
 VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('routes',json_build_array(json_build_object('id',$2::text)))::text,'UTF8'),'pending',$3,now()+interval '1 day')`, tunnel, route, f.account)
 	request := f.request
 	request.Capabilities = []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints}
-	if _, err := f.service.Pull(ctx, f.edge, request.Capabilities); err != nil {
+	if _, err := pull(f.service, ctx, f.edge, request.Capabilities); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.Pull(ctx, f.backupEdge, request.Capabilities); err != nil {
+	if _, err := pull(f.service, ctx, f.backupEdge, request.Capabilities); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.service.Attach(ctx, f.proof, request); err != nil {

@@ -147,6 +147,9 @@ const subnetHostSelect = `SELECT host(h.ip),host(h.address),coalesce(h.ports,'')
 // reach the service or manages its machine.
 func (s *Service) SubnetHosts(ctx context.Context, actor string, scope workspace.Scope, id, q string, limit, offset int) (page SubnetHostPage, resultErr error) {
 	page.Items = []wire.SubnetHost{}
+	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
+		return page, e
+	}
 	tx, e := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted, ReadOnly: true})
 	if e != nil {
 		return page, e
@@ -181,6 +184,9 @@ func (s *Service) AddSubnetHost(ctx context.Context, actor string, scope workspa
 	host = host.Unmap()
 	if _, refused := lanaddr.Blocked(host); refused {
 		return out, wire.ErrTargetRefused
+	}
+	if e = s.validateWorkspace(ctx, actor, scope); e != nil {
+		return out, e
 	}
 	err = db.RetrySerializable(ctx, func() (resultErr error) {
 		tx, e := db.BeginSerializable(ctx, s.DB)

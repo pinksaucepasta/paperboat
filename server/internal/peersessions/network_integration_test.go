@@ -344,7 +344,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		{`INSERT INTO paperboat.control_helpers(id,environment_id,state) VALUES($1,$2,'active')`, []any{"network_helper_" + suffix, envID}},
 		{`INSERT INTO paperboat.control_connector_generations(environment_id,machine_id,generation,edge_pool,edge_node_id,state) VALUES($1,$2,1,'task8',$3,'admitted')`, []any{envID, machineID, runtimeEdgeID}},
 		{`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port,desired_revision,applied_revision,applied_node_id,applied_generation) VALUES($1,$2,'runtime_https_wss',$3,'127.0.0.1',8080,1,1,$4,1)`, []any{"network_route_" + suffix, envID, "network-" + suffix + ".example.test", runtimeEdgeID}},
-		{`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,ready,observed_at,active) VALUES($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$8,'{}',now()+interval '1 hour',true,now(),true)`, []any{runtimeRouteID, machineID, userID, "network_process_" + suffix, runtimeEdgeID, runtimeEdgeEpoch, runtimeIdentity, "session_" + uuid.NewString()}},
+		{`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,ready,observed_at,active) VALUES($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$8,'{}',now()+interval '1 hour',true,now(),true)`, []any{runtimeRouteID, machineID, userID, "network_process_" + suffix, runtimeEdgeID, runtimeEdgeEpoch, runtimeIdentity, "session_" + uuid.NewString()}},
 	} {
 		if _, err = store.SQL().ExecContext(ctx, statement.query, statement.args...); err != nil {
 			t.Fatal(err)
@@ -707,7 +707,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		t.Fatalf("join after a restart: connectable=%v err=%v", stale.Connectable, staleErr)
 	}
 	// Sharing needs no edge either: with the edge still unreachable, a new share binds the generation the host
-	// last reported, while that report is fresh (15 minutes, as for the running state).
+	// last reported, while that report is fresh (3 hours, as for the running state).
 	regrant := func(operation string) error {
 		t.Helper()
 		team, teamErr := teams.NewService(store).Get(ctx, userID, teamID)
@@ -717,7 +717,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		_, grantErr := machineService.GrantTerminalSessionSharing(ctx, userID, teamID, ownerSharedTerminalID, teams.TerminalSessionGrantRequest{OperationID: operation + suffix, ExpectedGeneration: team.Generation, Audience: "selected_member", AccountID: sharedUser, Role: "viewer", Active: true})
 		return grantErr
 	}
-	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_terminal_sessions SET last_runtime_sync_at=now()-interval '20 minutes' WHERE id=$1`, ownerSharedTerminalID); err != nil {
+	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_terminal_sessions SET last_runtime_sync_at=now()-interval '4 hours' WHERE id=$1`, ownerSharedTerminalID); err != nil {
 		t.Fatal(err)
 	}
 	if err = regrant("operation_terminal_stale_report_"); !errors.Is(err, usermachines.ErrMachineCapabilityUnavailable) {

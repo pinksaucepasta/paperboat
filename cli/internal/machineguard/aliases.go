@@ -65,7 +65,7 @@ func (g *guardServer) replaceAliases(ctx context.Context, conn controlConn, uid 
 	if len(aliases) > MaxBrowserAliases {
 		return errors.New("too many browser aliases")
 	}
-	domain, err := selectedBrowserDomain(g.cfg.StateDir, uid)
+	domain, err := localBrowserDomain(g.cfg.StateDir)
 	if err != nil {
 		return err
 	}

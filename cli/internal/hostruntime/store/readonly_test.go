@@ -3,11 +3,16 @@ package store
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestOpenReadOnlyMetadataPreservesExistingStore(t *testing.T) {
@@ -145,6 +150,74 @@ func TestOpenReadOnlyRejectsMissingAndInvalidStoresWithoutRepair(t *testing.T) {
 	})
 }
 
+// Closed sessions beyond a bound are left out, oldest first; they never make the history unreadable.
+func TestBoundedSessionMetadataLeavesOutTheOldestClosed(t *testing.T) {
+	ctx := context.Background()
+	state, _ := openStore(t, nil)
+	add := func(id, status string, exited int64) {
+		record := testSession()
+		record.ID, record.Name, record.State = id, "one name for all", status
+		if exited != 0 {
+			at := time.Unix(exited, 0)
+			record.ExitedAt = &at
+		}
+		if err := state.CreateSession(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("old", "closed", 1)
+	add("new", "closed", 3)
+	add("mid", "exited", 2)
+	add("run", "running", 0)
+	read := func(maximum, maximumBytes int) (ids []string) {
+		records, err := state.BoundedSessionMetadata(ctx, maximum, maximumBytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, record := range records {
+			ids = append(ids, record.ID)
+		}
+		return ids
+	}
+	size := len("run") + len("one name for all") + len("/workspace")
+	for _, got := range [][]string{read(3, 1<<20), read(100, 3*size)} {
+		if !slices.Equal(got, []string{"mid", "new", "run"}) {
+			t.Fatalf("kept %v", got)
+		}
+	}
+	add("run2", "running", 0)
+	if _, err := state.BoundedSessionMetadata(ctx, 1, 1<<20); !errors.Is(err, ErrResultTooLarge) {
+		t.Fatalf("two running sessions in room for one: %v", err)
+	}
+}
+
+// The stores of earlier versions keep one session per name; this version still reads them.
+func TestAStoreWithUniqueSessionNamesStillOpens(t *testing.T) {
+	ctx := context.Background()
+	state, root := openStore(t, nil)
+	var table string
+	if err := state.db.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE type='table' AND name='sessions'`).Scan(&table); err != nil {
+		t.Fatal(err)
+	}
+	unique := strings.Replace(table, "name TEXT NOT NULL,", "name TEXT NOT NULL UNIQUE,", 1)
+	if unique == table {
+		t.Fatalf("no plain name column in %s", table)
+	}
+	for _, statement := range []string{"PRAGMA foreign_keys=OFF", "DROP TABLE sessions", unique} {
+		if _, err := state.db.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := state.Close(); err != nil {
+		t.Fatal(err)
+	}
+	earlier, err := OpenReadOnly(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	earlier.Close()
+}
+
 func TestBoundedSessionMetadataRejectsOversizeBeforeScanning(t *testing.T) {
 	testCases := []struct {
 		name         string
@@ -210,5 +283,43 @@ func assertReadOnlyTestFileUnchanged(t *testing.T, path string, before []byte) {
 	after := readOnlyTestFile(t, path)
 	if !bytes.Equal(before, after) {
 		t.Fatal("read-only store changed a database file")
+	}
+}
+
+// The store of an ended version is deleted from as it is, whatever its version, and the output goes with the terminal.
+func TestDeleteStoppedSessionKeepsTheStoresVersion(t *testing.T) {
+	state, root := openStore(t, nil)
+	record := testSession()
+	if err := state.CreateSession(t.Context(), record); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := state.AppendOutput(t.Context(), record.ID, 1, 0, []byte("private"), 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := state.db.ExecContext(t.Context(), fmt.Sprintf("PRAGMA user_version=%d", CurrentVersion+1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []bool{true, false} {
+		if found, err := DeleteStoppedSession(t.Context(), root, record.ID); err != nil || found != want {
+			t.Fatalf("delete: found %t, %v; want %t", found, err, want)
+		}
+	}
+	db, err := sql.Open("sqlite", filepath.Join(root, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var version, output int
+	if err := errors.Join(db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version), db.QueryRowContext(t.Context(), "SELECT count(*) FROM output_events").Scan(&output)); err != nil {
+		t.Fatal(err)
+	}
+	if version != CurrentVersion+1 || output != 0 {
+		t.Fatalf("version %d with %d pieces of output; want %d and none", version, output, CurrentVersion+1)
+	}
+	if found, err := DeleteStoppedSession(t.Context(), t.TempDir(), record.ID); found || err != nil {
+		t.Fatalf("delete without a store: found %t, %v", found, err)
 	}
 }

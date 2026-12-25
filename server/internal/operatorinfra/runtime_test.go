@@ -15,7 +15,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
-	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 )
 
@@ -106,7 +105,7 @@ func TestManagedRelayRuntimeLifecycleAndAudit(t *testing.T) {
 	}
 	// Forced audit failure must roll back node state, revision and receipt.
 	trigger := "infra_audit_" + suffix
-	if _, err = store.Pool().Exec(ctx, `CREATE FUNCTION `+trigger+`() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.actor_user_id='`+actor+`' AND NEW.event_type='operator.infrastructure.node.drain' THEN RAISE EXCEPTION 'test audit rejection'; END IF; RETURN NEW; END $$`); err != nil {
+	if _, err = store.Pool().Exec(ctx, `CREATE FUNCTION `+trigger+`() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.actor_user_id='`+actor+`' AND NEW.event_type='node.draining' THEN RAISE EXCEPTION 'test audit rejection'; END IF; RETURN NEW; END $$`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = store.Pool().Exec(ctx, `CREATE TRIGGER `+trigger+` BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION `+trigger+`() `); err != nil {
@@ -155,13 +154,6 @@ func TestManagedRelayRuntimeLifecycleAndAudit(t *testing.T) {
 	}
 	if w := observe(cred, "epoch-1", 2, false); w.Code != 200 {
 		t.Fatal("resume failed to restore runtime heartbeat", w.Code)
-	}
-	var runtimeVersion int64
-	if err = store.Pool().QueryRow(ctx, `SELECT version FROM control_tunnel_nodes WHERE id=$1`, nodeID).Scan(&runtimeVersion); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := operatoractions.NewService(store).Execute(ctx, actor, "competing-cas-"+suffix, "relay_drain", nodeID, "test", operatoractions.Input{Revision: runtimeVersion}); !errors.Is(err, operatoractions.ErrConflict) {
-		t.Fatal("managed node admitted competing mutation authority", err)
 	}
 	beforeDisable := rev()
 	disabled, err := service.MutateRegion(ctx, actor, "disable-"+suffix, RegionMutation{Action: "disable", ID: region.ID, Revision: region.Revision, Reason: "test"})

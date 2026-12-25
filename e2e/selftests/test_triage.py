@@ -30,7 +30,7 @@ def admin_line(ref, machine, hostname):
             f'{machine}: pb uninstall exited 1: {{"schema_version":"1.0","ok":false,'
             f'"error":{{"code":"operation_failed","category":"local_io",'
             f'"message":"This needs an administrator. Run: sudo -- /usr/local/bin/pb uninstall '
-            f"--confirmation 'UNINSTALL PAPERBOAT' --hostname {hostname} --json --yes\","
+            f"--json --yes\","
             f'"support_reference":"{ref}"}}}}')
 
 

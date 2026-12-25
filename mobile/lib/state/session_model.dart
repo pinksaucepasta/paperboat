@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../core/events.dart';
 import '../core/models.dart';
 
 enum SessionPhase { starting, signedOut, signedIn, failed }
@@ -9,6 +10,15 @@ class SessionModel extends ChangeNotifier {
   SessionPhase phase = SessionPhase.starting;
   Account? account;
   AppInfo? appInfo;
+
+  /// What this account's server has beyond what every server has; empty until it answered.
+  Set<String> features = const {};
+
+  void setFeatures(Set<String> names) {
+    if (setEquals(names, features)) return;
+    features = names;
+    notifyListeners();
+  }
 
   String _deviceName = '';
 
@@ -28,6 +38,9 @@ class SessionModel extends ChangeNotifier {
 
   /// The server no longer accepts this app version: the app says so until it is updated.
   bool updateRequired = false;
+
+  /// Set while the server is under maintenance: the app says so and keeps what it shows.
+  MaintenanceEvent? maintenance;
 
   /// How many times the app started (over): at launch, and after a sign-out or an account switch. Home is built anew
   /// for each, so nothing of the previous account stays on screen.
@@ -49,6 +62,7 @@ class SessionModel extends ChangeNotifier {
 
   void signedIn(Account who) {
     account = who;
+    features = const {}; // each account's server is judged alone
     _deviceName = ''; // each account has its own name for this device
     _set(SessionPhase.signedIn);
   }
@@ -80,6 +94,18 @@ class SessionModel extends ChangeNotifier {
   void setUpdateRequired(bool value) {
     if (updateRequired == value) return;
     updateRequired = value;
+    notifyListeners();
+  }
+
+  void setMaintenance(MaintenanceEvent event) {
+    final next = event.on ? event : null;
+    final now = maintenance;
+    if (next?.text == now?.text &&
+        next?.expectedEnd == now?.expectedEnd &&
+        (next == null) == (now == null)) {
+      return;
+    }
+    maintenance = next;
     notifyListeners();
   }
 

@@ -13,11 +13,11 @@
 - The CLI treats environment descriptors, route URLs, machine paths, and server error
   messages as untrusted input. Descriptor validation and issuer binding happen
   before a terminal or file-transfer connection is opened.
-- Private terminal, exec, preview, SSH, and file content is end-to-end encrypted
+- Private terminal, exec, temporary tunnel, SSH, and file content is end-to-end encrypted
   between the initiating CLI endpoint and the target machine endpoint. Direct QUIC, relay
   QUIC, WSS, relay HTTP/3, and relay HTTP/2 carry only authenticated ciphertext. WSS never
   carries file bytes. `paperboat-server` and `paperboat-edge` have no content-decryption
-  key or support decryption path. Public-preview content is intentionally public and outside
+  key or support decryption path. Public-tunnel content is intentionally public and outside
   this claim, and so is an Inbox file downloaded in the web console, which both pass on in plaintext.
 - Endpoint certificates bind account, endpoint ID, role, generation, and QUIC key,
   serial, and expiry under an authenticated registered signing key. CLI enrollment registers
@@ -94,7 +94,7 @@ manifest and chunks of a stored send in plaintext.
 ## Incident actions
 
 For a stolen machine, revoke its client session and endpoint certificate, then remove the
-local profile with `pb auth logout`. For a suspected incompatible or tampered server, stop
+local profile with `pb logout`. For a suspected incompatible or tampered server, stop
 retrying, capture only stable opaque IDs and fingerprints, and upgrade from a verified release.
 Never bypass the common Paperboat transport. `pb ssh` and the managed OpenSSH ProxyCommand are
 approved only because their SSH byte stream uses that transport and terminates at the machine's

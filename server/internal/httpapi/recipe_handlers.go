@@ -73,27 +73,28 @@ func writeRecipeRouteRefusal(w http.ResponseWriter, r *http.Request) {
 }
 
 type recipeJSON struct {
-	ID          string        `json:"id"`
-	Name        string        `json:"name"`
-	Workspace   string        `json:"workspace"`
-	Revision    int           `json:"revision"`
-	Token       string        `json:"token"`
-	Source      string        `json:"source"`
-	Recipe      recipe.Recipe `json:"recipe"`
-	CreatedBy   string        `json:"created_by"`
-	CreatedAt   time.Time     `json:"created_at"`
-	UpdatedAt   time.Time     `json:"updated_at"`
-	ExpiresAt   time.Time     `json:"expires_at"`
-	LastUsedAt  *time.Time    `json:"last_used_at"`
-	RotatedAt   *time.Time    `json:"rotated_at"`
-	Machines    int           `json:"machines"`
-	MaxMachines int           `json:"max_machines,omitempty"`
-	PublicKey   []byte        `json:"public_key,omitempty"`
+	ID            string        `json:"id"`
+	Name          string        `json:"name"`
+	Workspace     string        `json:"workspace"`
+	Revision      int           `json:"revision"`
+	Token         string        `json:"token"`
+	Source        string        `json:"source"`
+	Recipe        recipe.Recipe `json:"recipe"`
+	CreatedBy     string        `json:"created_by"`
+	CreatedByName string        `json:"created_by_name"`
+	CreatedAt     time.Time     `json:"created_at"`
+	UpdatedAt     time.Time     `json:"updated_at"`
+	ExpiresAt     time.Time     `json:"expires_at"`
+	LastUsedAt    *time.Time    `json:"last_used_at"`
+	RotatedAt     *time.Time    `json:"rotated_at"`
+	Machines      int           `json:"machines"`
+	MaxMachines   int           `json:"max_machines,omitempty"`
+	PublicKey     []byte        `json:"public_key,omitempty"`
 }
 
 func recipeView(r recipes.Recipe) recipeJSON {
 	return recipeJSON{ID: r.ID, Name: r.Name, Workspace: r.Workspace.ID, Revision: r.Revision, Token: recipe.MaskedID(r.TokenID), Source: r.Source,
-		Recipe: r.Recipe, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, ExpiresAt: r.ExpiresAt,
+		Recipe: r.Recipe, CreatedBy: r.CreatedBy, CreatedByName: r.CreatedByName, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, ExpiresAt: r.ExpiresAt,
 		LastUsedAt: r.LastUsedAt, RotatedAt: r.RotatedAt, Machines: r.Machines, MaxMachines: r.MaxMachines, PublicKey: r.PublicKey}
 }
 

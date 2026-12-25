@@ -182,3 +182,20 @@ func TestServicePropagatesUnexpectedHealthListenerFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAllClosedWaitsForEveryChannel(t *testing.T) {
+	first, second := make(chan struct{}), make(chan struct{})
+	all := AllClosed(first, second)
+	close(first)
+	select {
+	case <-all:
+		t.Fatal("closed with one channel still open")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(second)
+	select {
+	case <-all:
+	case <-time.After(time.Second):
+		t.Fatal("not closed after both closed")
+	}
+}

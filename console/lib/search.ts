@@ -37,8 +37,6 @@ export function searchHref(type: SearchType, item: Pick<SearchItem, "id" | "name
       return `/machines/${id(item.id)}`
     case "terminal":
       return `/terminals/${id(item.id)}`
-    case "preview":
-      return `/previews/${id(item.id)}`
     case "tunnel":
       return `/tunnels/${id(item.id)}`
     case "domain":

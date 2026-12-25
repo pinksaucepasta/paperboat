@@ -22,7 +22,8 @@ describe("device types", () => {
   })
 
   test("an empty or unknown type shows the neutral icon", () => {
-    for (const type of ["", null, undefined, "toaster", "constructor"]) expect(DeviceIcon({ type }).type).toBe(MonitorIcon)
+    for (const type of ["", null, undefined, "toaster", "constructor"])
+      expect(DeviceIcon({ type }).type).toBe(MonitorIcon)
     expect(DeviceIcon({ type: "laptop" }).type).toBe(LaptopIcon)
   })
 

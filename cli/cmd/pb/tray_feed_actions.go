@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tray"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 // Bounds of the menu's longer actions: an update as `pb update` allows, a sign-in as long as the server's
@@ -85,6 +86,27 @@ func trayFailureTitle(id string) string {
 	return "Paperboat couldn't do that"
 }
 
+// trayCutsAgreed is how long a second click on Update counts as the answer to what the first one said.
+const trayCutsAgreed = 2 * time.Minute
+
+// askedAboutCuts answers a click on Update that would end connections with what it ends (updateCuts, as `pb update` asks);
+// a second click within trayCutsAgreed goes ahead.
+func (f *trayFeed) askedAboutCuts(ctx context.Context) bool {
+	text := f.deps.cuts(ctx)
+	f.mu.Lock()
+	now := f.deps.now()
+	ask := text != "" && now.Sub(f.cutsTold) >= trayCutsAgreed
+	f.cutsTold = time.Time{}
+	if ask {
+		f.cutsTold = now
+	}
+	f.mu.Unlock() // notify takes it
+	if ask {
+		f.notify("Update now?", text+" Choose Update again to go ahead.", "")
+	}
+	return ask
+}
+
 func (f *trayFeed) act(ctx context.Context, id, target string) error {
 	switch id {
 	case tray.ActionConnect, tray.ActionDisconnect:
@@ -94,6 +116,9 @@ func (f *trayFeed) act(ctx context.Context, id, target string) error {
 		}
 		return f.admin(ctx, adminapi.Request{Op: op}, trayActionTimeout)
 	case tray.ActionUpdate:
+		if f.askedAboutCuts(ctx) {
+			return nil
+		}
 		f.update(func(s *tray.State) { s.Updating = true })
 		defer f.update(func(s *tray.State) { s.Updating = false })
 		return f.admin(ctx, adminapi.Request{Op: adminapi.OpUpdateNow}, trayUpdateTimeout)
@@ -149,10 +174,7 @@ func (f *trayFeed) act(ctx context.Context, id, target string) error {
 		}
 		return f.send(tray.Message{Copy: command})
 	case tray.ActionTerminal:
-		f.mu.Lock()
-		workspace := f.workspace
-		f.mu.Unlock()
-		return f.openConsole("/terminals/new", url.Values{"machine": {target}, "workspace": {workspace}})
+		return f.openMachineTerminal(target)
 	case tray.ActionMachinePage:
 		return f.openConsole("/machines/"+url.PathEscape(target), nil)
 	case tray.ActionMachines:
@@ -212,22 +234,43 @@ func (f *trayFeed) openConsole(path string, query url.Values) error {
 	return f.openWeb(link)
 }
 
-// sshCommand is the command that reaches a machine with the managed SSH configuration (`pb ssh` before it is set up).
-func (f *trayFeed) sshCommand(machineID string) (string, error) {
+// openMachineTerminal runs pb connect in a terminal window; the Console's terminal is opened only where this desktop
+// has no terminal program.
+func (f *trayFeed) openMachineTerminal(machineID string) error {
 	f.mu.Lock()
-	machines, domain := f.state.Machines, f.state.Snapshot.SSHNames().Shown()
+	machines, workspace := f.state.Machines, f.workspace
 	f.mu.Unlock()
 	for _, machine := range machines {
 		if machine.ID != machineID {
 			continue
 		}
-		return traySSHCommand(machine, domain), nil
+		err := f.deps.terminal([]string{envHookExecutable(), "connect", "--", machine.Alias})
+		if !errors.Is(err, errNoTerminal) {
+			return err
+		}
+		return f.openConsole("/terminals/new", url.Values{"machine": {machineID}, "workspace": {workspace}})
+	}
+	return errors.New("that machine is no longer in this workspace")
+}
+
+var errNoTerminal = errors.New("no terminal program was found")
+
+// sshCommand is the command that reaches a machine with the managed SSH configuration (`pb ssh` before it is set up).
+func (f *trayFeed) sshCommand(machineID string) (string, error) {
+	f.mu.Lock()
+	machines, names := f.state.Machines, f.state.Snapshot.SSHNames()
+	f.mu.Unlock()
+	for _, machine := range machines {
+		if machine.ID != machineID {
+			continue
+		}
+		return traySSHCommand(machine, names), nil
 	}
 	return "", errors.New("that machine is no longer in this workspace")
 }
 
-func traySSHCommand(machine localapi.MachineStatus, domain string) string {
-	if domain == "" {
+func traySSHCommand(machine localapi.MachineStatus, names sshnames.Endings) string {
+	if names.Canonical() == "" {
 		return "pb ssh " + machine.Alias
 	}
 	command := "ssh "
@@ -237,7 +280,7 @@ func traySSHCommand(machine localapi.MachineStatus, domain string) string {
 	if machine.SSHUser != "" {
 		command += machine.SSHUser + "@"
 	}
-	return command + strings.ToLower(machine.Alias+"."+domain)
+	return command + strings.ToLower(names.Hosts(machine.Alias)[0])
 }
 
 // signIn runs `pb login --json`, opens the approval page it names and waits for the approval.

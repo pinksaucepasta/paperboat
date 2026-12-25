@@ -4,7 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
 import { Logo } from "@/components/logo"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 /*
  * The 404: the missing page folded itself into a paper boat and sailed off.

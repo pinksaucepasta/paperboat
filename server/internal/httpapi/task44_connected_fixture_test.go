@@ -116,7 +116,7 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	}
 	writer := audit.NewWriter(store)
 	cfg := config.Default()
-	accounts := auth.NewService(store, writer, testauth.FakeWorkOSVerifier{}, []string{"task44-isolated-session-key"}, true, "https://login.example.test")
+	accounts := auth.NewService(store, writer, testauth.FakeSignInVerifier{}, []string{"task44-isolated-session-key"}, true, "https://login.example.test")
 	cliAuth := auth.NewDeviceService(store, writer, cfg.CLIAuth, []string{"task44-isolated-machine-key"})
 	cliAuth.ConfigureAuthorizationEncryptionKey("test-device-recovery-key")
 	authority := teams.NewService(store)
@@ -156,7 +156,7 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 		}
 	}
 	// Rows representing infrastructure discovery are bounded fixtures. All grants,
-	// sharing, approval, adoption and departure below use their owning services.
+	// sharing, approval and departure below use their owning services.
 	sql(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, environment, owner.id)
 	sql(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, "env_"+source, member.id)
 	sql(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation,configured_capabilities,observed_capabilities) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,1,ARRAY['terminal_host','file_receive'],ARRAY['terminal_host','file_receive'])`, machine, owner.id, environment)
@@ -325,27 +325,12 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	}
 	t.Log("current descriptor -> signed runtime attachment -> PostgreSQL audit; viewer input and outsider denied")
 
-	// The same actors adopt a baseline and create a pending exact file request.
-	ownerRepo, err := configs.ConnectRepository(ctx, owner.id, "github", os.Getenv("PAPERBOAT_TASK44_GITHUB_REPOSITORY_ID"), "Task44")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The member syncs their own repository, and the same actors create a pending exact file request.
 	memberRepo, err := configs.ConnectRepository(ctx, member.id, "github", os.Getenv("PAPERBOAT_TASK44_GITHUB_REPOSITORY_ID"), "Task44")
 	if err != nil {
 		t.Fatal(err)
 	}
-	baseline, err := configs.SetTeamDefault(ctx, owner.id, teamID, ownerRepo.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, e := configs.SetTeamDefault(ctx, member.id, teamID, memberRepo.ID, baseline.Version); !errors.Is(e, controlplane.ErrAssignmentForbidden) {
-		t.Fatalf("member default mutation: %v", e)
-	}
-	adopted, err := configs.AdoptTeamDefault(ctx, member.id, teamID, baseline.Version)
-	if err != nil || adopted.RepositoryID != memberRepo.ID {
-		t.Fatalf("adoption did not use member provider connection: %v", err)
-	}
-	task44QualifyConfigWorker(t, ctx, store, cfg, signer, enrollment, configs, configProvider, member.id, source, "env_"+source, memberRepo.ID, teamID, baseline.Version, actionWithFields)
+	task44QualifyConfigWorker(t, ctx, store, cfg, signer, enrollment, configs, configProvider, member.id, source, "env_"+source, memberRepo.ID, actionWithFields)
 	// The runtime seals each teammate send's list and keeps its key; only the sealed bytes come here.
 	const fileBytes = int64(len("task44-approved-file"))
 	seal := func(requestID string) []byte {
@@ -446,14 +431,12 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	if _, e := inbox.Consume(ctx, member.id, request.RequestID, request.ManifestDigest); e == nil {
 		t.Fatal("departed Inbox approval revived")
 	}
-	if _, e := configProvider.IssueUserRepositoryAccess(ctx, member.id, os.Getenv("PAPERBOAT_TASK44_GITHUB_REPOSITORY_ID"), "read"); e != nil {
+	_, account, e := configProvider.ResolvePrivateRepository(ctx, member.id, os.Getenv("PAPERBOAT_TASK44_GITHUB_REPOSITORY_ID"))
+	if e == nil {
+		_, e = configProvider.IssueUserRepositoryAccess(ctx, member.id, account, os.Getenv("PAPERBOAT_TASK44_GITHUB_REPOSITORY_ID"), "read")
+	}
+	if e != nil {
 		t.Fatal("PB departure incorrectly removed independent provider access")
-	}
-	if _, e := configs.TeamDefaultAdoption(ctx, member.id); e == nil {
-		t.Fatal("departed adoption survived")
-	}
-	if _, e := configs.TeamDefault(ctx, member.id, teamID); !errors.Is(e, controlplane.ErrAssignmentForbidden) {
-		t.Fatalf("departed default access: %v", e)
 	}
 	call(outsider, "GET", "/v1/teams/"+otherTeam, nil, &other, 200)
 	if _, err = authority.Authorize(ctx, member.id, teamID, "tunnel", mainTunnel, "use"); !errors.Is(err, teams.ErrForbidden) {
@@ -467,7 +450,7 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	events := map[string]bool{}
 	for _, item := range page.Items {
 		raw, _ := json.Marshal(item)
-		for _, event := range []string{"terminal_session_joined", "config_default_adopted", "member_removed"} {
+		for _, event := range []string{"terminal_session_joined", "member_removed"} {
 			if bytes.Contains(raw, []byte(event)) {
 				events[event] = true
 			}
@@ -476,8 +459,8 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 			t.Fatal("secret audit field")
 		}
 	}
-	if !events["terminal_session_joined"] || !events["config_default_adopted"] {
-		t.Fatal("integrated activity missing joins/adoption")
+	if !events["terminal_session_joined"] {
+		t.Fatal("integrated activity missing joins")
 	}
 	write("action.json", map[string]string{"id": "stop", "action": "stop"})
 	if err := child.Wait(); err != nil {

@@ -10,7 +10,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
-	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
@@ -36,7 +35,6 @@ type installDependencies struct {
 	freshExecutable    func() (string, error)
 	transferClient     func(context.Context, *resolver.FileTransferTarget, api.UserMachine, string) (*filetransfer.NativeClient, io.Closer, error)
 	guardStatus        func(context.Context) (machineguard.RuntimeStatus, error) // the only owner of the local access domain
-	applyLocalAccess   func(context.Context, *config.Config, string) error
 	disconnectMachine  func(*command.Context) error
 	agentSkill         func(ctx context.Context, executable string) []string // the folders that hold pb's skill for AI agents
 	serverAnswers      func(context.Context, string) error
@@ -60,7 +58,6 @@ func defaultInstallDependencies() installDependencies {
 		freshExecutable:    existingFreshEnrollmentExecutable,
 		transferClient:     openTransferCommandClient,
 		guardStatus:        machineGuardStatus,
-		applyLocalAccess:   applyLocalAccessConfig,
 		disconnectMachine:  disconnectOwnMachine,
 		serverAnswers:      serverAnswersAsAPI,
 		awaitingEnrollment: localDaemonAwaitingEnrollment,

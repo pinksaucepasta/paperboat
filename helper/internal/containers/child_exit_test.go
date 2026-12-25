@@ -2,12 +2,14 @@ package containers
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The fake docker prints 10 KiB of noise and then one error line, so the test
@@ -37,6 +39,27 @@ func TestLineTailNeverKeepsMoreThanItsBound(t *testing.T) {
 	}
 	if got := (&lineTail{}).lastLine(); got != "" {
 		t.Fatalf("empty output produced a line: %q", got)
+	}
+}
+
+// A docker command that fails says why, and one that ran into its deadline says that.
+func TestAFailedDockerCommandSaysWhy(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fake := func(script string) {
+		if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake("echo 'the daemon is restarting' >&2; exit 1")
+	if _, _, err := inspectContainer(t.Context(), "paperboat-pbh-test-server"); err == nil || !strings.HasSuffix(err.Error(), "inventory failed: exit status 1: the daemon is restarting") {
+		t.Errorf("%v", err)
+	}
+	fake("exec sleep 5")
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := dockerWithDeadline(ctx, "ps"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("%v", err)
 	}
 }
 

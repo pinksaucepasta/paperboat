@@ -24,10 +24,7 @@ func registerOperatorMFA(mux *http.ServeMux, opts Options) {
 				var body struct {
 					Code string `json:"code"`
 				}
-				r.Body = http.MaxBytesReader(w, r.Body, 1024)
-				decoder := json.NewDecoder(r.Body)
-				decoder.DisallowUnknownFields()
-				if decoder.Decode(&body) != nil || body.Code == "" || len(body.Code) > 64 {
+				if !operatorSecretBody(w, r, 1024, &body) || body.Code == "" || len(body.Code) > 64 {
 					writeError(w, r, 400, "invalid_request", "A code is required.")
 					return
 				}
@@ -35,25 +32,16 @@ func registerOperatorMFA(mux *http.ServeMux, opts Options) {
 			}
 			token := operatorCookie(r)
 			out, expires, err := run(w, r, token, r.Header.Get("X-CSRF-Token"), code)
-			switch {
-			case expectedHTTPErrorOnly(err, operatorauth.ErrInvalid):
-				writeError(w, r, 403, "forbidden", "Operator session or CSRF token is invalid.")
-			case expectedHTTPErrorOnly(err, operatorauth.ErrMFAInvalid):
-				writeError(w, r, 401, "invalid_code", "That code was not accepted. Use the current code from your authenticator, or a recovery code.")
-			case expectedHTTPErrorOnly(err, operatorauth.ErrMFAState):
-				writeError(w, r, 409, "mfa_state", "That step does not apply to this session.")
-			case expectedHTTPErrorOnly(err, operatorauth.ErrMFAUnavailable):
-				writeError(w, r, 503, "mfa_unavailable", "Operator second factor is not available on this server.", err)
-			case err != nil:
-				writeError(w, r, 503, "operator_unavailable", "Operator authentication is unavailable.", err)
-			default:
-				if !expires.IsZero() {
-					// The pending cookie expired in fifteen minutes; the complete session lasts eight hours.
-					setOperatorCookie(w, operatorauth.Session{Token: token, ExpiresAt: expires})
-				}
-				w.Header().Set("Cache-Control", "no-store")
-				writeJSON(w, 200, SuccessResponse{Data: out})
+			if err != nil {
+				writeOperatorMFAError(w, r, err)
+				return
 			}
+			if !expires.IsZero() {
+				// The pending cookie expired in fifteen minutes; the complete session lasts eight hours.
+				setOperatorCookie(w, operatorauth.Session{Token: token, ExpiresAt: expires})
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, 200, SuccessResponse{Data: out})
 		})
 	}
 	step("POST /v1/operator/mfa/enroll", false, func(w http.ResponseWriter, r *http.Request, token, csrf, _ string) (any, time.Time, error) {
@@ -72,4 +60,87 @@ func registerOperatorMFA(mux *http.ServeMux, opts Options) {
 		codes, err := service.RegenerateRecoveryCodes(r.Context(), token, csrf, code)
 		return map[string]any{"recovery_codes": codes}, time.Time{}, err
 	})
+	step("POST /v1/operator/mfa/replace", true, func(w http.ResponseWriter, r *http.Request, token, csrf, code string) (any, time.Time, error) {
+		out, err := service.ReplaceStart(r.Context(), token, csrf, code)
+		return out, time.Time{}, err
+	})
+	step("POST /v1/operator/mfa/replace/confirm", true, func(w http.ResponseWriter, r *http.Request, token, csrf, code string) (any, time.Time, error) {
+		codes, err := service.ReplaceConfirm(r.Context(), token, csrf, code)
+		return map[string]any{"recovery_codes": codes}, time.Time{}, err
+	})
+	mux.HandleFunc("POST /v1/operator/name", func(w http.ResponseWriter, r *http.Request) {
+		if !operatorOriginAllowed(r, opts) {
+			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
+			return
+		}
+		var body struct {
+			Name string `json:"name"`
+		}
+		if !operatorSecretBody(w, r, 1024, &body) {
+			writeError(w, r, 400, "operator_name", operatorNameMessage)
+			return
+		}
+		if err := service.Rename(r.Context(), operatorCookie(r), r.Header.Get("X-CSRF-Token"), body.Name); err != nil {
+			writeOperatorMFAError(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /v1/operator/password", func(w http.ResponseWriter, r *http.Request) {
+		if !operatorOriginAllowed(r, opts) {
+			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
+			return
+		}
+		var body struct {
+			Password    string `json:"password"`
+			NewPassword string `json:"new_password"`
+			Code        string `json:"code"`
+		}
+		if !operatorSecretBody(w, r, 4096, &body) || body.Password == "" || len(body.Password) > 1024 || body.Code == "" || len(body.Code) > 64 {
+			writeError(w, r, 400, "invalid_request", "Your present password, a new one and a code are required.")
+			return
+		}
+		if err := service.ChangePassword(r.Context(), operatorCookie(r), r.Header.Get("X-CSRF-Token"), body.Password, body.NewPassword, body.Code); err != nil {
+			writeOperatorMFAError(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+// operatorSecretBody decodes a small JSON body of a sign-in route; the caller answers when it does not fit.
+func operatorSecretBody(w http.ResponseWriter, r *http.Request, limit int64, into any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(into) == nil
+}
+
+const operatorNameMessage = "Enter a name of 1 to 80 characters."
+const operatorLockedMessage = "Too many wrong codes or passwords. Wait 15 minutes, then try again."
+
+func writeOperatorMFAError(w http.ResponseWriter, r *http.Request, err error) {
+	if writeOperatorRuleError(w, r, err) {
+		return
+	}
+	switch {
+	case expectedHTTPErrorOnly(err, operatorauth.ErrPasswordCommon):
+		writeError(w, r, 400, "password_common", passwordCommonMessage)
+	case expectedHTTPErrorOnly(err, operatorauth.ErrInvalid):
+		writeError(w, r, 403, "forbidden", "Operator session or CSRF token is invalid.")
+	case expectedHTTPErrorOnly(err, operatorauth.ErrMFAInvalid):
+		writeError(w, r, 401, "invalid_code", "That was not accepted. Use the current code from your authenticator.")
+	case expectedHTTPErrorOnly(err, operatorauth.ErrName):
+		writeError(w, r, 400, "operator_name", operatorNameMessage)
+	case expectedHTTPErrorOnly(err, operatorauth.ErrLocked):
+		writeError(w, r, 429, "operator_locked", operatorLockedMessage)
+	case expectedHTTPErrorOnly(err, operatorauth.ErrPassword):
+		writeError(w, r, 400, "password_rules", "Use a new password of 12 or more characters.")
+	case expectedHTTPErrorOnly(err, operatorauth.ErrMFAState):
+		writeError(w, r, 409, "mfa_state", "That step does not apply to this session.")
+	case expectedHTTPErrorOnly(err, operatorauth.ErrMFAUnavailable):
+		writeError(w, r, 503, "mfa_unavailable", "Operator second factor is not available on this server.", err)
+	default:
+		writeError(w, r, 503, "operator_unavailable", "Operator authentication is unavailable.", err)
+	}
 }

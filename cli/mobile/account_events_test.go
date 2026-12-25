@@ -132,7 +132,7 @@ func learn(t *testing.T, s *eventsServer) {
 			t.Fatalf("first request names %s at %d", topic, generation)
 		}
 	}
-	s.reply(200, `{"topics":{"inventory":4,"previews":2,"stored_files":9}}`)
+	s.reply(200, `{"topics":{"inventory":4,"tunnel_routes":2,"stored_files":9}}`)
 }
 
 func TestAccountEventsFirstAnswerIsSilentThenMovedTopicsEmitOnceMapped(t *testing.T) {
@@ -141,18 +141,18 @@ func TestAccountEventsFirstAnswerIsSilentThenMovedTopicsEmitOnceMapped(t *testin
 	learn(t, s)
 
 	known := s.next(t) // the loop passed the learning answer: it announced nothing
-	if len(p.events) != 0 || known["inventory"] != 4 || known["previews"] != 2 || known["tunnels"] != 0 {
+	if len(p.events) != 0 || known["inventory"] != 4 || known["tunnel_routes"] != 2 || known["tunnels"] != 0 {
 		t.Fatalf("known %v, %d events after learning; want the learned generations and no event", known, len(p.events))
 	}
 	if _, asked := known["stored_files"]; asked {
 		t.Fatalf("known %v waits on stored_files, which the app does not read from events", known)
 	}
-	// Four topics moved at once (and one the app ignores): one event, kinds deduplicated.
-	s.reply(200, `{"topics":{"previews":3,"preview_routes":1,"tunnels":1,"team_inbox":5,"stored_files":10}}`)
-	if kinds := kindsOf(t, nextEvent(t, p)); !slices.Equal(kinds, []string{"files", "previews", "tunnels"}) {
-		t.Fatalf("kinds %v; want [files previews tunnels]", kinds)
+	// Three topics moved at once (and one the app ignores): one event, kinds deduplicated.
+	s.reply(200, `{"topics":{"tunnel_routes":3,"tunnels":1,"team_inbox":5,"stored_files":10}}`)
+	if kinds := kindsOf(t, nextEvent(t, p)); !slices.Equal(kinds, []string{"files", "tunnels"}) {
+		t.Fatalf("kinds %v; want [files tunnels]", kinds)
 	}
-	if known = s.next(t); known["previews"] != 3 || known["tunnels"] != 1 || known["preview_routes"] != 1 {
+	if known = s.next(t); known["tunnel_routes"] != 3 || known["tunnels"] != 1 {
 		t.Fatalf("known after the move %v", known)
 	}
 	// Nothing moved (204): it asks again, after the short gap, and says nothing.

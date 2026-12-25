@@ -9,7 +9,7 @@ import (
 )
 
 // revokePeerCredentialsFirst runs the part of removing team machines that bumps other machines' peer identities (their
-// CLI sessions and peer authority, db.RevokeMachinePeerCredentialsTx) in a short READ COMMITTED transaction before the
+// CLI sessions and peer authority, db.RevokeMachinesPeerCredentialsTx) in a short READ COMMITTED transaction before the
 // serializable action: there those bumps lost every retry to the bumped machines' configuration requests (40001), here
 // they wait for the writers' row locks. machine "" means every live machine the team owns (team delete). Invariants:
 //   - only an action that would be allowed revokes anything: the checks mutate makes (team not suspended, actor a current
@@ -44,22 +44,15 @@ func (s *Service) revokePeerCredentialsFirst(ctx context.Context, account, team 
 }
 
 // RevokeTeamMachinesPeerCredentialsTx locks the team's live machines (or the one named) and ends their CLI sessions and
-// peer authority (db.RevokeMachinePeerCredentialsTx). Account deletion runs it for the teams it deletes.
+// peer authority (db.RevokeMachinesPeerCredentialsTx). Account deletion runs it for the teams it deletes.
 func RevokeTeamMachinesPeerCredentialsTx(ctx context.Context, tx *db.Tx, team, machine string) error {
-	rows, err := tx.Query(ctx, `SELECT id,user_id FROM user_machines WHERE owner_team_id=$1 AND ($2='' OR id=$2) AND deleted_at IS NULL AND revoked_at IS NULL ORDER BY id FOR UPDATE`, team, machine)
+	rows, err := tx.Query(ctx, `SELECT id FROM user_machines WHERE owner_team_id=$1 AND ($2='' OR id=$2) AND deleted_at IS NULL AND revoked_at IS NULL ORDER BY id FOR UPDATE`, team, machine)
 	if err != nil {
 		return err
 	}
-	type owned struct{ ID, User string }
-	machines, err := pgx.CollectRows(rows, pgx.RowToStructByPos[owned])
-	if err != nil {
+	machines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(machines) == 0 {
 		return err
 	}
-	now := time.Now().UTC()
-	for _, m := range machines {
-		if err := db.RevokeMachinePeerCredentialsTx(ctx, tx, m.User, m.ID, now); err != nil {
-			return err
-		}
-	}
-	return nil
+	return db.RevokeMachinesPeerCredentialsTx(ctx, tx, machines, time.Now().UTC())
 }

@@ -7,9 +7,9 @@ import { useEffect, useState } from "react"
 import { ApiError, type Me } from "@/lib/api"
 import { browserSessionQuery, guestApi, terminalRefreshMs, type BrowserSession } from "@/lib/terminal/queries"
 import { Frame, TerminalRoom, TopBar } from "@/components/terminal/terminal-page"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
 
 /**
@@ -39,8 +39,7 @@ export function TerminalJoin({ id, withCode }: { id: string; withCode: boolean }
   })
   const [askCode, setAskCode] = useState(withCode)
 
-  if (access.data?.access_method === "code")
-    return <TerminalRoom session={access.data.session} guest />
+  if (access.data?.access_method === "code") return <TerminalRoom session={access.data.session} guest />
   if (access.isPending || account || me.isPending) {
     return (
       <Frame>
@@ -52,14 +51,28 @@ export function TerminalJoin({ id, withCode }: { id: string; withCode: boolean }
     )
   }
   const signedIn = me.data
-  if (!askCode) return <NoAccess id={id} signedIn={signedIn} onCode={() => setAskCode(true)} />
-  return <JoinForm id={id} signedIn={signedIn} />
+  const ssoDue = access.error instanceof ApiError && access.error.code === "team_sso_required"
+  if (!askCode) return <NoAccess id={id} signedIn={signedIn} ssoDue={ssoDue} onCode={() => setAskCode(true)} />
+  return <JoinForm id={id} signedIn={signedIn} ssoDue={ssoDue} />
 }
 
 const signInHref = (id: string) => `/auth/sign-in?return_to=${encodeURIComponent(`/terminal/${id}`)}`
 
+/** Signs out first: the SSO sign-in is a new one. */
+const signInAgainHref = (id: string) => `/auth/switch?return_to=${encodeURIComponent(`/terminal/${id}`)}`
+
 /** A plain link: the terminal is shared with particular people, so signing in comes first. */
-function NoAccess({ id, signedIn, onCode }: { id: string; signedIn?: Me; onCode: () => void }) {
+function NoAccess({
+  id,
+  signedIn,
+  ssoDue,
+  onCode,
+}: {
+  id: string
+  signedIn?: Me
+  ssoDue: boolean
+  onCode: () => void
+}) {
   return (
     <Frame>
       <TopBar />
@@ -67,10 +80,16 @@ function NoAccess({ id, signedIn, onCode }: { id: string; signedIn?: Me; onCode:
         <div className="flex w-full max-w-sm flex-col gap-5">
           <div className="flex flex-col gap-1.5">
             <h1 className="text-xl font-semibold">
-              {signedIn ? "You don’t have access" : "Sign in to open this terminal"}
+              {ssoDue
+                ? "Sign in with your company’s SSO"
+                : signedIn
+                  ? "You don’t have access"
+                  : "Sign in to open this terminal"}
             </h1>
             <p className="text-sm text-muted-foreground">
-              {signedIn ? (
+              {ssoDue ? (
+                "The team this terminal is shared with requires it. Use your work email."
+              ) : signedIn ? (
                 <>
                   You’re signed in as <span className="font-medium text-foreground">{signedIn.email}</span>. Ask the
                   person who shared it to add this email, or join with a code.
@@ -80,13 +99,17 @@ function NoAccess({ id, signedIn, onCode }: { id: string; signedIn?: Me; onCode:
               )}
             </p>
           </div>
-          {signedIn ? (
+          {signedIn && !ssoDue ? (
             <Button size="lg" onClick={onCode}>
               Join with a code
             </Button>
           ) : (
             <>
-              <Button size="lg" render={<a href={signInHref(id)} />} nativeButton={false}>
+              <Button
+                size="lg"
+                render={<a href={ssoDue ? signInAgainHref(id) : signInHref(id)} />}
+                nativeButton={false}
+              >
                 Sign in
               </Button>
               <p className="text-center text-sm text-muted-foreground">
@@ -107,7 +130,7 @@ function NoAccess({ id, signedIn, onCode }: { id: string; signedIn?: Me; onCode:
   )
 }
 
-function JoinForm({ id, signedIn }: { id: string; signedIn?: Me }) {
+function JoinForm({ id, signedIn, ssoDue }: { id: string; signedIn?: Me; ssoDue: boolean }) {
   const queryClient = useQueryClient()
   const [code, setCode] = useState("")
   const [name, setName] = useState(signedIn?.display_name ?? "")
@@ -147,9 +170,11 @@ function JoinForm({ id, signedIn }: { id: string; signedIn?: Me }) {
           <div className="flex flex-col gap-1.5">
             <h1 className="text-xl font-semibold">Join a terminal</h1>
             <p className="text-sm text-muted-foreground">
-              {signedIn
-                ? `Enter the code you were sent. You’ll join as a guest, since ${signedIn.email} isn’t on this terminal.`
-                : "Enter the code you were sent. No account needed."}
+              {ssoDue
+                ? "Enter the code you were sent to join as a guest."
+                : signedIn
+                  ? `Enter the code you were sent. You’ll join as a guest, since ${signedIn.email} isn’t on this terminal.`
+                  : "Enter the code you were sent. No account needed."}
             </p>
           </div>
           <Field className="gap-1.5">
@@ -186,11 +211,14 @@ function JoinForm({ id, signedIn }: { id: string; signedIn?: Me }) {
           <Button type="submit" size="lg" disabled={join.isPending || !code.trim() || !name.trim()}>
             {join.isPending ? "Joining…" : "Join"}
           </Button>
-          {!signedIn && (
+          {(ssoDue || !signedIn) && (
             <p className="text-center text-sm text-muted-foreground">
-              Was it shared with your email?{" "}
-              <a className="font-medium text-foreground underline-offset-4 hover:underline" href={signInHref(id)}>
-                Sign in instead
+              {ssoDue ? "It’s shared with your team." : "Was it shared with your email?"}{" "}
+              <a
+                className="font-medium text-foreground underline-offset-4 hover:underline"
+                href={ssoDue ? signInAgainHref(id) : signInHref(id)}
+              >
+                {ssoDue ? "Sign in with your company’s SSO" : "Sign in instead"}
               </a>
             </p>
           )}

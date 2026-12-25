@@ -11,10 +11,11 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.annotation.RequiresApi
+import androidx.core.content.FileProvider
 import java.io.File
 
-/** A save that failed, with the sentence the user sees. */
-class SaveError(message: String) : Exception(message)
+/** A save that failed, with the sentence the user sees and what one tap can do about it (SavedFiles.FIX_*). */
+class SaveError(message: String, val fix: String = SavedFiles.FIX_RETRY) : Exception(message)
 
 /**
  * Copies files out of the app's private storage to where the Files app and other apps see them and where they outlive
@@ -48,30 +49,50 @@ class DeviceSave(private val context: Context) {
         prefs.edit().remove(FOLDER).apply()
     }
 
-    /** Copies [file] under its own name (a taken name gets a number added); returns the name it got and where. */
-    fun save(file: File, type: String? = null): Map<String, Any?> {
-        val mime = type ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
+    /** Copies [file] under its own name (a taken name gets a number added); returns the copy. */
+    internal fun save(file: File): SavedFile {
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
         val tree = folder
-        val name = when {
+        val receivedAt = file.lastModified()
+        val target = when {
             tree != null -> toFolder(tree, file, mime)
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> toDownloads(file, mime)
             else -> toLegacyDownloads(file)
         }
-        return mapOf("name" to name, "folder" to (folderName() ?: DOWNLOADS_LABEL))
+        val name = runCatching { displayName(target) }.getOrNull() ?: file.name
+        return SavedFile(target.toString(), file.name, name, folderName() ?: DOWNLOADS_LABEL, file.length(), receivedAt, mime)
     }
 
-    private fun toFolder(tree: Uri, file: File, mime: String): String {
+    /** Deletes a copy [save] made. */
+    fun delete(copy: Uri): Boolean =
+        if (inDownloads(copy)) resolver.delete(copy, null, null) > 0 else DocumentsContract.deleteDocument(resolver, copy)
+
+    /** A copy in Downloads/Paperboat; any other is in a folder the user chose, whose app may be gone. */
+    private fun inDownloads(copy: Uri) = copy.authority == MediaStore.AUTHORITY || copy.authority == authority(context)
+
+    /** Whether the user removed a copy: not when only its folder is out of reach (a card taken out, access withdrawn). */
+    fun gone(copy: Uri): Boolean {
+        if (copy.authority == authority(context)) return !File(legacyDownloads(), copy.lastPathSegment.orEmpty()).exists()
+        fun there(uri: Uri) = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { it.moveToFirst() } ?: false
+        return try {
+            !there(copy) && (inDownloads(copy) || there(treeRoot(copy)))
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun toFolder(tree: Uri, file: File, mime: String): Uri {
         val target = try {
             DocumentsContract.createDocument(resolver, treeRoot(tree), mime, file.name)
         } catch (e: Exception) { // the folder was deleted, or its access withdrawn
             null
-        } ?: throw SaveError("Paperboat can no longer write to the folder chosen for saved files. Choose a folder again.")
+        } ?: throw SaveError("Paperboat can no longer write to the folder chosen for received files. Choose a folder again.", SavedFiles.FIX_FOLDER)
         copyOrUndo(file, target) { DocumentsContract.deleteDocument(resolver, target) }
-        return runCatching { displayName(target) }.getOrNull() ?: file.name
+        return target
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun toDownloads(file: File, mime: String): String {
+    private fun toDownloads(file: File, mime: String): Uri {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, file.name)
             put(MediaStore.Downloads.MIME_TYPE, mime)
@@ -82,13 +103,15 @@ class DeviceSave(private val context: Context) {
             ?: throw SaveError(noRoom(file.name))
         copyOrUndo(file, target) { resolver.delete(target, null, null) }
         resolver.update(target, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-        return runCatching { displayName(target) }.getOrNull() ?: file.name
+        return target
     }
 
-    /** Android 8 and 9: the public Downloads folder, with WRITE_EXTERNAL_STORAGE (CorePlugin asks first). */
     @Suppress("DEPRECATION")
-    private fun toLegacyDownloads(file: File): String {
-        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Paperboat")
+    private fun legacyDownloads() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Paperboat")
+
+    /** Android 8 and 9: the public Downloads folder, with WRITE_EXTERNAL_STORAGE (the Inbox asks for it: FIX_STORAGE). */
+    private fun toLegacyDownloads(file: File): Uri {
+        val dir = legacyDownloads()
         // One at a time: two saves of one name must not pick the same free name and delete each other's copy.
         synchronized(DeviceSave::class.java) {
             dir.mkdirs()
@@ -97,15 +120,13 @@ class DeviceSave(private val context: Context) {
                 file.copyTo(target)
             } catch (e: Exception) {
                 target.delete()
-                throw SaveError(
-                    when {
-                        !file.isFile -> GONE
-                        e is SecurityException || e is java.io.FileNotFoundException -> NO_PERMISSION
-                        else -> noRoom(file.name)
-                    },
-                )
+                throw when {
+                    !file.isFile -> SaveError(GONE)
+                    e is SecurityException || e is java.io.FileNotFoundException -> SaveError(NO_PERMISSION, SavedFiles.FIX_STORAGE)
+                    else -> SaveError(noRoom(file.name))
+                }
             }
-            return target.name
+            return FileProvider.getUriForFile(context, authority(context), target)
         }
     }
 
@@ -123,6 +144,7 @@ class DeviceSave(private val context: Context) {
         }
     }
 
+    /** The chosen folder itself, from its tree or from a file in it. */
     private fun treeRoot(tree: Uri) = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
 
     private fun displayName(uri: Uri): String? =
@@ -137,7 +159,9 @@ class DeviceSave(private val context: Context) {
         private const val ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         const val DOWNLOADS_LABEL = "Downloads/Paperboat"
         const val GONE = "This file is no longer in the Inbox."
-        const val NO_PERMISSION = "Android did not let Paperboat save to Downloads. Allow storage for Paperboat in Android settings."
+        const val NO_PERMISSION = "Android does not let Paperboat save to Downloads yet. Allow access to storage."
+
+        fun authority(context: Context) = "${context.packageName}.files"
 
         private fun noRoom(name: String) = "Android could not save $name. Free some space and try again."
 

@@ -138,6 +138,7 @@ func TestCallsThatNeedApproval(t *testing.T) {
 		{"access_set", `{"link":"a","access":"team"}`, true},
 		{"access_set", `{"link":"a","access":"public"}`, true},
 		{"access_set", `{"link":"a","access":"private","add_people":["a@example.test"]}`, true},
+		{"access_key_delete", `{"link":"a","key":"hook"}`, true},
 		{"service_publish", `{"machine":"a","target":"80","name":"n"}`, true},
 		{"team_invite", `{"team":"t","email":"a@example.test"}`, true},
 	} {
@@ -269,21 +270,73 @@ func TestNoSecretsInAnswers(t *testing.T) {
 	}
 }
 
+// Creating takes the choices pb and the console have; a hosted agent's go to the machine as they are.
+func TestTunnelCreateOffersEveryKind(t *testing.T) {
+	for arguments, want := range map[string]string{
+		`{"machine":"studio","name":"shop","target":"3000","subdomain":"my-shop","access":"team"}`: `{"access_mode":"team","name":"shop","origin":{"address":"127.0.0.1:3000","scheme":"http"},"subdomain":"my-shop","workspace":"personal"}`,
+		`{"machine":"studio","name":"db","target":"tcp://127.0.0.1:5432"}`:                         `{"access_mode":"private","name":"db","origin":{"address":"127.0.0.1:5432","scheme":"tcp"},"workspace":"personal"}`,
+		`{"machine":"studio","name":"game","target":"udp://127.0.0.1:19132","access":"public"}`:    `{"access_mode":"public","name":"game","origin":{"address":"127.0.0.1:19132","scheme":"udp"},"workspace":"personal"}`,
+	} {
+		f := &fakeAPI{answers: map[string]func(Request) (any, error){
+			"GET /machines":                    always(row{"items": []row{{"id": "machine_1", "alias": "studio"}}}),
+			"POST /machines/machine_1/tunnels": always(row{"id": "tunnel_1", "name": "n", "desired_state": "active"}),
+		}}
+		if _, err := run(t, f, "tunnel_create", arguments); err != nil || len(f.writes()) != 1 || f.writes()[0] != "POST /machines/machine_1/tunnels "+want {
+			t.Errorf("%s: %v, wrote %v", arguments, err, f.writes())
+		}
+	}
+}
+
+// A temporary tunnel is stopped without a question, also when its machine reported on it meanwhile; a lasting one is
+// asked about and deleted once.
+func TestTunnelDeleteKnowsATemporaryOne(t *testing.T) {
+	temporary := row{"id": "tunnel_1", "name": "calm-sea", "etag": `"1"`, "lease": row{"state": "ready"}}
+	lasting := row{"id": "tunnel_2", "name": "web", "etag": `"1"`}
+	conflict := func(Request) (any, error) { return nil, &Error{Status: 409, Code: "generation_conflict"} }
+	f := &fakeAPI{answers: map[string]func(Request) (any, error){
+		"GET /tunnels":          always(row{"items": []row{temporary, lasting}}),
+		"GET /tunnels/tunnel_1": always(row{"id": "tunnel_1", "name": "calm-sea", "etag": `"2"`, "lease": row{"state": "ready"}}),
+		"DELETE /tunnels/tunnel_1": func(r Request) (any, error) {
+			if r.IfMatch != `"2"` {
+				return conflict(r)
+			}
+			return row{}, nil
+		},
+		"DELETE /tunnels/tunnel_2": conflict,
+	}}
+	ask := func(name string) string {
+		args, err := tool(t, "tunnel_delete").Arguments(json.RawMessage(`{"tunnel":"` + name + `"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tool(t, "tunnel_delete").Ask(t.Context(), &Caller{API: f.call, Workspace: "personal"}, args)
+	}
+	if temporary, lasting := ask("calm-sea"), ask("web"); temporary != "" || lasting == "" {
+		t.Errorf("asked %q and %q", temporary, lasting)
+	}
+	if out, err := run(t, f, "tunnel_delete", `{"tunnel":"calm-sea"}`); err != nil || !strings.Contains(out, `"stopped"`) || len(f.writes()) != 2 {
+		t.Errorf("%s %v, wrote %v", out, err, f.writes())
+	}
+	if _, err := run(t, f, "tunnel_delete", `{"tunnel":"web"}`); err == nil || len(f.writes()) != 3 {
+		t.Errorf("a lasting tunnel that changed: %v, wrote %v", err, f.writes())
+	}
+}
+
 func linkAPI(mode string, policy row) *fakeAPI {
 	f := &fakeAPI{}
-	tunnel := row{"id": "tunnel_1", "name": "web", "access_mode": mode, "etag": `"e"`, "stable_endpoint": "https://web.example.test"}
+	tunnel := row{"id": "tunnel_1", "name": "web", "access_mode": mode, "etag": `"e"`, "stable_endpoint": "https://web.example.test", "protocols": []string{"http"}}
 	f.answers = map[string]func(Request) (any, error){
-		"GET /tunnels":                 func(Request) (any, error) { return row{"items": []row{tunnel}}, nil },
-		"GET /tunnels/tunnel_1/routes": always(row{"items": []row{{"id": "route_1", "name": "default", "protocol": "http"}}}),
+		"GET /tunnels": func(Request) (any, error) { return row{"items": []row{tunnel}}, nil },
 		"PATCH /tunnels/tunnel_1": func(r Request) (any, error) {
 			if r.IfMatch != `"e"` || r.IdempotencyKey == "" {
 				return nil, errors.New("no version or key")
 			}
 			tunnel["access_mode"] = r.Body.(row)["access_mode"]
+			policy = row{"configured": true, "audience": "owner", "generation": 8} // the server ends the list
 			return tunnel, nil
 		},
-		"GET /browser-access/policies/tunnel/tunnel_1/route_1": func(Request) (any, error) { return policy, nil },
-		"PUT /browser-access/policies/tunnel/tunnel_1/route_1": func(r Request) (any, error) {
+		"GET /browser-access/policies/tunnel/tunnel_1": func(Request) (any, error) { return policy, nil },
+		"PUT /browser-access/policies/tunnel/tunnel_1": func(r Request) (any, error) {
 			policy = r.Body.(row)
 			policy["configured"], policy["generation"] = true, 8
 			return policy, nil
@@ -306,12 +359,17 @@ func TestAccessSet(t *testing.T) {
 		"make private": {"public", row{}, `{"link":"https://web.example.test/","access":"private"}`,
 			[]string{`PATCH /tunnels/tunnel_1 {"access_mode":"private"}`}, ""},
 		"add a person": {"private", list(), `{"link":"web","add_people":["B@example.test"]}`,
-			[]string{`PUT /browser-access/policies/tunnel/tunnel_1/route_1 {"allowed_emails":["a@example.test","b@example.test"],"audience":"specific_emails","expected_generation":7}`}, ""},
+			[]string{`PUT /browser-access/policies/tunnel/tunnel_1 {"allowed_emails":["a@example.test","b@example.test"],"audience":"specific_emails","expected_generation":7}`}, ""},
 		"last person off a private link leaves the owner": {"private", list(), `{"link":"web","remove_people":["a@example.test"]}`,
-			[]string{`PUT /browser-access/policies/tunnel/tunnel_1/route_1 {"audience":"owner","expected_generation":7}`}, ""},
+			[]string{`PUT /browser-access/policies/tunnel/tunnel_1 {"audience":"owner","expected_generation":7}`}, ""},
 		"last person off a public link never opens it": {"public", list(), `{"link":"web","remove_people":["a@example.test"]}`, nil, "last person"},
-		"a kept list needs approval":                   {"team", list(), `{"link":"web","access":"private"}`, nil, "still has a list"},
-		"a team link has no list":                      {"team", list(), `{"link":"web","add_people":["b@example.test"]}`, nil, "no list of people"},
+		"only the person, on a private link with a list": {"private", list(), `{"link":"web","access":"private"}`,
+			[]string{`PATCH /tunnels/tunnel_1 {"access_mode":"private"}`}, ""},
+		"private with people starts a new list": {"private", list(), `{"link":"web","access":"private","add_people":["b@example.test"]}`,
+			[]string{`PATCH /tunnels/tunnel_1 {"access_mode":"private"}`, `PUT /browser-access/policies/tunnel/tunnel_1 {"allowed_emails":["b@example.test"],"audience":"specific_emails","expected_generation":8}`}, ""},
+		"public is never open for a moment on the way to a list": {"private", list(), `{"link":"web","access":"public","add_people":["b@example.test"]}`, nil, "open to anyone"},
+		"access and remove_people contradict":                    {"private", list(), `{"link":"web","access":"private","remove_people":["a@example.test"]}`, nil, "leave remove_people out"},
+		"a team link has no list":                                {"team", list(), `{"link":"web","add_people":["b@example.test"]}`, nil, "no list of people"},
 	} {
 		f := linkAPI(c.mode, c.policy)
 		_, err := run(t, f, "access_set", c.arguments)
@@ -331,24 +389,54 @@ func TestAccessSet(t *testing.T) {
 	}
 }
 
-// Each HTTP route keeps its own list, so all of them are looked at, also when the call names one route.
-func TestAccessSetChecksTheListOfEveryRoute(t *testing.T) {
-	for _, arguments := range []string{`{"link":"web","access":"private"}`, `{"link":"web","access":"private","route":"default"}`} {
-		f := linkAPI("team", row{"configured": false})
-		f.answers["GET /tunnels/tunnel_1/routes"] = func(r Request) (any, error) { // the one with the old list is on the second page
-			if r.Query.Get("cursor") == "2" {
-				return row{"items": []row{{"id": "route_2", "name": "docs", "protocol": "http"}}}, nil
-			}
-			return row{"items": []row{{"id": "route_1", "name": "default", "protocol": "http"}, {"id": "route_3", "name": "db", "protocol": "tcp"}}, "next_cursor": "2"}, nil
+// Who can open a private link is its owner alone, unless a team's access rules let others in and no list was saved.
+func TestAccessGetSaysWhomAPrivateLinkLetsIn(t *testing.T) {
+	ended := row{"configured": true, "audience": "owner", "generation": 8}
+	for _, c := range []struct {
+		rules  bool
+		policy row
+		who    string
+	}{{false, row{}, "only the owner"}, {true, row{}, "the owner, and whoever an access rule allows"}, {true, ended, "only the owner"}} {
+		f := linkAPI("private", c.policy)
+		list := f.answers["GET /tunnels"]
+		f.answers["GET /tunnels"] = func(r Request) (any, error) {
+			page, err := list(r)
+			page.(row)["items"].([]row)[0]["open_to_access_rules"] = c.rules
+			return page, err
 		}
-		f.answers["GET /browser-access/policies/tunnel/tunnel_1/route_2"] = always(row{"configured": true, "audience": "specific_emails", "allowed_emails": []string{"old@example.test"}})
-		if _, err := run(t, f, "access_set", arguments); err == nil || !strings.Contains(err.Error(), "docs") || !strings.Contains(err.Error(), "old@example.test") || len(f.writes()) != 0 {
-			t.Errorf("%s: %v, wrote %v", arguments, err, f.writes())
+		out, err := run(t, f, "access_get", `{"link":"web"}`)
+		if err != nil || !strings.Contains(fmt.Sprint(out), c.who) {
+			t.Errorf("access rules %v, list %v: %v, %v; want %q", c.rules, c.policy, out, err, c.who)
 		}
-		f.answers["GET /browser-access/policies/tunnel/tunnel_1/route_2"] = always(row{"configured": false})
-		if _, err := run(t, f, "access_set", arguments); err != nil {
-			t.Errorf("%s without lists: %v", arguments, err)
-		}
+	}
+}
+
+// An API token may close a link, not see or change who is on its list.
+func TestAccessWithAnAPITokenClosesButSeesNoPeople(t *testing.T) {
+	needsPerson := func(Request) (any, error) {
+		return nil, &Error{Status: http.StatusForbidden, Code: "viewer_policy_needs_person", Message: "Only a signed-in person can see it."}
+	}
+	f := linkAPI("public", row{})
+	f.answers["GET /browser-access/policies/tunnel/tunnel_1"] = needsPerson
+	list := f.answers["GET /tunnels"]
+	f.answers["GET /tunnels"] = func(r Request) (any, error) {
+		page, err := list(r)
+		page.(row)["items"].([]row)[0]["allowed_viewers"] = 2
+		return page, err
+	}
+	if out, err := run(t, f, "access_get", `{"link":"web"}`); err != nil || !strings.Contains(fmt.Sprint(out), "the people on its list") {
+		t.Errorf("access_get = %v, %v", out, err)
+	}
+	if _, err := run(t, f, "access_set", `{"link":"web","access":"private","add_people":["a@example.test"]}`); err == nil || !strings.Contains(err.Error(), "signed-in person") || len(f.writes()) != 0 {
+		t.Errorf("adding people: %v, wrote %v", err, f.writes())
+	}
+	if _, err := run(t, f, "access_set", `{"link":"web","access":"private"}`); err != nil || len(f.writes()) != 1 {
+		t.Errorf("closing: %v, wrote %v", err, f.writes())
+	}
+	team := linkAPI("team", row{})
+	team.answers["GET /browser-access/policies/tunnel/tunnel_1"] = needsPerson
+	if _, err := run(t, team, "access_set", `{"link":"web","access":"private","add_people":["a@example.test"]}`); err == nil || !strings.Contains(err.Error(), "signed-in person") || len(team.writes()) != 0 {
+		t.Errorf("adding people to a team link: %v, wrote %v", err, team.writes())
 	}
 }
 
@@ -359,7 +447,7 @@ func TestReferencesStayInTheirRoute(t *testing.T) {
 			t.Errorf("%q was accepted", bad)
 		}
 	}
-	if got := Path("previews", "a/../b?x"); got != "/v1/previews/a%2F..%2Fb%3Fx" {
+	if got := Path("tunnels", "a/../b?x"); got != "/v1/tunnels/a%2F..%2Fb%3Fx" {
 		t.Error(got)
 	}
 }

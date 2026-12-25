@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react"
 import { useShellState } from "@/lib/use-shell-state"
 
 /**
- * Files dropped anywhere on the page (Previews shares one, Files sends them to an Inbox). Returns
+ * Files dropped anywhere on the page (Tunnels shares one, Files sends them to an Inbox). Returns
  * the dropped files (for the dialog) and whether files are being dragged over (for the overlay).
  * A dialog's own drop zone (`data-file-drop`) keeps its drops to itself.
  */

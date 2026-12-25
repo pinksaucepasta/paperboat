@@ -12,6 +12,8 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -38,6 +40,7 @@ type workspaceServer struct {
 	mu        sync.Mutex
 	requests  []*url.URL
 	failLists bool                // the machine list is refused
+	private   []string            // the personal workspace's domains before the server's; "www" has a public record of its own there
 	hook      func(*http.Request) // runs before each request is answered
 }
 
@@ -49,15 +52,16 @@ var workspaceMachines = map[string]api.UserMachine{
 func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 	ws.mu.Lock()
 	ws.requests = append(ws.requests, r.URL)
-	fail, hook := ws.failLists, ws.hook
+	fail, hook, private := ws.failLists, ws.hook, ws.private
 	ws.mu.Unlock()
 	if hook != nil {
 		hook(r)
 	}
+	domains, _ := json.Marshal(append(slices.Clone(private), "example.test"))
 	w.Header().Set("Content-Type", "application/json")
 	switch {
 	case r.URL.Path == "/v1/workspaces":
-		_, _ = io.WriteString(w, `{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner"},`+
+		_, _ = io.WriteString(w, `{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner","machine_domains":`+string(domains)+`},`+
 			`{"id":"ws3","name":"Workspace 3","kind":"team","role":"member"},`+
 			`{"id":"sso","name":"SSO team","kind":"team","role":"member","sso_required":true,"sso_signed_in":false}]}}`)
 	case r.URL.Path == "/v1/machines" && fail:
@@ -69,13 +73,15 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"items": items,
 			"pagination": map[string]any{"limit": 200, "offset": 0, "total": len(items), "next_offset": nil}}})
+	case strings.HasPrefix(r.URL.Path, "/v1/private-names/"):
+		_, _ = io.WriteString(w, `{"data":{"points_to_computer":`+strconv.FormatBool(!strings.Contains(r.URL.Path, "/www."))+`}}`)
 	case r.URL.Path == "/v1/machines/mch_p":
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": workspaceMachines["personal"]})
 	case r.URL.Path == "/v1/terminal-sessions/details":
 		_, _ = io.WriteString(w, `{"data":{"grants":[]}}`)
 	case r.URL.Path == "/v1/terminal-sessions":
 		_, _ = io.WriteString(w, `{"data":{"sessions":[],"pagination":{"limit":`+r.URL.Query().Get("limit")+`,"offset":0,"total":0,"next_offset":null}}}`)
-	case r.URL.Path == "/v1/previews" || r.URL.Path == "/v1/tunnels":
+	case r.URL.Path == "/v1/tunnels":
 		_, _ = io.WriteString(w, `{"data":{"items":[],"total":0}}`)
 	case r.URL.Path == "/v1/team-inbox/requests":
 		_, _ = io.WriteString(w, `{"data":{"requests":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
@@ -559,7 +565,6 @@ func TestListRepliesInFlightAtSignOutAreRefused(t *testing.T) {
 		{"machines.list", `{}`, "/v1/machines"},
 		{"terminals.list", `{}`, "/v1/terminal-sessions"},
 		{"terminals.details", `{"ids":["ts_1"]}`, "/v1/terminal-sessions/details"},
-		{"previews.list", `{}`, "/v1/previews"},
 		{"tunnels.list", `{}`, "/v1/tunnels"},
 		{"teamInbox.requests", `{}`, "/v1/team-inbox/requests"},
 		{"teamInbox.transfers", `{}`, "/v1/team-inbox/requests"},

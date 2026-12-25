@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/tuilook"
 )
 
 const maxFileBytes = 128 << 10
@@ -28,48 +29,44 @@ type Shortcut struct {
 }
 
 type TUI struct {
-	Theme         string              `json:"theme,omitempty"`
-	Accent        string              `json:"accent,omitempty"`
-	Density       string              `json:"density,omitempty"`
-	Mouse         string              `json:"mouse,omitempty"`
-	Keys          map[string]string   `json:"keys,omitempty"`
-	HomeOrder     []string            `json:"home_order,omitempty"`
-	HomeHidden    []string            `json:"home_hidden,omitempty"`
-	Favorites     []string            `json:"favorites,omitempty"`
-	Columns       map[string][]string `json:"columns,omitempty"`
-	PreviewPanels []string            `json:"preview_panels"`
+	Theme        string              `json:"theme,omitempty"`
+	Accent       string              `json:"accent,omitempty"`
+	Density      string              `json:"density,omitempty"`
+	Mouse        string              `json:"mouse,omitempty"`
+	Keys         map[string]string   `json:"keys,omitempty"`
+	HomeOrder    []string            `json:"home_order,omitempty"`
+	HomeHidden   []string            `json:"home_hidden,omitempty"`
+	Favorites    []string            `json:"favorites,omitempty"`
+	Columns      map[string][]string `json:"columns,omitempty"`
+	TunnelPanels []string            `json:"tunnel_panels"`
 }
 
 type Document struct {
-	Version    int                          `json:"version"`
-	Shortcuts  map[string]Shortcut          `json:"shortcuts,omitempty"`
-	PortAction string                       `json:"port_action,omitempty"`
-	Defaults   map[string]map[string]string `json:"defaults,omitempty"`
-	TUI        TUI                          `json:"tui,omitempty"`
+	Version   int                          `json:"version"`
+	Shortcuts map[string]Shortcut          `json:"shortcuts,omitempty"`
+	Defaults  map[string]map[string]string `json:"defaults,omitempty"`
+	TUI       TUI                          `json:"tui,omitempty"`
 }
 
 func Default() Document {
-	return Document{Version: 1, PortAction: "preview", TUI: TUI{
+	return Document{Version: 1, TUI: TUI{
 		Theme: "terminal", Density: "comfortable", Mouse: "on",
-		Keys:          map[string]string{"up": "up", "down": "down", "select": "enter", "back": "esc", "preview_open": "o", "preview_background": "b", "preview_tunnel": "t", "preview_stop": "s"},
-		Columns:       map[string][]string{"machines": {"status", "platform"}, "sessions": {"machine", "state"}, "previews": {"state", "access"}, "tunnels": {"state", "access", "endpoint"}},
-		PreviewPanels: []string{"target", "access", "expiry", "domains"},
+		Keys:         map[string]string{"up": "up", "down": "down", "select": "enter", "back": "esc", "tunnel_open": "o", "tunnel_background": "b", "tunnel_permanent": "t", "tunnel_stop": "s"},
+		Columns:      map[string][]string{"machines": {"status", "platform"}, "sessions": {"machine", "state"}, "tunnels": {"state", "access", "endpoint"}},
+		TunnelPanels: []string{"target", "access", "expiry", "domains"},
 	}}
 }
 
-var homeIDs = []string{"sessions", "machines", "previews", "send", "services", "exit-node", "all-sessions", "environment-variables", "transfers", "inbox", "team", "doctor", "settings"}
-var columnIDs = map[string][]string{"machines": {"status", "platform", "id"}, "sessions": {"machine", "state", "id"}, "previews": {"state", "access", "id"}, "tunnels": {"state", "access", "endpoint"}}
-var previewPanelIDs = []string{"target", "access", "expiry", "domains"}
+var homeIDs = []string{"sessions", "machines", "share", "send", "services", "exit-node", "all-sessions", "environment-variables", "transfers", "inbox", "team", "doctor", "settings"}
+var columnIDs = map[string][]string{"machines": {"status", "platform", "id"}, "sessions": {"machine", "state", "id"}, "tunnels": {"state", "access", "endpoint", "id"}}
+var tunnelPanelIDs = []string{"target", "access", "expiry", "domains"}
 
 func ColumnIDs(resource string) []string { return slices.Clone(columnIDs[resource]) }
-func PreviewPanelIDs() []string          { return slices.Clone(previewPanelIDs) }
+func TunnelPanelIDs() []string           { return slices.Clone(tunnelPanelIDs) }
 
 func Effective(doc Document) Document {
 	result := Clone(doc)
 	defaults := Default()
-	if result.PortAction == "" {
-		result.PortAction = defaults.PortAction
-	}
 	if result.TUI.Theme == "" {
 		result.TUI.Theme = defaults.TUI.Theme
 	}
@@ -97,8 +94,8 @@ func Effective(doc Document) Document {
 			}
 		}
 	}
-	if result.TUI.PreviewPanels == nil {
-		result.TUI.PreviewPanels = defaults.TUI.PreviewPanels
+	if result.TUI.TunnelPanels == nil {
+		result.TUI.TunnelPanels = defaults.TUI.TunnelPanels
 	}
 	return result
 }
@@ -122,7 +119,7 @@ var ErrInvalid = errors.New("preferences are invalid")
 type InvalidError struct{ cause error }
 
 func (*InvalidError) Error() string {
-	return "Preferences are invalid. Run `pb config customize`, or retry with --no-customization."
+	return "Preferences are invalid. Run `pb config customize reset`, or retry with --no-customization."
 }
 func (e *InvalidError) Unwrap() error      { return e.cause }
 func (*InvalidError) Is(target error) bool { return target == ErrInvalid }
@@ -253,9 +250,6 @@ func Validate(doc Document) error {
 	if doc.Version != 1 {
 		return errors.New("preferences version must be 1")
 	}
-	if doc.PortAction != "" && doc.PortAction != "preview" && doc.PortAction != "tunnel" {
-		return errors.New("port_action must be preview or tunnel")
-	}
 	if len(doc.Shortcuts) > 64 || len(doc.Defaults) > 64 {
 		return errors.New("preferences contain too many shortcuts or command defaults")
 	}
@@ -380,19 +374,19 @@ func validateTUI(doc Document) error {
 		}
 	}
 	seenPanels := map[string]bool{}
-	for _, v := range doc.TUI.PreviewPanels {
-		if !slices.Contains(previewPanelIDs, v) {
-			return fmt.Errorf("unknown preview panel %q", v)
+	for _, v := range doc.TUI.TunnelPanels {
+		if !slices.Contains(tunnelPanelIDs, v) {
+			return fmt.Errorf("unknown tunnel panel %q", v)
 		}
 		if seenPanels[v] {
-			return fmt.Errorf("preview panel %q is repeated", v)
+			return fmt.Errorf("tunnel panel %q is repeated", v)
 		}
 		seenPanels[v] = true
 	}
-	actions := map[string]bool{"up": true, "down": true, "select": true, "back": true, "preview_open": true, "preview_background": true, "preview_tunnel": true, "preview_stop": true}
+	actions := map[string]bool{"up": true, "down": true, "select": true, "back": true, "tunnel_open": true, "tunnel_background": true, "tunnel_permanent": true, "tunnel_stop": true}
 	used := map[string]string{"enter": "select", "esc": "back", "ctrl+c": "quit", "ctrl+e": "environment", "ctrl+f": "favorites", "ctrl+k": "up", "ctrl+n": "down", "up": "up", "down": "down"}
 	for action, key := range doc.TUI.Keys {
-		if !actions[action] || !validKey(key, strings.HasPrefix(action, "preview_")) {
+		if !actions[action] || !validKey(key, strings.HasPrefix(action, "tunnel_")) {
 			return fmt.Errorf("invalid key binding for %q", action)
 		}
 		if prior, ok := used[key]; ok && prior != action {
@@ -420,7 +414,13 @@ func Clone(doc Document) Document {
 type contextKey struct{}
 
 func WithContext(ctx context.Context, doc Document) context.Context {
-	return context.WithValue(ctx, contextKey{}, Effective(doc))
+	doc = Effective(doc)
+	// The question boxes (shared/selector, shared/prompt) read their look from tuilook.
+	ctx = tuilook.WithContext(ctx, lookOf(doc.TUI))
+	return context.WithValue(ctx, contextKey{}, doc)
+}
+func lookOf(tui TUI) tuilook.Look {
+	return tuilook.Look{Theme: tui.Theme, Accent: tui.Accent, Density: tui.Density, Mouse: tui.Mouse, Keys: tui.Keys}
 }
 func FromContext(ctx context.Context) Document {
 	if ctx != nil {

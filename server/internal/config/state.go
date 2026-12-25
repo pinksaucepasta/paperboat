@@ -112,8 +112,7 @@ func checkMasterKeySwitch(dir string, cert Certificates) error {
 }
 
 // deriveCertificates fills what an operator need not give for managed certificates: Let's Encrypt production,
-// Cloudflare DNS-01, one zone for both the challenge and the public records, a public CAA resolver, the DNS token
-// from PAPERBOAT_CERTIFICATES_DNS_TOKEN(_FILE), and the edge control credential as the distribution credential.
+// Cloudflare as the DNS company, a public CAA resolver, and the edge control credential as the distribution credential.
 // A value set in the environment or the config file wins.
 func (c *Config) deriveCertificates() {
 	cert := &c.Certificates
@@ -128,14 +127,10 @@ func (c *Config) deriveCertificates() {
 		{&cert.Issuer, "letsencrypt"},
 		{&cert.DNSProvider, "cloudflare"},
 		{&cert.CAAResolver, "1.1.1.1:53"},
-		{&cert.PublicDNSZoneID, cert.DNSZoneID},
 	} {
 		if strings.TrimSpace(*d.target) == "" {
 			*d.target = d.value
 		}
-	}
-	if cert.DNSTokenReference == "" && c.Secrets.CertificateDNSToken != "" {
-		cert.DNSTokenReference = c.certificateReference("file:dns_token", c.Secrets.CertificateDNSToken)
 	}
 	if cert.DistributionCredentialReference == "" && c.Secrets.EdgeControlCredential != "" {
 		cert.DistributionCredentialReference = c.certificateReference("state:edge_control_credential", c.Secrets.EdgeControlCredential)

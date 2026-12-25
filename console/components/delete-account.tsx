@@ -1,5 +1,6 @@
 "use client"
 
+import { useFeature } from "@/lib/features"
 import { WarningIcon } from "@phosphor-icons/react"
 import { useMutation } from "@tanstack/react-query"
 import Link from "next/link"
@@ -16,8 +17,8 @@ import {
 import { useTimeFormat } from "@/lib/use-time-format"
 import { Row, Section } from "@/components/section"
 import { LoadError } from "@/components/load-error"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { Button } from "@/components/button"
+import { Input } from "@/components/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
@@ -36,7 +37,8 @@ export function DeleteAccount() {
   if (!accountDeletionLive)
     return <p className="text-sm text-muted-foreground">Deleting an account isn’t available yet.</p>
   if (preview.isPending) return <Skeleton className="h-48 w-full" />
-  if (preview.isError) return <LoadError what="what would be deleted" error={preview.error} retry={() => preview.refetch()} />
+  if (preview.isError)
+    return <LoadError what="what would be deleted" error={preview.error} retry={() => preview.refetch()} />
   const data = preview.data
   return (
     <>
@@ -48,22 +50,23 @@ export function DeleteAccount() {
 
 function WhatGoes({ preview }: { preview: DeletionPreview }) {
   const { date } = useTimeFormat()
+  const sells = useFeature("billing")
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
   return (
     <Section title="What is deleted">
       <Row label="Machines">{count(preview.machines, "machine", "machines")} removed from Paperboat</Row>
       <Row label="Environment variables">{count(preview.env_vaults, "personal vault", "personal vaults")}</Row>
-      <Row label="Previews and tunnels">
-        {count(preview.previews, "preview", "previews")}, {count(preview.tunnels, "tunnel", "tunnels")}
-      </Row>
+      <Row label="Tunnels">{count(preview.tunnels, "tunnel", "tunnels")}</Row>
       <Row label="Config sync">{preview.config_sync ? "Your config sync setup" : "Not set up"}</Row>
       <Row label="Inbox">{count(preview.inbox_items, "item", "items")}</Row>
       <Row label="API tokens">{count(preview.api_tokens, "API token", "API tokens")}</Row>
-      <Row label="Subscription">
-        {preview.subscription
-          ? `${planLabel(preview.subscription.plan)} ends now${preview.subscription.period_end ? `, not at ${date(preview.subscription.period_end, "date")}` : ""}`
-          : "None"}
-      </Row>
+      {sells && (
+        <Row label="Subscription">
+          {preview.subscription
+            ? `${planLabel(preview.subscription.plan)} ends now${preview.subscription.period_end ? `, not at ${date(preview.subscription.period_end, "date")}` : ""}`
+            : "None"}
+        </Row>
+      )}
       <Row label="Teams">
         {preview.teams_deleted.length
           ? `${preview.teams_deleted.map((team) => team.name).join(", ")} (you are the only member)`
@@ -87,7 +90,7 @@ function Blocking({ teams }: { teams: DeletionPreview["teams_blocking"] }) {
       <p className="text-muted-foreground">
         You own these teams and they have other members. Transfer or delete them first.
       </p>
-      <ul className="flex flex-col gap-1">
+      <ul className="flex max-h-56 flex-col gap-1 overflow-y-auto">
         {teams.map((team) => (
           <li key={team.slug}>
             <Link className="underline underline-offset-4" href={`/team?team=${encodeURIComponent(team.slug)}`}>

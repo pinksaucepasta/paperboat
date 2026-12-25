@@ -1,0 +1,8 @@
+node_modules
+dist
+.astro
+.wrangler
+# Recorded from the real service: kept as it came.
+test/fixtures
+# Notes and docs are wrapped by hand.
+*.md

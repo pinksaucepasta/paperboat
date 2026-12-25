@@ -13,11 +13,10 @@ _state = tempfile.TemporaryDirectory()
 os.environ["CANARY_STATE"] = _state.name
 import browser_canary as bc  # noqa: E402
 import canary  # noqa: E402
-import progress  # noqa: E402
 
 EDGE, OTHER = "192.0.2.1", "192.0.2.2"
 TUNNEL = "https://tunnel.example.test/"
-PREVIEW = {"id": "preview_1", "url": "https://preview.example.test/"}
+TEMPORARY = {"id": "temporary_1", "url": "https://temporary.example.test/"}
 ENV = {"CANARY_TUNNEL_URL": TUNNEL, "CANARY_EDGES": f"{EDGE} {OTHER}", "BROWSER_CANARY_CONSOLE": "https://console.example.test",
        "BROWSER_CANARY_SECRETS": "/s", "BROWSER_CANARY_RUN": "docker exec -i m", "BROWSER_CANARY_PW": "/pw",
        "BROWSER_CANARY_ENGINES": "chromium webkit"}  # two engines keep the per-engine code covered; the default is one
@@ -166,9 +165,9 @@ class Step(unittest.TestCase):
 
 class ConsoleStatus(unittest.TestCase):
     def test_labels_mirror_the_console(self):
-        self.assertTrue(bc.preview_live({"state": "ready", "edge_state": "ready"}))
-        for p in ({"state": "ready", "edge_state": "degraded"}, {"state": "origin_unavailable"}, {"state": "allocating"}):
-            self.assertFalse(bc.preview_live(p), p)
+        self.assertTrue(bc.temporary_live({"lease": {"state": "ready", "edge_state": "ready"}}))
+        for lease in ({"state": "ready", "edge_state": "degraded"}, {"state": "origin_unavailable"}, {"state": "allocating"}):
+            self.assertFalse(bc.temporary_live({"lease": lease}), lease)
         self.assertTrue(bc.tunnel_live({"desired_state": "active", "summary_code": "ready"}))
         self.assertFalse(bc.tunnel_live({"desired_state": "paused", "summary_code": "ready"}))
         self.assertFalse(bc.tunnel_live({"desired_state": "active", "summary_code": "origin_unreachable"}))
@@ -180,7 +179,7 @@ class ConsoleStatus(unittest.TestCase):
 
     def test_unreadable_console_is_a_failure(self):
         with patch.object(bc, "api", lambda cfg, paths: {p: (401, None) for p in paths}):
-            steps = bc.link_status(bc.Config(ENV), TUNNEL, PREVIEW, {})
+            steps = bc.link_status(bc.Config(ENV), TUNNEL, TEMPORARY, {})
         self.assertEqual([s["ok"] for s in steps], [False, False])
 
     def test_a_failed_read_names_its_path_and_support_reference(self):
@@ -194,9 +193,9 @@ class ConsoleStatus(unittest.TestCase):
             bc.items(out["/v1/b"], "/v1/b")
         self.assertIn(f"GET /v1/b: the console API answered 500 ref={header}", str(header_ref.exception))
         with patch.object(bc, "api", lambda cfg, paths: {p: out["/v1/b"] for p in paths}):
-            steps = bc.link_status(bc.Config(ENV), TUNNEL, PREVIEW, {})
+            steps = bc.link_status(bc.Config(ENV), TUNNEL, TEMPORARY, {})
         self.assertIn(f"GET /v1/tunnels: the console API answered 500 ref={header}", steps[0]["error"])
-        self.assertIn(f"GET /v1/previews/{PREVIEW['id']}: the console API answered for the fresh preview: 500 ref={header}", steps[1]["error"])
+        self.assertIn(f"GET /v1/tunnels/{TEMPORARY['id']}: the console API answered for the fresh temporary tunnel: 500 ref={header}", steps[1]["error"])
 
     def api_with(self, answers):
         """Each browser job takes the next answer {path: line}; returns (api result, the paths of each job)."""
@@ -236,25 +235,25 @@ class ConsoleStatus(unittest.TestCase):
         self.assertEqual([out["/v1/a"][0], out["/v1/b"][0]], [503, 500])
 
     def listed(self, after_state, status=502):
-        live = {"id": "preview_2", "state": "ready", "edge_state": "ready", "endpoint": "https://old.example.test",
-                "owner_machine_id": "m1"}
-        other = {**live, "id": "preview_3", "owner_machine_id": "someone-else"}
+        live = {"id": "temporary_2", "lease": {"state": "ready", "edge_state": "ready"}, "stable_endpoint": "https://old.example.test",
+                "created_by_host_id": "m1"}
+        other = {**live, "id": "temporary_3", "created_by_host_id": "someone-else"}
         def api(cfg, paths):
-            if paths[0].startswith("/v1/previews?"):
+            if paths[0].startswith("/v1/tunnels?"):
                 return {paths[0]: (200, {"items": [live, other]}),
                         paths[1]: (200, {"items": [{"id": "m1", "alias": "canary-a"}, {"id": "someone-else", "alias": "fx-1"}]})}
-            return {paths[0]: (200, {**live, "state": after_state})}
+            return {paths[0]: (200, {**live, "lease": {**live["lease"], "state": after_state}})}
         visited = []
         def browser(cfg, job, hosts=None, **_):
             visited.extend(v["url"] for v in job["visits"])
             self.pins = hosts
             return [{"id": job["visits"][0]["id"], **seen("paperboat_error", status, link="old.example.test")}]
         with patch.object(bc, "api", api), patch.object(bc, "browser", browser):
-            return bc.listed_status(bc.Config(ENV), "s", "preview_1"), visited
+            return bc.listed_status(bc.Config(ENV), "s", "temporary_1"), visited
 
-    def test_listed_live_preview_answering_502_fails_only_while_still_live(self):
+    def test_listed_live_temporary_answering_502_fails_only_while_still_live(self):
         step, visited = self.listed("ready")
-        self.assertEqual(visited, ["https://old.example.test"])  # only the canary machines' previews
+        self.assertEqual(visited, ["https://old.example.test"])  # only the canary machines' temporary tunnels
         self.assertEqual(self.pins, {"old.example.test": EDGE})  # pinned to a listed edge, never left to DNS
         self.assertFalse(step["ok"])
         self.assertIn("HTTP 502", step["error"])
@@ -263,7 +262,7 @@ class ConsoleStatus(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
-    def steps(self, signed_in=True, preview=True, results=None):
+    def steps(self, signed_in=True, temporary=True, results=None):
         jobs = []
         def browser(cfg, job, hosts=None, **_):
             jobs.append((job, hosts))
@@ -275,12 +274,12 @@ class Run(unittest.TestCase):
                 out.append({"id": v["id"], **seen(final, link=bc.host_of(v["url"]), ip=next(iter(hosts.values())))})
             return out
         def create(cfg, marker):
-            if not preview:
+            if not temporary:
                 raise RuntimeError("quota")
-            return PREVIEW
+            return TEMPORARY
         stopped = []
-        with patch.object(bc, "browser", browser), patch.object(bc, "create_preview", create), \
-             patch.object(bc, "stop_preview", lambda cfg, p: stopped.append(p["id"])), \
+        with patch.object(bc, "browser", browser), patch.object(bc, "create_temporary", create), \
+             patch.object(bc, "stop_temporary", lambda cfg, p: stopped.append(p["id"])), \
              patch.object(bc, "link_status", lambda *a: []), patch.object(bc, "listed_status", lambda *a: {"step": "browser_status_listed", "ok": True}):
             steps = bc.run_steps(bc.Config(ENV), "20261130", "2026-11-30T05:00:00Z")
         return {s["step"]: s for s in steps}, jobs, stopped
@@ -288,19 +287,19 @@ class Run(unittest.TestCase):
     def test_every_link_visitor_and_edge_with_hosts_pinned_per_edge(self):
         steps, jobs, stopped = self.steps()
         self.assertTrue(all(s["ok"] for s in steps.values()), steps)
-        self.assertEqual(len([n for n in steps if n.startswith(("browser_tunnel_", "browser_preview_o"))]), 8)
+        self.assertEqual(len([n for n in steps if n.startswith(("browser_tunnel_", "browser_temporary_o"))]), 8)
         visits = [(job, hosts) for job, hosts in jobs if job["action"] == "visit"]
         self.assertEqual([set(hosts.values()) for _, hosts in visits], [{EDGE}, {OTHER}])
         for job, hosts in visits:
-            self.assertEqual(set(hosts), {"tunnel.example.test", "preview.example.test"})
+            self.assertEqual(set(hosts), {"tunnel.example.test", "temporary.example.test"})
             self.assertEqual(len(job["visits"]), 8)
-        self.assertEqual(stopped, ["preview_1"])
+        self.assertEqual(stopped, ["temporary_1"])
 
-    def test_no_preview_still_checks_the_tunnel_and_fails_the_preview_scenarios(self):
-        steps, _, stopped = self.steps(preview=False)
-        self.assertFalse(steps["browser_preview_create"]["ok"])
+    def test_no_temporary_still_checks_the_tunnel_and_fails_the_temporary_scenarios(self):
+        steps, _, stopped = self.steps(temporary=False)
+        self.assertFalse(steps["browser_temporary_create"]["ok"])
         self.assertTrue(steps[f"browser_tunnel_owner_{EDGE}"]["ok"])
-        self.assertIn("not run: no preview", steps[f"browser_preview_owner_{EDGE}"]["error"])
+        self.assertIn("not run: no temporary tunnel", steps[f"browser_temporary_owner_{EDGE}"]["error"])
         self.assertEqual(stopped, [])
 
     def test_no_session_still_checks_signed_out_and_never_passes_the_owner(self):
@@ -340,7 +339,6 @@ class Recording(unittest.TestCase):
         self.assertEqual((status["red"], status["browser_red"]), (False, True))
         self.assertEqual(status["last"]["group"], "access")
         self.assertEqual(status["updated"], "2026-11-30T05:00:00Z")
-        self.assertTrue(canary.health_payload(status)["red"])  # the admin panel still shows it
 
     def test_an_access_run_does_not_retire_a_browser_failure_and_the_reverse(self):
         status, _ = canary.advance({}, run("browser", [BAD]))
@@ -363,18 +361,10 @@ class Recording(unittest.TestCase):
         self.assertEqual(status["browser_last"]["steps"], [BAD])
 
     def test_its_history_is_its_own(self):
-        with tempfile.TemporaryDirectory() as d, patch.object(canary, "STATE", Path(d)), patch.object(canary, "push_health"):
+        with tempfile.TemporaryDirectory() as d, patch.object(canary, "STATE", Path(d)):
             canary.record(run("browser", [BAD]), lambda message: None)
             self.assertTrue((Path(d) / "browser-history.jsonl").exists())
             self.assertFalse((Path(d) / "history.jsonl").exists())
-
-    def test_progress_page_shows_a_browser_failure_beside_a_green_access_canary(self):
-        status, _ = canary.advance({}, run("access", [{"step": "tunnel", "ok": True}]))
-        status, _ = canary.advance(status, run("browser", [BAD]))
-        line = progress.canary_line({"status": status, "history": []}, progress.ist("2026-11-30T05:01:00Z"))
-        self.assertIn("browser RED", line)
-        self.assertIn(BAD["step"], line)
-        self.assertIn("canary red", line)
 
 
 class Collect(unittest.TestCase):

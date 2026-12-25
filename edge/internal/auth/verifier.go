@@ -69,25 +69,12 @@ type claims struct {
 	OperationID            string   `json:"operation_id,omitempty"`
 	ResourceKind           string   `json:"resource_kind,omitempty"`
 	ResourceID             string   `json:"resource_id,omitempty"`
-	PreviewID              string   `json:"preview_id,omitempty"`
-	OwnerSessionID         string   `json:"owner_session_id,omitempty"`
-	OwnerSessionKind       string   `json:"owner_session_kind,omitempty"`
 	IdempotencyKey         string   `json:"idempotency_key,omitempty"`
 	RequestID              string   `json:"request_id,omitempty"`
 	CorrelationID          string   `json:"correlation_id,omitempty"`
 	TargetScheme           string   `json:"target_scheme,omitempty"`
 	TargetAddress          string   `json:"target_address,omitempty"`
 	AccessMode             string   `json:"access_mode,omitempty"`
-	PreviewEndpoint        string   `json:"endpoint,omitempty"`
-	LeaseDeadline          int64    `json:"lease_deadline,omitempty"`
-	UserDeadline           *int64   `json:"user_deadline,omitempty"`
-	LeaseETag              string   `json:"lease_etag,omitempty"`
-	State                  string   `json:"state,omitempty"`
-	AllocationState        string   `json:"allocation_state,omitempty"`
-	EdgeState              string   `json:"edge_state,omitempty"`
-	OriginState            string   `json:"origin_state,omitempty"`
-	CreatedAt              int64    `json:"created_at,omitempty"`
-	LastRenewedAt          int64    `json:"last_renewed_at,omitempty"`
 	ExpectedGeneration     int64    `json:"expected_generation,omitempty"`
 	RequestHash            string   `json:"request_hash,omitempty"`
 	IntentID               string   `json:"intent_id"`
@@ -136,11 +123,6 @@ func (v *Verifier) VerifyHelperAccess(ctx context.Context, token string) (admiss
 		wantScopes = []string{"inbox:size"}
 	case "inbox_hold":
 		wantScopes = []string{"inbox:hold"}
-	case "preview_launch":
-		if parsed.OwnerSessionKind != "local_lease" && parsed.OwnerSessionKind != "foreground" && parsed.OwnerSessionKind != "lazy_runtime" {
-			return admission.Claims{}, invalid()
-		}
-		wantScopes = []string{"preview:launch"}
 	default:
 		return admission.Claims{}, invalid()
 	}
@@ -153,12 +135,9 @@ func (v *Verifier) VerifyHelperAccess(ctx context.Context, token string) (admiss
 			return admission.Claims{}, invalid()
 		}
 	}
-	// preview_launch is a control-plane-to-host credential. It may originate
-	// from a browser or a CLI request, so it binds the authenticated user and
-	// operation but deliberately has no CLI client-session claim. Interactive
-	// terminal and transfer credentials remain client-session bound.
-	// The inbox and tunnel_create credentials are control-plane-to-host credentials too: a console request, no CLI session.
-	requiresClientSession := parsed.CredentialClass != "preview_launch" && parsed.CredentialClass != "tunnel_create" && parsed.CredentialClass != "browser_terminal_operation" && !strings.HasPrefix(parsed.CredentialClass, "inbox_")
+	// The inbox and tunnel_create credentials are control-plane-to-host credentials: they bind the authenticated user but,
+	// coming from a console request, no CLI client session. Interactive terminal and transfer credentials bind one.
+	requiresClientSession := parsed.CredentialClass != "tunnel_create" && parsed.CredentialClass != "browser_terminal_operation" && !strings.HasPrefix(parsed.CredentialClass, "inbox_")
 	if parsed.CredentialClass == "browser_terminal_operation" {
 		digest, e := base64url.Decode(parsed.BrowserPublicKeySHA256)
 		if e != nil || len(digest) != 32 || parsed.BrowserAttachmentID == "" || parsed.SessionID == "" || parsed.ExpectedGeneration < 1 || parsed.PolicyGeneration < 1 || parsed.CLIClientSessionID != "" || parsed.SourceMachineID != "" || parsed.AccountID != parsed.UserID || parsed.Subject != parsed.UserID {

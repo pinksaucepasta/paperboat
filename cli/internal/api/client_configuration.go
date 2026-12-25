@@ -8,3 +8,8 @@ import (
 func (c *Client) ClientConfiguration(ctx context.Context) (clientapi.ClientConfiguration, error) {
 	return clientapi.FetchClientConfiguration(ctx, c.do)
 }
+
+// CheckPrivateName needs no credential: the machine guard has none.
+func (c *Client) CheckPrivateName(ctx context.Context, name string) (bool, error) {
+	return clientapi.CheckPrivateName(ctx, c.do, name)
+}

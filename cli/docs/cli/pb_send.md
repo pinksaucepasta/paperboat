@@ -18,12 +18,16 @@ files on it (pb policy explain). Sending to this computer copies into its own In
 Your phones receive files too, by name or ID, from any machine of yours. A phone whose app is
 closed gets them when Paperboat is opened on it; the sending machine must be online then.
 
+In a team that connected storage (pb team bucket), files for a teammate wait there encrypted, for up to
+30 days, when their machine is offline or they have to approve them first; the command ends once the
+files are stored. Files that need no approval go straight to a machine that is online.
+
 Sends between your own machines need no approval. On a team that approves incoming files, the
 command waits for the recipient's decision (--no-wait asks and exits) and exits with an error
 if it is declined. The command succeeds only once the receiver has verified
 and recorded the files. --unlimited lifts the size limit by sending only directly between the
 two machines or through your own relay, and waits while neither is available; without it your
-account's transfer mode applies.
+account's transfer mode applies. A self-hosted server has no size limit.
 
 JSON output is supported with --json.
 
@@ -49,7 +53,7 @@ pb send [path...] [--to <machine>] [flags]
       --no-wait          when the recipient approves sends by hand, ask and exit instead of waiting (nothing is sent; the request stays in their list)
       --session string   terminal session ID for destination context
       --to string        destination machine name or ID
-      --unlimited        send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode)
+      --unlimited        send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode; a self-hosted server has no size limit)
 ```
 
 ### Options inherited from parent commands

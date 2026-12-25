@@ -1,4 +1,4 @@
-// Teams session recordings in the console: settings, list, replay and the terminal's REC control.
+// Teams session recordings in the console: the key, list, replay and the terminal's REC control.
 //   STATE=<storage state of a team owner> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> TEAM=<team workspace id> [PW_MODULE]
 //   [MACHINE=<team machine id, online, with a recording key set up>]  terminal rows: start, REC, stop
 //   [RECORDING=<recording id> VAULT_PASSWORD_FILE=<file holding the owner's vault password>]  replay rows
@@ -37,84 +37,143 @@ try {
   // 1. Personal: recordings are on every plan (the key setup card, or the list), never the Teams upgrade state.
   await workspace("personal")
   await page.goto(`${origin}/terminals?view=recordings`, { waitUntil: "networkidle", timeout: 120000 })
-  const personalReady = await page.locator("[data-recording-setup], [data-recordings], [data-recordings-empty]").first().waitFor({ timeout: 20000 }).then(() => true, () => false)
-  log(personalReady && !(await page.locator("[data-recordings-upgrade]").count()), "Personal shows recordings (setup or list), not the Teams upgrade state")
+  const personalReady = await page
+    .locator("[data-recording-setup], [data-recordings], [data-recordings-empty]")
+    .first()
+    .waitFor({ timeout: 20000 })
+    .then(
+      () => true,
+      () => false,
+    )
+  log(
+    personalReady && !(await page.locator("[data-recordings-upgrade]").count()),
+    "Personal shows recordings (setup or list), not the Teams upgrade state",
+  )
 
   // 2. The team's list matches the server's first page.
   await workspace(team)
   const list = await get(`teams/${encodeURIComponent(team)}/recordings?limit=50&offset=0`)
   await page.goto(`${origin}/terminals?view=recordings`, { waitUntil: "networkidle", timeout: 120000 })
-  if (list.status === 409) log(await page.locator("[data-recordings-upgrade]").isVisible(), "a team without the plan shows the upgrade state")
+  if (list.status === 409)
+    log(await page.locator("[data-recordings-upgrade]").isVisible(), "a team without the plan shows the upgrade state")
   else {
     const rows = list.body?.data?.recordings ?? []
-    if (rows.length === 0) log(await page.getByText("No recordings yet").waitFor({ timeout: 20000 }).then(() => true, () => false), "an empty team shows No recordings yet")
+    if (rows.length === 0)
+      log(
+        await page
+          .getByText("No recordings yet")
+          .waitFor({ timeout: 20000 })
+          .then(
+            () => true,
+            () => false,
+          ),
+        "an empty team shows No recordings yet",
+      )
     else {
       await page.locator("[data-recording-id]").first().waitFor({ timeout: 30000 })
-      const shown = await page.locator("[data-recording-id]").evaluateAll((els) => els.map((el) => el.getAttribute("data-recording-id")))
-      log(JSON.stringify(shown) === JSON.stringify(rows.map((r) => r.id)), "the list shows the server's first page in order", `${rows.length} of ${list.body.data.total}`)
-      const pager = await page.locator("[data-list-range]").textContent().catch(() => null)
-      log(list.body.data.total > 50 ? pager?.includes(`of ${list.body.data.total}`) : pager === null, "the pager follows the server total", pager ?? "one page")
+      const shown = await page
+        .locator("[data-recording-id]")
+        .evaluateAll((els) => els.map((el) => el.getAttribute("data-recording-id")))
+      log(
+        JSON.stringify(shown) === JSON.stringify(rows.map((r) => r.id)),
+        "the list shows the server's first page in order",
+        `${rows.length} of ${list.body.data.total}`,
+      )
+      const pager = await page
+        .locator("[data-list-range]")
+        .textContent()
+        .catch(() => null)
+      log(
+        list.body.data.total > 50 ? pager?.includes(`of ${list.body.data.total}`) : pager === null,
+        "the pager follows the server total",
+        pager ?? "one page",
+      )
       const first = rows[0]
-      await page.goto(`${origin}/machines/${encodeURIComponent(first.machine_id)}/recordings`, { waitUntil: "networkidle", timeout: 120000 })
-      const own = await get(`teams/${encodeURIComponent(team)}/recordings?limit=50&offset=0&machine=${encodeURIComponent(first.machine_id)}`)
-      await page.locator("[data-recording-id]").first().waitFor({ timeout: 30000 }).catch(() => {})
-      const tab = await page.locator("[data-recording-id]").evaluateAll((els) => els.map((el) => el.getAttribute("data-recording-id")))
-      log(JSON.stringify(tab) === JSON.stringify((own.body?.data?.recordings ?? []).map((r) => r.id)), "a machine's tab lists only its recordings", first.machine_name)
+      await page.goto(`${origin}/machines/${encodeURIComponent(first.machine_id)}/recordings`, {
+        waitUntil: "networkidle",
+        timeout: 120000,
+      })
+      const own = await get(
+        `teams/${encodeURIComponent(team)}/recordings?limit=50&offset=0&machine=${encodeURIComponent(first.machine_id)}`,
+      )
+      await page
+        .locator("[data-recording-id]")
+        .first()
+        .waitFor({ timeout: 30000 })
+        .catch(() => {})
+      const tab = await page
+        .locator("[data-recording-id]")
+        .evaluateAll((els) => els.map((el) => el.getAttribute("data-recording-id")))
+      log(
+        JSON.stringify(tab) === JSON.stringify((own.body?.data?.recordings ?? []).map((r) => r.id)),
+        "a machine's tab lists only its recordings",
+        first.machine_name,
+      )
     }
   }
 
-  // 3. Team → Recordings: key state, the manual-start switch (flipped and restored), rules from the policy.
-  await page.goto(`${origin}/team?team=${encodeURIComponent(team)}&tab=recordings`, { waitUntil: "networkidle", timeout: 120000 })
+  // 3. The list shows the key only when it needs a person: the "…" menu replaces it, and a key nobody holds is reset.
   const key = await get(`teams/${encodeURIComponent(team)}/recording-key`)
-  if (key.status === 409) log(await page.locator("[data-recordings-upgrade]").waitFor({ timeout: 20000 }).then(() => true, () => false), "settings show the upgrade state without the plan")
+  await page.goto(`${origin}/terminals?view=recordings`, { waitUntil: "networkidle", timeout: 120000 })
+  if (key.status === 409) skip("recording key actions", "the team has no Teams plan")
   else {
-    await page.locator("[data-recording-settings]").waitFor({ timeout: 30000 })
-    const status = await page.locator("[data-recording-key]").getAttribute("data-recording-key", { timeout: 20000 })
-    log(status === (key.body.data.key ? "ready" : "missing"), "the key status matches the server", status)
-    const toggle = page.getByRole("switch", { name: "Only admins start recordings" })
-    const before = key.body.data.manual_start
-    await toggle.click()
-    let after = before
-    for (let i = 0; i < 20 && after === before; i++) {
-      await page.waitForTimeout(500)
-      after = (await get(`teams/${encodeURIComponent(team)}/recording-key`)).body?.data?.manual_start
-    }
-    log(after !== before, "the admins-only switch changes the team setting", `${before} -> ${after}`)
-    await toggle.click()
-    await page.waitForTimeout(3000)
-    log((await get(`teams/${encodeURIComponent(team)}/recording-key`)).body?.data?.manual_start === before, "switching back restores it")
-    const policy = (await get(`workspaces/${encodeURIComponent(team)}/policy`)).body?.data?.policy ?? "{}"
-    const expected = (policy.match(/"(record|recording_view)"/g) ?? []).length
-    log((await page.locator("[data-recording-rule]").count()) === expected, "every recording rule in the policy is listed", `${expected}`)
-    // A replay rule for admins on every machine: added through the review dialog, listed, then removed again.
-    const replayRules = async () => ((await get(`workspaces/${encodeURIComponent(team)}/policy`)).body?.data?.policy.match(/"recording_view"/g) ?? []).length
-    const rulesBefore = await replayRules()
-    await page.getByRole("button", { name: "Add rule" }).click()
-    const dialog = page.getByRole("dialog")
-    log(await dialog.getByText("Record sessions").waitFor({ timeout: 5000 }).then(() => true, () => false), "Add rule opens its dialog")
-    await dialog.getByText("Allow replay").click()
-    await dialog.getByText("Admins", { exact: true }).click()
-    await dialog.getByText("All machines").click()
-    await dialog.getByRole("button", { name: "Review" }).click()
-    await page.getByRole("dialog").getByRole("button", { name: /^Save/ }).click({ timeout: 30000 })
-    await page.getByRole("dialog").waitFor({ state: "detached", timeout: 30000 }).catch(() => {})
-    log((await replayRules()) === rulesBefore + 1, "a saved replay rule reaches the policy")
-    const added = page.locator("[data-recording-rule=recording_view]").last()
-    log(await added.waitFor({ timeout: 15000 }).then(() => true, () => false), "the new rule is listed")
-    await added.getByRole("button", { name: "Remove rule" }).click()
-    await page.getByRole("dialog").getByRole("button", { name: /^Save/ }).click({ timeout: 30000 })
-    await page.getByRole("dialog").waitFor({ state: "detached", timeout: 30000 }).catch(() => {})
-    log((await replayRules()) === rulesBefore, "removing it restores the policy")
+    const state = key.body.data
+    const held = state.viewers.some((viewer) => viewer.has_grant)
+    log(
+      (await page.locator("[data-recording-key-lost]").count()) === (state.key?.reset_public_key && !held ? 1 : 0),
+      "a key nobody holds offers a reset, and only then",
+    )
+    const menu = page.getByRole("button", { name: "Recording key actions" })
+    const mine = state.key && state.my_key?.generation === state.key.generation
+    if (mine && (await page.locator("[data-recordings]").count())) {
+      await menu.click()
+      log(
+        await page
+          .locator("[data-recording-key-replace]")
+          .waitFor({ timeout: 5000 })
+          .then(
+            () => true,
+            () => false,
+          ),
+        "the menu offers Replace key",
+      )
+      await page.keyboard.press("Escape")
+    } else log((await menu.count()) === 0, "no key menu without your own copy of the key")
   }
 
   // 4. Replay: unlock, load, play/pause, seek, speed; then the error states.
   if (recording && process.env.VAULT_PASSWORD_FILE) {
-    await page.goto(`${origin}/recordings/${encodeURIComponent(recording)}`, { waitUntil: "networkidle", timeout: 120000 })
-    log((await page.locator("main[data-recording-phase]").getAttribute("data-recording-phase")) === "locked", "a locked vault asks to unlock first")
-    await page.getByLabel("Environment password").filter({ visible: true }).fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
+    await page.goto(`${origin}/recordings/${encodeURIComponent(recording)}`, {
+      waitUntil: "networkidle",
+      timeout: 120000,
+    })
+    log(
+      (await page.locator("main[data-recording-phase]").getAttribute("data-recording-phase")) === "locked",
+      "a locked vault asks to unlock first",
+    )
+    await page
+      .getByLabel("Environment password")
+      .filter({ visible: true })
+      .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
     await page.getByRole("button", { name: "Unlock" }).click()
-    const ready = await page.locator("main[data-recording-phase=ready]").waitFor({ timeout: 120000 }).then(() => true, () => false)
-    log(ready, "the recording loads and decrypts", (ready ? "" : await page.locator("[data-recording-error]").first().getAttribute("data-recording-error", { timeout: 2000 }).catch(() => "")))
+    const ready = await page
+      .locator("main[data-recording-phase=ready]")
+      .waitFor({ timeout: 120000 })
+      .then(
+        () => true,
+        () => false,
+      )
+    log(
+      ready,
+      "the recording loads and decrypts",
+      ready
+        ? ""
+        : await page
+            .locator("[data-recording-error]")
+            .first()
+            .getAttribute("data-recording-error", { timeout: 2000 })
+            .catch(() => ""),
+    )
     if (ready) {
       const clock = () => page.locator("[data-recording-time]").textContent()
       const until = async (probe, ms = 6000) => {
@@ -129,20 +188,47 @@ try {
       await page.locator("[data-recording-toggle]").click()
       const paused = await clock()
       await page.waitForTimeout(1500)
-      log((await clock()) === paused && (await page.locator("[data-recording-toggle]").getAttribute("data-recording-toggle")) === "play", "pause stops the clock", paused)
-      log(await until(async () => (await page.locator(".terminal-host").innerHTML()).length > 0), "the terminal renderer shows the recording")
+      log(
+        (await clock()) === paused &&
+          (await page.locator("[data-recording-toggle]").getAttribute("data-recording-toggle")) === "play",
+        "pause stops the clock",
+        paused,
+      )
+      log(
+        await until(async () => (await page.locator(".terminal-host").innerHTML()).length > 0),
+        "the terminal renderer shows the recording",
+      )
       await page.getByRole("button", { name: "4×" }).click()
-      log((await page.getByRole("button", { name: "4×" }).getAttribute("aria-pressed")) === "true", "speed 4× is selected")
+      log(
+        (await page.getByRole("button", { name: "4×" }).getAttribute("aria-pressed")) === "true",
+        "speed 4× is selected",
+      )
       // A keyboard seek to the start (an empty screen is right there: the first output comes after it).
       await page.getByLabel("Position").press("Home")
-      log(await until(async () => (await clock())?.startsWith("0:00")), "the seek bar moves to the start", await clock())
+      log(
+        await until(async () => (await clock())?.startsWith("0:00")),
+        "the seek bar moves to the start",
+        await clock(),
+      )
     }
     // A recording of a few keystrokes lasts under a second: it still has a length, plays out and ends at its end.
     if (process.env.TINY_RECORDING) {
-      await page.goto(`${origin}/recordings/${encodeURIComponent(process.env.TINY_RECORDING)}`, { waitUntil: "networkidle", timeout: 120000 })
-      await page.getByLabel("Environment password").filter({ visible: true }).fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
+      await page.goto(`${origin}/recordings/${encodeURIComponent(process.env.TINY_RECORDING)}`, {
+        waitUntil: "networkidle",
+        timeout: 120000,
+      })
+      await page
+        .getByLabel("Environment password")
+        .filter({ visible: true })
+        .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
       await page.getByRole("button", { name: "Unlock" }).click()
-      const tinyReady = await page.locator("main[data-recording-phase=ready]").waitFor({ timeout: 120000 }).then(() => true, () => false)
+      const tinyReady = await page
+        .locator("main[data-recording-phase=ready]")
+        .waitFor({ timeout: 120000 })
+        .then(
+          () => true,
+          () => false,
+        )
       log(tinyReady, "a very short recording loads and decrypts")
       if (tinyReady) {
         let label = ""
@@ -153,97 +239,177 @@ try {
           await page.waitForTimeout(250)
         }
         const [position, total] = label.split(" / ")
-        log(Boolean(total) && total !== "0:00" && position === total, "a very short recording has a length and plays to its end", label)
+        log(
+          Boolean(total) && total !== "0:00" && position === total,
+          "a very short recording has a length and plays to its end",
+          label,
+        )
         log((await page.locator(".terminal-host").innerHTML()).length > 0, "a very short recording shows its output")
       }
     }
     // A full navigation locks the vault again: unlock before the error states, which sit behind it.
     const unlock = async () => {
       if ((await page.locator("main[data-recording-phase]").getAttribute("data-recording-phase")) !== "locked") return
-      await page.getByLabel("Environment password").filter({ visible: true }).fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
+      await page
+        .getByLabel("Environment password")
+        .filter({ visible: true })
+        .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
       await page.getByRole("button", { name: "Unlock" }).click()
     }
-    await page.goto(`${origin}/recordings/rec_00000000-0000-4000-8000-000000000000`, { waitUntil: "networkidle", timeout: 120000 })
+    await page.goto(`${origin}/recordings/rec_00000000-0000-4000-8000-000000000000`, {
+      waitUntil: "networkidle",
+      timeout: 120000,
+    })
     await unlock()
-    log(await page.locator("[data-recording-error=recording_not_found]").waitFor({ timeout: 30000 }).then(() => true, () => false), "an unknown recording says it doesn't exist")
+    log(
+      await page
+        .locator("[data-recording-error=recording_not_found]")
+        .waitFor({ timeout: 30000 })
+        .then(
+          () => true,
+          () => false,
+        ),
+      "an unknown recording says it doesn't exist",
+    )
     if (process.env.OFFLINE_RECORDING) {
-      await page.goto(`${origin}/recordings/${encodeURIComponent(process.env.OFFLINE_RECORDING)}`, { waitUntil: "networkidle", timeout: 120000 })
+      await page.goto(`${origin}/recordings/${encodeURIComponent(process.env.OFFLINE_RECORDING)}`, {
+        waitUntil: "networkidle",
+        timeout: 120000,
+      })
       await unlock()
-      log(await page.locator("[data-recording-error=machine_unavailable]").waitFor({ timeout: 60000 }).then(() => true, () => false), "an offline machine says so and offers Retry")
+      log(
+        await page
+          .locator("[data-recording-error=machine_unavailable]")
+          .waitFor({ timeout: 60000 })
+          .then(
+            () => true,
+            () => false,
+          ),
+        "an offline machine says so and offers Retry",
+      )
     } else skip("offline machine state", "OFFLINE_RECORDING not set")
   } else skip("replay rows", "RECORDING and VAULT_PASSWORD_FILE not set")
 
   // 5. Terminal: the owner starts recording, REC shows, the server lists it, stop clears REC.
   if (machine) {
-    await page.goto(`${origin}/terminals/new?machine=${encodeURIComponent(machine)}&workspace=${encodeURIComponent(team)}`, { timeout: 120000 })
+    await page.goto(
+      `${origin}/terminals/new?machine=${encodeURIComponent(machine)}&workspace=${encodeURIComponent(team)}`,
+      { timeout: 120000 },
+    )
     await page.waitForURL(/\/terminals\/(?!new)[^/?]+/, { timeout: 90000 })
     const session = page.url().match(/\/terminals\/([^/?]+)/)?.[1]
-    const attached = await page.locator("[data-terminal-phase=attached]").waitFor({ timeout: 90000 }).then(() => true, () => false)
+    const attached = await page
+      .locator("[data-terminal-phase=attached]")
+      .waitFor({ timeout: 90000 })
+      .then(
+        () => true,
+        () => false,
+      )
     log(attached, "the terminal attaches", session)
     await page.getByRole("button", { name: "Start recording" }).click()
-    log(await page.locator("[data-terminal-recording]").waitFor({ timeout: 15000 }).then(() => true, () => false), "Start recording shows REC")
+    log(
+      await page
+        .locator("[data-terminal-recording]")
+        .waitFor({ timeout: 15000 })
+        .then(
+          () => true,
+          () => false,
+        ),
+      "Start recording shows REC",
+    )
     // Typing right after the click goes to the shell: a button that kept focus would stop and restart the recording on Space and Enter.
     await page.keyboard.type("echo recfocus", { delay: 10 })
     await page.keyboard.press("Enter")
     await page.waitForTimeout(1500)
-    log(await page.locator("[data-terminal-recording]").count() > 0, "typing after Start recording does not toggle it")
+    log(
+      (await page.locator("[data-terminal-recording]").count()) > 0,
+      "typing after Start recording does not toggle it",
+    )
     let live
     for (let i = 0; i < 20 && !live; i++) {
       await page.waitForTimeout(1000)
-      live = (await get(`teams/${encodeURIComponent(team)}/recordings?session=${session}`)).body?.data?.recordings?.find((r) => r.state === "recording")
+      live = (
+        await get(`teams/${encodeURIComponent(team)}/recordings?session=${session}`)
+      ).body?.data?.recordings?.find((r) => r.state === "recording")
     }
     log(Boolean(live), "the server lists the live recording", live?.id ?? "")
     await page.getByRole("button", { name: "Stop recording" }).click()
-    log(await page.locator("[data-terminal-recording]").waitFor({ state: "detached", timeout: 15000 }).then(() => true, () => false), "Stop recording clears REC")
+    log(
+      await page
+        .locator("[data-terminal-recording]")
+        .waitFor({ state: "detached", timeout: 15000 })
+        .then(
+          () => true,
+          () => false,
+        ),
+      "Stop recording clears REC",
+    )
     if (session) await ctx.request.delete(`${origin}/api/v1/terminal-sessions/${session}`).catch(() => {})
   } else skip("terminal rows", "MACHINE not set")
 
   // 6. Removing the viewer's replay permission closes a replay that is still downloading (F25-05). The team's replay
-  // rules are removed in the settings while the replay streams, then added back.
+  // rules become terminal rules in the policy file while the replay streams, then the file is put back.
   if (process.env.LONG_RECORDING && process.env.VAULT_PASSWORD_FILE) {
-    const settings = await ctx.newPage()
-    await settings.goto(`${origin}/team?team=${encodeURIComponent(team)}&tab=recordings`, { waitUntil: "networkidle", timeout: 120000 })
-    await settings.locator("[data-recording-settings]").waitFor({ timeout: 30000 })
-    const saveDialog = async () => {
-      await settings.getByRole("dialog").getByRole("button", { name: /^Save/ }).click({ timeout: 30000 })
-      await settings.getByRole("dialog").waitFor({ state: "detached", timeout: 30000 }).catch(() => {})
+    const editor = await ctx.newPage()
+    await editor.goto(`${origin}/access`, { waitUntil: "networkidle", timeout: 120000 })
+    const file = editor.getByLabel("Policy file")
+    await file.waitFor({ timeout: 30000 })
+    const original = await file.inputValue()
+    const save = async (text) => {
+      await file.fill(text)
+      await editor.getByRole("button", { name: "Review changes" }).click()
+      await editor.getByRole("dialog").getByRole("button", { name: /^Save/ }).click({ timeout: 30000 })
+      await editor.getByRole("dialog").waitFor({ state: "detached", timeout: 30000 })
     }
-    const ruleCount = () => settings.locator("[data-recording-rule=recording_view]").count()
-    const removed = await ruleCount()
     const viewer = await ctx.newPage()
-    await viewer.goto(`${origin}/recordings/${encodeURIComponent(process.env.LONG_RECORDING)}`, { waitUntil: "networkidle", timeout: 120000 })
-    await viewer.getByLabel("Environment password").filter({ visible: true }).fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
+    await viewer.goto(`${origin}/recordings/${encodeURIComponent(process.env.LONG_RECORDING)}`, {
+      waitUntil: "networkidle",
+      timeout: 120000,
+    })
+    await viewer
+      .getByLabel("Environment password")
+      .filter({ visible: true })
+      .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
     await viewer.getByRole("button", { name: "Unlock" }).click()
-    const downloading = await viewer.locator("[data-recording-loading]").waitFor({ timeout: 60000 }).then(() => true, () => false)
+    const downloading = await viewer
+      .locator("[data-recording-loading]")
+      .waitFor({ timeout: 60000 })
+      .then(
+        () => true,
+        () => false,
+      )
     log(downloading, "the long recording is downloading")
-    for (let i = 0; i < removed; i++) {
-      await settings.locator("[data-recording-rule=recording_view]").first().getByRole("button", { name: "Remove rule" }).click()
-      await saveDialog()
+    try {
+      await save(original.replaceAll('"recording_view"', '"terminal"'))
+      const t0 = Date.now()
+      const outcome = await viewer
+        .locator("main[data-recording-phase]")
+        .evaluate(async (main) => {
+          for (let i = 0; i < 240; i++) {
+            const phase = main.getAttribute("data-recording-phase")
+            if (phase === "failed" || phase === "ready") return phase
+            await new Promise((r) => setTimeout(r, 500))
+          }
+          return "loading"
+        })
+        .catch(() => "unknown")
+      if (outcome === "ready")
+        skip(
+          "permission removal closes the replay",
+          "the whole recording had downloaded before the rule was removed; use a longer recording",
+        )
+      else
+        log(
+          outcome === "failed",
+          "removing replay permission ends the open replay",
+          `${outcome} after ${Math.round((Date.now() - t0) / 1000)} s`,
+        )
+    } finally {
+      await save(original)
+      log((await file.inputValue()) === original, "the policy file is back")
     }
-    const t0 = Date.now()
-    const outcome = await viewer.locator("main[data-recording-phase]").evaluate(async (main) => {
-      for (let i = 0; i < 240; i++) {
-        const phase = main.getAttribute("data-recording-phase")
-        if (phase === "failed" || phase === "ready") return phase
-        await new Promise((r) => setTimeout(r, 500))
-      }
-      return "loading"
-    }).catch(() => "unknown")
-    if (outcome === "ready") skip("permission removal closes the replay", "the whole recording had downloaded before the rule was removed; use a longer recording")
-    else log(outcome === "failed", "removing replay permission ends the open replay", `${outcome} after ${Math.round((Date.now() - t0) / 1000)} s`)
-    // Put the rules back: one for admins on every machine, as the team had.
-    if (removed > 0 && (await ruleCount()) === 0) {
-      await settings.getByRole("button", { name: "Add rule" }).click()
-      const dialog = settings.getByRole("dialog")
-      await dialog.getByText("Allow replay").click()
-      await dialog.getByText("Admins", { exact: true }).click()
-      await dialog.getByText("All machines").click()
-      await dialog.getByRole("button", { name: "Review" }).click()
-      await saveDialog()
-    }
-    log((await ruleCount()) >= removed, "the replay rules are back", `${await ruleCount()}`)
     await viewer.close()
-    await settings.close()
+    await editor.close()
   } else skip("permission removal closes the replay", "LONG_RECORDING and VAULT_PASSWORD_FILE not set")
 } finally {
   await browser.close()

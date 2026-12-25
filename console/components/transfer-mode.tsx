@@ -21,7 +21,7 @@ export function TransferModeSection() {
     onSuccess: (next) => queryClient.setQueryData(preferencesQuery.queryKey, next),
   })
   if (!transferModesLive.preference) return null
-  const current = change.variables ?? preferences.data?.file_transfer_mode
+  const current = (change.isPending ? change.variables : undefined) ?? preferences.data?.file_transfer_mode
   return (
     <Section title="File transfers">
       {/* While the preference loads, the same choices show with neither selected. */}

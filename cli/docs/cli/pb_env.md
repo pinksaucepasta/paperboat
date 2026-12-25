@@ -50,7 +50,6 @@ pb env [flags]
 * [pb env import](pb_env_import.md)	 - Set every variable in a .env file
 * [pb env init](pb_env_init.md)	 - Set up variables: choose the password that encrypts them
 * [pb env list](pb_env_list.md)	 - List variables and who each is set for
-* [pb env load](pb_env_load.md)	 - Load your workspace ENV into the current shell
 * [pb env lock](pb_env_lock.md)	 - Lock your variables on this machine
 * [pb env names](pb_env_names.md)	 - List the names of the ENV variables commands on this machine receive (never values)
 * [pb env password](pb_env_password.md)	 - Change the password that unlocks your variables

@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
+	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
 )
 
 // drainFixture adds a managed edge node in a new region and gives it one machine holding a live carrier.
@@ -43,7 +44,7 @@ func drainFixture(t *testing.T) (s *Service, store *db.DB, admin string, node No
 	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, env, user)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation,public_identity_key) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,1,rpad($1,40,'k'))`, machine, user, env)
 	exec(`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port) VALUES($1,$2,'runtime_https_wss',$1||'.runtime.example.test','127.0.0.1',38080)`, route, env)
-	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,active) SELECT $1,m.id,m.user_id,1,1,'process',1,$2,'epoch',m.public_identity_key,1,'session_'||gen_random_uuid(),'session_'||gen_random_uuid(),'{}',now()+interval '1 hour',true FROM paperboat.user_machines m WHERE m.id=$3`, route, nodeID, machine)
+	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,active) SELECT $1,m.id,m.user_id,1,1,'process',1,$2,'epoch',m.public_identity_key,1,'session_'||gen_random_uuid(),'session_'||gen_random_uuid(),'{}',now()+interval '1 hour',true FROM paperboat.user_machines m WHERE m.id=$3`, route, nodeID, machine)
 	t.Cleanup(func() {
 		bg := context.Background()
 		store.SQL().ExecContext(bg, `DELETE FROM paperboat.user_machines WHERE id=$1`, machine)
@@ -56,7 +57,7 @@ func drainFixture(t *testing.T) (s *Service, store *db.DB, admin string, node No
 func topicGenerations(t *testing.T, store *db.DB, machine string) int {
 	t.Helper()
 	var n int
-	if err := store.SQL().QueryRowContext(context.Background(), `SELECT count(*) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic IN ('tunnels','previews')`, machine).Scan(&n); err != nil {
+	if err := store.SQL().QueryRowContext(context.Background(), `SELECT count(*) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='tunnels'`, machine).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -112,11 +113,11 @@ func TestOperatorDrainMoveWakesAttachedMachines(t *testing.T) {
 	if err != nil || moved.Node.State != "draining" || moved.Node.Ready {
 		t.Fatalf("drain-move: %+v err=%v", moved.Node, err)
 	}
-	if got := topicGenerations(t, store, machine); got != 2 {
-		t.Fatalf("drain and move woke the machine on %d topics, want tunnels and previews", got)
+	if got := topicGenerations(t, store, machine); got != 1 {
+		t.Fatalf("drain and move woke the machine on %d topics, want tunnels", got)
 	}
 	var woke, rewoke int
-	sumGenerations := `SELECT sum(generation) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic IN ('tunnels','previews')`
+	sumGenerations := `SELECT sum(generation) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='tunnels'`
 	if err = store.SQL().QueryRowContext(ctx, sumGenerations, machine).Scan(&woke); err != nil {
 		t.Fatal(err)
 	}
@@ -133,8 +134,11 @@ func TestOperatorDrainMoveWakesAttachedMachines(t *testing.T) {
 		t.Fatalf("the deadline did not shorten to the move grace: %v s err=%v", secs, err)
 	}
 	var audits int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='operator.infrastructure.node.drain-move' AND resource_id=$1`, node.ID).Scan(&audits); err != nil || audits != 1 {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='node.emptied' AND resource_id=$1`, node.ID).Scan(&audits); err != nil || audits != 1 {
 		t.Fatalf("drain-move audit rows=%d err=%v", audits, err)
+	}
+	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_usage_verification_keys(key_id,edge_node_id,public_key,not_before,expires_at) VALUES($1,$2,sha256('usage'),now(),now()+interval '1 day')`, "key_"+node.ID, node.ID); err != nil {
+		t.Fatal(err)
 	}
 	// Drain and move of a retired node is refused.
 	retired, err := s.MutateNode(ctx, admin, "retire-"+node.ID, NodeMutation{Action: "retire", NodeID: node.ID, Revision: moved.Node.Revision, Reason: "case:test"})
@@ -143,6 +147,10 @@ func TestOperatorDrainMoveWakesAttachedMachines(t *testing.T) {
 	}
 	if _, err = s.MutateNode(ctx, admin, "drain-move-again-"+node.ID, NodeMutation{Action: "drain-move", NodeID: node.ID, Revision: retired.Node.Revision, Reason: "case:test"}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("drain-move of a retired node: %v", err)
+	}
+	var revoked bool
+	if err = store.SQL().QueryRowContext(ctx, `SELECT revoked_at IS NOT NULL FROM paperboat.control_usage_verification_keys WHERE edge_node_id=$1`, node.ID).Scan(&revoked); err != nil || !revoked {
+		t.Fatalf("a removed node's usage key is still active: %v", err)
 	}
 }
 
@@ -158,15 +166,38 @@ func TestOperatorDrainRefusesARegionsLastServingEdge(t *testing.T) {
 	}
 	serve(node.ID)
 	for _, action := range []string{"drain", "drain-move", "retire"} {
-		if _, err := s.MutateNode(ctx, admin, action+"-last-"+node.ID, NodeMutation{Action: action, NodeID: node.ID, Revision: node.Revision, Reason: "case:test"}); !errors.Is(err, ErrLastServingEdge) {
+		if _, err := s.MutateNode(ctx, admin, action+"-last-"+node.ID, NodeMutation{Action: action, NodeID: node.ID, Revision: node.Revision, Reason: "case:test"}); !errors.Is(err, nodedrain.ErrLastServingEdge) {
 			t.Fatalf("%s of the last serving edge: %v", action, err)
 		}
 	}
 	second := node.ID + "_b"
 	addManagedNode(t, store, "operator-infrastructure-test-key-32-bytes", second, node.RegionID, "managed:"+node.RegionID, "zone-b", "edge-b.example.test", []string{"edge"}, []string{"http3"})
 	serve(second)
-	if _, err := s.MutateNode(ctx, admin, "drain-with-replacement-"+node.ID, NodeMutation{Action: "drain", NodeID: node.ID, Revision: node.Revision, Reason: "case:test"}); err != nil {
+	drained, err := s.MutateNode(ctx, admin, "drain-with-replacement-"+node.ID, NodeMutation{Action: "drain", NodeID: node.ID, Revision: node.Revision, Reason: "case:test"})
+	if err != nil {
 		t.Fatalf("drain with another serving edge in the region: %v", err)
+	}
+	// A role that is switched off comes back with its switch, not by putting its node back.
+	server := "srv_" + node.ID
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address,runs_tunnels) VALUES($1,'global','global','off-'||left(md5($1),8),'off',$2,'203.0.113.7',false)`, server, node.RegionID)
+	t.Cleanup(func() { exec(`DELETE FROM paperboat.selfhost_servers WHERE server_id=$1`, server) })
+	exec(`UPDATE paperboat.selfhost_installations SET server_id=$2 WHERE node_id=$1`, node.ID, server)
+	resume := func(key string) error {
+		_, err := s.MutateNode(ctx, admin, key+node.ID, NodeMutation{Action: "resume", NodeID: node.ID, Revision: drained.Node.Revision, Reason: "case:test"})
+		return err
+	}
+	if err = resume("resume-off-"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a switched-off role was put back: %v", err)
+	}
+	exec(`UPDATE paperboat.selfhost_servers SET runs_tunnels=true WHERE server_id=$1`, server)
+	if err = resume("resume-on-"); err != nil {
+		t.Fatalf("put back: %v", err)
 	}
 }
 
@@ -296,7 +327,7 @@ func TestOperatorRegionDisableMovesWorkspacesAndWakesOnce(t *testing.T) {
 	})
 	sum := func() int {
 		var n int
-		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic IN ('tunnels','previews')`, machine).Scan(&n); err != nil {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='tunnels'`, machine).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -317,10 +348,10 @@ func TestOperatorRegionDisableMovesWorkspacesAndWakesOnce(t *testing.T) {
 	if len(regions) != 2 || slices.Contains(regions, node.RegionID) || !slices.Contains(regions, others[0]) || !slices.Contains(regions, others[1]) {
 		t.Fatalf("pair after disable = %v, want %v", regions, others)
 	}
-	if got := sum(); got != before+2 {
-		t.Fatalf("disable woke the machine %d -> %d, want one notice (tunnels+previews)", before, got)
+	if got := sum(); got != before+1 {
+		t.Fatalf("disable woke the machine %d -> %d, want one notice", before, got)
 	}
-	if _, err := s.MutateRegion(ctx, admin, "region-disable-"+x, disable); err != nil || sum() != before+2 {
+	if _, err := s.MutateRegion(ctx, admin, "region-disable-"+x, disable); err != nil || sum() != before+1 {
 		t.Fatalf("replayed disable: err=%v wakes %d, want no second notice", err, sum())
 	}
 }
@@ -377,4 +408,56 @@ func TestBrokenIPv6PathLeavesAndReturnsAlone(t *testing.T) {
 	broken = false
 	check(4, "")
 	check(1, v6)
+}
+
+// Only an active admin takes a node out of service or puts it back.
+func TestOnlyAnActiveAdminDrainsOrResumesANode(t *testing.T) {
+	s, store, admin, node, _ := drainFixture(t)
+	ctx := context.Background()
+	for _, change := range []string{`role='operations'`, `role='support'`, `role='billing'`, `role='admin',status='disabled'`} {
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.operator_accounts SET `+change+` WHERE id=$1`, admin); err != nil {
+			t.Fatal(err)
+		}
+		for _, action := range []string{"drain", "drain-move", "resume", "retire"} {
+			_, err := s.MutateNode(ctx, admin, action+"-refused-"+node.ID, NodeMutation{Action: action, NodeID: node.ID, Revision: node.Revision, Reason: "case:test"})
+			if !errors.Is(err, ErrForbidden) {
+				t.Fatalf("%s with %s: %v", action, change, err)
+			}
+		}
+	}
+	var state string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT state FROM paperboat.control_tunnel_nodes WHERE id=$1`, node.ID).Scan(&state); err != nil || state != node.State {
+		t.Fatalf("a refused action changed the node: %s %v", state, err)
+	}
+}
+
+// A node that is no longer heard from, or whose registration ran out, is never shown as ready.
+func TestStaleNodeIsNeverShownReady(t *testing.T) {
+	s, store, admin, node, _ := drainFixture(t)
+	ctx := context.Background()
+	for _, c := range []struct {
+		heartbeat, expires string
+		ready              bool
+	}{
+		{"now()", "now()+interval '1 hour'", true},
+		{"now()-interval '1 hour'", "now()+interval '1 hour'", false},
+		{"now()", "now()-interval '1 second'", false},
+	} {
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,last_heartbeat_at=`+c.heartbeat+`,registry_expires_at=`+c.expires+` WHERE id=$1`, node.ID); err != nil {
+			t.Fatal(err)
+		}
+		nodes, err := s.ListNodes(ctx, admin, node.RegionID, "", 10)
+		if err != nil || len(nodes.Items) != 1 || nodes.Items[0].Ready != c.ready {
+			t.Fatalf("heartbeat %s, expires %s: %+v %v", c.heartbeat, c.expires, nodes.Items, err)
+		}
+		// The list starts just before this test's region.
+		regions, err := s.ListRegions(ctx, admin, node.RegionID[:len(node.RegionID)-1], 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := slices.IndexFunc(regions.Items, func(r Region) bool { return r.ID == node.RegionID })
+		if at < 0 || (regions.Items[at].Down == 0) != c.ready {
+			t.Fatalf("heartbeat %s, expires %s: regions %+v", c.heartbeat, c.expires, regions.Items)
+		}
+	}
 }

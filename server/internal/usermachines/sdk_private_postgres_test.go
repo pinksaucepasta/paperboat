@@ -32,6 +32,10 @@ func TestSDKSessionPrivatePortAuthorization(t *testing.T) {
 	if err != nil || claims.CLIClientSessionID != session || claims.MachineID != f.machine || claims.RouteID != "tcp:5432" || claims.SourceMachineID != "" || claims.WorkspaceID != "personal" {
 		t.Fatal("private grant lost exact session/port/workspace")
 	}
+	// The app behind the port learns the recipe's name, not its creator's; a person's own session names the person.
+	if claims.TokenName == "" || claims.Email != "" || claims.Name != "" {
+		t.Fatalf("a recipe connects as %q %q, token %q", claims.Email, claims.Name, claims.TokenName)
+	}
 	for _, tc := range []struct {
 		name   string
 		change func(*nativeprivateaccess.Request)

@@ -57,6 +57,8 @@ class PrePushTest(unittest.TestCase):
         self.write("cli/a/a.go", "package a\n\nfunc A() int { return 1 }\n")
         self.write("README.md", "x\n")
         self.write_policy_stub()
+        self.write_lint_stub()
+        self.write("tools/error-words.py", "")  # a word list that is never stale
         self.base = self.commit("base")
 
     def write(self, path, text):
@@ -96,6 +98,66 @@ class PrePushTest(unittest.TestCase):
                    "#!/bin/sh\n# test stand-in: fails when the module holds violation.go\n"
                    '[ ! -e violation.go ] || { echo "policy: unreviewed occurrence at violation.go:1"; exit 1; }\n')
         (self.repo / "tools/verify-source-policy.sh").chmod(0o755)
+
+    def write_lint_stub(self):
+        self.write("tools/verify-static-analysis.sh",
+                   "#!/bin/sh\n# test stand-in: fails when a given directory holds lint.go\n"
+                   'cd "$1"; shift\n'
+                   'for d in "$@"; do [ ! -e "$d/lint.go" ] || { echo "$d/lint.go:3:6: func unused is unused (U1000)"; exit 1; }; done\n')
+        (self.repo / "tools/verify-static-analysis.sh").chmod(0o755)
+
+    def test_a_lint_finding_in_a_changed_package_is_refused_and_named_in_the_last_line(self):
+        self.write("cli/old/lint.go", "package old\n\nfunc unused() {}\n")
+        before = self.commit("an old finding in a package this push does not touch")
+        self.write("cli/a/b.go", "package a\n\nfunc B() int { return A() }\n")
+        result = self.push(self.commit("clean"), before)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.write("cli/a/lint.go", "package a\n\nfunc unused() {}\n")
+        result = self.push(self.commit("unused"), before)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("cli: static analysis failed", result.stderr)
+        self.assertIn("func unused is unused (U1000)", result.stderr)
+        self.assertIn("a/lint.go:3:6: func unused is unused", result.stderr.splitlines()[-1])
+
+    def test_a_stale_generated_file_is_refused_only_when_the_push_touches_its_inputs(self):
+        self.write("tools/error-words.py", "import sys; print('the word list is out of date'); sys.exit(1)\n")
+        self.write("server/Makefile", "generate-check:\n\t@echo generated sqlc output is stale; exit 1\n")
+        before = self.commit("both generated files are stale")
+        hook = self.ci_hook(self.CI_STAND_IN)
+        self.write("cli/a/a_test.go", "package a\n")
+        head = self.commit("a test file is no input")
+        result = self.push_ci(hook, head, before)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.write("server/internal/db/migrations/1_x.sql", "select 1;\n")
+        migration = self.commit("a migration, no Go file")
+        result = self.push_ci(hook, migration, head)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("run `make -C server generate`", result.stderr)
+        self.assertIn("generated sqlc output is stale", result.stderr.splitlines()[-1])
+        self.assertNotIn("the word list", result.stderr)
+        self.write("cli/a/b.go", "package a\n\nfunc B() int { return A() }\n")
+        result = self.push_ci(hook, self.commit("a Go file"), migration)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("the word list is out of date", result.stderr.splitlines()[-1])
+
+    def test_an_unformatted_web_file_is_refused_with_the_command_that_fixes_it(self):
+        # A stand-in Prettier: "formatted" is a file without a double space.
+        self.write("console/node_modules/prettier/package.json", '{"name": "prettier", "main": "index.mjs"}\n')
+        self.write("console/node_modules/prettier/index.mjs",
+                   "export default {\n"
+                   "  getFileInfo: async () => ({ ignored: false, inferredParser: 'babel' }),\n"
+                   "  resolveConfig: async () => null,\n"
+                   "  check: async (source) => !source.includes('  '),\n"
+                   "}\n")
+        self.write("console/package.json", '{"name": "console"}\n')
+        self.write(".gitignore", "node_modules\n")
+        self.write("console/a.ts", "export const a =  1\n")
+        refused = self.push(self.commit("unformatted"), PB_PREPUSH_SKIP="1")
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        self.assertIn("console: not formatted: a.ts; run `cd console && bun run format` and commit", refused.stderr)
+        self.write("console/a.ts", "export const a = 1\n")
+        passed = self.push(self.commit("formatted"), PB_PREPUSH_SKIP="1")
+        self.assertEqual(passed.returncode, 0, passed.stderr)
 
     def test_a_source_policy_violation_is_refused_even_when_the_build_is_skipped(self):
         self.write_policy_stub()
@@ -169,6 +231,25 @@ class PrePushTest(unittest.TestCase):
         result = self.push(head, recent, PB_PREPUSH_SKIP="1")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("Reverts:", result.stderr)
+
+    def test_a_merge_that_keeps_a_judged_deletion_is_not_judged_again(self):
+        base = git(self.repo, "rev-parse", "HEAD").strip()
+        self.write("new.txt", "new\n")
+        added = self.commit("add a file")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", added)
+        git(self.repo, "rm", "-q", "new.txt")
+        git(self.repo, "commit", "-qm", f"the file goes\n\nReverts: {added}")
+        gone = git(self.repo, "rev-parse", "HEAD").strip()
+        tree = git(self.repo, "rev-parse", "HEAD^{tree}").strip()
+
+        def merge(first):  # its other parent is a lane that still has the file
+            return git(self.repo, "commit-tree", tree, "-p", first, "-p", added, "-m", "merge").strip()
+
+        kept = self.push(merge(gone), added, PB_PREPUSH_SKIP="1")
+        self.assertEqual(kept.returncode, 0, kept.stderr)
+        stale = self.push(merge(base), added, PB_PREPUSH_SKIP="1")  # a parent that never had the file drops it silently
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        self.assertIn(f"Reverts: {added}", stale.stderr)
 
     def test_the_pushed_commit_is_checked_not_head(self):
         self.write("cli/a/b.go", "package a\n\nfunc B() int { return Missing() }\n")

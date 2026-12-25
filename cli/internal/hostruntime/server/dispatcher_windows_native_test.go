@@ -135,6 +135,9 @@ func TestNativeWindowsAuthenticatedTerminalProtocolOutputAndExit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if tellsWhatTheSessionShows(end.Payload) {
+				continue
+			}
 			break
 		}
 		binary, err := testReadBinaryFrame(reader)

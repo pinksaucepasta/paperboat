@@ -33,7 +33,12 @@ const (
 	EdgeHealth       = 7278 // edge health and metrics, loopback only
 	EdgePrivateHTTPS = 7279 // edge private HTTPS, loopback only
 	RelayHealth      = 7280 // relay health and metrics, loopback only; open only where reporting is required
+	LocalHTTPS       = 7281 // the HTTPS proxy of a server on the same machine, loopback only
 )
+
+// LocalHTTPSEnv is how pbh tells an edge which names on port 443 belong to the server on the same machine: the loopback
+// address of the server's HTTPS proxy, then the names, separated by spaces.
+const LocalHTTPSEnv = "PAPERBOAT_EDGE_LOCAL_HTTPS"
 
 // NodeMin and NodeMax bound the contiguous carrier and relay listeners (CarrierTCP to RelayQUIC). The host
 // firewall opens them and the edge guard limits them like 443 and the public range; both used to cover them
@@ -93,7 +98,7 @@ type Rule struct {
 
 // InboundRules is what a node's firewall must let in: the claim port; a relay's WSS (TCP), STUN (UDP,
 // same port) and QUIC; an edge's 443 (TCP, and UDP for HTTP/3), carrier TCP and QUIC, and the public
-// tunnel range (TCP and UDP).
+// tunnel range (TCP and UDP). 80 only sends visitors to https; a node serves without it (HTTPRedirect).
 func InboundRules(role string, claim int) []Rule {
 	var rules []Rule
 	add := func(proto string, ports string) {
@@ -106,6 +111,7 @@ func InboundRules(role string, claim int) []Rule {
 		if v.Capability == "tunnel" {
 			add("tcp", "443")
 			add("udp", "443")
+			add("tcp", HTTPRedirect)
 			add("tcp", strconv.Itoa(v.TCP))
 			add("udp", strconv.Itoa(v.QUIC))
 			add("tcp", fmt.Sprintf("%d-%d", PublicTCPMin, PublicTCPMax))
@@ -117,4 +123,33 @@ func InboundRules(role string, claim int) []Rule {
 		add("udp", strconv.Itoa(v.QUIC))
 	}
 	return rules
+}
+
+// HTTPRedirect is the edge's plain HTTP port. Nothing needs it, so nothing that checks a node requires it.
+const HTTPRedirect = "80"
+
+// PortUse is one rule of a workspace's own server with what it is for (a key the console words) and whether the server serves without it.
+type PortUse struct {
+	Rule
+	Use      string `json:"use"`
+	Optional bool   `json:"optional"`
+}
+
+// ServerPorts is what the firewall of a workspace's own server must let in for what it runs.
+func ServerPorts(tunnels, relay bool) []PortUse {
+	uses := []PortUse{{Rule{"tcp", strconv.Itoa(Claim)}, "pairing", false}}
+	public := fmt.Sprintf("%d-%d", PublicTCPMin, PublicTCPMax)
+	if tunnels {
+		uses = append(uses, PortUse{Rule{"tcp", "443"}, "https", false}, PortUse{Rule{"udp", "443"}, "http3", true}, PortUse{Rule{"tcp", HTTPRedirect}, "http", true},
+			PortUse{Rule{"tcp", strconv.Itoa(CarrierTCP)}, "carrier", false}, PortUse{Rule{"udp", strconv.Itoa(CarrierQUIC)}, "carrier", false},
+			PortUse{Rule{"tcp", public}, "tcp_tunnels", true}, PortUse{Rule{"udp", public}, "udp_tunnels", true})
+	}
+	if relay {
+		uses = append(uses, PortUse{Rule{"tcp", strconv.Itoa(RelayWSS)}, "relay", false}, PortUse{Rule{"udp", strconv.Itoa(RelayWSS)}, "relay_address", false},
+			PortUse{Rule{"udp", strconv.Itoa(RelayQUIC)}, "relay", false})
+		if !tunnels { // with tunnels the edge has it, and passes a relay's connections on
+			uses = append(uses, PortUse{Rule{"tcp", "443"}, "relay_web", true})
+		}
+	}
+	return uses
 }

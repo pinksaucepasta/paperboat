@@ -20,7 +20,7 @@ func bugreportStatus(snapshot localapi.Snapshot) ([]byte, error) {
 		peers[i] = localapi.MachineStatus{
 			Eligible: m.Eligible, RuntimeState: m.RuntimeState, ActiveConsumers: m.ActiveConsumers, SelectedPath: m.SelectedPath,
 			TransportConsumers: m.TransportConsumers, StandbyPath: m.StandbyPath, RelayRegion: m.RelayRegion,
-			TransferReadiness: m.TransferReadiness, PreviewReadiness: m.PreviewReadiness, SSHReadiness: m.SSHReadiness,
+			TransferReadiness: m.TransferReadiness, LeaseReadiness: m.LeaseReadiness, SSHReadiness: m.SSHReadiness,
 			NATMappingIPv4: m.NATMappingIPv4, NATMappingIPv6: m.NATMappingIPv6, CaptivePortal: m.CaptivePortal, PMTU: m.PMTU,
 			RouterProtocol: m.RouterProtocol, RouterMapping: m.RouterMapping, MappingLifetime: m.MappingLifetime,
 			UpdateHealth: m.UpdateHealth, Health: m.Health,

@@ -136,7 +136,7 @@ SELECT 'control_plane_signed',$1||'_s_'||g,$1,$2,u.environment_id,'fixture-clien
 	if err := store.SQL().QueryRowContext(ctx, `SELECT
  (SELECT count(*) FROM paperboat.user_machines WHERE id=$1),
  (SELECT count(*) FROM paperboat.user_machine_access_sessions WHERE user_machine_id=$1),
- (SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='user_machine.final_deleted')`, machine).Scan(&machines, &sessions, &retained); err != nil {
+ (SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='machine.deleted')`, machine).Scan(&machines, &sessions, &retained); err != nil {
 		t.Fatal(err)
 	}
 	if machines != 0 || sessions != 0 || retained != 1 {

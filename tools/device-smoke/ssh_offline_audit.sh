@@ -78,7 +78,7 @@ grep -qx SSH_OK <<<"$out" || finish FAIL "pb ssh did not run before the outage: 
 
 # Every Paperboat address, blackholed in target AND client (no server is touched): the API host from the
 # target's own config plus every server-owned hostname in live discovery (installer, console, verification,
-# machines, control regions, tunnel/preview/runtime base domains; the local-access alias domain is peer DNS,
+# machines, control regions, tunnel and runtime base domains; the local-access alias domain is peer DNS,
 # never blocked, so the direct peer path stays open). Each hostname resolves to A+AAAA on the TARGET, unioned
 # with the client's view, so a DNS view that differs between the two cannot leave the host answering (its
 # signed network stays current until EVERY refresh fails: tailnet/authority.go OutOfSync, past the 2 min hint).
@@ -111,7 +111,7 @@ for key in ('issuer', 'installer_base_url', 'console_url', 'cli_verification_url
 for region in data.get('control_regions') or []:
     if isinstance(region, dict):
         add_url(region.get('api_origin'))
-for key in ('preview_base_domain', 'tunnel_base_domain', 'runtime_base_domain'):
+for key in ('tunnel_base_domain', 'tunnel_base_domain', 'runtime_base_domain'):
     value = data.get(key)
     if isinstance(value, str) and value and '/' not in value and ' ' not in value:
         found.add(value.lower().rstrip('.'))
