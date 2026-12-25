@@ -32,4 +32,11 @@ func TestCheckerLeavesOutWebsitesAndRemembers(t *testing.T) {
 	check(fails, 0)
 	c.names["nas.home.example.org"] = checkedName{ours: true, at: time.Now().Add(-2 * checkedOurs)}
 	check(fails, 1) // without an answer the last one stands
+	unsure := func(ctx context.Context, host string) (bool, error) {
+		ours, _ := answer(ctx, host)
+		return ours, ErrAskAgain
+	}
+	c.names = nil
+	check(unsure, 4)
+	check(unsure, 4) // it counts, and is asked for again
 }

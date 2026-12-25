@@ -18,15 +18,18 @@ import (
 // once DNS says they are nobody else's.
 
 // machineNames are the endings of the machines' names in workspace, and the first domain the server lists that this device does
-// not take from it (domainAllowed), or "". Without an answer from the server the last ones stand.
-func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain string, machines []api.UserMachine) (names sshnames.Endings, refused string) {
+// not take from it (domainAllowed), or "". checked is the network's checker that answered, nil without an answer.
+func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain string, machines []api.UserMachine) (names sshnames.Endings, refused string, checked *sshnames.Checker) {
+	c.mu.Lock()
+	checker := c.names
+	c.mu.Unlock()
 	client, err := c.unscopedClient(s)
 	if err != nil {
-		return c.inventory.lastNames()
+		return names, "", nil
 	}
 	page, err := client.ListWorkspaces(ctx)
 	if err != nil {
-		return c.inventory.lastNames()
+		return names, "", nil
 	}
 	names, _ = sshnames.New(domain, []string{domain}) // no names without a domain
 	for _, item := range page.Items {
@@ -39,10 +42,7 @@ func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain s
 					refused = other
 				}
 			}
-			c.mu.Lock()
-			checker := c.names
-			c.mu.Unlock()
-			checked := checker.Domains(ctx, domain, allowed, aliases(machines), func(ctx context.Context, host string) (bool, error) {
+			answered := checker.Domains(ctx, domain, allowed, aliases(machines), func(ctx context.Context, host string) (bool, error) {
 				if ours, err := client.CheckPrivateName(ctx, host); err != nil || !ours {
 					return false, err
 				}
@@ -52,19 +52,19 @@ func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain s
 			moved := c.names != checker
 			c.mu.Unlock()
 			if moved { // these are the last network's answers
-				return c.inventory.lastNames()
+				return names, "", nil
 			}
-			return names.WithDomains(checked), refused
+			return names.WithDomains(answered), refused, checker
 		}
 	}
-	return names, ""
+	return names, "", checker
 }
 
 // leadsHere asks the network's own DNS servers in turn, as computers ask theirs: a company's internal wiki.<domain> stays the
-// company's when a machine is named wiki.
+// company's when a machine is named wiki. A later server's answer counts until the next check only: the first knows the company's hosts.
 func (c *Core) leadsHere(ctx context.Context, host string) (bool, error) {
 	err := errors.New("this network's DNS servers are not known yet")
-	for _, server := range c.upstreamDNS() {
+	for i, server := range c.upstreamDNS() {
 		resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return new(net.Dialer).DialContext(ctx, network, server)
 		}}
@@ -73,6 +73,9 @@ func (c *Core) leadsHere(ctx context.Context, host string) (bool, error) {
 			defer cancel()
 			return splitdns.NameLeadsHere(ctx, resolver, host)
 		}()
+		if asked == nil && i > 0 {
+			return ours, sshnames.ErrAskAgain
+		}
 		if asked == nil {
 			return ours, nil
 		}
@@ -93,12 +96,23 @@ func aliases(machines []api.UserMachine) []string {
 	return slices.Compact(names)
 }
 
-// setNames takes the names read with a listing of workspace generation scope (see set).
-func (i *inventory) setNames(scope uint64, names sshnames.Endings, refused string) {
+// setNames takes the names read with a listing of workspace generation scope (see set). Without an answer (checked is nil) the last
+// ones stand.
+func (i *inventory) setNames(scope uint64, names sshnames.Endings, refused string, checked *sshnames.Checker) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if scope == i.scope && names.Canonical() == i.domain {
-		i.names, i.refused = names, refused
+	if checked != nil && scope == i.scope && names.Canonical() == i.domain {
+		i.names, i.refused, i.checked = names, refused, checked
+	}
+}
+
+// keepNamesOf drops the names under the other domains unless checked, the current network's checker, answered for them: another
+// network can have a host of its own by one. The deployment's domain has machines only.
+func (i *inventory) keepNamesOf(checked *sshnames.Checker) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.checked != checked {
+		i.names = i.names.Without(func(string) bool { return true })
 	}
 }
 
@@ -108,10 +122,10 @@ func (i *inventory) endings() sshnames.Endings {
 	return i.names
 }
 
-func (i *inventory) lastNames() (sshnames.Endings, string) {
+func (i *inventory) refusedDomain() string {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
-	return i.names, i.refused
+	return i.refused
 }
 
 func (i *inventory) domains() []string {
