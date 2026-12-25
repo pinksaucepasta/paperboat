@@ -15,6 +15,8 @@ import { fileURLToPath } from "node:url"
 const consoleDir = fileURLToPath(new URL("..", import.meta.url))
 const spec = JSON.parse(readFileSync(new URL("../../server/docs/openapi.json", import.meta.url), "utf8"))
 const iso = (ago = 0) => new Date(Date.now() - ago).toISOString()
+/** One moment for the whole run: made per request, its minute could change between two reads of a page (check-skeletons). */
+const yesterday = iso(86_400_000)
 
 const deref = (schema) => (schema?.$ref ? deref(spec.components.schemas[schema.$ref.split("/").pop()]) : schema)
 function sample(schema, depth = 0) {
@@ -192,7 +194,7 @@ export async function startNetworkStub() {
       // What every paired machine has: without them its page is shorter than the placeholders it is compared with.
       owner_account: ana.id,
       workspace_root: "/home/ana",
-      enrolled_at: iso(86_400_000),
+      enrolled_at: yesterday,
     })
   /** A service as the API returns it: named by its machine now, without the workspace the stub files it under. */
   const listed = ({ checking, ...s }) => {
