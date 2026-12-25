@@ -787,11 +787,6 @@ func shareFailure(step string, err error) error {
 	return remoteFailure(step, err)
 }
 
-const (
-	shareReadyWait = 30 * time.Second // the console's Share dialog shows the link once the edge routes it
-	shareReadyPoll = time.Second
-)
-
 // machineInboxShare makes a share link for one file of a machine's Inbox, as the console's Share dialog does
 // (console/lib/files.ts share, new-tunnel.tsx Starting): a file temporary tunnel until now+lifetime, then a bounded wait for
 // the edge to route it.
@@ -808,7 +803,7 @@ func (c *Core) machineInboxShare(a arguments) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(c.lifetime, shareReadyWait+30*time.Second)
+	ctx, cancel := context.WithTimeout(c.lifetime, time.Minute)
 	defer cancel()
 	step := "Paperboat could not make a share link"
 	expires := serverclock.Now().Add(time.Duration(hours) * time.Hour).UTC()
@@ -816,27 +811,18 @@ func (c *Core) machineInboxShare(a arguments) (any, error) {
 	if err != nil {
 		return nil, shareFailure(step, err)
 	}
-	for deadline := time.Now().Add(shareReadyWait); ; {
-		lease, err := client.GetTunnelLease(ctx, id)
-		if err != nil {
-			return nil, remoteFailure(step, err)
-		}
-		if link := publicURL(lease.Endpoint); link != "" && (lease.State == "ready" || lease.State == "origin_unavailable") {
-			if lease.UserDeadline != nil {
-				expires = lease.UserDeadline.UTC()
-			}
-			return map[string]any{"url": link, "expiresAt": expires.Format(time.RFC3339), "accessMode": lease.AccessMode}, nil
-		}
-		if lease.EndpointState == "ended" {
-			return nil, failure("machine_offline", step+": the machine went offline before the link was ready. Try again when it is back.", nil)
-		}
-		if time.Now().After(deadline) {
-			return nil, failure("busy", step+": the link is not ready yet. Try again in a minute.", nil)
-		}
-		select {
-		case <-ctx.Done():
-			return nil, failure("busy", step+": the link is not ready yet. Try again in a minute.", ctx.Err())
-		case <-time.After(shareReadyPoll):
-		}
+	lease, err := client.WaitInboxShare(ctx, id)
+	link := publicURL(lease.Endpoint)
+	switch {
+	case errors.Is(err, api.ErrInboxShareEnded):
+		return nil, failure("machine_offline", step+": the machine went offline before the link was ready. Try again when it is back.", nil)
+	case errors.Is(err, api.ErrInboxShareNotReady), err == nil && link == "":
+		return nil, failure("busy", step+": the link is not ready yet. Try again in a minute.", ctx.Err())
+	case err != nil:
+		return nil, remoteFailure(step, err)
 	}
+	if lease.UserDeadline != nil {
+		expires = lease.UserDeadline.UTC()
+	}
+	return map[string]any{"url": link, "expiresAt": expires.Format(time.RFC3339), "accessMode": lease.AccessMode}, nil
 }
