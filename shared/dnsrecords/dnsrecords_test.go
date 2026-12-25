@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,7 +30,12 @@ type fakeZone struct {
 	deletions            int
 }
 
+// zoneLock: a call whose time is over goes on beside the next one (Account.call), as in the real modules, which lock too.
+var zoneLock sync.Mutex
+
 func (f *fakeZone) GetRecords(_ context.Context, zone string) ([]libdns.Record, error) {
+	zoneLock.Lock()
+	defer zoneLock.Unlock()
 	if f.panics {
 		panic("no result_info")
 	}
@@ -41,6 +47,8 @@ func (f *fakeZone) GetRecords(_ context.Context, zone string) ([]libdns.Record, 
 }
 
 func (f *fakeZone) AppendRecords(_ context.Context, zone string, add []libdns.Record) ([]libdns.Record, error) {
+	zoneLock.Lock()
+	defer zoneLock.Unlock()
 	if err := errors.Join(f.fail, f.failAdd); err != nil {
 		return nil, err
 	}
@@ -55,6 +63,8 @@ func (f *fakeZone) AppendRecords(_ context.Context, zone string, add []libdns.Re
 }
 
 func (f *fakeZone) DeleteRecords(_ context.Context, zone string, gone []libdns.Record) ([]libdns.Record, error) {
+	zoneLock.Lock()
+	defer zoneLock.Unlock()
 	f.deletions++
 	for _, r := range gone {
 		record := fromLibdns(r.RR(), zone)
