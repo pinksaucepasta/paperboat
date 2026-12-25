@@ -35,7 +35,7 @@ export const tailscale: Product = {
   verdict:
     "Tailscale connects your devices into one private network and leaves the work to the tools you run on it. Paperboat is that work: terminals that keep running, files, secrets and tunnels, and it runs next to Tailscale.",
   pickThem: [
-    "You need iPhones, iPads and tablets on the network: Tailscale has iOS and Android apps.",
+    "You need iPhones and iPads on the network: Tailscale has an iOS app, Paperboat does not yet.",
     "You need subnet routers and exit nodes that carry every app's traffic, UDP included.",
     "You want network-wide rules, with grants, ACLs and re-authentication for sensitive SSH.",
     "You want single sign-on on every plan, and free personal use for up to 6 users.",
