@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
@@ -35,6 +36,15 @@ type ServerRun struct {
 type NodeCheck struct {
 	Update *UpdateRequest `json:"update"`
 	Run    *ServerRun     `json:"run"`
+	// UsageKey: the edge's usage key is due (Renew), or the server has stored the new one as ID.
+	UsageKey *UsageKeyAnswer `json:"usage_key"`
+}
+
+// UsageKeyAnswer is the server's answer about the key the node's edge signs its usage reports with.
+type UsageKeyAnswer struct {
+	Renew     bool   `json:"renew"`
+	ID        string `json:"id"`
+	PublicKey string `json:"public_key"`
 }
 
 // PortReport is pbh's part of a port check: whether a test connection from outside reached the range of public ports ("open",
@@ -49,7 +59,10 @@ type PortReport struct {
 var ErrUpdateRequired = errors.New("this pbh release is below the minimum supported version")
 
 // UpdateNode is how pbh talks to the server about its own update, with its node's runtime credential.
-type UpdateNode struct{ node *nodeClient }
+type UpdateNode struct {
+	node *nodeClient
+	dir  string // the installation's state directory
+}
 
 // OpenUpdateNode uses the installation's tunnel component, else its relay, to reach the server.
 func OpenUpdateNode(dir string) (*UpdateNode, error) {
@@ -61,7 +74,7 @@ func OpenUpdateNode(dir string) (*UpdateNode, error) {
 		}
 		node, err := newNodeClient(capability, filepath.Join(dir, capability))
 		if err == nil {
-			return &UpdateNode{node: node}, nil
+			return &UpdateNode{node: node, dir: dir}, nil
 		}
 		lastErr = err
 	}
@@ -118,10 +131,14 @@ func (u *UpdateNode) Check(ctx context.Context, version string, usage *nodemetri
 	var out struct {
 		Data NodeCheck `json:"data"`
 	}
+	usageKey, nextUsageKey, _ := selfhost.UsageKey(u.dir) // unreadable state renews nothing; the supervisor reports it
 	status, body, reference, err := u.post(ctx, "/v1/selfhost/update/check", struct {
 		Version string                 `json:"version"`
 		Usage   *nodemetrics.HostUsage `json:"usage,omitempty"`
-	}{version, usage})
+
+		UsageKeyID   string `json:"usage_key_id,omitempty"`
+		NextUsageKey string `json:"next_usage_key,omitempty"`
+	}{version, usage, usageKey, nextUsageKey})
 	if err != nil {
 		return NodeCheck{}, err
 	}

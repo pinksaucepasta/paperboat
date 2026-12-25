@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 )
 
@@ -103,16 +104,11 @@ RETURNING id,target_version,state,updated_at`, node, "upd_"+uuid.NewString(), ta
 	return out, tx.Commit()
 }
 
-// runtimeNode is the node a runtime credential belongs to (the same rule as RuntimeReadiness).
+// runtimeNode is RuntimeNode for the calls pbh makes: a credential that belongs to no node, or to one that is gone, is unauthorized.
 func (s *Service) runtimeNode(ctx context.Context, credential string) (string, error) {
-	if len(credential) < 32 || len(credential) > 4096 {
-		return "", ErrUnauthorized
-	}
-	var node string
-	err := s.database.SQL().QueryRowContext(ctx, `SELECT i.node_id FROM paperboat.selfhost_installations i
-WHERE i.runtime_hash=$1 AND i.state='active' AND i.claim_complete AND (i.expires_at IS NULL OR i.expires_at>$2) LIMIT 1`, digest(credential), s.now().UTC()).Scan(&node)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrUnauthorized
+	node, err := s.RuntimeNode(ctx, credential)
+	if errors.Is(err, nodeauth.ErrNotFound) {
+		err = ErrUnauthorized
 	}
 	return node, err
 }
@@ -121,6 +117,8 @@ WHERE i.runtime_hash=$1 AND i.state='active' AND i.claim_complete AND (i.expires
 type NodeCheck struct {
 	Update *UpdateStatus `json:"update"`
 	Run    *ServerRun    `json:"run,omitempty"`
+	// UsageKey says that the key the node signs its usage reports with is to be renewed, or has been (UsageKeyCheck).
+	UsageKey *UsageKeyAnswer `json:"usage_key,omitempty"`
 }
 
 // UpdateCheck is a node's check-in. The usage a machine reports is kept only when

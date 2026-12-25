@@ -4577,6 +4577,7 @@ next_owned_set
 next_retry_at
 next_secret_cipher
 next_sequence
+next_usage_key
 next_window
 nf_tables
 nft
@@ -6395,6 +6396,7 @@ rename
 render
 rendered
 renew
+renew_usage_key
 renewable
 renewal
 renewal_at
@@ -8567,7 +8569,10 @@ usage_bytes
 usage_delivery
 usage_delivery_failed
 usage_delta
+usage_key
 usage_key_id
+usage_key_not_renewed
+usage_key_renewed
 usage_loadctl
 usage_oldest_age_seconds
 usage_operation_id

@@ -556,6 +556,26 @@ func followRun(ctx context.Context, dir string, node *containers.UpdateNode, run
 	}
 }
 
+// followUsageKey renews the key the edge signs its usage reports with: it makes a new one when the server asks, sends it with the next
+// check-in, and restarts the edge on it once the server has stored it. Whatever fails is tried again at the next check-in.
+func followUsageKey(dir string, answer containers.UsageKeyAnswer, roles chan<- struct{}, out io.Writer) {
+	if answer.Renew {
+		if err := selfhost.PrepareUsageKey(dir); err != nil {
+			fmt.Fprintf(out, "making a new usage key failed; trying again in a minute: %s\n", err)
+		}
+		return
+	}
+	if err := selfhost.UseUsageKey(dir, answer.ID, answer.PublicKey); err != nil {
+		fmt.Fprintf(out, "changing the usage key failed; trying again in a minute: %s\n", err)
+		return
+	}
+	fmt.Fprintln(out, "the usage key was renewed; the edge restarts with it")
+	select {
+	case roles <- struct{}{}:
+	default:
+	}
+}
+
 func onOff(on bool) string {
 	if on {
 		return "on"
@@ -593,6 +613,9 @@ func updateLoop(ctx context.Context, dir string, out io.Writer, roles chan<- str
 			followRun(ctx, dir, node, *answer.Run, roles, out)
 		}
 		request := answer.Update
+		if err == nil && request == nil && answer.UsageKey != nil { // not while an update replaces the edge
+			followUsageKey(dir, *answer.UsageKey, roles, out)
+		}
 		if err != nil || request == nil {
 			continue
 		}

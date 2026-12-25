@@ -108,6 +108,30 @@ wait "$child"
 	expect(6, "start tunnel")
 	set(true, true)
 	expect(7, "start relay") // the edge keeps running
+
+	// A renewed usage key restarts the edge and leaves the relay alone; the claim repeated with it is the same claim.
+	if err := PrepareUsageKey(dir); err != nil {
+		t.Fatal(err)
+	}
+	id, next, err := UsageKey(dir)
+	if err != nil || id != "usage-native" || next == "" {
+		t.Fatalf("prepared key: %q %q, %v", id, next, err)
+	}
+	if err := UseUsageKey(dir, "usage-2", "another key"); err == nil {
+		t.Fatal("an answer for another key was taken")
+	}
+	if err := UseUsageKey(dir, "usage-2", next); err != nil {
+		t.Fatal(err)
+	}
+	roles <- struct{}{}
+	expect(8, "stop tunnel", "start tunnel")
+	if s, err = load(dir); err != nil {
+		t.Fatal(err)
+	}
+	claim.Components[1].UsageKeyID = "usage-2"
+	if public, err := usagePublicKey(s.UsagePrivateKey); err != nil || public != next || s.NextUsagePrivateKey != "" || s.ClaimHash != claimHash(claim) {
+		t.Fatalf("the state kept the old key: %v", err)
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)

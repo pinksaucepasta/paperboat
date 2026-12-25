@@ -40154,6 +40154,10 @@ export interface operations {
                             [key: string]: number;
                         };
                     };
+                    /** @description The key the node signs its usage reports with. */
+                    usage_key_id?: string;
+                    /** @description The public key that is to replace it. */
+                    next_usage_key?: string;
                 };
             };
         };
@@ -40168,6 +40172,12 @@ export interface operations {
                         data: {
                             update?: components["schemas"]["SelfhostUpdateStatus"];
                             run?: components["schemas"]["SelfhostServerRun"];
+                            /** @description Present when the usage key is due: renew asks for a new public key, id is the name of the one that was sent. */
+                            usage_key?: {
+                                renew?: boolean;
+                                id?: string;
+                                public_key?: string;
+                            };
                         };
                     };
                 };

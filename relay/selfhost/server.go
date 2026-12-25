@@ -135,12 +135,7 @@ func Handler(dir string, onClaim func(), observe func(context.Context, string, e
 			return
 		}
 		req.ControlURL = strings.TrimRight(req.ControlURL, "/")
-		identity := req
-		identity.JWKS = nil
-		identity.Revocations = nil
-		b, _ := json.Marshal(identity)
-		sum := sha256.Sum256(b)
-		hash := encoding.EncodeToString(sum[:])
+		hash := claimHash(req)
 		if s.Claim != nil && s.ClaimHash != hash {
 			http.Error(w, "code has already been claimed", http.StatusConflict)
 			return
@@ -188,6 +183,15 @@ func Handler(dir string, onClaim func(), observe func(context.Context, string, e
 	})
 	return mux
 }
+
+// claimHash is what a retry of a claim must repeat: all of it but the trust documents, which may have been rotated.
+func claimHash(claim ClaimRequest) string {
+	claim.JWKS, claim.Revocations = nil, nil
+	b, _ := json.Marshal(claim)
+	sum := sha256.Sum256(b)
+	return encoding.EncodeToString(sum[:])
+}
+
 func authorized(r *http.Request, s state) bool {
 	value := r.Header.Get("Authorization")
 	if !strings.HasPrefix(value, "Bearer ") {
