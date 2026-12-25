@@ -1457,17 +1457,19 @@ func TestBrowserReplayAttachmentRefusesWhatItCannotReplayExactly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager, err := NewManager(ManagerConfig{Launch: func(command pty.Command) (PTYProcess, error) { return adapter.Start(command) }, Random: bytes.NewReader(make([]byte, 128)), HistoryBytes: 8192, AttachmentBytes: 128, TerminationTimeout: 3 * time.Second, TerminationGrace: 100 * time.Millisecond})
+	// History drops whole PTY reads, each up to one read buffer: only a limit above that buffer always keeps a
+	// tail (here over 8192 bytes), however the kernel splits the output. seq writes more than the limit.
+	manager, err := NewManager(ManagerConfig{Launch: func(command pty.Command) (PTYProcess, error) { return adapter.Start(command) }, Random: bytes.NewReader(make([]byte, 128)), HistoryBytes: history.PooledBufferSize + 8192, AttachmentBytes: 128, TerminationTimeout: 3 * time.Second, TerminationGrace: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
 	shutdownAtEnd(t, manager)
-	created, err := manager.Create(context.Background(), CreateRequest{Name: "replay", Command: shellCommand("/bin/sh", root, "seq 1 3000; read line")})
+	created, err := manager.Create(context.Background(), CreateRequest{Name: "replay", Command: shellCommand("/bin/sh", root, "seq 1 10000; read line")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer manager.Close(context.Background(), created.ID)
-	settled := waitLatest(t, manager, created.ID, 16893) // all of seq 1 3000
+	settled := waitLatest(t, manager, created.ID, 58894) // all of seq 1 10000
 	earliest, latest := settled.EarliestSequence, settled.LatestSequence
 	if latest-earliest <= 64 {
 		t.Fatalf("history kept only [%d,%d)", earliest, latest)
