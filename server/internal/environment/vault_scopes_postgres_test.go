@@ -73,7 +73,7 @@ func TestPostgresVaultScopesTeamRotationAndReconciliation(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,configured_capabilities) VALUES ($1,$2,$3,'linux','amd64','/vault-test','online','released',ARRAY['environment_injection'])`, machine, owner, "env_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	service := NewService(store, nil, nil, "https://control.example")
+	service := NewService(store, "https://control.example")
 	first := passwordVaultFixture(t, "https://control.example", owner, 1, make([]byte, 32))
 	memberRaw := passwordVaultFixture(t, "https://control.example", member, 1, make([]byte, 32))
 	if _, err := service.PutPasswordVault(ctx, owner, first); err != nil {

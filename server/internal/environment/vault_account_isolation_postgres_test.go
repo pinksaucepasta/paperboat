@@ -59,8 +59,8 @@ func newIsolationFixture(t *testing.T) *isolationFixture {
 			_, _ = f.store.SQL().ExecContext(c, `DELETE FROM paperboat.`+table+` LIKE $1`, f.run+"%")
 		}
 	})
-	f.service = NewService(f.store, nil, nil, "https://control.example")
-	f.probeService = NewService(f.probeStore, nil, nil, "https://control.example")
+	f.service = NewService(f.store, "https://control.example")
+	f.probeService = NewService(f.probeStore, "https://control.example")
 	f.probeName = f.run + "_probe"
 	f.probeCoordinate = f.account(f.probeName)
 	return f

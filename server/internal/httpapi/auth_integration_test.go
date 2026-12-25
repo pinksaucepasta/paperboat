@@ -245,7 +245,7 @@ func newAuthIntegrationRouter(t *testing.T, change ...func(*Options)) (*db.DB, h
 		DeviceAuth:           machineService,
 		AccountPreferences:   accountprefs.New(store),
 		Machines:             userMachineService,
-		EnvironmentVariables: environment.NewService(store, nil, nil, "http://127.0.0.1:8080"),
+		EnvironmentVariables: environment.NewService(store, "http://127.0.0.1:8080"),
 	}
 	for _, f := range change {
 		f(&options)
