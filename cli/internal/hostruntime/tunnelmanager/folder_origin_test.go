@@ -140,3 +140,67 @@ func TestSharedFolderZip(t *testing.T) {
 		t.Fatalf("the zip has %q", names)
 	}
 }
+
+func TestSeveralSharedItems(t *testing.T) {
+	root, site := sharedFolderFixture(t)
+	folder, _ := root()
+	ids := site + "," + inbox.FileID("outside.txt")
+	if err := os.WriteFile(filepath.Join(folder, "private.txt"), []byte("private"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	response, page := getShared(t, root, ids, "/")
+	if response.StatusCode != http.StatusOK || !strings.HasPrefix(response.Header.Get("Content-Security-Policy"), "default-src 'none'") {
+		t.Fatalf("page: %d %v", response.StatusCode, response.Header)
+	}
+	for _, want := range []string{">Shared files</h1>", `href="./site/"`, `href="./outside.txt"`, `href="./?zip"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	if strings.Contains(page, "private.txt") {
+		t.Error("the page lists a file that is not shared")
+	}
+	if _, page := getShared(t, root, ids, "/site/docs/"); !strings.Contains(page, ">docs</h1>") || !strings.Contains(page, `href="./../../?zip"`) || !strings.Contains(page, `href="./a%20b.txt"`) {
+		t.Errorf("nested page: %s", page)
+	}
+	if response, _ := getShared(t, root, ids, "/site"); response.StatusCode != http.StatusFound || response.Header.Get("Location") != "./site/" {
+		t.Errorf("a folder without a slash: %d %q", response.StatusCode, response.Header.Get("Location"))
+	}
+	for path, want := range map[string]string{"/outside.txt": "outside", "/site/docs/a%20b.txt": "a b"} {
+		if response, body := getShared(t, root, ids, path); response.StatusCode != http.StatusOK || body != want {
+			t.Errorf("%s: %d %q", path, response.StatusCode, body)
+		}
+	}
+	for _, path := range []string{"/private.txt", "/site/../private.txt", "/site/../outside.txt", "/site/%2e%2e/private.txt", "/site/.env", "/site/out.txt", "/site/up/private.txt", "/outside.txt/", "/outside.txt/x", "/.", "//", "/site//"} {
+		if response, body := getShared(t, root, ids, path); response.StatusCode != http.StatusNotFound || strings.Contains(body, "private") || strings.Contains(body, "secret") {
+			t.Errorf("%s: %d %q", path, response.StatusCode, body)
+		}
+	}
+	response, body := getShared(t, root, ids, "/?zip")
+	archive, err := zip.NewReader(strings.NewReader(body), int64(len(body)))
+	if err != nil || !strings.Contains(response.Header.Get("Content-Disposition"), "Shared%20files.zip") {
+		t.Fatalf("zip: %v, %v", err, response.Header)
+	}
+	names := map[string]bool{}
+	for _, entry := range archive.File {
+		names[entry.Name] = true
+	}
+	if !names["outside.txt"] || !names["site/"] || !names["site/docs/a b.txt"] || names["private.txt"] || names["site/.env"] || names["site/out.txt"] {
+		t.Fatalf("the zip has %v", names)
+	}
+	// What is deleted meanwhile leaves the page; the link ends with the last of them.
+	if err := os.RemoveAll(filepath.Join(folder, "site")); err != nil {
+		t.Fatal(err)
+	}
+	if response, page := getShared(t, root, ids, "/"); response.StatusCode != http.StatusOK || strings.Contains(page, "site/") || !strings.Contains(page, "outside.txt") {
+		t.Errorf("one left: %d %s", response.StatusCode, page)
+	}
+	if err := os.Remove(filepath.Join(folder, "outside.txt")); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/", "/?zip"} {
+		if response, _ := getShared(t, root, ids, path); response.StatusCode != http.StatusNotFound {
+			t.Errorf("none left, %s: %d", path, response.StatusCode)
+		}
+	}
+}

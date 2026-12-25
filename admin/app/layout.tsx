@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import { fontClasses } from "@/lib/fonts"
-import { Providers } from "@/components/providers"
+import { AppProviders } from "@/components/app-providers"
 import "./globals.css"
 
 export const metadata: Metadata = {
@@ -17,7 +17,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script src="/runtime-config.js" />
       </head>
       <body className="min-h-full">
-        <Providers>{children}</Providers>
+        <AppProviders>{children}</AppProviders>
       </body>
     </html>
   )

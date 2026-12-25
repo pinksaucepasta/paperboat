@@ -396,7 +396,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		if inboxHandler, err = server.NewInboxHandler(inboxConfig); err != nil {
 			return nil, err
 		}
-		inboxConfig.Native = true
+		inboxConfig.Native, inboxConfig.Send = true, dispatcher.SendInboxFile
 		nativeInboxHandler, err := server.NewInboxHandler(inboxConfig)
 		if err != nil {
 			return nil, err

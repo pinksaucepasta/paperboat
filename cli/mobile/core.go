@@ -264,6 +264,7 @@ func (c *Core) methods() map[string]handler {
 		"machines.inboxFolder":   c.machineInboxFolder,
 		"machines.inboxDownload": c.machineInboxDownload,
 		"machines.inboxDelete":   c.machineInboxDelete,
+		"machines.inboxSend":     c.machineInboxSend,
 		"machines.inboxShare":    c.machineInboxShare,
 		"teamInbox.requests":     c.teamInboxRequests,
 		"teamInbox.decide":       c.teamInboxDecide,

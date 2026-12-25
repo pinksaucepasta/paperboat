@@ -3,6 +3,7 @@ package tunnelmanager
 import (
 	"archive/zip"
 	"context"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,43 +25,95 @@ import (
 // sharedFolderLimit is the most entries one page of a shared folder lists; the zip has them all.
 const sharedFolderLimit = 1000
 
-// serveSharedFolder serves a shared folder: a page for the folder and each folder in it (their addresses end in "/"), its
-// files by the rules of a single shared file, and everything as a zip at "/?zip". sharedfolder says what is in it.
-func serveSharedFolder(w http.ResponseWriter, r *http.Request, folder *os.Root, folderName string) {
-	name, isFolder := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/"), "/")
+// sharedItemsName is what several files and folders in one link are called together.
+const sharedItemsName = "Shared files"
+
+// sharedPath splits a request's path: the slash-separated name inside what is shared, "" for its own page, and whether it
+// is a folder's address (they end in "/"). False if no page or file can be there.
+func sharedPath(r *http.Request) (name string, folder, ok bool) {
 	if r.URL.Path == "/" {
-		if r.URL.RawQuery == "zip" {
-			serveFolderZip(w, r, folder, folderName)
-			return
-		}
-		name, isFolder = "", true
-	} else if name == "" || name == "." {
+		return "", true, true
+	}
+	name, folder = strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	return name, folder, name != "." && fs.ValidPath(name)
+}
+
+// serveSharedFolder serves a shared folder: a page for it and for each folder in it, its files by the rules of a single
+// shared file, and everything as a zip at "/?zip". sharedfolder says what is in it.
+func serveSharedFolder(w http.ResponseWriter, r *http.Request, folder *os.Root, folderName string) {
+	name, isFolder, ok := sharedPath(r)
+	switch {
+	case !ok:
+		http.NotFound(w, r)
+	case name == "" && r.URL.RawQuery == "zip":
+		serveZip(w, r, folderName, func(archive *zip.Writer) error { return zipFolder(r.Context(), archive, folder, folderName) })
+	default:
+		serveInFolder(w, r, folder, folderName, name, isFolder)
+	}
+}
+
+// serveSharedItems serves several files and folders of the Inbox: a page that lists those still there, and each under its
+// own name. A name alone opens nothing: its id has to be among ids.
+func serveSharedItems(w http.ResponseWriter, r *http.Request, root string, ids []string) {
+	name, isFolder, ok := sharedPath(r)
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
-	if !isFolder {
-		handle, file, err := inbox.OpenInFolder(folder, name)
-		if err != nil {
-			if _, _, err := inbox.FolderEntries(folder, name, 0); err == nil {
-				// The page's links are relative, so a folder's address has to end in "/". This one is relative too.
-				w.Header().Set("Location", "./"+url.PathEscape(path.Base(name))+"/")
-				w.WriteHeader(http.StatusFound)
-				return
-			}
+	if name == "" {
+		items, err := inbox.Those(root, ids)
+		if err != nil || len(items) == 0 {
+			http.Error(w, "These shared files are no longer available.", http.StatusNotFound)
+			return
 		}
-		serveSharedFile(w, r, handle, file, err)
+		if r.URL.RawQuery == "zip" {
+			serveZip(w, r, sharedItemsName, func(archive *zip.Writer) error { return zipItems(r.Context(), archive, root, items) })
+			return
+		}
+		serveListing(w, r, sharedItemsName, items, len(items))
 		return
 	}
-	entries, total, err := inbox.FolderEntries(folder, name, sharedFolderLimit)
-	if err != nil {
+	first, rest, _ := strings.Cut(name, "/")
+	id := inbox.FileID(first)
+	if !slices.Contains(ids, id) {
+		http.NotFound(w, r)
+		return
+	}
+	if folder, entry, err := inbox.OpenFolder(root, id); err == nil {
+		defer folder.Close()
+		serveInFolder(w, r, folder, entry.Name, rest, isFolder)
+		return
+	}
+	if rest != "" || isFolder {
+		http.NotFound(w, r)
+		return
+	}
+	handle, file, err := inbox.Open(root, id)
+	serveSharedFile(w, r, handle, file, err)
+}
+
+// serveInFolder serves the file or folder name inside an open delivered folder, "" for the folder itself.
+func serveInFolder(w http.ResponseWriter, r *http.Request, folder *os.Root, folderName, name string, isFolder bool) {
+	entries, total, folderErr := inbox.FolderEntries(folder, name, sharedFolderLimit)
+	switch {
+	case isFolder && folderErr != nil:
 		http.Error(w, "This shared folder is no longer available.", http.StatusNotFound)
-		return
+	case isFolder:
+		serveListing(w, r, path.Base(path.Join(folderName, name)), entries, total)
+	case folderErr == nil:
+		// The page's links are relative, so a folder's address has to end in "/". This one is relative too.
+		w.Header().Set("Location", "./"+url.PathEscape(path.Base(path.Join(folderName, name)))+"/")
+		w.WriteHeader(http.StatusFound)
+	default:
+		handle, file, err := inbox.OpenInFolder(folder, name)
+		serveSharedFile(w, r, handle, file, err)
 	}
-	page := folderPage{Name: folderName, Entries: make([]folderEntry, 0, len(entries)), More: total > len(entries), Shown: len(entries)}
-	if name != "" {
-		page.Name = path.Base(name)
-		page.Top, page.Up = strings.Repeat("../", strings.Count(name, "/")+1), true
-	}
+}
+
+// serveListing is the page of one level; total is how many entries it has.
+func serveListing(w http.ResponseWriter, r *http.Request, name string, entries []inbox.File, total int) {
+	depth := strings.Count(r.URL.Path, "/") - 1
+	page := folderPage{Name: name, Top: strings.Repeat("../", depth), Up: depth > 0, Entries: make([]folderEntry, 0, len(entries)), More: total > len(entries), Shown: len(entries)}
 	for _, entry := range entries {
 		// "./" keeps a name with a colon from being read as another address.
 		row := folderEntry{Name: entry.Name, URL: "./" + url.PathEscape(entry.Name), Folder: entry.Folder}
@@ -70,7 +124,7 @@ func serveSharedFolder(w http.ResponseWriter, r *http.Request, folder *os.Root, 
 		}
 		page.Entries = append(page.Entries, row)
 	}
-	sharedHeaders(w, "text/html; charset=utf-8", "inline", page.Name+".html")
+	sharedHeaders(w, "text/html; charset=utf-8", "inline", name+".html")
 	w.Header().Set("Content-Security-Policy", errorpage.Policy)
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
 	if err := folderTemplate.Execute(w, page); err != nil {
@@ -78,17 +132,15 @@ func serveSharedFolder(w http.ResponseWriter, r *http.Request, folder *os.Root, 
 	}
 }
 
-// serveFolderZip streams the folder as one zip, uncompressed: a visitor costs this machine a read, not its processor. A
+// serveZip streams what fill adds as one zip, uncompressed: a visitor costs this machine a read, not its processor. A
 // file that cannot be read ends the connection, so the visitor's browser reports a failed download, never a short one.
-func serveFolderZip(w http.ResponseWriter, r *http.Request, folder *os.Root, folderName string) {
-	sharedHeaders(w, "application/zip", "attachment", folderName+".zip")
+func serveZip(w http.ResponseWriter, r *http.Request, name string, fill func(*zip.Writer) error) {
+	sharedHeaders(w, "application/zip", "attachment", name+".zip")
 	if r.Method == http.MethodHead {
 		return
 	}
 	archive := zip.NewWriter(w)
-	err := sharedfolder.Walk(folder, func(name string, info fs.FileInfo) error {
-		return addToZip(r.Context(), archive, folder, name, path.Join(folderName, name), info)
-	})
+	err := fill(archive)
 	if err == nil {
 		err = archive.Close()
 	}
@@ -100,24 +152,59 @@ func serveFolderZip(w http.ResponseWriter, r *http.Request, folder *os.Root, fol
 	}
 }
 
-func addToZip(ctx context.Context, archive *zip.Writer, folder *os.Root, name, zipName string, info fs.FileInfo) error {
+func zipItems(ctx context.Context, archive *zip.Writer, root string, items []inbox.File) error {
+	for _, item := range items {
+		if err := zipItem(ctx, archive, root, item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func zipItem(ctx context.Context, archive *zip.Writer, root string, item inbox.File) error {
+	if !item.Folder {
+		file, now, err := inbox.Open(root, item.ID)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		return addToZip(ctx, archive, file, now.Name, now.ReceivedAt)
+	}
+	folder, entry, err := inbox.OpenFolder(root, item.ID)
+	if err != nil {
+		return err
+	}
+	defer folder.Close()
+	if _, err := archive.CreateHeader(&zip.FileHeader{Name: entry.Name + "/", Modified: entry.ReceivedAt}); err != nil {
+		return err
+	}
+	return zipFolder(ctx, archive, folder, entry.Name)
+}
+
+func zipFolder(ctx context.Context, archive *zip.Writer, folder *os.Root, folderName string) error {
+	return sharedfolder.Walk(folder, func(name string, info fs.FileInfo) error {
+		zipName := path.Join(folderName, name)
+		if info.IsDir() {
+			_, err := archive.CreateHeader(&zip.FileHeader{Name: zipName + "/", Modified: info.ModTime()})
+			return errors.Join(err, ctx.Err())
+		}
+		file, _, err := inbox.OpenInFolder(folder, name)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		return addToZip(ctx, archive, file, zipName, info.ModTime())
+	})
+}
+
+func addToZip(ctx context.Context, archive *zip.Writer, file io.Reader, name string, modified time.Time) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if info.IsDir() {
-		_, err := archive.CreateHeader(&zip.FileHeader{Name: zipName + "/", Modified: info.ModTime()})
-		return err
+	out, err := archive.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store, Modified: modified})
+	if err == nil {
+		_, err = io.Copy(out, file)
 	}
-	file, _, err := inbox.OpenInFolder(folder, name)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	out, err := archive.CreateHeader(&zip.FileHeader{Name: zipName, Method: zip.Store, Modified: info.ModTime()})
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, file)
 	return err
 }
 
@@ -137,7 +224,7 @@ var sizeUnits = []string{"B", "KB", "MB", "GB", "TB"}
 
 type folderPage struct {
 	Name    string
-	Top     string // the way back to the shared folder itself, "" on its own page
+	Top     string // the way back to the first page, "" on it
 	Up      bool
 	Entries []folderEntry
 	More    bool
@@ -182,7 +269,7 @@ tr:hover td{background:var(--hover)}
 <main>
 <div class="head"><h1 title="{{.Name}}">{{.Name}}</h1><a class="button" href="./{{.Top}}?zip">Download all</a></div>
 <table><tbody>
-{{if .Up}}<tr><td class="icon">{{template "folder-icon"}}</td><td class="name"><a href="../">Back to the folder above</a></td><td class="size"></td><td class="get"></td></tr>
+{{if .Up}}<tr><td class="icon">{{template "folder-icon"}}</td><td class="name"><a href="../">Back</a></td><td class="size"></td><td class="get"></td></tr>
 {{end}}{{range .Entries}}<tr><td class="icon">{{if .Folder}}{{template "folder-icon"}}{{else}}<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2h6l4 4v10H4zM10 2v4h4"/></svg>{{end}}</td><td class="name"><a href="{{.URL}}" title="{{.Name}}">{{.Name}}</a></td><td class="size">{{.Size}}</td><td class="get">{{if not .Folder}}<a href="{{.URL}}" download="{{.Name}}" aria-label="Download {{.Name}}">Download</a>{{end}}</td></tr>
 {{end}}</tbody></table>
 {{if not .Entries}}<p class="note">This folder is empty.</p>{{end}}

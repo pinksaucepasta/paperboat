@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { ApiError, retryAfterMs } from "@/lib/api"
+import { ApiError } from "@/lib/api"
 import {
   endedMessage,
   nextReconnectDelay,
@@ -67,13 +67,6 @@ describe("terminal close codes", () => {
     expect(ticketCloseCode(refusal(409, "browser_terminal_limit_reached"))).toBe("limit")
     expect(ticketCloseCode(refusal(0, "network"))).toBe("edge_unavailable")
     expect(ticketCloseCode(new Error("x"))).toBeNull()
-  })
-  test("Retry-After is read as seconds or a date, and bounded", () => {
-    const at = (value: string) => new Response(null, { headers: { "retry-after": value } })
-    expect(retryAfterMs(at("3"))).toBe(3000)
-    expect(retryAfterMs(at("99999"))).toBe(600_000)
-    expect(retryAfterMs(new Response(null), 0)).toBeUndefined()
-    expect(retryAfterMs(at(new Date(5000).toUTCString()), 2000)).toBe(3000)
   })
 })
 

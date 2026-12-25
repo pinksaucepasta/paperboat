@@ -378,14 +378,58 @@ class FilesModel extends ChangeNotifier {
     String path,
   ) => _core.machineInboxFolder(machineId, folderId, path);
 
+  /// Has [machineId] send its files and folders to [destinationId], and waits for the end of it (the machine goes on
+  /// when the app does not). Answers why some did not arrive, by file id: pb send's error code, `not_signed_in`, or
+  /// `lost` when the machine stopped answering.
+  Future<Map<String, String>> sendOn(
+    String machineId,
+    List<RemoteFile> files,
+    String destinationId,
+  ) async {
+    final open = {for (final f in files) f.id};
+    final failed = <String, String>{};
+    var answer = await _core.machineInboxSend(
+      machineId,
+      open.toList(),
+      destinationId,
+    );
+    final sendId = answer.sendId;
+    for (var silent = 0, wait = 1; ;) {
+      for (final s in answer.sends) {
+        switch (s.state) {
+          case 'sent':
+            open.remove(s.id);
+          case 'failed' || 'not_signed_in':
+            open.remove(s.id);
+            failed[s.id] = s.state == 'failed' ? s.error : s.state;
+        }
+      }
+      if (open.isEmpty) return failed;
+      silent = answer.sends.every((s) => s.state == 'unknown') ? silent + 1 : 0;
+      if (silent > 10) return failed..addAll({for (final id in open) id: 'lost'});
+      await Future<void>.delayed(Duration(seconds: wait));
+      if (wait < 5) wait++;
+      try {
+        answer = await _core.machineInboxSend(
+          machineId,
+          open.toList(),
+          destinationId,
+          sendId: sendId,
+        );
+      } catch (_) {
+        answer = InboxSends(sendId, const []); // no answer: asked again
+      }
+    }
+  }
+
   Future<ShareLink> shareLink(
     String machineId,
-    RemoteFile file, {
+    List<RemoteFile> files, {
     required String accessMode,
     required int lifetimeHours,
   }) => _core.machineInboxShare(
     machineId,
-    file.id,
+    [for (final f in files) f.id],
     accessMode: accessMode,
     lifetimeHours: lifetimeHours,
   );

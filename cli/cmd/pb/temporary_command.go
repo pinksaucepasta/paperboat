@@ -626,6 +626,9 @@ func formatTemporaryTarget(target tunnellease.LeaseTarget) string {
 	if target.Scheme == "unix" {
 		return "unix://" + target.Address
 	}
+	if shared := strings.Count(target.Address, ",") + 1; target.Scheme == "file" && shared > 1 {
+		return fmt.Sprintf("file://%d shared", shared) // their ids say nothing
+	}
 	if target.HostHeader != "" {
 		return target.Scheme + "://" + target.Address + " (Host: " + target.HostHeader + ")"
 	}

@@ -3245,6 +3245,7 @@ inbox_range_end
 inbox_read
 inbox_request
 inbox_requests
+inbox_send
 inbox_size
 inbox_state
 inbox_unavailable
@@ -7097,6 +7098,7 @@ selfhost_unavailable
 selfhost_update_notice_failed
 selfupdate
 send
+send_id
 send_incomplete
 send_invoice
 send_mode_changed

@@ -443,7 +443,7 @@ func TestVerifierAcceptsInboxCredentialsWithoutCLIClientSession(t *testing.T) {
 		t.Error("an inbox_size credential carrying the hold scope was accepted")
 	}
 	// Names and contents of an Inbox never pass an edge: their credentials open nothing here.
-	for class, scope := range map[string]string{"inbox_list": "inbox:list", "inbox_read": "inbox:read", "inbox_delete": "inbox:delete"} {
+	for class, scope := range map[string]string{"inbox_list": "inbox:list", "inbox_read": "inbox:read", "inbox_delete": "inbox:delete", "inbox_send": "inbox:send"} {
 		if _, err := verifier.VerifyHelperAccess(context.Background(), build(class, scope, "inbox_file", "0123456789abcdef")); err == nil {
 			t.Errorf("%s passed the edge", class)
 		}

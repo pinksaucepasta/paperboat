@@ -1,5 +1,6 @@
 "use client"
 
+import { useQuery } from "@tanstack/react-query"
 import dynamic from "next/dynamic"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
@@ -7,8 +8,9 @@ import { Button } from "@/components/button"
 import { Input } from "@/components/input"
 import { Label } from "@/components/ui/label"
 import { ErrorReference } from "@/components/error-reference"
-import { ApiError, api, post, type MfaState, type Operator } from "@/lib/api"
+import { ApiError, api, post, type Data, type MfaState, type Operator } from "@/lib/api"
 import { orReload } from "@/lib/load-later"
+import { providerPage } from "@/lib/provider-page"
 import { Logo } from "@/components/logo"
 import { ProviderButtons } from "@/components/provider-buttons"
 
@@ -248,7 +250,23 @@ export function LoginForm() {
                   : "Sign in"}
         </Button>
       )}
-      {(step === "email" || step === "password") && <ProviderButtons />}
+      {(step === "email" || step === "password") && <Providers />}
     </form>
   )
+}
+
+/** The sign-in providers an admin connected. A server without any shows nothing. */
+function Providers() {
+  const options = useQuery({
+    queryKey: ["sign-in-options"],
+    queryFn: () => api<Data<"/v1/auth/options">>("/v1/auth/options"),
+    retry: false,
+  })
+  const start = async (id: string) => {
+    const { url } = await post<{ url: string }>(`/v1/auth/providers/${encodeURIComponent(id)}/start`, {
+      purpose: "admin_panel",
+    })
+    window.location.assign(providerPage(url))
+  }
+  return <ProviderButtons providers={options.data?.providers ?? []} start={start} />
 }

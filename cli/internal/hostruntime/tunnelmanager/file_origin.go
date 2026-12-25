@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
@@ -35,10 +36,10 @@ var sharedFileTypes = map[string]string{
 	".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml",
 }
 
-// dialFileOrigin is the origin of a "file" temporary tunnel: an in-process HTTP server for the one Inbox file
-// or folder whose id is the target address, reached over a pipe, so every carrier path (public, inspected, browser)
-// forwards to it like any HTTP origin. The id is resolved in the Inbox folder, never as a path.
-func dialFileOrigin(inboxPath func() (string, error), id string) (net.Conn, error) {
+// dialFileOrigin is the origin of a "file" temporary tunnel: an in-process HTTP server for the Inbox files
+// and folders whose ids are the target address, reached over a pipe, so every carrier path (public, inspected, browser)
+// forwards to it like any HTTP origin. The ids are resolved in the Inbox folder, never as paths.
+func dialFileOrigin(inboxPath func() (string, error), address string) (net.Conn, error) {
 	if inboxPath == nil {
 		return nil, ErrSharedFileUnavailable
 	}
@@ -51,21 +52,26 @@ func dialFileOrigin(inboxPath func() (string, error), id string) (net.Conn, erro
 	listener := &pipeListener{conn: &closeNotifyConn{Conn: server, closed: make(chan struct{})}}
 	go func() {
 		defer safego.Report()
-		_ = (&http.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "shared_file", FailuresOnly: true}, sharedFileHandler(root, id)), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second}).Serve(listener)
+		_ = (&http.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "shared_file", FailuresOnly: true}, sharedFileHandler(root, connectorprotocol.SharedFileIDs(address))), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second}).Serve(listener)
 	}()
 	return client, nil
 }
 
-// sharedFileHandler serves the file or folder id names. A file is at "/" only, as Tailscale's serve does for a single file
-// (ipn/ipnlocal/serve.go serveFileOrDirectory), with ranges and conditional requests from ServeContent.
-func sharedFileHandler(root, id string) http.Handler {
+// sharedFileHandler serves what ids name. One file is at "/" only, as Tailscale's serve does for a single file
+// (ipn/ipnlocal/serve.go serveFileOrDirectory), with ranges and conditional requests from ServeContent. One folder, and
+// several files and folders, are pages (folder_origin.go).
+func sharedFileHandler(root string, ids []string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "Method not allowed.", http.StatusMethodNotAllowed)
 			return
 		}
-		folder, entry, err := inbox.OpenFolder(root, id)
+		if len(ids) != 1 {
+			serveSharedItems(w, r, root, ids)
+			return
+		}
+		folder, entry, err := inbox.OpenFolder(root, ids[0])
 		if err == nil {
 			defer folder.Close()
 			serveSharedFolder(w, r, folder, entry.Name)
@@ -75,7 +81,7 @@ func sharedFileHandler(root, id string) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		handle, file, err := inbox.Open(root, id)
+		handle, file, err := inbox.Open(root, ids[0])
 		serveSharedFile(w, r, handle, file, err)
 	})
 }

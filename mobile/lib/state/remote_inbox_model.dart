@@ -23,7 +23,7 @@ class RemoteInboxModel extends ChangeNotifier {
   String errorCode = '';
   String query = '';
 
-  /// The files picked for a delete.
+  /// The files and folders picked to share, send or delete together.
   final selected = <String>{};
   int _load = 0;
   bool _busy = false;

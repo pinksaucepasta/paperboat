@@ -194,10 +194,18 @@ abstract class Core {
     List<String> fileIds,
   );
 
-  /// A link anyone (`public`) or only the signed-in owner (`private`) can open, for [lifetimeHours] hours.
+  /// Has the machine send files and folders to [destinationId] itself; with [sendId], says how far they are.
+  Future<InboxSends> machineInboxSend(
+    String machineId,
+    List<String> fileIds,
+    String destinationId, {
+    String sendId = '',
+  });
+
+  /// One link that anyone (`public`) or only the signed-in owner (`private`) can open, for [lifetimeHours] hours.
   Future<ShareLink> machineInboxShare(
     String machineId,
-    String fileId, {
+    List<String> fileIds, {
     required String accessMode,
     required int lifetimeHours,
   });

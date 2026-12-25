@@ -211,3 +211,23 @@ test("many machines are asked over a bounded number of connections", async () =>
   expect(log.opened).toHaveLength(40)
   expect(log.left.length).toBeGreaterThanOrEqual(34) // at most six are kept
 })
+
+test("a folder is read to the size its first range names, and a file inside it by its path", async () => {
+  const size = 2 * MiB + 5
+  const { steps } = fixture(size)
+  const asked: Omit<MachineRequest, "action">[] = []
+  const read: typeof steps.read = (machine, workspace, ask) => (asked.push(ask), steps.read(machine, workspace, ask))
+  const folder = { id: "0123456789abcdef", name: "photos", size: 0, folder: true }
+  const source = { machineId: "machine_1", workspace: "personal", file: folder }
+  const totals: number[] = []
+  const whole = await inboxDownload(source, (_, total) => totals.push(total), { ...steps, read }).run()
+  expect(await intact(whole.blob, size)).toBe(true)
+  expect(new Set(totals)).toEqual(new Set([size]))
+  expect(asked.every((ask) => !("path" in ask))).toBe(true)
+  asked.length = 0
+  await inboxDownload({ ...source, file: { ...folder, size }, path: "2026/a b.jpg" }, () => undefined, {
+    ...steps,
+    read,
+  }).run()
+  expect(asked.length > 0 && asked.every((ask) => ask.path === "2026/a b.jpg")).toBe(true)
+})

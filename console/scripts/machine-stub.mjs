@@ -18,6 +18,7 @@ export const machineTicket = (machine_id) => ({
 })
 
 /** `inbox`: the files each machine lists (`{ id, name, size, received_at }`), by machine id. A file reads as `content[id]`, else as zeros.
+ *  A folder has `folder: true` and `tree`: its listings by the path inside it, "" for itself. A send to another machine arrives at once.
  *  `terminals`: what each machine says about its terminals, by machine id and terminal id, after `delay` ms;
  *  `sends`: the files (`{ basename, size, sha256 }`) of sends to the account's machines, by request id. */
 export const stubMachines = (context, answers) =>
@@ -51,10 +52,19 @@ function worker({ inbox = {}, content = {}, terminals = {}, sends = {}, delay = 
       )
       return { id: connection_id }
     },
-    machineRequest: async ([connection, { action, file_id, session_ids = [], lists, grant }]) => {
+    machineRequest: async ([connection, { action, file_id, path = "", session_ids = [], lists, grant }]) => {
       const machine = machines.get(connection)
       const files = inbox[machine] ?? []
-      if (action === "inbox-list") return { result: { items: files, total: files.length } }
+      if (action === "inbox-list" && file_id) {
+        const items = files.find((file) => file.id === file_id)?.tree?.[path]
+        return items ? { result: { items, total: items.length } } : missing
+      }
+      if (action === "inbox-list")
+        return { result: { items: files.map((file) => ({ ...file, tree: undefined })), total: files.length } }
+      if (action === "inbox-send") {
+        const size = files.find((file) => file.id === file_id)?.size
+        return size === undefined ? missing : { result: { state: "sent", sent: size, size } }
+      }
       if (action === "terminal-details") {
         if (grant !== `grant ${machine}`)
           return { error: "not_found_or_forbidden", message: "This grant is not for this machine." }
@@ -82,10 +92,15 @@ function worker({ inbox = {}, content = {}, terminals = {}, sends = {}, delay = 
       inbox[machine] = files.filter((file) => file.id !== file_id)
       return { result: {} }
     },
-    machineRead: ([connection, { file_id, offset = 0, length }]) => {
-      const file = (inbox[machines.get(connection)] ?? []).find((one) => one.id === file_id)
+    machineRead: ([connection, { file_id, path, offset = 0, length }]) => {
+      const found = (inbox[machines.get(connection)] ?? []).find((one) => one.id === file_id)
+      const at = path?.lastIndexOf("/") ?? -1
+      const file = path
+        ? found?.tree?.[path.slice(0, Math.max(at, 0))]?.find((one) => one.name === path.slice(at + 1))
+        : found
       if (!file) return missing
-      const text = content[file_id] && new TextEncoder().encode(content[file_id])
+      const stored = content[path ? `${file_id}/${path}` : file_id]
+      const text = stored && new TextEncoder().encode(stored)
       const size = text ? text.length : file.size
       const data = text ? text.slice(offset, offset + length) : new Uint8Array(Math.min(length, size - offset))
       return { result: { name: file.name, size, etag: '"stub"', offset, length: data.length }, data }
