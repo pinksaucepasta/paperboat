@@ -244,6 +244,21 @@ class TUFWorkflowSignerTest(unittest.TestCase):
         for name in ("release.yml", "tuf-refresh.yml"):
             self.assertIn(count, (ROOT / ".github/workflows" / name).read_text(), name)
 
+    # Every release adds versions/<version>.json for pbh: counted as a pb target, it stopped the renewal of the signatures.
+    def test_refresh_and_rollout_read_only_pbs_targets(self):
+        targets = {f"pb-{number}": {"custom": {"version": "2026.12.25.1"}} for number in range(5)}
+        targets |= {name: {"custom": {}} for name in ("versions/2026.12.25.1.json", "selfhost/2026.12.25.1/bundle.tar.gz",
+                                                      "next/selfhost/2026.12.26.1/bundle.tar.gz", "next/pb-0")}
+        for name in ("tuf-refresh", "tuf-rollout"):
+            workflow = (ROOT / f".github/workflows/{name}.yml").read_text()
+            script = re.search(r"release_version=\$\(python3 - \S+ <<'PY'\n(.*?)\n *PY\n", workflow, re.S)
+            self.assertIsNotNone(script, name)
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "targets.json"
+                path.write_text(json.dumps({"signed": {"targets": targets}}))
+                result = subprocess.run([sys.executable, "-", str(path)], input=textwrap.dedent(script.group(1)), capture_output=True, text=True, timeout=20)
+            self.assertEqual((result.returncode, result.stdout.strip()), (0, "2026.12.25.1"), f"{name}: {result.stderr}")
+
     def test_publication_and_refresh_authorize_the_configured_online_secret(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
