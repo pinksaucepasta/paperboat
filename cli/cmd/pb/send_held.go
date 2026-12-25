@@ -180,6 +180,8 @@ func waitingWords(r api.TeamInboxRequest, thisMachine string) string {
 		return "waiting: nobody who may send files to " + destination + " is signed in to pb on " + holder + "; run `pb login` there"
 	case "destination_offline":
 		return "waiting on " + holder + " until " + destination + " is back online"
+	case "destination_starting":
+		return "waiting on " + holder + " until Paperboat has started on " + destination
 	case "delivering":
 		return "on its way to " + destination
 	}

@@ -226,7 +226,7 @@ func TestPostgresHeldUntilTheComputerTakesFiles(t *testing.T) {
 		t.Fatalf("create = %+v, %v", r, err)
 	}
 	f.keep(r, mine)
-	if waiting, state := f.waiting(r.RequestID), f.state(f.source, r.RequestID); waiting != "destination_offline" || state != HeldWaits {
+	if waiting, state := f.waiting(r.RequestID), f.state(f.source, r.RequestID); waiting != "destination_starting" || state != HeldWaits {
 		t.Errorf("before it takes files: %q, the holder does %q", waiting, state)
 	}
 	woken := f.woken(f.source)

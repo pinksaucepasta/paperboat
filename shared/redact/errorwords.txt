@@ -1866,6 +1866,7 @@ destination_machine_id
 destination_machine_name
 destination_offline
 destination_removed
+destination_starting
 destination_storage_full
 destination_target
 destination_write_failed

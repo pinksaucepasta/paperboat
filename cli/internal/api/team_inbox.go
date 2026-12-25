@@ -19,7 +19,8 @@ type TeamInboxRequest struct {
 	StoredUploaded bool `json:"stored_uploaded"`
 	Stored         bool `json:"stored"`
 	// HeldMachineID is the machine that keeps a stored send's sealed files when no storage does, and Waiting why they have
-	// not arrived: uploading, approval, holder_offline, holder_signed_out, destination_offline or delivering.
+	// not arrived: uploading, approval, holder_offline, holder_signed_out, destination_offline, destination_starting
+	// or delivering.
 	HeldMachineID          string `json:"held_machine_id,omitempty"`
 	HeldMachineName        string `json:"held_machine_name,omitempty"`
 	Waiting                string `json:"waiting,omitempty"`

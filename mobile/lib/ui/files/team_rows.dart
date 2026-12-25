@@ -134,6 +134,8 @@ String _pauseText(ServerTransfer t) => switch (t.pauseReason) {
     'Nobody who may send files to ${t.destinationName} is signed in to pb on ${t.holderName}. Run pb login there.',
   'waiting_destination_offline' =>
     'Waiting on ${t.holderName} for ${t.destinationName}. ${t.holderName} must be on when ${t.destinationName} comes back.',
+  'waiting_destination_starting' =>
+    'Waiting on ${t.holderName} until Paperboat has started on ${t.destinationName}.',
   'waiting_delivering' => 'On its way from ${t.holderName}.',
   'waiting_storage' => 'Waiting in storage for ${t.destinationName}.',
   'no_eligible_path' => 'Waiting for a direct connection or your relay. These machines can’t connect directly and you have no relay of your own.',

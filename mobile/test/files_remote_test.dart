@@ -177,6 +177,15 @@ void main() {
           state: ServerTransferState.paused,
           pauseReason: 'waiting_destination_offline',
         ),
+        const ServerTransfer(
+          id: 's4',
+          files: [(name: 'plan.pdf', size: 1)],
+          totalBytes: 1,
+          destinationName: 'desk',
+          holderName: 'pi',
+          state: ServerTransferState.paused,
+          pauseReason: 'waiting_destination_starting',
+        ),
       ];
     await pumpApp(tester, core);
     await openFiles(tester);
@@ -185,6 +194,10 @@ void main() {
       find.text(
         'Waiting on pi for laptop. pi must be on when laptop comes back.',
       ),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Waiting on pi until Paperboat has started on desk.'),
       findsOneWidget,
     );
     expect(

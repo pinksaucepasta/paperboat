@@ -200,7 +200,12 @@ class _PickerState extends State<_Picker> {
         if (m.id != widget.from) m,
     ];
     final shown = [
-      for (final m in _order.of(others, ready: _ready))
+      for (final m in _order.of(
+        others,
+        ready: _ready,
+        // Not whether something can keep the files: that changes meanwhile.
+        can: widget.onSend == null ? null : (m) => m.canReceiveLater,
+      ))
         if (m.alias.toLowerCase().contains(needle) &&
             _tags.every(m.tags.contains))
           m,
