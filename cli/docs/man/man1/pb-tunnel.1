@@ -2,27 +2,77 @@
 .TH "PB-TUNNEL" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-tunnel - Share a port on an address that stays the same
+pb-tunnel - Share a local app, and manage every link you made
 
 
 .SH SYNOPSIS
-\fBpb tunnel [flags]\fP
+\fBpb tunnel [port|url|path] [flags]\fP
 
 
 .SH DESCRIPTION
-Manage durable tunnels. A durable tunnel keeps its address, routes, domains and access rules across sessions and restarts; manage it with create, list,
-show, route, domain, policy, pause, resume and delete. In a terminal, pb tunnel
-with no subcommand opens the share screen: the apps on this computer and every link.
+Share a local app: pb tunnel 3000 gives port 3000 a public address that works at once and ends with this command (Ctrl+C).
+pb 3000 is short for it. The target is a port (3000 means http://127.0.0.1:3000), an http, https, h2c or tcp URL (http and https
+default to ports 80 and 443; a path opens the printed link there), or an absolute Unix socket path (also written unix:///path).
+In a terminal, pb tunnel alone opens the share screen: the apps on this computer and every link you made.
 
 .PP
-For a link that ends by itself use pb preview; pb preview make-permanent turns it into a tunnel
-at the same address.
+It is public unless your workspace's policy sets another default (default_access). On the
+Free plan a public tunnel is open only to you and the people you add, who sign in. --public,
+--private (only you) and --team (teammates you grant) choose for this
+one, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
+link stays up, at most 24h. --domain serves it at a
+verified custom domain too, and waits up to 15 minutes for its certificate. --host-header sends a
+different Host to the app, for servers that allow-list one (a bare name without a port).
 
 .PP
-With --json, this command group lists its available commands.
+To keep it without the terminal, --background hands it to this computer's background service and returns once it is ready; it
+runs until pb tunnel delete (or --ttl) or until the computer restarts. For an address that stays, use pb tunnel create, or
+pb tunnel make-permanent to keep the link you already have.
+
+.PP
+The commands below work on every tunnel, whichever way it was made.
+
+.PP
+JSON output is supported with --json.
 
 
 .SH OPTIONS
+\fB--public\fP[=false]
+	let anyone with the link open it (on Free, only you and the people you add)
+
+.PP
+\fB--private\fP[=false]
+	only you can open it
+
+.PP
+\fB--team\fP[=false]
+	teammates you grant access can open it
+
+.PP
+\fB--allow\fP=[]
+	let these people open it too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)
+
+.PP
+\fB--ttl\fP=0s
+	how long the link stays up, such as 30m or 24h; without it, until you stop or delete it
+
+.PP
+\fB--domain\fP=[]
+	serve it at this verified custom domain too (repeatable)
+
+.PP
+\fB--host-header\fP=""
+	send this Host to the app instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)
+
+.PP
+\fB--background\fP[=false]
+	hand it to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; pb tunnel create makes one that stays)
+
+.PP
+\fB--json\fP[=false]
+	print the tunnel as JSON
+
+.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for tunnel
 
@@ -30,10 +80,6 @@ With --json, this command group lists its available commands.
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
 \fB--config\fP=""
 	path to the CLI config file
-
-.PP
-\fB--json\fP[=false]
-	print machine-readable JSON
 
 .PP
 \fB--no-customization\fP[=false]
@@ -50,11 +96,14 @@ With --json, this command group lists its available commands.
 
 .SH EXAMPLE
 .EX
+  pb tunnel 3000
+  pb tunnel https://127.0.0.1:8443 --private --ttl 2h
+  pb tunnel 3000 --host-header myapp.test
+  pb tunnel 3000 --background --json
   pb tunnel create web 8080
   pb tunnel list
-  pb tunnel status web
 .EE
 
 
 .SH SEE ALSO
-\fBpb(1)\fP, \fBpb-tunnel-access(1)\fP, \fBpb-tunnel-address(1)\fP, \fBpb-tunnel-create(1)\fP, \fBpb-tunnel-delete(1)\fP, \fBpb-tunnel-doctor(1)\fP, \fBpb-tunnel-domain(1)\fP, \fBpb-tunnel-extend(1)\fP, \fBpb-tunnel-inspect(1)\fP, \fBpb-tunnel-ip-rules(1)\fP, \fBpb-tunnel-list(1)\fP, \fBpb-tunnel-logs(1)\fP, \fBpb-tunnel-pause(1)\fP, \fBpb-tunnel-policy(1)\fP, \fBpb-tunnel-rename(1)\fP, \fBpb-tunnel-replay(1)\fP, \fBpb-tunnel-resume(1)\fP, \fBpb-tunnel-route(1)\fP, \fBpb-tunnel-show(1)\fP, \fBpb-tunnel-status(1)\fP
+\fBpb(1)\fP, \fBpb-tunnel-access(1)\fP, \fBpb-tunnel-address(1)\fP, \fBpb-tunnel-create(1)\fP, \fBpb-tunnel-delete(1)\fP, \fBpb-tunnel-doctor(1)\fP, \fBpb-tunnel-domain(1)\fP, \fBpb-tunnel-extend(1)\fP, \fBpb-tunnel-inspect(1)\fP, \fBpb-tunnel-ip-rules(1)\fP, \fBpb-tunnel-key(1)\fP, \fBpb-tunnel-list(1)\fP, \fBpb-tunnel-logs(1)\fP, \fBpb-tunnel-make-permanent(1)\fP, \fBpb-tunnel-pause(1)\fP, \fBpb-tunnel-policy(1)\fP, \fBpb-tunnel-rename(1)\fP, \fBpb-tunnel-replay(1)\fP, \fBpb-tunnel-resume(1)\fP, \fBpb-tunnel-route(1)\fP, \fBpb-tunnel-show(1)\fP, \fBpb-tunnel-status(1)\fP

@@ -18,6 +18,7 @@ func TestPairingRefusalsKeepTheServerReason(t *testing.T) {
 	}{
 		{"machine_name_conflict", "A machine with this alias already exists in this ownership scope. Choose another alias.", func(err error) bool { return errors.Is(err, ErrMachineNameTaken) }},
 		{"machine_identity_conflict", "This machine identity belongs to another account.", func(err error) bool { return errors.Is(err, ErrMachineOtherAccount) }},
+		{"team_sso_required", "This team requires signing in through your company's SSO.", func(err error) bool { return errors.Is(err, ErrTeamSSORequired) }},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			workspace, err := filepath.EvalSymlinks(t.TempDir())

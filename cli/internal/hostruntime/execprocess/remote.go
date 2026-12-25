@@ -22,7 +22,7 @@ type remoteRequest struct {
 	TransactionID      string
 	OperationID        string
 	Request            *Request
-	Record             *recordings.StartRequest // start: WithRecording's request, beside the Request
+	Record             *recordings.StartRequest // start: recordings.WithRequest's request, beside the Request
 	From               uint64
 	Data               []byte `json:"-"` // the frame payload
 	Offset             uint64 // stdin byte offset of Data (write_at) or of the end of stdin (close_input_at)
@@ -89,7 +89,7 @@ func (m *RemoteManager) invokeBounded(op string, request remoteRequest) (remoteR
 }
 
 func (m *RemoteManager) Start(ctx context.Context, request Request) (ExecutionService, bool, error) {
-	out, err := m.invoke(ctx, "start", remoteRequest{Request: &request, ManagedEnvironment: LaunchEnvironment(ctx), Record: RecordingRequest(ctx)})
+	out, err := m.invoke(ctx, "start", remoteRequest{Request: &request, ManagedEnvironment: LaunchEnvironment(ctx), Record: recordings.RequestFrom(ctx)})
 	if err != nil {
 		return nil, false, err
 	}
@@ -326,7 +326,7 @@ func (s *RemoteServer) Call(ctx context.Context, op string, body []byte) ([]byte
 		if request.Request == nil {
 			return nil, ErrInvalid
 		}
-		e, replay, err := s.Manager.Start(WithRecording(WithLaunchEnvironment(ctx, request.ManagedEnvironment), request.Record), *request.Request)
+		e, replay, err := s.Manager.Start(recordings.WithRequest(WithLaunchEnvironment(ctx, request.ManagedEnvironment), request.Record), *request.Request)
 		if err != nil {
 			return nil, err
 		}

@@ -108,19 +108,80 @@ func TestSendWithNoBytesEndsAtItsBound(t *testing.T) {
 func TestSendThatCommittedBytesIsNotCutAtTheNoDataBound(t *testing.T) {
 	var cut atomic.Bool
 	override(t, &sendStart, 300*time.Millisecond)
-	override(t, &sendBatch, func(ctx context.Context, native *filetransfer.NativeClient, _, _ string, _ []filetransfer.Source) error {
+	override(t, &sendBatch, func(ctx context.Context, native *filetransfer.NativeClient, _, _ string, _ []filetransfer.Source) ([]string, error) {
 		native.Committed("ft_1", 1<<20)
 		select {
 		case <-ctx.Done():
 			cut.Store(true)
-			return ctx.Err()
+			return nil, ctx.Err()
 		case <-time.After(900 * time.Millisecond):
-			return nil
+			return []string{"/home/a/Paperboat Inbox/photo.jpg"}, nil
 		}
 	})
 	p := startBoundSend(t, false)
-	waitTransfer(t, p, "done")
+	done := waitTransfer(t, p, "done")
+	if paths := fmt.Sprint(done["paths"]); paths != "[/home/a/Paperboat Inbox/photo.jpg]" {
+		t.Fatalf("done = %v", done)
+	}
 	if cut.Load() {
 		t.Fatal("the send was cancelled at the no-data bound after it committed bytes")
+	}
+}
+
+// Files for many machines: a few sends run at once, the next starts when one ends, and none is refused.
+func TestSendsToManyMachinesTakeTurns(t *testing.T) {
+	const machines = maxSends + 5
+	c, ap := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		id, isMachine := strings.CutPrefix(r.URL.Path, "/v1/machines/")
+		switch {
+		case r.Method == http.MethodGet && isMachine && !strings.Contains(id, "/"):
+			fmt.Fprint(w, `{"data":`+strings.ReplaceAll(boundMachine, "mch_1", id)+`}`)
+		case r.URL.Path == "/v1/team-inbox/send-mode":
+			fmt.Fprint(w, `{"data":{"own":true}}`)
+		case r.URL.Path == "/v1/sends/prepare":
+			body, _ := io.ReadAll(r.Body)
+			for i := range machines {
+				if id := fmt.Sprintf("mch_%d", i+1); strings.Contains(string(body), `"`+id+`"`) {
+					fmt.Fprint(w, `{"data":`+strings.ReplaceAll(boundPrepared, "mch_1", id)+`}`)
+				}
+			}
+		default:
+			fmt.Fprint(w, `{"data":{}}`)
+		}
+	})
+	override(t, &prepareSendLease, func(context.Context, *session, resolver.ConnectInfo, string) (tunnel.DirectTransferStreamOpener, error) {
+		return silentLease{}, nil
+	})
+	var running atomic.Int32
+	var tooMany atomic.Bool
+	next := make(chan struct{})
+	override(t, &sendBatch, func(ctx context.Context, _ *filetransfer.NativeClient, _, _ string, _ []filetransfer.Source) ([]string, error) {
+		if running.Add(1) > maxSends {
+			tooMany.Store(true)
+		}
+		defer running.Add(-1)
+		select {
+		case <-next:
+			return []string{"/x/photo.jpg"}, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	})
+	for i := range machines {
+		transferID(t)(c.SendFiles(fmt.Sprintf("mch_%d", i+1), fmt.Sprintf(`[{"fd":%d,"name":"photo.jpg","size":5}]`, detachedFD(t, "photo.jpg", "hello"))))
+	}
+	for range machines - maxSends {
+		if waiting := waitTransfer(t, &ap.eventPlatform, "waiting"); waiting["message"] != "Waiting for other sends to finish." {
+			t.Fatalf("waiting = %v", waiting)
+		}
+	}
+	for range machines {
+		next <- struct{}{}
+	}
+	for range machines {
+		waitTransfer(t, &ap.eventPlatform, "done")
+	}
+	if tooMany.Load() {
+		t.Fatalf("more than %d sends ran at once", maxSends)
 	}
 }

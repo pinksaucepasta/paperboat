@@ -173,8 +173,11 @@ func (c *webSocketConnection) Write(data []byte) (int, error) {
 
 func (c *webSocketConnection) WriteStructured(frame protocol.Frame) error {
 	encoded, err := json.Marshal(frame)
-	if err != nil || len(encoded) > protocol.MaxStructuredFrame {
+	if err != nil {
 		return err
+	}
+	if len(encoded) > protocol.MaxStructuredFrame {
+		return &protocol.Error{Code: protocol.Oversized}
 	}
 	return c.connection.Write(c.ctx, websocket.MessageText, encoded)
 }

@@ -85,7 +85,7 @@ func TestTunnelCreateHandlerRefusesAnythingTheCredentialDoesNotName(t *testing.T
 		return api.TunnelMutation{}, nil
 	}
 	for name, change := range map[string]func(*auth.Claims){
-		"another class":      func(c *auth.Claims) { c.CredentialClass = "preview_launch" },
+		"another class":      func(c *auth.Claims) { c.CredentialClass = "file_transfer" },
 		"another machine":    func(c *auth.Claims) { c.MachineID = "machine_2" },
 		"another operation":  func(c *auth.Claims) { c.OperationID = "operation_2" },
 		"another request":    func(c *auth.Claims) { c.IdempotencyKey = "key_2" },

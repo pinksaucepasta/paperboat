@@ -129,7 +129,7 @@ func TestAccessSessionDropsOnlyItsOwnPairsDocumentsOnPostgres(t *testing.T) {
 				t.Fatalf("after session %s, %s's grant is %t, want %t", step.name, id, !step.granted, step.granted)
 			}
 		}
-		fresh, err := service.buildPolicy(ctx, request(third), nil, time.Now().UTC())
+		fresh, err := service.buildPolicy(ctx, service.store.SQL(), request(third), nil, time.Now().UTC())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -190,7 +190,7 @@ func TestOneComputersSessionsDoNotPushOutAnothersOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := service.buildPolicy(ctx, NetworkConfigRequest{OperationID: "sb_config", UserID: account, EndpointID: host, Authority: AuthorityUntilRevoked}, nil, time.Now().UTC())
+	doc, err := service.buildPolicy(ctx, service.store.SQL(), NetworkConfigRequest{OperationID: "sb_config", UserID: account, EndpointID: host, Authority: AuthorityUntilRevoked}, nil, time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}

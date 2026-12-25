@@ -59,7 +59,13 @@ const endpointPublishInterval = time.Minute
 // the latest set differs from the delivered one it is published now if the last publication is older than $5
 // seconds, else held back until then (endpoints_due_at); a set equal to the delivered one clears a held-back one.
 // NULL and an empty set are the same set. The delivered set's change publishes peer_network (migration 186).
-const endpointsUpdate = `UPDATE paperboat.peer_network_identities SET config_generation=config_generation+CASE WHEN $7::bool THEN 1 ELSE 0 END,updated_at=$1,
+//
+// Once a team its relay grants depend on is lost (relay_teams), the endpoint gets a new generation in any case, the first one
+// the relays accept, and starts without teams. The moved relay generation also makes every server build its documents anew
+// (meshSignal).
+const endpointsUpdate = `UPDATE paperboat.peer_network_identities SET config_generation=CASE WHEN ` + relayTeamLost + ` THEN greatest(config_generation,relay_revocation_generation)+1 WHEN $7::bool THEN config_generation+1 ELSE config_generation END,updated_at=$1,
+ relay_revocation_generation=CASE WHEN ` + relayTeamLost + ` THEN greatest(config_generation,relay_revocation_generation)+1 ELSE relay_revocation_generation END,
+ relay_teams=CASE WHEN ` + relayTeamLost + ` THEN '{}' ELSE relay_teams END,
  endpoints=coalesce($4::text[],endpoints),
  published_endpoints=CASE WHEN ` + endpointsDiffer + ` AND ` + endpointsOpen + ` AND NOT ` + endpointsVanish + ` THEN coalesce($4::text[],endpoints) ELSE published_endpoints END,
  endpoints_published_at=CASE WHEN ` + endpointsDiffer + ` AND ` + endpointsOpen + ` AND NOT ` + endpointsVanish + ` THEN $1 ELSE endpoints_published_at END,
@@ -70,6 +76,7 @@ const endpointsUpdate = `UPDATE paperboat.peer_network_identities SET config_gen
  WHERE user_id=$2 AND endpoint_id=$3 RETURNING config_generation`
 
 const (
+	relayTeamLost   = `(relay_teams<>'{}' AND paperboat.relay_team_lost(user_id,endpoint_id,relay_teams,'0'))`
 	endpointsDiffer = `coalesce($4::text[],endpoints,'{}') IS DISTINCT FROM coalesce(published_endpoints,'{}')`
 	endpointsOpen   = `(endpoints_published_at IS NULL OR coalesce(published_endpoints,'{}')='{}' OR endpoints_published_at<=$1::timestamptz-make_interval(secs=>$5))`
 	// endpointsVanish: the latest set is empty over a delivered one that is not. A replaced carrier reports no candidate
@@ -137,5 +144,11 @@ func configurationClaims(issuer string, now, expiry time.Time, generation int64,
 	return out.ForCapVersion(capVersion)
 }
 
-// generationBump allocates the next configuration generation of an endpoint whose answer turned out to have changed.
-const generationBump = `UPDATE paperboat.peer_network_identities SET config_generation=config_generation+1 WHERE user_id=$1 AND endpoint_id=$2 RETURNING config_generation`
+// recordRelayTeams names teams on the endpoint's row before a grant that depends on them is signed. A name only goes with the
+// grants made under it (endpointsUpdate, teams.fenceDepartingRelayTx): a later answer without the team ends no earlier grant.
+const recordRelayTeams = `UPDATE paperboat.peer_network_identities SET ` + addRelayTeams + ` WHERE user_id=$1 AND endpoint_id=$2 AND NOT relay_teams @> $3::text[]`
+const addRelayTeams = `relay_teams=ARRAY(SELECT DISTINCT unnest(relay_teams||$3::text[]))`
+
+// generationBump allocates the next configuration generation of an endpoint whose answer turned out to have changed. It
+// names the answer's teams again: another server may have ended the earlier grants, and with them the names, meanwhile.
+const generationBump = `UPDATE paperboat.peer_network_identities SET config_generation=config_generation+1,` + addRelayTeams + ` WHERE user_id=$1 AND endpoint_id=$2 RETURNING config_generation`

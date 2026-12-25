@@ -13,6 +13,7 @@ import (
 
 type SQLResolver struct {
 	AdmissionLifetime time.Duration
+	store             *db.DB
 	database          *sql.DB
 	now               func() time.Time
 	sessions          sessionGate
@@ -22,7 +23,7 @@ func NewSQLResolver(database *db.DB) (*SQLResolver, error) {
 	if database == nil || database.SQL() == nil {
 		return nil, ErrInvalid
 	}
-	return &SQLResolver{database: database.SQL(), now: func() time.Time { return time.Now().UTC() }}, nil
+	return &SQLResolver{store: database, database: database.SQL(), now: func() time.Time { return time.Now().UTC() }}, nil
 }
 
 // ResolveNativePrivate authorizes an explicit machine service, published LAN service or exit target independently

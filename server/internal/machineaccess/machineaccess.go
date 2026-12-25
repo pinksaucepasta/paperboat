@@ -5,9 +5,11 @@ package machineaccess
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -30,6 +32,7 @@ func WorkspaceTeam(ctx context.Context) (bool, sql.NullString) {
 
 // ForCapability is the one machine authorization of terminal, exec, managed SSH and
 // files. A request made with an API token is also held to the token's scope (PLAN F18-06).
+// sql.ErrNoRows is a machine the account may not use so, teams.ErrSSORequired one it may after its team's SSO sign-in.
 func ForCapability(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.GetUserMachineForCapabilityParams) (dbsqlc.UserMachine, error) {
 	var row dbsqlc.UserMachine
 	var err error
@@ -42,12 +45,29 @@ func ForCapability(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.GetUserMach
 		})
 	}
 	if err != nil {
-		return row, err
+		return row, Refusal(ctx, q, in, err)
 	}
 	if err := HeldToCredential(ctx, q, row.ID, in.Capability); err != nil {
 		return dbsqlc.UserMachine{}, err
 	}
 	return row, nil
+}
+
+// Refusal is err of a query that gives in's machine only to an account that may use it so. No row because the team's SSO
+// sign-in is due is teams.ErrSSORequired: the person is told to sign in. Any other missing row stays "no such machine".
+func Refusal(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.GetUserMachineForCapabilityParams, err error) error {
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	workspaceSet, teamID := WorkspaceTeam(ctx)
+	decision, reasonErr := q.MachineAccessDecision(ctx, dbsqlc.MachineAccessDecisionParams{Actor: in.UserID, Machine: in.ID, Capability: in.Capability, ScopeSet: workspaceSet, ScopeTeam: teamID})
+	if reasonErr != nil {
+		return reasonErr
+	}
+	if decision.Reason == "team_sso_required" {
+		return teams.ErrSSORequired
+	}
+	return err
 }
 
 // HeldToCredential refuses a machine action the request's own credential does not cover: an API token's scope or a

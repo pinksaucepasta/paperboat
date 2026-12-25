@@ -32,7 +32,11 @@ export const identityQuery = (team: string) =>
 
 /** A one-time Admin Portal link; it returns to /team?team=<id>&tab=security. */
 export const openPortal = (team: string, intent: PortalIntent) =>
-  api<Data<"/v1/teams/{team_id}/identity/portal", "post">>(`${path(team)}/portal`, { method: "POST", headers: json, body: JSON.stringify({ intent }) })
+  api<Data<"/v1/teams/{team_id}/identity/portal", "post">>(`${path(team)}/portal`, {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ intent }),
+  })
 
 export type SsoChange = { required?: boolean; confirm?: string; session_seconds?: number; jit?: boolean }
 
@@ -74,5 +78,11 @@ export function providerName(type: string): string {
     GoogleWorkspace: "Google Workspace",
   }
   // Vendor names keep their own spelling (OneLogin, JumpCloud); only the protocol is set apart.
-  return known[type] ?? type.replace(/V\d_\d$/, "").replace(/(SAML|OIDC|SCIM|OAuth)$/, " $1").trim()
+  return (
+    known[type] ??
+    type
+      .replace(/V\d_\d$/, "")
+      .replace(/(SAML|OIDC|SCIM|OAuth)$/, " $1")
+      .trim()
+  )
 }

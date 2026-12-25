@@ -52,7 +52,7 @@ func TestInspectorOnlyNativeCrossAccount(t *testing.T) {
 	}
 
 	defer session.Close()
-	header, err := streamauth.NewNativePrivate("inspector_op", "inspector", "inspector_stream", "credential_inspector", time.Now().Add(time.Minute), 4096, []byte(`{"resource_kind":"preview","resource_id":"preview_test","route_id":"preview_test","action":"inspect"}`))
+	header, err := streamauth.NewNativePrivate("inspector_op", "inspector", "inspector_stream", "credential_inspector", time.Now().Add(time.Minute), 4096, []byte(`{"resource_kind":"tunnel","resource_id":"tunnel_test","route_id":"tunnel_test","action":"inspect"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

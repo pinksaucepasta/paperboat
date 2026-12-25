@@ -32,11 +32,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
-	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/prompt"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )
@@ -252,13 +252,15 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 			set(commandNativeExit, current)
 			continue
 		case *tunnel.RemoteExecError:
+			if wire.StartRefusal(owner.Code) {
+				set(commandRejected, current) // --record asked for a recording the machine could not start
+				continue
+			}
 			switch owner.Code {
 			case "exec_timeout":
 				set(commandDeadline, current)
 			case "exec_canceled", "canceled":
 				set(commandCanceled, current)
-			case wire.ErrorUnavailable:
-				set(commandRejected, current) // --record asked for a recording the machine could not start
 			case "environment_unavailable", "exec_result_unavailable", "exec_failed", "exec_start_failed", "exec_start_uncertain", "exec_cancel_failed", "exec_wait_failed", "exec_already_running", "failed":
 				set(commandOperational, current)
 			default:
@@ -289,7 +291,7 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 				remaining = append(remaining, causeFrame{err: owner.cause, status: frame.status})
 			}
 			continue
-		case *recordingReplayFailure, *envHostRefreshFailure:
+		case *recordingFailure, *envHostRefreshFailure:
 			set(commandOperational, current)
 			if wrapper, ok := current.(interface{ Unwrap() error }); ok {
 				if child := wrapper.Unwrap(); child != nil {
@@ -531,7 +533,7 @@ func soleCommandOwner(err error) error {
 			return err
 		}
 		switch err.(type) {
-		case *sessionauth.CredentialFailure, accessTunnelCauseError, *filetransfer.LimitError, destinationStorageFullError, destinationFileTooLargeError, destinationBusyError, destinationGoneError, *sshTargetNotReadyError, *hostinstall.SuppliedExecutableError, *windowsbuild.UnsupportedWindowsError, *accessMachineStepError, commandRejection, *envCommandFailure, *envHostRefreshFailure, *recordingReplayFailure, setupFailureError, machineReplacementError, commandPreparationFailure, *api.APIError, *localapi.RemoteError, *TunnelCreateExistingError, *TunnelCreateChangedError, *TunnelOperationOutcomeError, *TunnelOperationWaitTimeoutError, uninstallCleanupError, freshResetCleanupError, preferenceLoadFailure, usageError, unsupportedJSONOutputError, managedssh.NativeExitError, managedssh.NativeLaunchError, exitCodeError, daemoncmd.ExitCodeError, adminclient.RerunExit, *adminclient.Refusal, jsonFailureExitCodeError, *sshDialError, *managedssh.RefusedError:
+		case *sessionauth.CredentialFailure, accessTunnelCauseError, *filetransfer.LimitError, destinationStorageFullError, destinationFileTooLargeError, destinationBusyError, destinationGoneError, *sshTargetNotReadyError, *hostinstall.SuppliedExecutableError, *windowsbuild.UnsupportedWindowsError, *accessMachineStepError, commandRejection, *envCommandFailure, *envHostRefreshFailure, *recordingFailure, setupFailureError, machineReplacementError, commandPreparationFailure, *api.APIError, *localapi.RemoteError, *TunnelCreateExistingError, *TunnelCreateChangedError, *TunnelOperationOutcomeError, *TunnelOperationWaitTimeoutError, uninstallCleanupError, freshResetCleanupError, preferenceLoadFailure, usageError, unsupportedJSONOutputError, managedssh.NativeExitError, managedssh.NativeLaunchError, exitCodeError, daemoncmd.ExitCodeError, adminclient.RerunExit, *adminclient.Refusal, jsonFailureExitCodeError, *sshDialError, *managedssh.RefusedError:
 			return err
 		}
 		wrapper, ok := err.(interface{ Unwrap() error })

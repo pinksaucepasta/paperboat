@@ -82,7 +82,7 @@ func TestCovHostCmdRunServiceCommandBadArgCount(t *testing.T) {
 	covHostCmdSwapInstallSeams(t, rec)
 	for _, args := range [][]string{nil, {}, {"install", "extra"}} {
 		err := runServiceCommand(context.Background(), args, strings.NewReader(covHostCmdValidServiceRequestJSON()), io.Discard, io.Discard)
-		if _, usage := err.(serviceUsageError); !usage || err.Error() != "usage: __runtime-service install|uninstall|browser-domain|reload" {
+		if _, usage := err.(serviceUsageError); !usage || err.Error() != "usage: __runtime-service install|uninstall|reload" {
 			t.Fatalf("args %v: err=%v, want the usage error", args, err)
 		}
 	}

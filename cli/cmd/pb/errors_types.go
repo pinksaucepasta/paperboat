@@ -62,7 +62,7 @@ type preferenceLoadFailure struct {
 
 func (e preferenceLoadFailure) Error() string {
 	if e.path == "" {
-		return "Local command preferences could not be loaded. Retry with --no-customization or run `pb config customize`."
+		return "Local command preferences could not be loaded. Retry with --no-customization or run `pb config customize reset`."
 	}
 	var usage usageError
 	if errors.Is(e.cause, preferences.ErrInvalid) || errors.As(e.cause, &usage) {
@@ -115,8 +115,8 @@ func (e uninstallCleanupError) Error() string {
 	return "Paperboat local removal was incomplete after attempting every step. Failed: " + strings.Join(steps, ", ") + "." + purgeIncompleteDetail(e.err) + uninstallRetryHint(e.err, steps)
 }
 
-// uninstallRetryHint: when the system runtime was not removed, user state is kept for the retry, and that retry needs
-// root on macOS and Linux, so it says so.
+// uninstallRetryHint: when the system runtime was not removed, user state is kept for the retry (on macOS and Linux it
+// needs root, which pb uninstall asks for itself).
 func uninstallRetryHint(err error, steps []string) string {
 	var sudoNeeded *hostruntimecmd.AdministratorRequiredError
 	if errors.As(err, &sudoNeeded) {
@@ -131,7 +131,7 @@ func uninstallRetryHint(err error, steps []string) string {
 		return " Paperboat could not clean up the login user's home, and another uninstall cannot either. By hand: " + home.ByHand + "."
 	}
 	if runtime.GOOS != "windows" && slices.Contains(steps, uninstallSystemRuntimeStep) {
-		return " Run `sudo pb uninstall` to finish removing Paperboat."
+		return " Run `pb uninstall` to finish removing Paperboat."
 	}
 	return " Retry `pb uninstall`."
 }

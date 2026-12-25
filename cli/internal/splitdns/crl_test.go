@@ -17,12 +17,12 @@ import (
 
 func TestLocalCRLMatchesIssuedLeafAndSurvivesRestart(t *testing.T) {
 	dir := t.TempDir()
-	ca, err := LoadOrCreateConstrainedCA(dir, testBrowserDomain)
+	ca, err := LoadOrCreateRoot(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rootBefore := append([]byte(nil), ca.CertPEM()...)
-	leafPEM, key, err := ca.IssueCertificate([]string{"laptop.local.example.test"})
+	leafPEM, key, err := ca.IssueCertificateFor(testBrowserDomain, []string{"laptop.local.example.test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestLocalCRLMatchesIssuedLeafAndSurvivesRestart(t *testing.T) {
 	if len(list.RevokedCertificateEntries) != 0 {
 		t.Fatal("non-revoked issuer published fictional revocations")
 	}
-	restarted, err := LoadOrCreateConstrainedCA(dir, testBrowserDomain)
+	restarted, err := LoadOrCreateRoot(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestLocalCRLMatchesIssuedLeafAndSurvivesRestart(t *testing.T) {
 	if _, err := ValidateCRL(ca.caCert.Raw, der, now.Add(25*time.Hour)); err == nil {
 		t.Fatal("expired CRL accepted")
 	}
-	foreign, err := LoadOrCreateConstrainedCA(t.TempDir(), testBrowserDomain)
+	foreign, err := LoadOrCreateRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestLocalCRLMatchesIssuedLeafAndSurvivesRestart(t *testing.T) {
 }
 
 func TestLocalCRLEndpointNeverForwards(t *testing.T) {
-	ca, err := LoadOrCreateConstrainedCA(t.TempDir(), testBrowserDomain)
+	ca, err := LoadOrCreateRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

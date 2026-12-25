@@ -8,12 +8,16 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 func (s *Service) StagePersonalVaultScope(ctx context.Context, account, operation string, request VaultPersonalScopeStage) (VaultScopeDocument, error) {
 	var out VaultScopeDocument
 	if !validIdentifier(request.WorkspaceID) || !validIdentifier(operation) || !digestExpression.MatchString(request.ExpectedVaultDocumentID) || (request.MachineID != "" && !validIdentifier(request.MachineID)) {
 		return out, ErrProtocolInvalid
+	}
+	if len(request.Records.Envelopes) > vaultprotocol.MaximumScopeRecords || len(request.Records.DocumentIDs) > vaultprotocol.MaximumScopeRecords {
+		return out, ErrLimitExceeded
 	}
 	raw, err := DecodeCanonicalBase64URL(request.Envelope, MaximumVaultScopeBytes)
 	if err != nil {
@@ -63,7 +67,7 @@ func (s *Service) StagePersonalVaultScope(ctx context.Context, account, operatio
 				return err
 			}
 		}
-		if len(request.Records.Envelopes) > MaximumVaultRecordBatch || len(request.Records.DocumentIDs) > MaximumVaultRecordBatch || len(request.Records.Envelopes) != len(request.Records.DocumentIDs) || request.Records.ExpectedSequence > MaxBrowserInteger {
+		if len(request.Records.Envelopes) != len(request.Records.DocumentIDs) || request.Records.ExpectedSequence > MaxBrowserInteger {
 			return ErrProtocolInvalid
 		}
 		seenIDs := map[string]bool{}
@@ -85,7 +89,7 @@ func (s *Service) StagePersonalVaultScope(ctx context.Context, account, operatio
 				return err
 			}
 			liveBytes += record.CiphertextBytes
-			if liveBytes > MaximumVaultRecordLiveBytes {
+			if liveBytes > vaultprotocol.MaximumScopeBytes {
 				return ErrLimitExceeded
 			}
 			if seenRecords[record.Claims.RecordID] {

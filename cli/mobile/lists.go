@@ -4,6 +4,7 @@ package mobile
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"net/url"
 	"strings"
@@ -12,10 +13,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
-// The lists below page the way the console's Terminals, Previews and Tunnels pages do (console/lib/terminal/queries.ts,
-// console/lib/tunnels.ts): terminals by offset, previews and tunnels by the server's cursor, 50 a page, each answer with
+// The lists below page the way the console's Terminals and Tunnels pages do (console/lib/terminal/queries.ts,
+// console/lib/tunnels.ts): terminals by offset, tunnels by the server's cursor, 50 a page, each answer with
 // the server's total. machineId limits a list to one machine (the machine page's tabs); without it a list is global.
 const (
 	defaultListLimit = 50
@@ -93,7 +95,7 @@ func (c *Core) terminalsList(a arguments) (any, error) {
 func terminalRows(sessions []api.SharedTerminalSession) []map[string]any {
 	rows := make([]map[string]any, 0, len(sessions))
 	for _, s := range sessions {
-		row := map[string]any{"id": s.ID, "name": s.Name, "machineId": s.Target.MachineID, "machine": s.Machine, "state": s.State,
+		row := map[string]any{"id": s.ID, "name": s.Name, "named": s.Named, "machineId": s.Target.MachineID, "machine": s.Machine, "state": s.State,
 			"createdAt": s.CreatedAt.UTC().Format(time.RFC3339), "shared": !s.CanManage}
 		if s.LastActiveAt != nil {
 			row["lastActiveAt"] = s.LastActiveAt.UTC().Format(time.RFC3339)
@@ -157,55 +159,22 @@ func terminalDetailRows(details map[string]terminaldetails.Session) map[string]a
 	return rows
 }
 
-// previewsList is one page of previews: live ones (state "active") by default, or "ended".
-func (c *Core) previewsList(a arguments) (any, error) {
-	filters, limit, err := a.listFilters()
-	if err != nil {
-		return nil, err
-	}
-	state := a.str("state")
-	if state == "" {
-		state = "active"
-	}
-	if state != "active" && state != "ended" {
-		return nil, failure("invalid_request", "That filter is not allowed. Update the app.", nil)
-	}
-	filters.Set("state", state)
-	client, ctx, cancel, done, err := c.listClient()
-	if err != nil {
-		return nil, err
-	}
-	defer cancel()
-	page, err := client.ListPreviewLeasesFiltered(ctx, a.str("cursor"), limit, filters)
-	if err != nil {
-		return nil, apiFailure("Paperboat could not list your previews", err)
-	}
-	if err := done(); err != nil {
-		return nil, err
-	}
-	items := make([]map[string]any, 0, len(page.Items))
-	for _, p := range page.Items {
-		row := map[string]any{"id": p.ID, "url": publicURL(p.Endpoint), "target": p.Target.Address, "state": p.State, "machineId": p.OwnerMachineID, "accessMode": p.AccessMode}
-		if p.UserDeadline != nil {
-			row["endsAt"] = p.UserDeadline.UTC().Format(time.RFC3339)
-		}
-		items = append(items, row)
-	}
-	return map[string]any{"items": items, "total": page.Total, "nextCursor": page.NextCursor, "workspace": client.Workspace()}, nil
-}
-
-// tunnelsList is one page of tunnels.
+// tunnelsList is one page of the workspace's tunnels, or with "ended" of those that ended: the console's one list.
 func (c *Core) tunnelsList(a arguments) (any, error) {
 	filters, limit, err := a.listFilters()
 	if err != nil {
 		return nil, err
 	}
+	ended, _ := a["ended"].(bool)
+	if ended {
+		filters.Set("state", "ended")
+	}
 	client, ctx, cancel, done, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
 	defer cancel()
-	page, err := client.ListTunnelsV1Filtered(ctx, a.str("cursor"), limit, filters)
+	page, err := client.ListTunnelsV1(ctx, a.str("cursor"), limit, filters)
 	if err != nil {
 		return nil, apiFailure("Paperboat could not list your tunnels", err)
 	}
@@ -214,13 +183,62 @@ func (c *Core) tunnelsList(a arguments) (any, error) {
 	}
 	items := make([]map[string]any, 0, len(page.Items))
 	for _, t := range page.Items {
-		address := t.StableEndpoint // host:port when it serves only TCP or UDP ports, which no browser opens
-		if strings.Contains(address, "://") {
-			address = publicURL(address)
-		}
-		items = append(items, map[string]any{"id": t.ID, "name": t.Name, "url": address, "state": t.DesiredState, "status": t.SummaryCode, "accessMode": t.AccessMode})
+		items = append(items, tunnelRow(t, ended))
 	}
 	return map[string]any{"items": items, "total": page.Total, "nextCursor": page.NextCursor, "workspace": client.Workspace()}, nil
+}
+
+func tunnelRow(t api.Tunnel, ended bool) map[string]any {
+	address, target, name, status := t.StableEndpoint, "", t.Name, t.SummaryCode // host:port when it serves only TCP or UDP ports, which no browser opens
+	if strings.Contains(address, "://") {
+		address = publicURL(address)
+	}
+	port := false
+	if t.Target != nil {
+		target, port = t.Target.Address, t.Target.Scheme == "tcp" || t.Target.Scheme == "udp"
+		if shared := strings.Count(target, ",") + 1; t.Target.Scheme == "file" && shared > 1 {
+			target = fmt.Sprintf("%d shared from the Inbox", shared) // as the console says it: their ids say nothing
+		}
+	}
+	if t.Lease != nil {
+		name, status, port = "", leaseStatus(t.Lease.State), false
+	}
+	row := map[string]any{"id": t.ID, "name": name, "url": address, "target": target, "state": t.DesiredState, "status": status, "machineId": t.CreatedByHostID,
+		"access": whoOpens(t.AccessMode, t.EffectiveAccess, t.AllowedViewers, t.OpenToAccessRules, port)}
+	if ended {
+		row["state"], row["url"] = "ended", ""
+	}
+	if t.ExpiresAt != nil {
+		row["endsAt"] = t.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+	return row
+}
+
+// leaseStatus is a temporary tunnel's state as the console tells them apart (tunnel-status.tsx, tunnelState).
+func leaseStatus(state string) string {
+	switch state {
+	case "ready", "owner_disconnected", "origin_unavailable", "expired":
+		return state
+	}
+	return "starting"
+}
+
+// whoOpens is who can open it, as the console tells them apart (console free-browser-gate.tsx, linkAudience).
+func whoOpens(mode, effective string, allowed *int, rules, port bool) string {
+	people := allowed != nil && *allowed > 0
+	switch {
+	case mode == "team":
+		return "team"
+	case mode == "public" && port:
+		return "anyoneAddress"
+	case mode == "public" && allowed == nil && effective != tunnelv1.EffectiveAccessSignInFree:
+		return "anyone"
+	case people:
+		return "people"
+	case rules:
+		return "rules"
+	}
+	return "me"
 }
 
 func boolWord(b bool) string {
@@ -256,4 +274,19 @@ func (c *Core) consoleURL(arguments) (any, error) {
 		return nil, failure("not_found", "This server has no web console address. Ask whoever runs it.", nil)
 	}
 	return map[string]any{"url": link}, nil
+}
+
+// serverFeatures is what this account's server has beyond what every server has (shared/serverfeature): the app shows
+// an entry for such a thing only when its name is here.
+func (c *Core) serverFeatures(arguments) (any, error) {
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	configuration, err := client.ClientConfiguration(ctx)
+	if err != nil {
+		return nil, apiFailure("Paperboat could not ask the server what it has", err)
+	}
+	return map[string]any{"features": configuration.Features}, nil
 }

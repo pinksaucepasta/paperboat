@@ -6,7 +6,7 @@ Change a recipe from its file
 
 Change a recipe to what its file now says; the recipe is named by the file's base
 name. The token stays the same. Online machines from the recipe apply the new
-revision at once (tags change server-side; ENV, config, preview and tunnel sections
+revision at once (tags change server-side; ENV, config and tunnel sections
 are created, changed or removed on each machine).
 
 JSON output is supported with --json.

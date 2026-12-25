@@ -308,7 +308,7 @@ func TestRegionalCarrierSilentPeerIsClosedOnStaleness(t *testing.T) {
 	}
 }
 
-// A single-edge pool (a preview or agent runtime carrier) stamps its edge process epoch on every
+// A single-edge pool (a temporary tunnel or agent runtime carrier) stamps its edge process epoch on every
 // accepted stream: ingress authority requires the stream's edge target to equal the decision's edge
 // node and epoch, so a missing epoch refused every restricted browser stream (F7-03).
 func TestSingleEdgePoolStreamsCarryTheEdgeProcessEpoch(t *testing.T) {

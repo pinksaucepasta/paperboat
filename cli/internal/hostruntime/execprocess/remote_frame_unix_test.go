@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 )
 
 // Output bytes cross the owner, hostd and worker hops as a length-prefixed frame: the wire holds the bytes once (plus
@@ -89,13 +91,13 @@ func TestWorstCaseStartMessageFitsTheMessageCap(t *testing.T) {
 	for i := 0; i < 16; i++ { // validated: key+value bytes <= 64 KiB in total
 		environment[fmt.Sprintf("K%03d", i)] = strings.Repeat("\x01", 4092)
 	}
-	managed := make([]string, 272) // validBaseEnvironment: 272 entries, 320 KiB
+	managed := make([]string, 1000)
 	for i := range managed {
-		managed[i] = fmt.Sprintf("M%03d=", i) + strings.Repeat("\x01", 320<<10/272-5)
+		managed[i] = fmt.Sprintf("M%03d=", i) + strings.Repeat("\x01", pty.MaximumProcessEnvironmentBytes/len(managed)-5)
 	}
 	start, err := EncodeMessage(remoteRequest{ManagedEnvironment: managed, Request: &Request{OperationID: strings.Repeat("o", 128), Argv: argv, CWD: strings.Repeat("c", 4096), Environment: environment}}, nil)
-	if err != nil || len(start) > MaxMessageBytes*2/5 {
-		t.Fatalf("the largest start request is %d bytes (err %v), want under %d of %d", len(start), err, MaxMessageBytes*2/5, MaxMessageBytes)
+	if err != nil || len(start) > MaxMessageBytes*4/5 {
+		t.Fatalf("the largest start request is %d bytes (err %v), want under %d of %d", len(start), err, MaxMessageBytes*4/5, MaxMessageBytes)
 	}
 }
 

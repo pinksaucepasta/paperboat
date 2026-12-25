@@ -4,7 +4,7 @@
 Usage: tools/progress.py [--listen HOST:PORT]   (default 127.0.0.1:8090)
 Shows independently verified completion for Linux, macOS and Windows.
 """
-import argparse, collections, html, json, os, re, subprocess, sys, threading, time
+import argparse, collections, html, re, subprocess, sys, threading, time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -12,8 +12,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 MARKS = ("[x]", "[ ]", "[!]", "[~]", "n/a", "—")
 FETCH_EVERY = 60
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deploy"))
-import canary_nodes  # noqa: E402  (the node canaries, over ssh)
 IST = timezone(timedelta(hours=5, minutes=30))
 _page = "progress: first read of CHECKLIST.md still running, reload in a minute"
 
@@ -54,50 +52,6 @@ def parse(text):
                "platforms": marks[:3], "evidence": cells[-1]}
         current["command" if cells[0].startswith("C") else "feature"].append(row)
     return sections
-
-
-def canary():
-    """The node canaries' merged status and their last 60 runs (PROGRESS_CANARY_HOSTS: ssh targets of the nodes); read on every request, never cached."""
-    hosts = os.environ.get("PROGRESS_CANARY_HOSTS", "").split()
-    if not hosts:
-        return {"status": None, "history": []}
-    return {"status": canary_nodes.status(hosts), "history": canary_nodes.history(hosts)}
-
-
-def ist(stamp):
-    try:
-        return datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(IST)
-    except (TypeError, ValueError):
-        return None
-
-
-def canary_line(state, now=None):
-    status, now = state["status"], now or datetime.now(IST)
-    run = (status or {}).get("last") or {}
-    started = ist(run.get("started"))
-    if not status or not started:
-        text, ok = "no result yet", False
-    elif (now - started).total_seconds() > 300:
-        text, ok = f"STALE: last run {started:%H:%M} IST (a node canary is not running)", False
-    elif status.get("red"):
-        failed = ", ".join(s["step"] for s in run.get("steps", []) if not s.get("ok"))
-        since = ist(status.get("red_since")) or started
-        text, ok = f"RED since {since:%H:%M} IST: {failed}", False
-    else:
-        steps = run.get("steps", [])
-        text, ok = f"green: {len(steps)}/{len(steps)} checks, last run {started:%H:%M} IST", True
-    if (status or {}).get("browser_red"):  # beside, not instead: the deploy gate reads "red", the browser has its own
-        failing = ", ".join(sorted(n for n in status.get("consecutive_failures", {}) if n.startswith("browser")))
-        since = ist(status.get("browser_red_since"))
-        text += f" · browser RED{f' since {since:%H:%M} IST' if since else ''}: {failing}"
-        ok = False
-    cells = "".join(
-        f'<i class="{"d" if r.get("ok") else "r"}" title="{html.escape(r.get("started", ""))}'
-        f'{"" if r.get("ok") else ": " + html.escape(", ".join(s["step"] for s in r.get("steps", []) if not s.get("ok")))}"></i>'
-        for r in state["history"])
-    return (f'<div class="card canary {"" if ok else "red"}"><div class="row"><span>Production canary '
-            f'(exec, ssh, send, env, preview, tunnel from each node to the next, every 2 minutes)</span></div>'
-            f'<div class="row"><b>{html.escape(text)}</b></div><div class="strip">{cells}</div></div>')
 
 
 def bar(done, total, blocked=0):
@@ -185,23 +139,18 @@ h2{{font-size:18px;margin:0 0 8px}} .row{{display:flex;gap:12px;margin-top:10px}
 .row span{{flex:1}} .row em{{color:#888;font-style:normal;width:44px;text-align:right}}
 .bar{{height:10px;background:#eee;border-radius:5px;overflow:hidden;display:flex;margin-top:6px}}
 .bar i{{display:block;height:100%}} .d{{background:#1f7a3a}} .b{{background:#d9822b}} .r{{background:#c0392b}}
-.canary.red{{border-color:#c0392b}} .canary.red b{{color:#c0392b}} .strip{{display:flex;gap:2px;margin-top:8px}}
-.strip i{{display:block;width:6px;height:14px;border-radius:1px}}
 </style>
 <h1>Paperboat launch progress</h1>
 <div class="muted">Verified rows from CHECKLIST.md on main · green done, orange blocked · updated {stamp}</div>
-<!--canary-->{content}
+{content}
 """
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path.split("?")[0] == "/canary.json":
-            body, kind = json.dumps(canary()).encode(), "application/json"
-        else:
-            body, kind = _page.replace("<!--canary-->", canary_line(canary()), 1).encode(), "text/html; charset=utf-8"
+        body = _page.encode()
         self.send_response(200)
-        self.send_header("content-type", kind)
+        self.send_header("content-type", "text/html; charset=utf-8")
         self.send_header("cache-control", "no-store")
         self.end_headers()
         self.wfile.write(body)

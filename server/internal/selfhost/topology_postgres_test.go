@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/google/uuid"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -60,8 +61,6 @@ func TestSelfhostHTTPTopologyPolicyOnPostgres(t *testing.T) {
 			query string
 			args  []any
 		}{
-			{`DELETE FROM paperboat.preview_domains WHERE account_id=$1`, []any{account}},
-			{`DELETE FROM paperboat.preview_leases WHERE account_id=$1`, []any{account}},
 			{`DELETE FROM paperboat.team_resource_bindings WHERE team_id=$1`, []any{team}},
 			{`DELETE FROM paperboat.tunnels WHERE account_id=$1`, []any{account}},
 			{`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_kind='account' AND scope_id IN ($1,$2)`, []any{account, other}},
@@ -187,42 +186,39 @@ func TestSelfhostHTTPTopologyPolicyOnPostgres(t *testing.T) {
 	if err = database.SQL().QueryRowContext(ctx, `SELECT paperboat.node_route_eligible($1,$2,$3)`, installed.NodeID, other, route).Scan(&eligible); err != nil || eligible {
 		t.Fatalf("cross-account route eligible=%v err=%v", eligible, err)
 	}
-	preview := "top_p_" + suffix
-	previewEndpointID := testutil.EndpointLabel("topology-preview:" + suffix)
-	_, err = database.SQL().ExecContext(ctx, `INSERT INTO paperboat.preview_leases(owner_session_kind,id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,lease_deadline) VALUES('foreground',$1,$3,$2,'actor',$4,'session','http','127.0.0.1:3000',now()+interval '10 minutes')`, preview, account, fmt.Sprintf("https://%s.preview.example.test", previewEndpointID), testutil.PublicationMachine(t, database.SQL(), account))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = database.SQL().QueryRowContext(ctx, `SELECT paperboat.node_preview_eligible($1,$2,$3)`, installed.NodeID, account, preview).Scan(&eligible); err != nil || eligible {
-		t.Fatalf("managed preview eligible=%v err=%v", eligible, err)
+	leased := "top_l_" + suffix
+	leasedRoute, leasedLabel := "rte_"+leased+"_default", testutil.EndpointLabel("topology-leased:"+suffix)
+	testutil.LeasedTunnel{ID: leased, Host: leasedLabel + ".tunnels.example.test", Account: account, Machine: testutil.PublicationMachine(t, database.SQL(), account)}.Insert(t, database.SQL())
+	if err = database.SQL().QueryRowContext(ctx, `SELECT paperboat.node_route_eligible($1,$2,$3)`, installed.NodeID, account, leasedRoute).Scan(&eligible); err != nil || eligible {
+		t.Fatalf("managed temporary tunnel eligible=%v err=%v", eligible, err)
 	}
 	ws2 := strings.ReplaceAll(uuid.NewString(), "-", "")
 	if _, err = database.SQL().ExecContext(ctx, `INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+ws2, account, ws2+".example.test"); err != nil {
 		t.Fatal(err)
 	}
-	_, err = database.SQL().ExecContext(ctx, `INSERT INTO paperboat.preview_domains(id,account_id,preview_id,preview_generation,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,1,$4,'exact','dns:test','target.example.test','managed','ready','ready','clear',$5)`, `top_pd_`+suffix, account, preview, "custom-preview-"+previewEndpointID+".example.test", "wsd_"+ws2)
+	_, err = database.SQL().ExecContext(ctx, `INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,'rte_'||$3||'_default',$4,'exact','dns:test','target.example.test','managed','ready','ready','clear',$5)`, `top_pd_`+suffix, account, leased, "custom-"+leasedLabel+".example.test", "wsd_"+ws2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = database.SQL().ExecContext(ctx, `UPDATE paperboat.preview_domains SET expected_records='[{"name":"test","type":"A","value":"203.0.113.1","ttl":300}]' WHERE account_id=$1`, account); err != nil {
+	if _, err = database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_domains SET expected_records='[{"name":"test","type":"A","value":"203.0.113.1","ttl":300}]' WHERE tunnel_id=$1`, leased); err != nil {
 		t.Fatal(err)
 	}
-	if err = database.SQL().QueryRowContext(ctx, `SELECT paperboat.node_preview_eligible($1,$2,$3)`, installed.NodeID, account, preview).Scan(&eligible); err != nil || !eligible {
-		t.Fatalf("verified preview eligible=%v err=%v", eligible, err)
+	if err = database.SQL().QueryRowContext(ctx, `SELECT paperboat.node_route_eligible($1,$2,$3)`, installed.NodeID, account, leasedRoute).Scan(&eligible); err != nil || !eligible {
+		t.Fatalf("verified temporary tunnel eligible=%v err=%v", eligible, err)
 	}
-	// F1 follow-up: a draining self-hosted edge keeps its route and preview eligibility until the drain deadline
+	// F1 follow-up: a draining self-hosted edge keeps its routes eligible until the drain deadline
 	// (plain drain and a drain-move's 90 s alike) while DNS (publication_edge_nodes) already excludes it; after the
 	// deadline both are withdrawn; back to ready restores them.
 	drainCheck := func(label string, wantEligible, wantDNS bool) {
 		t.Helper()
-		var routeOK, previewOK, tunnelDNS, previewDNS bool
-		if err := database.SQL().QueryRowContext(ctx, `SELECT paperboat.node_route_eligible($1,$2,$3),paperboat.node_preview_eligible($1,$2,$4),
+		var routeOK, leasedOK, tunnelDNS, leasedDNS bool
+		if err := database.SQL().QueryRowContext(ctx, `SELECT paperboat.node_route_eligible($1,$2,$3),paperboat.node_route_eligible($1,$2,$4),
  $1 IN(SELECT node_id FROM paperboat.publication_edge_nodes('tunnel',(SELECT tunnel_id FROM paperboat.tunnel_routes WHERE id=$3))),
- $1 IN(SELECT node_id FROM paperboat.publication_edge_nodes('preview',$4))`, installed.NodeID, account, route, preview).Scan(&routeOK, &previewOK, &tunnelDNS, &previewDNS); err != nil {
+ $1 IN(SELECT node_id FROM paperboat.publication_edge_nodes('tunnel',(SELECT tunnel_id FROM paperboat.tunnel_routes WHERE id=$4)))`, installed.NodeID, account, route, leasedRoute).Scan(&routeOK, &leasedOK, &tunnelDNS, &leasedDNS); err != nil {
 			t.Fatalf("%s: %v", label, err)
 		}
-		if routeOK != wantEligible || previewOK != wantEligible || tunnelDNS != wantDNS || previewDNS != wantDNS {
-			t.Fatalf("%s: route=%v preview=%v tunnelDNS=%v previewDNS=%v, want eligible=%v dns=%v", label, routeOK, previewOK, tunnelDNS, previewDNS, wantEligible, wantDNS)
+		if routeOK != wantEligible || leasedOK != wantEligible || tunnelDNS != wantDNS || leasedDNS != wantDNS {
+			t.Fatalf("%s: route=%v leased=%v tunnelDNS=%v leasedDNS=%v, want eligible=%v dns=%v", label, routeOK, leasedOK, tunnelDNS, leasedDNS, wantEligible, wantDNS)
 		}
 	}
 	drainCheck("ready", true, true)
@@ -284,13 +280,13 @@ func TestSelfhostHTTPTopologyPolicyOnPostgres(t *testing.T) {
 	if _, err = database.SQL().ExecContext(ctx, `INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,expected_records,workspace_domain_id) VALUES($1,$2,$3,$4,$5,'exact','dns:test','203.0.113.50','managed','ready','ready','clear','[{"name":"test","type":"A","value":"203.0.113.50","ttl":300}]',$6)`, "top_team_d_"+suffix, account, teamTunnel, teamRoute, "custom-team-"+testutil.EndpointLabel(teamEndpointID)+".example.test", "wsd_"+ws3); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = service.SetPlacement(ctx, account, "tunnel", teamTunnel, nil); !errors.Is(err, ErrPlacementMode) {
+	if _, err = service.SetPlacement(ctx, account, teamTunnel, nil); !errors.Is(err, ErrPlacementMode) {
 		t.Fatalf("self-hosted-only Team accepted managed placement: %v", err)
 	}
-	if _, err = service.SetPlacement(ctx, account, "tunnel", teamTunnel, &installed.InstallationID); !errors.Is(err, ErrUnauthorized) {
+	if _, err = service.SetPlacement(ctx, account, teamTunnel, &installed.InstallationID); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("Team accepted a Personal installation placement: %v", err)
 	}
-	placed, err := service.SetPlacement(ctx, account, "tunnel", teamTunnel, &teamInstalled.InstallationID)
+	placed, err := service.SetPlacement(ctx, account, teamTunnel, &teamInstalled.InstallationID)
 	if err != nil || placed.NodeID == nil || *placed.NodeID != teamInstalled.NodeID {
 		t.Fatalf("Team self-hosted placement: %+v %v", placed, err)
 	}
@@ -310,27 +306,27 @@ func TestSelfhostHTTPTopologyPolicyOnPostgres(t *testing.T) {
 		t.Fatalf("Team placement crossed into Personal pool: %v %v", personalEligible, err)
 	}
 
-	// A terminal preview cannot block an explicit policy switch just because its
+	// An ended temporary tunnel cannot block an explicit policy switch just because its
 	// original publication deadline is still in the future.
 	if _, err = database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnels SET desired_state='paused' WHERE id=$1`, tunnel); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = service.SetPool(ctx, account, "tunnel", Policy{Mode: "managed-only", InstallationIDs: []string{}}); !errors.Is(err, ErrLiveEdgeModeChange) {
-		t.Fatalf("active preview did not fence mode switch: %v", err)
+		t.Fatalf("running temporary tunnel did not fence mode switch: %v", err)
 	}
 	// Domains can only be pointed at servers with a verified address, so the servers are back before the flips.
 	if _, err = database.SQL().ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET ready=true,state='ready',last_heartbeat_at=now(),registry_expires_at=now()+interval '1 hour' WHERE id IN(SELECT node_id FROM paperboat.selfhost_installations WHERE id=ANY($1))`, ids); err != nil {
 		t.Fatal(err)
 	}
 	for _, terminal := range []string{"owner_lost", "failed"} {
-		if _, err = database.SQL().ExecContext(ctx, `UPDATE paperboat.preview_leases SET terminal_state=$2,stopped_at=now() WHERE id=$1`, preview, terminal); err != nil {
+		if _, err = database.SQL().ExecContext(ctx, `WITH ended AS (UPDATE paperboat.tunnel_leases SET end_reason=$2 WHERE tunnel_id=$1) UPDATE paperboat.tunnels SET desired_state='deleted',deleted_at=now() WHERE id=$1`, leased, terminal); err != nil {
 			t.Fatal(err)
 		}
 		if _, err = service.SetPool(ctx, account, "tunnel", Policy{Mode: "managed-only", InstallationIDs: []string{}}); err != nil {
-			t.Fatalf("future-deadline %s preview blocked mode switch: %v", terminal, err)
+			t.Fatalf("future-deadline %s temporary tunnel blocked mode switch: %v", terminal, err)
 		}
 		if _, err = service.SetPool(ctx, account, "tunnel", Policy{Mode: "self-hosted-only", InstallationIDs: ids}); err != nil {
-			t.Fatalf("mode restore after %s preview failed: %v", terminal, err)
+			t.Fatalf("mode restore after %s temporary tunnel failed: %v", terminal, err)
 		}
 	}
 

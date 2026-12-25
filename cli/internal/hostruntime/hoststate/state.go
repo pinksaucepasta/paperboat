@@ -38,7 +38,7 @@ type TunnelConfigSnapshot = sharedprotocol.ConfigSnapshot
 type TunnelConfigRoute = sharedprotocol.ConfigRoute
 
 // NewConfigSnapshot canonicalizes the JSON before hashing it. It rejects
-// preview leases and secret-bearing fields so durable host state cannot become
+// tunnel leases and secret-bearing fields so durable host state cannot become
 // an alternate plaintext credential store.
 func NewConfigSnapshot(tunnelID string, generation uint64, payload []byte) (ConfigSnapshot, error) {
 	if !validID(tunnelID) || generation == 0 || len(payload) == 0 || len(payload) > maxSnapshotBytes {

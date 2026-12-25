@@ -17,12 +17,13 @@ import (
 
 // setPolicyTx applies edit to the current file (with current names) and saves the result as
 // an explicit user change. Lock must be held; callers check rights.
-func setPolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.WorkspacePolicy, actor, message string, edit func([]byte, policy.Inventory) ([]byte, error)) error {
+// target is the member edit looks up, if any: inv names only the members the file or target does (policyInventoryForTx).
+func setPolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.WorkspacePolicy, actor, target, message string, edit func([]byte, policy.Inventory) ([]byte, error)) error {
 	cur, err := policyTx(ctx, tx, w)
 	if err != nil {
 		return err
 	}
-	inv, err := policyInventoryTx(ctx, tx, w)
+	inv, others, err := policyInventoryForTx(ctx, tx, w, cur.source, []string{target})
 	if err != nil {
 		return err
 	}
@@ -30,7 +31,7 @@ func setPolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Workspa
 	if err != nil {
 		return err
 	}
-	_, _, err = savePolicyTx(ctx, tx, w, cfg, policySave{actor: actor, source: next, message: message, kind: "saved", confirmed: true})
+	_, _, err = savePolicyTx(ctx, tx, w, cfg, policySave{actor: actor, source: next, message: message, kind: "saved", confirmed: true, inv: &inv, others: others})
 	return err
 }
 
@@ -38,7 +39,7 @@ func setPolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Workspa
 // machine (r.Active false or no capabilities removes it). The caller has checked that actor may
 // manage the machine's access and that the machine is bound to the team.
 func ApplyMachineAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy, team, actor string, r MachineGrantRequest) error {
-	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, "Machine access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
+	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, r.AccountID, "Machine access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
 		bound := false
 		for _, m := range inv.Machines {
 			bound = bound || m.ID == r.MachineID
@@ -77,7 +78,7 @@ func ApplyENVAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy
 	if !ok {
 		return ErrInvalid
 	}
-	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, "Team ENV access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
+	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, account, "Team ENV access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
 		for _, m := range inv.Members {
 			if m.AccountID == account {
 				return policy.SetSimpleRule(ext, "user:"+strings.ToLower(m.Email), "env:team", actions)
@@ -121,7 +122,7 @@ func machineGrants(p teamPolicy) []MachineGrant {
 // SetAllowPrivateAccessTx sets the team's "Allow private access" switch in its policy file.
 func SetAllowPrivateAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy, team, actor string, on bool) error {
 	message := map[bool]string{true: "Private access turned on", false: "Private access turned off"}[on]
-	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, message, func(ext []byte, _ policy.Inventory) ([]byte, error) {
+	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, "", message, func(ext []byte, _ policy.Inventory) ([]byte, error) {
 		return policy.SetAllowPrivateAccess(ext, on)
 	})
 }
@@ -145,7 +146,8 @@ func (p teamPolicy) compiled() policy.Compiled {
 	return c
 }
 
-func teamPolicyTx(ctx context.Context, tx *db.Tx, team string) (teamPolicy, error) {
+// teamPolicyTx reads a team's policy to answer for accounts (policyInventoryForTx).
+func teamPolicyTx(ctx context.Context, tx *db.Tx, team string, accounts []string) (teamPolicy, error) {
 	var p teamPolicy
 	var source string
 	err := tx.QueryRow(ctx, `SELECT source,version FROM workspace_policies WHERE team_id=$1`, team).Scan(&source, &p.version)
@@ -155,7 +157,7 @@ func teamPolicyTx(ctx context.Context, tx *db.Tx, team string) (teamPolicy, erro
 	if err != nil {
 		return p, err
 	}
-	if p.inv, err = policyInventoryTx(ctx, tx, Workspace{TeamID: team}); err != nil {
+	if p.inv, _, err = policyInventoryForTx(ctx, tx, Workspace{TeamID: team}, source, accounts); err != nil {
 		return p, err
 	}
 	var errs policy.Errors
@@ -164,7 +166,7 @@ func teamPolicyTx(ctx context.Context, tx *db.Tx, team string) (teamPolicy, erro
 	return p, nil
 }
 
-// policyGrants is the simple view of the team ENV and of preview/tunnel inspect/replay: each
+// policyGrants is the simple view of the team ENV and of tunnel inspect/replay: each
 // member's own rule as a grant (generation: the policy version).
 func policyGrants(p teamPolicy, team string) []Grant {
 	out := []Grant{}
@@ -178,10 +180,7 @@ func policyGrants(p teamPolicy, team string) []Grant {
 	}
 	resources := map[string]policy.Resource{}
 	for _, r := range inv.Resources {
-		resources[resourceLabel(r)] = r
-		if r.MadeFrom != "" { // after its preview (the inventory's order)
-			resources["preview:"+r.MadeFrom] = r
-		}
+		resources["tunnel:"+r.Name] = r
 	}
 	for _, r := range policy.SimpleRules(d) {
 		id := accounts[strings.ToLower(r.Subject)]
@@ -196,41 +195,27 @@ func policyGrants(p teamPolicy, team string) []Grant {
 			out = append(out, Grant{AccountID: id, ResourceKind: "env", ResourceID: team, Permission: permission, Generation: version, Active: true})
 		} else if res, ok := resources[r.Target]; ok {
 			for _, a := range r.Allow {
-				g := Grant{AccountID: id, ResourceKind: res.Kind, ResourceID: res.ID, Permission: a, Generation: version, Active: true}
-				if res.MadeFrom == "" || !slices.Contains(out, g) { // one rule may name the preview and one the tunnel
-					out = append(out, g)
-				}
+				out = append(out, Grant{AccountID: id, ResourceKind: "tunnel", ResourceID: res.ID, Permission: a, Generation: version, Active: true})
 			}
 		}
 	}
 	return out
 }
 
-// resourceLabel is a preview's or tunnel's name in a policy file (a preview has none: its ID).
-func resourceLabel(r policy.Resource) string {
-	if r.Name != "" {
-		return r.Kind + ":" + r.Name
-	}
-	return r.Kind + ":" + r.ID
-}
-
 // ApplyResourceAccessTx adds (r.Active) or removes r.Permission (inspect or replay) for one member
-// on one preview or tunnel bound to the team, in the member's rule for it. The caller has checked
+// on one tunnel bound to the team, in the member's rule for it. The caller has checked
 // rights and the binding.
 func ApplyResourceAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy, team, actor string, r GrantRequest) error {
-	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, "Inspector access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
-		subject, target, madeFrom := "", "", ""
+	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, r.AccountID, "Inspector access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
+		subject, target := "", ""
 		for _, m := range inv.Members {
 			if m.AccountID == r.AccountID {
 				subject = "user:" + strings.ToLower(m.Email)
 			}
 		}
 		for _, res := range inv.Resources {
-			if res.Kind == r.ResourceKind && res.ID == r.ResourceID {
-				target = resourceLabel(res)
-				if res.MadeFrom != "" {
-					madeFrom = "preview:" + res.MadeFrom
-				}
+			if r.ResourceKind == "tunnel" && res.ID == r.ResourceID {
+				target = "tunnel:" + res.Name
 			}
 		}
 		if subject == "" || target == "" {
@@ -242,19 +227,12 @@ func ApplyResourceAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspaceP
 		}
 		var actions []string
 		for _, s := range policy.SimpleRules(d) {
-			// The rule that names the preview the tunnel came from is the member's rule for the tunnel too: it becomes one.
-			if s.Subject == subject && (s.Target == target || s.Target == madeFrom) {
+			if s.Subject == subject && s.Target == target {
 				for _, a := range s.Allow {
 					if a != r.Permission && !slices.Contains(actions, a) {
 						actions = append(actions, a)
 					}
 				}
-			}
-		}
-		if madeFrom != "" {
-			var err error
-			if ext, err = policy.SetSimpleRule(ext, subject, madeFrom, nil); err != nil {
-				return nil, err
 			}
 		}
 		if r.Active {

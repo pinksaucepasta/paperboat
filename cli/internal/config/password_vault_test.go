@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 // sealPasswordVaultForTest replicates the deleted
@@ -190,6 +191,34 @@ func TestPasswordVaultPendingInitialAndSuccessorPersistence(t *testing.T) {
 	bad.Pending = &PasswordVaultPending{Head: passwordVaultTestHead(issuer, accountID, 3, pendingEnvelope), Envelope: pendingEnvelope}
 	if err := store.SavePasswordVault(bad); !errors.Is(err, ErrPasswordVaultInvalid) {
 		t.Fatalf("successor skip error = %v", err)
+	}
+}
+
+func TestPasswordVaultCustodyHoldsOperationForAFullPlace(t *testing.T) {
+	issuer := "https://api.example.test"
+	accountID := "account_1"
+	store := ProfileStore{Path: t.TempDir(), Secrets: &environmentSecureMemoryStore{}}
+	envelope, head := passwordVaultTestEnvelope(t, issuer, accountID, 1, environmente2ee.DocumentID{})
+	record := PasswordVaultRecord{Head: head, Envelope: envelope}
+	request := func(size int) []byte {
+		return append(append([]byte{'"'}, bytes.Repeat([]byte{'a'}, size-2)...), '"')
+	}
+	for _, size := range []int{vaultprotocol.MaximumRecordsBytes, passwordVaultRequestBytes} {
+		record.Operation = &VaultOperation{Kind: "records-put", Request: request(size)}
+		if err := store.SavePasswordVault(record); err != nil {
+			t.Fatalf("save request of %d bytes: %v", size, err)
+		}
+		loaded, err := store.LoadPasswordVault(issuer, accountID)
+		if err != nil {
+			t.Fatalf("load request of %d bytes: %v", size, err)
+		}
+		if loaded.Operation == nil || !bytes.Equal(loaded.Operation.Request, record.Operation.Request) {
+			t.Fatalf("request of %d bytes did not survive", size)
+		}
+	}
+	record.Operation.Request = request(passwordVaultRequestBytes + 1)
+	if err := store.SavePasswordVault(record); !errors.Is(err, ErrPasswordVaultInvalid) {
+		t.Fatalf("oversize request error = %v", err)
 	}
 }
 

@@ -33,7 +33,7 @@ RESOLVE = ("import socket,sys\n"
 
 def discovery_hosts(target):
     shown = json.loads(target.pb('config', 'show', '--json').text)
-    api = urlparse(shown.get('data', shown)['server_url']).hostname
+    api = urlparse(shown.get('data', shown)['server']).hostname
     body = target.sh('curl -fsS -m 10 https://%s/v1/client-configuration' % api).text
     data = json.loads(body).get('data', {})
     found = {api.lower().rstrip('.')}
@@ -45,7 +45,7 @@ def discovery_hosts(target):
         host = urlparse((region or {}).get('api_origin') or '').hostname
         if host:
             found.add(host.lower().rstrip('.'))
-    for key in ('preview_base_domain', 'tunnel_base_domain', 'runtime_base_domain'):
+    for key in ('tunnel_base_domain', 'tunnel_base_domain', 'runtime_base_domain'):
         value = data.get(key)
         if isinstance(value, str) and value and '/' not in value and ' ' not in value:
             found.add(value.lower().rstrip('.'))

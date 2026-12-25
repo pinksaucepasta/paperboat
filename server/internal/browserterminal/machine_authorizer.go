@@ -6,7 +6,9 @@ import (
 	"reflect"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 type MachineAuthorizer struct {
@@ -33,6 +35,13 @@ func (a MachineAuthorizer) CheckBrowserTerminalLimit(ctx context.Context, decisi
 	return a.Service.CheckBrowserTerminalLimit(ctx, decision.MachineID, decision.TerminalSessionID)
 }
 
+func (a MachineAuthorizer) GuardTeamSSO(ctx context.Context, decision Decision) error {
+	if a.Service == nil {
+		return ErrHostUnavailable
+	}
+	return a.Service.GuardTeamSSO(ctx, decision.TeamID, decision.UserID)
+}
+
 func (a MachineAuthorizer) ResolveGuestRole(ctx context.Context, guestID, terminalSessionID string) (Decision, error) {
 	if a.Service == nil {
 		return Decision{}, ErrHostUnavailable
@@ -51,7 +60,11 @@ func machineBrowserDecision(current usermachines.TerminalBrowserDecision, err er
 	if current.GuestSessionID != "" {
 		subjectID = current.GuestSessionID
 	}
-	return Decision{GuestSessionID: current.GuestSessionID, UserID: subjectID, OwnerAccountID: current.MachineAccountID, WorkspaceID: current.WorkspaceID, TerminalSessionID: current.SessionID, MachineID: current.MachineID, EnvironmentID: current.EnvironmentID, HostWSSURL: current.HostWSSURL, EdgeNodeID: current.EdgeNodeID, EdgeProcessEpoch: current.EdgeProcessEpoch, Role: string(current.Role), PolicyGeneration: int64(current.PolicyGeneration), TeamGeneration: int64(current.TeamGeneration), MembershipGeneration: int64(current.MembershipGeneration), BindingGeneration: int64(current.BindingGeneration)}, nil
+	team := current.TeamID
+	if current.Role == usermachines.TerminalBrowserRoleOwner {
+		team = ""
+	}
+	return Decision{GuestSessionID: current.GuestSessionID, UserID: subjectID, OwnerAccountID: current.MachineAccountID, WorkspaceID: current.WorkspaceID, TerminalSessionID: current.SessionID, MachineID: current.MachineID, EnvironmentID: current.EnvironmentID, HostWSSURL: current.HostWSSURL, EdgeNodeID: current.EdgeNodeID, EdgeProcessEpoch: current.EdgeProcessEpoch, Role: string(current.Role), PolicyGeneration: int64(current.PolicyGeneration), TeamGeneration: int64(current.TeamGeneration), MembershipGeneration: int64(current.MembershipGeneration), BindingGeneration: int64(current.BindingGeneration), TeamID: team}, nil
 }
 
 func (a MachineAuthorizer) SnapshotProcess(ctx context.Context, admission Decision) (int64, error) {
@@ -118,6 +131,8 @@ func expectedTerminalRejection(err error) bool {
 		ErrTicketInvalid,
 		usermachines.ErrTerminalSessionNotFound,
 		usermachines.ErrTerminalBrowserSessionClosed,
+		teams.ErrSSORequired,
+		workspace.ErrSSORequired,
 	)
 }
 

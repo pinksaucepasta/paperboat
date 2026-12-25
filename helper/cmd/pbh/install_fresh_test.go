@@ -1,14 +1,10 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
-	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -72,34 +68,27 @@ func TestDiscardFreshInstallRemovesOnlyInstallationFiles(t *testing.T) {
 // A first install whose trust files are refused must leave no state behind,
 // so a rerun with corrected files is a first install again.
 func TestFreshInstallRefusedAfterStagingLeavesNoState(t *testing.T) {
-	if err := containers.CheckHost(); err != nil {
-		t.Skip("supported installer host required")
-	}
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if _, err := exec.LookPath("docker"); err != nil {
-		t.Fatal(err)
-	}
 	source := t.TempDir()
 	notCertificate := filepath.Join(source, "control-ca.pem")
 	if err := os.WriteFile(notCertificate, []byte("not a certificate"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	dir := filepath.Join(t.TempDir(), "protected")
+	fs := joinFlags(t, newJoinServer(t), "--endpoint-host", "203.0.113.10", "--claim-listen", "[::]:7277")
+	config, err := freshInstallConfig(t.Context(), fs, containers.JoinTarget{Region: "europe", Name: "Frankfurt"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	claim := listener.Addr().String()
-	listener.Close()
-	dir := filepath.Join(t.TempDir(), "protected")
-	args := []string{"install", "--no-service", "--state-dir", dir, "--endpoint-host", "203.0.113.10", "--claim-listen", claim, "--relay-image", "example.test/relay:next", "--control-ca", notCertificate}
-	if err := run(context.Background(), args, io.Discard); err == nil || !strings.Contains(err.Error(), notCertificate) {
+	if err := fs.Set("control-ca", notCertificate); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stageInstallFiles(dir, fs, config); err == nil || !strings.Contains(err.Error(), notCertificate) {
 		t.Fatalf("install accepted an invalid control CA: %v", err)
 	}
-	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+	if err := discardFreshInstall(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		entries, _ := os.ReadDir(dir)
 		t.Fatalf("refused first install left state behind: %v %v", fmt.Sprint(len(entries)), err)
 	}

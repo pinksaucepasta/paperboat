@@ -89,7 +89,7 @@ func TestViewFactsNavigationGatePostgres(t *testing.T) {
 	// Each tunnel here has its own owner (owners[i] owns tunnels[i]). Every owner asks for all four ids: only its own
 	// tunnel can be answered, and only the Free owner's public HTTP one is gated.
 	for i, owner := range owners {
-		facts, err := repository.ViewFacts(ctx, owner, []string{free, pro, private, noHTTP})
+		facts, err := repository.ViewFacts(ctx, []string{owner}, []string{free, pro, private, noHTTP})
 		if err != nil {
 			t.Fatal(err)
 		}

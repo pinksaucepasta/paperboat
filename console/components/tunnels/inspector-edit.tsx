@@ -9,17 +9,10 @@ import type { Capture } from "@/lib/inspector/feed"
 import { ErrorMessage } from "@/components/error-reference"
 import { NativeSelect } from "@/components/native-select"
 import type { Replay } from "@/components/tunnels/inspector-detail"
-import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { Textarea } from "@/components/ui/textarea"
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
@@ -60,10 +53,8 @@ export function EditReplay({ record, onReplay, onClose }: { record: Capture; onR
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Edit and replay</DialogTitle>
-          <DialogDescription>
-            Goes to the same service as the original. It’s a new request, so it can repeat what the first one did.
-          </DialogDescription>
         </DialogHeader>
+        <p className="text-sm text-muted-foreground">It’s a new request, so it can repeat what the first one did.</p>
         <form
           className="flex flex-col gap-4"
           onSubmit={(event) => {
@@ -88,7 +79,7 @@ export function EditReplay({ record, onReplay, onClose }: { record: Capture; onR
               <FieldLabel htmlFor="replay-path">Path and query</FieldLabel>
               <Input
                 id="replay-path"
-                className="h-9 font-mono text-code md:text-code"
+                className="font-mono text-code md:text-code"
                 value={draft.path}
                 onChange={(event) => set({ path: event.target.value })}
                 spellCheck={false}

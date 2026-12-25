@@ -20,7 +20,7 @@ import (
 	clientapi "github.com/pinksaucepasta/paperboat/cli/internal/api"
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	peeridentityenrollment "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/peeridentity"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
@@ -43,8 +43,8 @@ func (s *peerEnrollmentSequence) Ensure(context.Context) error {
 	return err
 }
 
-func (runtimeObservationCarriers) Hubs() ([]*preview.DataCarrierPreviewHub, <-chan struct{}) {
-	return []*preview.DataCarrierPreviewHub{nil}, nil
+func (runtimeObservationCarriers) Hubs() ([]*tunnellease.DataCarrierLeaseHub, <-chan struct{}) {
+	return []*tunnellease.DataCarrierLeaseHub{nil}, nil
 }
 
 func (testTokenSource) Token(context.Context) (string, error) { return "helper-identity", nil }

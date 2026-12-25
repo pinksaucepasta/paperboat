@@ -1,44 +1,38 @@
 "use client"
 
 import { CaretDownIcon, HardDrivesIcon } from "@phosphor-icons/react"
-import {
-  machineOwner,
-  edgesQuery,
-  machineLatencyQuery,
-  meQuery,
-  useApiQuery,
-  workspacesQuery,
-  type Machine,
-} from "@/lib/api"
+import { useOwnerName, edgesQuery, machineLatencyQuery, useApiQuery, type Machine } from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
 import { MachineAddressDetail } from "@/components/machine-address"
+import { addressTips, phoneAddress } from "@/lib/machine-addresses"
 import { Time } from "@/components/time"
 import { useLastCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
-import { CopyRow } from "@/components/copy-button"
+import { Detail } from "@/components/detail"
 import { DangerZone } from "@/components/machine-identity"
 import { FrontDesk, FrontDeskTip } from "@/components/front-desk"
+import { useFeature } from "@/lib/features"
 import { InfoTip } from "@/components/info-tip"
 import { useCurrentMachine, useMachineLoading } from "@/components/machine-shell"
-import { StatusDot, machineVersion } from "@/components/machine-status"
+import { machineVersion } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import { MachineUpdate, UpdateAttention, updateNeedsAttention } from "@/components/machine-update"
 import { useKeepAwake } from "@/components/machine-actions"
-import { InPlaceOf } from "@/components/skeletons"
 import { Skeleton } from "@/components/ui/skeleton"
-import { DangerZone as DangerZonePanel, SectionHeading } from "@/components/section"
+import { DangerRow, DangerZone as DangerZonePanel, SectionHeading } from "@/components/section"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+} from "@/components/dropdown-menu"
 
 export function MachineOverview() {
   const machine = useCurrentMachine()
-  const { data: me } = useApiQuery(meQuery)
-  const owner = machineOwner(machine, me)
-  const teams = useApiQuery(workspacesQuery)
+  const owner = useOwnerName(machine)
+  const phone = phoneAddress(machine.assigned_ip)
+  const version = machineVersion(machine)
   if (useMachineLoading()) return <OverviewSkeleton />
 
   return (
@@ -47,39 +41,58 @@ export function MachineOverview() {
       <Section title="Details">
         <dl className={detailsGrid}>
           <Detail label="Name">{machine.alias}</Detail>
-          <Detail label="Owner">
-            {owner === "you"
-              ? "You"
-              : owner === "team"
-                ? (teams.data?.find((team) => team.id === machine.owner_team_id)?.name ?? "Your team")
-                : owner === "shared"
-                  ? "Shared with you"
-                  : undefined}
-          </Detail>
+          {owner && <Detail label="Owner">{owner}</Detail>}
           <Detail label="Address" control>
             <MachineAddressDetail machine={machine} />
           </Detail>
-          <Detail label="IP" copy={machine.assigned_ip} mono>
-            {machine.assigned_ip}
-          </Detail>
-          <Detail label="OS">
-            {formatPlatform(machine.platform)} {machine.architecture}
-          </Detail>
-          <Detail label="Version">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="font-mono text-code">{machineVersion(machine) ?? "—"}</span>
-              <MachineUpdate machine={machine} />
-              <UpdateHealth machine={machine} />
-            </span>
-          </Detail>
-          <Detail label="Keep awake">{machine.availability && <KeepAwake machine={machine} />}</Detail>
+          {machine.assigned_ip && (
+            <Detail label="Computer IP" tip={<IpTip name="Computer IP" />} mono copy={machine.assigned_ip}>
+              {machine.assigned_ip}
+            </Detail>
+          )}
+          {phone && (
+            <Detail label="Phone IP" tip={<IpTip name="Phone IP" />} mono copy={phone}>
+              {phone}
+            </Detail>
+          )}
+          {machine.platform && (
+            <Detail label="OS">
+              {formatPlatform(machine.platform)} {machine.architecture}
+            </Detail>
+          )}
+          {version && (
+            <Detail label="Version">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="font-mono text-code">{version}</span>
+                <MachineUpdate machine={machine} />
+                <UpdateHealth machine={machine} />
+              </span>
+            </Detail>
+          )}
+          {machine.availability && (
+            <Detail label="Keep awake">
+              <KeepAwake machine={machine} />
+            </Detail>
+          )}
           <Detail label="Front desk" tip={<FrontDeskTip />} control>
             <FrontDesk />
           </Detail>
-          <Detail label="Added">{machine.enrolled_at && <Time iso={machine.enrolled_at} />}</Detail>
-          <Detail label="Last seen">
-            {machine.online ? "Connected" : machine.last_seen_at && <Time iso={machine.last_seen_at} relative />}
-          </Detail>
+          {machine.workspace_root && (
+            <Detail label="Home folder" mono copy={machine.workspace_root}>
+              {machine.workspace_root}
+            </Detail>
+          )}
+          {machine.enrolled_at && (
+            <Detail label="Added">
+              <Time iso={machine.enrolled_at} />
+            </Detail>
+          )}
+          {(machine.online || machine.last_seen_at) && (
+            <Detail label="Last seen">
+              {machine.online ? "Connected" : <Time iso={machine.last_seen_at!} relative />}
+            </Detail>
+          )}
+          {machine.tags && machine.tags.length > 0 && <Detail label="Tags">{machine.tags.join(", ")}</Detail>}
           <Detail label="Machine ID" mono copy={machine.id}>
             {machine.id}
           </Detail>
@@ -106,12 +119,14 @@ function OverviewSkeleton() {
       </Section>
       <Network />
       {/* Shown to those who manage the machine, the usual case; Remove works once it loads. */}
-      <DangerZonePanel
-        title="Remove machine"
-        description="It loses access right away and its open sessions end."
-        action="Remove"
-        onAction={() => {}}
-      />
+      <DangerZonePanel>
+        <DangerRow
+          title="Remove machine"
+          description="It loses access right away and its open sessions end."
+          action="Remove"
+          onAction={() => {}}
+        />
+      </DangerZonePanel>
     </div>
   )
 }
@@ -123,15 +138,21 @@ const detailLabels = [
   "Name",
   "Owner",
   "Address",
-  "IP",
+  "Computer IP",
+  "Phone IP",
   "OS",
   "Version",
   "Keep awake",
   "Front desk",
+  "Home folder",
   "Added",
   "Last seen",
   "Machine ID",
 ]
+
+const IpTip = ({ name }: { name: "Computer IP" | "Phone IP" }) => (
+  <InfoTip label={`About ${name}`}>{name === "Phone IP" ? addressTips.phone : addressTips.computer}</InfoTip>
+)
 
 /**
  * Only says something when an update was rolled back. Recovery is the panel above; "unknown" (the
@@ -153,7 +174,7 @@ function UpdateHealth({ machine }: { machine: Machine }) {
 type Relay = { id: string; name: string; self_hosted?: boolean; latency_ms?: number }
 
 /**
- * Where this machine's traffic goes: Paperboat's edge regions (previews and tunnels), your own,
+ * Where this machine's traffic goes: Paperboat's edge regions (tunnels), your own,
  * and the relay regions used when a direct path is not possible. Times are the machine's best
  * connect time to each region, reported every few minutes, and show a dash until it has reported.
  */
@@ -197,14 +218,14 @@ function Network() {
           <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
             Edge regions
             <InfoTip label="About edge regions">
-              Terminals in the browser, previews and tunnels come through these.{" "}
+              Terminals in the browser and tunnels come through these.{" "}
               {used.length > 1 && "The machine stays connected to both."}
             </InfoTip>
           </h3>
           {!isPending && shown.length === 0 && (
-            <InPlaceOf placeholder={<div className="grid gap-3 sm:grid-cols-2">{tilesLoading}</div>}>
-              <p className="text-sm text-muted-foreground">{isError ? "Couldn’t load regions" : "No regions available"}</p>
-            </InPlaceOf>
+            <p className="text-sm text-muted-foreground">
+              {isError ? "Couldn’t load regions" : "No regions available"}
+            </p>
           )}
           <div className="grid gap-3 empty:hidden sm:grid-cols-2">
             {isPending
@@ -230,9 +251,7 @@ function Network() {
           ) : measuring ? (
             <RelayListSkeleton rows={lastRelays} />
           ) : (
-            <InPlaceOf placeholder={<RelayListSkeleton rows={lastRelays} />}>
-              <p className="text-sm text-muted-foreground">No relay times from {machine.alias} in the last hour.</p>
-            </InPlaceOf>
+            <p className="text-sm text-muted-foreground">No relay times from {machine.alias} in the last hour.</p>
           )}
         </div>
       </div>
@@ -241,6 +260,7 @@ function Network() {
 }
 
 function Hosting({ selfHosted, className }: { selfHosted?: boolean; className?: string }) {
+  const ownServer = useFeature("own_accounts")
   return selfHosted ? (
     // Baseline-aligned like plain text: the icon centers itself and stays out of baseline
     // alignment, so the label's baseline is the text's (an icon's baseline is its bottom edge).
@@ -249,7 +269,7 @@ function Hosting({ selfHosted, className }: { selfHosted?: boolean; className?: 
       <span>Self-hosted</span>
     </span>
   ) : (
-    <span className={cn("text-muted-foreground", className)}>Paperboat</span>
+    <span className={cn("text-muted-foreground", className)}>{ownServer ? "Global" : "Paperboat"}</span>
   )
 }
 
@@ -409,44 +429,5 @@ function KeepAwake({ machine }: { machine: Machine }) {
         </span>
       )}
     </span>
-  )
-}
-
-export function Detail({
-  label,
-  mono,
-  copy,
-  control,
-  tip,
-  children,
-}: {
-  label: string
-  /** An ⓘ after the label. */
-  tip?: React.ReactNode
-  mono?: boolean
-  copy?: string
-  /** The value is its own full-width control (like the copy rows), so it is not clipped. */
-  control?: boolean
-  children: React.ReactNode
-}) {
-  const value = children || <span className="text-muted-foreground">—</span>
-  return (
-    <div className="flex min-h-11 min-w-0 items-center gap-4 border-b border-divider py-1 text-sm">
-      <dt className="flex w-28 shrink-0 items-center gap-1.5 text-muted-foreground">
-        {label}
-        {tip}
-      </dt>
-      <dd className={cn("min-w-0 flex-1", mono && "font-mono text-code")}>
-        {copy ? (
-          <CopyRow value={copy} className="-ml-2.5">
-            {value}
-          </CopyRow>
-        ) : control ? (
-          value
-        ) : (
-          <div className="truncate max-sm:whitespace-normal">{value}</div>
-        )}
-      </dd>
-    </div>
   )
 }

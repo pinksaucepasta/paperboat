@@ -33,7 +33,7 @@ func addEnvironmentHookCommand(root *cobra.Command) {
 		Use:   "hook [bash|zsh|fish|powershell]",
 		Short: "Load ENV in plain ssh and VS Code shells through a shell startup hook",
 		Long: "Without flags, print the hook line for a shell. --install adds that line to the shell's startup file " +
-			"(~/.bashrc, ~/.zshenv, ~/.config/fish/config.fish or, on Windows, the PowerShell profile.ps1 of Windows PowerShell and PowerShell 7; cmd.exe has no hook, use `pb env run -- <command>`) for the account logged in here and the active workspace, and defines a pb shell function so `pb env load` loads ENV into the current shell; " +
+			"(~/.bashrc, ~/.zshenv, ~/.config/fish/config.fish or, on Windows, the PowerShell profile.ps1 of Windows PowerShell and PowerShell 7; cmd.exe has no hook, use `pb env run -- <command>`) for the account logged in here and the active workspace, and defines a pb shell function, so in a new shell `pb env load` loads the values again into that shell (for one command without a hook: `pb env run -- <command>`); " +
 			"--uninstall removes it. VS Code Remote-SSH: after installing, run \"Remote-SSH: Kill VS Code Server on Host\" and reconnect. A machine paired from a recipe with ENV gets the values automatically, unless the recipe sets \"env\": {\"shell\": false}. A machine-wide install (root or an administrator: containers, root installs) reaches every shell (/etc/profile.d, the system bashrc, zshenv, fish), ssh, login and cron sessions (/etc/environment), services (systemd DefaultEnvironment, launchd daemons started after it via launchctl setenv, the Windows machine environment) and pb exec/ssh. When the Paperboat daemon runs as the signed-in user, they reach only that user's shells (~/.profile, ~/.bashrc, ~/.zshenv, fish) and pb exec/ssh. pb env hook --status says which. Running services see new or changed values after they restart; nothing is restarted for you. In a container: pb daemon start && pb env run -- <command> starts Paperboat, waits for the recipe ENV and runs the app with it.",
 		Args: commandArgs(cobra.MaximumNArgs(1)),
 		RunE: runEnvironmentHook,
@@ -52,6 +52,8 @@ func addEnvironmentHookCommand(root *cobra.Command) {
 	hook.Flags().Bool("system", false, "with --install or --uninstall: this machine's recipe ENV in every shell, session and service (needs root or an administrator; machines from recipes get it automatically)")
 	hook.Flags().String("emit", "", "")
 	_ = hook.Flags().MarkHidden("emit")
+	hook.Flags().Bool("load", false, "") // with --emit: `pb env load`, which asks Paperboat instead of taking the shell-startup copy
+	_ = hook.Flags().MarkHidden("load")
 	root.AddCommand(hook)
 }
 
@@ -120,10 +122,10 @@ func envHookLine(shell, pb string) string {
 	if shell == "fish" {
 		return fmt.Sprintf("test -x %s; and %s env hook --emit fish 2>/dev/null | source; "+
 			"function pb; if test (count $argv) -eq 2; and test \"$argv[1]\" = env; and test \"$argv[2]\" = load; "+
-			"%s env hook --emit fish | source; else; %s $argv; end; end %s", quoted, quoted, quoted, quoted, envhook.Marker)
+			"%s env hook --emit fish --load | source; else; %s $argv; end; end %s", quoted, quoted, quoted, quoted, envhook.Marker)
 	}
 	return fmt.Sprintf("[ -x %s ] && eval \"$(%s env hook --emit %s 2>/dev/null)\"; "+
-		"pb() { if [ $# -eq 2 ] && [ \"$1\" = env ] && [ \"$2\" = load ]; then eval \"$(%s env hook --emit %s)\"; "+
+		"pb() { if [ $# -eq 2 ] && [ \"$1\" = env ] && [ \"$2\" = load ]; then eval \"$(%s env hook --emit %s --load)\"; "+
 		"else %s \"$@\"; fi; } %s", quoted, quoted, shell, quoted, shell, quoted, envhook.Marker)
 }
 
@@ -133,8 +135,8 @@ func envHookLine(shell, pb string) string {
 // values reach the shell only as single-quoted literals.
 func powerShellHookLine(pb string) string {
 	q := powerShellSingleQuote(pb)
-	load := "& { $s = (& " + q + " env hook --emit powershell | Out-String); if ($s) { Invoke-Expression $s } }"
-	quiet := strings.Replace(load, "powershell |", "powershell 2>$null |", 1)
+	load := "& { $s = (& " + q + " env hook --emit powershell --load | Out-String); if ($s) { Invoke-Expression $s } }"
+	quiet := strings.Replace(load, "--load |", "2>$null |", 1)
 	return "if (Test-Path -LiteralPath " + q + ") { try { " + quiet + " } catch {} }; " +
 		"function pb { if ($args.Count -eq 2 -and $args[0] -eq 'env' -and $args[1] -eq 'load') { " + load + " } " +
 		"elseif ($MyInvocation.ExpectingInput) { $input | & " + q + " @args } else { & " + q + " @args } } " + envhook.Marker

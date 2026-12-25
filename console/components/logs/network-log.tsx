@@ -12,7 +12,7 @@ import { useCopy, CopyIcons } from "@/components/copy-button"
 import { LogsInfo, type LogPlace } from "@/components/logs/logs-page"
 import { LogDrawer, LogTable, type LogQuery } from "@/components/logs/log-table"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 
 const minute = 60_000
@@ -26,12 +26,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
   const flows = query.data?.pages.flatMap((page) => page.flows) ?? []
   const dropped = query.data?.pages[0]?.dropped ?? 0
   const { filters, showMachine } = place
-  const filtered = Boolean(
-    filters.member ||
-    filters.protocol !== "all" ||
-    filters.denied ||
-    filters.range !== "all",
-  )
+  const filtered = Boolean(filters.member || filters.protocol !== "all" || filters.denied || filters.range !== "all")
   const info = (
     <LogsInfo days={query.data?.pages[0]?.retention_days} live="Connections appear within about 5 minutes." />
   )
@@ -44,7 +39,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
       )}
       <LogTable
         query={query}
-        count={flows.length}
+        items={flows}
         what="connections"
         filtered={filtered}
         empty={{
@@ -54,28 +49,22 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
         }}
         columns={[
           {
-            title: "Time",
+            header: "Time",
             className: "w-36",
+            cellClassName: "whitespace-nowrap text-muted-foreground tabular-nums",
             bar: "w-24",
             info,
-          },
-          { title: "Source", bar: "w-32" },
-          { title: "Destination", className: "hidden sm:table-cell", bar: "w-28" },
-          { title: "Protocol", className: "hidden w-28 md:table-cell", bar: "w-16" },
-          { title: "Path", className: "hidden w-24 lg:table-cell", bar: "w-12" },
-          { title: "Bytes", className: "hidden w-44 text-right lg:table-cell", bar: "w-20" },
-          { title: "Duration", className: "hidden w-24 text-right md:table-cell", bar: "w-10" },
-          { title: "Result", className: "w-[22%] md:w-36", bar: "w-16" },
-        ]}
-      >
-        {flows.map((flow) => (
-          <tr key={flow.id} className="relative h-14 hover:bg-surface [&>td]:px-3" data-log-row={flow.id}>
-            <td className="whitespace-nowrap text-muted-foreground tabular-nums">
+            cell: (flow) => (
               <time dateTime={flow.started_at} title={time.dateTime(flow.started_at)}>
                 {time.relative(flow.started_at)}
               </time>
-            </td>
-            <td>
+            ),
+          },
+          {
+            header: "Source",
+            cellClassName: "text-foreground",
+            bar: "w-32",
+            cell: (flow) => (
               <button
                 type="button"
                 className="block w-full truncate text-left after:absolute after:inset-0"
@@ -83,30 +72,60 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
               >
                 {source(flow, place)}
               </button>
-            </td>
-            <td className="hidden truncate sm:table-cell">{destination(flow, showMachine)}</td>
-            <td className="hidden truncate md:table-cell">{protocolText(flow.protocol)}</td>
-            <td className="hidden truncate text-muted-foreground lg:table-cell">{pathText(flow.path)}</td>
-            <td className="hidden text-right whitespace-nowrap text-muted-foreground tabular-nums lg:table-cell">
-              ↑ {formatBytes(flow.bytes_up)} ↓ {formatBytes(flow.bytes_down)}
-            </td>
-            <td className="hidden text-right text-muted-foreground tabular-nums md:table-cell">
-              {flow.open ? "Open" : formatDuration(flow.duration_ms / 1000)}
-            </td>
-            <td className="truncate">
-              <Result flow={flow} />
-            </td>
-          </tr>
-        ))}
-      </LogTable>
+            ),
+          },
+          {
+            header: "Destination",
+            className: "hidden sm:table-cell",
+            cellClassName: "text-foreground",
+            bar: "w-28",
+            cell: (flow) => destination(flow, showMachine),
+          },
+          {
+            header: "Protocol",
+            className: "hidden w-28 md:table-cell",
+            cellClassName: "text-foreground",
+            bar: "w-16",
+            cell: (flow) => protocolText(flow.protocol),
+          },
+          {
+            header: "Path",
+            className: "hidden w-24 lg:table-cell",
+            bar: "w-12",
+            cell: (flow) => pathText(flow.path),
+          },
+          {
+            header: "Bytes",
+            className: "hidden w-44 text-right lg:table-cell",
+            cellClassName: "whitespace-nowrap tabular-nums",
+            bar: "w-20",
+            cell: (flow) => `${formatBytes(flow.bytes_up)} up, ${formatBytes(flow.bytes_down)} down`,
+          },
+          {
+            header: "Duration",
+            className: "hidden w-24 text-right md:table-cell",
+            cellClassName: "tabular-nums",
+            bar: "w-10",
+            cell: (flow) => (flow.open ? "Open" : formatDuration(flow.duration_ms / 1000)),
+          },
+          {
+            header: "Result",
+            className: "w-[28%] md:w-36",
+            cellClassName: "text-foreground",
+            bar: "w-16",
+            cell: (flow) => <Result flow={flow} />,
+          },
+        ]}
+      />
       {open && <FlowDrawer flow={open} place={place} onClose={() => setOpen(undefined)} />}
     </>
   )
 }
 
 function source(flow: Flow, place: LogPlace) {
+  if (place.personal && flow.source.machine_name) return flow.source.machine_name
   const who =
-    flow.source.email || (flow.source.account_id && place.memberNames.get(flow.source.account_id)) || "Unknown user"
+    (flow.source.account_id && place.memberNames.get(flow.source.account_id)) || flow.source.email || "Unknown user"
   return flow.source.machine_name ? `${who} · ${flow.source.machine_name}` : who
 }
 

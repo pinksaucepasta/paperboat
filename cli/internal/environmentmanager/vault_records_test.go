@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -30,36 +31,36 @@ func (c *vaultScopesControl) GetVaultRecord(_ context.Context, coordinate api.Va
 	}
 	return api.VaultRecordState{}, &api.APIError{Status: 404}
 }
-func (c *vaultScopesControl) PutVaultRecords(_ context.Context, coordinate api.VaultLayerCoordinate, in api.VaultRecordsPut) (api.VaultRecordsResult, error) {
+func (c *vaultScopesControl) PutVaultRecords(_ context.Context, coordinate api.VaultLayerCoordinate, in api.VaultRecordsPut) (api.VaultRecordsWritten, error) {
 	local, err := c.store.LoadPasswordVault(c.issuer, c.account)
 	if err != nil {
-		return api.VaultRecordsResult{}, err
+		return api.VaultRecordsWritten{}, err
 	}
 	defer local.Clear()
 	var staged api.VaultRecordsPut
 	if local.Operation == nil || local.Operation.Kind != "records-put" || local.Operation.WorkspaceID != coordinate.WorkspaceID || local.Operation.OwnerKind != coordinate.OwnerKind || local.Operation.OwnerID != coordinate.OwnerID || local.Operation.MachineID != coordinate.MachineID || json.Unmarshal(local.Operation.Request, &staged) != nil || !reflect.DeepEqual(staged, in) || bytes.Contains(local.Operation.Request, c.canary) && len(c.canary) > 0 {
-		return api.VaultRecordsResult{}, errors.New("record operation not exactly encrypted and journaled")
+		return api.VaultRecordsWritten{}, errors.New("record operation not exactly encrypted and journaled")
 	}
 	c.recordPuts = append(c.recordPuts, in)
 	if c.recordFailure == "conflict" {
-		return api.VaultRecordsResult{}, &api.APIError{Status: 409, Code: "version_conflict"}
+		return api.VaultRecordsWritten{}, &api.APIError{Status: 409, Code: "version_conflict"}
 	}
 	if c.recordFailure == "full" {
-		return api.VaultRecordsResult{}, &api.APIError{Status: 409, Code: "record_capacity_exceeded"}
+		return api.VaultRecordsWritten{}, &api.APIError{Status: 409, Code: "record_capacity_exceeded"}
 	}
 	if c.recordFailure == "denied" {
-		return api.VaultRecordsResult{}, &api.APIError{Status: 403, Code: "forbidden"}
+		return api.VaultRecordsWritten{}, &api.APIError{Status: 403, Code: "forbidden"}
 	}
 	if previous, ok := c.recordOperations[in.OperationID]; ok {
 		if !reflect.DeepEqual(c.recordOperationRequests[in.OperationID], in) {
-			return api.VaultRecordsResult{}, errors.New("changed record replay")
+			return api.VaultRecordsWritten{}, errors.New("changed record replay")
 		}
 		return previous, nil
 	}
 	key := recordControlKey(coordinate)
 	current := c.records[key]
 	next := api.VaultRecordsResult{Sequence: current.Sequence + 1, Records: append([]api.VaultRecordState{}, current.Records...)}
-	out := api.VaultRecordsResult{Sequence: next.Sequence}
+	out := api.VaultRecordsWritten{Sequence: next.Sequence}
 	for _, mutation := range in.Records {
 		state, err := rotationRecordState(mutation.Envelope, c.writerPublic, next.Sequence)
 		if err != nil {
@@ -85,13 +86,12 @@ func (c *vaultScopesControl) PutVaultRecords(_ context.Context, coordinate api.V
 		} else {
 			next.Records[index] = state
 		}
-		out.Records = append(out.Records, state)
 	}
 	if c.records == nil {
 		c.records = map[string]api.VaultRecordsResult{}
 	}
 	if c.recordOperations == nil {
-		c.recordOperations = map[string]api.VaultRecordsResult{}
+		c.recordOperations = map[string]api.VaultRecordsWritten{}
 		c.recordOperationRequests = map[string]api.VaultRecordsPut{}
 	}
 	c.records[key] = next
@@ -100,7 +100,7 @@ func (c *vaultScopesControl) PutVaultRecords(_ context.Context, coordinate api.V
 	c.events = append(c.events, "records")
 	if c.recordFailure == "lost" {
 		c.recordFailure = ""
-		return api.VaultRecordsResult{}, errors.New("lost record acknowledgement")
+		return api.VaultRecordsWritten{}, errors.New("lost record acknowledgement")
 	}
 	return out, nil
 }
@@ -199,7 +199,7 @@ func TestDeniedRecordWriteIsReportedAndNotLeftPending(t *testing.T) {
 	}
 }
 
-// F21-170: the server refuses the 129th variable (or the byte after 256 KiB) with 409 record_capacity_exceeded; that is
+// F21-170: the server refuses the byte after 256 KiB with 409 record_capacity_exceeded; that is
 // a definite refusal, so the staged write is dropped and the next edit is not blocked behind `pb env resume`.
 func TestScopeLimitRefusalIsReportedAndNotLeftPending(t *testing.T) {
 	ctx := context.Background()
@@ -252,5 +252,64 @@ func TestWindowsScopeRefusesNamesDifferingOnlyByCase(t *testing.T) {
 	v.WindowsNames = nil
 	if err := v.SetScopeVariable(ctx, "personal", v.AccountID, "", "PATH", []byte("unix")); err != nil {
 		t.Fatalf("Unix scopes stay case-sensitive: %v", err)
+	}
+}
+
+// F21-170: the number of variables in one place has no limit; 1,000 are written at once, changed, listed and given a
+// new key (a team's and one's own), and only the size refuses a write, before anything is sent.
+func TestThousandVariablesAreWrittenChangedListedAndRotated(t *testing.T) {
+	ctx := context.Background()
+	v, base, store := newVaultScopesFixture(t)
+	control := &teamRecordRotationControl{personalRotationControl: &personalRotationControl{vaultScopesControl: base, stages: map[string]api.VaultPersonalScopeStage{}, epoch: 1, records: map[string]api.VaultRecordsResult{}}}
+	v.Client = control
+	const team = "team_alpha"
+	if err := v.CreateTeamAt(ctx, team, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	variables := func(value string) map[string][]byte {
+		values := make(map[string][]byte, 1000)
+		for i := range 1000 {
+			values[fmt.Sprintf("VAR_%03d", i)] = fmt.Appendf(nil, "%s %d", value, i)
+		}
+		return values
+	}
+	places := []struct{ kind, owner string }{{"team", team}, {"personal", v.AccountID}}
+	for _, place := range places {
+		for _, value := range []string{"first", "second"} {
+			if err := v.SetScopeVariables(ctx, place.kind, place.owner, "", variables(value)); err != nil {
+				t.Fatalf("%s: writing 1,000 variables: %v", place.kind, err)
+			}
+		}
+		if base.recordGets != 0 {
+			t.Fatal("changing 1,000 variables asked for them one by one")
+		}
+		full := map[string][]byte{}
+		for i := range 8 {
+			full[fmt.Sprintf("BIG_%d", i)] = bytes.Repeat([]byte("v"), env.MaximumValueBytes)
+		}
+		var refused *api.APIError
+		if err := v.SetScopeVariables(ctx, place.kind, place.owner, "", full); !errors.As(err, &refused) || refused.Code != "record_capacity_exceeded" {
+			t.Fatalf("%s: more than 256 KiB: %v", place.kind, err)
+		}
+	}
+	if err := v.RotateTeam(ctx, team, nil, false); err != nil {
+		t.Fatal("rotating the team's key:", err)
+	}
+	if err := v.RotatePersonal(ctx); err != nil {
+		t.Fatal("rotating one's own key:", err)
+	}
+	local, keys := loadVaultKeysForScopeTest(t, store)
+	defer local.Clear()
+	defer keys.Clear()
+	for _, place := range places {
+		scope, err := api.DecodeVaultScope(base.scopes[scopeControlKey(place.kind, place.owner, "")])
+		if err != nil {
+			t.Fatal(err)
+		}
+		values, _, err := v.readScopeRecords(ctx, &keys, scope)
+		if err != nil || scope.Claims.KeyEpoch != 2 || !reflect.DeepEqual(values, variables("second")) {
+			t.Fatalf("%s: %d variables under key %d after the rotation, err %v", place.kind, len(values), scope.Claims.KeyEpoch, err)
+		}
+		clearVaultValues(values)
 	}
 }

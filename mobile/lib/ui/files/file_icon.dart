@@ -34,9 +34,10 @@ IconData fileGlyph(String name) {
 
 /// A rounded tile holding [fileGlyph], the leading mark of a file row.
 class FileTile extends StatelessWidget {
-  const FileTile({super.key, required this.name});
+  const FileTile({super.key, required this.name, this.folder = false});
 
   final String name;
+  final bool folder;
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +46,7 @@ class FileTile extends StatelessWidget {
       child: CircleAvatar(
         backgroundColor: cs.secondaryContainer,
         foregroundColor: cs.onSecondaryContainer,
-        child: Icon(fileGlyph(name)),
+        child: Icon(folder ? Icons.folder_outlined : fileGlyph(name)),
       ),
     );
   }

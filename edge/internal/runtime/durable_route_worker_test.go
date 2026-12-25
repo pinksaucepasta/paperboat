@@ -17,7 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
-func TestRouteWorkerSeparatesCanonicalHTTPPublicAndPrivateTCPFromLegacyRoutes(t *testing.T) {
+func TestRouteWorkerSeparatesHTTPPublicTCPAndPrivateTCP(t *testing.T) {
 	publicKey := make(ed25519.PublicKey, ed25519.PublicKeySize)
 	for index := range publicKey {
 		publicKey[index] = byte(index + 1)
@@ -52,14 +52,7 @@ func TestRouteWorkerSeparatesCanonicalHTTPPublicAndPrivateTCPFromLegacyRoutes(t 
 	if err := validateCanonicalAssignment(publicTCP, "edge_1", "edge_epoch_1"); err != nil {
 		t.Fatalf("public TCP assignment validation: %v", err)
 	}
-	legacy := route.NewRegistry("preview.example.test", "example.test")
-	if _, err := legacy.Attach(route.Attachment{ID: "legacy_route", Revision: 1, Environment: "env", Node: "edge_1", Generation: 1, Kind: route.HelperHTTPSWSS, Host: "helper.example.test", Target: "127.0.0.1:8080"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := legacy.Attach(route.Attachment{ID: "legacy_stale", Revision: 1, Environment: "env", Node: "edge_1", Generation: 1, Kind: route.HelperHTTPSWSS, Host: "stale.example.test", Target: "127.0.0.1:8081"}); err != nil {
-		t.Fatal(err)
-	}
-	canonical := route.NewRegistry("", "")
+	canonical := route.NewRegistry()
 	durable, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
@@ -71,12 +64,12 @@ func TestRouteWorkerSeparatesCanonicalHTTPPublicAndPrivateTCPFromLegacyRoutes(t 
 		assignment,
 		publicTCP,
 		private,
-		{RouteID: "legacy_route", Revision: 1, Environment: "env", Generation: 1, NodeID: "edge_1", Kind: string(route.HelperHTTPSWSS), PublicHost: "helper.example.test", TargetHost: "127.0.0.1", TargetPort: 8080},
+		{RouteID: "route_unknown", Revision: 1, Generation: 1, NodeID: "edge_1", Kind: "unknown", PublicHost: "unknown.example.test"}, // costs only itself
 	}, Complete: true, Canonical: true}}
 	observer := &appendRouteObserver{}
 	invalidated := false
 	worker := &RouteWorker{
-		Registry: canonical, LegacyRegistry: legacy, Source: source, Observer: observer, State: state,
+		Registry: canonical, Source: source, Observer: observer, State: state,
 		InvalidateIngressAuthority: func() {
 			if len(observer.observations) == 0 || canonical.HasActiveGeneration() {
 				t.Error("authority invalidated outside ACK-before-promotion fence")
@@ -118,12 +111,6 @@ func TestRouteWorkerSeparatesCanonicalHTTPPublicAndPrivateTCPFromLegacyRoutes(t 
 	if _, err := canonical.Match(publicTCP.PublicHost, "/"); !errors.Is(err, route.ErrNoMatch) {
 		t.Fatalf("public TCP route entered HTTP matcher: %v", err)
 	}
-	if _, err := legacy.Match("helper.example.test", "/healthz"); err != nil {
-		t.Fatalf("legacy route was erased by canonical snapshot: %v", err)
-	}
-	if _, err := legacy.Match("stale.example.test", "/healthz"); !errors.Is(err, route.ErrNoMatch) {
-		t.Fatalf("stale legacy route survived replacement: %v", err)
-	}
 	admissions := durable.Snapshot()
 	if len(admissions) != 3 {
 		t.Fatalf("durable admissions = %d, want 3", len(admissions))
@@ -134,60 +121,13 @@ func TestRouteWorkerSeparatesCanonicalHTTPPublicAndPrivateTCPFromLegacyRoutes(t 
 	if carrier.routeProbes[publicTCP.TunnelID] != 1 {
 		t.Fatalf("public TCP connector probe count = %d", carrier.routeProbes[publicTCP.TunnelID])
 	}
-	if len(observer.observations) != 7 {
-		t.Fatalf("observations = %+v, want each canonical prepared then ready, plus legacy", observer.observations)
+	if len(observer.observations) != 6 {
+		t.Fatalf("observations = %+v, want each prepared, then ready", observer.observations)
 	}
 	for i := 0; i < 3; i++ {
 		if observer.observations[i].ObservedState != "prepared" || observer.observations[i+3].ObservedState != "ready" || observer.observations[i].AssignmentID != observer.observations[i+3].AssignmentID {
 			t.Fatal("canonical preparation/publication tuples differ")
 		}
-	}
-	var legacyObservation *control.RouteObservation
-	for index := range observer.observations {
-		observation := &observer.observations[index]
-		if observation.RouteID == "legacy_route" {
-			legacyObservation = observation
-			break
-		}
-	}
-	if legacyObservation == nil || legacyObservation.EdgeNodeID != "edge_1" || legacyObservation.ConnectorGeneration != 1 || legacyObservation.AssignmentID != "" {
-		t.Fatalf("legacy observation = %+v", legacyObservation)
-	}
-}
-
-func TestRouteWorkerCompleteCanonicalEmptyKeepsLegacyRegistry(t *testing.T) {
-	legacy := route.NewRegistry("preview.example.test", "example.test")
-	if _, err := legacy.Attach(route.Attachment{ID: "legacy_route", Revision: 1, Environment: "env", Node: "edge_1", Generation: 1, Kind: route.HelperHTTPSWSS, Host: "helper.example.test", Target: "127.0.0.1:8080"}); err != nil {
-		t.Fatal(err)
-	}
-	canonical := route.NewRegistry("", "")
-	durable, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	state := node.New("edge_1")
-	state.MarkReady()
-	worker := &RouteWorker{
-		Registry: canonical, LegacyRegistry: legacy, Source: &workerSnapshotSource{snapshot: control.RouteSnapshot{Routes: []control.RouteAssignment{{RouteID: "legacy_route", Revision: 1, Environment: "env", Generation: 1, NodeID: "edge_1", Kind: string(route.HelperHTTPSWSS), PublicHost: "helper.example.test", TargetHost: "127.0.0.1", TargetPort: 8080}}, Complete: true, Canonical: true}},
-		Observer: &routeObserver{}, State: state, NodeID: "edge_1", ProcessEpoch: "edge_epoch_1", Carrier: &workerCarrierProbe{}, DurableAdmissions: durable,
-		Ready: func(context.Context, []route.RouteRule) error { return nil }, Pulse: make(chan time.Time),
-	}
-	if err := worker.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		_ = worker.Shutdown(ctx)
-	}()
-	if canonical.HasActiveGeneration() == false {
-		t.Fatal("canonical empty generation was not activated")
-	}
-	if _, err := canonical.Match("helper.example.test", "/healthz"); !errors.Is(err, route.ErrNoMatch) {
-		t.Fatalf("legacy row leaked into canonical matcher: %v", err)
-	}
-	if _, err := legacy.Match("helper.example.test", "/healthz"); err != nil {
-		t.Fatalf("legacy registry was removed by canonical empty snapshot: %v", err)
 	}
 }
 
@@ -202,7 +142,7 @@ func TestRouteWorkerReadyFailureLeavesPreviousCanonicalGeneration(t *testing.T) 
 		t.Fatal(err)
 	}
 	first := durableWorkerAssignment(encodedKey, thumbprint, "route_first", "assignment_first", route.TunnelHTTPSWSS)
-	canonical := route.NewRegistry("", "")
+	canonical := route.NewRegistry()
 	durable, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
@@ -244,7 +184,7 @@ func TestRouteWorkerIsolatesCanonicalTunnelActivation(t *testing.T) {
 	tunnelB := durableWorkerAssignmentForTunnel(publicKey, thumbprint, "b")
 	carrierUnavailable := errors.New("tunnel A carrier unavailable")
 	carrier := &workerCarrierProbe{probeErrors: map[string]error{tunnelA.TunnelID: carrierUnavailable}}
-	canonical := route.NewRegistry("", "")
+	canonical := route.NewRegistry()
 	durable, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{
 		NodeID: "edge_1", ProcessEpoch: "edge_epoch_1",
 	})
@@ -349,7 +289,7 @@ func TestRouteWorkerRestartDetachesSupersededActiveAssignmentAfterReplacement(t 
 	newAssignment.State = "staged"
 	newAssignment.PublicHost = old.PublicHost
 	newAssignment.MatchHostname = old.MatchHostname
-	canonical := route.NewRegistry("", "")
+	canonical := route.NewRegistry()
 	durable, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
@@ -377,7 +317,7 @@ func TestRouteWorkerRestartDetachesSupersededActiveAssignmentAfterReplacement(t 
 	// must activate the new row and ACK the old row as detached.
 	restartedObserver := &appendRouteObserver{}
 	restarted := &RouteWorker{
-		Registry: route.NewRegistry("", ""), Source: &workerSnapshotSource{snapshot: control.RouteSnapshot{Routes: []control.RouteAssignment{old, newAssignment}, Complete: true, Canonical: true}},
+		Registry: route.NewRegistry(), Source: &workerSnapshotSource{snapshot: control.RouteSnapshot{Routes: []control.RouteAssignment{old, newAssignment}, Complete: true, Canonical: true}},
 		Observer: restartedObserver, State: state, NodeID: "edge_1", ProcessEpoch: "edge_epoch_1", Carrier: &workerCarrierProbe{}, DurableAdmissions: durable,
 		Ready: func(context.Context, []route.RouteRule) error { return nil }, Pulse: make(chan time.Time),
 	}
@@ -394,6 +334,7 @@ func TestRouteWorkerRestartDetachesSupersededActiveAssignmentAfterReplacement(t 
 
 type workerSnapshotSource struct {
 	snapshot control.RouteSnapshot
+	err      error
 }
 
 type appendRouteObserver struct {
@@ -406,7 +347,7 @@ func (o *appendRouteObserver) ObserveRoutes(_ context.Context, _ string, observa
 }
 
 func (s *workerSnapshotSource) DesiredRouteSnapshot(context.Context, string, string) (control.RouteSnapshot, error) {
-	return s.snapshot, nil
+	return s.snapshot, s.err
 }
 
 func (s *workerSnapshotSource) DesiredRoutes(context.Context, string) ([]control.RouteAssignment, error) {
@@ -640,7 +581,7 @@ func TestCanonicalReadyFollowsPublicationAndRetriesConfirmation(t *testing.T) {
 	thumb, _ := connectorprotocol.IdentityThumbprint(public)
 	a := durableWorkerAssignment(base64.RawURLEncoding.EncodeToString(public), thumb, "route_ready", "assignment_ready", route.TunnelHTTPSWSS)
 	a.State = "staged"
-	registry := route.NewRegistry("", "")
+	registry := route.NewRegistry()
 	admissions, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
@@ -723,18 +664,15 @@ func TestRouteWorkerDrainingCatchAllRowDoesNotBlockValidAssignments(t *testing.T
 			if tc == "draining_catch_all_empty_host" {
 				bad.State = "draining"
 			}
-			selected, invalid, err := selectCanonicalAssignments([]control.RouteAssignment{valid, bad}, "edge_1", "edge_epoch_1")
-			if err != nil {
-				t.Fatalf("select: %v", err)
-			}
+			usable, selected, refused := selectCanonicalAssignments([]control.RouteAssignment{valid, bad}, "edge_1", "edge_epoch_1")
 			if len(selected) != 1 || selected[0].AssignmentID != "assignment_ok" {
 				t.Fatalf("selected = %+v", selected)
 			}
-			if (tc == "invalid_active_row") != (invalid != nil) {
-				t.Fatalf("invalid = %v", invalid)
+			if (tc == "invalid_active_row") != (len(refused) == 1) {
+				t.Fatalf("refused = %v", refused)
 			}
-			if _, err := canonicalSupersededAssignments([]control.RouteAssignment{valid, bad}, selected, "edge_1", "edge_epoch_1"); err != nil {
-				t.Fatalf("superseded: %v", err)
+			if superseded := canonicalSupersededAssignments(usable, selected); (tc == "invalid_active_row") != (len(superseded) == 0) {
+				t.Fatalf("superseded = %+v", superseded)
 			}
 		})
 	}

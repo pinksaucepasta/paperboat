@@ -41,6 +41,7 @@ type layerEnvironmentService struct {
 	closed                 bool
 	lookupMu               sync.Mutex
 	lookups                map[envinject.LaunchContext]*layerLookup // in-flight layer-context requests
+	lookupOrder            uint64                                   // of the last lookup sent
 	lastLayers             map[envinject.LaunchContext]layerAnswer  // Paperboat's last answer, per launch context
 }
 

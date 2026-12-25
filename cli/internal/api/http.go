@@ -23,6 +23,10 @@ const (
 // process owns one bounded connection pool across command steps.
 var processHTTPTransport = newProcessHTTPTransport()
 
+// SharedTransport is that pool, for the requests of a command that do not go through Client (sign-in, pairing): a
+// command that uses it for all its requests dials once; a new connection costs two or three round trips.
+func SharedTransport() http.RoundTripper { return processHTTPTransport }
+
 func defaultHTTPClient() *http.Client { return HTTPClientOver(nil) }
 
 // HTTPClientOver is New's own HTTP client with its connections wrapped by over (nil: as they are).

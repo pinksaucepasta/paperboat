@@ -11,7 +11,7 @@ import (
 )
 
 // Inventory is what a policy is compiled against: the workspace's current members, machines,
-// previews/tunnels, API tokens and recipes. The server builds it inside the transaction that saves or
+// tunnels, API tokens and recipes. The server builds it inside the transaction that saves or
 // recompiles the policy.
 type Inventory struct {
 	// Team is false for a personal workspace (one member, the owner).
@@ -33,6 +33,8 @@ type Inventory struct {
 type Member struct {
 	AccountID string
 	Email     string
+	// Name is for people to read; no decision uses it.
+	Name string
 	// Role is owner, admin or member.
 	Role string
 }
@@ -47,15 +49,12 @@ type Machine struct {
 	Off []string
 }
 
-// Resource is a preview or tunnel, the target of inspect and replay.
+// Resource is a tunnel, the target of inspect and replay.
 type Resource struct {
-	Kind      string // preview or tunnel
 	ID        string
 	Name      string
 	MachineID string
 	Owner     string
-	// MadeFrom is the ID of the preview a tunnel was made permanent from: rules that name that preview apply to the tunnel.
-	MadeFrom string
 }
 
 // Service is a published service: a name on a machine for one of its ports (kind port) or for a LAN host or range
@@ -122,7 +121,7 @@ type Recipe struct {
 // ScopeEntry is one part of an API token's scope or one [[reach]] entry of a recipe, in the policy file's names:
 // {"dst": ["tag:ci"], "allow": ["exec"]}. Ports narrow private_access as in a rule.
 type ScopeEntry struct {
-	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"The targets the entry covers: machine:<alias>, machine:*, tag:<name>, preview:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team." examples:"[[\"tag:ci\"], [\"machine:*\"]]"`
+	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"The targets the entry covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team." examples:"[[\"tag:ci\"], [\"machine:*\"]]"`
 	Allow []string    `json:"allow" required:"true" ref:"scopeAction" minItems:"1" doc:"The actions allowed on those targets; * means every machine action." examples:"[[\"exec\", \"files\"], [\"*\"]]"`
 	Ports []PortRange `json:"ports,omitempty" minItems:"1" doc:"The ports the entry covers, only when allow is exactly [\"private_access\"]." examples:"[[5432, \"8000-8100\"]]"`
 }
@@ -146,7 +145,7 @@ func ValidName(s string) bool { return nameExpression.MatchString(s) }
 
 // Target is what an access question is about.
 type Target struct {
-	Kind string `json:"kind"` // machine, preview, tunnel, service or env
+	Kind string `json:"kind"` // machine, tunnel, service or env
 	ID   string `json:"id"`
 }
 
@@ -157,18 +156,17 @@ type index struct {
 	byAccount    map[string]Member
 	byName       map[string][]Machine // alias and owner-email/alias
 	byMachineID  map[string]Machine
-	resources    map[string]Resource  // "preview:<name>" / "tunnel:<name>"
-	resourceIDs  map[string]Resource  // "preview:<id>"
+	resources    map[string]Resource  // "tunnel:<name>"
+	resourceIDs  map[string]Resource  // by ID
 	byMachineSvc map[string][]Service // services by machine ID
 	serviceIDs   map[string]Service
-	permanent    map[Target]Target  // the tunnel each preview made permanent became
 	gone         map[string]Service // unpublished services a deny still names, by "<machine>/<goneName>"
 }
 
 func newIndex(inv Inventory) *index {
 	x := &index{inv: inv, byEmail: map[string]Member{}, byAccount: map[string]Member{}, byName: map[string][]Machine{},
 		byMachineID: map[string]Machine{}, resources: map[string]Resource{}, resourceIDs: map[string]Resource{},
-		byMachineSvc: map[string][]Service{}, serviceIDs: map[string]Service{}, gone: map[string]Service{}, permanent: map[Target]Target{}}
+		byMachineSvc: map[string][]Service{}, serviceIDs: map[string]Service{}, gone: map[string]Service{}}
 	for _, m := range inv.Members {
 		x.byEmail[strings.ToLower(m.Email)] = m
 		x.byAccount[m.AccountID] = m
@@ -183,15 +181,8 @@ func newIndex(inv Inventory) *index {
 		}
 	}
 	for _, r := range inv.Resources {
-		name := r.Name
-		if name == "" {
-			name = r.ID
-		}
-		x.resources[r.Kind+":"+name] = r
-		x.resourceIDs[r.Kind+":"+r.ID] = r
-		if r.MadeFrom != "" {
-			x.permanent[Target{Kind: "preview", ID: r.MadeFrom}] = Target{Kind: r.Kind, ID: r.ID}
-		}
+		x.resources["tunnel:"+r.Name] = r
+		x.resourceIDs[r.ID] = r
 	}
 	for _, s := range inv.Services {
 		x.byMachineSvc[s.MachineID] = append(x.byMachineSvc[s.MachineID], s)
@@ -216,9 +207,9 @@ func (x *index) targetLabel(t Target) string {
 		if m, ok := x.byMachineID[t.ID]; ok {
 			return "machine:" + x.machineName(m)
 		}
-	case "preview", "tunnel":
-		if r, ok := x.resourceIDs[t.Kind+":"+t.ID]; ok && r.Name != "" {
-			return t.Kind + ":" + r.Name
+	case "tunnel":
+		if r, ok := x.resourceIDs[t.ID]; ok {
+			return "tunnel:" + r.Name
 		}
 	case "service":
 		if s, ok := x.serviceIDs[t.ID]; ok {
@@ -244,14 +235,14 @@ func (x *index) user(s string) (string, bool) {
 	return m.AccountID, ok
 }
 
-// target resolves a single dst ("machine:db1", "preview:<name>", "env:team").
+// target resolves a single dst ("machine:db1", "tunnel:<name>", "env:team").
 func (x *index) target(s string) (Target, bool) {
 	kind, name, _ := strings.Cut(s, ":")
 	switch kind {
 	case "machine":
 		m, code := x.machine(name)
 		return Target{Kind: "machine", ID: m.ID}, code == ""
-	case "preview", "tunnel":
+	case "tunnel":
 		r, ok := x.resources[s]
 		return Target{Kind: kind, ID: r.ID}, ok
 	case "service":

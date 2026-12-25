@@ -22,7 +22,7 @@ import (
 // the machine's credential, kept under the runtime state, and reports through the audit queue.
 func productionRecordingControl(controlURL *url.URL, stateRoot string, transport http.RoundTripper, tokens *enrollment.RenewingTokenSource, operationID func() (string, error), events *machineevents.Hub, audit *offlineaudit.Queue) func(session.Service, execprocess.Service) (*recordingcontrol.Controller, error) {
 	return func(sessions session.Service, executions execprocess.Service) (*recordingcontrol.Controller, error) {
-		policies, err := recordingcontrol.OpenPolicyStore(filepath.Join(stateRoot, "runtime", "recording-policy.json"))
+		policies, err := recordingcontrol.OpenPolicyStore(filepath.Join(stateRoot, "runtime", "recording-key-policy.json"))
 		if err != nil {
 			return nil, err
 		}

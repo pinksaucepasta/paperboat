@@ -13,7 +13,7 @@ import (
 )
 
 // goawayHost is a one-carrier pool whose dials each reach a new edge carrier, sent on edges, and
-// a consumer like the preview hub: it reads each edge stream's preface, hands a goaway to the
+// a consumer like the tunnel hub: it reads each edge stream's preface, hands a goaway to the
 // pool and queues the others on accepted.
 type goawayHost struct {
 	pool       *DataCarrierPool

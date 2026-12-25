@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
-	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
+	"github.com/pinksaucepasta/paperboat/shared/prompt"
 	"github.com/spf13/cobra"
 )
 
@@ -24,6 +26,11 @@ type tunnelDependencies struct {
 	policyMachine   func(*cobra.Command, string) (string, error)
 	inspector       func(*cobra.Command) (*inspectorClients, error)
 	issueInspector  func(context.Context, *api.Client, string, string, string, string) (api.InspectorCredential, error)
+	machineID       func() (string, error)
+	carrier         temporaryCarrierFactory
+	owner           func() (*tunnellease.LocalOwnerSessionClient, error)
+	isTerminal      func(*cobra.Command) bool
+	console         func(*cobra.Command, tunnellease.Lease, tunnellease.LeaseTarget, string, []string, *api.Client, <-chan error, func(context.Context, time.Duration) (time.Time, error)) (temporaryConsoleResult, error)
 }
 
 type tunnelDependenciesKey struct{}
@@ -44,6 +51,11 @@ func defaultTunnelDependencies() tunnelDependencies {
 		policyMachine:   lazyPolicyMachineID,
 		inspector:       productionInspectorClients,
 		issueInspector:  issueInspectorCredential,
+		machineID:       configuredMachineID,
+		carrier:         newProductionTemporaryCarrier,
+		owner:           newProductionTemporaryOwnerSessionClient,
+		isTerminal:      temporaryInteractiveTerminal,
+		console:         runTemporaryConsole,
 	}
 }
 

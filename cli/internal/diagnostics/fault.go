@@ -15,6 +15,9 @@ func (r *Recorder) RecordFault(fault errorreport.Fault) error {
 		"outcome": fault.Outcome, "cause": fault.Cause,
 		"error_type": fault.ErrorType,
 	}
+	if fault.ErrorMessage != "" {
+		fields["error_message"] = fault.ErrorMessage
+	}
 	if len(fault.ErrorChain) > 0 {
 		fields["error_chain"] = strings.Join(fault.ErrorChain, ":")
 	}

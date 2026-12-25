@@ -10,8 +10,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 )
 
 // The inspection budget includes TLS record headers and read-ahead. Concurrent
@@ -67,16 +65,15 @@ func (c *replayTLSConn) CloseWrite() error {
 	return c.Conn.(interface{ CloseWrite() error }).CloseWrite()
 }
 
-// helloInfo is what the inspection learned: the exact SNI hostname, or link when the hello offers the node-link ALPN
-// (a peer's forward link has no SNI and is handed to the mesh before any name check).
+// helloInfo is what the inspection learned: the exact SNI hostname, or the accepted protocol the hello offers (a peer's
+// forward link and a machine asking for this node's relay need no SNI and are handed on before any name check).
 type helloInfo struct {
-	host string
-	link bool
+	host     string
+	protocol string
 }
 
-// inspectClientHello is the ClientHello inspection; acceptLink lets a hello offering nodemesh.EdgeForwardALPN
-// through without a valid name.
-func inspectClientHello(ctx context.Context, connection net.Conn, infrastructureHost string, acceptLink bool) (net.Conn, helloInfo, error) {
+// inspectClientHello is the ClientHello inspection; a hello offering one of protocols passes without a valid name.
+func inspectClientHello(ctx context.Context, connection net.Conn, infrastructureHost string, protocols ...string) (net.Conn, helloInfo, error) {
 	if ctx == nil || connection == nil {
 		return nil, helloInfo{}, errClientHello
 	}
@@ -91,10 +88,12 @@ func inspectClientHello(ctx context.Context, connection net.Conn, infrastructure
 	}
 	capture := &helloCapture{Conn: connection}
 	hostname := ""
-	link := false
+	protocol := ""
 	parser := tls.Server(capture, &tls.Config{GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 		hostname = strings.ToLower(hello.ServerName)
-		link = acceptLink && slices.Contains(hello.SupportedProtos, nodemesh.EdgeForwardALPN)
+		if i := slices.IndexFunc(protocols, func(p string) bool { return slices.Contains(hello.SupportedProtos, p) }); i >= 0 {
+			protocol = protocols[i]
+		}
 		return nil, errHelloInspected
 	}})
 	err := parser.HandshakeContext(inspectCtx)
@@ -102,7 +101,7 @@ func inspectClientHello(ctx context.Context, connection net.Conn, infrastructure
 		hostname = infrastructureHost
 	}
 	infrastructureIP := hostname == infrastructureHost && net.ParseIP(infrastructureHost) != nil
-	if !errors.Is(err, errHelloInspected) || (!validSNIHostname(hostname) && !infrastructureIP && !link) || inspectCtx.Err() != nil {
+	if !errors.Is(err, errHelloInspected) || (!validSNIHostname(hostname) && !infrastructureIP && protocol == "") || inspectCtx.Err() != nil {
 		cause := err
 		if errors.Is(cause, errHelloInspected) {
 			cause = nil
@@ -116,10 +115,10 @@ func inspectClientHello(ctx context.Context, connection net.Conn, infrastructure
 	if err := connection.SetReadDeadline(time.Time{}); err != nil {
 		return nil, helloInfo{}, err
 	}
-	if link {
+	if protocol != "" {
 		hostname = ""
 	}
-	return &replayTLSConn{Conn: connection, hostname: hostname, hello: capture.inspected.Bytes(), reader: io.MultiReader(bytes.NewReader(capture.inspected.Bytes()), connection)}, helloInfo{host: hostname, link: link}, nil
+	return &replayTLSConn{Conn: connection, hostname: hostname, hello: capture.inspected.Bytes(), reader: io.MultiReader(bytes.NewReader(capture.inspected.Bytes()), connection)}, helloInfo{host: hostname, protocol: protocol}, nil
 }
 
 func validSNIHostname(host string) bool {

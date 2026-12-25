@@ -9,6 +9,7 @@ import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../state/settings.dart';
 import '../theme/space.dart';
+import '../widgets/address_marks.dart';
 import '../widgets/copy.dart';
 import '../widgets/nav_row.dart';
 import '../widgets/section_header.dart';
@@ -65,6 +66,7 @@ class SettingsScreen extends StatelessWidget {
         models.cert,
         models.vpn,
         models.files,
+        models.reportsAllowed,
       ]),
       builder: (context, _) {
         final settings = models.settings;
@@ -82,7 +84,13 @@ class SettingsScreen extends StatelessWidget {
                   onTap: () => showRenamePhone(context),
                 ),
               if (models.vpn.state.address != null)
-                CopyRow(label: 'VPN address', value: models.vpn.state.address!),
+                CopyRow(
+                  label: 'Phone IP',
+                  value: models.vpn.state.address!,
+                  marks: [
+                    phoneMark(vpnOn: models.vpn.state.phase == VpnPhase.on),
+                  ],
+                ),
               const SectionHeader('Appearance'),
               _ThemePicker(settings: settings, models: models),
               SwitchListTile(
@@ -100,9 +108,11 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: 'Text size, theme, bell, volume keys and extra keys',
                 onTap: () => _push(context, const TerminalSettingsScreen()),
               ),
-              const SectionHeader('Files'),
+              const SectionHeader('File transfers'),
               const _SaveFolderRow(),
-              if (models.files.transferMode != null)
+              // Over relays that are all the owner's own, transfers are always Unlimited.
+              if (models.files.transferMode != null &&
+                  !models.session.features.contains('own_accounts'))
                 RadioGroup<TransferMode>(
                   groupValue: models.files.transferMode,
                   onChanged: (mode) {
@@ -142,11 +152,16 @@ class SettingsScreen extends StatelessWidget {
                   horizontal: Space.x4,
                 ),
                 title: const Text('Send error reports'),
-                subtitle: const Text(
-                  'Crash and error reports help fix problems. They never hold your files or terminal text.',
+                // Signed in, only an account on another server makes the core say no.
+                subtitle: Text(
+                  models.reportsAllowed.value || account == null
+                      ? 'Crash and error reports help fix problems. They never hold your files or terminal text.'
+                      : 'Your server isn’t run by Paperboat, so nothing is sent to us.',
                 ),
-                value: settings.errorReports,
-                onChanged: settings.setErrorReports,
+                value: models.sendsReports,
+                onChanged: models.reportsAllowed.value
+                    ? settings.setErrorReports
+                    : null,
               ),
               NavRow(
                 icon: Icons.info_outline,
@@ -226,8 +241,9 @@ class _CertRow extends StatelessWidget {
           : Icons.workspace_premium_outlined,
       iconColor: installed == true ? cs.success : null,
       title: 'Browser HTTPS',
+      good: installed == true ? 'Certificate installed' : null,
       subtitle: switch (installed) {
-        true => 'Certificate installed',
+        true => null,
         false => 'Certificate not installed',
         null => 'Set up so Chrome trusts machine names',
       },

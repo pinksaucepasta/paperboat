@@ -53,7 +53,7 @@ func TestPolicyPostgres(t *testing.T) {
 	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,installation_generation) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',4)`, machine, owner, environment); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := NewService(store, "preview.example.test")
+	svc, err := NewService(store, "tunnel.example.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestPolicyPostgres(t *testing.T) {
 	if afterCreate < 1 {
 		t.Fatal("creating a lazy policy did not wake the host")
 	}
-	if !regexp.MustCompile(`^[a-z]+-[a-z]+-[a-z]+-[0-9]{4}[.]preview[.]example[.]test$`).MatchString(p.Hostname) || p.InstallationGeneration != 4 || p.Generation != 1 {
+	if !regexp.MustCompile(`^[a-z]+-[a-z]+-[a-z]+-[0-9]{4}[.]tunnel[.]example[.]test$`).MatchString(p.Hostname) || p.InstallationGeneration != 4 || p.Generation != 1 {
 		t.Fatalf("policy=%#v", p)
 	}
 	if got, err := svc.Get(ctx, owner, p.ID); err != nil || got.Hostname != p.Hostname {
@@ -161,7 +161,7 @@ func TestPolicyRegrantPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$1,$1,'regrant','desktop','linux',ARRAY['machines:connect'],'active',now(),now())`, owner)
 	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, environment, owner)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,personal_auto_enabled) VALUES($1,$2,$3,'regrant','linux','amd64','/workspace','online','occupied',true,1,false)`, machine, owner, environment)
-	svc, err := NewService(store, "preview.example.test")
+	svc, err := NewService(store, "tunnel.example.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestUpsertConcurrentCreatesKeepCapPostgres(t *testing.T) {
 	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,1)`, machine, owner, environment); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := NewService(store, "preview.example.test")
+	svc, err := NewService(store, "tunnel.example.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,5 +326,29 @@ func TestUpsertConcurrentCreatesKeepCapPostgres(t *testing.T) {
 	}
 	if created != machineservices.MaxBrowserPolicies() || stored != machineservices.MaxBrowserPolicies() {
 		t.Fatalf("created %d, stored %d, want %d each", created, stored, machineservices.MaxBrowserPolicies())
+	}
+	// Expired policies take no place and hold no port: at the limit a new one ends them.
+	free := UpsertRequest{MachineID: machine, Target: Target{Scheme: "http", Address: "127.0.0.1:2999"}, AccessMode: "private", ExpiresAt: time.Now().Add(time.Hour)}
+	if _, err := svc.Upsert(ctx, owner, free); !errors.Is(err, ErrCapacity) {
+		t.Fatalf("one over the limit: %v", err)
+	}
+	expire := func() {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.lazy_access_policies SET created_at=now()-interval '2 hours',updated_at=now()-interval '2 hours',expires_at=now()-interval '1 second' WHERE environment_id=$1 AND deleted_at IS NULL`, environment); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expire()
+	first, err := svc.Upsert(ctx, owner, free)
+	if err != nil {
+		t.Fatalf("beside expired policies: %v", err)
+	}
+	expire()
+	second, err := svc.Upsert(ctx, owner, free)
+	if err != nil || second.ID == first.ID || second.Hostname != first.Hostname {
+		t.Fatalf("the port of an expired policy: %+v %v", second, err)
+	}
+	if listed, err := svc.List(ctx, owner); err != nil || len(listed) != 1 || listed[0].ID != second.ID {
+		t.Fatalf("policies left: %+v %v", listed, err)
 	}
 }

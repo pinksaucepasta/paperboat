@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
@@ -22,7 +23,7 @@ type MachineKey struct {
 // stops pairing at once; the machines keep running. Without confirm, or with a stale one, it
 // returns *ConfirmError with the impact. Rotating again with the same auth returns the recipe.
 func (s *Service) Rotate(ctx context.Context, actor string, ws workspace.Scope, name string, auth, publicKey []byte, wraps []VaultWrap, keys []MachineKey, confirm string) (Recipe, error) {
-	if len(auth) != 32 || len(publicKey) != 32 || len(keys) > 1000 {
+	if len(auth) != 32 || len(publicKey) != hybridkem.PublicKeySize || len(keys) > 1000 {
 		return Recipe{}, ErrInvalidInput
 	}
 	var out Recipe
@@ -63,7 +64,7 @@ func (s *Service) Rotate(ctx context.Context, actor string, ws workspace.Scope, 
 			return err
 		}
 		for _, k := range keys {
-			if len(k.Sealed) == 0 || len(k.Sealed) > 512 {
+			if len(k.Sealed) == 0 || len(k.Sealed) > recipe.WrappedKeySize {
 				return ErrInvalidInput
 			}
 			tag, err := tx.Exec(ctx, `INSERT INTO recipe_machine_keys(machine_id,recipe_id,sealed,created_at)

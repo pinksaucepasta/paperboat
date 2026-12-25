@@ -681,10 +681,10 @@ func TestDecodeRemoteExecStartUncertainPreservesTypedCause(t *testing.T) {
 
 func TestWriteErrorBoundsFinalEnvelopeMessage(t *testing.T) {
 	recorder := httptest.NewRecorder()
-	writeError(recorder, http.StatusServiceUnavailable, "req_0123456789abcdef01234567", "peer_stream_unavailable", "peer stream is unavailable: "+strings.Repeat("x", 700))
+	writeError(recorder, http.StatusServiceUnavailable, "req_0123456789abcdef01234567", "peer_stream_unavailable", "peer stream is unavailable: "+strings.Repeat("x", 3000))
 	err := decodeRemoteErrorReader(recorder.Code, recorder.Body)
 	remote, ok := err.(*RemoteError)
-	if !ok || len(remote.Message) != 512 || remote.Code != "peer_stream_unavailable" {
+	if !ok || len(remote.Message) != maximumText || remote.Code != "peer_stream_unavailable" {
 		t.Fatalf("remote error=%#v", err)
 	}
 }

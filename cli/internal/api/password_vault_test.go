@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -27,7 +28,7 @@ func TestPasswordVaultHTTPBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cacheControl := "no-store"
+	cacheControl, none := "no-store", false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/environment-vault" {
 			t.Error("wrong vault route")
@@ -44,6 +45,14 @@ func TestPasswordVaultHTTPBoundary(t *testing.T) {
 			}
 		}
 		w.Header().Set("Cache-Control", cacheControl)
+		if r.Method == http.MethodGet {
+			var vault any = state
+			if none {
+				vault = nil
+			}
+			writeData(w, http.StatusOK, map[string]any{"issuer": state.Issuer, "vault": vault})
+			return
+		}
 		writeData(w, http.StatusOK, state)
 	}))
 	defer server.Close()
@@ -51,6 +60,12 @@ func TestPasswordVaultHTTPBoundary(t *testing.T) {
 	if _, err := client.GetPasswordVault(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	none = true
+	var missing *APIError
+	if _, err := client.GetPasswordVault(context.Background()); !errors.As(err, &missing) || missing.Status != http.StatusNotFound {
+		t.Fatalf("no vault yet: %v", err)
+	}
+	none = false
 	if _, err := client.PutPasswordVault(context.Background(), raw); err != nil {
 		t.Fatal(err)
 	}

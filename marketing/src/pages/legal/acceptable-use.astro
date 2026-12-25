@@ -1,7 +1,7 @@
 ---
 import Legal from "../../layouts/Legal.astro"
 import Fact from "../../components/Fact.astro"
-import { abuseMailbox } from "../../site"
+import { supportEmail } from "../../site"
 
 const sections: [string, string][] = [
   ["prohibited", "Not allowed"],
@@ -12,22 +12,46 @@ const sections: [string, string][] = [
 ]
 ---
 
-<Legal slug="acceptable-use" description="What Paperboat may not be used for, the fair-use limits on our relays and edges, and how we handle abuse." {sections}>
+<Legal
+  slug="acceptable-use"
+  description="What Paperboat may not be used for, the fair-use limits on our relays and edges, and how we handle abuse."
+  {sections}
+>
   <p slot="intro">
-    This policy is part of the <a href="/legal/terms/">Terms</a>. You are responsible for what your account, machines, previews and tunnels
-    do.
+    This policy is part of the <a href="/legal/terms/">Terms</a>. You are responsible for what your account, machines
+    and tunnels do.
   </p>
 
   <section id="prohibited">
     <h2>Not allowed</h2>
     <div class="prose">
       <ul>
-        <li><strong>Illegal or harmful content:</strong> phishing, impersonation, malware, child sexual abuse material, infringement, spam, fraud, terrorism, harassment, or sharing private data without consent.</li>
-        <li><strong>Attacking others:</strong> unauthorised access or scanning, denial of service, open proxies or relays, hiding the source of traffic, or crypto mining on our servers. Testing systems you are allowed to test is fine.</li>
-        <li><strong>Gaming the free plan:</strong> multiple accounts to get more limits, sharing one account between people, or automated sign-ups.</li>
-        <li><strong>Using us as a CDN or file host:</strong> previews and tunnels are for apps and APIs on your machines, not for serving large downloads, media streams or public files at volume.</li>
-        <li><strong>Attacking Paperboat:</strong> accessing what is not yours, getting around limits, blocks or billing, overloading our servers, or reselling the hosted service. Report vulnerabilities privately (<a href="/security/#report">Security</a>).</li>
-        <li><strong>Deceptive hostnames:</strong> preview or tunnel hostnames that deceive users or impersonate another person, brand or service.</li>
+        <li>
+          <strong>Illegal or harmful content:</strong> phishing, impersonation, malware, child sexual abuse material,
+          infringement, spam, fraud, terrorism, harassment, or sharing private data without consent.
+        </li>
+        <li>
+          <strong>Attacking others:</strong> unauthorised access or scanning, denial of service, open proxies or relays,
+          hiding the source of traffic (using your own or your team's machine as an exit node is fine), or crypto mining
+          on our servers. Testing systems you are allowed to test is fine.
+        </li>
+        <li>
+          <strong>Gaming the free plan:</strong> multiple accounts to get more limits, sharing one account between
+          people, or automated sign-ups.
+        </li>
+        <li>
+          <strong>Using us as a CDN or file host:</strong> tunnels are for apps and APIs on your machines, not for
+          serving large downloads, media streams or public files at volume.
+        </li>
+        <li>
+          <strong>Attacking Paperboat:</strong> accessing what is not yours, getting around limits, blocks or billing,
+          overloading our servers, or reselling the hosted service. Report vulnerabilities privately
+          (<a href="/security/#report">Security</a>).
+        </li>
+        <li>
+          <strong>Deceptive hostnames:</strong> tunnel hostnames that deceive users or impersonate another person, brand
+          or service.
+        </li>
         <li><strong>Anything else unlawful</strong>, or anything that breaks the rules of the providers we run on.</li>
       </ul>
     </div>
@@ -37,10 +61,10 @@ const sections: [string, string][] = [
     <h2>Fair use</h2>
     <div class="prose">
       <p>
-        Allowances and speeds for traffic through our edges and relays are on the <a href="/pricing/">Pricing page</a>. Passing an allowance
-        normally slows hosted traffic rather than stopping it. Direct traffic, and traffic through relays and edges you host yourself, is not
-        counted. Paid plans can add bandwidth. Traffic that harms the service may be throttled or blocked under
-        <a href="#enforcement">Enforcement</a>.
+        Allowances and speeds for traffic through our edges and relays are on the <a href="/pricing/">Pricing page</a>.
+        Passing an allowance normally slows hosted traffic rather than stopping it. Direct traffic, and traffic through
+        relays and edges you host yourself, is not counted. Paid plans can add bandwidth. Traffic that harms the service
+        may be throttled or blocked under <a href="#enforcement">Enforcement</a>.
       </p>
     </div>
   </section>
@@ -49,18 +73,20 @@ const sections: [string, string][] = [
     <h2>Enforcement</h2>
     <div class="prose">
       <p>
-        We may act with or without notice; where practical and safe, we tell you and you can appeal. We have no general obligation to
-        monitor or prescreen traffic, machines or links.
+        We may act with or without notice; where practical and safe, we tell you and you can appeal. We have no general
+        obligation to monitor or prescreen traffic, machines or links.
       </p>
       <ol>
-        <li><strong>Block</strong> the preview, tunnel or hostname, and email its owner.</li>
+        <li><strong>Block</strong> the tunnel or hostname, and email its owner.</li>
         <li><strong>Suspend</strong> the account or team: sessions, tokens and public links stop.</li>
-        <li><strong>Ban</strong>: also revoke its machines' certificates, and refuse new accounts from the same person.</li>
+        <li>
+          <strong>Ban</strong>: also revoke its machines' certificates, and refuse new accounts from the same person.
+        </li>
         <li><strong>Block network addresses</strong> from signing up or in.</li>
       </ol>
       <p>
-        We report to authorities where the law requires. To appeal, reply to our message; we restore what we blocked by mistake. No refunds for
-        suspended or banned accounts.
+        We report to authorities where the law requires. To appeal, reply to our message; we restore what we blocked by
+        mistake. No refunds for suspended or banned accounts.
       </p>
     </div>
   </section>
@@ -69,7 +95,8 @@ const sections: [string, string][] = [
     <h2>Reporting abuse</h2>
     <div class="prose">
       <p>
-        Use the <a href="/report-abuse/">report form</a>; no account needed{abuseMailbox && <>, or email <a href={`mailto:${abuseMailbox}`}>{abuseMailbox}</a></>}.
+        Use the <a href="/report-abuse/">report form</a>; no account
+        needed{supportEmail && <>, or email <a href={`mailto:${supportEmail}`}>{supportEmail}</a></>}.
       </p>
     </div>
   </section>
@@ -77,18 +104,20 @@ const sections: [string, string][] = [
   <section id="copyright">
     <h2>Copyright</h2>
     <div class="prose">
-      <p>
-        Copyright agent: <Fact name="operators" />, <Fact name="address" />, <Fact name="abuseEmail" />.
-      </p>
+      <p>Copyright agent: <Fact name="operators" />, <Fact name="address" />, <Fact name="contactEmail" />.</p>
       <p>A notice under the DMCA must include:</p>
       <ul>
         <li>the copyrighted work, and the address of the material on Paperboat;</li>
         <li>your name, postal address, phone number and email;</li>
-        <li>a statement that you believe in good faith the use is not authorised, and, under penalty of perjury, that the notice is accurate and you are the owner or authorised to act for them;</li>
+        <li>
+          a statement that you believe in good faith the use is not authorised, and, under penalty of perjury, that the
+          notice is accurate and you are the owner or authorised to act for them;
+        </li>
         <li>your physical or electronic signature.</li>
       </ul>
       <p>
-        We remove the material and tell the account holder, who may send a counter-notice. We close the accounts of repeat infringers.
+        We remove the material and tell the account holder, who may send a counter-notice. We close the accounts of
+        repeat infringers.
       </p>
     </div>
   </section>

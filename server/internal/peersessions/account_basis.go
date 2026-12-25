@@ -27,15 +27,15 @@ type basisMember struct{ endpoint, role string }
 // built at and the mesh is younger than meshMaxAge, exactly the test refreshMesh makes under its lock. The signal also
 // covers writes no policy notification names (a relay revocation generation), so the notifications alone do not do.
 // A basis whose build began after this call read a state at least as new as this call's own build would.
-func (s *NetworkService) accountBasis(ctx context.Context, account string, now time.Time) (*accountBasis, error) {
+func (s *NetworkService) accountBasis(ctx context.Context, conn dbConn, account string, now time.Time) (*accountBasis, error) {
 	started := time.Now()
-	signal, err := meshSignal(ctx, s.store.SQL(), account)
+	signal, err := meshSignal(ctx, conn, account)
 	if err != nil {
 		return nil, err
 	}
 	doc, err := s.sharedDoc(ctx, "basis:"+account, now, func(d *policyDoc) bool {
 		return d.basis.mesh.signal == signal || d.basis.started.After(started)
-	}, func() (*policyDoc, error) { return s.buildBasis(ctx, account, now) })
+	}, func() (*policyDoc, error) { return s.buildBasis(ctx, conn, account, now) })
 	if err != nil {
 		return nil, err
 	}
@@ -70,9 +70,9 @@ func (s *NetworkService) sharedDoc(ctx context.Context, key string, now time.Tim
 
 // teamHosts is teamHostPeers for the account, shared by its CLI endpoints. The hosts are other accounts' machines, so
 // the account's own mesh signal does not cover them: the signals and notifications of their accounts do too.
-func (s *NetworkService) teamHosts(ctx context.Context, account string, entitlement, now time.Time) (*policyDoc, error) {
-	return s.sharedDoc(ctx, "hosts:"+account, now, func(d *policyDoc) bool { return s.current(ctx, d) }, func() (*policyDoc, error) {
-		tx, err := s.store.SQL().BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+func (s *NetworkService) teamHosts(ctx context.Context, conn dbConn, account string, entitlement, now time.Time) (*policyDoc, error) {
+	return s.sharedDoc(ctx, "hosts:"+account, now, func(d *policyDoc) bool { return s.current(ctx, conn, d) }, func() (*policyDoc, error) {
+		tx, err := conn.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 		if err != nil {
 			return nil, err
 		}
@@ -117,6 +117,11 @@ func (s *NetworkService) teamHosts(ctx context.Context, account string, entitlem
 			keys = append(keys, h.binding.EndpointID, h.binding.MachineID, "account:"+h.binding.AccountID)
 			ends = append(ends, h.certExpiry)
 		}
+		teams, err := teamKeys(ctx, tx, keys)
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, teams...)
 		slices.Sort(accounts)
 		accounts = slices.Compact(accounts)
 		signal, err := meshSignal(ctx, tx, accounts...) // the snapshot the hosts were read from
@@ -142,15 +147,15 @@ func sharedEntry(d *policyDoc, keys []string, ends []time.Time) *policyDoc {
 	return d
 }
 
-func (s *NetworkService) buildBasis(ctx context.Context, account string, now time.Time) (*policyDoc, error) {
+func (s *NetworkService) buildBasis(ctx context.Context, conn dbConn, account string, now time.Time) (*policyDoc, error) {
 	b := &accountBasis{started: time.Now()}
 	var err error
 	// The shared mesh is brought up to date (once per change for the whole account) before the snapshot opens, so
 	// the snapshot sees it; this writes.
-	if b.mesh, err = s.refreshMesh(ctx, account); err != nil {
+	if b.mesh, err = s.refreshMesh(ctx, conn, account); err != nil {
 		return nil, err
 	}
-	tx, err := s.store.SQL().BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
@@ -192,6 +197,11 @@ WHERE t>$2`, account, now).Scan(&entitlement); err != nil {
 		return nil, err
 	}
 	b.entitlement = entitlement.Time
+	teams, err := teamKeys(ctx, tx, keys)
+	if err != nil {
+		return nil, err
+	}
+	keys = append(keys, teams...)
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}

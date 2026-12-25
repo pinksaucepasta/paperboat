@@ -45,14 +45,21 @@ func configureShellCompletion(root *cobra.Command) {
 			}
 		}
 	}
-	for _, child := range []string{"stop", "make-permanent"} {
-		if command, _, err := root.Find([]string{"preview", child}); err == nil && command != nil {
-			command.ValidArgsFunction = previewStopCompletion
+	if tunnel, _, err := root.Find([]string{"tunnel"}); err == nil && tunnel != nil {
+		for _, command := range tunnel.Commands() {
+			if strings.Contains(command.Use, " <tunnel>") {
+				command.ValidArgsFunction = tunnelCompletion
+			}
 		}
 	}
 	if command, _, err := root.Find([]string{"send"}); err == nil && command != nil {
-		_ = command.RegisterFlagCompletionFunc("to", transferTargetCompletion)
+		_ = command.RegisterFlagCompletionFunc("to", sendToCompletion)
 		_ = command.RegisterFlagCompletionFunc("session", allSessionCompletion)
+	}
+	if command, _, err := root.Find([]string{"share"}); err == nil && command != nil {
+		_ = command.RegisterFlagCompletionFunc("on", func(command *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+			return localCompletion(command, "machine", "", toComplete)
+		})
 	}
 	if command, _, err := root.Find([]string{"send", "destination", "set"}); err == nil && command != nil {
 		command.ValidArgsFunction = transferTargetCompletion
@@ -103,6 +110,15 @@ func transferTargetCompletion(command *cobra.Command, args []string, toComplete 
 	return localCompletion(command, "transfer_target", "", toComplete)
 }
 
+// sendToCompletion offers what pb send --to takes: a machine, tag:<name> or all, also after the files.
+func sendToCompletion(command *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	values, directive := localCompletionKinds(command, map[string]bool{"transfer_target": true, "transfer_tag": true}, "", toComplete)
+	if strings.HasPrefix(allMachines, strings.ToLower(toComplete)) {
+		values = append(values, allMachines+"\tEvery other machine that takes files from you")
+	}
+	return values, directive
+}
+
 func sessionCompletion(command *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	if len(args) == 0 {
 		return machineCompletion(command, nil, toComplete)
@@ -129,6 +145,15 @@ func attachSessionCompletion(command *cobra.Command, args []string, toComplete s
 
 func sessionsForEnvironmentCompletion(command *cobra.Command, environment, toComplete string) ([]string, cobra.ShellCompDirective) {
 	return localCompletion(command, "session", environment, toComplete)
+}
+
+// tunnelCompletion reads the daemon's cached live tunnels: one server list call took ~1.7 s, far past the shell
+// completion deadline, so <TAB> never offered anything.
+func tunnelCompletion(command *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	if len(args) > 0 {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	return localCompletion(command, "tunnel", "", toComplete)
 }
 
 func localCompletion(command *cobra.Command, kind, environment, prefix string) ([]string, cobra.ShellCompDirective) {

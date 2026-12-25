@@ -324,3 +324,52 @@ func TestLayerStateAcceptsMoreThan8MiB(t *testing.T) {
 		t.Fatal("state above the former 8 MiB bound was not read back", err)
 	}
 }
+
+// F21-170: a launch gets every variable of a place that holds 1,000, read page by page.
+func TestLaunchGetsAThousandVariables(t *testing.T) {
+	ctx := context.Background()
+	store, bundle := newLayerErrorFixture(t, filepath.Join(t.TempDir(), "layers.json"), false)
+	material, err := store.config.Keys.Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer material.Destroy()
+	public, err := material.Public()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, key := bytes.Repeat([]byte{0x49}, 32), bytes.Repeat([]byte{7}, 32)
+	digest := [32]byte{1}
+	grant, err := env.SealVaultScopeKey(ctx, env.VaultLayerClaims{Issuer: store.config.Issuer, RecipientAccount: "account_1", MachineID: "machine_1", InstallationGeneration: 11, HostKeyGeneration: 7, HostPublic: public[:], DeliveryGeneration: 1, Previous: make([]byte, 32), FenceGeneration: 1, Source: env.VaultLayerSource{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: "account_1", KeyEpoch: 1, Revision: 1, Digest: digest[:]}, WriterAccount: "account_1", WriterVaultGeneration: 1}, writer, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writerPublic := base64.RawURLEncoding.EncodeToString(grant.Claims.WriterPublic)
+	recipient := bundle.Recipient
+	recipient.DeliveryGeneration, recipient.FenceGeneration, recipient.DocumentID = 1, 1, grant.ID.String()
+	bundle.Layers = []api.VaultLayerDelivery{{Source: api.VaultLayerSource{VaultLayerCoordinate: api.VaultLayerCoordinate{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: "account_1"}, KeyEpoch: 1, Revision: 1, DocumentID: env.DocumentID(digest).String()}, Recipient: recipient, RecordSequence: 1, WriterAccount: "account_1", WriterPublic: writerPublic, Envelope: base64.RawURLEncoding.EncodeToString(grant.Raw), State: "ready"}}
+	const total, page = 1000, 200
+	var records []api.VaultRecordState
+	var want []string
+	for i := range total {
+		name, value := "VAR_"+strconv.Itoa(1000+i), strings.Repeat("v", 200)
+		record, err := env.SealVaultRecord(ctx, env.VaultRecordClaims{Issuer: store.config.Issuer, WorkspaceID: "personal", OwnerKind: "personal", OwnerID: "account_1", KeyEpoch: 1, Revision: 1, WriterAccount: "account_1", WriterVaultGeneration: 1}, key, writer, name, []byte(value))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, name+"="+value)
+		records = append(records, api.VaultRecordState{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: "account_1", KeyEpoch: 1, RecordID: record.Claims.RecordID, Revision: 1, Sequence: 1, DocumentID: record.ID.String(), WriterPublic: writerPublic, Envelope: base64.RawURLEncoding.EncodeToString(record.Raw)})
+	}
+	store.config.Records = recordPageFunc(func(_ context.Context, _ LaunchContext, _ api.VaultLayerSource, after, through uint64, cursor string) (api.VaultRecordsPage, error) {
+		start, _ := strconv.Atoi(cursor)
+		out := api.VaultRecordsPage{Sequence: through, AfterSequence: after, Records: records[start : start+page]}
+		if start+page < total {
+			out.NextCursor = strconv.Itoa(start + page)
+		}
+		return out, nil
+	})
+	got, err := store.Environment(ctx, LaunchContext{"personal", "account_1"}, bundle)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("a launch got %d of %d variables, err %v", len(got), total, err)
+	}
+}

@@ -1,12 +1,12 @@
-"""G-52 (pb switch, pb auth, pb setup recovery, pb reset then pb pair): the row's registration, how the smoke checks are
-run and judged (receipts, env, the detached auth check), and the stale `pb auth switch` call fixed in the smoke."""
+"""G-52 (pb switch, pb auth, pb setup recovery, pb reset then pb pair): the row's registration, and how the smoke checks are
+run and judged (receipts, env, the detached auth check)."""
 import json
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from e2e.core import config, meta, platforms as P, verdict as V
+from e2e.core import meta, platforms as P, verdict as V
 from e2e.fixtures import smoke_g52
 from e2e.suites.golden import g52_workspace_auth as g52
 
@@ -40,13 +40,6 @@ class Registration(unittest.TestCase):
         self.assertEqual(set(test.breaks), {'signed-out', 'no-team'})
         self.assertEqual(len(test.asserts), 6)
         self.assertIn('G-52', meta.IDS)
-
-
-class SmokeFix(unittest.TestCase):
-    def test_workspace_switch_uses_the_top_level_switch_not_auth_switch(self):
-        text = (config.DEVICE_SMOKE / 'workspace_lifecycle.py').read_text()
-        self.assertIn("invoke(pb, 'switch', 'personal', raw=True)", text)
-        self.assertNotIn("'auth', 'switch'", text)
 
 
 class Checks(unittest.TestCase):

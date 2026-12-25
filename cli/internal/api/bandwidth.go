@@ -18,7 +18,9 @@ type WorkspaceBandwidth struct {
 	UsageBytes          *int64 `json:"usage_bytes"`
 	AllowanceBytes      *int64 `json:"allowance_bytes"`
 	TopupBytesPurchased int64  `json:"topup_bytes_purchased"`
-	Product             *struct {
+	// BrowserSignInRequired is the Free plan's rule: a public link signs browsers in first.
+	BrowserSignInRequired bool `json:"browser_sign_in_required"`
+	Product               *struct {
 		Interval string `json:"interval"`
 	} `json:"product"`
 	// Limits' self_hosted says a kind is unlimited because the workspace runs its own edges.

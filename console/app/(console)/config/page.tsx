@@ -27,15 +27,7 @@ const reads = (workspace: string) => [
   status({ workspace, q: "", state: "configured", page: 1 }),
   status({ workspace, q: "", state: "disabled", page: 1 }),
   status({ workspace, state: "conflict" }),
-  { key: queryKeys.configRepositories(1, "personal"), path: "config-repositories?workspace=personal&limit=20&offset=0" },
-  ...(workspace === "personal"
-    ? []
-    : [
-        {
-          key: queryKeys.teamConfigDefault(workspace),
-          path: `teams/${encodeURIComponent(workspace)}/config-default?workspace=${encodeURIComponent(workspace)}`,
-        },
-      ]),
+  { key: queryKeys.configRepositories(1), path: "config-repositories?workspace=personal&limit=20&offset=0" },
 ]
 
 export default function Page() {

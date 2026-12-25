@@ -38,7 +38,7 @@ func TestSelfhostOperationalSQLFailuresKeepCause(t *testing.T) {
 		{
 			name: "placement owner lookup",
 			call: func() error {
-				_, err := service.SetPlacement(context.Background(), "account_fault_01", "preview", "preview_fault_01", nil)
+				_, err := service.SetPlacement(context.Background(), "account_fault_01", "tunnel_fault_01", nil)
 				return err
 			},
 			misclassed: ErrUnauthorized,
@@ -52,11 +52,12 @@ func TestSelfhostOperationalSQLFailuresKeepCause(t *testing.T) {
 			misclassed: ErrUnauthorized,
 		},
 		{
-			name: "ingress authorization lookup",
+			name: "server authorization lookup",
 			call: func() error {
-				return service.VerifyIngressScoped(context.Background(), "account_fault_01", "installation_fault_01", false)
+				_, err := service.GetServer(context.Background(), "account_fault_01", Scope{}, "srv_fault_01", false)
+				return err
 			},
-			misclassed: ErrUnauthorized,
+			misclassed: ErrServerNotFound,
 		},
 		{
 			name:       "ingress node lookup",

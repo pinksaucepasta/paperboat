@@ -22,11 +22,19 @@ import 'format.dart';
 /// How a row's state dot looks: working, nothing going on, or something to look at.
 enum Tone { good, idle, warn }
 
-/// One line of a terminals, previews or tunnels list.
+/// States the dot behind a row's name says in full; any other word says why or what to do, and takes the line.
+const _dotOnly = {
+  'In use', 'Idle', 'Running', 'Closed', // terminals
+  'Live', 'Paused', 'Ended', 'Connecting', 'Starting', // tunnels
+  'On', 'Waking', 'Offline', // services
+};
+
+/// One line of a terminals, tunnels or services list.
 class ListItem {
   const ListItem({
     required this.title,
     this.subtitle = '',
+    this.subtitleLines = 1,
     this.state = '',
     this.tone = Tone.idle,
     this.note = '',
@@ -37,7 +45,10 @@ class ListItem {
   final String title;
   final String subtitle;
 
-  /// What it is doing, in the console's words, next to a dot in [tone].
+  /// More than one where cutting its end off would leave out what people need.
+  final int subtitleLines;
+
+  /// What it is doing, in the console's words: a dot in [tone] behind the title, and on a line when it says more.
   final String state;
   final Tone tone;
   final String note;
@@ -482,7 +493,7 @@ class _PagedListState<T> extends State<PagedList<T>>
               ),
             );
           }
-          if (i < _items.length) return _Row(item: widget.toItem(_items[i]));
+          if (i < _items.length) return ListRow(item: widget.toItem(_items[i]));
           return _moreRow(muted);
         },
       ),
@@ -519,8 +530,8 @@ class _PagedListState<T> extends State<PagedList<T>>
 
 enum _LinkAction { open, copy, share }
 
-class _Row extends StatelessWidget {
-  const _Row({required this.item});
+class ListRow extends StatelessWidget {
+  const ListRow({super.key, required this.item});
 
   final ListItem item;
 
@@ -540,6 +551,10 @@ class _Row extends StatelessWidget {
     final muted = text.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
     final enabled = item.onTap != null;
     final opens = item.url.startsWith('https://');
+    final line = [
+      if (!_dotOnly.contains(item.state)) item.state,
+      item.note,
+    ].where((s) => s.isNotEmpty).join(' · ');
     return TapRow(
       onTap: item.onTap,
       minHeight: 64,
@@ -550,22 +565,35 @@ class _Row extends StatelessWidget {
               icon: const Icon(Icons.more_vert),
               onSelected: (a) => switch (a) {
                 _LinkAction.open => item.onTap?.call(),
-                _LinkAction.copy => copyText(
-                  context,
-                  item.url,
-                  opens ? 'link' : 'address',
-                ),
+                _LinkAction.copy => copyText(context, item.url, 'address'),
                 _LinkAction.share => _share(context),
               },
               itemBuilder: (_) => [
+                // The word behind the row's dot, beside the name.
+                if (_dotOnly.contains(item.state))
+                  PopupMenuItem(
+                    enabled: false,
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Text(' · ${item.state}'),
+                      ],
+                    ),
+                  ),
                 if (opens)
                   const PopupMenuItem(
                     value: _LinkAction.open,
                     child: Text('Open in browser'),
                   ),
-                PopupMenuItem(
+                const PopupMenuItem(
                   value: _LinkAction.copy,
-                  child: Text(opens ? 'Copy link' : 'Copy address'),
+                  child: Text('Copy address'),
                 ),
                 const PopupMenuItem(
                   value: _LinkAction.share,
@@ -579,10 +607,13 @@ class _Row extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                DotName(
                   item.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  state: item.state,
+                  // A row with no menu has no other place for the word.
+                  tapSays: item.url.isEmpty,
+                  on: item.tone == Tone.good,
+                  color: item.tone == Tone.warn ? cs.warning : null,
                   style: text.titleMedium?.copyWith(
                     color: enabled ? null : cs.onSurfaceVariant,
                   ),
@@ -590,32 +621,16 @@ class _Row extends StatelessWidget {
                 if (item.subtitle.isNotEmpty)
                   Text(
                     item.subtitle,
-                    maxLines: 1,
+                    maxLines: item.subtitleLines,
                     overflow: TextOverflow.ellipsis,
                     style: muted,
                   ),
-                if (item.state.isNotEmpty || item.note.isNotEmpty)
-                  Row(
-                    children: [
-                      if (item.state.isNotEmpty) ...[
-                        StatusDot(
-                          on: item.tone == Tone.good,
-                          color: item.tone == Tone.warn ? cs.warning : null,
-                        ),
-                        const SizedBox(width: Space.x2),
-                      ],
-                      Expanded(
-                        child: Text(
-                          [
-                            if (item.state.isNotEmpty) item.state,
-                            if (item.note.isNotEmpty) item.note,
-                          ].join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: muted,
-                        ),
-                      ),
-                    ],
+                if (line.isNotEmpty)
+                  Text(
+                    line,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
                   ),
               ],
             ),

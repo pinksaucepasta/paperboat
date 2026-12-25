@@ -13,7 +13,7 @@ func TestMachineCapabilityControllerClosesAdmissionBeforeCleanup(t *testing.T) {
 	if controller.Enabled("terminal.v1") {
 		t.Fatal("terminal admission must remain closed before authenticated policy")
 	}
-	enabled := machineCapabilitySelection{Terminal: true, Exec: true, ManagedSSH: true, Files: true, PreviewManage: true, PrivateAccess: true}
+	enabled := machineCapabilitySelection{Terminal: true, Exec: true, ManagedSSH: true, Files: true, TunnelManage: true, PrivateAccess: true}
 	if err := controller.Apply(context.Background(), machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, Desired: enabled}); err != nil {
 		t.Fatal(err)
 	}
@@ -64,8 +64,8 @@ func TestMachineCapabilityControllerRetriesFailedCleanup(t *testing.T) {
 	retried := false
 	controller.SetReconciler(func(_ context.Context, previous, desired machineCapabilitySelection) error {
 		retried = true
-		if previous != enabled || desired != (machineCapabilitySelection{}) {
-			t.Fatalf("retry lost unapplied transition: previous=%#v desired=%#v", previous, desired)
+		if previous != desired || desired != (machineCapabilitySelection{}) {
+			t.Fatalf("the retry of a policy already in force: previous=%#v desired=%#v", previous, desired)
 		}
 		return nil
 	})

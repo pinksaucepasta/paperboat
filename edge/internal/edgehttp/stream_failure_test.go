@@ -155,13 +155,13 @@ func TestEdgeErrorPageNamesItsCode(t *testing.T) {
 	lines := captureStreamFailureLines(t)
 	inbound, _, _ := newTestRequestTelemetry(t)
 	status, _, err := serveVisitor(t, inbound.Handler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("X-Paperboat-Error", "preview_owner_offline")
+		w.Header().Set("X-Paperboat-Error", "tunnel_owner_offline")
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})))
 	if err != nil || status != http.StatusServiceUnavailable {
 		t.Fatalf("status=%d err=%v", status, err)
 	}
-	oneStreamFailure(t, lines(), map[string]any{"reason": "status_503", "edge_error": "preview_owner_offline", "status": float64(503)})
+	oneStreamFailure(t, lines(), map[string]any{"reason": "status_503", "edge_error": "tunnel_owner_offline", "status": float64(503)})
 }
 
 func TestCleanAndRefusedVisitorRequestsLogNoFailure(t *testing.T) {

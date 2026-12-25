@@ -6,6 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 func vaultScopeFixture(t *testing.T, h vaultScopeHeader, seed byte) []byte {
@@ -28,8 +32,8 @@ func vaultGrantFixture(t *testing.T, c vaultTeamGrantClaims, seed byte) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc, ciphertext := bytes.Repeat([]byte{4}, 32), bytes.Repeat([]byte{5}, 48)
-	message, _ := EncodeCanonical([]any{"paperboat.environment.team-grant-signature", uint64(1), claims, enc, ciphertext})
+	enc, ciphertext := bytes.Repeat([]byte{4}, hybridkem.EncapsulatedSize), bytes.Repeat([]byte{5}, 48)
+	message, _ := EncodeCanonical([]any{"paperboat.environment.team-grant-signature", uint64(vaultprotocol.FormatVersion), claims, enc, ciphertext})
 	raw, err := EncodeCanonical(vaultTeamGrantEnvelope{Claims: claims, Enc: enc, Ciphertext: ciphertext, Signature: ed25519.Sign(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{seed}, 32)), message)})
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +44,7 @@ func fixtureScopeHeader(owner, kind, writer string, generation, epoch, revision 
 	return vaultScopeHeader{WorkspaceID: scopeWorkspace(kind, owner), Domain: "paperboat.environment.vault-scope", Version: 1, Issuer: "https://control.example", OwnerKind: kind, OwnerID: owner, KeyEpoch: epoch, Revision: revision, Previous: previous, WriterAccount: writer, WriterVaultGeneration: generation, Nonce: bytes.Repeat([]byte{6}, 12)}
 }
 func fixtureGrantClaims(team, op string, epoch, membership uint64, sender, recipient PasswordVaultMetadata) vaultTeamGrantClaims {
-	return vaultTeamGrantClaims{Domain: "paperboat.environment.team-grant", Version: 1, Issuer: "https://control.example", TeamID: team, TeamEpoch: epoch, MembershipGeneration: membership, SenderAccount: sender.Head.AccountID, SenderWriterPublic: sender.WriterPublicKey[:], RecipientAccount: recipient.Head.AccountID, RecipientVaultGeneration: recipient.Head.Generation, RecipientSharingPublic: recipient.SharingPublicKey[:], OperationID: op}
+	return vaultTeamGrantClaims{Domain: "paperboat.environment.team-grant", Version: vaultprotocol.FormatVersion, Issuer: "https://control.example", TeamID: team, TeamEpoch: epoch, MembershipGeneration: membership, SenderAccount: sender.Head.AccountID, SenderWriterPublic: sender.WriterPublicKey[:], RecipientAccount: recipient.Head.AccountID, RecipientVaultGeneration: recipient.Head.Generation, RecipientSharingPublic: recipient.SharingPublicKey[:], OperationID: op}
 }
 func fixtureVaultMetadata(t *testing.T, account string, generation uint64, previous []byte) PasswordVaultMetadata {
 	t.Helper()
@@ -151,7 +155,7 @@ func TestVaultGrantBindsExactRecipientsAndSender(t *testing.T) {
 			case "recipient":
 				c.RecipientAccount = "user_a"
 			case "public":
-				c.RecipientSharingPublic = bytes.Repeat([]byte{8}, 32)
+				c.RecipientSharingPublic = hybridkemtest.Public(8)
 			case "generation":
 				c.RecipientVaultGeneration++
 			case "signature":

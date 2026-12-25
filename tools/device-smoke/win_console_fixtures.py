@@ -4,11 +4,11 @@
 Holds a fixture on the Windows device (winhost: PB_SMOKE_WINDOWS_PB, SMOKE_WINDOWS_SSH, SMOKE_WINDOWS_PASSWORD) while COMMAND runs
 here with the fixture's values in its environment, then removes the fixture by exact id. Exits with COMMAND's status.
   origin           an HTTP origin on the device's loopback                    PORT
-  preview          origin + background preview                                PORT PREVIEW_ID PREVIEW_HOST
+  temporary tunnel          origin + background temporary tunnel                                PORT TEMPORARY_ID TEMPORARY_HOST
   tunnel           origin + tunnel                                            PORT TUNNEL_ID TUNNEL_NAME
   restart-service  restart the Paperboat service (Linux: systemctl restart paperboatd.service); no COMMAND
   block, unblock   cut every running pb.exe off the network with a firewall rule, and remove the rule; no COMMAND
-  stop-preview ID  pb preview stop ID on the device; no COMMAND
+  stop-temporary ID  pb tunnel delete ID on the device; no COMMAND
 """
 import json
 import os
@@ -42,16 +42,16 @@ def main():
     if fixture in ONCE:
         device.ps(fixture, ONCE[fixture], timeout=120)
         return 0
-    if fixture == 'stop-preview':
-        pb(device, 'preview', 'stop', command[0])
+    if fixture == 'stop-temporary':
+        pb(device, 'tunnel', 'delete', command[0])
         return 0
     with device.origin('paperboat console fixture') as port:
         values, undo = {'PORT': str(port)}, None
         try:
-            if fixture == 'preview':
-                made = pb(device, 'preview', str(port), '--background', '--ttl', '30m')
-                values.update(PREVIEW_ID=made['id'], PREVIEW_HOST=made['endpoint'].split('//')[1])
-                undo = lambda: device.run([device.pb_exe, 'preview', 'stop', made['id'], '--json'])
+            if fixture == 'temporary':
+                made = pb(device, 'tunnel', str(port), '--background', '--ttl', '30m')
+                values.update(TEMPORARY_ID=made['id'], TEMPORARY_HOST=made['stable_endpoint'].split('//')[1])
+                undo = lambda: device.run([device.pb_exe, 'tunnel', 'delete', made['id'], '--json'])
             elif fixture == 'tunnel':
                 name = 'final-win-%d' % time.time()
                 made = pb(device, 'tunnel', 'create', name, '--port', str(port), '--wait', '--timeout', '90s')['tunnel']

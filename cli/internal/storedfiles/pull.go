@@ -32,6 +32,9 @@ type PullConfig struct {
 	Receiver   *receiver.Service
 	Client     *http.Client
 	URLs       URLFetcher
+	// Sealed holds every part one after another when a machine handed them over; nil downloads them from the bucket. The
+	// server is asked (URLs) either way: it ties the request to this machine.
+	Sealed io.ReaderAt
 }
 
 // Pull resumes the request's durable batch, verifies every part before committing
@@ -76,14 +79,26 @@ func Pull(ctx context.Context, c PullConfig) error {
 			if err != nil {
 				return fmt.Errorf("get stored file download addresses: %w", err)
 			}
+			if c.Sealed != nil {
+				urls = make([]teambucket.Authority, count)
+			}
 			if len(urls) != count {
 				return ErrInvalid
 			}
 			first = i
 		}
-		plain, err := download(ctx, c.Client, urls[i-first], part, aead, c.RequestID, c.ManifestDigest)
+		var data []byte
+		if c.Sealed != nil {
+			data, err = readPart(c.Sealed, c.Metadata.Parts, i)
+		} else {
+			data, err = download(ctx, c.Client, urls[i-first], part)
+		}
 		if err != nil {
 			return err
+		}
+		plain, err := aead.Open(nil, data[:aead.NonceSize()], data[aead.NonceSize():], partAD(c.RequestID, c.ManifestDigest, part))
+		if err != nil {
+			return ErrInvalid
 		}
 		err = appendPart(ctx, c.Receiver, transfer, part.Offset, plain)
 		clear(plain)
@@ -137,7 +152,7 @@ func prepareReceiver(ctx context.Context, c PullConfig, manifest []wire.File) ([
 	if errors.Is(err, store.ErrNotFound) {
 		files := make([]receiver.File, len(manifest))
 		for i, file := range manifest {
-			files[i] = receiver.File{Basename: file.Basename, Size: file.Size, SHA256: file.SHA256}
+			files[i] = receiver.File{Basename: file.Basename, Size: file.Size, SHA256: file.SHA256, Directory: file.Directory}
 		}
 		return c.Receiver.Create(ctx, receiver.CreateRequest{BatchID: batch, SourceMachineID: c.SourceMachineID, DestinationMachineID: c.MachineID, InitiatingUserID: c.SenderAccount, Files: files})
 	}
@@ -167,7 +182,7 @@ func prepareReceiver(ctx context.Context, c PullConfig, manifest []wire.File) ([
 	return ordered, nil
 }
 
-func download(ctx context.Context, client *http.Client, authority teambucket.Authority, part wire.Part, aead cipher.AEAD, id, manifest string) ([]byte, error) {
+func download(ctx context.Context, client *http.Client, authority teambucket.Authority, part wire.Part) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, authority.URL, nil)
@@ -197,12 +212,7 @@ func download(ctx context.Context, client *http.Client, authority teambucket.Aut
 	if int64(len(data)) != part.Bytes || digest(data) != part.SHA256 {
 		return nil, ErrInvalid
 	}
-	nonce := data[:aead.NonceSize()]
-	plain, err := aead.Open(nil, nonce, data[aead.NonceSize():], partAD(id, manifest, part))
-	if err != nil {
-		return nil, ErrInvalid
-	}
-	return plain, nil
+	return data, nil
 }
 
 func appendPart(ctx context.Context, service *receiver.Service, transfer *store.FileTransfer, offset int64, plain []byte) error {

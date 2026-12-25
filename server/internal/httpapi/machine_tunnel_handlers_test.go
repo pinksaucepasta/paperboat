@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunneldispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -27,7 +27,7 @@ func (f *fakeMachineTunnels) Create(_ context.Context, request tunneldispatch.Re
 
 type tunnelByID struct{ tunnelv1.API }
 
-func (tunnelByID) GetTunnel(_ context.Context, request previewtunnelapi.RequestContext, id string) (tunnelv1.TunnelView, error) {
+func (tunnelByID) GetTunnel(_ context.Context, request tunnelapi.RequestContext, id string) (tunnelv1.TunnelView, error) {
 	return tunnelv1.TunnelView{ID: id, AccountID: request.Actor.AccountID, ETag: `"etag_1"`}, nil
 }
 

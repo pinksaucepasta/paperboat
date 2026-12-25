@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
@@ -24,17 +24,17 @@ type EdgeVerifier interface {
 	VerifyEdgeRequest(context.Context, *http.Request, []byte) (EdgeIdentity, error)
 }
 
-// PreviewEdgeVerifierAdapter allows the canonical preview edge verifier to be
+// LeaseEdgeVerifierAdapter allows the canonical tunnel edge verifier to be
 // reused for private access without introducing a second edge credential.
-type PreviewEdgeVerifierAdapter struct {
-	Verifier previewattachment.PreviewEdgeRequestVerifier
+type LeaseEdgeVerifierAdapter struct {
+	Verifier carrierauth.LeaseEdgeRequestVerifier
 }
 
-func (a PreviewEdgeVerifierAdapter) VerifyEdgeRequest(ctx context.Context, r *http.Request, body []byte) (EdgeIdentity, error) {
+func (a LeaseEdgeVerifierAdapter) VerifyEdgeRequest(ctx context.Context, r *http.Request, body []byte) (EdgeIdentity, error) {
 	if a.Verifier == nil {
 		return EdgeIdentity{}, ErrIdentityUnavailable
 	}
-	identity, err := a.Verifier.VerifyPreviewEdgeRequest(ctx, r, body)
+	identity, err := a.Verifier.VerifyLeaseEdgeRequest(ctx, r, body)
 	if err != nil {
 		return EdgeIdentity{}, err
 	}
@@ -83,7 +83,7 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	edgeIdentity, err := h.edge.VerifyEdgeRequest(r.Context(), r, raw)
 	if err != nil {
-		if !pureExpectedPrivateAccessError(err, previewattachment.ErrUnauthorized) {
+		if !pureExpectedPrivateAccessError(err, carrierauth.ErrUnauthorized) {
 			capturePrivateAccessFailure(r.Context(), http.StatusServiceUnavailable, "authorization_unavailable", err, false)
 			writeHTTPError(requestContext(r), w, http.StatusServiceUnavailable, "authorization_unavailable", "Private access authorization is unavailable.", true)
 			return

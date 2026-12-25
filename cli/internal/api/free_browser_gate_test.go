@@ -6,11 +6,11 @@ import (
 	"testing"
 )
 
-// A public link the server marks signin_required_free gets one line naming the browser sign-in and the upgrade page;
+// A public link the server marks signin_required_free gets one line naming who can open it and the upgrade page;
 // any other effective access prints nothing, and an upgrade URL that is not http(s) is dropped.
 func TestFreeBrowserGateLine(t *testing.T) {
 	line := FreeBrowserGateLine("signin_required_free", "https://console.example.test/billing")
-	if !strings.Contains(line, "browser visitors sign in first") || !strings.HasSuffix(line, ": https://console.example.test/billing") {
+	if !strings.Contains(line, "only you and the people you add") || !strings.HasSuffix(line, ": https://console.example.test/billing") {
 		t.Fatalf("gated line = %q", line)
 	}
 	if got := FreeBrowserGateLine("signin_required_free", "javascript:alert(1)"); strings.Contains(got, "javascript") || got == "" {

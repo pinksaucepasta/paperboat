@@ -19,10 +19,10 @@ pb recordings key replace [flags]
 ### Options
 
 ```
-      --confirm string   the team id, typed to confirm
-  -h, --help             help for replace
-      --json             print JSON
-      --team string      team whose key to replace; defaults to the active workspace
+  -h, --help          help for replace
+      --json          print JSON
+      --team string   team whose key to replace; defaults to the active workspace
+      --yes           do not ask for confirmation
 ```
 
 ### Options inherited from parent commands

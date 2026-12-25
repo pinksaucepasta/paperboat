@@ -38,6 +38,7 @@ const (
 	framePacket
 	frameAuthGeneration
 	frameAuthBatch
+	frameOutdated // to a client: a peer holds a right at a later generation than its grant does (Server.tellOutdatedLocked)
 )
 
 func writeFrame(w io.Writer, kind byte, b []byte) error {

@@ -18,7 +18,7 @@ import (
 func TestBrowserTerminalHubFansOutToAtMost100Participants(t *testing.T) {
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity := testEdgePreviewIdentity(1, 1)
+	identity := testEdgeLeaseIdentity(1, 1)
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	if err := hub.ActivateRoute("route_test", fence); err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestBrowserTerminalHubFansOutToAtMost100Participants(t *testing.T) {
 func TestBrowserTerminalPublisherLossClosesBrowsersForFreshScreen(t *testing.T) {
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity := testEdgePreviewIdentity(1, 1)
+	identity := testEdgeLeaseIdentity(1, 1)
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	if err := hub.ActivateRoute("route_test", fence); err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func TestBrowserTerminalPublisherLossClosesBrowsersForFreshScreen(t *testing.T) 
 func TestBrowserTerminalHubDropsOutputWithoutParticipantsAndBoundsRecords(t *testing.T) {
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity := testEdgePreviewIdentity(1, 1)
+	identity := testEdgeLeaseIdentity(1, 1)
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	if err := hub.ActivateRoute("route_test", fence); err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestBrowserTerminalHubDropsOutputWithoutParticipantsAndBoundsRecords(t *tes
 func TestBrowserTerminalHubLagsOnlySlowParticipantAndFencesOldGeneration(t *testing.T) {
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity := testEdgePreviewIdentity(1, 1)
+	identity := testEdgeLeaseIdentity(1, 1)
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	if err := hub.ActivateRoute("route_test", fence); err != nil {
 		t.Fatal(err)
@@ -190,7 +190,7 @@ func TestBrowserTerminalHubLagsOnlySlowParticipantAndFencesOldGeneration(t *test
 		t.Fatalf("slow participant after the lag got %q, err=%v", got, err)
 	}
 
-	identity2 := testEdgePreviewIdentity(2, 2)
+	identity2 := testEdgeLeaseIdentity(2, 2)
 	fence2 := BrowserTerminalRouteFence{Identity: identity2, Revision: 2, AttachmentGeneration: 2}
 	if err := hub.ActivateRoute("route_test", fence2); err != nil {
 		t.Fatal(err)
@@ -230,7 +230,7 @@ func TestBrowserTerminalHubLagsOnlySlowParticipantAndFencesOldGeneration(t *test
 func TestBrowserTerminalHubBuffersBurstButBoundsSlowViewerBytes(t *testing.T) {
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity := testEdgePreviewIdentity(1, 1)
+	identity := testEdgeLeaseIdentity(1, 1)
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	if err := hub.ActivateRoute("route_test", fence); err != nil {
 		t.Fatal(err)
@@ -293,8 +293,8 @@ func TestBrowserTerminalHubBuffersBurstButBoundsSlowViewerBytes(t *testing.T) {
 func TestBrowserTerminalPublisherFailureAndRecovery(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	identity := testEdgePreviewIdentity(1, 1)
-	server, client := testEdgePreviewCarrierPair(t, identity)
+	identity := testEdgeLeaseIdentity(1, 1)
+	server, client := testEdgeLeaseCarrierPair(t, identity)
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
 	failures := make(chan error, 2)
@@ -389,7 +389,7 @@ func TestBrowserTerminalCanceledPublisherRetainsAbnormalReset(t *testing.T) {
 func TestBrowserTerminalHubWithdrawalEndsHeldTerminals(t *testing.T) {
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity, next := testEdgePreviewIdentity(1, 1), testEdgePreviewIdentity(1, 2)
+	identity, next := testEdgeLeaseIdentity(1, 1), testEdgeLeaseIdentity(1, 2)
 	next.SessionID = "session_02"
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	fence2 := BrowserTerminalRouteFence{Identity: next, Revision: 1, AttachmentGeneration: 2}

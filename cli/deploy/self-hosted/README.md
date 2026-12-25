@@ -2,7 +2,7 @@
 
 `compose.yaml` runs one Paperboat machine as a container, for a server that should be reachable through
 Paperboat but where you do not want to install `pb` on the host. It is a *machine*: you reach it with
-`pb connect`, `pb ssh`, `pb exec`, previews and file transfers like any other. To host the relay or the
+`pb connect`, `pb ssh`, `pb exec`, temporary tunnels and file transfers like any other. To host the relay or the
 tunnel edge themselves, use [pbh](../../../helper/README.md) instead.
 
 How the image is built and what it contains is in [../container/README.md](../container/README.md).

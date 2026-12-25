@@ -3,14 +3,22 @@
 import Link from "next/link"
 import { useState } from "react"
 import { meQuery, useApiQuery, type Data } from "@/lib/api"
-import { actorName, detailLines, eventPhrase, reasonText, targetHref, type ActivityEvent } from "@/lib/logs"
+import {
+  actorName,
+  changeLines,
+  detailLines,
+  eventPhrase,
+  reasonText,
+  targetHref,
+  type ActivityEvent,
+} from "@/lib/logs"
 import { activityAreas } from "@/lib/logs-params"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useCopy, CopyIcons } from "@/components/copy-button"
 import { LogsInfo, type LogPlace } from "@/components/logs/logs-page"
 import { LogDrawer, LogTable, type LogQuery } from "@/components/logs/log-table"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 const minute = 60_000
 
@@ -32,12 +40,20 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
     filters.range !== "all",
   )
   const info = <LogsInfo days={query.data?.pages[0]?.retention_days} />
-  const actor = (event: ActivityEvent) => actorName(event, me?.id, place.memberNames)
+  // With one person only what acted for them is said: "API token", "Recipe", "Paperboat".
+  const actor = (event: ActivityEvent) => {
+    const name = actorName(event, me?.id, place.memberNames)
+    return !place.personal
+      ? name
+      : name === "You"
+        ? undefined
+        : ({ "You (API token)": "API token", "You (recipe)": "Recipe" }[name] ?? name)
+  }
   return (
     <>
       <LogTable
         query={query}
-        count={events.length}
+        items={events}
         what="activity"
         filtered={filtered}
         empty={{
@@ -48,24 +64,31 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
             : "Sign-ins, machines, terminals and changes to the workspace show up here.",
         }}
         columns={[
-          { title: "Time", className: "w-36", bar: "w-24", info },
-          { title: "Actor", className: "hidden w-[22%] sm:table-cell", bar: "w-28" },
-          { title: "Event", bar: "w-48" },
-          { title: "Target", className: "hidden w-[18%] md:table-cell", bar: "w-24" },
-          showMachine && { title: "Machine", className: "hidden w-[16%] lg:table-cell", bar: "w-20" },
-        ]}
-      >
-        {events.map((event) => {
-          const href = targetHref(event.target)
-          return (
-            <tr key={event.id} className="relative h-14 hover:bg-surface [&>td]:px-3" data-log-row={event.id}>
-              <td className="whitespace-nowrap text-muted-foreground tabular-nums">
-                <time dateTime={event.occurred_at} title={time.dateTime(event.occurred_at)}>
-                  {time.relative(event.occurred_at)}
-                </time>
-              </td>
-              <td className="hidden truncate sm:table-cell">{actor(event)}</td>
-              <td className={event.action.startsWith("mcp.") ? undefined : "truncate"}>
+          {
+            header: "Time",
+            className: "w-36",
+            cellClassName: "whitespace-nowrap text-muted-foreground tabular-nums",
+            bar: "w-24",
+            info,
+            cell: (event) => (
+              <time dateTime={event.occurred_at} title={time.dateTime(event.occurred_at)}>
+                {time.relative(event.occurred_at)}
+              </time>
+            ),
+          },
+          !place.personal && {
+            header: "Actor",
+            className: "hidden w-[22%] sm:table-cell",
+            cellClassName: "text-foreground",
+            bar: "w-28",
+            cell: actor,
+          },
+          {
+            header: "Event",
+            cellClassName: "text-foreground",
+            bar: "w-48",
+            cell: (event) => (
+              <>
                 {/* The whole row opens the details; links in other cells sit above this button. */}
                 <button
                   type="button"
@@ -77,6 +100,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
                 >
                   {eventPhrase(event)}
                 </button>
+                {place.personal && actor(event) && <span className="text-muted-foreground"> · {actor(event)}</span>}
                 {event.result === "denied" && (
                   <>
                     <Badge variant="destructive" className="ml-2 font-normal">
@@ -85,33 +109,41 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
                     {event.reason && <span className="ml-2 text-muted-foreground">{reasonText(event.reason)}</span>}
                   </>
                 )}
-              </td>
-              <td className="hidden truncate md:table-cell">
-                {event.target?.name &&
-                  (href ? (
-                    <Link href={href} className="relative z-10 underline-offset-4 hover:underline">
-                      {event.target.name}
-                    </Link>
-                  ) : (
-                    event.target.name
-                  ))}
-              </td>
-              {showMachine && (
-                <td className="hidden truncate text-muted-foreground lg:table-cell">
-                  {event.machine && (
-                    <Link
-                      href={`/machines/${encodeURIComponent(event.machine.id)}/logs`}
-                      className="relative z-10 underline-offset-4 hover:text-foreground hover:underline"
-                    >
-                      {event.machine.name}
-                    </Link>
-                  )}
-                </td>
-              )}
-            </tr>
-          )
-        })}
-      </LogTable>
+              </>
+            ),
+          },
+          {
+            header: "Target",
+            className: "hidden w-[18%] md:table-cell",
+            cellClassName: "text-foreground",
+            bar: "w-24",
+            cell: ({ target }) => {
+              const href = targetHref(target)
+              return target?.name && href ? (
+                <Link href={href} className="relative z-10 underline-offset-4 hover:underline">
+                  {target.name}
+                </Link>
+              ) : (
+                target?.name
+              )
+            },
+          },
+          showMachine && {
+            header: "Machine",
+            className: "hidden w-[16%] lg:table-cell",
+            bar: "w-20",
+            cell: ({ machine }) =>
+              machine && (
+                <Link
+                  href={`/machines/${encodeURIComponent(machine.id)}/logs`}
+                  className="relative z-10 underline-offset-4 hover:text-foreground hover:underline"
+                >
+                  {machine.name}
+                </Link>
+              ),
+          },
+        ]}
+      />
       {open && <EventDrawer event={open} actor={actor(open)} place={place} onClose={() => setOpen(undefined)} />}
     </>
   )
@@ -124,7 +156,8 @@ function EventDrawer({
   onClose,
 }: {
   event: ActivityEvent
-  actor: string
+  /** Undefined for yourself in the personal workspace. */
+  actor?: string
   place: LogPlace
   onClose: () => void
 }) {
@@ -153,6 +186,8 @@ function EventDrawer({
           "Result",
           event.result === "denied" ? `Denied${event.reason ? `: ${reasonText(event.reason)}` : ""}` : "Allowed",
         ],
+        ["Reason", event.result !== "denied" && event.reason],
+        ...changeLines(event),
         [
           "Target",
           event.target?.name &&
@@ -163,6 +198,13 @@ function EventDrawer({
             ) : (
               event.target.name
             )),
+        ],
+        [
+          "Also about",
+          event.targets
+            ?.map((target) => target.name)
+            .filter(Boolean)
+            .join(", "),
         ],
         ["Machine", event.machine?.name],
         ["IP address", event.ip],

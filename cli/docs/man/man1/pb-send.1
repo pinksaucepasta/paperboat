@@ -6,7 +6,7 @@ pb-send - Send files or folders to a machine's Paperboat Inbox
 
 
 .SH SYNOPSIS
-\fBpb send [path...] [--to <machine>] [flags]\fP
+\fBpb send [path...] [--to <machine>\&...] [flags]\fP
 
 
 .SH DESCRIPTION
@@ -23,8 +23,28 @@ each. The destination must be enrolled, not revoked, and the policy must allow y
 files on it (pb policy explain). Sending to this computer copies into its own Inbox.
 
 .PP
+Repeat --to to send to several machines. tag:<name> stands for every machine of the workspace with
+that tag, tag:<name>+<name> for the machines that have all of these tags, and all for every machine
+of the workspace; machines that take no files from you, phones and this computer are left out of
+them. Each machine gets the files once, however often it is named, as an ordinary send of its own:
+one that fails does not stop the others, each gets one line, and the command exits with an error
+when any failed. --json then lists every machine. In a terminal, more than 10 machines are only sent
+to after you confirm, or with --yes. A machine that is itself named "all" is reached by its ID.
+
+.PP
 Your phones receive files too, by name or ID, from any machine of yours. A phone whose app is
 closed gets them when Paperboat is opened on it; the sending machine must be online then.
+
+.PP
+Files for a computer that is offline, or whose Paperboat is starting, wait on this machine for up
+to 7 days, encrypted so that only that computer can open them, and arrive when it takes files again;
+this machine must be online and signed in to pb then. --hold-on names another machine to keep them. A team's policy file says
+which machines may (hold_files). pb send list shows what waits; pb send cancel takes it back.
+
+.PP
+In a team that connected storage (pb team bucket), files for a teammate wait there encrypted instead,
+for up to 30 days, when their machine is offline or they have to approve them first; the command ends
+once the files are stored. Files that need no approval go straight to a machine that is online.
 
 .PP
 Sends between your own machines need no approval. On a team that approves incoming files, the
@@ -32,7 +52,7 @@ command waits for the recipient's decision (--no-wait asks and exits) and exits 
 if it is declined. The command succeeds only once the receiver has verified
 and recorded the files. --unlimited lifts the size limit by sending only directly between the
 two machines or through your own relay, and waits while neither is available; without it your
-account's transfer mode applies.
+account's transfer mode applies. A self-hosted server has no size limit.
 
 .PP
 JSON output is supported with --json.
@@ -41,6 +61,10 @@ JSON output is supported with --json.
 .SH OPTIONS
 \fB-h\fP, \fB--help\fP[=false]
 	help for send
+
+.PP
+\fB--hold-on\fP=""
+	machine that keeps the files, sealed, while the destination is offline, for at most 7 days (default: this machine; connected storage keeps them instead)
 
 .PP
 \fB--json\fP[=false]
@@ -55,12 +79,16 @@ JSON output is supported with --json.
 	terminal session ID for destination context
 
 .PP
-\fB--to\fP=""
-	destination machine name or ID
+\fB--to\fP=[]
+	machine name or ID, tag:<name> for every machine with that tag (tag:<name>+<name>: with all of them), or all; repeat it to send to several
 
 .PP
 \fB--unlimited\fP[=false]
-	send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode)
+	send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode; a self-hosted server has no size limit)
+
+.PP
+\fB--yes\fP[=false]
+	send to more than 10 machines without asking
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -85,7 +113,11 @@ JSON output is supported with --json.
   pb send
   pb send report.pdf --to db
   pb send ./dist --to laptop
+  pb send app.tar --to tag:ci --to tag:web --to laptop
+  pb send app.tar --to tag:ci+web
+  pb send notes.txt --to all
   pb send notes.txt
+  pb send report.pdf --to laptop --hold-on homelab
   pb send big.iso --to db --unlimited
 .EE
 

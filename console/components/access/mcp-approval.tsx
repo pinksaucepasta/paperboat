@@ -20,7 +20,7 @@ import { useNow } from "@/lib/use-now"
 import { ErrorMessage } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /**
@@ -60,12 +60,21 @@ export function McpApprovalPage({ id }: { id: string }) {
     )
   }
   const approval = query.data.approval
-  const state = approval.state === "pending" && now > 0 && Date.parse(approval.expires_at) < now ? "expired" : approval.state
+  const state =
+    approval.state === "pending" && now > 0 && Date.parse(approval.expires_at) < now ? "expired" : approval.state
   // The approval carries the client id only; the name the agent gave is on its connection.
   const agent = agentWithHost(clients.data?.clients.find((client) => client.id === approval.mcp_client_id) ?? approval)
   const title = toolTitle(approval.tool)
   return (
-    <Panel title={title} subtitle={<>{agent} asked to run <code className="font-mono text-code">{approval.tool}</code>.</>} state={state}>
+    <Panel
+      title={title}
+      subtitle={
+        <>
+          {agent} asked to run <code className="font-mono text-code">{approval.tool}</code>.
+        </>
+      }
+      state={state}
+    >
       {approval.question && <p className="text-base">{approval.question}</p>}
       <Details approval={approval} agent={agent} state={state} />
       {state === "pending" ? (
@@ -119,7 +128,7 @@ function Panel({
 function Details({ approval, agent, state }: { approval: McpApproval; agent: string; state: McpApproval["state"] }) {
   const rows = argumentRows(approval.arguments)
   return (
-    <dl className="surface flex flex-col rounded-lg px-4 text-sm">
+    <dl className="flex flex-col surface rounded-lg px-4 text-sm">
       <Row label="Agent">
         <span title={approval.client_id}>{agent}</span>
       </Row>
@@ -131,7 +140,7 @@ function Details({ approval, agent, state }: { approval: McpApproval; agent: str
             {rows.map((row) => (
               <li key={row.key} className="min-w-0">
                 <span className="block text-xs text-muted-foreground">{row.key}</span>
-                <span className="block font-mono text-code break-words whitespace-pre-wrap [overflow-wrap:anywhere]">
+                <span className="block font-mono text-code [overflow-wrap:anywhere] break-words whitespace-pre-wrap">
                   {row.value}
                 </span>
               </li>

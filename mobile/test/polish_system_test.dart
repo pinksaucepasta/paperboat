@@ -184,7 +184,7 @@ void main() {
         await openDrawerTo(tester, 'Terminals');
         final before = _terminalReads(core);
 
-        core.emit(const DataChangedEvent({'previews'}));
+        core.emit(const DataChangedEvent({'tunnels'}));
         await settle(tester);
         expect(_terminalReads(core), before);
 
@@ -216,5 +216,15 @@ void main() {
       desk.id,
     ]);
     expect(order.of([desk, nas]).map((m) => m.id), [nas.id, desk.id]);
+  });
+
+  test('machines that cannot be chosen come after all that can', () {
+    final order = MachineOrder().of([
+      desk,
+      laptop,
+      nas,
+      pi,
+    ], can: (m) => m.canReceiveLater);
+    expect(order.map((m) => m.alias), ['nas', 'pi', 'laptop', 'desk']);
   });
 }

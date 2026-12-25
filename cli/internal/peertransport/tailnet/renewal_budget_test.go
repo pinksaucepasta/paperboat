@@ -12,6 +12,13 @@ import (
 )
 
 // Tests in this package exercise the triggers themselves; the shared budget is tested on its own below.
+var production = renewalBudget
+
+// productionBudget is a full budget of the size this package runs with outside its tests.
+func productionBudget() *tokenBucket {
+	return &tokenBucket{refill: production.refill, burst: production.burst, announcedBurst: production.announcedBurst}
+}
+
 func TestMain(m *testing.M) {
 	renewalBudget = &tokenBucket{refill: time.Nanosecond, burst: 1e9}
 	regionalWarningDelay = 0 // tests read the reasons as soon as they are set
@@ -160,9 +167,61 @@ func TestDirectRefreshStormStaysWithinTheBudget(t *testing.T) {
 	}
 }
 
-// A server-announced change is renewed at once even with the budget spent (it borrows one burst ahead);
+// A series of saved policies is renewed save by save at the production budget: one every 8 s for three minutes, or five in
+// 10 s. It used up what announced changes could borrow from the other renewals; then each waited up to 12 s, those others up
+// to 36 s, and the relay refused the members, who had the new policy already. No renewal but the announced ones waits longer.
+func TestEveryPolicyOfASeriesIsRenewedAtOnce(t *testing.T) {
+	for _, series := range []struct {
+		every time.Duration
+		saves int
+	}{{8 * time.Second, 23}, {2 * time.Second, 5}} {
+		b, now := productionBudget(), time.Unix(1_800_000_000, 0)
+		for n := range series.saves {
+			if wait := b.takeAnnounced(now); wait != 0 {
+				t.Fatalf("one save every %v: save %d waits %v", series.every, n+1, wait)
+			}
+			now = now.Add(series.every)
+		}
+		if wait := b.take(now, false); wait != 0 {
+			t.Fatalf("one save every %v: another renewal after them waits %v", series.every, wait)
+		}
+	}
+}
+
+// With every trigger pulled all the time, a machine's two processes stay within what the server allows it (30 a minute,
+// a burst of 20): a 429 would hold every renewal. Each has 8 announced and 2 other tokens and gets 5 a minute of either:
+// lasting, 2 * (5 + 5) = 20 a minute. At first announced ones come every 2 s, so the 8 last about 20 s, in which both
+// processes make 2 * (10 + 2 + 2) = 28 calls and the server allows 20 + 10 = 30.
+func TestBothProcessesOfAMachineStayWithinTheServersLimit(t *testing.T) {
+	start := time.Unix(1_800_000_000, 0)
+	processes := []*tokenBucket{productionBudget(), productionBudget()}
+	allowed, calls := 20.0, 0
+	const seconds = 1200
+	for second := range seconds {
+		now := start.Add(time.Duration(second) * time.Second)
+		allowed = min(20, allowed+0.5)
+		for _, b := range processes {
+			if second%int(urgentRefreshSpacing/time.Second) == 0 && b.takeAnnounced(now) == 0 {
+				allowed--
+				calls++
+			}
+			if b.take(now, false) == 0 {
+				allowed--
+				calls++
+			}
+		}
+		if allowed < 0 {
+			t.Fatalf("over the server's limit after %d s and %d calls", second, calls)
+		}
+	}
+	if perMinute := float64(calls) / (seconds / 60); perMinute > 21 {
+		t.Fatalf("%.1f calls a minute", perMinute)
+	}
+}
+
+// A server-announced change is renewed at once even with the budget spent (it has a token of its own);
 // announcements after it coalesce into one renewal that waits for the spacing and then for the budget.
-func TestUrgentRefreshBorrowsOneBurstThenWaitsForTheBudget(t *testing.T) {
+func TestUrgentRefreshHasItsOwnTokenThenWaitsForTheBudget(t *testing.T) {
 	useBudget(t, &tokenBucket{refill: 4 * time.Second, burst: 1})
 	a, c, signer, _ := networkTestAuthority(t)
 	if err := a.Apply(t.Context(), networkToken(t, signer, c)); err != nil {
@@ -181,13 +240,13 @@ func TestUrgentRefreshBorrowsOneBurstThenWaitsForTheBudget(t *testing.T) {
 	waitFor(t, 5*time.Second, "first renewal", func() bool { return calls.Load() >= 1 }) // spends the only token
 	a.RequestUrgentRefresh()
 	waitFor(t, time.Second, "urgent renewal with the budget spent", func() bool { return calls.Load() >= 2 })
-	borrowed := time.Now()
+	spent := time.Now()
 	a.RequestUrgentRefresh()
 	a.RequestUrgentRefresh()
 	a.RequestUrgentRefresh()
 	time.Sleep(urgentRefreshSpacing + 500*time.Millisecond)
 	if got := calls.Load(); got != 2 {
-		t.Fatalf("%d renewals after %v; an announcement with the budget borrowed did not wait for it", got, time.Since(borrowed))
+		t.Fatalf("%d renewals after %v; an announcement with its token spent did not wait for it", got, time.Since(spent))
 	}
 	waitFor(t, 5*time.Second, "deferred urgent renewal", func() bool { return calls.Load() >= 3 })
 	time.Sleep(onDemandRefreshSpacing + 200*time.Millisecond)
@@ -217,7 +276,7 @@ func TestAnnouncementStormStaysWithinTheBudget(t *testing.T) {
 	for start := time.Now(); time.Since(start) < 8*time.Second; time.Sleep(5 * time.Millisecond) {
 		a.RequestUrgentRefresh()
 	}
-	// The spacing alone allows 1 + 8 s / 2 s = 5 renewals; the budget allows the first token, one borrowed and
+	// The spacing alone allows 1 + 8 s / 2 s = 5 renewals; the budget allows the first token, one announced and
 	// one per 4 s refill: 4.
 	if got := calls.Load(); got > 4 || got < 2 {
 		t.Fatalf("%d renewals in 8 s of announcements, want at most 4", got)
