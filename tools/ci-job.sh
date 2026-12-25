@@ -334,6 +334,7 @@ console_browser() { # against stub servers, no real one
   in_dir console bun run terminal:wasm; in_dir console bun run vault:wasm
   in_dir console node scripts/run-network-checks.mjs
   in_dir console timeout 600 node scripts/check-regions.mjs # its own stub and console
+  in_dir console timeout 600 node scripts/check-private-domain.mjs # likewise
   (cd console && exec node scripts/pages-stub.mjs) >/tmp/ci-output/pages-stub.log 2>&1 &
   (cd console && PAPERBOAT_POSTHOG_KEY=phc_check PAPERBOAT_POSTHOG_HOST=https://stats.example.test PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 \
     WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback exec bunx next dev -p 3171) >/tmp/ci-output/console-dev.log 2>&1 &
