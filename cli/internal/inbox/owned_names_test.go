@@ -22,6 +22,8 @@ func TestOwnedFileNameCoversTheInboxsOwnFiles(t *testing.T) {
 		".paperboat-links.json":                                                      true,
 		".paperboat-links.lock":                                                      true,
 		"..paperboat-links.json5577006791947779410":                                  true,
+		".paperboat-ids.key":                                                         true,
+		".paperboat-ids.key.bak":                                                     false,
 		".paperboat-links.json.bak":                                                  false,
 		".paperboat-0123456789abcdef0123456789abcdef":                                true, // atomicfile temporary (Windows)
 		"report.pdf":                   false,

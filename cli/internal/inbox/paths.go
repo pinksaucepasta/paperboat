@@ -79,10 +79,14 @@ func ListFolder(root, id string, limit int) (files []File, total int, leftOut bo
 	if err != nil {
 		return nil, 0, false, err
 	}
+	key, err := idKeyOf(root)
+	if err != nil {
+		return nil, 0, false, err
+	}
 	files = make([]File, 0, len(all))
 	for _, file := range all {
 		file.Path = entry.Path + "/" + file.Name
-		file.ID = FileID(file.Path)
+		file.ID = key.id(file.Path)
 		if !nestedPath(file.Path) {
 			continue // too deep, or a name this system cannot open by path
 		}
@@ -253,7 +257,12 @@ func nestedPath(path string) bool {
 // to be shared, no link is followed, and the path has to have the id. The inbox stays open; the caller closes both.
 func reach(inbox *os.Root, id, path string) (*os.Root, File, error) {
 	elements := strings.Split(path, "/")
-	if !nestedPath(path) || FileID(path) != id || !deliveredName(elements[0]) {
+	if !nestedPath(path) || !deliveredName(elements[0]) {
+		return nil, File{}, ErrFileNotFound
+	}
+	if is, err := FileID(inbox.Name(), path); err != nil {
+		return nil, File{}, err
+	} else if is != id {
 		return nil, File{}, ErrFileNotFound
 	}
 	last := len(elements) - 1

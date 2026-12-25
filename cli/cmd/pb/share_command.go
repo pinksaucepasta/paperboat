@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"runtime"
 	"strings"
 	"time"
 
@@ -16,7 +15,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/commandhint"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
-	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/spf13/cobra"
@@ -211,23 +209,6 @@ func shareMachineRefusal(machine api.UserMachine, thisMachine, account string) e
 	return nil
 }
 
-// inboxNames are the names the files got in the Inbox, which may hold one under another name ("report (2).pdf").
-func inboxNames(platform string, batch filetransfer.Batch) []string {
-	separators := "/"
-	if platform == "windows" {
-		separators = `/\`
-	}
-	names := make([]string, len(batch.Transfers))
-	for i, item := range batch.Transfers {
-		path := item.ReceiptPath
-		if i < len(batch.Paths) && batch.Paths[i] != "" {
-			path = batch.Paths[i]
-		}
-		names[i] = path[strings.LastIndexAny(path, separators)+1:]
-	}
-	return names
-}
-
 // shareDelivered makes one link to every delivered file. The link is set as far as it was made when it fails.
 func (run sendRun) shareDelivered(machine api.UserMachine, batch filetransfer.Batch, chosen shareOptionsChosen) (*madeLink, error) {
 	if run.jsonOutput {
@@ -241,17 +222,8 @@ func (run sendRun) shareDelivered(machine api.UserMachine, batch filetransfer.Ba
 
 func (run sendRun) makeLink(machine api.UserMachine, batch filetransfer.Batch, chosen shareOptionsChosen) (*madeLink, error) {
 	ctx := run.ctx.Context
-	platform := machine.Platform
-	if machine.ID == run.sourceMachineID {
-		platform = runtime.GOOS
-	}
-	names := inboxNames(platform, batch)
-	ids := make([]string, len(names))
-	for i, name := range names {
-		ids[i] = inbox.FileID(name)
-	}
 	expires := serverclock.Now().UTC().Add(chosen.ttl)
-	id, err := run.client.ShareMachineInboxFiles(ctx, machine.ID, ids, chosen.access, chosen.allowed, expires)
+	id, err := run.client.ShareMachineInboxFiles(ctx, machine.ID, batch.FileIDs, chosen.access, chosen.allowed, expires)
 	if err != nil {
 		return nil, err
 	}

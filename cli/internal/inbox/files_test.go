@@ -46,11 +46,11 @@ func TestFilesListsDeliveredFilesNewestFirstAndFindsByID(t *testing.T) {
 	if files, total, err := Entries(root, 1); err != nil || total != 3 || len(files) != 1 {
 		t.Fatalf("limited to one: %+v of %d, %v", files, total, err)
 	}
-	found, err := Find(root, FileID("old.txt"))
+	found, err := Find(root, idIn(root, "old.txt"))
 	if err != nil || found.Name != "old.txt" {
 		t.Fatalf("find = %+v err=%v", found, err)
 	}
-	for _, id := range []string{FileID("link.txt"), FileID(".paperboat-receipts.json"), "", "../etc/passwd", "ABCDEF0123456789", "short"} {
+	for _, id := range []string{idIn(root, "link.txt"), idIn(root, ".paperboat-receipts.json"), "", "../etc/passwd", "ABCDEF0123456789", "short"} {
 		if _, err := Find(root, id); !errors.Is(err, ErrFileNotFound) {
 			t.Errorf("id %q: %v", id, err)
 		}
@@ -61,7 +61,7 @@ func TestOpenReadsOnlyDeliveredRegularFiles(t *testing.T) {
 	root := t.TempDir()
 	base := time.Date(2026, 10, 18, 9, 0, 0, 0, time.UTC)
 	writeFile(t, root, "a.txt", "hello", base)
-	handle, file, err := Open(root, FileID("a.txt"))
+	handle, file, err := Open(root, idIn(root, "a.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestOpenReadsOnlyDeliveredRegularFiles(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(root, "a.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Open(root, FileID("a.txt")); !errors.Is(err, ErrFileNotFound) {
+	if _, _, err := Open(root, idIn(root, "a.txt")); !errors.Is(err, ErrFileNotFound) {
 		t.Fatalf("link followed: %v", err)
 	}
 }
@@ -97,7 +97,7 @@ func TestRemoveDeletesOneFileAndKeepsTheRest(t *testing.T) {
 	writeFile(t, root, "a.txt", "a", base)
 	writeFile(t, root, "b.txt", "b", base)
 	writeFile(t, root, ".paperboat-receipts.json", "{}", base)
-	if err := Remove(root, FileID("a.txt")); err != nil {
+	if err := Remove(root, idIn(root, "a.txt")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "a.txt")); !errors.Is(err, os.ErrNotExist) {
@@ -108,10 +108,10 @@ func TestRemoveDeletesOneFileAndKeepsTheRest(t *testing.T) {
 			t.Fatalf("%s removed: %v", name, err)
 		}
 	}
-	if err := Remove(root, FileID("a.txt")); !errors.Is(err, ErrFileNotFound) {
+	if err := Remove(root, idIn(root, "a.txt")); !errors.Is(err, ErrFileNotFound) {
 		t.Fatalf("second remove: %v", err)
 	}
-	if err := Remove(root, FileID(".paperboat-receipts.json")); !errors.Is(err, ErrFileNotFound) {
+	if err := Remove(root, idIn(root, ".paperboat-receipts.json")); !errors.Is(err, ErrFileNotFound) {
 		t.Fatalf("the journal is removable: %v", err)
 	}
 }
@@ -129,7 +129,7 @@ func folderFixture(t *testing.T) (root, id string) {
 	writeFile(t, root, "project/src/main.go", "package main", base)
 	writeFile(t, root, "project/.git/config", "secret", base)
 	writeFile(t, root, "beside.txt", "beside", base)
-	return root, FileID("project")
+	return root, idIn(root, "project")
 }
 
 func TestFolderEntriesListsOneLevelAndOpensNestedFiles(t *testing.T) {
@@ -160,7 +160,7 @@ func TestFolderEntriesListsOneLevelAndOpensNestedFiles(t *testing.T) {
 	if _, _, err := Open(root, id); !errors.Is(err, ErrFileNotFound) {
 		t.Fatalf("a folder opened as a file: %v", err)
 	}
-	if _, _, err := OpenFolder(root, FileID("beside.txt")); !errors.Is(err, ErrFileNotFound) {
+	if _, _, err := OpenFolder(root, idIn(root, "beside.txt")); !errors.Is(err, ErrFileNotFound) {
 		t.Fatalf("a file opened as a folder: %v", err)
 	}
 }

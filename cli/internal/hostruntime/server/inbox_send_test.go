@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox/inboxtest"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 )
 
@@ -28,7 +28,7 @@ func TestInboxSendRunsOnceAndOutlivesItsAsker(t *testing.T) {
 	}
 	asker := machineInbox
 	asker.UserID = "usr_1"
-	ask := machinechannel.Request{Action: machinechannel.ActionInboxSend, FileID: inbox.FileID("a.txt"), SendID: "0123456789abcdef", MachineID: "machine_2"}
+	ask := machinechannel.Request{Action: machinechannel.ActionInboxSend, FileID: inboxtest.FileID("a.txt"), SendID: "0123456789abcdef", MachineID: "machine_2"}
 	state := func() machinechannel.InboxSend {
 		t.Helper()
 		answer, _, code := call(asker, ask)
@@ -85,7 +85,7 @@ func TestInboxSendRunsOnceAndOutlivesItsAsker(t *testing.T) {
 	stranger := asker
 	stranger.UserID = "usr_2"
 	missing := ask
-	missing.SendID, missing.FileID = "missing-0123456789", inbox.FileID("b.txt")
+	missing.SendID, missing.FileID = "missing-0123456789", inboxtest.FileID("b.txt")
 	noMachine := ask
 	noMachine.MachineID = ""
 	for name, tc := range map[string]struct {
@@ -152,7 +152,7 @@ func TestInboxSendOfAFolderIsLeftToPbSend(t *testing.T) {
 	}
 	asker := machineInbox
 	asker.UserID = "usr_1"
-	ask := machinechannel.Request{Action: machinechannel.ActionInboxSend, FileID: inbox.FileID("project"), SendID: "folder-0123456789", MachineID: "machine_2"}
+	ask := machinechannel.Request{Action: machinechannel.ActionInboxSend, FileID: inboxtest.FileID("project"), SendID: "folder-0123456789", MachineID: "machine_2"}
 	ends := func(want machinechannel.InboxSend) {
 		t.Helper()
 		var got machinechannel.InboxSend

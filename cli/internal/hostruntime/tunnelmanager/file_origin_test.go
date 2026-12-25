@@ -15,13 +15,13 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
-	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox/inboxtest"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 )
 
 func sharedFileRoot(t *testing.T, files map[string]string) func() (string, error) {
 	t.Helper()
-	root := t.TempDir()
+	root := inboxtest.Key(t, t.TempDir())
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -74,7 +74,7 @@ func TestSharedFileContentTypes(t *testing.T) {
 		if _, ok := files[tc.name]; !ok {
 			continue
 		}
-		response := fileRequest(t, root, inbox.FileID(tc.name), "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+		response := fileRequest(t, root, inboxtest.FileID(tc.name), "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
 		if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != tc.contentType {
 			t.Fatalf("%s: status %d type %q", tc.name, response.StatusCode, response.Header.Get("Content-Type"))
 		}
@@ -93,7 +93,7 @@ func TestSharedFileContentTypes(t *testing.T) {
 
 func TestSharedFileRangeAndLength(t *testing.T) {
 	root := sharedFileRoot(t, map[string]string{"data.bin": "0123456789"})
-	id := inbox.FileID("data.bin")
+	id := inboxtest.FileID("data.bin")
 	full := fileRequest(t, root, id, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
 	body, _ := io.ReadAll(full.Body)
 	if full.ContentLength != 10 || string(body) != "0123456789" || full.Header.Get("Accept-Ranges") != "bytes" {
@@ -112,7 +112,7 @@ func TestSharedFileRangeAndLength(t *testing.T) {
 
 func TestSharedFileOnlyAtRootAndOnlyRead(t *testing.T) {
 	root := sharedFileRoot(t, map[string]string{"a.txt": "a"})
-	id := inbox.FileID("a.txt")
+	id := inboxtest.FileID("a.txt")
 	if response := fileRequest(t, root, id, "GET /favicon.ico HTTP/1.1\r\nHost: x\r\n\r\n"); response.StatusCode != http.StatusNotFound {
 		t.Fatalf("other path: %d", response.StatusCode)
 	}
@@ -123,14 +123,14 @@ func TestSharedFileOnlyAtRootAndOnlyRead(t *testing.T) {
 
 func TestSharedFileGoneOrUnknown(t *testing.T) {
 	files := sharedFileRoot(t, map[string]string{"a.txt": "a"})
-	if response := fileRequest(t, files, inbox.FileID("other.txt"), "GET / HTTP/1.1\r\nHost: x\r\n\r\n"); response.StatusCode != http.StatusNotFound {
+	if response := fileRequest(t, files, inboxtest.FileID("other.txt"), "GET / HTTP/1.1\r\nHost: x\r\n\r\n"); response.StatusCode != http.StatusNotFound {
 		t.Fatalf("unknown id: %d", response.StatusCode)
 	}
-	if _, err := dialFileOrigin(nil, inbox.FileID("a.txt")); !errors.Is(err, ErrSharedFileUnavailable) {
+	if _, err := dialFileOrigin(nil, inboxtest.FileID("a.txt")); !errors.Is(err, ErrSharedFileUnavailable) {
 		t.Fatalf("no inbox: %v", err)
 	}
 	root, _ := files()
-	connection, err := dialFileOrigin(files, inbox.FileID("a.txt"))
+	connection, err := dialFileOrigin(files, inboxtest.FileID("a.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestSharedFileThroughOriginTransport(t *testing.T) {
 	transport := &OriginHTTPTransport{InboxPath: sharedFileRoot(t, map[string]string{"r.txt": "hello"})}
 	defer transport.CloseIdleConnections()
 	for name, want := range map[string]int{"r.txt": http.StatusOK, "gone.txt": http.StatusNotFound} {
-		route := hoststate.TunnelConfigRoute{ID: "route_" + name, Protocol: "http", OriginScheme: "file", OriginAddress: inbox.FileID(name), TLSVerification: "not_applicable", ConnectTimeoutMs: 1000, IdleTimeoutMs: 1000, DesiredState: "active"}
+		route := hoststate.TunnelConfigRoute{ID: "route_" + name, Protocol: "http", OriginScheme: "file", OriginAddress: inboxtest.FileID(name), TLSVerification: "not_applicable", ConnectTimeoutMs: 1000, IdleTimeoutMs: 1000, DesiredState: "active"}
 		request, _ := http.NewRequest(http.MethodGet, "https://share.example.test/", nil)
 		response, err := transport.RoundTrip(context.Background(), route, request)
 		if err != nil {

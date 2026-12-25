@@ -23,7 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
-	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox/inboxtest"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 )
 
@@ -49,7 +49,7 @@ func inboxFixtureHolding(t *testing.T, file string, transfers *filetransfer.Serv
 
 func newInboxFixture(t *testing.T, file string, config InboxHandlerConfig, claimsFor func(id, class string) auth.Claims) (http.Handler, string) {
 	t.Helper()
-	root := t.TempDir()
+	root := inboxtest.Key(t, t.TempDir())
 	if err := os.WriteFile(filepath.Join(root, file), []byte("hello inbox"), 0o600); err != nil || !storedAs(root, file) {
 		t.Skip("this OS cannot store", file) // NTFS refuses ':' and silently drops a trailing dot
 	}
@@ -63,7 +63,7 @@ func newInboxFixture(t *testing.T, file string, config InboxHandlerConfig, claim
 			if class == "" || frame.OperationID == "" {
 				t.Fatalf("frame = %+v", frame)
 			}
-			return Authorization{MachineID: "machine_1", Value: claimsFor(inbox.FileID(file), class)}, nil
+			return Authorization{MachineID: "machine_1", Value: claimsFor(inboxtest.FileID(file), class)}, nil
 		}), nil
 	}
 	handler, err := NewInboxHandler(config)
@@ -98,7 +98,7 @@ func inboxRequest(method, id string) *http.Request {
 func TestInboxHandlerStreamsTheFileBoundByTheCredential(t *testing.T) {
 	handler, _ := inboxFixture(t, goodInboxClaims)
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, inboxRequest(http.MethodGet, inbox.FileID("report final.pdf")))
+	handler.ServeHTTP(recorder, inboxRequest(http.MethodGet, inboxtest.FileID("report final.pdf")))
 	body, _ := io.ReadAll(recorder.Result().Body)
 	if recorder.Code != http.StatusOK || string(body) != "hello inbox" || recorder.Header().Get("Content-Length") != "11" ||
 		recorder.Header().Get("Content-Type") != "application/octet-stream" || recorder.Header().Get("X-Content-Type-Options") != "nosniff" ||
@@ -111,7 +111,7 @@ func TestInboxHandlerStreamsTheFileBoundByTheCredential(t *testing.T) {
 // a file that changed meanwhile is sent whole again.
 func TestInboxHandlerResumesADownload(t *testing.T) {
 	handler, root := inboxFixture(t, goodInboxClaims)
-	id := inbox.FileID("report final.pdf")
+	id := inboxtest.FileID("report final.pdf")
 	get := func(headers map[string]string) (*httptest.ResponseRecorder, string) {
 		request := inboxRequest(http.MethodGet, id)
 		for k, v := range headers {
@@ -149,7 +149,7 @@ func TestInboxHandlerAnnouncesAPortableDownloadName(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			handler, _ := inboxFixtureWithFile(t, name, goodInboxClaims)
 			recorder := httptest.NewRecorder()
-			handler.ServeHTTP(recorder, inboxRequest(http.MethodGet, inbox.FileID(name)))
+			handler.ServeHTTP(recorder, inboxRequest(http.MethodGet, inboxtest.FileID(name)))
 			if got := recorder.Header().Get("Content-Disposition"); recorder.Code != http.StatusOK || got != "attachment; filename*=UTF-8''"+want {
 				t.Fatalf("%q: status=%d disposition=%q, want %q", name, recorder.Code, got, want)
 			}
@@ -170,7 +170,7 @@ func storedAs(root, name string) bool {
 
 func TestInboxHandlerDeletesOneFile(t *testing.T) {
 	handler, root := inboxFixture(t, goodInboxClaims)
-	id := inbox.FileID("report final.pdf")
+	id := inboxtest.FileID("report final.pdf")
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, inboxRequest(http.MethodDelete, id))
 	if recorder.Code != http.StatusNoContent {
@@ -189,7 +189,7 @@ func TestInboxHandlerDeletesOneFile(t *testing.T) {
 // Sending an Inbox file to a phone: the machine keeps a copy that only that app may collect, for the retention period,
 // however many wait already, and the file stays in the Inbox.
 func TestInboxHandlerHoldsAFileForAnApp(t *testing.T) {
-	root := t.TempDir()
+	root := inboxtest.Key(t, t.TempDir())
 	durable, err := store.Open(t.Context(), store.Config{Root: filepath.Join(root, "state")})
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +206,7 @@ func TestInboxHandlerHoldsAFileForAnApp(t *testing.T) {
 		claims.SessionID = delivery
 		return claims
 	})
-	id := inbox.FileID("report final.pdf")
+	id := inboxtest.FileID("report final.pdf")
 	for _, delivery = range []string{"delivery_1", "delivery_2", "delivery_3"} {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, inboxRequest(http.MethodPost, id))
@@ -237,7 +237,7 @@ func TestInboxHandlerHoldsAFileForAnApp(t *testing.T) {
 		t.Fatal("the file left the Inbox")
 	}
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, inboxRequest(http.MethodPost, inbox.FileID("missing.txt")))
+	handler.ServeHTTP(recorder, inboxRequest(http.MethodPost, inboxtest.FileID("missing.txt")))
 	if recorder.Code == http.StatusOK {
 		t.Fatal("a file the credential does not name was held")
 	}
@@ -245,7 +245,7 @@ func TestInboxHandlerHoldsAFileForAnApp(t *testing.T) {
 
 // A file over the server's limit for this send is refused before the machine copies any of it.
 func TestInboxHandlerHoldsNothingOverTheSignedLimit(t *testing.T) {
-	root := t.TempDir()
+	root := inboxtest.Key(t, t.TempDir())
 	durable, err := store.Open(t.Context(), store.Config{Root: filepath.Join(root, "state")})
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +262,7 @@ func TestInboxHandlerHoldsNothingOverTheSignedLimit(t *testing.T) {
 			return claims
 		})
 		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, inboxRequest(http.MethodPost, inbox.FileID("report final.pdf")))
+		handler.ServeHTTP(recorder, inboxRequest(http.MethodPost, inboxtest.FileID("report final.pdf")))
 		if recorder.Code != want {
 			t.Errorf("limit %d: status=%d body=%s, want %d", limit, recorder.Code, recorder.Body, want)
 		}
@@ -273,9 +273,9 @@ func TestInboxHandlerHoldsNothingOverTheSignedLimit(t *testing.T) {
 }
 
 func TestInboxHandlerRefusesAnythingTheCredentialDoesNotBind(t *testing.T) {
-	id := inbox.FileID("report final.pdf")
+	id := inboxtest.FileID("report final.pdf")
 	for name, claims := range map[string]func(string, string) auth.Claims{
-		"other file": func(_, class string) auth.Claims { c := goodInboxClaims(inbox.FileID("other"), class); return c },
+		"other file": func(_, class string) auth.Claims { c := goodInboxClaims(inboxtest.FileID("other"), class); return c },
 		"other operation": func(id, class string) auth.Claims {
 			c := goodInboxClaims(id, class)
 			c.OperationID = "operation_other_9"
@@ -308,7 +308,7 @@ func TestInboxHandlerRefusesAnythingTheCredentialDoesNotBind(t *testing.T) {
 
 func TestInboxHandlerRejectsMalformedRequests(t *testing.T) {
 	handler, _ := inboxFixture(t, goodInboxClaims)
-	id := inbox.FileID("report final.pdf")
+	id := inboxtest.FileID("report final.pdf")
 	missingToken := inboxRequest(http.MethodGet, id)
 	missingToken.Header.Del("Authorization")
 	badOperation := inboxRequest(http.MethodGet, id)
@@ -324,7 +324,7 @@ func TestInboxHandlerRejectsMalformedRequests(t *testing.T) {
 		"no bearer":       {missingToken, http.StatusUnauthorized},
 		"unknown token":   {wrongToken, http.StatusUnauthorized},
 		"bad operation":   {badOperation, http.StatusBadRequest},
-		"unknown file id": {inboxRequest(http.MethodGet, inbox.FileID("missing")), http.StatusForbidden},
+		"unknown file id": {inboxRequest(http.MethodGet, inboxtest.FileID("missing")), http.StatusForbidden},
 	} {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, tc.request)
@@ -335,12 +335,12 @@ func TestInboxHandlerRejectsMalformedRequests(t *testing.T) {
 }
 
 func TestInboxHandlerHonoursTheCapabilityGate(t *testing.T) {
-	root := t.TempDir()
+	root := inboxtest.Key(t, t.TempDir())
 	handler, err := NewInboxHandler(InboxHandlerConfig{
 		MachineID: "machine_1", InboxPath: func() (string, error) { return root, nil }, Capabilities: capabilitiesOff{}, Native: true,
 		Authorizer: func(string) (Authorizer, error) {
 			return authorizerFunc(func(_ context.Context, frame protocol.Frame) (Authorization, error) {
-				return Authorization{MachineID: "machine_1", Value: goodInboxClaims(inbox.FileID("a"), "inbox_read")}, nil
+				return Authorization{MachineID: "machine_1", Value: goodInboxClaims(inboxtest.FileID("a"), "inbox_read")}, nil
 			}), nil
 		},
 	})
@@ -348,7 +348,7 @@ func TestInboxHandlerHonoursTheCapabilityGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, inboxRequest(http.MethodGet, inbox.FileID("a")))
+	handler.ServeHTTP(recorder, inboxRequest(http.MethodGet, inboxtest.FileID("a")))
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("status=%d", recorder.Code)
 	}
@@ -380,7 +380,7 @@ func TestInboxHandlerListsTheInboxLive(t *testing.T) {
 	names := map[string]int64{}
 	for _, item := range answer.Items {
 		names[item.Name] = item.Size
-		if item.ID != inbox.FileID(item.Name) {
+		if item.ID != inboxtest.FileID(item.Name) {
 			t.Errorf("id of %s = %s", item.Name, item.ID)
 		}
 	}
@@ -474,7 +474,7 @@ func TestNativeFilesHandlerServesTheInboxOnTheTransferStream(t *testing.T) {
 	if response, body := roundTrip(inboxHandler, http.MethodGet, "", ""); response.StatusCode != http.StatusOK || !strings.Contains(body, `"name":"report final.pdf"`) {
 		t.Fatalf("list: status=%d body=%s", response.StatusCode, body)
 	}
-	if response, body := roundTrip(inboxHandler, http.MethodGet, inbox.FileID("report final.pdf"), ""); response.StatusCode != http.StatusOK || body != "hello inbox" {
+	if response, body := roundTrip(inboxHandler, http.MethodGet, inboxtest.FileID("report final.pdf"), ""); response.StatusCode != http.StatusOK || body != "hello inbox" {
 		t.Fatalf("read: status=%d body=%q", response.StatusCode, body)
 	}
 	if response, _ := roundTrip(inboxHandler, http.MethodGet, "", "/v1/file-transfers/pending"); response.Header.Get("X-Served-By") != "transfers" {
@@ -489,7 +489,7 @@ func TestNativeFilesHandlerServesTheInboxOnTheTransferStream(t *testing.T) {
 // whatever credential it holds.
 func TestInboxHandlerGivesTheControlPlaneOnlyASize(t *testing.T) {
 	handler, root := inboxFixtureHolding(t, "report final.pdf", nil, goodInboxClaims)
-	id := inbox.FileID("report final.pdf")
+	id := inboxtest.FileID("report final.pdf")
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, inboxRequest(http.MethodHead, id))
 	if recorder.Code != http.StatusOK || recorder.Header().Get("Content-Length") != "11" || recorder.Body.Len() != 0 {
@@ -513,7 +513,7 @@ func TestInboxHandlerGivesTheControlPlaneOnlyASize(t *testing.T) {
 }
 
 func TestInboxHandlerListsAndReadsInsideAFolder(t *testing.T) {
-	asked := inbox.FileID("project") // the id each credential is bound to
+	asked := inboxtest.FileID("project") // the id each credential is bound to
 	handler, root := newInboxFixture(t, "report final.pdf", InboxHandlerConfig{Native: true, Archive: (&Dispatcher{}).InboxArchive},
 		func(_, class string) auth.Claims { return goodInboxClaims(asked, class) })
 	if err := os.MkdirAll(filepath.Join(root, "project", "src"), 0o700); err != nil {
@@ -545,7 +545,7 @@ func TestInboxHandlerListsAndReadsInsideAFolder(t *testing.T) {
 		}
 		return listing
 	}
-	project := inbox.FileID("project")
+	project := inboxtest.FileID("project")
 	top := list(project)
 	if top.Total != 2 || top.Items[0].Name != "src" || !top.Items[0].Folder || top.Items[1].Name != ".env" || top.LeftOut != linked {
 		t.Fatalf("top: %+v", top)
@@ -600,7 +600,7 @@ func TestInboxHandlerNeverGivesPaperboatsOwnFiles(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, name), []byte("{}"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		asked = inbox.FileID(name)
+		asked = inboxtest.FileID(name)
 		for _, tc := range []struct{ method, query string }{{http.MethodGet, ""}, {http.MethodGet, "folder"}, {http.MethodDelete, ""}} {
 			request := inboxRequest(tc.method, asked)
 			request.URL.RawQuery = tc.query
@@ -625,7 +625,7 @@ func TestInboxHandlerSendsOnForThePersonTheCredentialNames(t *testing.T) {
 		return machinechannel.InboxSend{State: machinechannel.InboxSendSending, Sent: 1, Size: 11}, refusal
 	}
 	ask := func(handler http.Handler, body string) *httptest.ResponseRecorder {
-		request := inboxRequest(http.MethodPost, inbox.FileID(file))
+		request := inboxRequest(http.MethodPost, inboxtest.FileID(file))
 		request.Body = io.NopCloser(strings.NewReader(body))
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, request)
@@ -636,7 +636,7 @@ func TestInboxHandlerSendsOnForThePersonTheCredentialNames(t *testing.T) {
 	if answer := ask(native, body); answer.Code != http.StatusOK || !strings.Contains(answer.Body.String(), `"state":"sending"`) {
 		t.Fatalf("send: %d %s", answer.Code, answer.Body)
 	}
-	if want := (machinechannel.Request{FileID: inbox.FileID(file), SendID: "send-0123456789abcdef", MachineID: "machine_2", HolderID: "machine_3", Remove: true, Poll: true}); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+	if want := (machinechannel.Request{FileID: inboxtest.FileID(file), SendID: "send-0123456789abcdef", MachineID: "machine_2", HolderID: "machine_3", Remove: true, Poll: true}); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Fatalf("asked %+v", got)
 	}
 	if answer := ask(native, "not json"); answer.Code != http.StatusBadRequest || len(got) != 1 {

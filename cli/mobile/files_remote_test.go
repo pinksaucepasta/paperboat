@@ -27,7 +27,7 @@ import (
 	hostauth "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	hostserver "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
-	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox/inboxtest"
 )
 
 // apiPlatform keeps secrets, so the core holds a real saved sign-in.
@@ -256,11 +256,11 @@ func TestMachineInboxFiltersByNameAndSaysWhenTruncated(t *testing.T) {
 // The real host Inbox handler behind the native file stream lists, serves and deletes with no edge anywhere: the
 // server's only part is the grant.
 func TestMachineInboxNeedsNoEdge(t *testing.T) {
-	root := t.TempDir()
+	root := inboxtest.Key(t, t.TempDir())
 	if err := os.WriteFile(filepath.Join(root, "report.pdf"), []byte("hello"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	id := inbox.FileID("report.pdf")
+	id := inboxtest.FileID("report.pdf")
 	host, err := hostserver.NewInboxHandler(hostserver.InboxHandlerConfig{Native: true, MachineID: "mch_1", InboxPath: func() (string, error) { return root, nil },
 		Authorizer: func(token string) (hostserver.Authorizer, error) {
 			operation, fileID, _ := strings.Cut(token, ":")

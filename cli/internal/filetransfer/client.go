@@ -82,12 +82,14 @@ type Batch struct {
 	BatchID   string     `json:"batch_id"`
 	Transfers []Manifest `json:"transfers"`
 	Paths     []string   `json:"-"`
+	FileIDs   []string   `json:"-"` // the ids of the delivered items in the receiving machine's Inbox, "" when it named none
 }
 type completion struct {
 	Transfer Manifest `json:"transfer"`
 	Result   struct {
-		Code string `json:"code"`
-		Path string `json:"path"`
+		Code   string `json:"code"`
+		Path   string `json:"path"`
+		FileID string `json:"file_id"`
 	} `json:"result"`
 }
 
@@ -363,7 +365,7 @@ func (c *Client) sendBatchPlaintext(ctx context.Context, batchID, sessionID stri
 	if err := <-errs; err != nil {
 		return c.failedBatch(ctx, batch, err)
 	}
-	batch.Paths = make([]string, len(batch.Transfers))
+	batch.Paths, batch.FileIDs = make([]string, len(batch.Transfers)), make([]string, len(batch.Transfers))
 	for i := range batch.Transfers {
 		var completed completion
 		if err := c.retryJSONRequest(ctx, http.MethodPost, c.Endpoint+"/"+batch.Transfers[i].TransferID+"/complete", operationID("complete", batch.Transfers[i].TransferID), "", 0, nil, &completed); err != nil {
@@ -380,7 +382,7 @@ func (c *Client) sendBatchPlaintext(ctx context.Context, batchID, sessionID stri
 			}
 		}
 		batch.Transfers[i] = completed.Transfer
-		batch.Paths[i] = completed.Result.Path
+		batch.Paths[i], batch.FileIDs[i] = completed.Result.Path, completed.Result.FileID
 		if completed.Result.Code == "pending" && !c.Held {
 			waitDuration := c.DeliveryTimeout
 			if waitDuration <= 0 {

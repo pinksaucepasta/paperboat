@@ -15,11 +15,12 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox/inboxtest"
 )
 
 func sharedFolderFixture(t *testing.T) (func() (string, error), string) {
 	t.Helper()
-	root := t.TempDir()
+	root := inboxtest.Key(t, t.TempDir())
 	files := map[string]string{
 		"site/index.html": "<script>alert(1)</script>", "site/docs/a b.txt": "a b", "site/docs/tool.exe": "MZ",
 		"site/.env": "env", "site/docs/.git/config": "git", "outside.txt": "outside",
@@ -42,7 +43,7 @@ func sharedFolderFixture(t *testing.T) (func() (string, error), string) {
 			t.Logf("no links here: %v", err)
 		}
 	}
-	return func() (string, error) { return root, nil }, inbox.FileID("site")
+	return func() (string, error) { return root, nil }, inboxtest.FileID("site")
 }
 
 func getShared(t *testing.T, root func() (string, error), id, path string) (*http.Response, string) {
@@ -175,7 +176,7 @@ func zipNames(t *testing.T, body string) []string {
 
 // Items of different folders may share a name: each gets one of its own, in the order of the link's ids.
 func TestSeveralSharedItemsOfOneName(t *testing.T) {
-	dir := t.TempDir()
+	dir := inboxtest.Key(t, t.TempDir())
 	for name, body := range map[string]string{"one/photo.jpg": "first", "two/photo.jpg": "second", "two/private.txt": "private", "one/a/x.txt": "x", "two/A/y.txt": "y", "one/.env": "one", "two/.env": "two"} {
 		path := filepath.Join(dir, filepath.FromSlash(name))
 		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(body), 0o600)); err != nil {
@@ -183,12 +184,12 @@ func TestSeveralSharedItemsOfOneName(t *testing.T) {
 		}
 	}
 	for _, folder := range []string{"one", "two"} { // the machine knows the ids of what it has listed
-		if _, _, _, err := inbox.ListFolder(dir, inbox.FileID(folder), 10); err != nil {
+		if _, _, _, err := inbox.ListFolder(dir, inboxtest.FileID(folder), 10); err != nil {
 			t.Fatal(err)
 		}
 	}
 	root := func() (string, error) { return dir, nil }
-	ids := strings.Join([]string{inbox.FileID("one/photo.jpg"), inbox.FileID("two/photo.jpg"), inbox.FileID("one/a"), inbox.FileID("two/A"), inbox.FileID("one/.env"), inbox.FileID("two/.env")}, ",")
+	ids := strings.Join([]string{inboxtest.FileID("one/photo.jpg"), inboxtest.FileID("two/photo.jpg"), inboxtest.FileID("one/a"), inboxtest.FileID("two/A"), inboxtest.FileID("one/.env"), inboxtest.FileID("two/.env")}, ",")
 	_, page := getShared(t, root, ids, "/")
 	for _, want := range []string{`href="./photo.jpg"`, `href="./photo%20%282%29.jpg"`, `href="./a/"`, `href="./A%20%282%29/"`, `href="./.env"`, `href="./.env%20%282%29"`} {
 		if !strings.Contains(page, want) {
@@ -223,7 +224,7 @@ func TestFolderPageForBrowser(t *testing.T) {
 	if out == "" {
 		out = t.TempDir()
 	}
-	dir := t.TempDir()
+	dir := inboxtest.Key(t, t.TempDir())
 	files := map[string]int64{
 		"Holiday photos/IMG_0001.jpg": 2_480_000, "Holiday photos/IMG_0002.jpg": 3_910_000, "Holiday photos/beach.mp4": 184_000_000,
 		"Holiday photos/itinerary.pdf": 128_400, "Holiday photos/notes.txt": 912, "Holiday photos/empty.log": 0,
@@ -237,7 +238,7 @@ func TestFolderPageForBrowser(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	items := []string{inbox.FileID("Holiday photos"), inbox.FileID("Report.pdf"), inbox.FileID("todo.txt")}
+	items := []string{inboxtest.FileID("Holiday photos"), inboxtest.FileID("Report.pdf"), inboxtest.FileID("todo.txt")}
 	for page, ids := range map[string][]string{"folder.html": items[:1], "items.html": items} {
 		recorder := httptest.NewRecorder()
 		sharedFileHandler(dir, ids).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -253,7 +254,7 @@ func TestFolderPageForBrowser(t *testing.T) {
 func TestSeveralSharedItems(t *testing.T) {
 	root, site := sharedFolderFixture(t)
 	folder, _ := root()
-	ids := site + "," + inbox.FileID("outside.txt") + "," + inbox.FileID(".env")
+	ids := site + "," + inboxtest.FileID("outside.txt") + "," + inboxtest.FileID(".env")
 	for name, body := range map[string]string{"private.txt": "private", ".env": "top"} {
 		if err := os.WriteFile(filepath.Join(folder, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -318,7 +319,7 @@ func TestSeveralSharedItems(t *testing.T) {
 
 // The receipt journal and the share links' paths are Paperboat's own: no link reaches them, whatever id it names.
 func TestPaperboatsOwnFilesAreNeverShared(t *testing.T) {
-	dir := t.TempDir()
+	dir := inboxtest.Key(t, t.TempDir())
 	own := []string{".paperboat-receipts.json", ".paperboat-links.json"}
 	for _, name := range append([]string{"a.txt"}, own...) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0o600); err != nil {
@@ -327,10 +328,10 @@ func TestPaperboatsOwnFilesAreNeverShared(t *testing.T) {
 	}
 	root := func() (string, error) { return dir, nil }
 	for _, name := range own {
-		if response, _ := getShared(t, root, inbox.FileID(name), "/"); response.StatusCode != http.StatusNotFound {
+		if response, _ := getShared(t, root, inboxtest.FileID(name), "/"); response.StatusCode != http.StatusNotFound {
 			t.Errorf("a link to %s: %d", name, response.StatusCode)
 		}
-		ids := inbox.FileID("a.txt") + "," + inbox.FileID(name)
+		ids := inboxtest.FileID("a.txt") + "," + inboxtest.FileID(name)
 		if _, page := getShared(t, root, ids, "/"); strings.Contains(page, "paperboat-") || !strings.Contains(page, "a.txt") {
 			t.Errorf("the page of a link with %s: %s", name, page)
 		}

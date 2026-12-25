@@ -19,7 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
-	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox/inboxtest"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
@@ -61,7 +61,7 @@ func TestShareMakesOneLinkForAllFiles(t *testing.T) {
 	var asked []shareRequest
 	var paths []string
 	var machineID string
-	configPath, file, _, id, _ := selfSendFixture(t, func(w http.ResponseWriter, r *http.Request) bool {
+	configPath, file, inboxPath, id, _ := selfSendFixture(t, func(w http.ResponseWriter, r *http.Request) bool {
 		switch {
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/inbox/share"):
 			var body shareRequest
@@ -76,13 +76,14 @@ func TestShareMakesOneLinkForAllFiles(t *testing.T) {
 			end := now.Add(2 * time.Hour)
 			w.Header().Set("ETag", `"ptv1:tunnel:cHJ2XzAx:1"`)
 			writeAPIData(t, w, api.TunnelLease{ID: "prv_01", AccountID: "user_1", ActorID: "user_1", OwnerMachineID: machineID, OwnerSessionID: "console_01", OwnerSessionKind: "foreground",
-				Target: api.TunnelTarget{Scheme: "file", Address: inbox.FileID("notes.txt")}, AccessMode: "private", Endpoint: url, EndpointState: "ready",
+				Target: api.TunnelTarget{Scheme: "file", Address: inboxtest.FileID("notes.txt")}, AccessMode: "private", Endpoint: url, EndpointState: "ready",
 				LeaseDeadline: end, UserDeadline: &end, State: "ready", CreatedAt: now, LastRenewedAt: now, Generation: 1, ETag: `"ptv1:tunnel:cHJ2XzAx:1"`})
 		default:
 			return false
 		}
 		return true
 	})
+	inboxtest.Key(t, inboxPath)
 	machineID = id
 	second := filepath.Join(filepath.Dir(file), "data.csv")
 	if err := os.WriteFile(second, []byte("a,b"), 0o600); err != nil {
@@ -110,8 +111,8 @@ func TestShareMakesOneLinkForAllFiles(t *testing.T) {
 		return (time.Until(request.ExpiresAt) - want).Abs() < time.Minute
 	}
 	if len(asked) != 2 || paths[0] != "/v1/machines/"+id+"/inbox/share" ||
-		!slices.Equal(asked[0].FileIDs, []string{inbox.FileID("notes.txt"), inbox.FileID("data.csv")}) || asked[0].AccessMode != "private" || !lasts(asked[0], 2*time.Hour) ||
-		!slices.Equal(asked[1].FileIDs, []string{inbox.FileID("notes (2).txt")}) || asked[1].AccessMode != "" || !lasts(asked[1], 24*time.Hour) {
+		!slices.Equal(asked[0].FileIDs, []string{inboxtest.FileID("notes.txt"), inboxtest.FileID("data.csv")}) || asked[0].AccessMode != "private" || !lasts(asked[0], 2*time.Hour) ||
+		!slices.Equal(asked[1].FileIDs, []string{inboxtest.FileID("notes (2).txt")}) || asked[1].AccessMode != "" || !lasts(asked[1], 24*time.Hour) {
 		t.Fatalf("asked %v %+v", paths, asked)
 	}
 }
@@ -243,7 +244,7 @@ func newOtherMachine(t *testing.T, receiptPath string) *otherMachine {
 			w.WriteHeader(http.StatusNoContent)
 		case strings.HasSuffix(r.URL.Path, "/complete"):
 			manifest.CommittedOffset, manifest.State, manifest.ReceiptPath = manifest.Size, "published", receiptPath
-			_ = json.NewEncoder(w).Encode(map[string]any{"transfer": manifest, "result": map[string]string{"code": "published", "path": receiptPath}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"transfer": manifest, "result": map[string]string{"code": "published", "path": receiptPath, "file_id": "00112233aabbccdd"}})
 		default:
 			t.Errorf("the other machine was asked %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -291,7 +292,7 @@ func TestShareAFolderFromAnotherMachine(t *testing.T) {
 			now := time.Now().UTC().Truncate(time.Second)
 			w.Header().Set("ETag", `"ptv1:tunnel:cHJ2XzAx:1"`)
 			writeAPIData(t, w, api.TunnelLease{ID: "prv_01", AccountID: "account_me", ActorID: "account_me", OwnerMachineID: "machine_destination", OwnerSessionID: "console_01", OwnerSessionKind: "foreground",
-				Target: api.TunnelTarget{Scheme: "file", Address: inbox.FileID("photos (2)")}, AccessMode: "private", Endpoint: url, EndpointState: "ready",
+				Target: api.TunnelTarget{Scheme: "file", Address: "00112233aabbccdd"}, AccessMode: "private", Endpoint: url, EndpointState: "ready",
 				LeaseDeadline: end, UserDeadline: &end, State: "ready", CreatedAt: now, LastRenewedAt: now, Generation: 1, ETag: `"ptv1:tunnel:cHJ2XzAx:1"`})
 		default:
 			t.Errorf("the server was asked %s %s", r.Method, r.URL.Path)
@@ -320,7 +321,7 @@ func TestShareAFolderFromAnotherMachine(t *testing.T) {
 			t.Errorf("progress lacks %q:\n%s", line, stderr.String())
 		}
 	}
-	if !slices.Equal(asked.FileIDs, []string{inbox.FileID("photos (2)")}) || !bytes.Contains(other.got.Bytes(), []byte("the sea")) {
+	if !slices.Equal(asked.FileIDs, []string{"00112233aabbccdd"}) || !bytes.Contains(other.got.Bytes(), []byte("the sea")) {
 		t.Errorf("asked %+v, the other machine got %d bytes", asked, other.got.Len())
 	}
 }
@@ -381,13 +382,5 @@ func TestTunnelOfAFileOrFolderNamesShare(t *testing.T) {
 	}
 	if err := sharedPathRefusal(newRootCommand(), "3000"); err != nil {
 		t.Errorf("a port: %v", err)
-	}
-}
-
-func TestInboxNamesOfTheReceivingPlatform(t *testing.T) {
-	for _, test := range [][3]string{{"windows", `C:\Users\a\Inbox\b.txt`, "b.txt"}, {"linux", `/home/a/Inbox/b\c.txt`, `b\c.txt`}, {"darwin", "/Users/a/Inbox/b.txt", "b.txt"}} {
-		if got := inboxNames(test[0], filetransfer.Batch{Transfers: []filetransfer.Manifest{{ReceiptPath: test[1]}}}); got[0] != test[2] {
-			t.Errorf("%s: %q", test[0], got)
-		}
 	}
 }

@@ -27,7 +27,7 @@ func restart() {
 
 func listFolder(t *testing.T, root, path string) (files []File, leftOut bool) {
 	t.Helper()
-	files, total, leftOut, err := ListFolder(root, FileID(path), 1000)
+	files, total, leftOut, err := ListFolder(root, idIn(root, path), 1000)
 	if err != nil || total != len(files) {
 		t.Fatalf("ListFolder(%q) = %+v of %d, %v", path, files, total, err)
 	}
@@ -68,10 +68,10 @@ func nestedFixture(t *testing.T) (root string) {
 
 func TestNestedItemsAreListedFoundOpenedAndSized(t *testing.T) {
 	root := nestedFixture(t)
-	refused(t, root, FileID("project/src/main.go"), "not listed yet")
-	files, total, leftOut, err := ListFolder(root, FileID("project"), 2)
+	refused(t, root, idIn(root, "project/src/main.go"), "not listed yet")
+	files, total, leftOut, err := ListFolder(root, idIn(root, "project"), 2)
 	if err != nil || total != 3 || len(files) != 2 || leftOut || files[0].Name != ".git" || !files[1].Folder ||
-		files[1].Path != "project/src" || files[1].ID != FileID("project/src") {
+		files[1].Path != "project/src" || files[1].ID != idIn(root, "project/src") {
 		t.Fatalf("project = %+v of %d, left out %v, %v", files, total, leftOut, err)
 	}
 	files, leftOut = listFolder(t, root, "project/src")
@@ -79,7 +79,7 @@ func TestNestedItemsAreListedFoundOpenedAndSized(t *testing.T) {
 		t.Fatalf("src = %+v, left out %v", files, leftOut)
 	}
 	listFolder(t, root, "project/src/deep")
-	id := FileID("project/src/deep/low.txt")
+	id := idIn(root, "project/src/deep/low.txt")
 	if file, err := Find(root, id); err != nil || file.Name != "low.txt" || file.Path != "project/src/deep/low.txt" || file.Size != 3 {
 		t.Fatalf("find = %+v, %v", file, err)
 	}
@@ -93,15 +93,15 @@ func TestNestedItemsAreListedFoundOpenedAndSized(t *testing.T) {
 		t.Fatalf("body = %q, %v", body, err)
 	}
 	for path, want := range map[string]int64{"project/src/deep/low.txt": 3, "project/src": 15} {
-		if size, err := Size(root, FileID(path)); err != nil || size != want {
+		if size, err := Size(root, idIn(root, path)); err != nil || size != want {
 			t.Fatalf("Size(%q) = %d, %v", path, size, err)
 		}
 	}
-	those, err := Those(root, []string{id, FileID("beside.txt"), id, FileID("nothing")})
+	those, err := Those(root, []string{id, idIn(root, "beside.txt"), id, idIn(root, "nothing")})
 	if err != nil || len(those) != 2 {
 		t.Fatalf("those = %+v, %v", those, err)
 	}
-	refused(t, root, FileID("project/src/nothing"), "unknown")
+	refused(t, root, idIn(root, "project/src/nothing"), "unknown")
 }
 
 func TestOnlyTheFirstFoldersOfALevelHaveTheirItemsCounted(t *testing.T) {
@@ -136,12 +136,12 @@ func TestRemoveDeletesOnlyTheNestedItemAndForgetsWhatWasUnderIt(t *testing.T) {
 			}
 		}
 	}
-	if err := Remove(root, FileID("project/src/main.go")); err != nil {
+	if err := Remove(root, idIn(root, "project/src/main.go")); err != nil {
 		t.Fatal(err)
 	}
 	gone("project/src/main.go")
 	there("project/src/deep/low.txt", "project/readme.md", "beside.txt")
-	if err := Remove(root, FileID("project/src")); err != nil {
+	if err := Remove(root, idIn(root, "project/src")); err != nil {
 		t.Fatal(err)
 	}
 	gone("project/src")
@@ -150,7 +150,7 @@ func TestRemoveDeletesOnlyTheNestedItemAndForgetsWhatWasUnderIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, root, "project/src/deep/low.txt", "again", time.Now())
-	refused(t, root, FileID("project/src/deep/low.txt"), "forgotten")
+	refused(t, root, idIn(root, "project/src/deep/low.txt"), "forgotten")
 	there("project/src/deep/low.txt")
 }
 
@@ -165,11 +165,11 @@ func TestHiddenFilesAreFilesLikeAnyOther(t *testing.T) {
 		t.Fatalf("project = %+v, left out %v", files, leftOut)
 	}
 	listFolder(t, root, "project/.git")
-	if size, err := Size(root, FileID("project/.git")); err != nil || size != 6 {
+	if size, err := Size(root, idIn(root, "project/.git")); err != nil || size != 6 {
 		t.Fatalf("Size(.git) = %d, %v", size, err)
 	}
 	for path, want := range map[string]string{".env": "top", "project/.env": "nested", "project/.git/config": "secret"} {
-		id := FileID(path)
+		id := idIn(root, path)
 		handle, file, err := Open(root, id)
 		if err != nil || file.Path != path {
 			t.Fatalf("Open(%q) = %+v, %v", path, file, err)
@@ -189,7 +189,7 @@ func TestHiddenFilesAreFilesLikeAnyOther(t *testing.T) {
 }
 
 // ownNames are files Paperboat itself keeps in the Inbox folder.
-var ownNames = []string{journalName, journalLockName, linksName, linksLockName, journalName + rejectedInfix + "1",
+var ownNames = []string{journalName, journalLockName, linksName, linksLockName, "." + idKeyName + "123", journalName + rejectedInfix + "1",
 	deliveryPrefix + "0123456789abcdef", transferPartPrefix + "self_0123456789abcdef" + transferPartSuffix, "." + linksName + "123"}
 
 func TestOwnFilesAndPathsThatAreNoneAreNeverReached(t *testing.T) {
@@ -204,11 +204,11 @@ func TestOwnFilesAndPathsThatAreNoneAreNeverReached(t *testing.T) {
 	paths := append(slices.Clone(ownNames), "project/src/../readme.md", "project/../beside.txt", "../beside.txt",
 		"project//readme.md", "./project/readme.md")
 	for _, path := range paths {
-		remember(root, []File{{ID: FileID(path), Path: path}})
-		kept.Pins[FileID(path)] = pin{Path: path, At: time.Now()}
+		remember(root, []File{{ID: idIn(root, path), Path: path}})
+		kept.Pins[idIn(root, path)] = pin{Path: path, At: time.Now()}
 	}
 	// A kept path under another path's id is not followed.
-	kept.Pins[FileID("project/other")] = pin{Path: "project/readme.md", At: time.Now()}
+	kept.Pins[idIn(root, "project/other")] = pin{Path: "project/readme.md", At: time.Now()}
 	body, err := json.Marshal(kept)
 	if err != nil {
 		t.Fatal(err)
@@ -219,7 +219,7 @@ func TestOwnFilesAndPathsThatAreNoneAreNeverReached(t *testing.T) {
 			writeFile(t, root, linksName, string(body), time.Now())
 		}
 		for _, path := range append(paths, "project/other") {
-			refused(t, root, FileID(path), path)
+			refused(t, root, idIn(root, path), path)
 		}
 	}
 	for _, path := range append(slices.Clone(ownNames), "beside.txt", "project/readme.md") {
@@ -242,7 +242,7 @@ func TestOwnFilesInAnotherCaseAreNeverListed(t *testing.T) {
 		t.Fatalf("own files listed: %+v, %v", files, err)
 	}
 	for _, name := range ownNames {
-		refused(t, root, FileID(strings.ToUpper(name)), name)
+		refused(t, root, idIn(root, strings.ToUpper(name)), name)
 	}
 }
 
@@ -253,7 +253,7 @@ func TestALinkPutWhereAListedItemWasIsRefused(t *testing.T) {
 	listFolder(t, root, "project")
 	listFolder(t, root, "project/src")
 	for _, path := range []string{"project/src/main.go", "project/src/deep", "project/readme.md"} {
-		if err := Pin(root, FileID(path)); err != nil {
+		if err := Pin(root, idIn(root, path)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -270,7 +270,7 @@ func TestALinkPutWhereAListedItemWasIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"project/src/main.go", "project/src", "project/readme.md"} {
-		refused(t, root, FileID(path), path)
+		refused(t, root, idIn(root, path), path)
 	}
 	if files, leftOut := listFolder(t, root, "project"); len(files) != 1 || files[0].Name != ".git" || !leftOut {
 		t.Fatalf("links listed: %+v, left out %v", files, leftOut)
@@ -283,7 +283,7 @@ func TestALinkPutWhereAListedItemWasIsRefused(t *testing.T) {
 func TestPinnedItemsSurviveARestart(t *testing.T) {
 	root := nestedFixture(t)
 	links := filepath.Join(root, linksName)
-	if err := Pin(root, FileID("beside.txt")); err != nil {
+	if err := Pin(root, idIn(root, "beside.txt")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(links); !errors.Is(err, os.ErrNotExist) {
@@ -291,17 +291,17 @@ func TestPinnedItemsSurviveARestart(t *testing.T) {
 	}
 	listFolder(t, root, "project")
 	listFolder(t, root, "project/src")
-	if err := Pin(root, FileID("project/src/main.go")); err != nil {
+	if err := Pin(root, idIn(root, "project/src/main.go")); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS != "windows" {
 		requirePrivateFile(t, links)
 	}
 	restart()
-	if file, err := Find(root, FileID("project/src/main.go")); err != nil || file.Path != "project/src/main.go" {
+	if file, err := Find(root, idIn(root, "project/src/main.go")); err != nil || file.Path != "project/src/main.go" {
 		t.Fatalf("pinned = %+v, %v", file, err)
 	}
-	refused(t, root, FileID("project/readme.md"), "listed, not pinned")
+	refused(t, root, idIn(root, "project/readme.md"), "listed, not pinned")
 	if files, _, err := Entries(root, 10); err != nil || len(files) != 2 {
 		t.Fatalf("the link paths are listed: %+v, %v", files, err)
 	}
@@ -309,7 +309,7 @@ func TestPinnedItemsSurviveARestart(t *testing.T) {
 
 func TestOldPinsGoAndABrokenPinsFileIsMadeAnew(t *testing.T) {
 	root := nestedFixture(t)
-	old, fresh, added := FileID("project/readme.md"), FileID("project/src/main.go"), FileID("project/src/deep")
+	old, fresh, added := idIn(root, "project/readme.md"), idIn(root, "project/src/main.go"), idIn(root, "project/src/deep")
 	body, err := json.Marshal(pinFile{Pins: map[string]pin{
 		old:   {Path: "project/readme.md", At: time.Now().Add(-26 * time.Hour)},
 		fresh: {Path: "project/src/main.go", At: time.Now().Add(-24 * time.Hour)},
@@ -333,11 +333,11 @@ func TestOldPinsGoAndABrokenPinsFileIsMadeAnew(t *testing.T) {
 	restart()
 	refused(t, root, fresh, "broken file")
 	listFolder(t, root, "project")
-	if err := Pin(root, FileID("project/src")); err != nil {
+	if err := Pin(root, idIn(root, "project/src")); err != nil {
 		t.Fatal(err)
 	}
 	restart()
-	if _, err := Find(root, FileID("project/src")); err != nil {
+	if _, err := Find(root, idIn(root, "project/src")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -345,7 +345,7 @@ func TestOldPinsGoAndABrokenPinsFileIsMadeAnew(t *testing.T) {
 func TestAFreshPinIsNotWrittenAgain(t *testing.T) {
 	root := nestedFixture(t)
 	listFolder(t, root, "project")
-	id, links := FileID("project/readme.md"), filepath.Join(root, linksName)
+	id, links := idIn(root, "project/readme.md"), filepath.Join(root, linksName)
 	written := func() os.FileInfo {
 		t.Helper()
 		if err := Pin(root, id); err != nil {
@@ -394,7 +394,7 @@ func TestConcurrentPinsLoseNone(t *testing.T) {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			if err := Pin(root, FileID(fmt.Sprintf("project/src/%03d.txt", i))); err != nil {
+			if err := Pin(root, idIn(root, fmt.Sprintf("project/src/%03d.txt", i))); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -402,7 +402,7 @@ func TestConcurrentPinsLoseNone(t *testing.T) {
 	group.Wait()
 	restart()
 	for i := range count {
-		if _, err := Find(root, FileID(fmt.Sprintf("project/src/%03d.txt", i))); err != nil {
+		if _, err := Find(root, idIn(root, fmt.Sprintf("project/src/%03d.txt", i))); err != nil {
 			t.Fatalf("pin %d lost: %v", i, err)
 		}
 	}

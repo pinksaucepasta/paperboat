@@ -15,14 +15,14 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
-	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox/inboxtest"
 	"github.com/pinksaucepasta/paperboat/cli/internal/sharedfolder"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 )
 
 func machineChannelFixture(t *testing.T) (*Dispatcher, string, func(Authorization, machinechannel.Request) (json.RawMessage, []byte, string)) {
 	t.Helper()
-	root := t.TempDir()
+	root := inboxtest.Key(t, t.TempDir())
 	d := &Dispatcher{config: DispatcherConfig{InboxPath: func() (string, error) { return root, nil }}}
 	return d, root, func(authorization Authorization, request machinechannel.Request) (json.RawMessage, []byte, string) {
 		t.Helper()
@@ -105,7 +105,7 @@ func TestMachineChannelRefusals(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("hello"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	id := inbox.FileID("a.txt")
+	id := inboxtest.FileID("a.txt")
 	list := machinechannel.Request{Action: machinechannel.ActionInboxList}
 	for name, tc := range map[string]struct {
 		authorization Authorization
@@ -120,7 +120,7 @@ func TestMachineChannelRefusals(t *testing.T) {
 		"over a range":     {machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: id, Length: machinechannel.MaxInboxRange + 1}, "invalid_request"},
 		"past the end":     {machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: id, Offset: 6, Length: 1}, "invalid_request"},
 		"negative offset":  {machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: id, Offset: -1, Length: 1}, "invalid_request"},
-		"a file not there": {machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: inbox.FileID("b.txt"), Length: 1}, machinechannel.ErrorInboxFileNotFound},
+		"a file not there": {machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: inboxtest.FileID("b.txt"), Length: 1}, machinechannel.ErrorInboxFileNotFound},
 	} {
 		if _, _, code := call(tc.authorization, tc.request); code != tc.code {
 			t.Errorf("%s: %q, want %q", name, code, tc.code)
@@ -131,7 +131,7 @@ func TestMachineChannelRefusals(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, action := range []string{machinechannel.ActionInboxList, machinechannel.ActionInboxRead, machinechannel.ActionInboxDelete} {
-			request := machinechannel.Request{Action: action, FileID: inbox.FileID(name)}
+			request := machinechannel.Request{Action: action, FileID: inboxtest.FileID(name)}
 			if action == machinechannel.ActionInboxRead {
 				request.Length = 1
 			}
@@ -201,7 +201,7 @@ func TestMachineChannelBrowsesReadsAndDeletesAFolder(t *testing.T) {
 		}
 	}
 	linked := os.Symlink("a.txt", filepath.Join(root, "project", "link.txt")) == nil // Windows may refuse links
-	id := inbox.FileID("project")
+	id := inboxtest.FileID("project")
 	list := func(request machinechannel.Request) inboxListing {
 		t.Helper()
 		request.Action = machinechannel.ActionInboxList
@@ -278,8 +278,8 @@ func TestMachineChannelBrowsesReadsAndDeletesAFolder(t *testing.T) {
 		request machinechannel.Request
 		code    string
 	}{
-		"out of the folder":   {machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: inbox.FileID("project/../project/a.txt"), Length: 1}, machinechannel.ErrorInboxFileNotFound},
-		"a link in it":        {machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: inbox.FileID("project/link.txt"), Length: 1}, machinechannel.ErrorInboxFileNotFound},
+		"out of the folder":   {machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: inboxtest.FileID("project/../project/a.txt"), Length: 1}, machinechannel.ErrorInboxFileNotFound},
+		"a link in it":        {machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: inboxtest.FileID("project/link.txt"), Length: 1}, machinechannel.ErrorInboxFileNotFound},
 		"a listing of a file": {machinechannel.Request{Action: machinechannel.ActionInboxList, FileID: inside.Items[2].ID}, machinechannel.ErrorInboxFileNotFound},
 		"a path for an id":    {machinechannel.Request{Action: machinechannel.ActionInboxList, FileID: "project/src"}, "invalid_request"},
 	} {
@@ -299,14 +299,14 @@ func TestMachineChannelBrowsesReadsAndDeletesAFolder(t *testing.T) {
 }
 
 func TestInboxArchivesForgetTheLeastRecentlyUsed(t *testing.T) {
-	root, cache := t.TempDir(), &inboxArchives{}
+	root, cache := inboxtest.Key(t, t.TempDir()), &inboxArchives{}
 	layout := func(name string) *sharedfolder.Archive {
 		t.Helper()
 		time.Sleep(2 * time.Millisecond) // uses that a coarse clock tells apart
 		if err := os.MkdirAll(filepath.Join(root, name), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		archive, err := cache.archive(root, inbox.FileID(name), name, "")
+		archive, err := cache.archive(root, inboxtest.FileID(name), name, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -320,7 +320,7 @@ func TestInboxArchivesForgetTheLeastRecentlyUsed(t *testing.T) {
 		t.Fatal("an unchanged folder was laid out anew, without the crcs read before")
 	}
 	layout("4")
-	if cache.use(inboxArchiveEtag(first), root, inbox.FileID("0")) == nil || cache.use(inboxArchiveEtag(second), root, inbox.FileID("1")) != nil {
+	if cache.use(inboxArchiveEtag(first), root, inboxtest.FileID("0")) == nil || cache.use(inboxArchiveEtag(second), root, inboxtest.FileID("1")) != nil {
 		t.Fatal("the least recently used one is not the one forgotten")
 	}
 }

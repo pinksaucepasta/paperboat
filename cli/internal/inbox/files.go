@@ -2,8 +2,6 @@ package inbox
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
@@ -21,8 +19,6 @@ const (
 	ScanLimit = 5000
 	// CountLimit is the most entries of a received folder that are counted: a folder that holds more says so many.
 	CountLimit = 1000
-	// FileIDLength is the length of a file id (hex of the first 8 bytes of the name's SHA-256).
-	FileIDLength = 16
 )
 
 // ErrFileNotFound means no delivered file or folder has this id, or nothing is at this path in it.
@@ -37,22 +33,6 @@ type File struct {
 	ReceivedAt time.Time
 	Folder     bool
 	Items      int // what a folder holds, at most CountLimit; only in Entries and ListFolder
-}
-
-// FileID is stable for a path inside the Inbox folder, slash-separated (a delivered file's is its name), so a listing
-// and a later read or delete agree on the file.
-func FileID(path string) string {
-	sum := sha256.Sum256([]byte(path))
-	return hex.EncodeToString(sum[:8])
-}
-
-// ValidFileID reports whether id has the shape FileID produces.
-func ValidFileID(id string) bool {
-	if len(id) != FileIDLength {
-		return false
-	}
-	_, err := hex.DecodeString(id)
-	return err == nil && id == strings.ToLower(id)
 }
 
 // deliveredName reports whether name can be a file or folder of the user in the Inbox folder: any name but those of the
@@ -73,13 +53,19 @@ func delivered(inbox *os.Root) ([]File, error) {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
+	key, err := idKeyOf(inbox.Name())
+	if err != nil {
+		return nil, err
+	}
 	files := make([]File, 0, len(entries))
 	for _, entry := range entries {
 		if !deliveredName(entry.Name()) || entry.Type() != fs.ModeDir && !entry.Type().IsRegular() {
 			continue
 		}
 		if info, err := entry.Info(); err == nil {
-			files = append(files, fileOf(info))
+			file := fileOf(info)
+			file.ID = key.id(file.Name)
+			files = append(files, file)
 		}
 	}
 	slices.SortFunc(files, newestFirst)
@@ -90,8 +76,9 @@ func newestFirst(a, b File) int {
 	return cmp.Or(b.ReceivedAt.Compare(a.ReceivedAt), strings.Compare(a.Name, b.Name), strings.Compare(a.Path, b.Path))
 }
 
+// fileOf leaves the ID out: it depends on where in which Inbox the file is.
 func fileOf(info fs.FileInfo) File {
-	file := File{ID: FileID(info.Name()), Name: info.Name(), Path: info.Name(), Size: info.Size(), ReceivedAt: info.ModTime().UTC(), Folder: info.IsDir()}
+	file := File{Name: info.Name(), Path: info.Name(), Size: info.Size(), ReceivedAt: info.ModTime().UTC(), Folder: info.IsDir()}
 	if file.Folder {
 		file.Size = 0
 	}

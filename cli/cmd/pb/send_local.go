@@ -53,8 +53,13 @@ func deliverToThisComputer(batchID, sourceMachineID, destinationMachineID, userI
 			return rollback(fmt.Errorf("copy %s into the Inbox: %w", source.Basename, err))
 		}
 		batch.Paths = append(batch.Paths, path)
+		fileID, err := inbox.FileID(root, filepath.Base(path))
+		if err != nil {
+			return rollback(fmt.Errorf("find %s in the Inbox: %w", source.Basename, err))
+		}
+		batch.FileIDs = append(batch.FileIDs, fileID)
 		batch.Transfers = append(batch.Transfers, filetransfer.Manifest{
-			TransferID: selfTransferID(filepath.Base(path)), BatchID: batchID, SourceMachineID: sourceMachineID, DestinationMachineID: destinationMachineID, InitiatingUserID: userID,
+			TransferID: selfTransferID(fileID), BatchID: batchID, SourceMachineID: sourceMachineID, DestinationMachineID: destinationMachineID, InitiatingUserID: userID,
 			Basename: source.Basename, Size: source.Size, SHA256: hex.EncodeToString(source.SHA256[:]),
 			CommittedOffset: source.Size, State: "delivered", ReceiptPath: path, CreatedAt: now,
 		})
@@ -62,9 +67,9 @@ func deliverToThisComputer(batchID, sourceMachineID, destinationMachineID, userI
 	return batch, nil
 }
 
-// selfTransferID names a file delivered to this computer by the file's place in its Inbox, so the id
+// selfTransferID names a file delivered to this computer by the file's id in its Inbox, so the id
 // in a send receipt stays valid for `pb send list|status` afterwards.
-func selfTransferID(name string) string { return protocol.SelfTransferIDPrefix + inbox.FileID(name) }
+func selfTransferID(fileID string) string { return protocol.SelfTransferIDPrefix + fileID }
 
 // thisComputerTransfers answers `pb send list|status|cancel --on <this computer>`: files sent to the
 // computer you are on are copied into its Inbox, so its Inbox is the history.
@@ -90,7 +95,7 @@ func (t thisComputerTransfers) manifests() ([]filetransfer.Manifest, error) {
 			file.Size, _ = inbox.Size(t.root, file.ID) // unreadable: listed without its size
 		}
 		manifests = append(manifests, filetransfer.Manifest{
-			TransferID: selfTransferID(file.Name), SourceMachineID: t.machineID, DestinationMachineID: t.machineID, InitiatingUserID: t.userID,
+			TransferID: selfTransferID(file.ID), SourceMachineID: t.machineID, DestinationMachineID: t.machineID, InitiatingUserID: t.userID,
 			Basename: file.Name, Size: file.Size, CommittedOffset: file.Size, State: "delivered",
 			ReceiptPath: filepath.Join(t.root, file.Name), CreatedAt: file.ReceivedAt,
 		})
