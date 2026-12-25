@@ -276,7 +276,7 @@ func newOwnerLeases(t *testing.T) http.Handler {
 }
 
 // A foreground `pb tunnel <port>` whose temporary tunnel became a lasting one ends with exit 0 and says so, whichever part of it notices
-// first; any other end stays the failure it was.
+// first; one stopped elsewhere ends as a failure that says so.
 func TestForegroundTemporaryMadePermanentEndsCleanly(t *testing.T) {
 	watched := func(ctx context.Context, reader tunnellease.LeaseReader, id string) error {
 		_, err := reader.Get(ctx, id)
@@ -298,7 +298,7 @@ func TestForegroundTemporaryMadePermanentEndsCleanly(t *testing.T) {
 		"the watch sees the tunnel": {watched, true, false, false},
 		"the session ended first":   {lost, true, false, false},
 		"json":                      {watched, true, true, false},
-		"really lost":               {lost, false, false, false},
+		"stopped elsewhere":         {lost, false, false, false},
 		"Ctrl+C before the watch":   {untilCtrlC, true, false, true},
 		"Ctrl+C":                    {untilCtrlC, false, false, true},
 	} {
@@ -364,6 +364,9 @@ func TestForegroundTemporaryMadePermanentEndsCleanly(t *testing.T) {
 			case !test.permanent:
 				if (err == nil) != test.stopped || strings.Contains(output.String(), said) {
 					t.Fatalf("a lost temporary tunnel ended as %v: %q", err, output.String())
+				}
+				if seen := commandFailureMessage(err, classifyCommandFailure(err)); err != nil && !strings.HasPrefix(seen, "The tunnel was stopped from somewhere else") {
+					t.Fatalf("the person sees %q", seen)
 				}
 			case err != nil:
 				t.Fatal(err)
