@@ -6,7 +6,7 @@ Remove a config repository assignment
 
 Remove a config repository assignment
 
-Remove a repository assignment from the selected environment. The repository and its content remain; the confirmation names the local synchronization change.
+Remove a repository assignment from the selected machine. The repository and its content remain; the confirmation names the local synchronization change.
 
 Configuration commands distinguish local CLI settings from synchronized repository content. Inspect current state before changing it; synchronization reports conflicts instead of silently overwriting one side. The --json option provides structured output for scripts where supported.
 

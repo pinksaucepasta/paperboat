@@ -20,7 +20,7 @@ const vaultCustodyLeaseLifetime = 2 * time.Minute
 const vaultCustodyMaximumEntries = 4
 const vaultCustodyMaximumBytes = 64 << 20
 const vaultCustodyMaximumValueBytes = config.PasswordVaultRecordMaximumBytes
-const vaultCustodyReferencePrefix = "environment-password-vault-v1-"
+const vaultCustodyReferencePrefix = "environment-password-vault-v2-"
 
 var ErrVaultCustodyStale = errors.New("ENV vault memory custody changed; unlock again")
 var ErrVaultCustodyInvalid = errors.New("invalid ENV vault memory custody request")
@@ -48,6 +48,7 @@ type vaultCustodyEntry struct {
 	generation   uint64
 	session      string
 	expires      time.Time
+	locked       time.Time // since when it holds no keys, while expires is zero
 	lease        string
 	leaseExpires time.Time
 	changed      chan struct{}
@@ -116,8 +117,35 @@ func (s *VaultCustodyStore) invalidateLeaseLocked(e *vaultCustodyEntry) {
 func (s *VaultCustodyStore) lockEntryLocked(e *vaultCustodyEntry) {
 	e.record.Clear()
 	e.expires = time.Time{}
+	e.locked = time.Now()
 	e.generation++
 	s.invalidateLeaseLocked(e)
+}
+
+// makeRoomLocked wipes and drops the vault locked longest, other than keep; false when all are unlocked or in use.
+// A locked vault still answers with its record without keys, so it stays until its room is needed, one with unfinished
+// work the longest. It comes back empty, under a new generation.
+func (s *VaultCustodyStore) makeRoomLocked(keep *vaultCustodyEntry) bool {
+	unfinished := func(e *vaultCustodyEntry) bool { return e.record.Pending != nil || e.record.Operation != nil }
+	var oldest string
+	for ref, e := range s.entries {
+		if e == keep || !e.expires.IsZero() || e.lease != "" {
+			continue
+		}
+		was := s.entries[oldest]
+		if was == nil || unfinished(was) && !unfinished(e) ||
+			unfinished(was) == unfinished(e) && e.locked.Before(was.locked) {
+			oldest = ref
+		}
+	}
+	e := s.entries[oldest]
+	if e == nil {
+		return false
+	}
+	clearVaultCustodyRecord(&e.record)
+	s.invalidateLeaseLocked(e)
+	delete(s.entries, oldest)
+	return true
 }
 func (s *VaultCustodyStore) expireLocked(now time.Time) {
 	for _, e := range s.entries {
@@ -202,7 +230,7 @@ func (s *VaultCustodyStore) Handle(ctx context.Context, req VaultCustodyRequest)
 				s.mu.Unlock()
 				return VaultCustodyResponse{}, ErrVaultCustodyStale
 			}
-			if len(s.entries) >= vaultCustodyMaximumEntries {
+			if len(s.entries) >= vaultCustodyMaximumEntries && !s.makeRoomLocked(nil) {
 				s.mu.Unlock()
 				return VaultCustodyResponse{}, ErrVaultCustodyLimit
 			}
@@ -216,7 +244,7 @@ func (s *VaultCustodyStore) Handle(ctx context.Context, req VaultCustodyRequest)
 			if generation == 0 {
 				generation = 1
 			}
-			e = &vaultCustodyEntry{generation: generation, session: req.SessionID, changed: make(chan struct{})}
+			e = &vaultCustodyEntry{generation: generation, session: req.SessionID, locked: time.Now(), changed: make(chan struct{})}
 			s.entries[req.Reference] = e
 		}
 		if e.session != req.SessionID {
@@ -330,14 +358,18 @@ func (s *VaultCustodyStore) handleLocked(ctx context.Context, e *vaultCustodyEnt
 		if hasPayload && !req.Unlock && e.expires.IsZero() {
 			return VaultCustodyResponse{}, ErrVaultCustodyStale
 		}
-		total := len(req.Value)
-		for _, other := range s.entries {
-			if other != e {
-				total += other.size
+		held := func() (total int) {
+			for _, other := range s.entries {
+				if other != e {
+					total += other.size
+				}
 			}
+			return total
 		}
-		if total > vaultCustodyMaximumBytes {
-			return VaultCustodyResponse{}, ErrVaultCustodyLimit
+		for held()+len(req.Value) > vaultCustodyMaximumBytes {
+			if !s.makeRoomLocked(e) {
+				return VaultCustodyResponse{}, ErrVaultCustodyLimit
+			}
 		}
 		clearVaultCustodyRecord(&e.record)
 		e.record = record
@@ -349,7 +381,7 @@ func (s *VaultCustodyStore) handleLocked(ctx context.Context, e *vaultCustodyEnt
 			e.expires = time.Now().Add(s.ttl)
 		}
 		if !hasPayload {
-			e.expires = time.Time{}
+			e.expires, e.locked = time.Time{}, time.Now()
 		}
 		return VaultCustodyResponse{Generation: e.generation, ExpiresAt: e.expires, Lease: e.lease}, nil
 	default:

@@ -8,7 +8,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -49,6 +51,17 @@ func TestDurableAdmissionRegistryBindsMachineKeyAndCarrierURN(t *testing.T) {
 	if err != nil || got != identity {
 		t.Fatalf("peer identity=%#v error=%v, want %#v", got, err, identity)
 	}
+	replaced := base
+	replaced.ServesUntil = time.Now().Add(-time.Second)
+	if err := registry.Replace([]DurableAdmission{replaced}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.PeerBinding(tls.ConnectionState{PeerCertificates: []*x509.Certificate{certificate}}); !errors.Is(err, ErrDurableAdmissionMissing) {
+		t.Fatalf("a replaced worker connected after its end: %v", err)
+	}
+	if err := registry.Replace([]DurableAdmission{base, second}, now); err != nil {
+		t.Fatal(err)
+	}
 	for _, state := range []struct {
 		name string
 		cert *x509.Certificate
@@ -83,6 +96,25 @@ func TestDurableAdmissionRegistryBindsMachineKeyAndCarrierURN(t *testing.T) {
 	open.RouteID = "route_missing"
 	if err := registry.AuthorizeStream(context.Background(), identity, open); !errors.Is(err, ErrDurableAdmissionMissing) {
 		t.Fatalf("unknown route error=%v, want missing admission", err)
+	}
+}
+
+// The worker an update replaced opens new streams until its end, not after it.
+func TestDurableAdmissionServesUntilItsEnd(t *testing.T) {
+	registry := &DurableAdmissionRegistry{}
+	identity := testCarrierIdentity()
+	open := StreamOpen{AccountID: identity.AccountID, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, Generation: identity.Generation, RouteID: "route_1"}
+	for _, test := range []struct {
+		until time.Time
+		want  error
+	}{{time.Time{}, nil}, {time.Now().Add(time.Minute), nil}, {time.Now().Add(-time.Second), ErrDurableAdmissionMissing}} {
+		registry.byID = map[string]durableAdmissionEntry{durableIdentityKey(identity): {identity: identity, byRoute: map[string]DurableAdmission{"route_1": {State: "active", ServesUntil: test.until}}}}
+		if err := registry.AuthorizeStream(t.Context(), identity, open); !errors.Is(err, test.want) {
+			t.Errorf("until %v: %v, want %v", test.until, err, test.want)
+		}
+		if held := registry.HasIdentity(identity, time.Now()); held != (test.want == nil) {
+			t.Errorf("until %v: identity held %v", test.until, held)
+		}
 	}
 }
 
@@ -179,6 +211,56 @@ func TestDurableAdmissionFenceIsPerAssignment(t *testing.T) {
 		t.Fatalf("older replay of the same assignment: %v, want conflict", err)
 	} else if !strings.Contains(err.Error(), "assignment assignment_connector of route route_1 is at generation 6, held 7") {
 		t.Fatalf("the conflict does not name the assignment and both generations: %v", err)
+	}
+}
+
+// An admission the registry cannot take costs only its own route: the others are installed, one no longer listed ends, and
+// what is held of the bad one's assignment stays.
+func TestOneBadDurableAdmissionCostsOnlyItself(t *testing.T) {
+	key := func(seed byte) (string, string) {
+		public := ed25519.PublicKey(slices.Repeat([]byte{seed}, ed25519.PublicKeySize))
+		thumbprint, err := connectorprotocol.IdentityThumbprint(public)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return base64.RawURLEncoding.EncodeToString(public), thumbprint
+	}
+	of := func(host, route string, generation uint64) DurableAdmission {
+		public, thumbprint := key(1)
+		return DurableAdmission{Identity: Identity{AccountID: "account_1", HostID: host, TunnelID: "tunnel_1", ConnectorID: "connector_1", SessionID: "session_1", ProcessGeneration: 1, Generation: 1},
+			EdgeNodeID: "edge_1", EdgeProcessEpoch: "_epoch123", AssignmentID: "assignment_" + route, RouteID: route, AssignmentGeneration: generation, RouteGeneration: 1,
+			ConfigContentHash: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", MachineIdentityPublicKey: public, MachineIdentityThumbprint: thumbprint, State: "active"}
+	}
+	registry, err := NewDurableAdmissionRegistry(DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "_epoch123"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := registry.Replace([]DurableAdmission{of("host_1", "route_older", 7), of("host_1", "route_gone", 1), of("host_1", "route_good", 1)}, now); err != nil {
+		t.Fatal(err)
+	}
+	invalid := of("host_1", "route_invalid", 1)
+	invalid.ConfigContentHash = "sha256:0123"
+	twice := of("host_1", "route_twice", 1)
+	twice.AssignmentID = "assignment_other"
+	otherKey := of("host_2", "route_key_2", 1)
+	otherKey.MachineIdentityPublicKey, otherKey.MachineIdentityThumbprint = key(2)
+	err = registry.Replace([]DurableAdmission{of("host_1", "route_older", 6), invalid, of("host_1", "route_twice", 1), twice,
+		of("host_2", "route_key_1", 1), otherKey, of("host_1", "route_good", 2), of("host_3", "route_new", 1)}, now)
+	var left *AdmissionsLeftOut
+	if !errors.As(err, &left) {
+		t.Fatalf("error = %v, want the admissions left out", err)
+	}
+	slices.Sort(left.RouteIDs)
+	if got := slices.Compact(left.RouteIDs); !slices.Equal(got, []string{"route_invalid", "route_key_1", "route_key_2", "route_older", "route_twice"}) {
+		t.Fatalf("left out %v", got)
+	}
+	held := make(map[string]uint64)
+	for _, a := range registry.Snapshot() {
+		held[a.RouteID] = a.AssignmentGeneration
+	}
+	if want := map[string]uint64{"route_older": 7, "route_good": 2, "route_new": 1}; !maps.Equal(held, want) {
+		t.Fatalf("held %v, want %v", held, want)
 	}
 }
 

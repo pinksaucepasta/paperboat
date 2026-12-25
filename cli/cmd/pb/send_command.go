@@ -16,12 +16,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	filetransfer "github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -46,7 +47,10 @@ func sendCommand() *cobra.Command {
 	command.Flags().String("session", "", "terminal session ID for destination context")
 	command.Flags().Bool("json", false, "print a JSON result to stdout and progress events to stderr")
 	command.Flags().Bool("no-wait", false, "when the recipient approves sends by hand, ask and exit instead of waiting (nothing is sent; the request stays in their list)")
-	command.Flags().Bool("unlimited", false, "send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode)")
+	command.Flags().Bool("unlimited", false, "send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode; a self-hosted server has no size limit)")
+	command.Flags().String("hold-on", "", "machine that keeps the files, sealed, while the destination is offline, for at most 7 days (default: this machine; connected storage keeps them instead)")
+	command.Flags().String("as-account", "", "send only when signed in as this account (the console's sends)")
+	_ = command.Flags().MarkHidden("as-account")
 	addSendManagementCommands(command)
 	return command
 }
@@ -65,6 +69,9 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 	dependencies, err := buildDeps(ctx)
 	if err != nil {
 		return err
+	}
+	if account, _ := cobraCommand.Flags().GetString("as-account"); account != "" && signedInAccount(cobraCommand).ID != account {
+		return config.ErrNoCredentials // signed in as somebody else: their rights and name are not the asker's
 	}
 	client, err := newWorkspaceAPIClient(ctx, dependencies.cfg.ServerURL, dependencies.auth)
 	if err != nil {
@@ -153,11 +160,19 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		// The destination is known: its peer session dial overlaps hashing and the prepare call.
 		warmPeerSessionBeforeDescriptor(ctx.Context, dependencies.peerLocal, destination)
 	}
+	holderID := ""
+	if name, _ := cobraCommand.Flags().GetString("hold-on"); strings.TrimSpace(name) != "" {
+		holder, err := resolveUserMachine(ctx.Context, client, name)
+		if err != nil {
+			return friendlyCommandError(err)
+		}
+		holderID = holder.ID
+	}
 	var sendMode <-chan sendModeAnswer
 	if account := signedInAccount(cobraCommand).ID; destination.ID != sourceMachineID && account != "" && destination.OwnerAccount == account {
 		sendMode = ownSendMode()
 	} else if destination.ID != sourceMachineID {
-		sendMode = askSendMode(ctx.Context, client, sourceMachineID, destination.ID)
+		sendMode = askSendMode(ctx.Context, client, sourceMachineID, destination.ID, holderID)
 	}
 	preparedPaths := make([]string, len(paths))
 	for i, path := range paths {
@@ -184,7 +199,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 	}
 	requestFiles := make([]api.TeamInboxFile, len(prepared.Sources))
 	for i, source := range prepared.Sources {
-		requestFiles[i] = api.TeamInboxFile{Basename: source.Basename, Size: source.Size, SHA256: hex.EncodeToString(source.SHA256[:])}
+		requestFiles[i] = api.TeamInboxFile{Basename: source.Basename, Size: source.Size, SHA256: hex.EncodeToString(source.SHA256[:]), Directory: source.Folder != nil}
 	}
 	requestUUID, err := uuid.NewRandom()
 	if err != nil {
@@ -204,7 +219,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		// One round trip replaces creating the inbox request, reading the transfer-mode preference and issuing the
 		// descriptor: each was a full trip to a control plane that can be 150 ms away.
 		var response api.SendPrepareResponse
-		response, list, err = prepareSend(sureOffline(ctx.Context, destination), client, api.SendPrepareRequest{DestinationMachineID: destination.ID, SourceMachineID: sourceMachineID, SessionID: sessionID, RequestID: requestID, OperationID: operationID, BatchID: batchID, ExpiresAt: serverclock.Now().UTC().Add(10 * time.Minute), TransferMode: unlimitedFlagMode(cobraCommand), DeclaredBytes: batchTotal(prepared.Sources)}, requestFiles, sendMode)
+		response, list, err = prepareSend(sureOffline(ctx.Context, destination), client, api.SendPrepareRequest{DestinationMachineID: destination.ID, SourceMachineID: sourceMachineID, HolderMachineID: holderID, SessionID: sessionID, RequestID: requestID, OperationID: operationID, BatchID: batchID, ExpiresAt: serverclock.Now().UTC().Add(10 * time.Minute), TransferMode: unlimitedFlagMode(cobraCommand), DeclaredBytes: batchTotal(prepared.Sources)}, requestFiles, sendMode)
 		defer clear(list.key)
 		acceptance, prepared_ = response.Request, &response
 		if acceptance.Status == "consumed" {
@@ -228,8 +243,24 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		}
 		return friendlyCommandError(forTransferMachine(ctx.Context, client, sessionID, destination.Alias, err))
 	}
+	if jsonOutput {
+		// The first event says the send was accepted: a refused sign-in or destination ends before it.
+		newSendTransferOutput(cobraCommand.ErrOrStderr(), true, batchTotal(prepared.Sources)).writeProgress(false)
+	}
 	if acceptance.Stored {
-		return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, list.key, destination.Alias, jsonOutput)
+		if acceptance.HeldMachineID == "" {
+			return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, list.key, destination.Alias, jsonOutput, nil)
+		}
+		if dependencies.peerLocal == nil {
+			return errors.New("local daemon transport is unavailable for native file transfer")
+		}
+		holderClient, err := anyWorkspaceClient(ctx.Context, dependencies)
+		if err != nil {
+			return friendlyCommandError(err)
+		}
+		return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, list.key, destination.Alias, jsonOutput, func(ctx context.Context, sealed filetransfer.Source, output *sendTransferOutput) error {
+			return moveSealed(ctx, holderClient, dependencies.peerLocal, acceptance.RequestID, "", acceptance.HeldMachineName, sealed, output.committed, output.waiting)
+		})
 	}
 	if noWait, _ := cobraCommand.Flags().GetBool("no-wait"); noWait && acceptance.Status == "pending" {
 		fmt.Fprintf(cobraCommand.ErrOrStderr(), "Asked %s to approve (%s). Nothing was sent yet: run the same pb send again once it is approved.\n", destination.Alias, acceptance.RequestID)

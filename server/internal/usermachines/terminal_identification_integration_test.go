@@ -93,7 +93,7 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	insert(`INSERT INTO paperboat.control_connector_generations(environment_id,machine_id,generation,edge_pool,edge_node_id,state) VALUES($1,$2,1,'development',$3,'admitted')`, environment, machine, edge)
 	host := "identification-" + suffix + ".example.test"
 	insert(`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port,desired_revision,applied_revision,applied_node_id,applied_generation) VALUES($1,$2,'runtime_https_wss',$3,'127.0.0.1',8080,1,1,$4,1)`, route, environment, host, edge)
-	insert(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,ready,observed_at,active) VALUES($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now(),true)`, route, machine, owner, "ti_process_"+suffix, edge, epoch, identity, "session_"+uuid.NewString(), "session_"+uuid.NewString())
+	insert(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,ready,observed_at,active) VALUES($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now(),true)`, route, machine, owner, "ti_process_"+suffix, edge, epoch, identity, "session_"+uuid.NewString(), "session_"+uuid.NewString())
 	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,runtime_state) VALUES($1,$2,$3,'my-work','running')`, session, machine, owner)
 	var carrierReady bool
 	if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.runtime_carrier_current($1,true)`, route).Scan(&carrierReady); err != nil || !carrierReady {
@@ -300,7 +300,7 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	// A host that does not answer the live snapshot, with no fresh report of its own, is unavailable, not a missing
 	// session (it said 404 before). A fresh report would let the share bind its generation (peersessions network test).
 	runtime.unavailable = true
-	insert(`UPDATE paperboat.user_machine_terminal_sessions SET last_runtime_sync_at=now()-interval '20 minutes' WHERE id=$1`, session)
+	insert(`UPDATE paperboat.user_machine_terminal_sessions SET last_runtime_sync_at=now()-interval '4 hours' WHERE id=$1`, session)
 	unreachable := everyone
 	unreachable.OperationID = "unreachable_" + suffix
 	if err = store.SQL().QueryRowContext(ctx, `SELECT generation FROM paperboat.teams WHERE team_id=$1`, ownedElsewhere).Scan(&unreachable.ExpectedGeneration); err != nil {
@@ -461,6 +461,23 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	}
 	if probes := runtime.calls.Load() - beforeCalls; probes != 0 {
 		t.Fatalf("the lists asked the machine %d times", probes)
+	}
+	// The host's next report no longer lists the session (its process went away with a restart): it does not run any more,
+	// although its last confirmation is seconds old, and the next sweep asks the host about it.
+	if _, err = service.RecordTerminalStates(ctx, environment, machine, []TerminalStateObservation{}); err != nil {
+		t.Fatal(err)
+	}
+	if page, _, err = service.TerminalSessionInventory(ctx, owner, InventoryOptions{Limit: 20, Owner: "mine"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range page {
+		if item.State != "unavailable" {
+			t.Fatalf("a session its host no longer lists is shown %q", item.State)
+		}
+	}
+	var due bool
+	if err = store.SQL().QueryRowContext(ctx, `SELECT last_runtime_sync_at<=now()-$2::interval FROM user_machine_terminal_sessions WHERE id=$1`, session, terminalReprobeAfter.String()).Scan(&due); err != nil || !due {
+		t.Fatalf("the sweep does not ask about a session its host no longer lists: %v %v", due, err)
 	}
 }
 

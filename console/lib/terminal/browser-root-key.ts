@@ -41,7 +41,13 @@ export const connectConfig = (
   pin: RootPin,
   use:
     | { mode: (typeof channelModes)[number] }
-    | { terminal_session_id: string; role: string; from_sequence: string; at_live_boundary: boolean },
+    | {
+        terminal_session_id: string
+        terminal_name?: string
+        role: string
+        from_sequence: string
+        at_live_boundary: boolean
+      },
 ) => ({
   url,
   subprotocols,
@@ -60,5 +66,9 @@ export function identityMatchesPin(
   machineId: string,
   pin: RootPin,
 ): boolean {
-  return event.owner_account_id === pin.ownerAccountID && event.machine_id === machineId && event.root_key_id === pin.rootKeyID
+  return (
+    event.owner_account_id === pin.ownerAccountID &&
+    event.machine_id === machineId &&
+    event.root_key_id === pin.rootKeyID
+  )
 }

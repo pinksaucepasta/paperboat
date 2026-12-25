@@ -87,7 +87,7 @@ func newKeychainVaultTestStore(t *testing.T) (keychainVaultStore, *keychainVault
 		t.Fatal(err)
 	}
 	secrets := &keychainVaultTestSecretStore{values: make(map[string]string)}
-	ref := "environment-password-vault-v1-" + strings.Repeat("a", 32)
+	ref := "environment-password-vault-v2-" + strings.Repeat("a", 32)
 	return keychainVaultStore{directory: directory, keys: secrets}, secrets, directory, ref
 }
 
@@ -361,8 +361,8 @@ func TestKeychainVaultStoreSerializesConcurrentWritersAndReaders(t *testing.T) {
 func TestKeychainVaultReferenceValidation(t *testing.T) {
 	store, _, _, valid := newKeychainVaultTestStore(t)
 	for _, ref := range []string{
-		"", "environment-password-vault-v1-", "environment-password-vault-v1-" + strings.Repeat("A", 32),
-		"environment-password-vault-v1-" + strings.Repeat("a", 31), "environment-password-vault-v1-" + strings.Repeat("g", 32),
+		"", "environment-password-vault-v2-", "environment-password-vault-v2-" + strings.Repeat("A", 32),
+		"environment-password-vault-v2-" + strings.Repeat("a", 31), "environment-password-vault-v2-" + strings.Repeat("g", 32),
 	} {
 		if keychainVaultReference(ref) {
 			t.Fatalf("invalid reference accepted: %q", ref)

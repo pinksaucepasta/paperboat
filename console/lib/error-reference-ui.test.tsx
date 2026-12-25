@@ -34,7 +34,10 @@ test("every error state shows its reference with a copy button: a form error, a 
   expect(refusal).toContain(reference)
 
   // No server answered (offline, timeout): the browser made the error, nothing would find a reference, so none is shown.
-  for (const [code, message] of [["network", "Couldn’t reach Paperboat."], ["timeout", "Paperboat took too long to answer."]]) {
+  for (const [code, message] of [
+    ["network", "Couldn’t reach Paperboat."],
+    ["timeout", "Paperboat took too long to answer."],
+  ]) {
     const error = new ApiError(0, code, message)
     const form = renderToStaticMarkup(<ErrorMessage error={error} />)
     expect(form).toContain(message)
@@ -45,6 +48,29 @@ test("every error state shows its reference with a copy button: a form error, a 
       expect(html).not.toMatch(/support_/)
     }
   }
+})
+
+test("what the person mistyped shows no reference; every other refusal of the same request does", () => {
+  const shown = (status: number, code: string) =>
+    renderToStaticMarkup(
+      <ErrorMessage error={new ApiError(status, code, "Said.", undefined, undefined, { reference })} />,
+    )
+  for (const code of [
+    "wrong_credentials",
+    "wrong_code",
+    "invalid_credentials",
+    "invalid_code",
+    "mfa_invalid",
+    "password_common",
+    "password_rules",
+  ])
+    expect(shown(401, code)).toBe("Said.")
+  for (const [status, code] of [
+    [429, "sign_in_locked"],
+    [401, "sign_in_expired"],
+    [500, "internal_error"],
+  ] as const)
+    expect(shown(status, code)).toContain(reference)
 })
 
 test("an error only the browser made shows no reference: nothing on the server or in the tracker would answer to it", () => {
@@ -60,7 +86,9 @@ test("an error only the browser made shows no reference: nothing on the server o
     expect(html).not.toContain("Reference:")
   }
   // The same refusal with the server's own reference still shows it, and an unexpected failure still gets one.
-  expect(renderToStaticMarkup(<ErrorMessage error={new ApiError(409, "x", "No.", undefined, undefined, { reference })} />)).toContain(reference)
+  expect(
+    renderToStaticMarkup(<ErrorMessage error={new ApiError(409, "x", "No.", undefined, undefined, { reference })} />),
+  ).toContain(reference)
   expect(renderToStaticMarkup(<ErrorMessage error={new Error("render")} />)).toContain("Reference:")
 })
 

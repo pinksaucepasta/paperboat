@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/binary"
 	"errors"
 	"net/netip"
 	"sync"
@@ -26,6 +27,9 @@ type ClientConfig struct {
 	RenewCredential func(context.Context) (string, error) // nil uses Credential for live renewals
 	Namespace       [32]byte
 	GenerationDisco key.DiscoPublic
+	Connected       func() // when set, called on its own goroutine for every connection made
+	// Outdated, when set, is called when a peer's grant is newer than this client's of the generation; it must not block.
+	Outdated func(generation uint64)
 }
 type Client struct {
 	config       ClientConfig
@@ -173,6 +177,9 @@ func (c *Client) ensure(ctx context.Context) (*clientConn, error) {
 	go c.readControl(cc)
 	go c.readData(cc)
 	go c.refresh(cc)
+	if c.config.Connected != nil {
+		go func() { defer safego.Report(); c.config.Connected() }()
+	}
 	return cc, nil
 }
 func (c *Client) Connect(ctx context.Context) error { _, err := c.ensure(ctx); return err }
@@ -332,6 +339,14 @@ func (c *Client) readControl(cc *clientConn) {
 			case cc.receive <- p:
 			case <-cc.conn.Context().Done():
 				return
+			}
+		case frameOutdated:
+			if len(b) != 8 {
+				cc.conn.CloseWithError(2, "invalid relay frame")
+				return
+			}
+			if c.config.Outdated != nil {
+				c.config.Outdated(binary.BigEndian.Uint64(b))
 			}
 		case framePong:
 			if len(b) != 8 {

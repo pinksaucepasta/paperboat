@@ -17,7 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	daemonpb "github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc/proto"
-	"github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatetunnelproxy"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/spf13/cobra"
 	"google.golang.org/grpc/codes"
@@ -177,7 +177,7 @@ func runAccessMachine(command *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	proxy, err := privatepreviewproxy.Start(command.Context(), privatepreviewproxy.Config{
+	proxy, err := privatetunnelproxy.Start(command.Context(), privatetunnelproxy.Config{
 		ListenAddress: listen, MaximumConnections: accessMachineMaximumConnections,
 		Failed: func(reference string) {
 			fmt.Fprintf(command.ErrOrStderr(), "pb: A forwarded connection failed. Support reference: %s.\n", reference)

@@ -62,11 +62,12 @@ func TestCoordinatorFailedLeafRecoveryRejectsInvalidBinding(t *testing.T) {
 		want   error
 	}{
 		{"account", func(r *StoredCertificate) { r.AccountID = "another_account" }, ErrGenerationConflict},
-		{"route", func(r *StoredCertificate) { r.RouteID = "another_route" }, ErrGenerationConflict},
 		{"hostname", func(r *StoredCertificate) { r.Hostname = "other.example.test" }, ErrGenerationConflict},
 		{"newer_generation", func(r *StoredCertificate) { r.DomainGeneration += 2 }, ErrGenerationConflict},
 		{"fingerprint", func(r *StoredCertificate) { r.Fingerprint[0] ^= 1 }, ErrCertificateInvalid},
-		{"target_kind", func(r *StoredCertificate) { r.TargetKind = TargetPreviewLease; r.PreviewID = "another_preview" }, ErrGenerationConflict},
+		{"target_kind", func(r *StoredCertificate) {
+			r.TargetKind = TargetWorkspaceDomain
+		}, ErrGenerationConflict},
 		{"ciphertext", func(r *StoredCertificate) { r.CertificateCiphertext[20] ^= 1 }, ErrMasterKeyUnavailable},
 		{"expiry", func(r *StoredCertificate) { r.ExpiresAt = now.Add(-time.Second) }, ErrIssuerRateLimited},
 		{"renewal_due", func(r *StoredCertificate) { r.RenewalAt = now }, ErrIssuerRateLimited},

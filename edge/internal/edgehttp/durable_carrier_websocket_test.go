@@ -17,7 +17,7 @@ import (
 
 func TestDurableCarrierWebSocketUpgradeTraversesGatewayDuplex(t *testing.T) {
 	identity := replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3)
-	carrier, connector := testEdgePreviewCarrierPair(t, identity)
+	carrier, connector := testEdgeLeaseCarrierPair(t, identity)
 	rule := replicaRule()
 	rule.Generation = 1
 	rule.Target = rule.RouteID
@@ -42,11 +42,11 @@ func TestDurableCarrierWebSocketUpgradeTraversesGatewayDuplex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	routes := route.NewRegistry()
 	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
-	policy, err := NewGatewayWithTransports(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes}, "127.0.0.1:1", nil, transport)
+	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes}, "127.0.0.1:1", transport)
 	if err != nil {
 		t.Fatal(err)
 	}

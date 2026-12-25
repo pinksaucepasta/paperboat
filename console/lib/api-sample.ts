@@ -21,7 +21,8 @@ export function sample(schema: Schema, depth = 0): unknown {
   if (type === "array") return depth < 6 && schema.items ? [sample(schema.items, depth + 1)] : []
   if (type === "object" || schema.properties) {
     const out: Record<string, unknown> = {}
-    for (const name of schema.required ?? []) if (schema.properties?.[name] && depth < 6) out[name] = sample(schema.properties[name], depth + 1)
+    for (const name of schema.required ?? [])
+      if (schema.properties?.[name] && depth < 6) out[name] = sample(schema.properties[name], depth + 1)
     return out
   }
   return "x"

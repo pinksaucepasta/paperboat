@@ -11,23 +11,25 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/browseringress"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 type BrowserAccessHandlers struct {
 	Lazy    *lazyaccess.Activator
 	Access  *browseraccess.Service
 	Ingress *browseringress.Service
-	Edge    previewattachment.PreviewEdgeRequestVerifier
-	Machine previewattachment.MachineProofVerifier
+	Edge    carrierauth.LeaseEdgeRequestVerifier
+	Machine carrierauth.MachineProofVerifier
 }
 
 func browserAccessError(w http.ResponseWriter, r *http.Request, err error) {
@@ -42,7 +44,7 @@ func browserAccessError(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("Retry-After", "1")
 		writeError(w, r, 429, "activation_limit", "Private service activation is busy. Retry after one second.")
 	case expectedHTTPErrorOnly(err, browseraccess.ErrCapacity):
-		// A bounded resource is full (pending sign-ins for one address, live machine credentials): retryable 429,
+		// A bounded resource is full (pending sign-ins for one address): retryable 429,
 		// never the 503 default that hid the 2026-12-07 session-bound outage.
 		w.Header().Set("Retry-After", "5")
 		writeError(w, r, 429, "browser_access_busy", "This address has too many sign-ins or credentials in progress. Retry in a few seconds.")
@@ -52,6 +54,8 @@ func browserAccessError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, 401, "authentication_required", "Sign in again.")
 	case expectedHTTPErrorOnly(err, browseraccess.ErrAmbiguousTeamAccess):
 		writeError(w, r, 409, "ambiguous_team_access", "More than one team grants access to this resource. Use a resource with one team grant until team selection is available.")
+	case expectedHTTPErrorOnly(err, teams.ErrSSORequired):
+		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case expectedHTTPErrorOnly(err, browseraccess.ErrAccessDenied):
 		writeError(w, r, 403, "forbidden", "This account cannot open this address.")
 	case expectedHTTPErrorOnly(err, browseringress.ErrNoEdgeDecision):
@@ -89,13 +93,13 @@ func browserActivationResponse(err error) (httpStatus int, code string, expected
 				allowed = []error{context.Canceled, context.DeadlineExceeded}
 			case "generation_conflict":
 				httpStatus = http.StatusConflict
-				allowed = []error{pgx.ErrNoRows, previewtunnelstore.ErrGenerationConflict, lazyaccess.ErrConflict}
+				allowed = []error{pgx.ErrNoRows, tunnelstore.ErrGenerationConflict, lazyaccess.ErrConflict}
 			case "host_offline":
 				// An offline host is a state, not a server fault: never a 5xx (#151, as route_unavailable).
 				httpStatus = http.StatusConflict
-				allowed = []error{previewtunnelstore.ErrOwnerNotFound}
+				allowed = []error{tunnelstore.ErrOwnerNotFound}
 			case "owner_replaced":
-				allowed = []error{previewv1.ErrOwnerDenied}
+				allowed = []error{tunnellease.ErrOwnerDenied}
 			case "activation_cooldown":
 				// A failed start cools down for 2 s (lazy_activations.cooldown_until): a rate limit, not a fault.
 				httpStatus = http.StatusTooManyRequests
@@ -187,9 +191,9 @@ func (h *BrowserAccessHandlers) EdgeRequest(w http.ResponseWriter, r *http.Reque
 		browserAccessError(w, r, err)
 		return
 	}
-	edge, err := h.Edge.VerifyPreviewEdgeRequest(r.Context(), r, raw)
+	edge, err := h.Edge.VerifyLeaseEdgeRequest(r.Context(), r, raw)
 	if err != nil {
-		if errors.Is(err, previewattachment.ErrUnauthorized) {
+		if errors.Is(err, carrierauth.ErrUnauthorized) {
 			logHTTPRejection(r, http.StatusUnauthorized, "edge_identity_invalid", err)
 			writeError(w, r, http.StatusUnauthorized, "edge_identity_invalid", "Edge authentication required.")
 		} else {
@@ -234,8 +238,8 @@ func (h *BrowserAccessHandlers) EdgeRequest(w http.ResponseWriter, r *http.Reque
 				a, err = h.Access.AuthorizeGrant(r.Context(), input.GrantID, input.Host, input.ResourceKind, input.ResourceID, input.RouteID)
 			case input.CredentialKind == "" || input.CredentialKind == "browser":
 				a, err = h.Access.Authorize(r.Context(), input.AuthorizeRequest)
-			case input.CredentialKind == "machine":
-				a, err = h.Access.AuthorizeMachineCredential(r.Context(), input.Token, input.Host, input.ResourceKind, input.ResourceID, input.RouteID, "use")
+			case input.CredentialKind == "access_key":
+				a, err = h.Access.AuthorizeAccessKey(r.Context(), input.AuthorizeRequest)
 			default:
 				err = browseraccess.ErrInvalid
 			}
@@ -245,13 +249,7 @@ func (h *BrowserAccessHandlers) EdgeRequest(w http.ResponseWriter, r *http.Reque
 				} else {
 					original := a
 					check := func(ctx context.Context) error {
-						var current browseraccess.Authorization
-						var e error
-						if input.CredentialKind == "machine" {
-							current, e = h.Access.AuthorizeMachineCredential(ctx, input.Token, input.Host, "lazy_policy", original.ResourceID, original.RouteID, "use")
-						} else {
-							current, e = h.Access.Authorize(ctx, browseraccess.AuthorizeRequest{Token: input.Token, Host: input.Host, ResourceKind: "lazy_policy", ResourceID: original.ResourceID, RouteID: original.RouteID})
-						}
+						current, e := h.Access.Authorize(ctx, browseraccess.AuthorizeRequest{Token: input.Token, Host: input.Host, ResourceKind: "lazy_policy", ResourceID: original.ResourceID, RouteID: original.RouteID})
 						if e == nil && (current.ResourceGeneration != original.ResourceGeneration || current.OwnerAccountID != original.OwnerAccountID) {
 							return browseraccess.ErrNotAuthorized
 						}
@@ -335,16 +333,13 @@ func (h *BrowserAccessHandlers) MachineRequest(w http.ResponseWriter, r *http.Re
 		writeJSON(w, 200, SuccessResponse{Data: current})
 		return
 	}
-	kind, id := "preview", d.Binding.PublicationID
-	if d.Binding.Lifecycle != connectorprotocol.TunnelEphemeral {
-		// The binding's tunnel_id can name the runtime carrier a tunnel rides; the grant is bound to the tunnel.
-		kind = "tunnel"
-		if id, err = h.Access.TunnelForRoute(r.Context(), d.Binding.RouteID); err != nil {
-			browserAccessError(w, r, err)
-			return
-		}
+	// The binding's tunnel_id can name the runtime carrier a tunnel rides; the grant is bound to the tunnel.
+	id, err := h.Access.TunnelForRoute(r.Context(), d.Binding.RouteID)
+	if err != nil {
+		browserAccessError(w, r, err)
+		return
 	}
-	a, err := h.Access.AuthorizeGrant(r.Context(), d.GrantID, d.Binding.Hostname, kind, id, d.Binding.RouteID)
+	a, err := h.Access.AuthorizeGrant(r.Context(), d.GrantID, d.Binding.Hostname, "tunnel", id, d.Binding.RouteID)
 	if err != nil {
 		browserAccessError(w, r, err)
 		return
@@ -377,34 +372,4 @@ func refreshedMachineDecision(d, current connectorprotocol.IngressDecision, open
 		return current, connectorprotocol.ErrIngressDenied
 	}
 	return current, nil
-}
-
-func (h *BrowserAccessHandlers) MachineCredential(w http.ResponseWriter, r *http.Request) {
-	noStore(w)
-	p, ok := principalFromContext(r.Context())
-	if !ok {
-		writeError(w, r, 401, "authentication_required", "Sign in again.")
-		return
-	}
-	raw, err := browserBody(w, r)
-	if err != nil {
-		browserAccessError(w, r, err)
-		return
-	}
-	var input struct {
-		Host         string `json:"host"`
-		ResourceKind string `json:"resource_kind"`
-		ResourceID   string `json:"resource_id"`
-		RouteID      string `json:"route_id"`
-	}
-	if err = browserDecode(raw, &input); err != nil {
-		browserAccessError(w, r, err)
-		return
-	}
-	out, err := h.Access.IssueMachineCredential(r.Context(), browseraccess.MachineCredentialRequest{AccountID: p.User.ID, Host: input.Host, ResourceKind: input.ResourceKind, ResourceID: input.ResourceID, RouteID: input.RouteID, Action: "use", TTL: 5 * time.Minute})
-	if err != nil {
-		browserAccessError(w, r, err)
-		return
-	}
-	writeJSON(w, 200, SuccessResponse{Data: out})
 }

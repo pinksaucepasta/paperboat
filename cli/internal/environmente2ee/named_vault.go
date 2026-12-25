@@ -1,14 +1,13 @@
 package environmente2ee
 
 import (
-	"crypto/ecdh"
 	"errors"
 
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
 // Named ENV vaults (PLAN F26): a vault key is wrapped with this account's unlocked ENV keys, to its
-// X25519 sharing key ("account") and, for a team vault, to the team's ENV key ("team"). The CLI and
+// sharing key ("account") and, for a team vault, to the team's ENV key ("team"). The CLI and
 // the browser engine (cmd/environmentvault-wasm) both use these, so a wrap made in one opens in the
 // other. The byte formats are shared/recipe's (vault.go).
 
@@ -23,17 +22,9 @@ type NamedVaultWrap struct {
 // team key this computer has not received, or a wrap made before a key rotation).
 var ErrNamedVaultNoWrap = errors.New("this account's ENV keys do not open the vault key")
 
-func sharingPublic(keys *VaultKeys) ([]byte, error) {
-	private, err := ecdh.X25519().NewPrivateKey(keys.SharingPrivate)
-	if err != nil {
-		return nil, ErrInvalid
-	}
-	return private.PublicKey().Bytes(), nil
-}
-
 // NamedVaultWraps wraps a vault key for account and, when team is not empty, for that team.
 func NamedVaultWraps(keys *VaultKeys, account, team, vault string, key []byte) ([]NamedVaultWrap, error) {
-	public, err := sharingPublic(keys)
+	public, err := keys.SharingPublic()
 	if err != nil {
 		return nil, err
 	}

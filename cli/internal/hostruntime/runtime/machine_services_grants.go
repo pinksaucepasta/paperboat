@@ -16,7 +16,7 @@ import (
 // polls for its exact binding, counted from before the request. With one lease poll interval and
 // one bounded lookup (each at most admission.RevocationInterval) on top, a live stream renews at
 // least every 10 seconds (server/docs/api.md "Native machine_service
-// grants"; freshness bound in shared/docs/contracts/preview-tunnel-v1/contracts.md "Revocation and
+// grants"; freshness bound in shared/docs/contracts/tunnel-v1/contracts.md "Revocation and
 // loss of authority"). Like Tailscale's netmap-pushed filter (ipn/ipnlocal/local.go
 // UpdatePacketFilter, wgengine/filter/filter.go RunIn), connections are judged locally and control
 // is asked once per window, and the machine events that can withdraw a grant drop them all.

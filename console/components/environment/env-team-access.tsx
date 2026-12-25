@@ -23,7 +23,8 @@ import { LoadError } from "@/components/load-error"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Section, SectionHeading, SettingRow } from "@/components/section"
 import { TableRowsSkeleton } from "@/components/skeletons"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
+import { ListHead, ListTable } from "@/components/list-table"
 
 type Confirm = "on" | "rotate" | "reset"
 
@@ -68,7 +69,9 @@ export function EnvTeamAccess() {
             label="Share variables with the team"
             description={
               owner ? (
-                <>Off. Members you give access to can use them on machines in {team.name}.{lockedNote}</>
+                <>
+                  Off. Members you give access to can use them on machines in {team.name}.{lockedNote}
+                </>
               ) : (
                 "Off. Only the team’s owner can turn them on."
               )
@@ -97,7 +100,9 @@ export function EnvTeamAccess() {
               {owner && (
                 <SettingRow
                   label="Start over"
-                  description={<>Deletes every variable of the team, for when nobody has the key any more.{lockedNote}</>}
+                  description={
+                    <>Deletes every variable of the team, for when nobody has the key any more.{lockedNote}</>
+                  }
                 >
                   <Button variant="outline" disabled={!unlocked} onClick={() => setConfirm("reset")}>
                     Start over…
@@ -191,19 +196,17 @@ function Members({
           <ErrorMessage error={giveAll.error} />
         </p>
       )}
-      <table className="w-full table-fixed text-sm">
+      <ListTable>
         <colgroup>
           <col />
           <col className="w-[38%] sm:w-[30%]" />
           {admin && <col className="w-12" />}
         </colgroup>
-        <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-          <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-            <th>Member</th>
-            <th>Access</th>
-            {admin && <th aria-label="Actions" />}
-          </tr>
-        </thead>
+        <ListHead>
+          <th>Member</th>
+          <th>Access</th>
+          {admin && <th aria-label="Actions" />}
+        </ListHead>
         <tbody className="divide-y divide-divider border-b border-divider">
           {!state || !members || !people ? (
             <TableRowsSkeleton rows={2} columns={[{ bar: "w-36" }, { bar: "w-24" }, admin && { empty: true }]} />
@@ -222,7 +225,7 @@ function Members({
             ))
           )}
         </tbody>
-      </table>
+      </ListTable>
     </section>
   )
 }

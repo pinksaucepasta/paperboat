@@ -4,11 +4,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { updateMachine, type Machine } from "@/lib/api"
 import { nameProblem, normalizeName } from "@/lib/enrollment"
-import { useMachineHostnames } from "@/lib/machine-domains"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { useMachineDomains } from "@/lib/machine-domains"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { DeviceTypePicker } from "@/components/device-type-picker"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
@@ -54,7 +54,7 @@ export function useMachineEdit(machine: Machine, onSaved: () => void) {
 /** The Edit dialog, built to DESIGN.md's dialog rules. */
 export function EditMachineDialog({ machine, onClose }: { machine: Machine; onClose: () => void }) {
   const edit = useMachineEdit(machine, onClose)
-  const [hostname] = useMachineHostnames(edit.finalName)
+  const [domain] = useMachineDomains()
   return (
     <Dialog open onOpenChange={(next) => !next && !edit.save.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
@@ -82,9 +82,9 @@ export function EditMachineDialog({ machine, onClose }: { machine: Machine; onCl
               <FieldError>{edit.problem}</FieldError>
             ) : (
               <p className="text-xs text-muted-foreground">
-                {hostname && (
+                {domain && (
                   <>
-                    Reachable as <span className="font-mono">{hostname}</span>
+                    Reachable as <span className="font-mono">{`${edit.finalName}.${domain}`}</span>
                   </>
                 )}
               </p>

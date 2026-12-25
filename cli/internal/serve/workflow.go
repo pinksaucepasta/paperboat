@@ -5,9 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
-	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,23 +12,15 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 )
 
-var ErrPreviewReadinessTimeout = errors.New("preview readiness timed out")
+const DefaultDrainTimeout = 10 * time.Second
 
-// PreviewSession is the canonical v1 foreground lease lifecycle. A session
-// owns renewal, carrier reconnect, and revocation; serve only publishes its
-// endpoint after WaitReady succeeds.
-type PreviewSession interface {
-	WaitReady(context.Context) (preview.Lease, error)
-	Wait() error
-	Stop(context.Context) error
-}
-
-// PreviewSessionStarter creates a session after the loopback origin listener
-// has selected its actual port.
-type PreviewSessionStarter func(context.Context, uint16) (PreviewSession, error)
+var (
+	ErrInvalidSource         = errors.New("invalid serve source")
+	ErrLeaseReadinessTimeout = errors.New("tunnel readiness timed out")
+)
 
 type LifecycleEvent struct {
 	Operation string
@@ -40,29 +29,17 @@ type LifecycleEvent struct {
 }
 
 type ForegroundConfig struct {
-	Source     Source
-	Name       string
-	Duration   time.Duration
-	Indefinite bool
-	SPA        bool
-	Session    PreviewSessionStarter
-	// LeaseClient and Carrier are the production composition boundary for the
-	// canonical foreground preview session. When both are supplied and Session
-	// is nil, StartForeground creates the session after the listener chooses its
-	// actual port. No URL is published until that session reports readiness.
-	LeaseClient      preview.LeaseClient
-	Carrier          preview.Carrier
+	Name             string
+	Duration         time.Duration
+	LeaseClient      tunnellease.LeaseClient
+	Carrier          tunnellease.Carrier
 	OwnerMachineID   string
 	OwnerSessionID   string
 	OwnerSessionKind string
 	AccessMode       string
-	TargetScheme     string
-	// Target is the origin supplied to a canonical preview lease. When set,
-	// StartForeground skips the retired static loopback listener and lets the
-	// authenticated preview carrier connect to this explicit HTTP/HTTPS/h2c,
-	// Unix, or TCP target. It is valid only for the automatic LeaseClient plus
-	// Carrier workflow.
-	Target       *preview.LeaseTarget
+	// Target is the origin of the tunnel: the authenticated carrier connects to
+	// this HTTP/HTTPS/h2c, Unix, or TCP target.
+	Target       *tunnellease.LeaseTarget
 	UserDeadline *time.Time
 	ReadyTimeout time.Duration
 	DrainTimeout time.Duration
@@ -72,45 +49,21 @@ type ForegroundConfig struct {
 }
 
 type Foreground struct {
-	Lease   preview.Lease
-	server  *Server
+	Lease   tunnellease.Lease
 	done    chan struct{}
 	result  error
-	session PreviewSession
+	session *tunnellease.Session
 	cancel  context.CancelFunc
 	once    sync.Once
 }
 
-func cleanupForegroundStartup(server *Server, cancel context.CancelFunc, timeout time.Duration, primary error, observe func(LifecycleEvent)) error {
-	startedAt := time.Now()
-	drainCtx, cancelDrain := context.WithTimeout(context.Background(), timeout)
-	var shutdownErr error
-	if server != nil {
-		shutdownErr = server.Shutdown(drainCtx)
-	}
-	cancelDrain()
-	cancel()
-	result := errors.Join(primary, shutdownErr)
-	if observe != nil {
-		observe(LifecycleEvent{Operation: "cleanup", Result: eventResult(result), Duration: time.Since(startedAt)})
-	}
-	return result
-}
-
-func validForegroundTarget(target preview.LeaseTarget) bool {
+func validForegroundTarget(target tunnellease.LeaseTarget) bool {
 	scheme := strings.ToLower(strings.TrimSpace(target.Scheme))
 	if scheme != "http" && scheme != "https" && scheme != "h2c" && scheme != "unix" && scheme != "tcp" {
 		return false
 	}
 	address := strings.TrimSpace(target.Address)
 	return address != "" && len(address) <= 512 && !strings.ContainsAny(address, "\x00\r\n")
-}
-
-func foregroundServerDone(server *Server) <-chan error {
-	if server == nil {
-		return nil
-	}
-	return server.Done()
 }
 
 func StartForeground(ctx context.Context, config ForegroundConfig) (*Foreground, error) {
@@ -120,144 +73,86 @@ func StartForeground(ctx context.Context, config ForegroundConfig) (*Foreground,
 			config.Observe(LifecycleEvent{Operation: operation, Result: result, Duration: time.Since(since)})
 		}
 	}
-	autoSession := config.Session == nil && config.LeaseClient != nil && config.Carrier != nil
-	partialSession := config.LeaseClient != nil && config.Carrier == nil || config.LeaseClient == nil && config.Carrier != nil
-	targetWorkflow := config.Target != nil
-	if ctx == nil || partialSession || config.Session != nil && (config.LeaseClient != nil || config.Carrier != nil) || config.Session == nil && !autoSession || config.Name == "" || config.Duration < 0 || targetWorkflow && !autoSession || targetWorkflow && !validForegroundTarget(*config.Target) || !autoSession && config.Session == nil && config.Indefinite == (config.Duration > 0) {
+	if ctx == nil || config.LeaseClient == nil || config.Carrier == nil || config.Name == "" || config.Duration < 0 || config.Target == nil || !validForegroundTarget(*config.Target) {
 		emit("validation", "failed", startedAt)
 		return nil, ErrInvalidSource
 	}
 	if config.ReadyTimeout <= 0 {
-		config.ReadyTimeout = preview.PreviewPublicationTimeout
+		config.ReadyTimeout = tunnellease.LeasePublicationTimeout
 	}
 	if config.DrainTimeout <= 0 {
 		config.DrainTimeout = DefaultDrainTimeout
 	}
-	var server *Server
-	var err error
-	if !targetWorkflow {
-		var handler http.Handler
-		handler, err = NewHandler(HandlerConfig{Source: config.Source, SPA: config.SPA})
-		if err != nil {
-			emit("validation", "failed", startedAt)
-			return nil, err
-		}
-		listenerStartedAt := time.Now()
-		server, err = Start(handler)
-		if err != nil {
-			emit("listener_start", "failed", listenerStartedAt)
-			return nil, fmt.Errorf("start static server: %w", err)
-		}
-		emit("listener_start", "ok", listenerStartedAt)
-	}
 	emit("validation", "ok", startedAt)
-	previewCtx, cancelPreview := context.WithCancel(context.WithoutCancel(ctx))
+	leaseCtx, cancelLease := context.WithCancel(context.WithoutCancel(ctx))
 	type readinessResult struct {
-		lease preview.Lease
+		lease tunnellease.Lease
 		err   error
 	}
 	ready := make(chan readinessResult, 1)
-	previewDone := make(chan error, 1)
-	var session PreviewSession
-	var readyLease preview.Lease
-	sessionStarter := config.Session
-	if autoSession {
-		sessionStarter = func(sessionCtx context.Context, port uint16) (PreviewSession, error) {
-			target := preview.LeaseTarget{}
-			if config.Target != nil {
-				target = *config.Target
-			} else {
-				targetScheme := config.TargetScheme
-				if targetScheme == "" {
-					targetScheme = "http"
-				}
-				target = preview.LeaseTarget{Scheme: targetScheme, Address: net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port)))}
-			}
-			lifecycle := preview.LeaseLifecycleOwned
-			if carrier, ok := config.Carrier.(preview.LeaseLifecycleCarrier); ok {
-				lifecycle = carrier.LeaseLifecycleOwnership()
-			}
-			return preview.Start(sessionCtx, preview.SessionConfig{
-				LeaseClient: config.LeaseClient, Carrier: config.Carrier,
-				OwnerMachineID: config.OwnerMachineID, OwnerSessionID: config.OwnerSessionID, OwnerSessionKind: config.OwnerSessionKind,
-				Target:     target,
-				AccessMode: config.AccessMode, UserDeadline: config.UserDeadline,
-				Duration: config.Duration, LeaseLifecycle: lifecycle,
-				Interrupt: ctx, // sessionCtx is detached from Ctrl-C
-				Stderr:    config.Stderr,
-			})
-		}
+	leaseDone := make(chan error, 1)
+	session, err := tunnellease.Start(leaseCtx, tunnellease.SessionConfig{
+		LeaseClient: config.LeaseClient, Carrier: config.Carrier,
+		OwnerMachineID: config.OwnerMachineID, OwnerSessionID: config.OwnerSessionID, OwnerSessionKind: config.OwnerSessionKind,
+		Target:     *config.Target,
+		AccessMode: config.AccessMode, UserDeadline: config.UserDeadline,
+		Duration:  config.Duration,
+		Interrupt: ctx, // leaseCtx is detached from Ctrl-C
+		Stderr:    config.Stderr,
+	})
+	if err != nil {
+		cancelLease()
+		emit("cleanup", eventResult(err), time.Now())
+		return nil, err
 	}
-	if sessionStarter != nil {
-		var port uint16
-		if server != nil {
-			port = server.Port()
+	go func() {
+		leaseDone <- session.Wait()
+	}()
+	go func() {
+		lease, readyErr := session.WaitReady(leaseCtx)
+		select {
+		case ready <- readinessResult{lease: lease, err: readyErr}:
+		case <-leaseCtx.Done():
 		}
-		session, err = sessionStarter(previewCtx, port)
-		if err != nil {
-			return nil, cleanupForegroundStartup(server, cancelPreview, config.DrainTimeout, err, config.Observe)
-		}
-		if session == nil {
-			return nil, cleanupForegroundStartup(server, cancelPreview, config.DrainTimeout, errors.New("preview session starter returned no session"), config.Observe)
-		}
-		go func() {
-			previewDone <- session.Wait()
-		}()
-		go func() {
-			lease, readyErr := session.WaitReady(previewCtx)
-			select {
-			case ready <- readinessResult{lease: lease, err: readyErr}:
-			case <-previewCtx.Done():
-			}
-		}()
-	}
+	}()
 
 	cleanup := func(primary error) error {
 		cleanupStartedAt := time.Now()
-		cancelPreview()
-		drainCtx, cancelDrain := context.WithTimeout(context.Background(), config.DrainTimeout)
-		var shutdownErr error
-		if server != nil {
-			shutdownErr = server.Shutdown(drainCtx)
-		}
-		cancelDrain()
+		cancelLease()
 		releaseCtx, cancelRelease := context.WithTimeout(context.Background(), config.DrainTimeout)
-		previewErr := session.Stop(releaseCtx)
+		leaseErr := session.Stop(releaseCtx)
 		cancelRelease()
-		result := errors.Join(primary, shutdownErr, previewErr)
+		result := errors.Join(primary, leaseErr)
 		emit("cleanup", eventResult(result), cleanupStartedAt)
 		return result
 	}
 
 	timer := time.NewTimer(config.ReadyTimeout)
 	defer timer.Stop()
-	var lease preview.Lease
+	var lease tunnellease.Lease
 	select {
 	case result := <-ready:
 		if result.err != nil {
-			return nil, cleanup(fmt.Errorf("create preview: %w", result.err))
+			return nil, cleanup(fmt.Errorf("create temporary tunnel: %w", result.err))
 		}
 		lease = result.lease
-		readyLease = lease
 		if lease.EndpointState != "ready" || lease.Endpoint == "" || lease.State != "ready" && lease.State != "origin_unavailable" {
-			return nil, cleanup(errors.New("preview became ready without a public URL"))
+			return nil, cleanup(errors.New("temporary tunnel became ready without a public URL"))
 		}
 		emit("readiness", "ok", startedAt)
-	case err = <-previewDone:
+	case err = <-leaseDone:
 		if err == nil {
-			err = errors.New("preview stopped before readiness")
+			err = errors.New("temporary tunnel stopped before readiness")
 		}
-		return nil, cleanup(fmt.Errorf("create preview: %w", err))
-	case err = <-foregroundServerDone(server):
-		return nil, cleanup(fmt.Errorf("static server stopped before readiness: %w", err))
+		return nil, cleanup(fmt.Errorf("create temporary tunnel: %w", err))
 	case <-timer.C:
 		emit("readiness", "timeout", startedAt)
-		return nil, cleanup(ErrPreviewReadinessTimeout)
+		return nil, cleanup(ErrLeaseReadinessTimeout)
 	case <-ctx.Done():
 		return nil, cleanup(context.Cause(ctx))
 	}
 
-	foreground := &Foreground{Lease: readyLease, server: server, done: make(chan struct{}), session: session, cancel: cancelPreview}
+	foreground := &Foreground{Lease: lease, done: make(chan struct{}), session: session, cancel: cancelLease}
 	go func() {
 		defer safego.Report()
 		var primary error
@@ -273,8 +168,7 @@ func StartForeground(ctx context.Context, config ForegroundConfig) (*Foreground,
 			defer expiryTimer.Stop()
 		}
 		select {
-		case primary = <-previewDone:
-		case primary = <-foregroundServerDone(server):
+		case primary = <-leaseDone:
 		case <-expiry:
 		case <-ctx.Done():
 			primary = context.Cause(ctx)
@@ -296,22 +190,15 @@ func (f *Foreground) stop(timeout time.Duration, primary error, observe func(Lif
 		if f.cancel != nil {
 			f.cancel()
 		}
-		drainCtx, cancelDrain := context.WithTimeout(context.Background(), timeout)
-		var shutdownErr error
-		if f.server != nil {
-			shutdownErr = f.server.Shutdown(drainCtx)
-		}
-		cancelDrain()
 		stopCtx, cancelStop := context.WithTimeout(context.Background(), timeout)
-		previewErr := f.session.Stop(stopCtx)
+		leaseErr := f.session.Stop(stopCtx)
 		cancelStop()
 		if onlyContextCause(primary, context.Canceled) {
 			primary = nil
 		}
-		f.result = errors.Join(primary, shutdownErr, previewErr)
+		f.result = errors.Join(primary, leaseErr)
 		if observe != nil {
 			observe(LifecycleEvent{Operation: "drain", Result: eventResult(f.result), Duration: time.Since(startedAt)})
-			observe(LifecycleEvent{Operation: "listener_stop", Result: eventResult(shutdownErr), Duration: time.Since(startedAt)})
 		}
 	})
 	return f.result

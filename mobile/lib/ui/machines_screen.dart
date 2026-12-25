@@ -86,6 +86,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
               m.alias,
               m.dnsName,
               m.address,
+              m.localAddress,
               m.platform,
               ...m.tags,
             ].whereType<String>().join(' ').toLowerCase().contains(q));
@@ -95,7 +96,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
     return [
       if (headed) 'Your machines',
       ...mine,
-      if (headed) 'Shared machines',
+      if (headed) 'Shared with you',
       ...shared,
     ];
   }

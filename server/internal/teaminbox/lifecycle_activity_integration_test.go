@@ -107,12 +107,12 @@ func TestPostgresInboxLifecycleActivityAndCurrentAuthority(t *testing.T) {
 		t.Fatalf("complete retry: %v", err)
 	}
 
-	rows, err := store.SQL().QueryContext(ctx, `SELECT event_type,metadata FROM paperboat.audit_events WHERE resource_type='team' AND resource_id=$1 AND event_type LIKE 'team.inbox_%' ORDER BY cursor_sequence`, team)
+	rows, err := store.SQL().QueryContext(ctx, `SELECT event_type,metadata FROM paperboat.audit_events WHERE resource_type='team' AND resource_id=$1 AND event_type LIKE 'file.%' ORDER BY cursor_sequence`, team)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	want := []string{"team.inbox_request", "team.inbox_decide", "team.inbox_consume", "team.inbox_complete"}
+	want := []string{"file.requested", "file.answered", "file.received", "file.completed"}
 	var got []string
 	for rows.Next() {
 		var eventType string

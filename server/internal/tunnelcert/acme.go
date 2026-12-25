@@ -344,7 +344,7 @@ func (i *ACMEIssuer) IssueDNS01Names(ctx context.Context, domain Domain, names [
 	if err != nil {
 		return CertificateBundle{}, ErrInvalid
 	}
-	bundle, err := i.issueDNS01CSR(ctx, domain, names, csr)
+	bundle, err := i.IssueDNS01CSR(ctx, domain, names, csr)
 	if err != nil {
 		return CertificateBundle{}, err
 	}
@@ -357,7 +357,7 @@ func (i *ACMEIssuer) IssueDNS01Names(ctx context.Context, domain Domain, names [
 	return bundle, nil
 }
 
-func (i *ACMEIssuer) issueDNS01CSR(ctx context.Context, domain Domain, names []string, csr []byte) (_ CertificateBundle, returnErr error) {
+func (i *ACMEIssuer) IssueDNS01CSR(ctx context.Context, domain Domain, names []string, csr []byte) (_ CertificateBundle, returnErr error) {
 	request, err := x509.ParseCertificateRequest(csr)
 	if err != nil || request.CheckSignature() != nil || len(request.IPAddresses)+len(request.EmailAddresses)+len(request.URIs) != 0 {
 		return CertificateBundle{}, ErrInvalid

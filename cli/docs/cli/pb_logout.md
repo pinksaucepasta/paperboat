@@ -6,7 +6,7 @@ Sign out on this computer
 
 Sign out on this computer
 
-Revoke and remove the current CLI client session. This top-level command has the same account effect as pb auth logout and reports any pending server revocation.
+Revoke and remove the current CLI client session. If the server cannot be reached, the command reports the pending revocation so it can be retried.
 
 JSON output is supported with --json.
 

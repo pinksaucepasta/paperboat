@@ -29,7 +29,11 @@ type trustFile struct {
 	certificate bool   // source must contain a PEM certificate
 }
 
-var controlCAFile = trustFile{kind: "control-ca", label: "control-plane CA certificate", certificate: true}
+var (
+	controlCAFile = trustFile{kind: "control-ca", label: "control-plane CA certificate", certificate: true}
+	// mainCAFile is the same certificate as a main machine keeps it: it outlives its node.
+	mainCAFile = trustFile{kind: "main-ca", label: "control-plane CA certificate", certificate: true}
+)
 
 const maxTrustFileBytes = 1 << 20
 
@@ -141,7 +145,7 @@ func discardFreshInstall(dir string) error {
 			errs = append(errs, err)
 		}
 	}
-	for _, name := range []string{"selfhost.json", "images.json", "tls.crt", "tls.key", ".selfhost.lock", reporting.FloodStateFile} {
+	for _, name := range []string{"selfhost.json", "images.json", "tls.crt", "tls.key", ".selfhost.lock", reporting.FloodStateFile, installationFile} {
 		remove(filepath.Join(dir, name))
 	}
 	entries, err := os.ReadDir(dir)

@@ -3,22 +3,18 @@
 package runtime
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	runtimeconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/execprocess"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
@@ -59,7 +55,7 @@ func TestStandaloneUpdateGateCompletesExactLifecycleAndReload(t *testing.T) {
 			t.Fatalf("%s: %v", operation, err)
 		}
 	}
-	reloaded, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: statePath, Health: health, BeginUpdate: func(context.Context, string) error { return errors.New("committed recovery must not drain again") }, EndUpdate: func(string) error { return errors.New("committed recovery must not reopen admission") }})
+	reloaded, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: statePath, Health: health})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,72 +93,6 @@ func TestStandaloneUpdateGateCompletesExactLifecycleAndReload(t *testing.T) {
 
 }
 
-func TestStandaloneUpdateGateDefersTerminalsAndAdmitsTransfersAfterRestart(t *testing.T) {
-	health := http.NewServeMux()
-	registerHostLivenessAndDiagnostics(health, nil, nil, nil, nil, nil)
-	busy, held := true, ""
-	config := standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: filepath.Join(t.TempDir(), "gate.json"), Health: health,
-		BeginUpdate: func(_ context.Context, id string) error {
-			if busy {
-				return execprocess.ErrUpdateInProgress
-			}
-			if held != "" && held != id {
-				return execprocess.ErrUpdateInProgress
-			}
-			held = id
-			return nil
-		},
-		EndUpdate: func(id string) error {
-			if held != "" && held != id {
-				return execprocess.ErrUpdateInProgress
-			}
-			held = ""
-			return nil
-		}}
-	gate, err := newStandaloneUpdateGate(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	response, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateTarget, nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	target := response.Target
-	if _, err = gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateCandidate, &target)); err != nil {
-		t.Fatal(err)
-	}
-	response, err = gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateDrain, &target))
-	if !errors.Is(err, execprocess.ErrUpdateInProgress) || response.BlockedReason != "" || held != "" || gate.transactions["transaction_01"].Drained {
-		t.Fatalf("busy response=%+v held=%q err=%v", response, held, err)
-	}
-	busy = false
-	if _, err = gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateDrain, &target)); err != nil {
-		t.Fatal(err)
-	}
-	if held != "transaction_01" {
-		t.Fatal("missing admission fence")
-	}
-	// The host that starts after the drain is the candidate in its stability window: it admits
-	// transfers (canary update 11-26: every send failed for the whole 10-minute window) and still
-	// owns the transaction's stability check and commit.
-	held = ""
-	gate, err = newStandaloneUpdateGate(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if held != "" {
-		t.Fatal("restarted host closed transfer admission during the stability window")
-	}
-	for _, op := range []string{hostdproto.UpdateGateStability, hostdproto.UpdateGateCommit} {
-		if _, err = gate.HandleUpdateGate(context.Background(), standaloneGateRequest(op, &target)); err != nil {
-			t.Fatalf("%s: %v", op, err)
-		}
-	}
-	if held != "" {
-		t.Fatal("commit retained admission fence")
-	}
-}
-
 func TestStandaloneUpdateGateCompletesAfterRestartBetweenDrainAndCommit(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "gate.json")
 	health := http.NewServeMux()
@@ -193,15 +123,13 @@ func TestStandaloneUpdateGateCompletesAfterRestartBetweenDrainAndCommit(t *testi
 	}
 }
 
-func TestStandaloneUpdateGateRollsBackAfterFailedDrain(t *testing.T) {
+func TestStandaloneUpdateGateRollsBackAnUndrainedUpdate(t *testing.T) {
 	health := http.NewServeMux()
 	registerHostLivenessAndDiagnostics(health, nil, nil, nil, nil, nil)
 	gate, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{
-		MachineID:   "machine_01",
-		StatePath:   filepath.Join(t.TempDir(), "gate.json"),
-		Health:      health,
-		BeginUpdate: func(context.Context, string) error { return execprocess.ErrUpdateInProgress },
-		EndUpdate:   func(string) error { return nil },
+		MachineID: "machine_01",
+		StatePath: filepath.Join(t.TempDir(), "gate.json"),
+		Health:    health,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -214,11 +142,8 @@ func TestStandaloneUpdateGateRollsBackAfterFailedDrain(t *testing.T) {
 	if _, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateCandidate, &target)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateDrain, &target)); !errors.Is(err, execprocess.ErrUpdateInProgress) {
-		t.Fatalf("busy drain error=%v", err)
-	}
 	if _, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateRollback, &target)); err != nil {
-		t.Fatalf("rollback after failed drain: %v", err)
+		t.Fatalf("rollback before the drain: %v", err)
 	}
 	if !gate.transactions["transaction_01"].RolledBack {
 		t.Fatal("rollback did not retain exact completion receipt")
@@ -269,186 +194,6 @@ func TestHostsAlwaysExposeUpdateGate(t *testing.T) {
 	}
 }
 
-// fenceFixture mimics the transfer service: one transaction at a time may hold
-// the mutation fence, and another one's drain is refused while it is held.
-type fenceFixture struct {
-	mu   sync.Mutex
-	held string
-}
-
-func (f *fenceFixture) holder() string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.held
-}
-
-// reset drops the fence as a restarted process would. It takes the lock: a gate's lease timer can
-// call EndUpdate on its own goroutine at the same moment.
-func (f *fenceFixture) reset() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.held = ""
-}
-
-func (f *fenceFixture) config(statePath string, lease time.Duration) standaloneUpdateGateConfig {
-	health := http.NewServeMux()
-	registerHostLivenessAndDiagnostics(health, nil, nil, nil, nil, nil)
-	return standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: statePath, Health: health, FenceLease: lease,
-		BeginUpdate: func(_ context.Context, id string) error {
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			if f.held != "" && f.held != id {
-				return &filetransfer.Error{Code: filetransfer.ResourceLimit}
-			}
-			f.held = id
-			return nil
-		},
-		EndUpdate: func(id string) error {
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			if f.held == id {
-				f.held = ""
-			}
-			return nil
-		}}
-}
-
-func drainedGate(t *testing.T, gate *standaloneUpdateGate, id string) hostdproto.UpdateGateTargetBinding {
-	t.Helper()
-	with := func(request hostdproto.UpdateGateRequest) hostdproto.UpdateGateRequest {
-		request.TransactionID = id
-		return request
-	}
-	response, err := gate.HandleUpdateGate(context.Background(), with(standaloneGateRequest(hostdproto.UpdateGateTarget, nil)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	target := response.Target
-	for _, operation := range []string{hostdproto.UpdateGateCandidate, hostdproto.UpdateGateDrain} {
-		if _, err := gate.HandleUpdateGate(context.Background(), with(standaloneGateRequest(operation, &target))); err != nil {
-			t.Fatalf("%s %s: %v", id, operation, err)
-		}
-	}
-	return target
-}
-
-// An update whose helper died after the drain (the candidate failed to start and
-// the native rollback never reached the gate) left its transaction drained. Every
-// later drain, and every file transfer, was then refused for good.
-func TestStandaloneUpdateGateNewDrainSupersedesAbandonedTransaction(t *testing.T) {
-	fence := &fenceFixture{}
-	statePath := filepath.Join(t.TempDir(), "gate.json")
-	gate, err := newStandaloneUpdateGate(fence.config(statePath, time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	stale := drainedGate(t, gate, "transaction_stale")
-	// hostd restarts after the failed update (a new process: no fence) and owns the stale transaction without fencing.
-	fence.reset()
-	gate, err = newStandaloneUpdateGate(fence.config(statePath, time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fence.holder() != "" {
-		t.Fatalf("restart closed transfer admission: %q", fence.holder())
-	}
-	drainedGate(t, gate, "transaction_next")
-	if fence.holder() != "transaction_next" || !gate.transactions["transaction_stale"].RolledBack || gate.transactions["transaction_stale"].Drained {
-		t.Fatalf("holder=%q stale=%+v", fence.holder(), gate.transactions["transaction_stale"])
-	}
-	rollback := standaloneGateRequest(hostdproto.UpdateGateRollback, &stale)
-	rollback.TransactionID = "transaction_stale"
-	if _, err := gate.HandleUpdateGate(context.Background(), rollback); err != nil {
-		t.Fatalf("late rollback receipt for the abandoned transaction: %v", err)
-	}
-	if fence.holder() != "transaction_next" {
-		t.Fatalf("rollback of the abandoned transaction released the new fence: %q", fence.holder())
-	}
-	if _, err := newStandaloneUpdateGate(fence.config(statePath, time.Hour)); err != nil {
-		t.Fatalf("state with an abandoned transaction does not reload: %v", err)
-	}
-}
-
-func TestStandaloneUpdateGateFenceLeaseReleasesAbandonedDrain(t *testing.T) {
-	fence := &fenceFixture{}
-	statePath := filepath.Join(t.TempDir(), "gate.json")
-	gate, err := newStandaloneUpdateGate(fence.config(statePath, 50*time.Millisecond))
-	if err != nil {
-		t.Fatal(err)
-	}
-	retireGate(t, gate)
-	drainedGate(t, gate, "transaction_01")
-	waitFenceReleased(t, fence)
-	waitStateRecordsRollbacks(t, statePath, 1)
-	reloaded, err := newStandaloneUpdateGate(fence.config(statePath, 50*time.Millisecond))
-	if err != nil {
-		t.Fatal(err)
-	}
-	retireGate(t, reloaded)
-	if fence.holder() != "" || !reloaded.transactions["transaction_01"].RolledBack {
-		t.Fatalf("expired lease was not recorded: holder=%q %+v", fence.holder(), reloaded.transactions["transaction_01"])
-	}
-	// A restarted hostd gets a fresh lease for a transaction that is still pending.
-	drainedGate(t, reloaded, "transaction_02")
-	stopLease(reloaded) // the old process is gone: its lease timer must not record the rollback for the new one
-	fence.reset()       // a restarted process starts with no fence
-	reloaded, err = newStandaloneUpdateGate(fence.config(statePath, 50*time.Millisecond))
-	if err != nil {
-		t.Fatal(err)
-	}
-	retireGate(t, reloaded)
-	if fence.holder() != "" {
-		t.Fatal("restart closed transfer admission for a pending update")
-	}
-	waitStateRecordsRollbacks(t, statePath, 2)
-}
-
-// retireGate disarms a gate's fence lease when the test ends. Every gate this test builds from the
-// same state file keeps a timer that persists a rollback when it fires; left armed it writes into the
-// test's temporary directory while the directory is being removed ('directory not empty').
-func retireGate(t *testing.T, gate *standaloneUpdateGate) {
-	t.Helper()
-	t.Cleanup(func() { stopLease(gate) })
-}
-
-func stopLease(gate *standaloneUpdateGate) {
-	gate.mu.Lock()
-	defer gate.mu.Unlock()
-	if gate.fenceTimer != nil {
-		gate.fenceTimer.Stop()
-	}
-	gate.heldTransaction = ""
-}
-
-// The gate frees the fence before it persists the rollback, so a test that reloads the state right
-// after the release can read the old record, and a test that ends right after it can still have the
-// gate writing into its temporary directory (both happened on a slow macOS runner). Wait until the
-// state file records the given number of rolled-back transactions.
-func waitStateRecordsRollbacks(t *testing.T, statePath string, count int) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if body, err := os.ReadFile(statePath); err == nil && bytes.Count(body, []byte(`"RolledBack":true`)) >= count {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the abandoned drain was released but its rollback was never persisted")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-func waitFenceReleased(t *testing.T, fence *fenceFixture) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for fence.holder() != "" {
-		if time.Now().After(deadline) {
-			t.Fatal("fence lease never released an abandoned drain")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
 func TestStandaloneUpdateGatePurgeUsesBoundedLedger(t *testing.T) {
 	now := time.Now().UTC()
 	health := http.NewServeMux()
@@ -457,8 +202,15 @@ func TestStandaloneUpdateGatePurgeUsesBoundedLedger(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateTarget, nil)); err != nil {
+	response, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateTarget, nil))
+	if err != nil {
 		t.Fatal(err)
+	}
+	// Drained and then abandoned (its helper died): it must not stay in the bounded ledger for good.
+	for _, operation := range []string{hostdproto.UpdateGateCandidate, hostdproto.UpdateGateDrain} {
+		if _, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(operation, &response.Target)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	now = now.Add(3 * time.Hour)
 	gate.purge()
@@ -467,7 +219,9 @@ func TestStandaloneUpdateGatePurgeUsesBoundedLedger(t *testing.T) {
 	}
 }
 
-func TestWorkerUpdateDrainWaitsForCommittedTransferChunk(t *testing.T) {
+// pb update closed file transfers before the restart: a running send stood still for up to 10 s until the next worker
+// served, or failed (2026-12-24). The running worker keeps its transfers and takes new ones until the next one does.
+func TestAnUpdateLeavesFileTransfersOpen(t *testing.T) {
 	// Only a hang guard, over the whole test: opening the store alone passed 5 s under -race on a Windows runner.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -487,10 +241,9 @@ func TestWorkerUpdateDrainWaitsForCommittedTransferChunk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host := &Host{transfers: transfers}
 	health := http.NewServeMux()
 	registerHostLivenessAndDiagnostics(health, nil, nil, nil, nil, nil)
-	gate, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: filepath.Join(root, "gate.json"), Health: health, BeginUpdate: host.beginTransferUpdate, EndUpdate: host.endTransferUpdate})
+	gate, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: filepath.Join(root, "gate.json"), Health: health})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -510,30 +263,14 @@ func TestWorkerUpdateDrainWaitsForCommittedTransferChunk(t *testing.T) {
 	if _, err := writer.Write(data); err != nil {
 		t.Fatal(err)
 	}
-	// A failed attempt must reopen transfer admission without interrupting the
-	// admitted writer or resetting its resume offset.
-	interrupted, stopInterrupted := context.WithTimeout(ctx, 20*time.Millisecond)
-	_, drainErr := gate.HandleUpdateGate(interrupted, standaloneGateRequest(hostdproto.UpdateGateDrain, &target))
-	stopInterrupted()
-	if !errors.Is(drainErr, context.DeadlineExceeded) {
-		t.Fatalf("interrupted drain=%v", drainErr)
+	if _, err := gate.HandleUpdateGate(ctx, standaloneGateRequest(hostdproto.UpdateGateDrain, &target)); err != nil {
+		t.Fatalf("an open transfer held the update off: %v", err)
 	}
 	if transfers.ActiveCount() != 1 {
-		t.Fatal("interrupted drain stopped admitted writer")
+		t.Fatal("the update stopped a running transfer")
 	}
-	reopened := filetransfer.CreateRequest{BatchID: "fb_reopened", SourceMachineID: "machine_source", DestinationMachineID: "machine_local", InitiatingUserID: "user_1", Files: []filetransfer.File{{Basename: "another.bin", Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}}}
-	if _, err := transfers.Create(ctx, reopened); err != nil {
-		t.Fatalf("interrupted drain stranded admission: %v", err)
-	}
-	drainDone := make(chan error, 1)
-	go func() {
-		_, err := gate.HandleUpdateGate(ctx, standaloneGateRequest(hostdproto.UpdateGateDrain, &target))
-		drainDone <- err
-	}()
-	select {
-	case err := <-drainDone:
-		t.Fatalf("worker drain finished before chunk commit: %v", err)
-	case <-time.After(50 * time.Millisecond):
+	if _, err := transfers.Create(ctx, filetransfer.CreateRequest{BatchID: "fb_during", SourceMachineID: "machine_source", DestinationMachineID: "machine_local", InitiatingUserID: "user_1", Files: []filetransfer.File{{Basename: "another.bin", Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}}}); err != nil {
+		t.Fatalf("a send during the update: %v", err)
 	}
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
@@ -541,36 +278,9 @@ func TestWorkerUpdateDrainWaitsForCommittedTransferChunk(t *testing.T) {
 	if err := <-appendDone; err != nil {
 		t.Fatal(err)
 	}
-	if err := <-drainDone; err != nil {
-		t.Fatal(err)
-	}
-	stored, err := transfers.Get(ctx, created[0].ID)
-	if err != nil || stored.CommittedOffset != int64(len(data)) {
-		t.Fatalf("committed offset=%d err=%v", stored.CommittedOffset, err)
-	}
-	if _, err := transfers.Complete(ctx, created[0].ID); !transferUpdateBusy(err) {
-		t.Fatalf("drained worker admitted publication: %v", err)
-	}
-	if err := transfers.EndUpdate("different_transaction"); !transferUpdateBusy(err) {
-		t.Fatalf("different transaction released fence: %v", err)
-	}
-	if _, err := transfers.Append(ctx, created[0].ID, int64(len(data)), strings.NewReader("")); !transferUpdateBusy(err) {
-		t.Fatalf("drained worker admitted chunk: %v", err)
-	}
-	if _, err := gate.HandleUpdateGate(ctx, standaloneGateRequest(hostdproto.UpdateGateRollback, &target)); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := transfers.Complete(ctx, created[0].ID); err != nil {
-		t.Fatalf("rollback did not reopen transfer publication: %v", err)
+		t.Fatalf("the transfer did not finish during the update: %v", err)
 	}
-	if _, err := gate.HandleUpdateGate(ctx, standaloneGateRequest(hostdproto.UpdateGateStability, &target)); err == nil {
-		t.Fatal("rolled-back transaction authorized stability revalidation")
-	}
-}
-
-func transferUpdateBusy(err error) bool {
-	var failure *filetransfer.Error
-	return errors.As(err, &failure) && (failure.Code == filetransfer.ResourceLimit || failure.Code == filetransfer.UpdateInProgress)
 }
 
 // A stability observation holds the gate for its whole window; a release check's target lookup must answer at once,

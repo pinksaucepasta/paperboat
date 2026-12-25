@@ -6,9 +6,9 @@ import { useMachines, useWorkspace, type Machine } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { pickerOption } from "@/components/crumb-picker"
 import { MachineOptionLabel } from "@/components/machine-status"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/command"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -50,13 +50,7 @@ export function NewTerminalButton({ machine, variant }: { machine?: Machine; var
   )
 }
 
-function MachinePickerButton({
-  onChoose,
-  variant,
-}: {
-  onChoose: (machine: Machine) => void
-  variant?: "secondary"
-}) {
+function MachinePickerButton({ onChoose, variant }: { onChoose: (machine: Machine) => void; variant?: "secondary" }) {
   const [open, setOpen] = useShellState("terminal/new-terminal.tsx:open", false)
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -107,7 +101,7 @@ export function MachineMenuContent({
           // A list this short needs no on-screen keyboard over it.
           inputMode={searchable ? undefined : "none"}
         />
-        <CommandList aria-label="Open a terminal on">
+        <CommandList aria-label="New terminal on">
           <CommandEmpty>
             {machines.isPending ? "Loading machines…" : list.length ? "No machines found" : "No machines yet"}
           </CommandEmpty>

@@ -18,7 +18,6 @@ export type FileProblem = { line: number; column: number; path: string; message:
 
 export type Impact = Schemas["RecipeImpact"]
 
-
 const ws = (workspace: string) => `workspaces/${encodeURIComponent(workspace)}`
 const recipePath = (workspace: string, name: string) => `${ws(workspace)}/recipes/${encodeURIComponent(name)}`
 const write = <T>(path: string, method: "POST" | "PUT", body: unknown) =>
@@ -31,15 +30,15 @@ const write = <T>(path: string, method: "POST" | "PUT", body: unknown) =>
 export const recipesQuery = (workspace: string) =>
   queryOptions({
     queryKey: queryKeys.recipes(workspace),
-    queryFn: async ({ signal }) => (await api<Data<"/v1/workspaces/{ws}/recipes">>(`${ws(workspace)}/recipes`, { signal })).recipes,
+    queryFn: async ({ signal }) =>
+      (await api<Data<"/v1/workspaces/{ws}/recipes">>(`${ws(workspace)}/recipes`, { signal })).recipes,
     enabled: Boolean(workspace),
   })
 
 export const recipeQuery = (workspace: string, name: string) =>
   queryOptions({
     queryKey: queryKeys.recipes(workspace, name),
-    queryFn: ({ signal }) =>
-      api<Data<"/v1/workspaces/{ws}/recipes/{name}">>(recipePath(workspace, name), { signal }),
+    queryFn: ({ signal }) => api<Data<"/v1/workspaces/{ws}/recipes/{name}">>(recipePath(workspace, name), { signal }),
     enabled: Boolean(workspace),
   })
 
@@ -61,9 +60,17 @@ export const recipeKey = (recipe: Recipe) => {
   return id && recipe.public_key ? { id, publicKey: recipe.public_key } : undefined
 }
 
-export async function updateRecipe(workspace: string, recipe: Recipe, file: { source: string }, wraps: VaultWrap[] = []) {
+export async function updateRecipe(
+  workspace: string,
+  recipe: Recipe,
+  file: { source: string },
+  wraps: VaultWrap[] = [],
+) {
   const send = (vault_wraps: VaultWrap[]) =>
-    write<Data<"/v1/workspaces/{ws}/recipes/{name}", "put">>(recipePath(workspace, recipe.name), "PUT", { ...file, vault_wraps })
+    write<Data<"/v1/workspaces/{ws}/recipes/{name}", "put">>(recipePath(workspace, recipe.name), "PUT", {
+      ...file,
+      vault_wraps,
+    })
   const key = recipeKey(recipe)
   // A recipe made before vault keys has no public key to wrap to: it can still change when it needs no new vault.
   return key ? withVaultKeys(workspace, key, send, wraps) : send(wraps)
@@ -117,15 +124,15 @@ export const templates = [
   {
     id: "ci",
     title: "CI runner",
-    about: "Tests with ENV and a preview",
+    about: "Tests with ENV and a tunnel",
     name: "ci",
-    source: `// A CI runner: secrets for the tests, a 2-hour preview of the app.
+    source: `// A CI runner: secrets for the tests, a 2-hour tunnel to the app.
 {
   "tags": ["ci"],
   "max_machines": 20,
   "remove_after_offline": "30m",
   "env": { "vaults": ["canary-env"] },
-  "preview": [{ "port": 3000, "ttl": "2h" }],
+  "tunnel": [{ "port": 3000, "ttl": "2h" }],
 }
 `,
   },

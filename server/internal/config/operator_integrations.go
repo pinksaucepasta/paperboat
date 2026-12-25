@@ -29,16 +29,11 @@ func (c Config) validateOperatorIntegrations() error {
 	if err := c.validateAnalytics(); err != nil {
 		return err
 	}
-	for _, token := range []string{c.Secrets.StatusNodesToken, c.Secrets.HealthReportToken} {
-		if token != "" && (len(token) < 32 || len(token) > 512 || strings.TrimSpace(token) != token) {
-			return errors.New("the status inventory and health report tokens must be 32–512 bytes without leading or trailing whitespace")
-		}
+	if token := c.Secrets.StatusNodesToken; token != "" && (len(token) < 32 || len(token) > 512 || strings.TrimSpace(token) != token) {
+		return errors.New("the status inventory token must be 32–512 bytes without leading or trailing whitespace")
 	}
-	if c.Secrets.StatusNodesToken != "" && c.Secrets.StatusNodesToken == c.Secrets.HealthReportToken {
-		return errors.New("the status inventory and health report tokens must be different credentials")
-	}
-	if token := c.Secrets.TestFixturesToken; token != "" && (len(token) < 32 || len(token) > 512) || (c.TestFixtures.Domain != "" || c.TestFixtures.ZoneID != "") && (c.Secrets.TestFixturesToken == "" || !validEndpointBaseDomain(c.TestFixtures.Domain) || !validConfigMetadata(c.TestFixtures.ZoneID, 128)) {
-		return errors.New("test fixtures need a token of 32–512 bytes, and test DNS a valid domain and zone id together with it")
+	if token := c.Secrets.TestFixturesToken; token != "" && (len(token) < 32 || len(token) > 512) || c.TestFixtures.Domain != "" && (c.Secrets.TestFixturesToken == "" || !validEndpointBaseDomain(c.TestFixtures.Domain)) {
+		return errors.New("test fixtures need a token of 32–512 bytes, and test DNS a valid domain together with it")
 	}
 	return nil
 }

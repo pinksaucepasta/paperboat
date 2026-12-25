@@ -16,7 +16,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// The client-enforced caps (terminals, attachments, preview targets per machine; recipe; tunnel route
+// The client-enforced caps (terminals, attachments, temporary tunnel targets per machine; recipe; tunnel route
 // rules; list paging) are owned by the server (server/internal/limits) and served at clientcaps.Path.
 // Every command applies the cached copy; a missing or stale copy is refreshed in the background so a
 // command never waits on it, and an older server that has no endpoint leaves the built-in values.

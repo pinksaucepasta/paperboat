@@ -324,20 +324,6 @@ class Accounts(unittest.TestCase):
             self.assertEqual(self.sign_ups(runner), 1)
 
 
-class InvitationMail(unittest.TestCase):
-    def test_only_one_well_formed_row_is_accepted(self):
-        self.assertIsNone(teams.parse_outbox('\n'))
-        self.assertEqual(teams.parse_outbox('{"urls": []}\n'), {'urls': []})
-        for stdout in ('ERROR: nope', '{"urls": []}\n{"urls": []}', '[1]', '{"urls": "x"}'):
-            with self.assertRaises(V.SetupError):
-                teams.parse_outbox(stdout)
-
-    def test_an_id_that_could_change_the_query_is_refused(self):
-        for bad in ('', "invitation_x' or '1'='1", 'mail_1234567890', None):
-            with self.assertRaises(V.CheckFailed):
-                teams.recorded_invitation(None, bad)
-
-
 class ConsoleSkew(unittest.TestCase):
     """A stale, unknown or unreadable served console never gets a browser, so no cell can PASS on it."""
 

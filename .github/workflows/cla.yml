@@ -1,0 +1,33 @@
+name: CLA
+
+# A pull request from outside stays red until the box of the Contributor License Agreement is ticked in its description
+# (.github/pull_request_template.md). The pull request is the record: who, when, the ticked box and the commit. It reads
+# only the description: no checkout, no secrets, no write access. pull_request_target runs the workflow of the target
+# branch, so a pull request cannot change its own check; it stays safe only while nothing of the pull request is run.
+#
+# Prior art: NetBird requires a ticked box the same way (.github/workflows/docs-ack.yml).
+
+on:
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened]
+  merge_group:
+
+permissions: {}
+
+jobs:
+  cla:
+    name: CLA
+    # Branches of this repository are our own. The merge queue's entry already passed as a pull request; a skipped job
+    # counts as passed.
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The agreement is ticked
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if ! printf '%s\n' "$BODY" | grep -Eiq '^- \[x\] I have read the \[Contributor License Agreement\]\(\.\./blob/main/CLA\.md\) and I agree to it\.[[:space:]]*$'; then
+            echo '::error::Tick the Contributor License Agreement box in the description of this pull request (the template has it). Editing the description runs this check again.'
+            exit 1
+          fi

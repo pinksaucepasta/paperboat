@@ -152,8 +152,7 @@ def check(user, binary):
                 raise RuntimeError('the install left no running system daemon unit')
         finally:  # the row installed a real system pb and daemon: take them off again, whatever happened
             if system_pb.exists():
-                subprocess.run(prefix + [str(system_pb), 'uninstall', '--confirmation', 'UNINSTALL PAPERBOAT',
-                                         '--hostname', socket.gethostname(), '--json'],
+                subprocess.run(prefix + [str(system_pb), 'uninstall', '--yes', '--json'],
                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
     print(json.dumps({'check': 'nonadmin-install', 'status': 'PASS',
                       'sudo_escalated': True, 'system_pb': True, 'system_daemon_active': True}))

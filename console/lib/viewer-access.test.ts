@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test"
 import {
-  isLimitedPublicRoute,
   isViewerEntry,
   savedViewers,
   viewerListProblem,
@@ -11,7 +10,6 @@ import {
 
 const policy = (over: Partial<ViewerPolicyView>): ViewerPolicyView => ({
   configured: true,
-  native_access_mode: "private",
   ...over,
 })
 
@@ -61,19 +59,12 @@ describe("viewer policy", () => {
     expect(viewerMutation([])).toEqual({ audience: "owner" })
     expect(viewerMutation(["*@x.com"])).toEqual({ audience: "specific_emails", allowed_emails: ["*@x.com"] })
   })
-  test("shows a public route only while a policy limits it", () => {
-    const open = { native_access_mode: "public" as const }
-    expect(isLimitedPublicRoute(policy({ ...open, audience: "specific_emails" }))).toBe(true)
-    expect(isLimitedPublicRoute(policy({ ...open, audience: "public" }))).toBe(false)
-    expect(isLimitedPublicRoute(policy({ ...open, configured: false }))).toBe(false)
-    expect(isLimitedPublicRoute(policy({ audience: "owner" }))).toBe(false)
-  })
 })
 
 describe("viewer save failures", () => {
-  test("says how to limit a live public preview instead of the server sentence", () => {
+  test("says how to limit a live public tunnel instead of the server sentence", () => {
     expect(viewerSaveMessage({ code: "edge_policy_transition_required" })).toBe(
-      "A public preview takes a list of emails or domains as it runs; to make it private or team-only, change its access first.",
+      "A public tunnel takes a list of emails or domains as it runs; to make it private or team-only, change its access first.",
     )
     expect(viewerSaveMessage({ code: "viewer_policy_conflict" })).toBeNull()
     expect(viewerSaveMessage(new Error("boom"))).toBeNull()

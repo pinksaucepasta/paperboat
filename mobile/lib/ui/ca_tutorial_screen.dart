@@ -205,8 +205,8 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
         last: true,
         body:
             'Android warns “Your data won’t be private” for every certificate you '
-            'install yourself. That is expected. This certificate can only sign '
-            'Paperboat’s own local names. Then pick '
+            'install yourself. That is expected. Paperboat uses it only for your '
+            'machines’ names. Then pick '
             '${savedAs ?? 'Paperboat-local-CA.crt'} from Downloads. '
             'This page then shows it installed.',
       ),

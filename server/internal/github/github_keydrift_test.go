@@ -18,7 +18,7 @@ import (
 // TestUndecryptableTokenIsDisconnected proves that when the stored GitHub token
 // was encrypted under an encryption key that is no longer configured (key
 // drift), token-dependent operations surface ErrNotConnected and status renders
-// disconnected so the dashboard prompts the user to reconnect.
+// the account as needing a reconnect.
 func TestUndecryptableTokenIsDisconnected(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -52,10 +52,9 @@ func TestUndecryptableTokenIsDisconnected(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := store.SQL().ExecContext(ctx,
-		`INSERT INTO paperboat.github_oauth_tokens
-		   (user_id, token_ciphertext, scopes, provider_account_login, last_validated_at, created_at, updated_at)
-		 VALUES ($1, $2, ARRAY['repo']::text[], $3, now(), now(), now())`,
-		userID, ciphertext, "octocat"); err != nil {
+		`INSERT INTO paperboat.github_accounts (user_id, token_ciphertext, scopes, login, account_id)
+		 VALUES ($1, $2, ARRAY['repo']::text[], $3, $4)`,
+		userID, ciphertext, "octocat", time.Now().UnixNano()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -65,15 +64,15 @@ func TestUndecryptableTokenIsDisconnected(t *testing.T) {
 	cfg.GitHub.OAuthScopes = []string{"repo"}
 	service := NewService(store, audit.NewWriter(store), &FakeClient{}, cfg)
 
-	if _, err := service.ListRepos(ctx, userID); err != ErrNotConnected {
-		t.Fatalf("ListRepos error = %v, want ErrNotConnected", err)
+	if _, _, err := service.ResolvePrivateRepository(ctx, userID, "1"); err != ErrNotConnected {
+		t.Fatalf("ResolvePrivateRepository error = %v, want ErrNotConnected", err)
 	}
 	status, err := service.Status(ctx, userID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.Connected || len(status.Scopes) != 0 || len(status.MissingScopes) != 0 {
-		t.Fatalf("status = %#v, want disconnected empty status", status)
+	if len(status.Accounts) != 1 || !status.Accounts[0].ReconnectRequired {
+		t.Fatalf("status = %#v, want an account that must connect again", status)
 	}
 }
 
@@ -121,7 +120,7 @@ func TestProvisionConfigRepoReconcilesTimeoutAfterCreate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.github_oauth_tokens (user_id,token_ciphertext,scopes,provider_account_login,last_validated_at,created_at,updated_at) VALUES ($1,$2,ARRAY['repo']::text[],$3,now(),now(),now())`, userID, token, "octocat"); err != nil {
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.github_accounts (user_id,token_ciphertext,scopes,login,account_id) VALUES ($1,$2,ARRAY['repo']::text[],$3,$4)`, userID, token, "octocat", time.Now().UnixNano()); err != nil {
 		t.Fatal(err)
 	}
 	cfg := config.Config{}

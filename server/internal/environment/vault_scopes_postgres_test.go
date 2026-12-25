@@ -15,6 +15,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 func TestPostgresVaultScopesTeamRotationAndReconciliation(t *testing.T) {
@@ -362,7 +364,7 @@ func TestPostgresVaultScopesTeamRotationAndReconciliation(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,installation_generation,configured_capabilities) VALUES ($1,$2,$3,'linux','amd64','/vault-test','online','released',3,ARRAY['environment_injection'])`, laterMachine, owner, "later_env_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	laterRequest := VaultHostKeyRequest{OperationID: "later_host_" + suffix, InstallationGeneration: 3, HostKeyGeneration: 3, HostPublic: b64Vault(bytes.Repeat([]byte{75}, 32))}
+	laterRequest := VaultHostKeyRequest{OperationID: "later_host_" + suffix, InstallationGeneration: 3, HostKeyGeneration: 3, HostPublic: b64Vault(hybridkemtest.Public(75))}
 	if later, err := service.RegisterVaultHostKey(ctx, owner, laterMachine, laterRequest); err != nil || later.InstallationGeneration != 3 || later.HostKeyGeneration != 3 {
 		t.Fatal("later installation could not initialize ENV", err)
 	}
@@ -371,7 +373,7 @@ func TestPostgresVaultScopesTeamRotationAndReconciliation(t *testing.T) {
 		t.Fatal("wrong installation registered ENV recipient", err)
 	}
 
-	hostPublic := bytes.Repeat([]byte{74}, 32)
+	hostPublic := hybridkemtest.Public(74)
 	hostRequest := VaultHostKeyRequest{OperationID: "hostkey_" + suffix, InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: b64Vault(hostPublic)}
 	binding, err := service.RegisterVaultHostKey(ctx, owner, machine, hostRequest)
 	if err != nil || binding.RecipientAccount != owner {
@@ -423,10 +425,10 @@ func TestPostgresVaultScopesTeamRotationAndReconciliation(t *testing.T) {
 	_ = strictDecoding.Unmarshal(resetRaw, &resetEnvelope)
 	_ = strictDecoding.Unmarshal(resetEnvelope.UnsignedBody, &resetBody)
 	_ = strictDecoding.Unmarshal(resetBody.Header, &resetHeader)
-	resetHeader.SharingPublic = bytes.Repeat([]byte{73}, 32)
+	resetHeader.SharingPublic = hybridkemtest.Public(73)
 	resetBody.Header, _ = EncodeCanonical(resetHeader)
 	resetEnvelope.UnsignedBody, _ = EncodeCanonical(resetBody)
-	message, _ := EncodeCanonical([]any{"paperboat.environment.vault-signature", uint64(1), resetEnvelope.UnsignedBody})
+	message, _ := EncodeCanonical([]any{"paperboat.environment.vault-signature", uint64(vaultprotocol.FormatVersion), resetEnvelope.UnsignedBody})
 	resetEnvelope.Signature = ed25519.Sign(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{12}, 32)), message)
 	resetRaw, _ = EncodeCanonical(resetEnvelope)
 	successorDigest := sha256.Sum256(successor)
@@ -482,7 +484,7 @@ func TestPostgresVaultScopesTeamRotationAndReconciliation(t *testing.T) {
 	resetBody.Header, _ = EncodeCanonical(resetHeader)
 	resetBody.Ciphertext = bytes.Repeat([]byte{19}, 17)
 	resetEnvelope.UnsignedBody, _ = EncodeCanonical(resetBody)
-	message, _ = EncodeCanonical([]any{"paperboat.environment.vault-signature", uint64(1), resetEnvelope.UnsignedBody})
+	message, _ = EncodeCanonical([]any{"paperboat.environment.vault-signature", uint64(vaultprotocol.FormatVersion), resetEnvelope.UnsignedBody})
 	resetEnvelope.Signature = ed25519.Sign(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{12}, 32)), message)
 	fifthRaw, _ := EncodeCanonical(resetEnvelope)
 	rotatePersonal := VaultPersonalRotate{OperationID: "personalrotate_" + suffix, ExpectedVaultDocumentID: resetMetadata.Head.DocumentID, VaultEnvelope: b64Vault(fifthRaw), ScopeDocuments: []VaultScopeDocument{}}
@@ -553,7 +555,7 @@ func TestPostgresVaultScopesTeamRotationAndReconciliation(t *testing.T) {
 	resetHeader.Previous = fifthDigest[:]
 	resetBody.Header, _ = EncodeCanonical(resetHeader)
 	resetEnvelope.UnsignedBody, _ = EncodeCanonical(resetBody)
-	message, _ = EncodeCanonical([]any{"paperboat.environment.vault-signature", uint64(1), resetEnvelope.UnsignedBody})
+	message, _ = EncodeCanonical([]any{"paperboat.environment.vault-signature", uint64(vaultprotocol.FormatVersion), resetEnvelope.UnsignedBody})
 	resetEnvelope.Signature = ed25519.Sign(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{12}, 32)), message)
 	sixthRaw, _ := EncodeCanonical(resetEnvelope)
 	sixthMetadata, err := ParsePasswordVaultMetadata(sixthRaw, "https://control.example", owner)

@@ -719,6 +719,30 @@ PY_SELFHOST
   expect_candidate_rejection selfhost-dropped "candidate TUF targets drop the live self-host bundle"
   selfhost_target "$release_root/current/tuf/metadata/targets.json" remove -
 
+  # A published version is never changed or dropped, and only the requested one is added.
+  version_target() {
+    python3 - "$1" "$2" "$3" <<'PY_VERSION'
+import json, pathlib, sys
+path, version, digit = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+document = json.loads(path.read_text())
+name = f"versions/{version}.json"
+if digit == "-":
+    document["signed"]["targets"].pop(name, None)
+else:
+    document["signed"]["targets"][name] = {"length": 10, "hashes": {"sha256": digit * 64}, "custom": {"repository": "example/paperboat"}}
+path.write_text(json.dumps(document) + "\n")
+PY_VERSION
+  }
+  version_target "$release_root/current/tuf/metadata/targets.json" 2026.08.20.1 4
+  before=$(snapshot)
+  expect_candidate_rejection version-dropped "candidate TUF targets change or drop a published version: versions/2026.08.20.1.json"
+  version_target "$candidate/tuf/metadata/targets.json" 2026.08.20.1 5
+  expect_candidate_rejection version-changed "candidate TUF targets change or drop a published version: versions/2026.08.20.1.json"
+  version_target "$release_root/current/tuf/metadata/targets.json" 2026.08.20.1 -
+  before=$(snapshot)
+  expect_candidate_rejection version-not-requested "version TUF target is not the requested version: versions/2026.08.20.1.json"
+  version_target "$candidate/tuf/metadata/targets.json" 2026.08.20.1 -
+
   # The next channel (next/<asset>): a next target must be newer than stable, may be dropped only once stable caught
   # up with it, and a next self-host bundle must be newer than the stable one.
   next_target() {

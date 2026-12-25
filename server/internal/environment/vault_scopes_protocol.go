@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
@@ -26,7 +27,7 @@ type VaultPersonalScopeStage = vaultprotocol.VaultPersonalScopeStage
 type VaultRecordReplacement = vaultprotocol.VaultRecordReplacement
 
 const MaximumVaultScopeBytes = (256 << 10) + 2048
-const MaximumTeamGrantBytes = 4096
+const MaximumTeamGrantBytes = vaultprotocol.MaximumKeyDeliveryBytes
 
 func MaximumVaultTeamMembers() int { return limits.Teams().VaultMembers }
 
@@ -34,7 +35,7 @@ func MaximumVaultTeamMembers() int { return limits.Teams().VaultMembers }
 const maximumVaultGrantsListed = 128
 
 // MaximumVaultTeamRotateBodyBytes is the largest POST teams/{id}/rotate body: every field at its protocol
-// maximum, base64url without padding, plus JSON quoting. 62,642,112 B (~59.7 MiB) for 10,000 members.
+// maximum, base64url without padding, plus JSON quoting. 72,250,432 B (~68.9 MiB) for 10,000 members.
 func MaximumVaultTeamRotateBodyBytes() int {
 	members := MaximumVaultTeamMembers()
 	return members*((MaximumTeamGrantBytes*8+5)/6+3) + // grant_envelopes
@@ -129,10 +130,10 @@ func parseVaultGrant(raw []byte, issuer string, sender, recipient PasswordVaultM
 	var env vaultTeamGrantEnvelope
 	var c vaultTeamGrantClaims
 	var out parsedVaultGrant
-	if !decodeVaultCanonical(raw, MaximumTeamGrantBytes, &env) || !decodeVaultCanonical(env.Claims, 2048, &c) || c.Domain != "paperboat.environment.team-grant" || c.Version != 1 || c.Issuer != issuer || !validIdentifier(c.TeamID) || !validCounter(c.TeamEpoch) || !validCounter(c.MembershipGeneration) || c.SenderAccount != sender.Head.AccountID || !bytes.Equal(c.SenderWriterPublic, sender.WriterPublicKey[:]) || c.RecipientAccount != recipient.Head.AccountID || c.RecipientVaultGeneration != recipient.Head.Generation || !bytes.Equal(c.RecipientSharingPublic, recipient.SharingPublicKey[:]) || !validIdentifier(c.OperationID) || len(env.Enc) != 32 || len(env.Ciphertext) != 48 || len(env.Signature) != 64 {
+	if !decodeVaultCanonical(raw, MaximumTeamGrantBytes, &env) || !decodeVaultCanonical(env.Claims, vaultprotocol.MaximumDeliveryClaimsBytes, &c) || c.Domain != "paperboat.environment.team-grant" || c.Version != vaultprotocol.FormatVersion || c.Issuer != issuer || !validIdentifier(c.TeamID) || !validCounter(c.TeamEpoch) || !validCounter(c.MembershipGeneration) || c.SenderAccount != sender.Head.AccountID || !bytes.Equal(c.SenderWriterPublic, sender.WriterPublicKey[:]) || c.RecipientAccount != recipient.Head.AccountID || c.RecipientVaultGeneration != recipient.Head.Generation || !bytes.Equal(c.RecipientSharingPublic, recipient.SharingPublicKey[:]) || !validIdentifier(c.OperationID) || len(env.Enc) != hybridkem.EncapsulatedSize || len(env.Ciphertext) != 48 || len(env.Signature) != 64 {
 		return out, ErrProtocolInvalid
 	}
-	message, err := canonicalEncoding.Marshal([]any{"paperboat.environment.team-grant-signature", uint64(1), env.Claims, env.Enc, env.Ciphertext})
+	message, err := canonicalEncoding.Marshal([]any{"paperboat.environment.team-grant-signature", uint64(vaultprotocol.FormatVersion), env.Claims, env.Enc, env.Ciphertext})
 	if err != nil || !ed25519.Verify(sender.WriterPublicKey[:], message, env.Signature) {
 		return out, ErrProtocolSignature
 	}

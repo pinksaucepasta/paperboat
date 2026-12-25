@@ -22,7 +22,7 @@ func registerEnvironmentVaultHostRoutes(mux *http.ServeMux, service environmentV
 			writeError(w, r, http.StatusForbidden, "forbidden", "The machine identity does not authorize this resource.")
 			return
 		}
-		limitEnvironmentJSON(w, r, 2048)
+		limitEnvironmentJSON(w, r, 4096)
 		var req environment.VaultHostKeyRequest
 		if !decodeStrictJSON(w, r, &req) {
 			return

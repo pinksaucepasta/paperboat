@@ -18,7 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"

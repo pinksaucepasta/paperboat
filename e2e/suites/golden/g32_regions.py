@@ -22,7 +22,7 @@ from e2e.suites.golden.g17_tunnel import confirmed
 HOME_BOUND = 90        # a freshly paired machine has measured the relays and chosen its home
 MOVE_BOUND = 90        # home is on another relay, from the moment the old one stops answering
 SERVE_BOUND = 120      # a publication reaches the edges and the public name
-OBSERVE = 75           # how long tunnel and preview must serve with one edge cut off
+OBSERVE = 75           # how long tunnel and temporary tunnel must serve with one edge cut off
 BACK_BOUND = 90        # the cut-off edge serves again, from the moment it is reachable
 RETURN_WATCH = 180     # how long the home relay is watched after the unblock; nothing promises it returns
 HOLD = 600             # the longest a connection is held open while a machine's home relay is read
@@ -187,7 +187,7 @@ def address_for_curl(address):
 def pinned(device, host, address, body):
     """A probe: https://host/ from `device`, sent to exactly `address`, answers 200 with the origin's body."""
     def probe():
-        done = device.sh(f'curl -sS --max-time 10 --resolve {shlex.quote(f"{host}:443:{address_for_curl(address)}")} '
+        done = device.sh(f'curl -sS --max-time 10 -H {shlex.quote(f"{common.KEY_HEADER}: {common.key_of(host)}")} --resolve {shlex.quote(f"{host}:443:{address_for_curl(address)}")} '
                          f'-w {shlex.quote(chr(10) + "%{http_code}")} {shlex.quote(f"https://{host}/")}', timeout=40)
         answer, _, code = done.stdout.rstrip().rpartition('\n')
         assert done.code == 0 and code == '200' and answer.strip() == body, (
@@ -199,7 +199,7 @@ def pinned(device, host, address, body):
 def probe_script(hosts, address, body):
     """Requests every publication through `address` every 2 s until `stop` appears: one `<time> <kind> <code> <body
     matched>` line each, then `end`."""
-    pairs = ' '.join(shlex.quote(f'{kind} {host}') for kind, host in hosts.items())
+    pairs = ' '.join(shlex.quote(f'{kind} {host} {common.key_of(host)}') for kind, host in hosts.items())
     return '\n'.join([
         'cd "$(dirname "$0")" || exit 1',
         f'limit=$(( $(date +%s) + {PROBE_LIMIT} ))',
@@ -207,7 +207,7 @@ def probe_script(hosts, address, body):
         f'  for pair in {pairs}; do',
         '    set -- $pair',
         '    rm -f "body-$1"',
-        f'    code=$(curl -sS -o "body-$1" -w "%{{http_code}}" --max-time 10 --resolve "$2:443:'
+        f'    code=$(curl -sS -o "body-$1" -w "%{{http_code}}" --max-time 10 -H "{common.KEY_HEADER}: $3" --resolve "$2:443:'
         f'{address_for_curl(address)}" "https://$2/" 2>>errors) || code="$code-curl-failed"',
         f'    match=0; [ "$(cat "body-$1" 2>/dev/null)" = {shlex.quote(body)} ] && match=1',
         '    echo "$(date +%s) $1 $code $match" >> log',
@@ -274,7 +274,7 @@ def judge(t, found, since, hosts):
                  'show both regions',
                  'with the relay pb status names as its home cut off, whichever of the two regions that is, the EU '
                  "machine moves its home to another region's relay within 90 s and exec still works both ways",
-                 'with one edge cut off from the machines and the visitor, the tunnel and the preview serve through the '
+                 'with one edge cut off from the machines and the visitor, the tunnel and the temporary tunnel serve through the '
                  'other edge without one failed request, and the cut-off edge serves both again within 90 s of being '
                  'reachable'],
         timeout=2700, needs=['account', 'browser', 'placed:2'],
@@ -370,7 +370,7 @@ def regions_shown(t, account, sides, homes):
 
     eu = sides[0]
     session = t.browser(account, name='regions')
-    with t.step('the console shows both regions on Network and on the machine page', independent=True):
+    with t.step('the console shows both regions on the machine page', independent=True):
         relays, edges = hosted_relays(t, eu.device), hosted_edges(t, eu.device)
         for region in homes:
             t.check(region in relays and region in edges, f'region {region!r} is missing from pb relay or edge list')
@@ -510,16 +510,18 @@ def relay_failover(t, eu, us, addresses, keep):
 
 
 def publish(t, origin, port):
-    """{kind: public host} of a tunnel and a preview of the origin's port."""
+    """{kind: public host} of a tunnel and a temporary tunnel of the origin's port."""
     created = common.pb_json(t, origin, 'tunnel', 'create', t.unique('tun'), '--port', str(port), '--ttl', '30m',
                              '--wait', '--timeout', '90s', '--json', timeout=150)
     identity = created['tunnel']['id']
     t.cleanup(lambda: confirmed(t, origin, 'tunnel', 'delete', identity), f'tunnel {identity}')
-    preview = common.pb_json(t, origin, 'preview', f'http://127.0.0.1:{port}', '--background', '--ttl', '30m',
+    temporary = common.pb_json(t, origin, 'tunnel', f'http://127.0.0.1:{port}', '--background', '--ttl', '30m',
                              '--json', timeout=240)
-    t.cleanup(lambda: origin.pb('preview', 'stop', preview['id'], timeout=90).ok(), f'preview {preview["id"]}')
-    return {kind: url.split('://', 1)[1].split('/')[0]
-            for kind, url in (('tunnel', created['tunnel']['stable_endpoint']), ('preview', preview['endpoint']))}
+    t.cleanup(lambda: origin.pb('tunnel', 'delete', temporary['id'], timeout=90).ok(), f'temporary tunnel {temporary["id"]}')
+    urls = {'tunnel': (identity, created['tunnel']['stable_endpoint']), 'temporary tunnel': (temporary['id'], temporary['stable_endpoint'])}
+    for kind, (item, url) in urls.items():
+        common.access_key(t, origin, item, url)
+    return {kind: url.split('://', 1)[1].split('/')[0] for kind, (_, url) in urls.items()}
 
 
 def edge_addresses(t, visitor, hosts, lost, survivor, addresses):
@@ -545,7 +547,7 @@ def edge_failover(t, origin_side, visitor_side, lost, survivor, addresses, keep)
         port = origin.serve_http(body)
     hosts, lost_address, unblocked = {}, None, None  # unblocked: set only once both machines were really cut
 
-    with t.step(f'edge failover: tunnel and preview serve through the {survivor.label} edge while the {lost.label} '
+    with t.step(f'edge failover: tunnel and temporary tunnel serve through the {survivor.label} edge while the {lost.label} '
                 'edge is cut off, without a failed request', independent=True):
         hosts.update(publish(t, origin, port))
         lost_address, survivor_address = edge_addresses(t, visitor, hosts, lost, survivor, addresses)
@@ -564,7 +566,7 @@ def edge_failover(t, origin_side, visitor_side, lost, survivor, addresses, keep)
                                       f'the {survivor.label} edge (sabotage)')
                 with second:
                     since = loop.now()
-                    t.pause(OBSERVE, 'tunnel and preview must keep serving for this long with one edge cut off')
+                    t.pause(OBSERVE, 'tunnel and temporary tunnel must keep serving for this long with one edge cut off')
                     judge(t, loop.stop(), since, hosts)
         finally:
             if cut:

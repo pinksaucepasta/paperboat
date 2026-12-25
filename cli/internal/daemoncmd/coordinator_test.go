@@ -587,6 +587,8 @@ type coordinatorNameClient struct {
 	acquires        int   // AcquireMachine calls
 	applies         int   // ApplyPolicy calls
 	failApply       error // ApplyPolicy answers this
+	// private is the private domains the guard holds, and their states.
+	private map[string]string
 }
 
 func (c *coordinatorNameClient) Acquire(ctx context.Context, hostname string, _ netip.Addr, requestedPort int) (net.Listener, error) {
@@ -1172,4 +1174,61 @@ func startClaimsCoordinator(t *testing.T, names guardedNameClient) *Coordinator 
 	}
 	t.Cleanup(func() { _ = c.Stop() })
 	return c
+}
+
+// Stop ends an open browser request at once: waiting for it held the next daemon back for the whole cleanup budget.
+func TestCoordinatorStopDoesNotWaitForAnOpenBrowserRequest(t *testing.T) {
+	shorttemp.LocalRoot(t)
+	ca, err := testcert.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	arrived, release := make(chan struct{}), make(chan struct{})
+	origin := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { close(arrived); <-release }))
+	defer origin.Close()
+	defer close(release)
+	names := &coordinatorNameClient{domain: testBrowserDomain}
+	c, err := NewCoordinator(CoordinatorConfig{NameClient: names,
+		DialMachine: func(ctx context.Context, _ string, _ int) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", origin.Listener.Addr().String())
+		},
+		IssueCertificate: func(_ context.Context, name, _ string, _ int) (tls.Certificate, error) {
+			cert, key, err := ca.IssueCertificate([]string{name})
+			if err != nil {
+				return tls.Certificate{}, err
+			}
+			return tls.X509KeyPair(cert, key)
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.ctx = t.Context()
+	peers := []*daemonrpc.PeerUpdate{{PeerId: "first", Alias: "laptop", AssignedIp: "127.100.1.4", Approved: true, Online: true, ExportedPorts: []int32{6767}}}
+	if err := c.replaceGuardedRoutes(t.Context(), peers); err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(ca.CertPEM())
+	host := "6767.laptop." + testBrowserDomain
+	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, ServerName: host, MinVersion: tls.VersionTLS12}}
+	defer tr.CloseIdleConnections()
+	go func() {
+		req, _ := http.NewRequest(http.MethodGet, "https://"+names.addresses[443]+"/", nil)
+		req.Host = host
+		if response, err := (&http.Client{Transport: tr}).Do(req); err == nil {
+			response.Body.Close()
+		}
+	}()
+	select {
+	case <-arrived:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the request did not reach the machine")
+	}
+	started := time.Now()
+	if err := c.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(started); took > 2*time.Second {
+		t.Fatalf("Stop took %v with a browser request open", took)
+	}
 }

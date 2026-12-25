@@ -24,7 +24,7 @@ STAMP = re.compile(r'^(\d\d):(\d\d):(\d\d)Z (.*)$')
 CLAIM = re.compile(r'^setup: claim a fresh (\S+) device for (\S+)$')
 INSTALL = re.compile(r'^setup: install, pair and bring online (\S+)$')
 MARKER = re.compile(r'(setup|step): |claimed |queued ')
-CLEANUP = re.compile(r'pb logs saved before|uninstall --confirmation|LEFT BEHIND|deleting account')
+CLEANUP = re.compile(r'pb logs saved before|uninstall --yes|LEFT BEHIND|deleting account')
 
 
 def stamps(text):

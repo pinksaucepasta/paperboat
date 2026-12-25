@@ -1,10 +1,8 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -19,8 +17,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 )
 
-const BrowserFileTransferChunkBytes = 32 << 10
-
 type browserFileTransferRequest struct {
 	Action     string              `json:"action"`
 	BatchID    string              `json:"batch_id,omitempty"`
@@ -28,8 +24,6 @@ type browserFileTransferRequest struct {
 	Files      []filetransfer.File `json:"files,omitempty"`
 	TransferID string              `json:"transfer_id,omitempty"`
 	Offset     *int64              `json:"offset,omitempty"`
-	Data       *string             `json:"data,omitempty"`
-	SHA256     string              `json:"sha256,omitempty"`
 }
 
 func browserTransferSource(a Authorization) string {
@@ -113,11 +107,9 @@ func (d *Dispatcher) browserFileTransfer(ctx context.Context, a Authorization, p
 		allowed["app_id"] = true
 	case "get", "complete", "cancel":
 		allowed["transfer_id"] = true
-	case "chunk":
+	case "stream":
 		allowed["transfer_id"] = true
 		allowed["offset"] = true
-		allowed["data"] = true
-		allowed["sha256"] = true
 	default:
 		return failure("invalid_request")
 	}
@@ -161,7 +153,7 @@ func (d *Dispatcher) browserFileTransfer(ctx context.Context, a Authorization, p
 		}
 		hash := sha256.Sum256([]byte(browserTransferSource(a) + "\x00" + request.BatchID))
 		batchID := "browser_batch_" + hex.EncodeToString(hash[:])
-		// Serialize only create/resume admission; data chunks use the service's existing slots.
+		// Serialize only create/resume admission; streams use the service's existing slots.
 		select {
 		case d.browserTransferCreate <- struct{}{}:
 			defer func() { <-d.browserTransferCreate }()
@@ -239,18 +231,18 @@ func (d *Dispatcher) browserFileTransfer(ctx context.Context, a Authorization, p
 		if transfer.State == "published" {
 			transfer.ReceiptPath, err = service.ExistingPublishedPath(operationCtx, transfer.ID)
 		}
-	case "chunk":
-		if request.Offset == nil || *request.Offset < 0 || request.Data == nil || len(*request.Data) > base64.StdEncoding.EncodedLen(BrowserFileTransferChunkBytes) || !browserTransferDigest(request.SHA256) {
+	case "stream":
+		if request.Offset == nil {
 			return failure("invalid_request")
 		}
-		data, decodeErr := base64.StdEncoding.Strict().DecodeString(*request.Data)
-		if decodeErr != nil || len(data) == 0 || len(data) > BrowserFileTransferChunkBytes || base64.StdEncoding.EncodeToString(data) != *request.Data {
-			return failure("invalid_request")
+		if d.browserUploads.Load() >= maxBrowserUploads {
+			return failure(string(filetransfer.ResourceLimit))
 		}
-		digest, _ := hex.DecodeString(request.SHA256)
-		var sum [sha256.Size]byte
-		copy(sum[:], digest)
-		transfer, err = service.AppendVerified(operationCtx, transfer.ID, *request.Offset, bytes.NewReader(data), sum)
+		// The bytes follow as input frames of the stream openBrowserUpload opens for this request.
+		if err := browserStream(request, transfer); err != nil {
+			return browserTransferOutcome(operationCtx, "command", nil, err)
+		}
+		return result(map[string]any{"transfer": transfer, "window": BrowserUploadWindow})
 	case "complete":
 		transfer, err = service.Complete(operationCtx, transfer.ID)
 		if err == nil {

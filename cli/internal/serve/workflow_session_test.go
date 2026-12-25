@@ -3,257 +3,116 @@ package serve
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
-	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 )
 
-type foregroundSession struct {
-	ready      preview.Lease
-	readyDone  chan struct{}
-	stopDone   chan struct{}
-	waitGate   <-chan struct{}
-	stopOnce   sync.Once
-	waitResult error
-	readyErr   error
-}
+type composedLeaseClient struct{ create tunnellease.LeaseRequest }
 
-type composedLeaseClient struct {
-	lease  preview.Lease
-	create preview.LeaseRequest
-}
-
-func (c *composedLeaseClient) Create(_ context.Context, request preview.LeaseRequest) (preview.Lease, error) {
+func (c *composedLeaseClient) Create(_ context.Context, request tunnellease.LeaseRequest) (tunnellease.Lease, error) {
 	c.create = request
-	lease := c.lease
-	lease.Target = request.Target
-	lease.OwnerMachineID = request.OwnerMachineID
-	lease.OwnerSessionID = request.OwnerSessionID
-	lease.OwnerSessionKind = request.OwnerSessionKind
-	return lease, nil
+	now := time.Now().UTC()
+	return tunnellease.Lease{
+		ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1",
+		OwnerMachineID: request.OwnerMachineID, OwnerSessionID: request.OwnerSessionID, OwnerSessionKind: request.OwnerSessionKind,
+		Target: request.Target, AccessMode: "public", Endpoint: "https://quiet.tunnel.test", EndpointState: "ready",
+		LeaseDeadline: now.Add(time.Hour), State: "ready", CreatedAt: now, LastRenewedAt: now,
+		Generation: 1, ETag: `"ptv1:tunnel:cHJ2XzE:1"`,
+	}, nil
 }
 
-func (c *composedLeaseClient) Renew(_ context.Context, lease preview.Lease, _ string) (preview.Lease, error) {
-	return lease, nil
+func (*composedLeaseClient) Stop(context.Context, tunnellease.Lease, string) error { return nil }
+
+type composedCarrier struct {
+	silent bool
+	closes atomic.Int32
 }
 
-func (c *composedLeaseClient) Stop(context.Context, preview.Lease, string) error { return nil }
-
-type composedCarrier struct{}
-
-func (composedCarrier) Run(ctx context.Context, lease preview.Lease, ready func(preview.Lease) error) error {
-	if err := ready(lease); err != nil {
-		return err
+func (c *composedCarrier) Run(ctx context.Context, lease tunnellease.Lease, ready func(tunnellease.Lease) error) error {
+	if !c.silent {
+		if err := ready(lease); err != nil {
+			return err
+		}
 	}
 	<-ctx.Done()
 	return ctx.Err()
 }
 
-func (composedCarrier) Close(context.Context) error { return nil }
-
-func TestForegroundRejectsNilSessionStarterResult(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "index.html")
-	if err := os.WriteFile(file, []byte("ready"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	source := mustResolveSource(t, file)
-	_, err := StartForeground(context.Background(), ForegroundConfig{
-		Source: source, Name: "docs", Session: func(context.Context, uint16) (PreviewSession, error) {
-			return nil, nil
-		}, DrainTimeout: time.Second,
-	})
-	if err == nil || errors.Is(err, context.Canceled) {
-		t.Fatalf("nil session result error = %v", err)
-	}
-}
-
-func (s *foregroundSession) WaitReady(context.Context) (preview.Lease, error) {
-	<-s.readyDone
-	return s.ready, s.readyErr
-}
-
-func (s *foregroundSession) Wait() error {
-	if s.waitGate != nil {
-		<-s.waitGate
-	} else {
-		<-s.stopDone
-	}
-	return s.waitResult
-}
-
-func (s *foregroundSession) Stop(context.Context) error {
-	s.stopOnce.Do(func() { close(s.stopDone) })
+func (c *composedCarrier) Close(context.Context) error {
+	c.closes.Add(1)
 	return nil
 }
 
-func readyForegroundSession(waitResult error) *foregroundSession {
-	now := time.Now().UTC()
-	session := &foregroundSession{
-		ready: preview.Lease{
-			Schema: preview.PreviewTunnelSchemaV1, Kind: preview.PreviewLeaseKind, ID: "prv_1", AccountID: "acct_1",
-			OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", AccessMode: "public", Endpoint: "https://quiet.preview.test", EndpointState: "ready",
-			LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready",
-			ETag: `"preview:1"`, Target: preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, CreatedAt: now,
-		},
-		readyDone: make(chan struct{}), stopDone: make(chan struct{}), waitResult: waitResult,
+func targetConfig(client *composedLeaseClient, carrier tunnellease.Carrier) ForegroundConfig {
+	return ForegroundConfig{
+		Name: "tunnel", Target: &tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"},
+		LeaseClient: client, Carrier: carrier, OwnerMachineID: "machine_1", OwnerSessionID: "session_1",
+		OwnerSessionKind: tunnellease.OwnerSessionForeground, ReadyTimeout: 10 * time.Second, DrainTimeout: 10 * time.Second,
 	}
-	close(session.readyDone)
-	return session
 }
 
-func TestForegroundUsesSessionReadyBoundaryAndStopsLease(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "index.html")
-	if err := os.WriteFile(file, []byte("ready"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	source := mustResolveSource(t, file)
-	session := readyForegroundSession(nil)
+func TestForegroundPublishesTheReadyLeaseAndClosesTheCarrier(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	calledPort := make(chan uint16, 1)
-	startedContext := make(chan context.Context, 1)
-	foreground, err := StartForeground(ctx, ForegroundConfig{
-		Source: source, Name: "docs", Session: func(sessionCtx context.Context, port uint16) (PreviewSession, error) {
-			calledPort <- port
-			startedContext <- sessionCtx
-			return session, nil
-		},
-	})
+	client, carrier := &composedLeaseClient{}, &composedCarrier{}
+	foreground, err := StartForeground(ctx, targetConfig(client, carrier))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if port := <-calledPort; port == 0 {
-		t.Fatal("session starter received no origin port")
-	}
-	if foreground.Lease.Endpoint != session.ready.Endpoint || foreground.Lease.State != "ready" || foreground.Lease.ID != "prv_1" {
-		t.Fatalf("foreground lease = %#v", foreground.Lease)
-	}
-	cancel()
-	if err := foreground.Wait(); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-session.stopDone:
-	default:
-		t.Fatal("session was not stopped")
-	}
-	select {
-	case <-((<-startedContext).Done()):
-	case <-time.After(time.Second):
-		t.Fatal("foreground preview context was not canceled")
-	}
-}
-
-func TestForegroundWaitPreservesMixedParentCancellationCause(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "index.html")
-	if err := os.WriteFile(file, []byte("ready"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	source := mustResolveSource(t, file)
-	session := readyForegroundSession(nil)
-	ctx, cancel := context.WithCancelCause(context.Background())
-	defer cancel(nil)
-	foreground, err := StartForeground(ctx, ForegroundConfig{
-		Source: source, Name: "docs", Session: func(context.Context, uint16) (PreviewSession, error) { return session, nil },
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	parentCause := errors.New("preview parent stopped after an I/O failure")
-	cancel(errors.Join(context.Canceled, parentCause))
-	if err := foreground.Wait(); !errors.Is(err, context.Canceled) || !errors.Is(err, parentCause) {
-		t.Fatalf("Wait error lost the mixed parent cause: %v", err)
-	}
-}
-
-func TestForegroundWaitReturnsTheSameFailureToConcurrentWaiters(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "index.html")
-	if err := os.WriteFile(file, []byte("ready"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	source := mustResolveSource(t, file)
-	waitFailure := errors.New("preview session ended unexpectedly")
-	waitGate := make(chan struct{})
-	session := readyForegroundSession(waitFailure)
-	session.waitGate = waitGate
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	foreground, err := StartForeground(ctx, ForegroundConfig{
-		Source: source, Name: "docs", Session: func(context.Context, uint16) (PreviewSession, error) { return session, nil },
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	close(waitGate)
-	results := make(chan error, 2)
-	for range 2 {
-		go func() { results <- foreground.Wait() }()
-	}
-	for range 2 {
-		if err := <-results; !errors.Is(err, waitFailure) {
-			t.Fatalf("concurrent Wait error = %v", err)
-		}
-	}
-}
-
-func TestForegroundComposesCanonicalSessionAfterActualListenerPort(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "index.html")
-	if err := os.WriteFile(file, []byte("ready"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	source := mustResolveSource(t, file)
-	now := time.Now().UTC()
-	client := &composedLeaseClient{lease: preview.Lease{
-		Schema: preview.PreviewTunnelSchemaV1, Kind: preview.PreviewLeaseKind, ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1",
-		AccessMode: "public", Endpoint: "https://quiet.preview.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready",
-		AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now,
-		ETag: `"ptv1:preview_lease:cHJ2XzE:1"`,
-	}}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	foreground, err := StartForeground(ctx, ForegroundConfig{
-		Source: source, Name: "docs", Indefinite: true, LeaseClient: client, Carrier: composedCarrier{},
-		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", ReadyTimeout: time.Second, DrainTimeout: time.Second,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if client.create.Target.Scheme != "http" || client.create.Target.Address == "" {
+	if client.create.Target.Scheme != "http" || client.create.Target.Address != "127.0.0.1:3000" {
 		t.Fatalf("created target=%#v", client.create.Target)
 	}
-	if !strings.HasPrefix(client.create.Target.Address, "127.0.0.1:") {
-		t.Fatalf("created target address=%q", client.create.Target.Address)
-	}
-	if foreground.Lease.Endpoint != client.lease.Endpoint || foreground.Lease.State != "ready" {
+	if foreground.Lease.ID != "prv_1" || foreground.Lease.Endpoint != "https://quiet.tunnel.test" || foreground.Lease.State != "ready" {
 		t.Fatalf("foreground lease=%#v", foreground.Lease)
 	}
 	cancel()
 	if err := foreground.Wait(); err != nil {
 		t.Fatal(err)
 	}
+	if carrier.closes.Load() == 0 {
+		t.Fatal("the carrier was not closed")
+	}
 }
 
-func TestForegroundPropagatesReadinessFailureAndCleansUp(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "index.html")
-	if err := os.WriteFile(file, []byte("ready"), 0600); err != nil {
+func TestForegroundWaitGivesEveryWaiterTheMixedParentCause(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	foreground, err := StartForeground(ctx, targetConfig(&composedLeaseClient{}, &composedCarrier{}))
+	if err != nil {
 		t.Fatal(err)
 	}
-	source := mustResolveSource(t, file)
-	failure := errors.New("readiness rejected")
-	session := &foregroundSession{readyDone: make(chan struct{}), stopDone: make(chan struct{}), readyErr: failure}
-	close(session.readyDone)
-	_, err := StartForeground(context.Background(), ForegroundConfig{Source: source, Name: "app", ReadyTimeout: time.Second, DrainTimeout: time.Second, Session: func(context.Context, uint16) (PreviewSession, error) { return session, nil }})
-	if !errors.Is(err, failure) || errors.Is(err, ErrPreviewReadinessTimeout) {
+	parentCause := errors.New("temporary tunnel parent stopped after an I/O failure")
+	cancel(errors.Join(context.Canceled, parentCause))
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { results <- foreground.Wait() }()
+	}
+	for range 2 {
+		if err := <-results; !errors.Is(err, context.Canceled) || !errors.Is(err, parentCause) {
+			t.Fatalf("Wait error lost the mixed parent cause: %v", err)
+		}
+	}
+}
+
+func TestForegroundReadinessTimeoutClosesTheCarrier(t *testing.T) {
+	carrier := &composedCarrier{silent: true}
+	config := targetConfig(&composedLeaseClient{}, carrier)
+	config.ReadyTimeout = 100 * time.Millisecond
+	if _, err := StartForeground(context.Background(), config); !errors.Is(err, ErrLeaseReadinessTimeout) {
 		t.Fatalf("readiness error = %v", err)
 	}
-	select {
-	case <-session.stopDone:
-	default:
-		t.Fatal("failed session was not stopped")
+	if carrier.closes.Load() == 0 {
+		t.Fatal("the carrier was not closed")
+	}
+}
+
+func TestForegroundNeedsATarget(t *testing.T) {
+	config := targetConfig(&composedLeaseClient{}, &composedCarrier{})
+	config.Target = nil
+	if _, err := StartForeground(context.Background(), config); !errors.Is(err, ErrInvalidSource) {
+		t.Fatalf("without a target: %v", err)
 	}
 }

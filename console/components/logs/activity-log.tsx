@@ -3,14 +3,22 @@
 import Link from "next/link"
 import { useState } from "react"
 import { meQuery, useApiQuery, type Data } from "@/lib/api"
-import { actorName, detailLines, eventPhrase, reasonText, targetHref, type ActivityEvent } from "@/lib/logs"
+import {
+  actorName,
+  changeLines,
+  detailLines,
+  eventPhrase,
+  reasonText,
+  targetHref,
+  type ActivityEvent,
+} from "@/lib/logs"
 import { activityAreas } from "@/lib/logs-params"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useCopy, CopyIcons } from "@/components/copy-button"
 import { LogsInfo, type LogPlace } from "@/components/logs/logs-page"
 import { LogDrawer, LogTable, type LogQuery } from "@/components/logs/log-table"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 const minute = 60_000
 
@@ -32,7 +40,15 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
     filters.range !== "all",
   )
   const info = <LogsInfo days={query.data?.pages[0]?.retention_days} />
-  const actor = (event: ActivityEvent) => actorName(event, me?.id, place.memberNames)
+  // With one person only what acted for them is said: "API token", "Recipe", "Paperboat".
+  const actor = (event: ActivityEvent) => {
+    const name = actorName(event, me?.id, place.memberNames)
+    return !place.personal
+      ? name
+      : name === "You"
+        ? undefined
+        : ({ "You (API token)": "API token", "You (recipe)": "Recipe" }[name] ?? name)
+  }
   return (
     <>
       <LogTable
@@ -49,7 +65,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
         }}
         columns={[
           { title: "Time", className: "w-36", bar: "w-24", info },
-          { title: "Actor", className: "hidden w-[22%] sm:table-cell", bar: "w-28" },
+          !place.personal && { title: "Actor", className: "hidden w-[22%] sm:table-cell", bar: "w-28" },
           { title: "Event", bar: "w-48" },
           { title: "Target", className: "hidden w-[18%] md:table-cell", bar: "w-24" },
           showMachine && { title: "Machine", className: "hidden w-[16%] lg:table-cell", bar: "w-20" },
@@ -64,8 +80,8 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
                   {time.relative(event.occurred_at)}
                 </time>
               </td>
-              <td className="hidden truncate sm:table-cell">{actor(event)}</td>
-              <td className={event.action.startsWith("mcp.") ? undefined : "truncate"}>
+              {!place.personal && <td className="hidden truncate sm:table-cell">{actor(event)}</td>}
+              <td className="truncate">
                 {/* The whole row opens the details; links in other cells sit above this button. */}
                 <button
                   type="button"
@@ -77,6 +93,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
                 >
                   {eventPhrase(event)}
                 </button>
+                {place.personal && actor(event) && <span className="text-muted-foreground"> · {actor(event)}</span>}
                 {event.result === "denied" && (
                   <>
                     <Badge variant="destructive" className="ml-2 font-normal">
@@ -124,7 +141,8 @@ function EventDrawer({
   onClose,
 }: {
   event: ActivityEvent
-  actor: string
+  /** Undefined for yourself in the personal workspace. */
+  actor?: string
   place: LogPlace
   onClose: () => void
 }) {
@@ -153,6 +171,8 @@ function EventDrawer({
           "Result",
           event.result === "denied" ? `Denied${event.reason ? `: ${reasonText(event.reason)}` : ""}` : "Allowed",
         ],
+        ["Reason", event.result !== "denied" && event.reason],
+        ...changeLines(event),
         [
           "Target",
           event.target?.name &&
@@ -163,6 +183,13 @@ function EventDrawer({
             ) : (
               event.target.name
             )),
+        ],
+        [
+          "Also about",
+          event.targets
+            ?.map((target) => target.name)
+            .filter(Boolean)
+            .join(", "),
         ],
         ["Machine", event.machine?.name],
         ["IP address", event.ip],

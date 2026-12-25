@@ -35,9 +35,11 @@ admin="${base%%lane_test*}postgres?sslmode=disable"
 # 12 = both; any other non-zero (a setup step under set -e, ssh) proves nothing.
 rc=0
 if [ "${SKEW_CHECK_ONLY:-}" != schema ]; then
+  # An update moves the console and admin panel after the server: the previous ones must work with this server's API.
+  python3 "$dest/head/tools/api_compat.py" "$dest/previous-src/server/docs/openapi.json" "$dest/head/server/docs/openapi.json" | tee "$dest/api-skew.log" || rc=$((rc | 4))
   cd "$dest/head/server"
   PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_PREVIOUS="$dest/previous" PAPERBOAT_TEST_DATABASE_DSN="${base/lane_test\?/$db?}" \
-    nice go test -count=1 -timeout 60m -v -run '^TestE2ECore$' ./internal/app | tee "$dest/skew.log" \
+    nice go test -count=1 -timeout 60m -v -run '^TestE2ECore$' ./ee/e2e | tee "$dest/skew.log" \
     && grep -q -- '^--- PASS: TestE2ECore ' "$dest/skew.log" || rc=$((rc | 4))
 fi
 # Schema skew: the previous release's own server (and pb, edge, relay) on a database migrated by this commit, as
@@ -46,15 +48,15 @@ fi
 sdb="${db%test}schema_test" sdsn="${base/lane_test\?/${db%test}schema_test?}"  # test DSNs must end in _test
 psql "$admin" -qc "drop database if exists \"$sdb\" with (force)" -c "create database \"$sdb\""
 cd "$dest/head/server"
-if PAPERBOAT_DATABASE_DSN="$sdsn" go run ./cmd/paperboat-server migrate; then
+if PAPERBOAT_DATABASE_DSN="$sdsn" go run ./ee/cmd/paperboat-server migrate; then
   cd "$dest/previous-src/server"
   PAPERBOAT_E2E_CORE=1 PAPERBOAT_TEST_DATABASE_DSN="$sdsn" \
-    nice go test -count=1 -timeout 60m -v -run '^TestE2ECore$' ./internal/app | tee "$dest/schema-skew.log" \
+    nice go test -count=1 -timeout 60m -v -run '^TestE2ECore$' ./ee/e2e | tee "$dest/schema-skew.log" \
     && grep -q -- '^--- PASS: TestE2ECore ' "$dest/schema-skew.log" || rc=$((rc | 8))
 else
   echo "schema-skew: migrating to this commit's schema failed" >&2
   rc=$((rc | 8))
 fi
-[ $((rc & 4)) = 0 ] || echo "skew-check: FAIL client skew (previous pb/edge/relay vs this server), see $dest/skew.log" >&2
+[ $((rc & 4)) = 0 ] || echo "skew-check: FAIL client skew (previous pb/edge/relay/console/admin vs this server), see $dest/skew.log and $dest/api-skew.log" >&2
 [ $((rc & 8)) = 0 ] || echo "skew-check: FAIL schema skew (previous server on this commit's schema), see $dest/schema-skew.log" >&2
 exit "$rc"

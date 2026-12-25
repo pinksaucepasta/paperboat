@@ -149,7 +149,7 @@ func (r *rewriter) incomplete(e hujson.Value) bool {
 }
 
 // Internalize turns names into stable IDs for storage: machine:<name> → machine:#<id>,
-// user:<email> → user:#<account>, preview:/tunnel:<name> → preview:/tunnel:#<id>, service:<machine>/<name> →
+// user:<email> → user:#<account>, tunnel:<name> → tunnel:#<id>, service:<machine>/<name> →
 // service:#<id> and service:<machine>/* → service:#<machine id>/*. Names that do not resolve are left as they are
 // (Validate reports them). Stored files survive renames and alias collisions unchanged.
 func Internalize(src []byte, inv Inventory) ([]byte, error) {
@@ -166,7 +166,7 @@ func Internalize(src []byte, inv Inventory) ([]byte, error) {
 			}
 		}
 		if r, ok := x.resources[s]; ok {
-			return r.Kind + ":#" + r.ID, true
+			return "tunnel:#" + r.ID, true
 		}
 		if name, ok := strings.CutPrefix(s, "service:"); ok && name != "*" && !strings.HasPrefix(name, "#") {
 			if machine, all := strings.CutSuffix(name, "/*"); all {
@@ -183,7 +183,7 @@ func Internalize(src []byte, inv Inventory) ([]byte, error) {
 }
 
 // Externalize renders a stored file with current names, dropping references to machines,
-// members, previews, tunnels and services no longer in the workspace; a deny keeps a service that is gone (Service.Gone).
+// members, tunnels and services no longer in the workspace; a deny keeps a service that is gone (Service.Gone).
 func Externalize(src []byte, inv Inventory) ([]byte, error) {
 	x := newIndex(inv)
 	out, _, err := RewriteFunc(src, func(s string, deny bool) (string, bool) {
@@ -195,9 +195,9 @@ func Externalize(src []byte, inv Inventory) ([]byte, error) {
 			m, ok := x.byAccount[id]
 			return "user:" + strings.ToLower(m.Email), ok
 		}
-		if kind, id, ok := strings.Cut(s, ":#"); ok && (kind == "preview" || kind == "tunnel") {
-			_, ok := x.resourceIDs[kind+":"+id]
-			return x.targetLabel(Target{Kind: kind, ID: id}), ok
+		if id, ok := strings.CutPrefix(s, "tunnel:#"); ok {
+			_, ok := x.resourceIDs[id]
+			return x.targetLabel(Target{Kind: "tunnel", ID: id}), ok
 		}
 		if id, ok := strings.CutPrefix(s, "service:#"); ok {
 			if machine, all := strings.CutSuffix(id, "/*"); all {
@@ -210,6 +210,21 @@ func Externalize(src []byte, inv Inventory) ([]byte, error) {
 		return s, true
 	})
 	return out, err
+}
+
+// NamedAccounts lists the accounts a stored file names; ok is false when the file does not parse or names a member by
+// email, which only the whole member list resolves.
+func NamedAccounts(src []byte) (accounts []string, ok bool) {
+	ok = true
+	_, _, err := RewriteFunc(src, func(s string, _ bool) (string, bool) {
+		if account, id := strings.CutPrefix(s, "user:#"); id {
+			accounts = append(accounts, account)
+		} else if strings.HasPrefix(s, "user:") {
+			ok = false
+		}
+		return s, true
+	})
+	return accounts, ok && err == nil
 }
 
 // LosesDeny reports whether a deny of a stored file names a service inv no longer knows, which Externalize would drop.

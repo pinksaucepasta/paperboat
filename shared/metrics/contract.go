@@ -18,7 +18,7 @@ const (
 )
 
 var (
-	routeKinds       = []string{"preview_public_https_wss", "tunnel_https_wss", "tunnel_tcp", "tunnel_udp", "tunnel_private_tcp"}
+	routeKinds       = []string{"tunnel_https_wss", "tunnel_tcp", "tunnel_udp", "tunnel_private_tcp"}
 	operationOutcome = []string{"success", "failed", "canceled"}
 	requestOutcome   = []string{"success", "rejected", "failed", "canceled"}
 	healthStatuses   = []string{"unknown", "ready", "degraded", "down", "not_applicable"}
@@ -57,9 +57,3 @@ func ContractDescriptors() []Descriptor {
 
 // cloneStrings returns an independent copy of values.
 func cloneStrings(values []string) []string { return append([]string(nil), values...) }
-
-// PreviewAllocationOutcomes returns the outcome label values of the preview
-// allocation counter, one vocabulary for the edge and the control plane.
-func PreviewAllocationOutcomes() []string {
-	return []string{"success", "failed", "rejected", "canceled", "expired"}
-}

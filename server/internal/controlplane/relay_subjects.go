@@ -125,12 +125,18 @@ func storeRelaySubjects(ctx context.Context, tx *sql.Tx, node, epoch string, gen
 	return err
 }
 
+// relayFloor is the first grant generation the relays accept from identity n: its relay revocation generation, or one
+// above every grant it holds once a team they depend on is lost (relay_teams, migration 1024). A login in use renews
+// within 25 minutes, so one whose team sign-in or team plan merely ran out keeps its connections until it has its next grant.
+const relayFloor = `CASE WHEN n.relay_teams<>'{}' AND paperboat.relay_team_lost(n.user_id,n.endpoint_id,n.relay_teams,'30 minutes')
+ THEN greatest(n.config_generation,n.relay_revocation_generation)+1 ELSE n.relay_revocation_generation END`
+
 // relayRevocationsByGeneration serves a relay that sent generations with its list (no subjects_digest): one query
 // for the whole list, revoking a subject at its identity's relay revocation generation when that is above the
 // subject's generation, or at generation+1 when no identity is eligible for this node's pool.
 func relayRevocationsByGeneration(ctx context.Context, q relayQueryer, node string, set relaySubjectSet) ([]relayRevocation, error) {
 	revoked := []relayRevocation{}
-	rows, err := q.QueryContext(ctx, `SELECT s.account_id,s.endpoint_id,coalesce(n.relay_revocation_generation,s.generation+1) FROM jsonb_to_recordset($2::jsonb) AS s(account_id text,endpoint_id text,generation bigint) LEFT JOIN paperboat.peer_network_identities n ON n.user_id=s.account_id AND n.endpoint_id=s.endpoint_id AND paperboat.node_pool_eligible($1,s.account_id,'relay') WHERE coalesce(n.relay_revocation_generation,s.generation+1)>s.generation ORDER BY s.account_id,s.endpoint_id`, node, set.json)
+	rows, err := q.QueryContext(ctx, `SELECT account_id,endpoint_id,floor FROM (SELECT s.account_id,s.endpoint_id,s.generation,coalesce(`+relayFloor+`,s.generation+1) AS floor FROM jsonb_to_recordset($2::jsonb) AS s(account_id text,endpoint_id text,generation bigint) LEFT JOIN paperboat.peer_network_identities n ON n.user_id=s.account_id AND n.endpoint_id=s.endpoint_id AND paperboat.node_pool_eligible($1,s.account_id,'relay')) f WHERE floor>generation ORDER BY account_id,endpoint_id`, node, set.json)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +161,7 @@ func relayMinGenerations(ctx context.Context, q relayQueryer, node string, set r
 	revoked := []relayRevocation{}
 	rows, err := q.QueryContext(ctx, `WITH s AS MATERIALIZED (SELECT account_id,endpoint_id FROM jsonb_to_recordset($2::jsonb) AS s(account_id text,endpoint_id text)),
  eligible AS MATERIALIZED (SELECT paperboat.relay_eligible_accounts($1,ARRAY(SELECT account_id FROM s)) AS account_id)
- SELECT q.account_id,q.endpoint_id,q.min_generation FROM (SELECT s.account_id,s.endpoint_id,CASE WHEN n.user_id IS NULL THEN $3::bigint WHEN s.account_id IN (SELECT account_id FROM eligible) THEN n.relay_revocation_generation ELSE greatest(n.config_generation,n.relay_revocation_generation)+1 END AS min_generation FROM s LEFT JOIN paperboat.peer_network_identities n ON n.user_id=s.account_id AND n.endpoint_id=s.endpoint_id) q WHERE q.min_generation>$4 ORDER BY q.account_id,q.endpoint_id`, node, set.json, int64(math.MaxInt64), int64(relayFirstGeneration))
+ SELECT q.account_id,q.endpoint_id,q.min_generation FROM (SELECT s.account_id,s.endpoint_id,CASE WHEN n.user_id IS NULL THEN $3::bigint WHEN s.account_id IN (SELECT account_id FROM eligible) THEN `+relayFloor+` ELSE greatest(n.config_generation,n.relay_revocation_generation)+1 END AS min_generation FROM s LEFT JOIN paperboat.peer_network_identities n ON n.user_id=s.account_id AND n.endpoint_id=s.endpoint_id) q WHERE q.min_generation>$4 ORDER BY q.account_id,q.endpoint_id`, node, set.json, int64(math.MaxInt64), int64(relayFirstGeneration))
 	if err != nil {
 		return nil, err
 	}

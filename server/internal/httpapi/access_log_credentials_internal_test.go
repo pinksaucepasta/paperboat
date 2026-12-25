@@ -65,7 +65,7 @@ func TestCredentialLogEmptyWithoutCredentials(t *testing.T) {
 // The ticket end line names its terminal session, so a browser terminal's tickets can be told apart (G-10).
 func TestAccessLogNamesTerminalSession(t *testing.T) {
 	var buf bytes.Buffer
-	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/terminal-sessions/{session_id}/browser-ticket", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("GET /v1/tunnels/{tunnel_id}", func(http.ResponseWriter, *http.Request) {})

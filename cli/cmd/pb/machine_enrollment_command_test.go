@@ -7,7 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/spf13/cobra"
 )
 
 func TestMachineAddJSONCarriesOneTokenForBothInstallers(t *testing.T) {
@@ -97,5 +101,38 @@ func TestMachineAddWorkspaceFlagMakesTheTokenForThatWorkspace(t *testing.T) {
 	}
 	if got["workspace"] != "myteam" {
 		t.Fatalf("enrollment body = %v, want workspace myteam", got)
+	}
+}
+
+// A person at a terminal is told when the printed command has added its machine.
+func TestMachineAddWaitsAndSaysWhenTheMachineJoined(t *testing.T) {
+	looks := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/client-configuration":
+			writeAPIData(t, w, map[string]string{"version": "1", "machines_url": "https://console.example.test/machines", "installer_base_url": "https://install.example.test"})
+		case "/v1/machine-enrollments":
+			writeAPIData(t, w, map[string]any{"id": "ume_one", "bootstrap_token": "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "expires_at": time.Now().Add(time.Hour)})
+		case "/v1/machine-enrollments/ume_one":
+			looks++
+			state := "awaiting_bootstrap"
+			if looks > 1 {
+				state = "ready"
+			}
+			writeAPIData(t, w, map[string]string{"state": state, "requested_alias": "build-box"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	previousTerminal, previousPoll := confirmInputIsTerminal, machineJoinPoll
+	confirmInputIsTerminal, machineJoinPoll = func(*cobra.Command) bool { return true }, time.Millisecond
+	t.Cleanup(func() { confirmInputIsTerminal, machineJoinPoll = previousTerminal, previousPoll })
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	writeTestProfile(t, dir, path, server.URL)
+	var output bytes.Buffer
+	if code := run(context.Background(), []string{"--config", path, "machine", "add"}, &output, &output); code != 0 || looks != 2 || !strings.Contains(output.String(), "build-box joined. Connect with: pb connect build-box") {
+		t.Fatalf("exit=%d looks=%d output=%q", code, looks, output.String())
 	}
 }

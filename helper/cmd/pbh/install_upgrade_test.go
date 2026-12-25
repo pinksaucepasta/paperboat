@@ -23,7 +23,7 @@ func TestInstallUpgradeRetainsProtectedSettingsWithoutRepeatingFlags(t *testing.
 		t.Skip("installer Docker executable required")
 	}
 	dir := filepath.Join(t.TempDir(), "protected")
-	cfg := selfhost.Config{Name: "original-node", EndpointHost: "203.0.113.10", Listen: "127.0.0.1:38443", PreviewDomain: "preview.example.test", TunnelDomain: "tunnel.example.test", RuntimeDomain: "runtime.example.test", Components: []selfhost.Component{
+	cfg := selfhost.Config{Name: "original-node", EndpointHost: "203.0.113.10", Listen: "127.0.0.1:38443", TunnelDomain: "tunnel.example.test", RuntimeDomain: "runtime.example.test", Components: []selfhost.Component{
 		{Capability: "relay", TCPPort: 31445, QUICPort: 31446, Region: "original-region", FailureDomain: "original-domain"},
 		{Capability: "tunnel", TCPPort: 31443, QUICPort: 31444, Region: "original-region", FailureDomain: "original-domain"},
 	}}
@@ -34,7 +34,7 @@ func TestInstallUpgradeRetainsProtectedSettingsWithoutRepeatingFlags(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"install", "--no-service", "--state-dir", dir, "--relay-image", "example.test/relay:next", "--edge-image", "example.test/edge:next"}
+	args := []string{"install", "--no-service", "--state-dir", dir, "--relay-image", "example.test/relay:next" + testDigest, "--edge-image", "example.test/edge:next" + testDigest}
 	if err := run(context.Background(), args, io.Discard); err != nil {
 		t.Fatalf("upgrade rejected existing installation: %v", err)
 	}
@@ -47,10 +47,10 @@ func TestInstallUpgradeRetainsProtectedSettingsWithoutRepeatingFlags(t *testing.
 		t.Fatal("upgrade replaced protected TLS identity")
 	}
 	images, err := containers.LoadImages(dir)
-	if err != nil || images.Relay != "example.test/relay:next" || images.Edge != "example.test/edge:next" {
+	if err != nil || images.Relay != "example.test/relay:next"+testDigest || images.Edge != "example.test/edge:next"+testDigest {
 		t.Fatal("upgrade did not select new configured images")
 	}
-	args = append(args, "--name", "replacement-name")
+	args = append(args, "--endpoint-host", "203.0.113.99")
 	if err := run(context.Background(), args, io.Discard); err == nil {
 		t.Fatal("image upgrade accepted a conflicting installation identity")
 	}

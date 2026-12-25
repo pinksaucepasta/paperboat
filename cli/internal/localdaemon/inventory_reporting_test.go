@@ -23,7 +23,7 @@ func TestInventoryCompletionOutageRetainsProjectionAndReportsOncePerOwner(t *tes
 		switch r.URL.Path {
 		case "/v1/machines":
 			_, _ = w.Write([]byte(`{"data":{"items":[{"id":"machine_1","alias":"studio","environment_id":"environment_1"}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`))
-		case "/v1/previews":
+		case "/v1/tunnels":
 			_, _ = w.Write([]byte(`{"data":{"items":[]}}`))
 		case "/v1/terminal-sessions":
 			if outage.Load() {

@@ -106,6 +106,9 @@ func (w *CertificateWorker) Reconcile(ctx context.Context, limit int) (int, erro
 		result, ensureErr := w.coordinator.Ensure(ctx, domain)
 		finishStage(ensureErr)
 		if ensureErr != nil {
+			if attemptCutOff(ctx, ensureErr) {
+				return changed, ensureErr
+			}
 			failureCode := certificateFailureCode(ensureErr)
 			if failureCode == "" {
 				failureCode = "certificate_issuance_failed"
@@ -164,91 +167,6 @@ func (w *CertificateWorker) Reconcile(ctx context.Context, limit int) (int, erro
 					w.emitTelemetry(ctx, row.ID, certificate.ID, "redistribute", "failed", now.Add(time.Minute))
 					continue
 				}
-				return changed, err
-			}
-		}
-		w.emitTelemetry(ctx, row.ID, certificate.ID, certificateOperation(row.CertificateReference.Valid), "success", time.Time{})
-		changed++
-	}
-	remaining := limit - changed
-	if remaining <= 0 {
-		return changed, nil
-	}
-	previewRows, err := w.db.Queries().ListDuePreviewCertificateDomainsV1(ctx, dbsqlc.ListDuePreviewCertificateDomainsV1Params{Now: now, RowLimit: int32(remaining)})
-	if err != nil {
-		return changed, err
-	}
-	for _, row := range previewRows {
-		if err := ctx.Err(); err != nil {
-			return changed, err
-		}
-		lease, err := w.db.Queries().GetPreviewLeaseForReconciliationV1(ctx, row.PreviewID)
-		if err != nil {
-			return changed, err
-		}
-		edges, err := w.db.Queries().ListReadyPreviewCertificateEdgesV1(ctx, dbsqlc.ListReadyPreviewCertificateEdgesV1Params{DomainID: row.ID, Now: now})
-		if err != nil {
-			return changed, err
-		}
-		source, err := w.sourceExpiry(ctx, row.WorkspaceDomainID)
-		if err != nil {
-			return changed, err
-		}
-		domain, err := previewCertificateDomainWithConfig(row, lease, edges, now, source, w.issuerName)
-		if err != nil {
-			return changed, err
-		}
-		if rebound, err := w.coordinator.RebindPreviewCertificate(ctx, domain, now); err != nil {
-			if expectedCertificateDeferral(err) {
-				changed++
-				w.emitTelemetry(ctx, row.ID, "", "replace", "deferred", now.Add(time.Minute))
-				continue
-			}
-			return changed, err
-		} else if rebound {
-			w.emitTelemetry(ctx, row.ID, "", "replace", "success", time.Time{})
-			changed++
-			continue
-		}
-		finishStage := certificateWorkerStage(ctx, "ensure")
-		result, ensureErr := w.coordinator.Ensure(ctx, domain)
-		finishStage(ensureErr)
-		if ensureErr != nil {
-			if soleWrappedCertificateOutcome(ensureErr, tunnelcert.ErrCertificateNotReady) {
-				changed++
-				w.emitTelemetry(ctx, row.ID, "", certificateOperation(row.CertificateReference.Valid), "deferred", now.Add(time.Minute))
-				continue
-			}
-			if failureCode := certificateFailureCode(ensureErr); failureCode != "" {
-				markErr := w.recordPreviewCertificateFailure(ctx, row, failureCode, now)
-				if markErr != nil && !isSolePostgresNoRows(markErr) {
-					return changed, errors.Join(ensureErr, markErr)
-				}
-				workers.IterationFailure(ctx, "certificate_reconciliation", "certificate_resource_failed", ensureErr)
-				changed++
-				w.emitTelemetry(ctx, row.ID, "", certificateOperation(row.CertificateReference.Valid), "failed", now.Add(time.Minute))
-				continue
-			}
-			w.emitTelemetry(ctx, row.ID, "", certificateOperation(row.CertificateReference.Valid), "failed", now.Add(time.Minute))
-			return changed, ensureErr
-		}
-		domain, err = w.coordinator.RefreshPreviewIssuanceTarget(ctx, domain, w.now().UTC())
-		if err != nil {
-			return changed, err
-		}
-		certificate, found, currentErr := w.coordinator.CurrentCertificateForDomain(ctx, domain)
-		if currentErr != nil {
-			return changed, currentErr
-		}
-		if !found || certificate.State != tunnelcert.StateActive || certificate.CertificateReference != result.Certificate.Reference || certificate.CertificateGeneration == 0 || certificate.Target().Key() != domain.Target().Key() {
-			return changed, tunnelcert.ErrGenerationConflict
-		}
-		if result.Issued {
-			err = w.coordinator.CommitPreviewDomainCertificateReady(ctx, row.AccountID, row.ID, row.PreviewID, domain.PreviewGeneration, domain.Generation, certificate, w.now().UTC())
-			if isSolePostgresNoRows(err) {
-				return changed, tunnelcert.ErrGenerationConflict
-			}
-			if err != nil {
 				return changed, err
 			}
 		}
@@ -335,60 +253,6 @@ func (w *CertificateWorker) RequestExactLeaf(ctx context.Context, nodeID, proces
 		} else {
 			domain.RenewalDue = copyDue(active.ExpiresAt, source, now)
 		}
-		if _, ensureErr := w.coordinator.Ensure(ctx, domain); ensureErr != nil {
-			return ensureErr
-		}
-		return nil
-	}
-	previewRows, err := w.db.Queries().ListOnDemandPreviewDomainsForEdgeV1(ctx, dbsqlc.ListOnDemandPreviewDomainsForEdgeV1Params{Now: now, EdgeNodeID: nodeID, EdgeProcessEpoch: processEpoch, RowLimit: 256})
-	if err != nil {
-		return err
-	}
-	for _, row := range previewRows {
-		parent, parentWildcard, normalizeErr := tunnelcert.NormalizeHostname(row.Hostname)
-		if normalizeErr != nil || !parentWildcard || parent != row.Hostname || !tunnelcert.OneLabelUnderWildcard(host, parent) {
-			continue
-		}
-		lease, leaseErr := w.db.Queries().GetPreviewLeaseForReconciliationV1(ctx, row.PreviewID)
-		if leaseErr != nil {
-			return leaseErr
-		}
-		edge, edgeErr := w.db.Queries().ListReadyPreviewCertificateEdgesV1(ctx, dbsqlc.ListReadyPreviewCertificateEdgesV1Params{DomainID: row.ID, Now: now})
-		if edgeErr != nil {
-			return edgeErr
-		}
-		var target dbsqlc.ListReadyPreviewCertificateEdgesV1Row
-		foundTarget := false
-		for _, candidate := range edge {
-			if candidate.EdgeNodeID == nodeID && candidate.EdgeProcessEpoch == processEpoch {
-				target = candidate
-				foundTarget = true
-				break
-			}
-		}
-		if !foundTarget {
-			continue
-		}
-		source, sourceErr := w.sourceExpiry(ctx, row.WorkspaceDomainID)
-		if sourceErr != nil {
-			return sourceErr
-		}
-		domain, domainErr := previewCertificateDomainWithConfig(row, lease, []dbsqlc.ListReadyPreviewCertificateEdgesV1Row{target}, now, source, w.issuerName)
-		if domainErr != nil {
-			return domainErr
-		}
-		domain.LeafHostname = host
-		domain.AllowOnDemandFallback = false
-		if rebound, rebindErr := w.coordinator.RebindPreviewCertificate(ctx, domain, now); rebindErr != nil {
-			return rebindErr
-		} else if rebound {
-			return nil
-		}
-		active, activeFound, activeErr := w.coordinator.CurrentCertificateForDomain(ctx, domain)
-		if activeErr != nil {
-			return activeErr
-		}
-		domain.RenewalDue = !activeFound || copyDue(active.ExpiresAt, source, now)
 		if _, ensureErr := w.coordinator.Ensure(ctx, domain); ensureErr != nil {
 			return ensureErr
 		}
@@ -520,28 +384,6 @@ func certificateDomainWithConfig(row dbsqlc.TunnelDomain, edges []dbsqlc.ListRea
 	return tunnelcert.Domain{ID: row.ID, AccountID: row.AccountID, TunnelID: row.TunnelID, TargetKind: tunnelcert.TargetDurableRoute, RouteID: row.RouteID, Hostname: row.Hostname, ChallengeReference: row.OwnershipChallengeReference, Generation: uint64(row.Generation), Strategy: strategy, CAAState: row.CaaState, CertificateReference: row.CertificateReference.String, CertificateGeneration: 0, RenewalDue: !row.CertificateExpiresAt.Valid || copyDue(row.CertificateExpiresAt.Time, source, now), AllowOnDemandFallback: onDemandPolicy, EdgeTargets: targets, Issuer: issuerName, WorkspaceDomainID: row.WorkspaceDomainID.String}, nil
 }
 
-func previewCertificateDomainWithConfig(row dbsqlc.PreviewDomain, lease dbsqlc.PreviewLease, edges []dbsqlc.ListReadyPreviewCertificateEdgesV1Row, now time.Time, source sql.NullTime, issuerName string) (tunnelcert.Domain, error) {
-	strategy, err := certificateStrategy(row.CertificateStrategy)
-	if err != nil {
-		return tunnelcert.Domain{}, err
-	}
-	if row.PreviewGeneration <= 0 || row.Generation <= 0 || lease.ID != row.PreviewID || lease.AccountID != row.AccountID || lease.Generation != row.PreviewGeneration || lease.TerminalState != "active" {
-		return tunnelcert.Domain{}, fmt.Errorf("%w: preview lease generation is stale", tunnelcert.ErrGenerationConflict)
-	}
-	expiresAt := lease.LeaseDeadline
-	if lease.UserDeadline.Valid && lease.UserDeadline.Time.Before(expiresAt) {
-		expiresAt = lease.UserDeadline.Time
-	}
-	if !expiresAt.After(now) {
-		return tunnelcert.Domain{}, tunnelcert.ErrCertificateRevoked
-	}
-	targets := make([]tunnelcert.EdgeTarget, 0, len(edges))
-	for _, edge := range edges {
-		targets = append(targets, tunnelcert.EdgeTarget{NodeID: edge.EdgeNodeID, ProcessEpoch: edge.EdgeProcessEpoch, Generation: uint64(edge.AttachmentGeneration)})
-	}
-	return tunnelcert.Domain{ID: row.ID, AccountID: row.AccountID, TargetKind: tunnelcert.TargetPreviewLease, PreviewID: row.PreviewID, PreviewGeneration: uint64(row.PreviewGeneration), PreviewOwnerMachineID: lease.OwnerMachineID, PreviewOwnerSessionID: lease.OwnerSessionID, PreviewState: "active", PreviewExpiresAt: expiresAt.UTC(), Hostname: row.Hostname, ChallengeReference: row.OwnershipChallengeReference, Generation: uint64(row.Generation), Strategy: strategy, CAAState: row.CaaState, CertificateReference: row.CertificateReference.String, RenewalDue: row.CertificateState != "ready" || !row.CertificateExpiresAt.Valid || copyDue(row.CertificateExpiresAt.Time, source, now), AllowOnDemandFallback: strategy == tunnelcert.StrategyOnDemandLeaf, EdgeTargets: targets, Issuer: issuerName, WorkspaceDomainID: row.WorkspaceDomainID.String}, nil
-}
-
 func certificateStrategy(value string) (tunnelcert.Strategy, error) {
 	switch value {
 	case "managed", string(tunnelcert.StrategyDelegatedDNS01):
@@ -561,28 +403,6 @@ func certificateStrategy(value string) (tunnelcert.Strategy, error) {
 func (w *CertificateWorker) markDomainCertificateFailure(ctx context.Context, row dbsqlc.TunnelDomain, failureCode string, now, retryAt time.Time) error {
 	_, err := w.db.Queries().MarkTunnelDomainCertificateFailureV1(ctx, dbsqlc.MarkTunnelDomainCertificateFailureV1Params{Now: sql.NullTime{Time: now, Valid: true}, FailureCode: sql.NullString{String: failureCode, Valid: true}, RetryAt: sql.NullTime{Time: retryAt, Valid: true}, DomainID: row.ID, ExpectedGeneration: row.Generation})
 	return err
-}
-
-func (w *CertificateWorker) recordPreviewCertificateFailure(ctx context.Context, row dbsqlc.PreviewDomain, failureCode string, now time.Time) error {
-	state := previewCertificateStateAfterFailure(row, now)
-	_, err := w.db.Queries().ApplyPreviewDomainCertificateObservationV1(ctx, dbsqlc.ApplyPreviewDomainCertificateObservationV1Params{CertificateState: state, CertificateReference: row.CertificateReference, CertificateExpiresAt: row.CertificateExpiresAt, Now: sql.NullTime{Time: now, Valid: true}, FailureCode: sql.NullString{String: failureCode, Valid: true}, CaaState: row.CaaState, DomainID: row.ID, AccountID: row.AccountID, PreviewID: row.PreviewID, ExpectedGeneration: row.Generation})
-	return err
-}
-
-// previewCertificateStateAfterFailure is the state a preview domain takes when an attempt on its certificate
-// fails. A certificate that is ready and still has life keeps serving: only a ready domain is published to the
-// edge (ingressprojection/preview_ingress.go), so flipping it to renewing over an edge that was unreachable for
-// a moment took the live public preview down after a control outage (F21-17, staging 2026-11-13). The failure
-// code is still recorded, and the due query retries it after its cooldown.
-func previewCertificateStateAfterFailure(row dbsqlc.PreviewDomain, now time.Time) string {
-	switch {
-	case row.CertificateState == "ready" && row.CertificateReference.Valid && row.CertificateExpiresAt.Valid && row.CertificateExpiresAt.Time.After(now):
-		return "ready"
-	case row.CertificateReference.Valid:
-		return "renewing"
-	default:
-		return "failed"
-	}
 }
 
 func certificateFailureCode(err error) string {
@@ -636,6 +456,12 @@ func certificateRetryAt(now time.Time, failures int32, err error) time.Time {
 		}
 	}
 	return now.Add(delay)
+}
+
+// attemptCutOff: our own database went away or this server is stopping. That says nothing about the certificate, so
+// it is no failed attempt with a retry delay: the next pass does it again.
+func attemptCutOff(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || errors.Is(err, db.ErrConnectionLost)
 }
 
 func expectedCertificateDeferral(err error) (expected bool) {

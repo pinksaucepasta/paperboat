@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/udplink"
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 	"github.com/pinksaucepasta/paperboat/shared/udpflow"
@@ -37,6 +38,8 @@ var (
 	ErrNoAccess = errors.New("no access rule allows this port")
 	// ErrBlocked is ErrNoAccess when a deny rule covers the host, by whichever route it is reached.
 	ErrBlocked = fmt.Errorf("%w: an access rule blocks it", ErrNoAccess)
+	// ErrSignInDue is ErrNoAccess when only the team's SSO sign-in is missing.
+	ErrSignInDue = fmt.Errorf("%w: the team's SSO sign-in is due", ErrNoAccess)
 	// ErrOffline: the publishing machine could not be reached.
 	ErrOffline = errors.New("the publishing machine is offline or unreachable")
 	// ErrNotAnswering: the publishing machine could not reach the address: refused, timed out or unreachable.
@@ -70,6 +73,8 @@ func (r *Refusal) DiagnosticStage() string {
 // Title is the refusal in a few words, for a page's heading.
 func (r *Refusal) Title() string {
 	switch r.Err {
+	case ErrSignInDue:
+		return "Sign in with your company's SSO"
 	case ErrNoAccess, ErrBlocked:
 		return "No access"
 	case ErrOffline:
@@ -408,6 +413,9 @@ func (r *Router) open(ctx context.Context, target Target, machine, host string, 
 
 // explain is a failed dial as the Refusal to show, or err itself when no known reason applies.
 func explain(err error, target Target, machine, host string, port uint16) error {
+	if due := SignInDue(err); due != nil {
+		return due
+	}
 	where := "port " + strconv.Itoa(int(port)) + " of " + host
 	for _, known := range []struct {
 		err     error
@@ -428,6 +436,15 @@ func explain(err error, target Target, machine, host string, port uint16) error 
 		}
 	}
 	return err
+}
+
+// SignInDue is err as a refusal that says what to do when the server refused the grant for the team's SSO sign-in only, else nil.
+func SignInDue(err error) error {
+	var refused *api.APIError
+	if !errors.As(err, &refused) || refused.Code != api.TeamSSORequiredCode {
+		return nil
+	}
+	return &Refusal{Err: ErrSignInDue, Message: api.PublicMessage(api.TeamSSORequiredCode), cause: err}
 }
 
 // exitRefusal is a request the selected exit node cannot carry.

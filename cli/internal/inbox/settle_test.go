@@ -40,6 +40,23 @@ func TestUninstallRemovesAnEmptyInboxAndKeepsOneWithFiles(t *testing.T) {
 	}
 }
 
+// The folder around the Inbox is the user's: an empty Downloads stays.
+func TestUninstallLeavesDownloads(t *testing.T) {
+	inbox := filepath.Join(t.TempDir(), "Downloads", "Paperboat")
+	if err := os.MkdirAll(inbox, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if kept := Settle([]string{inbox}); len(kept) != 0 {
+		t.Fatalf("empty Inbox kept: %v", kept)
+	}
+	if _, err := os.Stat(filepath.Dir(inbox)); err != nil {
+		t.Fatalf("Downloads: %v", err)
+	}
+	if _, err := os.Stat(inbox); !os.IsNotExist(err) {
+		t.Fatalf("empty Inbox left behind: %v", err)
+	}
+}
+
 // Each kind of non-user file is removed with the Inbox; each kind of user file keeps it (coordinator list 2026-12-01).
 func TestInboxRuleClassifiesEachKindOfFile(t *testing.T) {
 	clutter := []string{".DS_Store", "._report.pdf", ".localized", "Icon\r", "desktop.ini", "Thumbs.db", ".paperboat-receipts.json", ".paperboat-receipts.lock", ".paperboat-transfer-transfer_0f8e2c1a-9b3d-4e5f-a617-28394a5b6c7d.part", "..paperboat-receipts.json5577006791947779410", ".paperboat-0123456789abcdef0123456789abcdef", ".paperboat-inbox-probe-123", ".paperboat-delivery-0123456789abcdef", ".paperboat-receipts.json.rejected-1733035200000000000"}

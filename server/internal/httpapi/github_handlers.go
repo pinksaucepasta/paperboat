@@ -31,8 +31,8 @@ func githubOAuthStart(authService *auth.Service, service *pbgithub.Service) http
 	type request struct {
 		RedirectURI string `json:"redirect_uri"`
 		ReturnTo    string `json:"return_to"`
-		// SwitchAccount opens GitHub's account picker: connect another account, or replace one GitHub refuses.
-		SwitchAccount bool `json:"switch_account"`
+		// AccountID finishes or repairs an account already connected; without it another one is added.
+		AccountID string `json:"account_id"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body request
@@ -54,9 +54,12 @@ func githubOAuthStart(authService *auth.Service, service *pbgithub.Service) http
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		url, err := service.ConnectURL(r.Context(), p.User.ID, state, body.RedirectURI, body.SwitchAccount)
+		url, err := service.ConnectURL(r.Context(), p.User.ID, state, body.RedirectURI, body.AccountID)
 		if errors.Is(err, pbgithub.ErrClientNotConfigured) {
 			writeError(w, r, http.StatusServiceUnavailable, "provider_unavailable", "GitHub OAuth is not configured.", err)
+			return
+		}
+		if writeGitHubAccountRefusal(w, r, err) {
 			return
 		}
 		if err != nil {
@@ -94,7 +97,7 @@ func githubOAuthCallback(authService *auth.Service, service *pbgithub.Service) h
 			body.RedirectURI = service.DefaultCallbackURL()
 		}
 		returnTo := gitHubReturnTo(r)
-		status, err := service.CompleteConnect(r.Context(), p.User.ID, body.State, body.Code, body.RedirectURI)
+		connection, err := service.CompleteConnect(r.Context(), p.User.ID, body.State, body.Code, body.RedirectURI)
 		if err != nil {
 			writeGitHubOAuthFailure(w, r, err)
 			return
@@ -102,9 +105,9 @@ func githubOAuthCallback(authService *auth.Service, service *pbgithub.Service) h
 		authService.ClearOAuthStateCookie(w)
 		setGitHubReturnTo(w, "")
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: struct {
-			pbgithub.Status
+			pbgithub.Connection
 			ReturnTo string `json:"return_to,omitempty"`
-		}{status, returnTo}})
+		}{connection, returnTo}})
 	}
 }
 
@@ -154,8 +157,8 @@ func gitHubReturnTo(r *http.Request) string {
 	return path
 }
 
-// githubDisconnect revokes the user's stored GitHub authorization. The OAuth grant itself stays
-// listed in the user's GitHub settings until they remove it there.
+// githubDisconnect forgets one of the person's GitHub accounts. The OAuth grant itself stays listed in that account's
+// GitHub settings until they remove it there.
 func githubDisconnect(service *pbgithub.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
@@ -163,9 +166,8 @@ func githubDisconnect(service *pbgithub.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		status, err := service.Disconnect(r.Context(), p.User.ID)
-		if expectedHTTPErrorOnly(err, pbgithub.ErrConnectionInUse) {
-			writeError(w, r, http.StatusConflict, "github_connection_in_use", "Config sync uses this GitHub connection. Turn off config sync first.")
+		status, err := service.Disconnect(r.Context(), p.User.ID, r.PathValue("account_id"))
+		if writeGitHubAccountRefusal(w, r, err) {
 			return
 		}
 		if err != nil {
@@ -174,6 +176,20 @@ func githubDisconnect(service *pbgithub.Service) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: status})
 	}
+}
+
+// writeGitHubAccountRefusal answers what the person can change about their GitHub accounts.
+func writeGitHubAccountRefusal(w http.ResponseWriter, r *http.Request, err error) bool {
+	var inUse pbgithub.ConnectionInUseError
+	switch {
+	case errors.As(err, &inUse):
+		writeError(w, r, http.StatusConflict, "github_connection_in_use", "A machine syncs with "+inUse.Repository+" through this GitHub account. Choose another repository for it or turn off its config sync first.")
+	case expectedHTTPErrorOnly(err, pbgithub.ErrAccountNotFound):
+		writeError(w, r, http.StatusNotFound, "github_account_not_found", "This GitHub account is not connected.")
+	default:
+		return false
+	}
+	return true
 }
 
 func writeGitHubOAuthFailure(w http.ResponseWriter, r *http.Request, err error) {
@@ -227,22 +243,20 @@ func githubRepositories(service *pbgithub.Service) http.HandlerFunc {
 			writeError(w, r, 400, "invalid_inventory_query", "Use cursor and limit between 1 and 100.")
 			return
 		}
-		repos, next, err := service.RepositoryInventory(r.Context(), p.User.ID, r.URL.Query().Get("cursor"), query.Limit, false)
+		page, err := service.RepositoryInventory(r.Context(), p.User.ID, r.URL.Query().Get("cursor"), query.Limit, false)
 		switch {
-		case writeGitHubAppNotInstalled(w, r, err):
-			return
 		case errors.Is(err, pbgithub.ErrNotConnected):
 			writeError(w, r, http.StatusConflict, "github_required", "Connect GitHub before listing repositories.")
 			return
-		case errors.Is(err, pbgithub.ErrMissingScopes):
-			writeError(w, r, http.StatusForbidden, "github_scope_denied", "GitHub authorization is missing required scopes.")
+		case errors.Is(err, pbgithub.ErrRepoNotFound):
+			writeError(w, r, http.StatusBadRequest, "invalid_inventory_query", "This cursor is not valid. Start again without one.")
 			return
 		case err != nil:
 			writeError(w, r, http.StatusServiceUnavailable, "provider_unavailable", "GitHub repositories could not be loaded.", err)
 			return
 		}
-		out := make([]repositoryResponse, 0, len(repos))
-		for _, repo := range repos {
+		out := make([]repositoryResponse, 0, len(page.Items))
+		for _, repo := range page.Items {
 			out = append(out, repositoryResponse{
 				Owner:         repo.Owner,
 				Name:          repo.Name,
@@ -253,35 +267,7 @@ func githubRepositories(service *pbgithub.Service) http.HandlerFunc {
 				Private:       repo.Private,
 			})
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": out, "next_cursor": next}})
-	}
-}
-
-func githubProvisionConfigRepo(service *pbgithub.Service) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		p, ok := principalFromContext(r.Context())
-		if !ok {
-			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
-			return
-		}
-		repo, err := service.ProvisionConfigRepo(r.Context(), p.User.ID, r.Header.Get("Idempotency-Key"))
-		switch {
-		case writeGitHubAppNotInstalled(w, r, err):
-			return
-		case errors.Is(err, pbgithub.ErrIdempotencyKeyRequired):
-			writeError(w, r, http.StatusBadRequest, "idempotency_key_required", "Idempotency-Key header is required.")
-			return
-		case errors.Is(err, pbgithub.ErrNotConnected):
-			writeError(w, r, http.StatusConflict, "github_required", "Connect GitHub before provisioning the config repository.")
-			return
-		case errors.Is(err, pbgithub.ErrMissingScopes):
-			writeError(w, r, http.StatusForbidden, "github_scope_denied", "GitHub authorization is missing required scopes.")
-			return
-		case err != nil:
-			writeError(w, r, http.StatusServiceUnavailable, "provider_unavailable", "GitHub config repository provisioning failed.", err)
-			return
-		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: repo})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": out, "next_cursor": page.NextCursor, "failed_accounts": page.Failed}})
 	}
 }
 

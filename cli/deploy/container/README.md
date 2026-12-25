@@ -7,7 +7,7 @@ the only process manager: it checks the state tree, enrolls the machine on the f
 user that started it: root in a stock container, or uid N in a container run with `--user N`. There is no
 separate service account. It also does what a service install gives hostd: it publishes the session owner
 descriptor, runs the session owner as a child and serves hostd's start request for it with the updater's code. Hostd owns managed SSH channels, file
-transfers, previews and live relay or direct streams; the session owner holds the terminal PTYs. There is no in-container updater: a new version is a new
+transfers, temporary tunnels and live relay or direct streams; the session owner holds the terminal PTYs. There is no in-container updater: a new version is a new
 image or binary and a restart.
 
 Any Linux container works: install `pb` with the one-liner (on a machine without systemd it only
@@ -58,7 +58,7 @@ also when `N` has no entry in `/etc/passwd` (set `HOME` to a directory it can wr
   without one. `pb connect` and `pb exec` need neither.
 - **Recipes** (`PB_RECIPE`): the values go to that user's own startup files and config directory instead of `/etc`, so
   other users of the container do not get them.
-- **Updates**: a new image, or the install line run again as that user, then a restart.
+- **Updates**: a new image, or the install command run again as that user, then a restart.
 
 ## Building the image
 

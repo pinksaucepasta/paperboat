@@ -9,7 +9,7 @@ from e2e.platforms import pblogs
 from e2e.platforms.base import LIMIT
 from e2e.platforms.linux import LinuxDevice
 
-# The machine guard's own names (cli/internal/machineguard: darwinAnchor, DefaultStateDir, PreviewPACURL), spelled
+# The machine guard's own names (cli/internal/machineguard: darwinAnchor, DefaultStateDir, TemporaryPACURL), spelled
 # out in LEFTOVERS/PURGE above; rows that read the same state import them from here.
 GUARD_ANCHOR = 'com.apple/000.paperboat-machineguard'
 GUARD_STATE_DIR = '/Library/Application Support/Paperboat/machineguard'
@@ -100,11 +100,9 @@ true
         # /Library/Application Support/Paperboat/bin, linked from /usr/local/bin/pb): an unprivileged run over ssh
         # is refused with the exact `sudo -- ...` command pb prints, so run that for whichever path is there. This
         # serves the cleanup check, a row's own uninstall step (G-26) and ensure_clean; nothing-left is unchanged.
-        return self.sh('if [ -x /usr/local/bin/pb ]; then sudo -n -- /usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" '
-                       '--hostname "$(hostname)" --json; '
+        return self.sh('if [ -x /usr/local/bin/pb ]; then sudo -n -- /usr/local/bin/pb uninstall --yes --json; '
                        'elif [ -x "/Library/Application Support/Paperboat/bin/pb" ]; then '
-                       'sudo -n -- "/Library/Application Support/Paperboat/bin/pb" uninstall --confirmation "UNINSTALL PAPERBOAT" '
-                       '--hostname "$(hostname)" --json; fi', timeout=600)
+                       'sudo -n -- "/Library/Application Support/Paperboat/bin/pb" uninstall --yes --json; fi', timeout=600)
 
     def _kill_processes(self):
         self.sh('sudo -n pkill -9 -x pb; sudo -n pkill -9 "^paperboat"; true', timeout=60)

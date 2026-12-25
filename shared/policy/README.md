@@ -12,8 +12,14 @@ to the file. Design: PLAN.md F18.
 {
   // Team workspaces only; false (the default) means no rule gives private_access.
   "allow_private_access": true,
-  // Who can open a new preview or tunnel when its creator does not choose. Unset means public.
-  "default_access": {"previews": "private", "tunnels": "public"},
+  // Team workspaces only: machines members add wait for an owner or admin. Unset means true.
+  "approve_new_machines": true,
+  // Who can open a new tunnel when its creator does not choose. Unset means public.
+  "default_access": {"tunnels": "private"},
+  // Who recordings may be shared with by link: anyone (the default), emails or off.
+  "recording_sharing": "emails",
+  // Team workspaces only: who may start recording a terminal by hand, anyone in it (the default) or admins.
+  "recording_start": "admins",
   "groups": {"group:oncall": ["user:cy@example.test"]},
   "tags": {
     "tag:prod": ["machine:db1", "machine:web2"],
@@ -24,7 +30,7 @@ to the file. Design: PLAN.md F18.
     {"src": ["group:oncall"], "dst": ["tag:prod"], "allow": ["*"]},
     {"src": ["*"], "dst": ["tag:prod"], "deny": ["managed_ssh"], "note": "no SSH on prod"},
     {"src": ["group:oncall"], "dst": ["tag:prod"], "allow": ["private_access"], "ports": [5432]},
-    {"src": ["user:bo@example.test"], "dst": ["preview:p1"], "allow": ["inspect"]},
+    {"src": ["user:bo@example.test"], "dst": ["tunnel:p1"], "allow": ["inspect"]},
     {"src": ["group:oncall"], "dst": ["env:team"], "allow": ["env_read"]},
     {"src": ["group:oncall"], "dst": ["service:db1/nas"], "allow": ["private_access"]},
     {"src": ["role:member"], "dst": ["tag:ci"], "deny": ["publish_service"]},
@@ -43,7 +49,7 @@ to the file. Design: PLAN.md F18.
 1. **Guardrails** outside the policy: signed in, account active, team not suspended, member
    active, machine enrolled and in this workspace. Any of them failing denies.
 2. **Owner:** the owner of a personal machine may do everything on it in the personal
-   workspace unless a deny rule matches, and the owner of a preview or tunnel (or of the
+   workspace unless a deny rule matches, and the owner of a tunnel (or of the
    personal machine it runs on) may always `inspect` and `replay` it. The policy is the one way
    to turn a service off on a machine: `{"src": ["*"], "dst": ["machine:db"], "deny": ["terminal", "exec"]}`
    in the machine's home policy (its owner's personal policy, or the owning team's) turns it off
@@ -71,12 +77,16 @@ its creator may do at that moment. No reach: it reaches nothing.
 | Field | Meaning |
 |---|---|
 | `allow_private_access` | Team only. When false (the default), no rule gives `private_access`. |
-| `default_access` | `previews` and `tunnels`, each `public`, `private` or `team`: who can open a new preview or tunnel when the person creating it does not choose. Unset means `public`. An explicit choice wins, unless a rule forbids it. TCP serves no team, so a TCP port that would get `team` is `private`. Changing it changes nothing that exists already. |
+| `hold_files` | Team only. Which machines may hold files while the machine they go to is offline and the team has no storage connected: `off` (none: a send to an offline machine is refused), `own` (machines of the sender), `team` (the default: also machines the team owns) or `any` (also a machine of another member). Files wait up to 7 days, sealed for the machine they go to, so no other machine can read them. It is checked when the send is made and while the files wait: what it no longer allows is deleted. Files for a phone always wait on a machine until the app is open: `off` and `own` keep them off machines of the team, `team` and `any` allow every machine of the team the sender can use. |
+| `approve_new_machines` | Team only. When true (the default), a machine that a member adds waits until an owner or admin accepts it. |
+| `default_access` | `tunnels`: `public`, `private` or `team`: who can open a new tunnel when the person creating it does not choose. Unset means `public`. An explicit choice wins, unless a rule forbids it. TCP serves no team, so a TCP port that would get `team` is `private`. Changing it changes nothing that exists already. |
+| `recording_sharing` | Who a session recording may be shared with by link: `anyone` (the default), `emails` (chosen people, signed in with a verified address) or `off`. It is checked when a recording is shared and every time a share is opened, so a stricter value ends the shares it forbids. |
+| `recording_start` | Team only. Who may start recording a terminal by hand: `anyone` in it (the default) or `admins` (the owner and admins). Terminals a `record` rule covers are recorded either way. |
 | `groups` | `group:<name>` → list of `user:<email>`. |
 | `tags` | `tag:<name>` → list of `machine:<alias>`. A machine may carry many tags. |
 | `rules[]` | `src`, `dst`, exactly one of `allow` / `deny`, optional `ports`, optional `note`. |
-| `config_sync[]` | `dst` (`machine:*` or tags), `repository` (Git URL or absolute path), optional `branch` (default `main`), optional `note`. Picks the config sync repository for those machines; the first matching rule wins, team policies before the personal one. A machine's own choice (`pb config sync apply --repository`, its configuration file, a recipe) comes first, and the owner still applies it (`pb config sync apply`), which connects the repository for the owner if needed. |
-| `tests[]` | `src` (one `user:<email>`), `dst` (one machine, preview, tunnel, `service:<machine>/<name>` or `env:team`), `allow` and/or `deny` lists of actions; `private_access:<port>` checks one port. A failing test stops the save. |
+| `config_sync[]` | `dst` (`machine:*` or tags), `repository` (Git URL or absolute path), optional `branch` (default `main`), optional `allow_other_repository` (default true; teams only: false refuses a machine owner's own choice), optional `note`. Picks the config sync repository for those machines; the first matching rule wins, team policies before the personal one. A machine's own choice (`pb config sync apply --repository`, its configuration file, a recipe) comes first, and the owner still applies it (`pb config sync apply`), which connects the repository for the owner if needed. A repository the team connected on Config sync is read through the team's GitHub connection: members need no GitHub, and it is read only. |
+| `tests[]` | `src` (one `user:<email>`), `dst` (one machine, tunnel, `service:<machine>/<name>` or `env:team`), `allow` and/or `deny` lists of actions; `private_access:<port>` checks one port. A failing test stops the save. |
 
 Names after `group:` and `tag:` use lowercase letters, digits, `.`, `_` and `-` (up to 63).
 
@@ -86,12 +96,12 @@ admins), `role:billing` and `role:auditor` (exactly that role), `role:member` (e
 
 **Targets (`dst`):** `machine:<alias>` (or `machine:<owner email>/<alias>` when two machines
 shared into a team have the same alias), `machine:*` (every machine of the workspace),
-`tag:<name>`, `preview:<name>`, `tunnel:<name>`, `env:team` (team ENV), and published services:
+`tag:<name>`, `tunnel:<name>`, `env:team` (team ENV), and published services:
 `service:<machine>/<name>` (one service), `service:<machine>/*` (every service of that machine) and
 `service:*` (every service of the workspace); the service name is after the last `/`. A `service:`
 rule on a port service means that port of the machine. A `private_access` rule on a machine does
 not reach the LAN hosts and ranges it publishes: only `service:` rules do. One rule's targets are
-all machines/tags, all previews/tunnels, all services, or `env:team`.
+all machines/tags, all tunnels, all services, or `env:team`.
 
 **Actions:**
 
@@ -101,11 +111,10 @@ all machines/tags, all previews/tunnels, all services, or `env:team`.
 | `exec` | machines | `pb exec` |
 | `managed_ssh` | machines | `pb ssh`, `scp`, `sftp`, `rsync` |
 | `files` | machines | send files to the machine's Inbox |
-| `preview_manage` | machines | start and stop previews on the machine |
-| `tunnel_manage` | machines | create and change tunnels on the machine |
+| `tunnel_manage` | machines | start, change and stop tunnels on the machine |
 | `private_access` | machines, services | reach the machine's ports, or a published service, privately; `ports` narrows it (an allow on machines defaults to 80, 443 and 1024-65535; an allow on services and a deny default to every port) |
-| `inspect` | machines, previews, tunnels | read captured requests (on a machine: every preview and tunnel it publishes) |
-| `replay` | machines, previews, tunnels | replay a captured request; `inspect` does not imply it |
+| `inspect` | machines, tunnels | read captured requests (on a machine: every tunnel it publishes) |
+| `replay` | machines, tunnels | replay a captured request; `inspect` does not imply it |
 | `record` | machines (team, Teams plan) | the subject's Paperboat terminal sessions there are recorded (not ssh, scp, sftp or exec); not part of `*` |
 | `recording_view` | machines (team, Teams plan) | replay recordings made there; not part of `*`, and owner and admins need a rule too |
 | `publish_service` | machines | deny only: the machine's managers may publish services on it unless a deny in the machine's home policy (its owner's personal policy, or the owning team's) matches; not part of `*` |
@@ -139,15 +148,15 @@ are sorted by path, so the same file always gives the same list.
 | `unknown_machine` | no machine with that alias in this workspace |
 | `ambiguous_machine` | two machines of the team have that alias; use `machine:<owner email>/<alias>` |
 | `unknown_tag` | the tag is not defined in `tags` |
-| `unknown_preview`, `unknown_tunnel` | no preview / tunnel with that name in this workspace |
+| `unknown_tunnel` | no tunnel with that name in this workspace |
 | `unknown_service` | the machine publishes no service with that name |
 | `deny_only` | `publish_service` in an allow rule or a scope (managers may publish already) |
 | `allow_only` | `exit_node` in a deny rule |
 | `unknown_env_scope` | the ENV target is `env:team` |
 | `not_allowed_in_tag` | a tag lists something other than `machine:<alias>` |
-| `team_only` | `allow_private_access`, `env:team`, `record` or `recording_view` in a personal workspace |
-| `mixed_targets` | one rule mixes machines, previews/tunnels, services and `env:team` |
-| `unknown_access` | a `default_access` value is not `public`, `private` or `team` |
+| `team_only` | `allow_private_access`, `hold_files`, `approve_new_machines`, `recording_start`, `env:team`, `record` or `recording_view` in a personal workspace |
+| `mixed_targets` | one rule mixes machines, tunnels, services and `env:team` |
+| `unknown_access` | a `default_access` value is not `public`, `private` or `team`, `recording_sharing` is not `anyone`, `emails` or `off`, or `recording_start` is not `anyone` or `admins` |
 | `unknown_action` | not an action |
 | `action_not_for_target` | the action does not apply to the rule's targets |
 | `ports_need_private_access` | `ports` on a rule whose actions are not exactly `private_access` |
@@ -178,12 +187,13 @@ the server's envelope `{"error": {"code", "message", "details"}}`; policy errors
 Policy      {workspace, version, policy (file text, comments kept), digest ("sha256:<hex>"),
              updated_at, updated_by ("user:<email>"), updated_with_api_token? (name), updated_with_recipe? (name), message,
              can_edit ("all" | "own_machines" | "none"),
-             names {users: [email], machines: [alias], previews: [name], tunnels: [name],
+             names {users: [email], machines: [alias], tunnels: [name],
                     tags: [tag], groups: [group]}}
 Validation  {valid, errors: [Error], tests: {passed, failed},
              access_changes: [Change] (against the saved version), confirm ("sha256:<hex>")}
 Explanation {decision?: {allowed, reason, rules: ["/rules/N"], guardrail?,    // src+dst+action
-                         key_delivered?},  // false: env:team allowed, team key not delivered yet
+                         key_delivered?,   // false: env:team allowed, team key not delivered yet
+                         hold_files?},     // files on a team machine: who may hold them while it is offline
              who_can?: [Access],                                              // dst+action
              what_can?: [Access]}                                             // src only
 Access      {subject, target, action, ports?, reason ("owner" | "rule"), rules?}
@@ -225,12 +235,11 @@ Version     {version, digest, created_at, author, api_token?, recipe?, message, 
   no machines is removed unless a rule or test names it. A member may tag only machines they
   shared. `GET /v1/machines` items (and one machine) carry `tags` from the selected workspace's
   policy (`[]` when none).
-- **Preview/tunnel inspect and replay** (F17): decided by the policy on `preview:<id>` /
-  `tunnel:<name>` and on the team machine the resource runs on (machine, `machine:*`, tag); the
+- **Inspect and replay of tunnels** (F17): decided by the policy on `tunnel:<name>` and on the team machine the resource runs on (machine, `machine:*`, tag); the
   resource's owner and the owner of the personal machine it runs on always may; `inspect` does
-  not imply `replay`. `pb team grant <team> <account> preview|tunnel <id> inspect|replay` adds or
+  not imply `replay`. `pb team grant <team> <account> tunnel <id> inspect|replay` adds or
   removes that action in the member's own rule; the team view lists those rules as grants. Stored
-  files name previews and tunnels by ID (`preview:#<id>`, `tunnel:#<id>`), so a rename never
+  files name tunnels by ID (`tunnel:#<id>`), so a rename never
   changes a rule. A policy save advances the grant generation of inspector credentials, which
   fences them (the console channel ends on its next check). `use`/`manage` stay grants.
 - **Team ENV**: `env_read`/`env_write` on `env:team` decide who may use the team ENV (write
@@ -271,12 +280,12 @@ APIToken {id, name, workspace, created_by ("user:<email>"), created_at, expires_
 - A `service:` entry of a scope opens exactly that service: a host's or subnet's addresses, or, for a published
   port, that port of its machine and nothing else there.
 - Scoped tokens: a request made with a scoped token (directly, or through a pb session made from
-  it) sees only what its scope covers. The lists of machines, terminals, previews, tunnels, services,
+  it) sees only what its scope covers. The lists of machines, terminals, tunnels, services,
   ports, recordings and API tokens (itself) leave the rest out; a scope cannot name a phone, so it
   lists none. Anything outside the scope answers on every route like a thing that does not exist.
   A machine is seen when any entry covers something on it (itself, a tag, a service of it); a
-  terminal with `terminal`, a recording with `recording_view`, a preview or tunnel when named or
-  with `preview_manage`/`tunnel_manage`, `inspect` or `replay` on its machine. On a machine it sees,
+  terminal with `terminal`, a recording with `recording_view`, a tunnel when named or
+  with `tunnel_manage`, `inspect` or `replay` on its machine. On a machine it sees,
   an action the scope leaves out is refused with `outside_token_scope`, and so is every read that a
   scope cannot narrow: search, the policy, teams, recipes, activity, flows, usage, billing, domains,
   favorites, on-demand policies, config sync, a machine's approvals, private access settings and

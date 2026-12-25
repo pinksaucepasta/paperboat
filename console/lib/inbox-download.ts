@@ -1,15 +1,21 @@
 import type { InboxFile } from "@/lib/files"
 import { ApiError } from "@/lib/api"
+import type { PipedFile } from "@/lib/terminal/browser-terminal-wasm"
 import { ChannelClosed, machines, type MachineChannels } from "@/lib/terminal/machine-channel"
 
 /**
- * Downloads an Inbox file from the machine over the page's encrypted channel, in ranges: a few in flight, written in
+ * Downloads an Inbox file from the machine over the page's encrypted channel, in ranges: several in flight, written in
  * order as they arrive, so a large file is never held in memory. A lost connection continues where it stopped as long
  * as the file on the machine is still the same one.
  */
 
 const rangeBytes = 1 << 20
-const inFlight = 4
+/**
+ * How many ranges to have in flight after one brought `bytes` (its own and those before it) in `ms`: about a second of the
+ * line, so a long way to the machine never leaves it idle and a lost connection costs a second, not minutes.
+ */
+export const rangesInFlight = (bytes: number, ms: number) =>
+  Math.min(16, Math.max(2, Math.ceil(((bytes / Math.max(ms, 1)) * 1000) / rangeBytes)))
 /** Waits between attempts that got nothing; any progress starts them over. */
 const retryDelays = [1000, 2000, 5000, 10_000, 15_000]
 /** Smaller files go through a Blob; larger ones through the browser's private file storage. */
@@ -63,7 +69,8 @@ async function sweep(folder: FileSystemDirectoryHandle) {
 }
 
 /** Private file storage is missing in some private windows and older browsers; a Blob works everywhere. */
-const openSink = (size: number): Promise<Sink> => (size < storeFrom ? Promise.resolve(blobSink()) : fileSink().catch(blobSink))
+const openSink = (size: number): Promise<Sink> =>
+  size < storeFrom ? Promise.resolve(blobSink()) : fileSink().catch(blobSink)
 
 export type InboxDownload = {
   /** Reads what is still missing. After a failure it may be called again and continues. */
@@ -76,9 +83,20 @@ export type InboxDownload = {
 const canceled = () => new DOMException("Canceled.", "AbortError")
 
 export function inboxDownload(
-  source: { machineId: string; workspace: string; file: Pick<InboxFile, "id" | "name" | "size"> },
+  /** `from` and `etag`: only the rest of that content, from there. */
+  source: {
+    machineId: string
+    workspace: string
+    file: Pick<InboxFile, "id" | "name" | "size">
+    from?: number
+    etag?: string
+  },
   onProgress: (receivedBytes: number, totalBytes: number) => void,
-  steps: { read: MachineChannels["read"]; sink: (size: number) => Promise<Sink>; wait: (ms: number) => Promise<unknown> } = {
+  steps: {
+    read: MachineChannels["read"]
+    sink: (size: number) => Promise<Sink>
+    wait: (ms: number) => Promise<unknown>
+  } = {
     read: machines.read,
     sink: openSink,
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -86,13 +104,23 @@ export function inboxDownload(
 ): InboxDownload {
   let sink: Sink | undefined
   let stopped = false
-  let written = 0
+  let written = source.from ?? 0
+  let inFlight = 4
   let size = source.file.size
-  let etag: string | undefined
+  let etag = source.etag
   let name = source.file.name
 
-  const read = (offset: number) =>
-    steps.read(source.machineId, source.workspace, { file_id: source.file.id, offset, length: rangeBytes, etag })
+  const read = async (offset: number) => {
+    const [asked, before] = [performance.now(), written]
+    const answer = await steps.read(source.machineId, source.workspace, {
+      file_id: source.file.id,
+      offset,
+      length: rangeBytes,
+      etag,
+    })
+    inFlight = rangesInFlight(offset + answer.data.byteLength - before, performance.now() - asked)
+    return answer
+  }
 
   /** Reads from `written` to the end, `inFlight` ranges at a time, writing them in order. */
   const readRest = async (sink: Sink) => {
@@ -110,8 +138,10 @@ export function inboxDownload(
         const { range, data } = await queue.shift()!
         if (stopped) throw canceled()
         if (etag === undefined) ({ etag, size, name } = range)
+        const bytes = data.byteLength // the sink may give the buffer away, which empties it here
         await sink.write(data)
-        written += data.byteLength
+        if (stopped) throw canceled()
+        written += bytes
         onProgress(written, size)
       } while (written < size)
     } finally {
@@ -129,7 +159,7 @@ export function inboxDownload(
   return {
     async run() {
       if (stopped) throw canceled()
-      for (let idle = 0; ; ) {
+      for (let idle = 0; ;) {
         const before = written
         try {
           sink ??= await steps.sink(size)
@@ -154,5 +184,82 @@ export function inboxDownload(
       discard()
     },
     discard,
+  }
+}
+
+/**
+ * An Inbox file for `uploadToInbox` to send on while it arrives: the download above, handed over range by range, so the
+ * page holds only the ranges in flight. The machine named its content (`etag`, `sha256`), which the receiver checks.
+ */
+export function pipedInboxFile(
+  source: {
+    machineId: string
+    workspace: string
+    file: Pick<InboxFile, "id" | "name" | "size">
+    etag: string
+    sha256: string
+  },
+  steps?: { read: MachineChannels["read"]; wait: (ms: number) => Promise<unknown> },
+): PipedFile & {
+  /** Why the machine's side ended, if it did. */ failure: () => Error | undefined
+  cancel: () => void
+} {
+  let download: InboxDownload | undefined
+  let next = -1
+  let failure: Error | undefined
+  let reader: { resolve: (data: Uint8Array<ArrayBuffer>) => void; reject: (error: Error) => void } | undefined
+  let held: { data: Uint8Array<ArrayBuffer>; taken: () => void } | undefined
+
+  const handOver = () => {
+    if (!reader || !held) return
+    next += held.data.byteLength
+    reader.resolve(held.data)
+    held.taken()
+    reader = held = undefined
+  }
+  const stop = () => {
+    download?.cancel()
+    held?.taken()
+    reader?.reject(canceled())
+    download = reader = held = undefined
+  }
+  const start = (from: number) => {
+    stop()
+    next = from
+    failure = undefined
+    const sink: Sink = {
+      write: (data) =>
+        new Promise((taken) => {
+          held = { data, taken }
+          handOver()
+        }),
+      finish: async () => new Blob(),
+      discard: async () => undefined,
+    }
+    const current = (download = inboxDownload({ ...source, from }, () => undefined, {
+      read: steps?.read ?? machines.read,
+      wait: steps?.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+      sink: async () => sink,
+    }))
+    current.run().catch((error: Error) => {
+      if (download !== current) return
+      failure = error
+      reader?.reject(error)
+      reader = undefined
+    })
+  }
+  return {
+    name: source.file.name,
+    size: source.file.size,
+    sha256: source.sha256,
+    read(from) {
+      if (from !== next || failure || !download) start(from)
+      return new Promise((resolve, reject) => {
+        reader = { resolve, reject }
+        handOver()
+      })
+    },
+    failure: () => failure,
+    cancel: stop,
   }
 }

@@ -1,7 +1,6 @@
 package environment
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -11,6 +10,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 func TestPostgresLayerObservationsReceiptFencesAndRevocation(t *testing.T) {
@@ -54,14 +55,15 @@ func TestPostgresLayerObservationsReceiptFencesAndRevocation(t *testing.T) {
 	}
 	exec(`INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@invalid.test','active'),($2,$2,$2||'@invalid.test','active')`, owner, foreign)
 	exec(`INSERT INTO user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,configured_capabilities) VALUES($1,$2,$3,'linux','amd64','/layer-test','online','released',ARRAY['environment_injection'])`, machine, owner, "lo_env_"+suffix)
-	public := bytes.Repeat([]byte{19}, 32)
+	public := hybridkemtest.Public(19)
+	keyID, _ := hybridkem.KeyID(public)
 	document := "sha256:" + strings.Repeat("a", 64)
 	exec(`INSERT INTO environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, machine, owner, public)
-	exec(`INSERT INTO environment_vault_scopes(workspace_id,owner_kind,owner_id,machine_id,key_epoch,revision,document_id,envelope,writer_public) VALUES('personal','personal',$1,'',1,1,$2,$3,$4)`, owner, document, []byte{1}, public)
+	exec(`INSERT INTO environment_vault_scopes(workspace_id,owner_kind,owner_id,machine_id,key_epoch,revision,document_id,envelope,writer_public) VALUES('personal','personal',$1,'',1,1,$2,$3,$4)`, owner, document, []byte{1}, make([]byte, 32))
 	exec(`INSERT INTO environment_vault_layer_fences(workspace_id,owner_kind,owner_id,source_machine_id,generation) VALUES('personal','personal',$1,'',1)`, owner)
-	exec(`INSERT INTO environment_vault_layers(machine_id,workspace_id,owner_kind,owner_id,source_machine_id,delivery_generation,document_id,installation_generation,host_key_generation,applied_fence_generation,writer_account,writer_public,envelope) VALUES($1,'personal','personal',$2,'',1,$3,1,1,1,$2,$4,$5)`, machine, owner, document, public, []byte{1})
+	exec(`INSERT INTO environment_vault_layers(machine_id,workspace_id,owner_kind,owner_id,source_machine_id,delivery_generation,document_id,installation_generation,host_key_generation,applied_fence_generation,writer_account,writer_public,envelope) VALUES($1,'personal','personal',$2,'',1,$3,1,1,1,$2,$4,$5)`, machine, owner, document, make([]byte, 32), []byte{1})
 	service := NewService(store, nil, nil, "https://control.example")
-	observation := VaultLayerObservation{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: owner, DeliveryGeneration: 1, DocumentID: document, FenceGeneration: 1, HostRecipientKeyID: vaultHostKeyID(public), ObservationSeq: 2, State: "applied", ObservedAt: time.Now().UTC()}
+	observation := VaultLayerObservation{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: owner, DeliveryGeneration: 1, DocumentID: document, FenceGeneration: 1, HostRecipientKeyID: keyID, ObservationSeq: 2, State: "applied", ObservedAt: time.Now().UTC()}
 	in := VaultLayerObservationsPut{OperationID: "lo_op_" + suffix, Observations: []VaultLayerObservation{observation}}
 	if ack, err := service.RecordVaultLayerObservations(ctx, owner, machine, in); err != nil || !ack.Accepted || ack.OperationID != in.OperationID {
 		t.Fatalf("current report: %+v %v", ack, err)

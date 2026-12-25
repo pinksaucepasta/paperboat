@@ -16,8 +16,11 @@ test("the icon loader keeps the drawn weights and drops the rest", () => {
 
 test("no component draws a weight the loader drops", () => {
   const drawn: string[] = []
-  for (const file of new Glob("{app,components,lib}/**/*.tsx").scanSync(root)) {
-    const source = readFileSync(join(root, file), "utf8")
+  const files = [root, join(root, "../packages/ui")].flatMap((dir) => [
+    ...new Glob("{app,components,lib}/**/*.tsx").scanSync({ cwd: dir, absolute: true }),
+  ])
+  for (const file of files) {
+    const source = readFileSync(file, "utf8")
     if (/weight(=\{?[^}>]*|: *)["'](thin|light|duotone)["']/.test(source)) drawn.push(file)
   }
   expect(drawn).toEqual([])

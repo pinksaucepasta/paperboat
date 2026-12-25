@@ -6,7 +6,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/clientauthority"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
@@ -18,19 +18,19 @@ import (
 // must obtain their exact resource grant before calling this network operation;
 // generation is the machine installation that grant names, so the dial lists
 // nothing (it listed every machine of the account per connection).
-func (t *PeerTerminalTunnel) DialPrivateSession(ctx context.Context, machineID string, generation uint64) (preview.NativePrivateSession, error) {
-	// Machine access carries authorized raw TCP streams. The preview class
+func (t *PeerTerminalTunnel) DialPrivateSession(ctx context.Context, machineID string, generation uint64) (tunnellease.NativePrivateSession, error) {
+	// Machine access carries authorized raw TCP streams. The tunnel class
 	// negotiates HTTP/3 and is dispatched to a different host handler.
 	return t.dialPrivate(ctx, machineID, generation, peerquic.ClassInteractive)
 }
 
 // DialPrivatePackets is DialPrivateSession for UDP ports: their packets have an association of their own, so a flood of
 // them never holds up a terminal's.
-func (t *PeerTerminalTunnel) DialPrivatePackets(ctx context.Context, machineID string, generation uint64) (preview.NativePrivateSession, error) {
+func (t *PeerTerminalTunnel) DialPrivatePackets(ctx context.Context, machineID string, generation uint64) (tunnellease.NativePrivateSession, error) {
 	return t.dialPrivate(ctx, machineID, generation, peerquic.ClassDatagram)
 }
 
-func (t *PeerTerminalTunnel) dialPrivate(ctx context.Context, machineID string, generation uint64, class peerquic.Class) (preview.NativePrivateSession, error) {
+func (t *PeerTerminalTunnel) dialPrivate(ctx context.Context, machineID string, generation uint64, class peerquic.Class) (tunnellease.NativePrivateSession, error) {
 	if t == nil || ctx == nil || machineID == "" || generation == 0 {
 		return nil, ErrPeerTerminalInvalid
 	}

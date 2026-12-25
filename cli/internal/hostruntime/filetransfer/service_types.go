@@ -127,17 +127,14 @@ type Config struct {
 }
 
 type Service struct {
-	config            Config
-	heldMu            sync.Mutex // held from requireHeldRoom until the batch it admitted is recorded
-	slotMu            sync.Mutex
-	active            int
-	updateTransaction string
-	updateGeneration  uint64
-	operations        int
-	operationDone     chan struct{}
-	locks             sync.Map
-	cancels           sync.Map
-	writes            sync.Map
+	heldArrived chan struct{} // a batch kept for a device to collect is complete (HeldArrived)
+	config      Config
+	heldMu      sync.Mutex // held from requireHeldRoom until the batch it admitted is recorded
+	slotMu      sync.Mutex
+	active      int
+	locks       sync.Map
+	cancels     sync.Map
+	writes      sync.Map
 }
 
 type transferCancellation struct {
