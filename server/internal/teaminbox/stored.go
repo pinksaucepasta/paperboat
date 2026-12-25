@@ -94,7 +94,7 @@ func (s *Service) StoredRecipients(ctx context.Context, sender, id string) ([]wi
 		if err := partyTx(ctx, tx, r, sender, ssoCheckTx); err != nil {
 			return err
 		}
-		if r.RecipientAccount == sender {
+		if r.RecipientAccount == sender && r.SenderAccount != sender {
 			m, _, err := readStoredTx(ctx, tx, id)
 			if err != nil {
 				return err

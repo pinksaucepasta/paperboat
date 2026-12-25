@@ -124,6 +124,9 @@ func TestPostgresHeldForOneselfOnTheSendingMachine(t *testing.T) {
 	if err != nil || r.Status != "approved" || !r.Stored || r.HeldMachineID != f.source || r.TeamID != recording.PersonalScope(f.sender) || !r.ExpiresAt.Equal(f.now.Add(7*24*time.Hour)) {
 		t.Fatalf("create = %+v, %v", r, err)
 	}
+	if to, err := f.s.StoredRecipients(f.ctx, f.sender, r.RequestID); err != nil || !slices.ContainsFunc(to, func(m wire.Recipient) bool { return m.MachineID == mine && len(m.HostPublic) == 32 }) {
+		t.Fatalf("the machines to seal for = %+v, %v", to, err)
+	}
 	if got := f.waiting(r.RequestID); got != "uploading" {
 		t.Errorf("before the parts are there: %q", got)
 	}
