@@ -93,8 +93,17 @@ func TestWorkOSCredentialsFailClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Environment = config.EnvironmentProduction
-	refused("production provider secrets")
-	s.Secrets.WorkOSClientID, s.Secrets.WorkOSAPIKey = "client_test", "sk_test_configured"
+	s.Secrets = Secrets{WorkOSClientID: "client_test", WorkOSAPIKey: "sk_test_configured", WorkOSActionsSecret: "actions_test", StripeAPIKey: "sk_test_stripe", StripeWebhookSecret: "whsec_test"}
+	for name, secret := range map[string]*string{
+		"PAPERBOAT_WORKOS_CLIENT_ID": &s.Secrets.WorkOSClientID, "PAPERBOAT_WORKOS_API_KEY": &s.Secrets.WorkOSAPIKey,
+		"PAPERBOAT_WORKOS_ACTIONS_SECRET": &s.Secrets.WorkOSActionsSecret,
+		"PAPERBOAT_STRIPE_API_KEY":        &s.Secrets.StripeAPIKey, "PAPERBOAT_STRIPE_WEBHOOK_SECRET": &s.Secrets.StripeWebhookSecret,
+	} {
+		kept := *secret
+		*secret = ""
+		refused(name + " is required in production")
+		*secret = kept
+	}
 	cfg.Extension = s
 	if err := s.Validate(cfg); err != nil {
 		t.Fatal(err)

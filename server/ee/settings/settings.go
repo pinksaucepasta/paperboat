@@ -126,8 +126,16 @@ func (s *Settings) Validate(c config.Config) error {
 			errs = append(errs, errors.New("WorkOS base URL must be https://api.workos.com"))
 		}
 	}
-	if c.Environment == config.EnvironmentProduction && (s.Secrets.WorkOSAPIKey == "" || s.Secrets.WorkOSClientID == "") {
-		errs = append(errs, errors.New("production provider secrets are required: PAPERBOAT_WORKOS_CLIENT_ID and PAPERBOAT_WORKOS_API_KEY"))
+	if c.Environment == config.EnvironmentProduction { // without one of them people cannot sign in, sign up or pay, and nobody notices at the start
+		for _, secret := range [][2]string{
+			{"PAPERBOAT_WORKOS_CLIENT_ID", clientID}, {"PAPERBOAT_WORKOS_API_KEY", apiKey},
+			{"PAPERBOAT_WORKOS_ACTIONS_SECRET", s.Secrets.WorkOSActionsSecret},
+			{"PAPERBOAT_STRIPE_API_KEY", s.Secrets.StripeAPIKey}, {"PAPERBOAT_STRIPE_WEBHOOK_SECRET", s.Secrets.StripeWebhookSecret},
+		} {
+			if strings.TrimSpace(secret[1]) == "" {
+				errs = append(errs, errors.New(secret[0]+" is required in production"))
+			}
+		}
 	}
 	return errors.Join(errs...)
 }

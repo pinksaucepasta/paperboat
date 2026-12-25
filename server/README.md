@@ -150,6 +150,7 @@ Required in production:
 - `PAPERBOAT_DOMAIN`
 - `PAPERBOAT_DATABASE_DSN`
 - `PAPERBOAT_WORKOS_CLIENT_ID` and `PAPERBOAT_WORKOS_API_KEY` (or `_FILE`; the API key is also the AuthKit code-exchange secret)
+- `PAPERBOAT_WORKOS_ACTIONS_SECRET`, `PAPERBOAT_STRIPE_API_KEY` and `PAPERBOAT_STRIPE_WEBHOOK_SECRET` (or `_FILE`)
 - `PAPERBOAT_STATE_DIRECTORY`: the keys the server makes itself (`session_keys`, `encryption_key`,
   `mint_signing_keys`, `edge_control_credential`) are created there once, mode 0600, and reused on
   every start. A key given as `PAPERBOAT_SESSION_KEYS`, `PAPERBOAT_ENCRYPTION_KEY`,
@@ -182,8 +183,8 @@ Overrides, only where a deployment differs from the derived names:
   those over 1 s are logged
 
 Optional features (each group all or nothing): GitHub OAuth for config sync
-(`PAPERBOAT_GITHUB_CLIENT_ID`, `PAPERBOAT_GITHUB_CLIENT_SECRET`), Stripe (`PAPERBOAT_STRIPE_API_KEY`,
-`PAPERBOAT_STRIPE_WEBHOOK_SECRET`, `PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID`,
+(`PAPERBOAT_GITHUB_CLIENT_ID`, `PAPERBOAT_GITHUB_CLIENT_SECRET`), Stripe outside production (its two
+secrets above) and its extras (`PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID`,
 `PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID`, `PAPERBOAT_BILLING_STRIPE_TAX`), mail
 (`PAPERBOAT_SMTP_*`, `PAPERBOAT_MAIL_*`, see "Transactional mail" below), the GitHub App
 (`PAPERBOAT_GITHUB_APP_ID`, `PAPERBOAT_GITHUB_APP_SLUG`; with `PAPERBOAT_GITHUB_APP_PRIVATE_KEY`
