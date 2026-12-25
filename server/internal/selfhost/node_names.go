@@ -36,6 +36,8 @@ type NodeNames struct {
 	Publisher         namePublisher
 	// TunnelBaseDomain is the domain tunnels are named under; "" publishes no region names.
 	TunnelBaseDomain string
+	// LocalDomain is the local-access domain when it is under Domain: every name in it leads to the computer that asks. "" makes no record.
+	LocalDomain string
 	// PartNames are the names of the installation's own parts, published at the machine that runs each (installation_machines).
 	PartNames map[installation.Part]string
 	// Reserved are the labels of Paperboat's own names under Domain, which no node takes.
@@ -54,6 +56,7 @@ const (
 	tunnelNameOwner = "selfhost_node_tunnel:" // + the first label of the node's NodeName, as nodeNameOwner
 	partNameOwner   = "installation_part:"    // + the part
 	regionNameOwner = "tunnel_region:"        // + the region's label in tunnel addresses
+	localNameOwner  = "local_access:"         // + "wildcard"
 )
 
 // TunnelHostSQL is the SQL expression for the carrier-tunnel name NodeNames published and DNS serves for the
@@ -138,7 +141,7 @@ ORDER BY p.updated_at NULLS FIRST LIMIT 16`)
 			errs = errors.Join(errs, err)
 		}
 	}
-	return errors.Join(errs, n.syncTunnelNames(ctx), n.syncRegionNames(ctx), n.syncPartNames(ctx))
+	return errors.Join(errs, n.syncTunnelNames(ctx), n.syncRegionNames(ctx), n.syncPartNames(ctx), n.syncLocalNames(ctx))
 }
 
 // syncTunnelNames does what Sync does for the tunnel names: every node with an active global edge installation wants
@@ -254,6 +257,15 @@ func (n *NodeNames) syncPartNames(ctx context.Context) error {
 		return err
 	}
 	return n.syncOwned(ctx, partNameOwner, hosts, owners, addresses)
+}
+
+// syncLocalNames does the same for the wildcard of LocalDomain.
+func (n *NodeNames) syncLocalNames(ctx context.Context) error {
+	hosts, owners, addresses := []string{}, []string{}, []string{}
+	if n.LocalDomain != "" {
+		hosts, owners, addresses = []string{"*." + n.LocalDomain}, []string{localNameOwner + "wildcard"}, []string{`["` + tunnelcert.LocalGateway.String() + `"]`}
+	}
+	return n.syncOwned(ctx, localNameOwner, hosts, owners, addresses)
 }
 
 // syncOwned publishes hosts at their addresses (JSON lists) under their owner ids, which all start with prefix, and withdraws

@@ -17,7 +17,7 @@ import (
 // the console, runtime.<infra> host runtimes. D itself is the operator's own site and is never derived into a
 // marketing site (Mail.SiteURL, allowed origins): production sets those explicitly. Local-access names are under
 // DefaultLocalAccessBaseDomain, shared by every server like Tailscale's ts.net; a source build has none and takes
-// local.<infra>, whose wildcard record to 127.100.0.1 its operator makes. challenges.<infra> is the ACME DNS-01 zone; those labels are reserved tunnel names (defaultReservedSubdomains). A
+// local.<infra>, whose wildcard record to 127.100.0.1 the server makes (selfhost.NodeNames). challenges.<infra> is the ACME DNS-01 zone; those labels are reserved tunnel names (defaultReservedSubdomains). A
 // field changed from its default (by the environment or a config file) keeps its value, so a deployment overrides
 // only what differs.
 func (c *Config) applyDomain() {

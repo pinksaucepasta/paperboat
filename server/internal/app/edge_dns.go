@@ -63,7 +63,11 @@ func newNodeNames(database *db.DB, cfg config.Config, publisher *tunnelcert.Addr
 	if !cfg.Certificates.ManageEdgeWildcards || !cfg.UsesDNS() || domain == "" {
 		return nil
 	}
-	return &selfhost.NodeNames{DB: database, Publisher: publisher, Domain: domain, RuntimeBaseDomain: cfg.RuntimeBaseDomain,
+	local := cfg.LocalAccessBaseDomain
+	if !strings.HasSuffix(local, "."+domain) { // not ours to write: the shared one of official images, or a domain elsewhere
+		local = ""
+	}
+	return &selfhost.NodeNames{LocalDomain: local, DB: database, Publisher: publisher, Domain: domain, RuntimeBaseDomain: cfg.RuntimeBaseDomain,
 		TunnelBaseDomain: cfg.Tunnel.BaseDomain, PartNames: installationNames(cfg), Reserved: reservedNodeIDs(cfg, domain), Served: func(ctx context.Context, name string, addresses []string) error {
 			return selfhost.AuthoritativeServed(ctx, domain, name, addresses)
 		}}
