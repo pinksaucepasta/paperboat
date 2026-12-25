@@ -102,10 +102,10 @@ test("no text promises a reference the page does not show", () => {
     expect(offline).not.toContain("reference below")
     expect(offline).not.toContain("Reference:")
   }
-  const root = renderToStaticMarkup(<GlobalError error={new ApiError(0, "network", "x")} retry={() => {}} />)
+  const root = renderToStaticMarkup(<GlobalError error={new ApiError(0, "network", "x")} />)
   expect(root).not.toContain("reference below")
   expect(root).not.toContain("Reference:")
-  expect(renderToStaticMarkup(<GlobalError error={new Error("render")} retry={() => {}} />)).toContain("Reference:")
+  expect(renderToStaticMarkup(<GlobalError error={new Error("render")} />)).toContain("Reference:")
   const bug = renderToStaticMarkup(<RouteError error={new Error("render")} retry={() => {}} />)
   expect(bug).toContain("send us the reference below")
   expect(bug).toContain("Reference:")

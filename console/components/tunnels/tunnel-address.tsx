@@ -16,7 +16,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
-import { useSettled } from "@/lib/use-settled"
+import { useDebounced } from "@/hooks/use-debounced"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** The pencil next to a tunnel's address; opens the dialog that picks a new one. */
@@ -44,7 +44,7 @@ function ChangeAddressDialog({ tunnel, onClose }: { tunnel: Tunnel; onClose: () 
   const { label: current, base } = addressParts(tunnel.stable_endpoint)
   const [typed, setTyped] = useShellState("tunnels/tunnel-address.tsx:typed", current)
   const label = typed.trim()
-  const settled = useSettled(label)
+  const settled = useDebounced(label, 400)
   const unchanged = label === current
   const wellFormed = wellFormedSubdomain(label)
   const check = useQuery({

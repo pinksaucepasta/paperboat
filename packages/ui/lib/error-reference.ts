@@ -17,10 +17,9 @@ export function traceFrom(
   response: Response,
   body?: { support_reference?: unknown; request_id?: unknown } | null,
 ): ServerTrace {
-  const reference = body?.support_reference ?? response.headers.get("support-reference")
   const request = body?.request_id ?? response.headers.get("request-id")
   return {
-    reference: isSupportReference(reference) ? reference : undefined,
+    reference: [body?.support_reference, response.headers.get("support-reference")].find(isSupportReference),
     requestId: typeof request === "string" && requestId.test(request) ? request : undefined,
   }
 }

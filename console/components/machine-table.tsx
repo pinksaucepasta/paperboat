@@ -1,6 +1,7 @@
 "use client"
 
 import { cn } from "@/lib/utils"
+import { replaceParams } from "@/lib/replace-params"
 import { DeviceIcon } from "@/components/device-icon"
 import { LaptopIcon } from "@phosphor-icons/react"
 import Link from "next/link"
@@ -436,10 +437,7 @@ function usePages(query: string, tab: MachineTab) {
   const page = Math.max(1, wanted)
   const go = (next: number) => {
     setChosen({ query, tab, page: next, url })
-    const address = new URL(window.location.href)
-    if (next > 1) address.searchParams.set("page", String(next))
-    else address.searchParams.delete("page")
-    window.history.replaceState(null, "", address)
+    replaceParams((params) => (next > 1 ? params.set("page", String(next)) : params.delete("page")))
     document.getElementById("machines-table")?.scrollIntoView({ block: "start" })
   }
   return { page, go }

@@ -17,6 +17,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { usageParams, type UsagePeriod } from "@/lib/usage-period"
 import { useWorkspaceId } from "@/lib/workspace"
 import { withDeadline } from "@/lib/deadline"
+import { answered, bounded, idempotencyKey, isRead, readAnswer, refusal } from "@/lib/request"
 import { sessionVerdict } from "@/lib/session-verdict"
 import { untilNotLeaving, watchLeaving } from "@/lib/session-redirect"
 import { fetchAllPages, type MachinePages } from "@/lib/machine-pages"
@@ -28,54 +29,40 @@ import { traceFrom } from "@/lib/error-reference"
 import { useHydrated } from "@/lib/use-hydrated"
 import { maintenance, maintenanceFrom, maintenanceOver, startMaintenance } from "@/lib/maintenance"
 
-export { ApiError, isFinalRefusal }
+export { ApiError, idempotencyKey, isFinalRefusal }
 
-type ErrorBody = { code?: string; message?: string; details?: unknown; support_reference?: string; request_id?: string }
-
-/** Retry-After in milliseconds (seconds or an HTTP date), bounded to 10 minutes. */
-export function retryAfterMs(response: Response, now = Date.now()): number | undefined {
-  const value = response.headers.get("retry-after")?.trim()
-  if (!value) return undefined
-  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - now
-  return Number.isFinite(ms) ? Math.min(Math.max(ms, 0), 600_000) : undefined
-}
-
-/** How long a read may take before it fails as unanswered. */
-const readTimeoutMs = 30_000
+/** What a failure without the server's own words is called. */
+export const unavailable = { code: "unavailable", message: "Paperboat is temporarily unavailable." }
 
 /**
- * A request that never got an answer (offline, a dropped connection) fails in the browser with
- * "Failed to fetch"; people are told what happened instead. Cancelled requests stay cancelled.
+ * Asks the console's own origin.
  *
  * Maintenance is decided here and nowhere else: a refused read waits and asks again when it is over, so its page only
  * loads longer; a refused change fails, because only the person may send it again. components/maintenance.tsx covers the page.
  */
-export async function send(input: string, init?: RequestInit): Promise<Response> {
-  // A read the server never answers would hang its page, so reads always have a deadline (a
-  // caller's signal adds cancellation, it doesn't remove it); writes, streams and uploads don't.
-  const reads = !init?.method || init.method === "GET"
-  try {
-    for (;;) {
-      // Waited for only then: the request otherwise starts at once, so that cancelling it reaches fetch.
-      if (maintenance()) {
-        if (!reads) throw refusedChange()
-        await maintenanceOver(init?.signal)
+export function send(input: string, init?: RequestInit): Promise<Response> {
+  const reads = isRead(init)
+  return answered(
+    {
+      timeout: "Paperboat took too long to answer. Try again.",
+      network: "Couldn’t reach Paperboat. Check your connection and try again.",
+    },
+    async () => {
+      for (;;) {
+        // Waited for only then: the request otherwise starts at once, so that cancelling it reaches fetch.
+        if (maintenance()) {
+          if (!reads) throw refusedChange()
+          await maintenanceOver(init?.signal)
+        }
+        const response = reads
+          ? await fetch(input, bounded(init))
+          : await outlivingThePage(init ?? {}, (each) => fetch(input, each))
+        const found = await maintenanceFrom(response)
+        if (!found) return response
+        startMaintenance(found)
       }
-      const signal = reads ? withDeadline(init?.signal, readTimeoutMs) : (init?.signal ?? undefined)
-      const response = reads
-        ? await fetch(input, { ...init, signal })
-        : await outlivingThePage({ ...init, signal }, (each) => fetch(input, each))
-      const found = await maintenanceFrom(response)
-      if (!found) return response
-      startMaintenance(found)
-    }
-  } catch (error) {
-    if (error instanceof ApiError) throw error
-    if (error instanceof DOMException && error.name === "AbortError") throw error
-    if (error instanceof DOMException && error.name === "TimeoutError")
-      throw new ApiError(0, "timeout", "Paperboat took too long to answer. Try again.")
-    throw new ApiError(0, "network", "Couldn’t reach Paperboat. Check your connection and try again.")
-  }
+    },
+  )
 }
 
 /** Read once the cover is gone, beside the button that was pressed. */
@@ -151,21 +138,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     await confirmSession(here)
     throw new ApiError(404, "not_found", "This isn't available yet.", undefined, undefined, traceFrom(response))
   }
-  const body = (await response.json().catch(() => null)) as {
-    data?: T
-    error?: ErrorBody
-  } | null
-  if (!response.ok || !body || body.data === undefined) {
-    const code = body?.error?.code ?? "unavailable"
-    throw new ApiError(
-      response.status,
-      code,
-      sentences[code] ?? body?.error?.message ?? "Paperboat is temporarily unavailable.",
-      body?.error?.details,
-      retryAfterMs(response),
-      traceFrom(response, body?.error),
-    )
-  }
+  const body = await readAnswer<T>(response)
+  if (!response.ok || body?.data === undefined) throw refusal(response, body?.error, unavailable, sentences)
   return checked(init?.method, path, body.data, response)
 }
 
@@ -211,24 +185,7 @@ export async function apiAction(path: string, init: RequestInit): Promise<void> 
     headers: { accept: "application/json", "idempotency-key": idempotencyKey(), ...init.headers },
   })
   if (response.ok) return
-  const body = (await response.json().catch(() => null)) as { error?: ErrorBody } | null
-  throw new ApiError(
-    response.status,
-    body?.error?.code ?? "unavailable",
-    body?.error?.message ?? "Paperboat is temporarily unavailable.",
-    undefined,
-    undefined,
-    traceFrom(response, body?.error),
-  )
-}
-
-/**
- * A random request key. `crypto.randomUUID` exists only on HTTPS pages; `getRandomValues`
- * works everywhere, including the console opened by Tailscale IP during development.
- */
-export function idempotencyKey(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
+  throw refusal(response, (await readAnswer(response))?.error, unavailable)
 }
 
 /** Hashes of queries whose data the server rendered with (see `ServerData`). */
@@ -315,12 +272,12 @@ export const meQuery = queryOptions({
 export async function optionalMe(signal?: AbortSignal): Promise<Me | null> {
   const response = await send("/api/v1/me", { signal, headers: { accept: "application/json" } })
   if (response.status === 401) return null
-  const body = (await response.json().catch(() => null)) as { data?: Me; error?: ErrorBody } | null
-  if (!response.ok || !body || body.data === undefined)
+  const body = await readAnswer<Me>(response)
+  if (!response.ok || body?.data === undefined)
     throw new ApiError(
       response.status,
-      "unavailable",
-      "Paperboat is temporarily unavailable.",
+      unavailable.code,
+      unavailable.message,
       undefined,
       undefined,
       traceFrom(response, body?.error),
