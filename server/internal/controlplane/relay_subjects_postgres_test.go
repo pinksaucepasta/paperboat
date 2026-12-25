@@ -231,6 +231,110 @@ func TestRelaySubjectsDropTheGrantsOfARemovedMemberPostgres(t *testing.T) {
 	}
 }
 
+// A login whose relay grant depends on a team loses it with the team, although it asks for no new configuration: at once
+// when the team ends or changes its sign-on rules, half an hour after a sign-in that merely ran out. Nothing is written to
+// the login, so what comes back is accepted again. A login without the team, or in another one, keeps its grant.
+func TestRelaySubjectsDropTheGrantsOfALostTeamPostgres(t *testing.T) {
+	n := newRelaySubjectsNode(t, "relay_team")
+	x := fmt.Sprint(time.Now().UnixNano())
+	team, other, owner, operator, token := "rt-"+x, "ro-"+x, n.account+"_owner", fmt.Sprintf("opr_%032x", time.Now().UnixNano()), "rtok_"+x
+	exec := func(query string, args ...any) { t.Helper(); n.exec(context.Background(), query, args...) }
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, owner)
+	exec(`INSERT INTO paperboat.operator_accounts(id,email,password_hash,status,role) VALUES($1,$1||'@example.test','unused test login','active','admin')`, operator)
+	for _, id := range []string{team, other} {
+		exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, id, owner)
+		exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, id, owner, n.account)
+	}
+	exec(`INSERT INTO paperboat.api_tokens(id,account_id,name,secret_hash,expires_at) VALUES($1,$2,'ci',sha256(convert_to($1,'UTF8')),now()+interval '1 day')`, token, n.account)
+	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,api_token_id) VALUES($1,$2,'client','l','desktop','test',ARRAY['machines:connect'],'active',now(),now(),$3)`, "ep_token"+x, n.account, token)
+	t.Cleanup(func() {
+		for _, q := range []string{`DELETE FROM paperboat.cli_client_sessions WHERE user_id=$1`, `DELETE FROM paperboat.api_tokens WHERE account_id=$1`} {
+			_, _ = n.store.SQL().ExecContext(context.Background(), q, n.account)
+		}
+		_, _ = n.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.teams WHERE team_id=ANY($1)`, []string{team, other})
+		_, _ = n.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.operator_accounts WHERE id=$1`, operator)
+	})
+	member := n.account
+	members, held := []relaySubject{}, []relaySubject{}
+	add := func(account, endpoint string, teams ...string) {
+		n.account = account
+		n.identity(endpoint, 1, 40)
+		n.account = member
+		exec(`UPDATE paperboat.peer_network_identities SET relay_teams=$3 WHERE user_id=$1 AND endpoint_id=$2`, account, endpoint, append([]string{}, teams...))
+		members = append(members, relaySubject{AccountID: account, EndpointID: endpoint})
+		held = append(held, relaySubject{AccountID: account, EndpointID: endpoint, Generation: 40})
+	}
+	add(member, "ep_both"+x, team, other)
+	add(member, "ep_none"+x)
+	add(member, "ep_other"+x, other)
+	add(member, "ep_team"+x, team)
+	add(member, "ep_token"+x, team)
+	add(owner, "ep_owner"+x, team)
+	set := func(query string) func() { return func() { t.Helper(); exec(query, team, member) } }
+	sso := func(session, age string) func() {
+		return func() {
+			exec(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=$2::int WHERE team_id=$1`, team, session)
+			exec(`UPDATE paperboat.team_members SET sso_verified_at=now()-$3::interval WHERE team_id=$1 AND account_id=$2`, team, member, age)
+		}
+	}
+	suspend := func(on bool) func() {
+		return func() {
+			t.Helper()
+			if err := n.store.InTx(t.Context(), func(ctx context.Context, tx *db.Tx) error {
+				var generation int64
+				if err := tx.QueryRow(ctx, `SELECT generation FROM teams WHERE team_id=$1`, team).Scan(&generation); err != nil {
+					return err
+				}
+				_, err := teams.SetOperatorSuspensionTx(ctx, tx, operator, team, on, generation)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	signedIn, everybody := []string{"ep_both", "ep_team"}, []string{"ep_both", "ep_team", "ep_token", "ep_owner"}
+	for _, step := range []struct {
+		name string
+		do   func()
+		lost []string
+	}{
+		{"both teams stand", func() {}, nil},
+		{"suspended", suspend(true), everybody},
+		{"resumed", suspend(false), nil},
+		{"sign-on required, never signed in", set(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=3600 WHERE team_id=$1 AND $2::text IS NOT NULL`), signedIn},
+		{"signed in", sso("3600", "10 minutes"), nil},
+		{"sign-in ran out 29 minutes ago", sso("3600", "89 minutes"), nil},
+		{"sign-in ran out 31 minutes ago", sso("3600", "91 minutes"), signedIn},
+		{"exempted", set(`UPDATE paperboat.team_members SET sso_exempt=true WHERE team_id=$1 AND account_id=$2`), nil},
+		{"exemption removed", set(`UPDATE paperboat.team_members SET sso_exempt=false WHERE team_id=$1 AND account_id=$2`), signedIn},
+		{"signed in again", sso("3600", "0"), nil},
+		{"session shortened", sso("60", "40 minutes"), signedIn},
+		{"sign-on not required", set(`UPDATE paperboat.teams SET sso_required=false WHERE team_id=$1 AND $2::text IS NOT NULL`), nil},
+		{"deleted", func() {
+			if err := n.store.InTx(t.Context(), func(ctx context.Context, tx *db.Tx) error {
+				if err := teams.LockFor(ctx, tx, team); err != nil {
+					return err
+				}
+				return teams.DeleteTeamTx(ctx, tx, team)
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}, everybody},
+	} {
+		step.do()
+		want := map[string]int64{}
+		for _, endpoint := range step.lost {
+			want[endpoint+x] = 41
+		}
+		if got := floors(n.mustObserve(members, relaySubjectsDigestOf(t, members)).Revocations); !maps.Equal(got, want) {
+			t.Errorf("%s: a digest relay is told %v, want %v", step.name, got, want)
+		}
+		if got := floors(n.mustObserve(held, "").Revocations); !maps.Equal(got, want) {
+			t.Errorf("%s: a relay that sends generations is told %v, want %v", step.name, got, want)
+		}
+	}
+}
+
 // Grant generations change on every peer-network refresh while membership stays: the stored list keeps its digest
 // and is not rewritten, and digest-only observations keep using it.
 func TestRelaySubjectsSteadyMembershipKeepsStoredSetPostgres(t *testing.T) {

@@ -2708,6 +2708,7 @@ type PeerNetworkIdentity struct {
 	EndpointsPublishedAt       sql.NullTime
 	EndpointsDueAt             sql.NullTime
 	HomeRelay                  sql.NullString
+	RelayTeams                 []string
 }
 
 type PeerNetworkRegistrationOperation struct {

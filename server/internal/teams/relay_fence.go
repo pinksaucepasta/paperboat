@@ -15,6 +15,7 @@ const departingAccess = `SELECT a.id,a.user_id,a.cli_client_session_id,a.user_ma
 // fenceDepartingRelayTx makes the relays drop every grant the account's endpoints hold, whether or not one had an open
 // access session: such a grant pairs with the team's machines until it expires. An endpoint gets its next grant with its
 // next configuration, which no longer has the team. The team's machines keep theirs, also those the account enrolled.
+// A team that ends as a whole needs no fence: its members' logins name it (peer_network_identities.relay_teams).
 //
 // It runs before the departure's own writes and locks what their triggers reach in the order of every other writer: API
 // tokens and recipes, CLI sessions, access sessions, then the identities by key (db.RevokeMachinesPeerCredentialsTx).
@@ -32,7 +33,7 @@ SELECT 1 FROM peer_network_identities n JOIN (
  UNION SELECT m.user_id,m.id FROM access a JOIN user_machines m ON m.id=a.user_machine_id) t ON n.user_id=t.user_id AND n.endpoint_id=t.endpoint_id
 ORDER BY n.user_id,n.endpoint_id FOR NO KEY UPDATE OF n`,
 		`UPDATE peer_network_identities n SET relay_revocation_generation=greatest(n.config_generation,n.relay_revocation_generation)+1,
- config_generation=greatest(n.config_generation,n.relay_revocation_generation)+1,updated_at=now()
+ config_generation=greatest(n.config_generation,n.relay_revocation_generation)+1,relay_teams='{}',updated_at=now()
 WHERE n.user_id=$2 AND EXISTS(SELECT 1 FROM team_members m WHERE m.team_id=$1 AND m.account_id=$2 AND m.active)
  AND NOT EXISTS(SELECT 1 FROM user_machines m WHERE m.id=n.machine_id AND m.owner_team_id IS NOT NULL)`,
 	} {
