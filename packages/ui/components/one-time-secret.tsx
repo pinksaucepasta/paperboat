@@ -5,6 +5,7 @@ import { useState } from "react"
 import { CopyIcons, useCopy } from "@/components/copy-button"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Label } from "@/components/label"
 import { cn } from "@/lib/utils"
 
 export type Secret = {
@@ -52,9 +53,9 @@ export function OneTimeSecret({
         <Value key={secret.value} {...secret} />
       ))}
       {children}
-      <label className="flex cursor-pointer items-center gap-2.5 text-sm">
+      <Label className="flex cursor-pointer items-center gap-2.5 text-sm">
         <Checkbox checked={saved} onCheckedChange={(on) => setSaved(on === true)} />I saved it
-      </label>
+      </Label>
       {error}
       <div className={cn("flex gap-2", !start && "justify-end")}>
         {onCancel && (

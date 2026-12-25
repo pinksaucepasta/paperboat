@@ -11,6 +11,7 @@ import { canHostTerminal } from "@/components/terminal/new-terminal"
 import { Badge } from "@/components/ui/badge"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/command"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { TextButton } from "@/components/text-button"
 
 /** A machine can take files while it's online and its Paperboat service receives them. */
 export function canReceive(machine: Machine) {
@@ -105,14 +106,13 @@ export function DestinationChips({
             {entry.label}
           </span>
           {selected.length > 1 && (
-            <button
-              type="button"
+            <TextButton
               aria-label={`Remove ${entry.label}`}
               onClick={() => onRemove(entry.id)}
               className="-mr-1 rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
             >
               <XIcon />
-            </button>
+            </TextButton>
           )}
         </Badge>
       ))}
@@ -143,7 +143,7 @@ export function DestinationChips({
                         value={entry.id}
                         keywords={[entry.label]}
                         disabled={Boolean(reason)}
-                        className="[&_[data-slot=command-check]]:hidden"
+                        className="[&>svg:last-child]:hidden"
                         onSelect={() => {
                           setOpen(false)
                           onAdd(entry.id)

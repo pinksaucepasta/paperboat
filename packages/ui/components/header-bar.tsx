@@ -9,7 +9,7 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
 import { cn } from "@/lib/utils"
-import { SidebarTrigger } from "@/components/ui/sidebar"
+import { SidebarTrigger } from "@/components/sidebar"
 
 /** The bar at the top of every page: where you are (each child is a crumb), and `actions` at its right end. */
 export function HeaderBar({ children, actions }: { children: React.ReactNode; actions?: React.ReactNode }) {

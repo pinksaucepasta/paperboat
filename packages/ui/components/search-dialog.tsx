@@ -65,7 +65,7 @@ export function SearchList({
 }
 
 /** Finger-sized on a phone, compact beside a keyboard; cmdk's own check marks nothing here. */
-export const searchRow = "max-sm:min-h-11 [&_[data-slot=command-check]]:hidden"
+export const searchRow = "max-sm:min-h-11 [&>svg:last-child]:hidden"
 
 export function SearchRow({
   icon: Icon,

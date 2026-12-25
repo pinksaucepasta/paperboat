@@ -35,7 +35,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+} from "@/components/dropdown-menu"
 import { Field, FieldError, FieldLabel, FieldTitle } from "@/components/ui/field"
 import { Input } from "@/components/input"
 

@@ -21,6 +21,7 @@ import { Button } from "@/components/button"
 import { Input } from "@/components/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
+import { Label } from "@/components/label"
 import { useShellState } from "@/lib/use-shell-state"
 
 const reauthPath = "/auth/sign-in?reauth=1&return_to=%2Faccount%2Fdelete"
@@ -160,9 +161,9 @@ function Confirm({ preview }: { preview: DeletionPreview }) {
           Your subscription ends now. No refund is given for the rest of the current period.
         </p>
       )}
-      <label htmlFor="confirm-email" className="text-muted-foreground">
+      <Label htmlFor="confirm-email" className="block text-muted-foreground">
         Type <span className="font-medium text-foreground">{preview.account_email}</span> to confirm
-      </label>
+      </Label>
       <Input
         id="confirm-email"
         autoFocus

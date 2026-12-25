@@ -13,6 +13,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
+import { TextButton } from "@/components/text-button"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** A tunnel's IP rules: who may reach it by address, checked by the edge before your app. */
@@ -154,14 +155,13 @@ export function ChipField({
         {values.map((value) => (
           <Badge key={value} variant="outline" className="gap-1 font-mono text-code font-normal">
             {value}
-            <button
-              type="button"
+            <TextButton
               aria-label={`Remove ${value}`}
               onClick={() => onChange(values.filter((entry) => entry !== value))}
               className="text-muted-foreground outline-none hover:text-foreground"
             >
               <XIcon className="size-3" />
-            </button>
+            </TextButton>
           </Badge>
         ))}
         <Input

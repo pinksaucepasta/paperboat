@@ -23,6 +23,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
+import { Label } from "@/components/label"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** "May this person do this here, and why": explain against the saved policy or the unsaved draft. */
@@ -181,10 +182,10 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
         )}
         <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
           {draft && (
-            <label className="flex items-center gap-2 text-sm">
+            <Label className="flex items-center gap-2 text-sm">
               <Checkbox checked={useDraft} onCheckedChange={(on) => setUseDraft(Boolean(on))} />
               Test your unsaved changes
-            </label>
+            </Label>
           )}
           <Button
             type="submit"

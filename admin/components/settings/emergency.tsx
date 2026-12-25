@@ -15,6 +15,7 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Label } from "@/components/label"
 import { ApiError, operatorAction, useApiQuery, type Schemas } from "@/lib/api"
 import { sentence } from "@/lib/customers"
 import { count, formatCount, formatPlatform } from "@/lib/format"
@@ -383,10 +384,10 @@ function After({ run, close }: { run: Run; close: () => void }) {
           <li key={i.id} className="border-b border-divider">
             <div className="flex min-h-14 items-center gap-3 py-2.5">
               <Checkbox id={`after-${i.id}`} checked={done.has(i.id)} onCheckedChange={(v) => tick(i.id, v === true)} />
-              <label htmlFor={`after-${i.id}`} className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <Label htmlFor={`after-${i.id}`} className="min-w-0 flex-1 flex-col items-stretch gap-0.5">
                 <span className={done.has(i.id) ? "text-muted-foreground line-through" : "font-medium"}>{i.title}</span>
                 <span className="text-muted-foreground">{i.detail}</span>
-              </label>
+              </Label>
               {i.link && (
                 <a
                   className="shrink-0 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"

@@ -15,6 +15,7 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Label } from "@/components/label"
 import { operatorAction, post, useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
 import type { paths } from "@/lib/api-schema"
 import { behind, stepStates, weekdays } from "@/lib/updates"
@@ -245,10 +246,10 @@ function UpdateDialog({ version, ...control }: { version: string } & DialogContr
           ))}
         </ul>
       )}
-      <label className="flex items-center gap-2 text-sm">
+      <Label className="flex items-center gap-2 text-sm">
         <Checkbox checked={stop} onCheckedChange={(on) => setStop(on === true)} />
         Stop after the server, then update regions one by one
-      </label>
+      </Label>
     </ActionDialog>
   )
 }

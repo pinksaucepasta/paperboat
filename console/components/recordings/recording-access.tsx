@@ -17,7 +17,7 @@ import {
 import { EnvUnlock } from "@/components/environment/env-unlock"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Button } from "@/components/button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/dropdown-menu"
 import { ErrorMessage } from "@/components/error-reference"
 
 /**

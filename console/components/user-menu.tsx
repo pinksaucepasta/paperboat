@@ -8,7 +8,7 @@ import { AccountMenu, accountText, initials } from "@/components/account-menu"
 import { Email } from "@/components/email"
 import { useHelp } from "@/components/help-links"
 import { useSignOut } from "@/components/sign-out"
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 
 export function UserMenu() {

@@ -24,11 +24,12 @@ import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { Button } from "@/components/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Switch } from "@/components/ui/switch"
+import { Switch } from "@/components/switch"
 import { ended } from "@/components/tunnels/tunnel-status"
 import { routeHost } from "@/components/tunnels/tunnel-hostnames"
 import { useNow } from "@/lib/use-now"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
+import { Label } from "@/components/label"
 import { useShellState } from "@/lib/use-shell-state"
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
@@ -276,11 +277,11 @@ function Inspector({
         >
           {channel.canReplay && (
             <div className="flex items-center gap-2 text-sm sm:gap-3">
-              <label className="flex items-center gap-1.5">
+              <Label className="flex items-center gap-1.5">
                 <Switch checked={feed.capture === "on"} onCheckedChange={(on) => void policy(on, feed.bodies)} />
                 Capture
-              </label>
-              <label
+              </Label>
+              <Label
                 className="flex items-center gap-1.5"
                 title="Keep request and response bodies on the machine; needed to replay"
               >
@@ -290,7 +291,7 @@ function Inspector({
                   onCheckedChange={(on) => void policy(true, on)}
                 />
                 Bodies
-              </label>
+              </Label>
             </div>
           )}
           <Button

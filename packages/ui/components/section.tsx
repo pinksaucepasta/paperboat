@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react"
 import { Button } from "@/components/button"
 import { InfoTip } from "@/components/info-tip"
+import { Label } from "@/components/label"
 import { cn } from "@/lib/utils"
 
 type Heading = {
@@ -108,9 +109,9 @@ export function Row({
 }) {
   return (
     <div className="flex min-h-11 items-center justify-between gap-6 border-b border-divider py-1 text-sm">
-      <label htmlFor={htmlFor} className="text-muted-foreground">
+      <Label htmlFor={htmlFor} className="block text-muted-foreground">
         {label}
-      </label>
+      </Label>
       <div className="min-w-0 truncate text-right">{children}</div>
     </div>
   )
@@ -136,7 +137,9 @@ export function SettingRow({
       className={`flex items-center justify-between gap-6 border-b border-divider py-3 text-sm ${stack ? "max-sm:flex-col max-sm:items-stretch max-sm:gap-2" : ""}`}
     >
       <div className="flex min-w-0 flex-col gap-0.5">
-        <label htmlFor={htmlFor}>{label}</label>
+        <Label htmlFor={htmlFor} className="block">
+          {label}
+        </Label>
         {/* a div: descriptions can hold a Skeleton (a div), which a <p> would split during server HTML parsing */}
         {description && <div className="text-muted-foreground">{description}</div>}
       </div>

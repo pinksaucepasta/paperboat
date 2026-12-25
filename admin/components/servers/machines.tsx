@@ -13,6 +13,7 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/dialog"
+import { Label } from "@/components/label"
 import { ApiError, operatorAction, useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import { fullestDisk, partNames } from "@/lib/main-servers"
@@ -274,13 +275,13 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
       <fieldset className="flex flex-col gap-2 text-sm">
         <legend className="mb-2 font-medium">What it runs</legend>
         {offered.map((part) => (
-          <label key={part} className="flex items-center gap-2">
+          <Label key={part} className="flex items-center gap-2">
             <Checkbox
               checked={parts.includes(part)}
               onCheckedChange={(on) => setParts(on === true ? [...parts, part] : parts.filter((each) => each !== part))}
             />
             {partNames[part]}
-          </label>
+          </Label>
         ))}
       </fieldset>
     </ActionDialog>

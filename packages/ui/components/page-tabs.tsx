@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react"
 import { formatCount } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 export type PageTab<Id extends string = string> = {
   id: Id
@@ -18,10 +19,17 @@ export type PageTab<Id extends string = string> = {
   mark?: React.ReactNode
 }
 
+const tabClass =
+  "flex shrink-0 items-center gap-1.5 rounded-none rounded-t-sm border-0 border-b-2 border-transparent px-2.5 pt-0 pb-2.5 text-sm font-normal whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
+const openTab = "border-foreground text-foreground"
+/** The same on shadcn's trigger, whose own classes say what an open tab's border is, by theme and by focus. */
+const openTrigger =
+  "focus-visible:border-transparent focus-visible:outline-none data-active:border-foreground data-active:focus-visible:border-foreground dark:group-data-[variant=line]/tabs-list:data-active:border-foreground"
+
 /**
  * The one tab bar of the console (DESIGN.md, Tabs and filters): the first thing in the content it switches,
  * above the toolbar with search and filters. With `href`s it is navigation between routes; with `onChange` it is
- * a tab list (arrow keys, Home and End move the selection) whose panel takes `tabPanelProps`; with neither (the
+ * shadcn's tab list (arrow keys, Home and End move the selection) whose panel takes `tabPanelProps`; with neither (the
  * static shell) its tabs are plain labels.
  */
 export function PageTabs<Id extends string>({
@@ -53,11 +61,6 @@ export function PageTabs<Id extends string>({
     // The web font is wider than its stand-in: a tab that fitted can end up cut.
     void document.fonts.ready.then(show)
   }, [value])
-  const className = (id: Id) =>
-    cn(
-      "flex shrink-0 items-center gap-1.5 rounded-t-sm border-b-2 border-transparent px-2.5 pb-2.5 text-sm whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset",
-      value === id && "border-foreground text-foreground",
-    )
   const content = (tab: PageTab<Id>) => (
     <>
       {tab.title}
@@ -78,37 +81,40 @@ export function PageTabs<Id extends string>({
   return (
     <div className="border-b border-divider">
       {onChange ? (
-        <div ref={bar as React.RefObject<HTMLDivElement | null>} role="tablist" aria-label={label} className={row}>
-          {tabs.map((tab, index) => (
-            <button
-              key={tab.id}
-              id={`${group}-tab-${tab.id}`}
-              type="button"
-              role="tab"
-              aria-controls={`${group}-panel-${tab.id}`}
-              aria-selected={value === tab.id}
-              tabIndex={value === tab.id ? 0 : -1}
-              data-tab={tab.id}
-              data-count={tab.count ?? undefined}
-              onClick={() => onChange(tab.id)}
-              onKeyDown={(event) => {
-                const step = tabStep(event.key, index, tabs.length)
-                if (step === undefined) return
-                event.preventDefault()
-                onChange(tabs[step].id)
-                document.getElementById(`${group}-tab-${tabs[step].id}`)?.focus()
-              }}
-              className={className(tab.id)}
-            >
-              {content(tab)}
-            </button>
-          ))}
-        </div>
+        // `null`, not undefined: which tab is open is the page's to say, also while it does not know.
+        <Tabs value={value ?? null} onValueChange={onChange} className="block">
+          <TabsList
+            ref={bar as React.RefObject<HTMLDivElement | null>}
+            variant="line"
+            activateOnFocus
+            aria-label={label}
+            className={cn(row, "w-full items-stretch justify-start p-0 group-data-horizontal/tabs:h-auto")}
+          >
+            {tabs.map((tab) => (
+              <TabsTrigger
+                key={tab.id}
+                value={tab.id}
+                id={`${group}-tab-${tab.id}`}
+                // Named here: Base UI knows a panel only by an id it made itself.
+                aria-controls={`${group}-panel-${tab.id}`}
+                data-tab={tab.id}
+                data-count={tab.count ?? undefined}
+                className={cn(tabClass, "h-auto flex-none after:hidden", openTrigger)}
+              >
+                {content(tab)}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
       ) : (
         <nav ref={bar} aria-label={label} className={row}>
           {tabs.map((tab) =>
             tab.href === undefined ? (
-              <span key={tab.id} aria-current={value === tab.id ? "page" : undefined} className={className(tab.id)}>
+              <span
+                key={tab.id}
+                aria-current={value === tab.id ? "page" : undefined}
+                className={cn(tabClass, value === tab.id && openTab)}
+              >
                 {content(tab)}
               </span>
             ) : (
@@ -117,7 +123,7 @@ export function PageTabs<Id extends string>({
                 href={tab.href}
                 scroll={false}
                 aria-current={value === tab.id ? "page" : undefined}
-                className={className(tab.id)}
+                className={cn(tabClass, value === tab.id && openTab)}
               >
                 {content(tab)}
               </Link>
@@ -135,12 +141,3 @@ export const tabPanelProps = (id: string, group = "page") => ({
   role: "tabpanel",
   "aria-labelledby": `${group}-tab-${id}`,
 })
-
-/** The tab an arrow, Home or End key moves to (wrapping at the ends), or undefined for other keys. */
-function tabStep(key: string, index: number, count: number): number | undefined {
-  if (key === "ArrowLeft") return (index + count - 1) % count
-  if (key === "ArrowRight") return (index + 1) % count
-  if (key === "Home") return 0
-  if (key === "End") return count - 1
-  return undefined
-}

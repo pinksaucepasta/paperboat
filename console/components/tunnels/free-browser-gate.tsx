@@ -5,7 +5,7 @@ import { useWorkspace } from "@/lib/api"
 import { useBilling } from "@/lib/billing"
 import type { Tunnel } from "@/lib/tunnels"
 import { Choice, ChoiceText } from "@/components/choice"
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
+import { DropdownMenuItem } from "@/components/dropdown-menu"
 
 /*
  * Who can open a tunnel. The server keeps an access mode and, for a browser, a list of people; the console offers the

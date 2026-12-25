@@ -8,7 +8,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+} from "@/components/dropdown-menu"
 import { StatusDot } from "@/components/status-dot"
 import { cn } from "@/lib/utils"
 import { useShellState } from "@/lib/use-shell-state"

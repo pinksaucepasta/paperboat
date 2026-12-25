@@ -4,6 +4,7 @@ import { REGEXP_ONLY_DIGITS } from "input-otp"
 import { useEffect, useId, useRef, useState } from "react"
 import { FieldName, TextField } from "@/components/fields"
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp"
+import { TextButton } from "@/components/text-button"
 
 const digits = 6
 export const isCode = (text: string) => text.length === digits
@@ -38,8 +39,7 @@ export function CodeField({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each failure
   }, [error])
   const other = (to: "recovery" | "app", text: string) => (
-    <button
-      type="button"
+    <TextButton
       className="self-start text-xs text-muted-foreground hover:text-foreground hover:underline"
       onClick={() => {
         onChange("")
@@ -47,7 +47,7 @@ export function CodeField({
       }}
     >
       {text}
-    </button>
+    </TextButton>
   )
   if (chosen === "recovery")
     return (

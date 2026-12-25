@@ -5,6 +5,7 @@ import { ActionDialog } from "@/components/action-dialog"
 import { ChoiceField, optionsOf, TextField } from "@/components/fields"
 import type { DialogControl } from "@/components/row-menu"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Label } from "@/components/label"
 import { operatorAction, useApiQuery, type Data } from "@/lib/api"
 import { mails } from "@/lib/customers"
 import { count } from "@/lib/format"
@@ -32,7 +33,7 @@ function Addresses({ id, chosen, onChange }: { id: string; chosen: string[]; onC
     <fieldset className="flex flex-col gap-2 text-sm">
       <legend className="mb-2 text-xs font-medium">Also block these addresses</legend>
       {list.map((v) => (
-        <label key={v.ip} className="flex items-center gap-2">
+        <Label key={v.ip} className="flex items-center gap-2">
           <Checkbox
             checked={v.blocked || chosen.includes(v.ip)}
             disabled={v.blocked}
@@ -42,7 +43,7 @@ function Addresses({ id, chosen, onChange }: { id: string; chosen: string[]; onC
           <span className="text-muted-foreground">
             {v.blocked ? "Already blocked" : count(v.count, "sign-in", "sign-ins")}
           </span>
-        </label>
+        </Label>
       ))}
     </fieldset>
   )

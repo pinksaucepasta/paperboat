@@ -21,6 +21,8 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
+import { Label } from "@/components/label"
+import { TextButton } from "@/components/text-button"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** "tag:prod" → "prod": the prefix belongs to the policy file, not to what people read. */
@@ -64,8 +66,7 @@ export function MachineTags({ machine }: { machine: Machine }) {
     <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground" data-machine-tags>
       <TagChips tags={machine.tags} />
       {canEdit && (
-        <button
-          type="button"
+        <TextButton
           aria-label={has ? "Edit tags" : "Add tags"}
           onClick={() => setEditing(true)}
           className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
@@ -78,7 +79,7 @@ export function MachineTags({ machine }: { machine: Machine }) {
               Add tags
             </>
           )}
-        </button>
+        </TextButton>
       )}
       {editing && <EditTags machine={machine} onClose={() => setEditing(false)} />}
     </span>
@@ -130,10 +131,10 @@ function EditTags({ machine, onClose }: { machine: Machine; onClose: () => void 
             <div className="flex max-h-56 flex-col gap-1 overflow-y-auto">
               {names.length === 0 && <p className="text-sm text-muted-foreground">No tags yet. Create one below.</p>}
               {names.map((name) => (
-                <label key={name} className="flex min-h-8 items-center gap-2 text-sm">
+                <Label key={name} className="flex min-h-8 items-center gap-2 text-sm">
                   <Checkbox checked={chosen.includes(name)} onCheckedChange={(on) => toggle(name, Boolean(on))} />
                   {tagLabel(name)}
-                </label>
+                </Label>
               ))}
             </div>
             <form
