@@ -162,12 +162,20 @@ func TestRevocationRefreshHandsOverHeldSends(t *testing.T) {
 	ready = `["request_1","request_unknown"]`
 	refresh(1)
 	refresh(1) // the retry waits
+	if due, ok := service.pushDue(); !ok || due > revocationMaximumRetry {
+		t.Errorf("the next try is due in %v, %v: no event tells of it", due, ok)
+	}
 	service.pushes["request_1"].next = time.Time{}
 	refused = nil
 	refresh(2)
 	refresh(2) // handed over: the server learns from the computer that it arrived
 	if pushed[0] != "request_1" || pushed[1] != "request_1" {
 		t.Errorf("pushed %v", pushed)
+	}
+	ready = `[]`
+	refresh(2)
+	if due, ok := service.pushDue(); ok {
+		t.Errorf("nothing is left to hand over, yet a check is due in %v", due)
 	}
 	unreadable = errors.New("locked")
 	refresh(2)

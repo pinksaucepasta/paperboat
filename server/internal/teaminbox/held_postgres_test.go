@@ -91,6 +91,15 @@ func (f *storedFixture) keep(r Request, destination string) {
 	}
 }
 
+// woken counts what machine heard about files it keeps or gets.
+func (f *storedFixture) woken(machine string) (generation int64) {
+	f.t.Helper()
+	if err := f.db.SQL().QueryRowContext(f.ctx, `SELECT coalesce((SELECT generation FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='stored_files'),0)`, machine).Scan(&generation); err != nil {
+		f.t.Fatal(err)
+	}
+	return generation
+}
+
 func (f *storedFixture) state(machine, id string) string {
 	f.t.Helper()
 	states, err := f.s.HeldRequests(f.ctx, machine, []string{id})
@@ -153,7 +162,11 @@ func TestPostgresHeldForOneselfOnTheSendingMachine(t *testing.T) {
 	if _, err := f.s.PushHeld(f.ctx, f.source, "signin_"+f.source, r.RequestID); !errors.Is(err, ErrPending) {
 		t.Errorf("push to an offline computer = %v, want ErrPending", err)
 	}
+	woken := f.woken(f.source)
 	f.online(mine, true)
+	if f.woken(f.source) == woken {
+		t.Error("the holder does not hear that the computer is back")
+	}
 	if got := f.waiting(r.RequestID); got != "delivering" {
 		t.Errorf("both are on: %q", got)
 	}

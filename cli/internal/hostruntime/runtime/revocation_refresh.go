@@ -55,6 +55,7 @@ type revocationRefreshService struct {
 	pushMu      sync.Mutex
 	pushes      map[string]*heldPush
 	pushing     sync.WaitGroup
+	pushEnded   chan struct{}   // a push ended: the wait for the next check is due anew
 	lifetime    context.Context // ends the pushes at Shutdown
 	cancel      context.CancelFunc
 	done        chan struct{}
@@ -65,7 +66,7 @@ func newRevocationRefreshService(endpoint string, tokens revocationTokenSource, 
 	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Hostname() == "" || parsed.RawQuery != "" || parsed.Fragment != "" || tokens == nil || proofs == nil || operationID == nil || cache == nil || transport == nil || interval <= 0 {
 		return nil, ErrProductionInvalid
 	}
-	return &revocationRefreshService{endpoint: parsed, tokens: tokens, proofs: proofs, operationID: operationID, cache: cache, client: &http.Client{Transport: errorreport.TransportOperation(transport, parsed.String(), "revocation_refresh"), Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrProductionInvalid }}, interval: interval, pushes: map[string]*heldPush{}, lifetime: context.Background()}, nil
+	return &revocationRefreshService{endpoint: parsed, tokens: tokens, proofs: proofs, operationID: operationID, cache: cache, client: &http.Client{Transport: errorreport.TransportOperation(transport, parsed.String(), "revocation_refresh"), Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrProductionInvalid }}, interval: interval, pushes: map[string]*heldPush{}, pushEnded: make(chan struct{}, 1), lifetime: context.Background()}, nil
 }
 
 // refresh asks which live operation credentials are revoked, in chunks of the server's bound,
@@ -180,7 +181,7 @@ func (s *revocationRefreshService) pushReady(ctx context.Context, transfers *fil
 		}
 		path, _, err := transfers.HeldSend(ctx, id)
 		if err != nil {
-			push.streak.Fail(ctx, "delivery", err)
+			s.pushFailed(ctx, push, err)
 			continue
 		}
 		push.running = true
@@ -191,18 +192,56 @@ func (s *revocationRefreshService) pushReady(ctx context.Context, transfers *fil
 			s.pushMu.Lock()
 			defer s.pushMu.Unlock()
 			push.running = false
+			select {
+			case s.pushEnded <- struct{}{}:
+			default:
+			}
 			if err == nil {
 				push.failures, push.next = 0, time.Now().Add(heldPushAgain)
 				push.streak.Succeed(s.lifetime)
 				return
 			}
-			if s.lifetime.Err() == nil {
-				push.streak.Fail(s.lifetime, "delivery", err)
-			}
-			push.failures++
-			push.next = time.Now().Add(backoff.Retry(push.failures, s.interval, revocationMaximumRetry))
+			s.pushFailed(s.lifetime, push, err)
 		})
 	}
+}
+
+// pushFailed has push tried again later. pushMu is held.
+func (s *revocationRefreshService) pushFailed(ctx context.Context, push *heldPush, err error) {
+	if ctx.Err() == nil {
+		push.streak.Fail(ctx, "delivery", err)
+	}
+	push.failures++
+	push.next = time.Now().Add(backoff.Retry(push.failures, s.interval, revocationMaximumRetry))
+}
+
+// pushDue is how long until files that can move now are due to be handed over again; false when none are. The server
+// tells of a change by an event, but not that a hand-over failed here.
+func (s *revocationRefreshService) pushDue() (time.Duration, bool) {
+	s.pushMu.Lock()
+	defer s.pushMu.Unlock()
+	var next time.Time
+	for _, push := range s.pushes {
+		if !push.running && !push.next.IsZero() && (next.IsZero() || push.next.Before(next)) { // one never tried waits for a running one to end
+			next = push.next
+		}
+	}
+	return max(time.Until(next), time.Second), !next.IsZero()
+}
+
+// waitForCheck waits as next does and also ends when a push ended. It reports false when ctx ended.
+func (s *revocationRefreshService) waitForCheck(ctx context.Context, next func(context.Context, time.Duration) bool, wait time.Duration) bool {
+	waiting, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		defer safego.Report()
+		select {
+		case <-s.pushEnded:
+			cancel()
+		case <-waiting.Done():
+		}
+	}()
+	return next(waiting, wait) || ctx.Err() == nil
 }
 
 func (s *revocationRefreshService) fetch(ctx context.Context, live []string, held []operationrevocation.HeldDelivery, signIn *string) (revocationAnswer, error) {
@@ -283,8 +322,11 @@ func (s *revocationRefreshService) Start(context.Context) error {
 			} else {
 				failures = 0
 				streak.Succeed(ctx)
+				if due, ok := s.pushDue(); ok {
+					wait, next = due, s.events.Retry
+				}
 			}
-			if !next(ctx, wait) {
+			if !s.waitForCheck(ctx, next, wait) {
 				return
 			}
 		}

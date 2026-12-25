@@ -257,7 +257,7 @@ func (c *Client) VerifyPolicy(ctx context.Context, expected Policy) error {
 	return nil
 }
 
-// ErrHeldBatchEnded: the machine gave up an earlier upload of this batch (idle for too long, or canceled) and deleted
+// ErrHeldBatchEnded means that the machine gave up an earlier upload of this batch (idle for too long, or canceled) and deleted
 // what it had. The files need a new batch.
 var ErrHeldBatchEnded = errors.New("the machine no longer holds the start of this batch")
 
