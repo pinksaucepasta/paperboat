@@ -38,15 +38,23 @@ function worker() {
     ready: () => null,
     createIdentity: () => ({ id: `identity_${++last}`, public_key_sha256: "0".repeat(64) }),
     inspectRoot: () => ({ root_key_id: "key_stub", fingerprint: "0".repeat(64) }),
-    connect: (_, callbackID) => {
+    connect: ([, config], callbackID) => {
       const connection_id = `connection_${++last}`
       const screen = new TextEncoder().encode("ready\r\n$ ")
-      const attached = { type: "attached", role: "owner", columns: 80, rows: 24, screen, screen_sequence: "0" }
+      // The machine's own channel (the Files page's Inbox list) has no terminal to attach to.
+      const event =
+        config.mode === "machine"
+          ? { type: "state", state: "connected" }
+          : { type: "attached", role: "owner", columns: 80, rows: 24, screen, screen_sequence: "0" }
       const send = () =>
-        self.postMessage({ type: "events", callbackID, batch: { id: 1, events: [{ connection_id, ...attached }] } })
+        self.postMessage({ type: "events", callbackID, batch: { id: 1, events: [{ connection_id, ...event }] } })
       setTimeout(send, 20)
       return { id: connection_id }
     },
+    machineRequest: ([, { action }]) =>
+      action === "inbox-list"
+        ? { result: { items: [], total: 0 } }
+        : { error: "invalid_request", message: "The stub does not answer this." },
     sendInput: ([, data]) => told.postMessage({ typed: new TextDecoder().decode(data) }),
     packFolder: async ([request]) => (await go).packFolder(request),
     hashFile: async ([file]) => (await go).hashFile(file),
@@ -189,7 +197,9 @@ await step(
   "a folder and a file dropped on the Files page are sent to the machine",
   "/files?machine=m1",
   async (page) => {
-    await page.getByRole("button", { name: "Send files" }).first().waitFor()
+    // The buttons are in the server's HTML, before the page takes drops. What the machine says of its Inbox is shown
+    // only once the page runs.
+    await page.getByText("homelab’s Inbox is empty").waitFor()
     await drop(page, page.locator("body"), [folder, note])
     await arrived(page, 2)
     await page.getByRole("status").filter({ hasText: "Sent 2 of 2 to homelab" }).waitFor()

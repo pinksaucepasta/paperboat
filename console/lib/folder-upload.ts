@@ -19,8 +19,8 @@ const folders = new WeakMap<object, { name: string; members: Member[] }>()
 export const isFolder = (file: object) => folders.has(file)
 
 /** "3 files", "1 folder", or "3 items" when there are both. */
-export function countItems(items: { folder?: boolean }[]) {
-  const found = items.filter((item) => item.folder || isFolder(item)).length
+export function countItems(items: (File | { folder?: boolean })[]) {
+  const found = items.filter((item) => ("folder" in item && item.folder) || isFolder(item)).length
   const noun = !found ? "file" : found === items.length ? "folder" : "item"
   return `${items.length} ${noun}${items.length === 1 ? "" : "s"}`
 }
