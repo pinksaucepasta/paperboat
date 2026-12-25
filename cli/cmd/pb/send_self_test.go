@@ -114,7 +114,7 @@ func TestSendToThisComputerCopiesIntoItsOwnInbox(t *testing.T) {
 // a plain send to itself does not make.
 func selfSendFixture(t *testing.T, answer func(http.ResponseWriter, *http.Request) bool) (configPath, file, inboxPath, machineID string, requests func() []string) {
 	t.Helper()
-	_, configPath := localDaemonReadinessTestConfig(t, true)
+	_, configPath = localDaemonReadinessTestConfig(t, true)
 	t.Setenv("PAPERBOAT_TERMINAL_SESSION_ID", "")
 	directory := filepath.Dir(configPath)
 	file = filepath.Join(directory, "notes.txt")

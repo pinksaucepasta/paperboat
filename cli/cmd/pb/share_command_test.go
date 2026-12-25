@@ -35,7 +35,7 @@ type shareAnswer struct {
 	OK   bool `json:"ok"`
 	Data struct {
 		Transfers []json.RawMessage `json:"transfers"`
-		Link      *sharedLink       `json:"link"`
+		Link      *madeLink         `json:"link"`
 	} `json:"data"`
 	Error *cliJSONError `json:"error"`
 }

@@ -83,8 +83,8 @@ func sharedPathRefusal(command *cobra.Command, arg string) error {
 	return localArgumentError(arg + " is a file or folder, not an app. Make a link to it with `pb share " + arg + "`. To share a website, serve its folder with a web server and name the port: `" + command.CommandPath() + " 3000`.")
 }
 
-// sharedLink is the link in the answer; without a URL it was made, but nobody saw it open.
-type sharedLink struct {
+// madeLink is the link in the answer; without a URL it was made, but nobody saw it open.
+type madeLink struct {
 	URL        string    `json:"url,omitempty"`
 	TunnelID   string    `json:"tunnel_id"`
 	AccessMode string    `json:"access_mode"`
@@ -193,7 +193,7 @@ func inboxNames(platform string, batch filetransfer.Batch) []string {
 }
 
 // shareDelivered makes one link to every delivered file. The link is set as far as it was made when it fails.
-func (run sendRun) shareDelivered(machine api.UserMachine, batch filetransfer.Batch, chosen shareOptionsChosen) (*sharedLink, error) {
+func (run sendRun) shareDelivered(machine api.UserMachine, batch filetransfer.Batch, chosen shareOptionsChosen) (*madeLink, error) {
 	if run.jsonOutput {
 		return run.makeLink(machine, batch, chosen)
 	}
@@ -203,7 +203,7 @@ func (run sendRun) shareDelivered(machine api.UserMachine, batch filetransfer.Ba
 	return link, err
 }
 
-func (run sendRun) makeLink(machine api.UserMachine, batch filetransfer.Batch, chosen shareOptionsChosen) (*sharedLink, error) {
+func (run sendRun) makeLink(machine api.UserMachine, batch filetransfer.Batch, chosen shareOptionsChosen) (*madeLink, error) {
 	ctx := run.ctx.Context
 	platform := machine.Platform
 	if machine.ID == run.sourceMachineID {
@@ -219,7 +219,7 @@ func (run sendRun) makeLink(machine api.UserMachine, batch filetransfer.Batch, c
 	if err != nil {
 		return nil, err
 	}
-	link := &sharedLink{TunnelID: id, AccessMode: chosen.access, ExpiresAt: expires, MachineID: machine.ID, Machine: machine.Alias}
+	link := &madeLink{TunnelID: id, AccessMode: chosen.access, ExpiresAt: expires, MachineID: machine.ID, Machine: machine.Alias}
 	lease, err := run.client.WaitInboxShare(ctx, id)
 	switch {
 	case ctx.Err() != nil:
@@ -260,7 +260,7 @@ func (run sendRun) shareFailure(err error) *cliJSONError {
 	return failure
 }
 
-func (run sendRun) printShared(machine api.UserMachine, batch filetransfer.Batch, link *sharedLink, shareErr error) error {
+func (run sendRun) printShared(machine api.UserMachine, batch filetransfer.Batch, link *madeLink, shareErr error) error {
 	var failure *cliJSONError
 	if shareErr != nil {
 		failure = run.shareFailure(shareErr)
@@ -282,7 +282,7 @@ func (run sendRun) printShared(machine api.UserMachine, batch filetransfer.Batch
 	}
 	return run.endShare(struct {
 		filetransfer.Batch
-		Link *sharedLink `json:"link,omitempty"`
+		Link *madeLink `json:"link,omitempty"`
 	}{batch, link}, failure)
 }
 
