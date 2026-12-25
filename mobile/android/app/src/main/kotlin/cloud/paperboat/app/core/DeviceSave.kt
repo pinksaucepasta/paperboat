@@ -230,7 +230,8 @@ class DeviceSave(private val context: Context) {
         // Android 10 cannot keep a hidden name: the folder goes by the one MediaStore would give it.
         val wanted = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && name.startsWith(".")) "_$name" else name
         val used = taken + namesInDownloads()
-        val top = freeFolderName(fat(wanted)) { it.lowercase() in used }
+        // MediaStore does not show another app's files, nor this app's from before a reinstall: their folder is not ours to fill.
+        val top = freeFolderName(fat(wanted)) { it.lowercase() in used || File(legacyDownloads(), it).exists() }
         val root = File(legacyDownloads(), top)
         val made = mutableListOf<Made>()
         try {

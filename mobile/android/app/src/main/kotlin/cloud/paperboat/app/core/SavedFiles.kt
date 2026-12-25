@@ -207,7 +207,8 @@ internal class SavedFiles(private val context: Context, private val save: Device
         )
         store(notes(inbox), all.toString())
         val needed = kept.filter { it.isFolder }.map { childNotes(inbox, it.uri).baseFile.name }.toSet()
-        inbox.listFiles { f -> f.name.startsWith(CHILDREN) && f.name.removeSuffix(".new").removeSuffix(".bak") !in needed }
+        // OWN: a received ".paperboat-saved-notes.txt" is not one of them.
+        inbox.listFiles { f -> f.name.startsWith(CHILDREN) && OWN.matches(f.name) && f.name.removeSuffix(".new").removeSuffix(".bak") !in needed }
             ?.forEach { it.delete() }
     }
 
