@@ -47,6 +47,7 @@ internal class SavedFiles(private val context: Context, private val save: Device
     fun sweep(): List<SavedFile> {
         var failed: SaveError? = null
         leaving().deleteRecursively() // what is left of a saved folder whose removal from the app was cut short
+        save.undoKilled(synchronized(lock) { inboxes().flatMap(::read) }.flatMap { it.probe + it.uri + it.at }.toSet())
         val saved = inboxes().flatMap { inbox ->
             waiting(inbox).mapNotNull { file ->
                 // The folder or the permission is missing: the other files would fail the same way.
@@ -63,7 +64,13 @@ internal class SavedFiles(private val context: Context, private val save: Device
         return saved
     }
 
-    private fun keep(inbox: File, file: File): SavedFile? {
+    private fun keep(inbox: File, file: File): SavedFile? = try {
+        moveOut(inbox, file)
+    } finally {
+        save.ended()
+    }
+
+    private fun moveOut(inbox: File, file: File): SavedFile? {
         val folder = file.isDirectory
         // Without hard links the core claims a name with an empty file first (cli/internal/inbox publishExclusive).
         if (!folder && file.length() == 0L && System.currentTimeMillis() - file.lastModified() < CLAIM_MS) Thread.sleep(CLAIM_MS)

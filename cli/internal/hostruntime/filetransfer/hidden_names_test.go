@@ -49,11 +49,13 @@ func TestHiddenFilesArriveAndTheInboxsOwnNamesAreNeverTaken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, send := range sends {
-		id := created[i].ID
-		if _, err := service.Append(context.Background(), id, 0, bytes.NewReader(send.data)); err != nil {
+	for i, send := range sends { // a batch completes whole
+		if _, err := service.Append(context.Background(), created[i].ID, 0, bytes.NewReader(send.data)); err != nil {
 			t.Fatalf("%s: %v", send.name, err)
 		}
+	}
+	for i, send := range sends {
+		id := created[i].ID
 		if _, err := service.Complete(context.Background(), id); err != nil {
 			t.Fatalf("%s: %v", send.name, err)
 		}

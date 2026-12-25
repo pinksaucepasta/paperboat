@@ -67,6 +67,33 @@ class DeviceSave(private val context: Context) {
         return SavedFile(target.toString(), file.name, name, folderName() ?: DOWNLOADS_LABEL, file.length(), receivedAt, mime)
     }
 
+    /** What the running save has made, a line each, "d " before a folder's address and "f " before a file's. Only a killed save leaves it. */
+    private val making = File(context.filesDir, "InboxSaving")
+
+    private fun note(made: String, folder: Boolean = false) = making.appendText((if (folder) "d " else "f ") + made + "\n")
+
+    /** The save is in the list, or undone: nothing of it is to be removed any more. */
+    internal fun ended() {
+        making.delete()
+    }
+
+    /**
+     * Removes what a save that was killed had made, so no half file or folder stays visible; the one in the app is saved
+     * again. Only the noted files go, and folders that are empty then. [listed]: a save whose address is there was finished.
+     */
+    internal fun undoKilled(listed: Set<String>) {
+        val made = runCatching { making.readLines() }.getOrDefault(emptyList()).filter { it.length > 2 }.map { it.startsWith("d ") to it.drop(2) }
+        if (made.none { it.second in listed }) {
+            for ((isFolder, address) in made.asReversed()) {
+                val uri = Uri.parse(address)
+                runCatching { if (!isFolder) delete(uri) else if (inDownloads(uri)) removeEmpty(legacyFile(uri)) else deleteIfEmpty(uri) }
+            }
+        }
+        ended()
+    }
+
+    private fun removeEmpty(dir: File) = dir.walkBottomUp().filter { it.isDirectory }.forEach { it.delete() } // a folder with something in it stays
+
     /** A folder as saved: the name Android gave it, its address when it has one of its own, and what is in it. */
     private class Tree(val name: String, val at: String, val children: List<SavedChild>)
 
@@ -100,7 +127,7 @@ class DeviceSave(private val context: Context) {
         }
         // In Downloads a folder is a plain path (walked, as MediaStore has no rows for folders); a chosen one has addresses.
         if (entry.at.isEmpty() || inDownloads(Uri.parse(entry.at))) {
-            File(File(legacyDownloads(), entry.name), path).walkBottomUp().filter { it.isDirectory }.forEach { it.delete() } // only empty ones go
+            removeEmpty(File(File(legacyDownloads(), entry.name), path))
         } else {
             val folders = chosen.filter { it.isFolder }.sortedByDescending { it.path.length }.map { it.uri }
             (folders + listOfNotNull(entry.at.takeIf { path.isEmpty() })).forEach { runCatching { deleteIfEmpty(Uri.parse(it)) } }
@@ -157,6 +184,7 @@ class DeviceSave(private val context: Context) {
         fun create(parent: Uri, mime: String, name: String, refused: SaveError): Uri {
             val target = runCatching { DocumentsContract.createDocument(resolver, parent, mime, name) }.getOrNull() ?: throw refused
             made += target
+            note(target.toString(), mime == Document.MIME_TYPE_DIR)
             return target
         }
         try {
@@ -196,6 +224,7 @@ class DeviceSave(private val context: Context) {
         parent.mkdirs()
         val target = File(parent, freeName(parent, fat(file.name)))
         return try {
+            note(legacyUri(target))
             file.copyTo(target)
         } catch (e: IOException) {
             target.delete()
@@ -235,6 +264,7 @@ class DeviceSave(private val context: Context) {
         val root = File(legacyDownloads(), top)
         val made = mutableListOf<Made>()
         try {
+            note(legacyUri(root), folder = true)
             for ((path, file) in source) {
                 if (file.isDirectory) continue
                 val hidden = "$top/$path".split('/').any { it.startsWith(".") }
@@ -245,13 +275,14 @@ class DeviceSave(private val context: Context) {
                     val into = listOf(MEDIA_ROOT, top, path.substringBeforeLast('/', "")).filter { it.isNotEmpty() }.joinToString("/")
                     val target = insert(file, mimeOf(file), into)
                     made += Made(target, path, file, null)
+                    note(target.toString())
                     copy(file, target)
                 }
             }
             made.filter { it.kept == null }.forEach { publish(it.uri) }
         } catch (e: Exception) {
             made.forEach { runCatching { resolver.delete(it.uri, null, null) } }
-            root.walkBottomUp().filter { it.isDirectory }.forEach { it.delete() } // only empty ones go
+            removeEmpty(root)
             throw e as? SaveError ?: SaveError(noRoom(name))
         }
         // Android renames what it will not store as it is (a taken name gets a number): the notes say what is there.
@@ -318,6 +349,7 @@ class DeviceSave(private val context: Context) {
             fun newFolder(target: File) {
                 if (!target.mkdir()) throw FileNotFoundException(target.path)
                 made += target
+                note(legacyUri(target), folder = true)
             }
             try {
                 dir.mkdirs()
@@ -335,6 +367,7 @@ class DeviceSave(private val context: Context) {
                     } else {
                         val target = File(parent, freeName(parent, fat(file.name)))
                         made += target
+                        note(legacyUri(target))
                         file.copyTo(target)
                         SavedChild(target.relativeTo(root).invariantSeparatorsPath, legacyUri(target), target.length(), mimeOf(file))
                     }
@@ -355,6 +388,7 @@ class DeviceSave(private val context: Context) {
             dir.mkdirs()
             val target = File(dir, freeName(dir, file.name))
             try {
+                note(legacyUri(target))
                 file.copyTo(target)
             } catch (e: Exception) {
                 target.delete()
@@ -367,6 +401,7 @@ class DeviceSave(private val context: Context) {
     /** A half-written copy is removed, so a failed save never leaves a broken file behind. */
     private fun copyOrUndo(file: File, target: Uri, undo: () -> Unit) {
         try {
+            note(target.toString())
             copy(file, target)
         } catch (e: Exception) {
             runCatching(undo)

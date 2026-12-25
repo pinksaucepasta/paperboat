@@ -1,6 +1,7 @@
 package filetransfer
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"github.com/google/uuid"
@@ -223,7 +224,7 @@ func TestPrepareInsideNeverSendsWhatALinkPointsTo(t *testing.T) {
 		}
 	}
 	prepare := func(inbox, item string) *PreparedBatch {
-		batch, err := PrepareInside(inbox, item, Limits{})
+		batch, err := PrepareInside(t.Context(), inbox, item, Limits{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -291,6 +292,34 @@ func TestPrepareInsideNeverSendsWhatALinkPointsTo(t *testing.T) {
 		var changed *SourceChangedError
 		if got, err := read(batch.Sources[0]); !errors.As(err, &changed) || strings.Contains(got, "secret") {
 			t.Fatalf("a link put at %s after the preparation: %v", at, err)
+		}
+	}
+}
+
+// Whoever waits for the hash is gone: a large item is not read to its end. Reading a prepared one goes on.
+func TestPrepareInsideEndsWithItsContext(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "dir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "dir", "a.txt"), []byte("a"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []string{"dir", "dir/a.txt"} {
+		ctx, cancel := context.WithCancel(t.Context())
+		batch, err := PrepareInside(ctx, root, item, Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		if _, err := io.ReadAll(batch.Sources[0].Reader); err != nil {
+			t.Fatalf("%s: reading after the hash = %v", item, err)
+		}
+		if err := batch.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := PrepareInside(ctx, root, item, Limits{}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("%s: %v", item, err)
 		}
 	}
 }

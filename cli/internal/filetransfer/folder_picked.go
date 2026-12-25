@@ -24,7 +24,7 @@ func PickedFolder(platform, name string, entries []transfername.FolderEntry, ope
 			folder.Files++
 		}
 	}
-	source, err := folderSource(layout.Name, stream, folder, maxBytes)
+	source, err := folderSource(layout.Name, stream, folder, Limits{MaxFileBytes: maxBytes})
 	if err != nil {
 		return Source{}, err
 	}

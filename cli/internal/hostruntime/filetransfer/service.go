@@ -482,7 +482,10 @@ func (s *Service) Complete(ctx context.Context, id string) (store.FileTransfer, 
 			return requested, &Error{Code: DigestMismatch}
 		}
 		if s.isDirectory(transfer.ID) {
-			if folderErr := s.checkFolder(contentPath, transfer.DestinationMachineID); folderErr != nil {
+			if folderErr := s.checkFolder(ctx, contentPath, transfer); folderErr != nil {
+				if errors.Is(folderErr, context.Canceled) || errors.Is(folderErr, context.DeadlineExceeded) {
+					return requested, folderErr // the caller stopped: the upload stays for the next complete
+				}
 				_ = s.cancelBatchLocked(context.Background(), transfers)
 				return requested, folderErr
 			}
@@ -629,6 +632,9 @@ func (s *Service) removeSpoolFiles(transfer store.FileTransfer) error {
 		if err := remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			result = errors.Join(result, err)
 		}
+	}
+	if directory && transfer.ReceiptPath != "" { // an unpacking that a crash cut short; the caller holds the batch lock
+		result = errors.Join(result, os.RemoveAll(unpackingPath(filepath.Dir(transfer.ReceiptPath), transfer.ID)))
 	}
 	return result
 }

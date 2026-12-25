@@ -248,6 +248,27 @@ func TestUnfinishedFoldersAreSweptOnlyWhenNoDeliveryRuns(t *testing.T) {
 	if err := os.Remove(users); err != nil {
 		t.Fatal(err)
 	}
+	// A killed `pb send` to this computer: no lock says whether it still runs, its age does.
+	sent := filepath.Join(root, SelfFolderPrefix+"0123456789abcdef")
+	if err := os.MkdirAll(sent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveStaleStaging(root, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(sent); err != nil {
+		t.Fatalf("a running send lost its folder: %v", err)
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(sent, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveStaleStaging(root, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(sent); !os.IsNotExist(err) {
+		t.Fatalf("a killed send's folder stayed: %v", err)
+	}
 	// Uninstall takes an Inbox holding only an unfinished unpacking for empty.
 	if err := os.MkdirAll(leftover, 0o700); err != nil {
 		t.Fatal(err)

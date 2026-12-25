@@ -350,13 +350,14 @@ func prepareFolder(path string, limits Limits, top *os.Root, rel string) (Source
 	if top != nil {
 		stream.open = openBelow(top, rel, path)
 	}
-	return folderSource(name, stream, folder, limits.MaxFileBytes)
+	return folderSource(name, stream, folder, limits)
 }
 
-// folderSource hashes the stream once, at most maxBytes of it, and leaves it at the start.
-func folderSource(name string, stream *folderStream, folder *Folder, maxBytes int64) (Source, error) {
+// folderSource hashes the stream once, at most limits.MaxFileBytes of it, and leaves it at the start.
+func folderSource(name string, stream *folderStream, folder *Folder, limits Limits) (Source, error) {
+	maxBytes := limits.MaxFileBytes
 	hash := sha256.New()
-	read, err := io.CopyBuffer(hash, io.LimitReader(stream, maxBytes+1), make([]byte, 32<<10))
+	read, err := io.CopyBuffer(hash, io.LimitReader(limits.until(stream), maxBytes+1), make([]byte, 32<<10))
 	if err == nil && read > maxBytes {
 		err = &LimitError{Scope: LimitFileBytes, Name: name, Value: read, Limit: maxBytes}
 	}

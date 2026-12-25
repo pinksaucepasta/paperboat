@@ -154,6 +154,7 @@ func deliverFolderToThisComputer(root string, source filetransfer.Source) (strin
 	if reason := transfername.Refusal(runtime.GOOS, source.Basename); reason != "" {
 		return "", fmt.Errorf("%q cannot be delivered to the Inbox: %s", source.Basename, reason)
 	}
+	_ = inbox.RemoveStaleStaging(root, time.Hour) // what a killed send left; never stops this one
 	var random [8]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		return "", err
