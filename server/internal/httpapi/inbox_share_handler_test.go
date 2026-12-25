@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -121,6 +122,12 @@ func TestInboxShareSavesThePeopleOfAPrivateLink(t *testing.T) {
 		userMachineInboxShare(fakeInboxAuthority{}, &fakeInboxAPI{size: 1}, leases, viewers, 1<<20).ServeHTTP(recorder, request)
 		if created := leases.createRequest.Target.Scheme != ""; recorder.Code != tc.status || created != tc.created {
 			t.Fatalf("%s: status %d, created %v: %s", tc.name, recorder.Code, created, recorder.Body)
+		}
+		if stopped := leases.mutation.IdempotencyKey != ""; stopped != (tc.status == http.StatusServiceUnavailable) {
+			t.Fatalf("%s: stopped %v; only a link whose people were not saved is", tc.name, stopped)
+		}
+		if tc.created && leases.createRequest.RequestHash == ([sha256.Size]byte{}) {
+			t.Fatalf("%s: the same key with another list would answer with this link", tc.name)
 		}
 		if got := viewers.got; tc.created && (got.ActorAccountID != "user_1" || got.ResourceID != "tunnel_1" || got.Audience != browseraccess.AudienceSpecificEmails || strings.Join(got.AllowedEmails, " ") != "ana@example.test *@company.test") {
 			t.Fatalf("%s: saved %+v", tc.name, got)

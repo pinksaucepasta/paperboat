@@ -42,6 +42,11 @@ func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, leases Tunne
 		if !ok {
 			return
 		}
+		hash, err := tunnelapi.RequestHash(raw)
+		if err != nil {
+			writeTunnelError(w, r, fmt.Errorf("%w: %v", tunnellease.ErrInvalidInput, err))
+			return
+		}
 		key, err := tunnelapi.ParseIdempotencyKey(r.Header)
 		if err != nil {
 			writeTunnelError(w, r, err)
@@ -98,7 +103,7 @@ func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, leases Tunne
 		result, err := leases.Create(r.Context(), requestContext, tunnellease.CreateRequest{
 			OwnerMachineID: r.PathValue("machine_id"), OwnerSessionID: "console_" + hex.EncodeToString(session[:16]), OwnerSessionKind: "foreground",
 			Target: tunnellease.Target{Scheme: "file", Address: address}, AccessMode: body.AccessMode, ExpiresAt: body.ExpiresAt,
-			Domains: []string{}, IdempotencyKey: key,
+			Domains: []string{}, IdempotencyKey: key, RequestHash: hash, // the same key with another list is refused
 		})
 		if err != nil {
 			writeTunnelError(w, r, err)
@@ -111,6 +116,12 @@ func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, leases Tunne
 				Audience: browseraccess.AudienceSpecificEmails, AllowedEmails: body.AllowedEmails,
 			})
 			if err != nil && !(result.Replayed && errors.Is(err, browseraccess.ErrPolicyConflict)) {
+				// A link without its people would hold one of the plan's tunnels, and nobody was told its address.
+				stopCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+				defer cancel()
+				_, _ = leases.Stop(stopCtx, requestContext, result.Tunnel.ID, tunnellease.MutationRequest{
+					ExpectedGeneration: result.Tunnel.Generation, IdempotencyKey: "stop_" + hex.EncodeToString(session[:16]),
+				})
 				browserViewerPolicyError(w, r, err)
 				return
 			}
