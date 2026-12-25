@@ -1,11 +1,15 @@
 "use client"
 
-import { CaretDownIcon, XIcon } from "@phosphor-icons/react"
+import { CaretDownIcon, PlusIcon, XIcon } from "@phosphor-icons/react"
+import { useState } from "react"
 import { meQuery, useApiQuery, useMachines, usePhones, useWorkspace, type Machine } from "@/lib/api"
 import type { PhoneMachine } from "@/lib/phones"
+import { tagsLive } from "@/lib/policy"
+import { narrowed, tagsOf } from "@/lib/send-many"
 import { useShellState } from "@/lib/use-shell-state"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { DeviceIcon } from "@/components/device-icon"
+import { tagLabel } from "@/components/machine-tags"
 import { StatusDot } from "@/components/status-dot"
 import { canHostTerminal } from "@/components/terminal/new-terminal"
 import { Badge } from "@/components/ui/badge"
@@ -74,6 +78,96 @@ function useBlocked(canHold: boolean, canCarry: boolean) {
   }
 }
 
+/** The machines a send can go to: tags and the search narrow the list, "Add all" takes what is left of it. It stays open,
+ * so "ci or web" is ci, Add all, web instead, Add all. */
+function DestinationPicker({
+  rest,
+  blocked,
+  onAdd,
+}: {
+  rest: Destination[]
+  blocked: (destination: Destination) => string | undefined
+  onAdd: (ids: string[]) => void
+}) {
+  const time = useTimeFormat()
+  const [search, setSearch] = useState("")
+  const [on, setOn] = useState<string[]>([])
+  const entries = rest.map((entry) => ({ entry, id: entry.id, label: entry.label, tags: entry.machine.tags }))
+  // A tag that is on stays while its last machine was just added, so it can be taken off.
+  const tags = tagsLive ? [...new Set([...tagsOf(entries), ...on])].sort() : []
+  const shown = narrowed(entries, on, search).map(({ entry }) => entry)
+  const ready = shown.filter((entry) => !blocked(entry))
+  const listed = [...ready, ...shown.filter((entry) => blocked(entry))]
+  return (
+    <Command shouldFilter={false}>
+      <CommandInput placeholder="Search machines" value={search} onValueChange={setSearch} />
+      {tags.length > 0 && (
+        <div role="group" aria-label="Tags" className="flex max-h-24 flex-wrap gap-1 overflow-y-auto px-2.5 pt-2 pb-1">
+          {tags.map((tag) => {
+            const pressed = on.includes(tag)
+            return (
+              <Badge
+                key={tag}
+                variant={pressed ? "default" : "outline"}
+                className="h-6 max-w-full cursor-pointer text-xs font-normal"
+                render={
+                  <button
+                    type="button"
+                    aria-pressed={pressed}
+                    onClick={() => setOn(pressed ? on.filter((one) => one !== tag) : [...on, tag])}
+                    // The list takes Enter; on a tag it belongs to the tag.
+                    onKeyDown={(event) => event.key === "Enter" && event.stopPropagation()}
+                  />
+                }
+              >
+                <span className="truncate">{tagLabel(tag)}</span>
+              </Badge>
+            )
+          })}
+        </div>
+      )}
+      <CommandList>
+        <CommandEmpty>No machines found</CommandEmpty>
+        <CommandGroup>
+          {ready.length > 1 && (
+            <CommandItem
+              value="add-all"
+              className="font-medium [&_[data-slot=command-check]]:hidden"
+              onSelect={() => onAdd(ready.map((entry) => entry.id))}
+            >
+              <PlusIcon className="size-4" />
+              Add all {ready.length}
+            </CommandItem>
+          )}
+          {listed.map((entry) => {
+            const reason = blocked(entry)
+            return (
+              <CommandItem
+                key={entry.id}
+                value={entry.id}
+                disabled={Boolean(reason)}
+                className="[&_[data-slot=command-check]]:hidden"
+                onSelect={() => onAdd([entry.id])}
+              >
+                <DeviceIcon type={entry.machine.device_type} className="size-4" />
+                <span className="min-w-0 truncate" title={entry.label}>
+                  {entry.label}
+                </span>
+                <StatusDot online={entry.online} letters="mixed" />
+                {(reason || !entry.online) && (
+                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                    {reason ?? (entry.lastSeen && time.now ? `Last seen ${time.relative(entry.lastSeen)}` : "Offline")}
+                  </span>
+                )}
+              </CommandItem>
+            )
+          })}
+        </CommandGroup>
+      </CommandList>
+    </Command>
+  )
+}
+
 /**
  * "To homelab ✕ Pixel 6a ✕ Add machine ▾": the chosen destinations as removable chips (the last one stays), then every
  * other machine and phone in one searchable list. One that can't be sent to now is listed with the reason.
@@ -94,39 +188,42 @@ export function DestinationChips({
   canHold: boolean
   /** Whether one of the person's machines can send to a computer that is offline. */
   canCarry: boolean
-  onAdd: (id: string) => void
+  onAdd: (ids: string[]) => void
   onRemove: (id: string) => void
 }) {
   const [open, setOpen] = useShellState("files/destinations.tsx:open", false)
   const blocked = useBlocked(canHold, canCarry)
-  const time = useTimeFormat()
-  const ready = rest.filter((entry) => !blocked(entry))
-  const listed = [...ready, ...rest.filter((entry) => blocked(entry))]
+  const add = (ids: string[]) => {
+    if (ids.length === rest.length) setOpen(false)
+    onAdd(ids)
+  }
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
       <span>To</span>
-      {selected.map((entry) => (
-        <Badge
-          key={entry.id}
-          variant="outline"
-          className="h-6 max-w-56 text-xs font-normal text-foreground"
-          data-destination={entry.id}
-        >
-          <span className="truncate" title={entry.label}>
-            {entry.label}
-          </span>
-          {selected.length > 1 && (
-            <button
-              type="button"
-              aria-label={`Remove ${entry.label}`}
-              onClick={() => onRemove(entry.id)}
-              className="-mr-1 rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
-            >
-              <XIcon />
-            </button>
-          )}
-        </Badge>
-      ))}
+      <div className={selected.length > 12 ? "flex max-h-32 w-full flex-wrap gap-1.5 overflow-y-auto" : "contents"}>
+        {selected.map((entry) => (
+          <Badge
+            key={entry.id}
+            variant="outline"
+            className="h-6 max-w-56 text-xs font-normal text-foreground"
+            data-destination={entry.id}
+          >
+            <span className="truncate" title={entry.label}>
+              {entry.label}
+            </span>
+            {selected.length > 1 && (
+              <button
+                type="button"
+                aria-label={`Remove ${entry.label}`}
+                onClick={() => onRemove(entry.id)}
+                className="-mr-1 rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+              >
+                <XIcon />
+              </button>
+            )}
+          </Badge>
+        ))}
+      </div>
       {!selected.length && !rest.length && (
         <span className="font-medium text-foreground">{pending ? "…" : "no machine"}</span>
       )}
@@ -140,42 +237,7 @@ export function DestinationChips({
             <CaretDownIcon className="size-3 text-muted-foreground" />
           </PopoverTrigger>
           <PopoverContent align="start" className="w-72 max-w-(--available-width) gap-0 p-0">
-            <Command>
-              {rest.length > 6 && <CommandInput placeholder="Search machines" />}
-              <CommandList>
-                <CommandEmpty>No machines found</CommandEmpty>
-                <CommandGroup>
-                  {listed.map((entry) => {
-                    const reason = blocked(entry)
-                    return (
-                      <CommandItem
-                        key={entry.id}
-                        value={entry.id}
-                        keywords={[entry.label]}
-                        disabled={Boolean(reason)}
-                        className="[&_[data-slot=command-check]]:hidden"
-                        onSelect={() => {
-                          setOpen(false)
-                          onAdd(entry.id)
-                        }}
-                      >
-                        <DeviceIcon type={entry.machine.device_type} className="size-4" />
-                        <span className="min-w-0 truncate" title={entry.label}>
-                          {entry.label}
-                        </span>
-                        <StatusDot online={entry.online} letters="mixed" />
-                        {(reason || !entry.online) && (
-                          <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                            {reason ??
-                              (entry.lastSeen && time.now ? `Last seen ${time.relative(entry.lastSeen)}` : "Offline")}
-                          </span>
-                        )}
-                      </CommandItem>
-                    )
-                  })}
-                </CommandGroup>
-              </CommandList>
-            </Command>
+            <DestinationPicker rest={rest} blocked={blocked} onAdd={add} />
           </PopoverContent>
         </Popover>
       )}

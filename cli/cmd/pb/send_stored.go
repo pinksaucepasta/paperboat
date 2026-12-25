@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -222,20 +221,16 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 		return friendlyCommandError(err)
 	}
 	kept = true
-	if jsonOutput {
-		return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": map[string]any{"request_id": request.RequestID, "team_id": request.TeamID, "destination_machine_id": request.DestinationMachineID, "status": request.Status, "held_machine_id": request.HeldMachineID, "stored": true, "uploaded": true, "expires_at": request.ExpiresAt}})
-	}
+	data := map[string]any{"request_id": request.RequestID, "team_id": request.TeamID, "destination_machine_id": request.DestinationMachineID, "status": request.Status, "held_machine_id": request.HeldMachineID, "stored": true, "uploaded": true, "expires_at": request.ExpiresAt}
 	if hold != nil {
-		_, err = fmt.Fprintln(command.OutOrStdout(), heldSendText(request, destination))
-		return err
+		return printSend(command, jsonOutput, sendWaiting, data, heldSendText(request, destination)+"\n")
 	}
 	// To one's own offline machine there is nothing to accept.
 	done := "Files are waiting for %s to accept (%s). You can disconnect now.\n"
 	if request.RecipientAccount != "" && request.RecipientAccount == request.SenderAccount {
 		done = "Files are waiting for %s and arrive when it is back online (%s). You can disconnect now.\n"
 	}
-	_, err = fmt.Fprintf(command.OutOrStdout(), done, destination, request.RequestID)
-	return err
+	return printSend(command, jsonOutput, sendWaiting, data, fmt.Sprintf(done, destination, request.RequestID))
 }
 
 // afterSSOSignIn runs call again while the team's SSO sign-in is due, so an upload it ran out in goes on after the sender

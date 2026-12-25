@@ -1,6 +1,7 @@
 package filetransfer
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // DefaultMaxBatchFiles bounds the top-level entries of one send (a sanity bound; sizes are the real limit).
@@ -94,6 +96,51 @@ func (b *PreparedBatch) Close() error {
 	}
 	b.files, b.streams = nil, nil
 	return result
+}
+
+// Copy is the same batch for another receiver, read apart from b, so both can be sent at once. Nothing is hashed again,
+// except a folder in which rename gives other names than b has: names are part of a folder's stream. b stays open until
+// every copy is closed.
+func (b *PreparedBatch) Copy(rename func(name string) string) (*PreparedBatch, error) {
+	copied := &PreparedBatch{Sources: make([]Source, 0, len(b.Sources))}
+	for _, source := range b.Sources {
+		original := cmp.Or(source.OriginalName, source.Basename)
+		source.Basename = rename(original)
+		source.OriginalName = renamedFrom(original, source.Basename)
+		switch reader := source.Reader.(type) {
+		case *folderStream:
+			stream := &folderStream{root: reader.root, entries: slices.Clone(reader.entries)}
+			copied.streams = append(copied.streams, stream)
+			folder, changed := *source.Folder, false
+			folder.Paths, folder.Renamed = nil, nil
+			for i, entry := range stream.entries {
+				sent := sentPath(entry.rel, rename)
+				changed = changed || sent != entry.sent
+				stream.entries[i].sent = sent
+				folder.add(entry.rel, sent)
+			}
+			source.Reader, source.Folder = stream, &folder
+			if changed {
+				hash := sha256.New()
+				size, err := io.Copy(hash, stream)
+				if err == nil {
+					_, err = stream.Seek(0, io.SeekStart)
+				}
+				if err != nil {
+					return nil, errors.Join(err, copied.Close())
+				}
+				source.Size = size
+				copy(source.SHA256[:], hash.Sum(nil))
+			}
+		case io.ReaderAt:
+			source.Reader = io.NewSectionReader(reader, 0, source.Size)
+		default:
+			return nil, errors.Join(errors.New("a file of this send cannot be read twice"), copied.Close())
+		}
+		source.guard = &sourceGuard{reader: source.Reader}
+		copied.Sources = append(copied.Sources, source)
+	}
+	return copied, nil
 }
 
 // NotRegularError is a source that is neither a regular file nor a folder: no symbolic links, no special files.

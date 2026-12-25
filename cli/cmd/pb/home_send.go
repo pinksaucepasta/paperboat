@@ -40,7 +40,11 @@ func actionHomeSend(command *cobra.Command, machine api.UserMachine) error {
 func sendFromScreen(command *cobra.Command) error {
 	defer selector.BeginScreen(command.ErrOrStderr())()
 	var machine api.UserMachine
-	if name, _ := command.Flags().GetString("to"); name != "" {
+	refs, _ := command.Flags().GetStringArray("to")
+	if severalMachines(refs) {
+		return actionHomeSendTo(command, strings.Join(refs, ", "), refs)
+	}
+	if name := strings.Join(refs, ""); name != "" {
 		view, err := waitForHome(command, homeDataFor(command), "Send files")
 		if err != nil {
 			return friendlyCommandError(err)
@@ -88,9 +92,13 @@ func receiverItems(ctx context.Context, view homeView) []selector.Item {
 	return items
 }
 
-// actionHomeSendToMachine picks what to send: the files here are listed, typing searches the home folder,
-// and a dropped or pasted path is offered as it is.
 func actionHomeSendToMachine(command *cobra.Command, machine api.UserMachine) error {
+	return actionHomeSendTo(command, machine.Alias, []string{machine.ID})
+}
+
+// actionHomeSendTo picks what to send: the files here are listed, typing searches the home folder,
+// and a dropped or pasted path is offered as it is. refs are the --to values of the send, name what a person calls them.
+func actionHomeSendTo(command *cobra.Command, name string, refs []string) error {
 	directory, err := os.Getwd()
 	if err != nil {
 		return err
@@ -111,7 +119,7 @@ func actionHomeSendToMachine(command *cobra.Command, machine api.UserMachine) er
 	var dropped []string
 	selection, err := homeDependenciesOf(command.Context()).menu(selector.Options{
 		Context: command.Context(), Stdin: os.Stdin, Output: command.ErrOrStderr(),
-		Title: "Send to " + machine.Alias, Subtitle: "Files in " + shortPath(directory, home) + ". Type to search your home folder, or drop files here.",
+		Title: "Send to " + name, Subtitle: "Files in " + shortPath(directory, home) + ". Type to search your home folder, or drop files here.",
 		Items: items, Select: "send", Empty: "No files here. Type to search, or drop files here.",
 		Typed: func(value string) []selector.Item {
 			if !looksLikePath(value) {
@@ -146,14 +154,21 @@ func actionHomeSendToMachine(command *cobra.Command, machine api.UserMachine) er
 	if selection.Item.ID == "typed" {
 		chosen = dropped
 	}
-	if err := executeInteractiveCommand(command, append(append([]string{"send"}, chosen...), "--to", machine.ID)); err != nil {
+	args := append([]string{"send"}, chosen...)
+	for _, ref := range refs {
+		args = append(args, "--to", ref)
+	}
+	if yes, _ := command.Flags().GetBool("yes"); yes {
+		args = append(args, "--yes")
+	}
+	if err := executeInteractiveCommand(command, args); err != nil {
 		return err
 	}
-	name := filepath.Base(chosen[0])
+	sent := filepath.Base(chosen[0])
 	if len(chosen) > 1 {
-		name = fmt.Sprintf("%d items", len(chosen))
+		sent = fmt.Sprintf("%d items", len(chosen))
 	}
-	selector.SetNotice("Sent " + name + " to " + machine.Alias + ".")
+	selector.SetNotice("Sent " + sent + " to " + name + ".")
 	return nil
 }
 

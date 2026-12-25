@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -19,18 +19,11 @@ import (
 // file-transfer spool, held for the app, and the app collects it while Paperboat is open on it. pb waits for its
 // receipt, bounded by the policy's delivery timeout, like a send to a terminal session's client.
 
-func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Client, peer *localapi.Client, sourceMachineID string, app api.UserMachine, paths []string, jsonOutput bool) error {
-	preparedPaths := make([]string, len(paths))
-	for i, path := range paths {
-		var err error
-		if preparedPaths[i], err = sendSourcePath(path); err != nil {
-			return err
-		}
-	}
+func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Client, peer *localapi.Client, sourceMachineID string, app api.UserMachine, prepare func(platform string) (*filetransfer.PreparedBatch, error), jsonOutput bool) error {
 	// The app keeps received files in its private storage (ext4 on Android): Linux naming rules apply.
-	prepared, err := prepareSendSources(ctx, command, client, preparedPaths, "linux")
+	prepared, err := prepare("linux")
 	if err != nil {
-		return missingSendSource(err, preparedPaths)
+		return err
 	}
 	defer prepared.Close()
 	for _, source := range prepared.Sources {
@@ -75,7 +68,7 @@ func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Clien
 	}
 	stop := output.start(ctx, nil)
 	// The session id is the delivery: the machine holds the batch for the app under it.
-	batch, err := native.SendBatch(ctx, batchID, grant.DeliveryID, prepared.Sources)
+	batch, err := sendHeldBatch(ctx, native, batchID, grant.DeliveryID, prepared.Sources)
 	if err == nil {
 		// This machine has every file now: they wait here for the app, open or not.
 		err = client.HoldAppDelivery(ctx, app.ID, grant.DeliveryID)
@@ -90,17 +83,14 @@ func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Clien
 	if err != nil {
 		return transferCut(err)
 	}
-	if jsonOutput {
-		return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": batch})
-	}
 	if held {
-		fmt.Fprintf(command.OutOrStdout(), "Waiting on this machine for %s. Open Paperboat on it to receive the files; this machine must be online then.\n", app.Alias)
-		return nil
+		return printSend(command, jsonOutput, sendWaiting, batch, fmt.Sprintf("Waiting on this machine for %s. Open Paperboat on it to receive the files; this machine must be online then.\n", app.Alias))
 	}
+	var delivered strings.Builder
 	for _, item := range batch.Transfers {
-		fmt.Fprintf(command.OutOrStdout(), "%s: delivered to %s\n", item.Basename, app.Alias)
+		fmt.Fprintf(&delivered, "%s: delivered to %s\n", item.Basename, app.Alias)
 	}
-	return nil
+	return printSend(command, jsonOutput, sendSent, batch, delivered.String())
 }
 
 // receiptWaiter is the part of filetransfer.Client that follows files after their upload.

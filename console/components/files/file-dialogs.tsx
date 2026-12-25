@@ -15,6 +15,7 @@ import {
   type InboxFile,
   type InboxSendUpdate,
 } from "@/lib/files"
+import { sendToEach } from "@/lib/send-many"
 import { formatBytes } from "@/lib/format"
 import { formatDuration } from "@/lib/recordings"
 import { cn } from "@/lib/utils"
@@ -287,6 +288,8 @@ export function SendFilesDialog({
   const storedFor = (entry: Destination) => Boolean(keepers[later.indexOf(entry)]?.data?.stored)
   const [runs, setRuns] = useState<Run[]>([])
   const cancels = useRef<(() => void)[]>([])
+  /** Closing the page also drops the sends that have not started. */
+  const closed = useRef(false)
 
   const update = (run: number, changes: Partial<Upload>[]) =>
     setRuns((current) =>
@@ -296,6 +299,13 @@ export function SendFilesDialog({
           : entry,
       ),
     )
+
+  // The machine that keeps the files takes them itself when it is the person's own: they travel once.
+  const carrierFor = (target: Destination) =>
+    carriers.find((entry) => !storedFor(target) && entry.id === holder?.id) ?? carrier!
+  /** The machine this page uploads to for a destination. */
+  const takenBy = (target: Destination) =>
+    target.kind === "phone" ? holder!.id : isOfflineComputer(target) ? carrierFor(target).id : target.id
 
   /** One destination's send; it never rejects, so one failing destination never stops the others. */
   const sendTo = async (run: number, target: Destination, chosen: File[], count: number) => {
@@ -326,8 +336,7 @@ export function SendFilesDialog({
         cancels.current.push(send.cancel)
         await send.done
       } else if (waits) {
-        // The machine that keeps the files takes them itself when it is the person's own: they travel once.
-        const from = carriers.find((entry) => entry.id === holderId) ?? carrier!
+        const from = carrierFor(target)
         const { id, label } = target
         const send = sendForLater(
           from,
@@ -378,7 +387,11 @@ export function SendFilesDialog({
         uploads: items.map((file) => ({ file, progress: 0, state: "waiting" })),
       })),
     )
-    await Promise.all(targets.map((entry, run) => sendTo(run, entry, chosen, items.length)))
+    const send = (entry: Destination, run: number) => sendTo(run, entry, chosen, items.length)
+    // The machine that has an Inbox file sends it itself, a few at a time, and only what it was asked for goes on when the
+    // page closes: it is asked for all at once.
+    if (inbox) await Promise.all(targets.map(send))
+    else await sendToEach(targets, takenBy, async (entry, run) => (closed.current ? undefined : send(entry, run)))
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: fileKeys.inboxes }),
       // Files that wait for a computer are listed under Transfers.
@@ -403,6 +416,7 @@ export function SendFilesDialog({
   // Dropped files wait in the drop zone until a machine is chosen (then the effect above sends them).
   const waiting = initialFiles?.length ?? 0
   const close = () => {
+    closed.current = true
     cancels.current.forEach((cancel) => cancel())
     onClose()
   }
@@ -455,7 +469,7 @@ export function SendFilesDialog({
               pending={pending}
               canHold={canHold}
               canCarry={Boolean(carrier)}
-              onAdd={(id) => setPicked([...ids, id])}
+              onAdd={(added) => setPicked([...ids, ...added])}
               onRemove={(id) => setPicked(ids.filter((entry) => entry !== id))}
             />
             {!inbox && (

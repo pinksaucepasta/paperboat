@@ -15,6 +15,14 @@ the receiving OS cannot store is sent under a safe form (CON.txt becomes _CON.tx
 each. The destination must be enrolled, not revoked, and the policy must allow you
 files on it (pb policy explain). Sending to this computer copies into its own Inbox.
 
+Repeat --to to send to several machines. tag:<name> stands for every machine of the workspace with
+that tag, tag:<name>+<name> for the machines that have all of these tags, and all for every machine
+of the workspace; machines that take no files from you, phones and this computer are left out of
+them. Each machine gets the files once, however often it is named, as an ordinary send of its own:
+one that fails does not stop the others, each gets one line, and the command exits with an error
+when any failed. --json then lists every machine. In a terminal, more than 10 machines are only sent
+to after you confirm, or with --yes. A machine that is itself named "all" is reached by its ID.
+
 Your phones receive files too, by name or ID, from any machine of yours. A phone whose app is
 closed gets them when Paperboat is opened on it; the sending machine must be online then.
 
@@ -37,7 +45,7 @@ account's transfer mode applies. A self-hosted server has no size limit.
 JSON output is supported with --json.
 
 ```
-pb send [path...] [--to <machine>] [flags]
+pb send [path...] [--to <machine>...] [flags]
 ```
 
 ### Examples
@@ -46,6 +54,9 @@ pb send [path...] [--to <machine>] [flags]
   pb send
   pb send report.pdf --to db
   pb send ./dist --to laptop
+  pb send app.tar --to tag:ci --to tag:web --to laptop
+  pb send app.tar --to tag:ci+web
+  pb send notes.txt --to all
   pb send notes.txt
   pb send report.pdf --to laptop --hold-on homelab
   pb send big.iso --to db --unlimited
@@ -59,8 +70,9 @@ pb send [path...] [--to <machine>] [flags]
       --json             print a JSON result to stdout and progress events to stderr
       --no-wait          when the recipient approves sends by hand, ask and exit instead of waiting (nothing is sent; the request stays in their list)
       --session string   terminal session ID for destination context
-      --to string        destination machine name or ID
+      --to stringArray   machine name or ID, tag:<name> for every machine with that tag (tag:<name>+<name>: with all of them), or all; repeat it to send to several
       --unlimited        send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode; a self-hosted server has no size limit)
+      --yes              send to more than 10 machines without asking
 ```
 
 ### Options inherited from parent commands

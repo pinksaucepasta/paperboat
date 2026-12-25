@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 
@@ -66,6 +67,16 @@ func openHeldUpload(ctx context.Context, client *api.Client, peer *localapi.Clie
 	return native, done, nil
 }
 
+// heldUploads lets one upload into a machine that keeps files run at a time: all of a send's go to the same machine, which
+// refuses a third at once.
+var heldUploads sync.Mutex
+
+func sendHeldBatch(ctx context.Context, native *filetransfer.NativeClient, batchID, sessionID string, sources []filetransfer.Source) (filetransfer.Batch, error) {
+	heldUploads.Lock()
+	defer heldUploads.Unlock()
+	return native.SendBatch(ctx, batchID, sessionID, sources)
+}
+
 // moveSealed puts the sealed file of a held send on the next machine: the one that keeps it or, with holder (this
 // machine), the computer it is for. A repeated call resumes, and one after the last byte changes nothing.
 func moveSealed(ctx context.Context, client *api.Client, peer *localapi.Client, requestID, holder, name string, sealed filetransfer.Source, committed func(string, int64), waiting func(string)) error {
@@ -100,7 +111,7 @@ func moveSealedBatch(ctx context.Context, client *api.Client, peer *localapi.Cli
 	defer done()
 	defer native.Close()
 	native.DestinationName, native.Committed, native.Waiting = name, committed, waiting
-	_, err = native.SendBatch(ctx, batchID, grant.DeliveryID, []filetransfer.Source{sealed})
+	_, err = sendHeldBatch(ctx, native, batchID, grant.DeliveryID, []filetransfer.Source{sealed})
 	return err
 }
 
