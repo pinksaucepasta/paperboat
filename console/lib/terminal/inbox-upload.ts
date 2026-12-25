@@ -1,5 +1,6 @@
 import { api, apiAction, ApiError } from "@/lib/api"
 import { filesFor } from "@/lib/folder-upload"
+import { keepPage } from "@/lib/keep-page"
 import { connectConfig, identityMatchesPin, verifyTicketKey, type RootPin } from "@/lib/terminal/browser-root-key"
 import { validTicketSubprotocols } from "@/lib/terminal/browser-ticket"
 import {
@@ -350,6 +351,7 @@ export function uploadToInbox(
   let canceled = false
   let cancelUpload: () => unknown = () => undefined
   let filesDone = 0
+  const letGo = keepPage()
   const done = (async () => {
     let sessionID = ""
     let connection: LastingConnection | null = null
@@ -397,6 +399,7 @@ export function uploadToInbox(
     } catch (reason) {
       throw new InboxUploadFailed(canceled ? "Upload canceled." : describeUploadFailure(reason), filesDone)
     } finally {
+      letGo()
       connection?.stop()
       if (sessionID) void closeTerminal(machine.id, sessionID).catch(() => undefined)
     }

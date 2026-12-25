@@ -6,6 +6,7 @@ import { WTerm, type SearchState } from "@wterm/dom"
 import type { GhosttyCore } from "@wterm/ghostty"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
+import { keepPage } from "@/lib/keep-page"
 import { loadGhosttyCores, resizeAsConpty } from "@/lib/terminal/ghostty-core"
 import { historyCoreOptions } from "@/lib/terminal/history"
 import { loadTerminalGlyphs } from "@/lib/terminal/glyphs"
@@ -419,7 +420,7 @@ export function useTerminalConnection({
       setFilePasteBusy(true)
       dismissFilePasteNotice()
       try {
-        const paste = await uploader.upload(files)
+        const paste = await uploader.upload(files).finally(keepPage())
         if (roleRef.current !== "owner") {
           showFilePasteNotice(
             "Files uploaded, but owner access changed before their paths could be pasted. Find them in Paperboat Inbox.",
