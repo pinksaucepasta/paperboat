@@ -146,7 +146,7 @@ func (e *e2eCore) holdFilesForOfflineMachines() {
 		if err := daemon(team, "start"); err != nil {
 			return err
 		}
-		return arrives(team, "./asked.txt=three")
+		return stuck(arrives(team, "./asked.txt=three"), member, id, team)
 	})
 	e.step("held files: a right that ends while they wait ends the send", func() error {
 		if err := daemon(team, "stop"); err != nil {

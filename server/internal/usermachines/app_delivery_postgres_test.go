@@ -621,3 +621,20 @@ func TestHoldFilesPolicyCountsForPhonesPostgres(t *testing.T) {
 		t.Errorf("the owner's own machine holds = %v, %v", may, err)
 	}
 }
+
+// A held send can go to a teammate's machine: whoever hands it over reaches that machine through the team.
+func TestHeldFilesGoToATeammatesMachinePostgres(t *testing.T) {
+	f, _, _ := newWorkspaceDescriptorFixture(t)
+	mate := addTeammate(t, f)
+	session := "app_held_" + f.suffix
+	addCLISession(t, f, session, mate, "app")
+	leg := teaminbox.HeldSend{MachineID: f.machine, SourceMachineID: phoneID(session), Bytes: 33}
+	if _, err := f.service.heldFilesGrant(f.ctx, mate, session, "request_"+f.suffix, leg); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("without the file right = %v, want ErrNotFound", err)
+	}
+	teamstest.SetMachineAccess(t, f.store, f.teamOne, f.machine, "", "terminal", "files")
+	grant, err := f.service.heldFilesGrant(f.ctx, mate, session, "request_"+f.suffix, leg)
+	if err != nil || grant.MachineID != f.machine || grant.DeliveryID != "request_"+f.suffix || grant.Descriptor.Auth.Token == "" {
+		t.Fatalf("grant for %q on %q, %v", grant.DeliveryID, grant.MachineID, err)
+	}
+}
