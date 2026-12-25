@@ -385,7 +385,7 @@ test("new files for an offline computer go through one of the person's machines,
       sent.push([from.id, workspace, file.id, to])
       return { done: file.id === "file_b" ? Promise.reject(new Error("offline")) : Promise.resolve(), cancel() {} }
     },
-  } as unknown as Parameters<typeof sendForLater>[5]
+  } as unknown as Parameters<typeof sendForLater>[4]
   const files = [
     { name: "a.txt", size: 3 },
     { name: "b.txt", size: 4 },
@@ -396,10 +396,9 @@ test("new files for an offline computer go through one of the person's machines,
     { id: "mach_home", alias: "homelab" },
     "personal",
     files,
-    to,
-    (bytes, done) => progress.push([bytes, done]),
+    1,
     steps,
-  ).done.catch((error) => error)
+  )(to, (bytes, done) => progress.push([bytes, done])).done.catch((error) => error)
   // The name the machine gave the file is the one sent, and what went before the failure counts as sent.
   expect(sent).toEqual([
     ["mach_home", "personal", "file_a2", { ...to, remove: true }],
@@ -415,12 +414,36 @@ test("new files for an offline computer go through one of the person's machines,
     { id: "mach_home", alias: "homelab" },
     "personal",
     files,
-    to,
-    () => undefined,
+    1,
     unnamed,
-  ).done.catch((error) => error)
+  )(to, () => undefined).done.catch((error) => error)
   expect(lost.message).toContain("Send it from there.")
   expect(sent).toEqual([])
+})
+
+test("files for several offline computers are uploaded once and deleted with the last send, unless one failed", async () => {
+  const run = async (fails: string) => {
+    const calls: string[] = []
+    const steps = {
+      upload: () => (calls.push("upload"), { done: Promise.resolve(["/x/a.txt", "/x/b.txt"]), cancel() {} }),
+      list: async () => ({ items: [item("a", "a.txt"), item("b", "b.txt")] }),
+      send: (_from: unknown, _workspace: string, file: InboxFile, to: { id: string; remove: boolean }) => {
+        const call = `${to.id} ${file.id}`
+        calls.push(to.remove ? `${call} remove` : call)
+        return { done: call === fails ? Promise.reject(new Error("full")) : Promise.resolve(), cancel() {} }
+      },
+    } as unknown as Parameters<typeof sendForLater>[4]
+    const files = [
+      { name: "a.txt", size: 3 },
+      { name: "b.txt", size: 4 },
+    ] as File[]
+    const send = sendForLater({ id: "mach_home", alias: "homelab" }, "personal", files, 2, steps)
+    for (const id of ["one", "two"])
+      await send({ id, label: id, holderId: "mach_home" }, () => undefined).done.catch(() => undefined)
+    return calls
+  }
+  expect(await run("")).toEqual(["upload", "one a", "one b", "two a remove", "two b remove"])
+  expect(await run("one b")).toEqual(["upload", "one a", "one b", "two a remove", "two b"])
 })
 
 test("a waiting send says what it waits for", () => {

@@ -104,6 +104,43 @@ Future<void> startSendingToPhone(
   }
 }
 
+/// Sends [files] to every one of [machines] and [phones]: one that is refused does not stop the others.
+Future<void> startSendingToAll(
+  BuildContext context,
+  List<Machine> machines,
+  List<Phone> phones,
+  List<LocalFile> files,
+) async {
+  final model = AppScope.of(context).files;
+  final messenger = ScaffoldMessenger.of(context);
+  final sends = <(String, Future<void> Function())>[
+    for (final m in machines) (m.alias, () => model.send(m, files)),
+    for (final p in phones) (p.name, () => model.sendToPhone(p, files)),
+  ];
+  final refused = <String>[];
+  Object? why;
+  for (final (name, send) in sends) {
+    try {
+      await send();
+    } catch (e) {
+      refused.add(name);
+      why ??= e;
+    }
+  }
+  final started = sends.length - refused.length;
+  showMessageOn(
+    messenger,
+    [
+      if (started > 0)
+        'Sending to ${sends.length == 1 ? sends.single.$1 : countOf(started, 'machines')}',
+      if (why != null)
+        sends.length == 1
+            ? errorText(why)
+            : 'Not sent to ${refused.join(', ')}: ${errorText(why)}',
+    ].join('. '),
+  );
+}
+
 /// Picks files and sends them to [machine]; says why instead when it cannot take them. True when a transfer started.
 Future<bool> sendFilesTo(BuildContext context, Machine machine) async {
   final toPhone = machine.phone != null; // a closed phone gets them later

@@ -588,6 +588,8 @@ void main() {
 
     await tester.tap(find.text('nas'));
     await settle(tester);
+    await tester.tap(find.text('Send to nas'));
+    await settle(tester);
     expect(core.calls, contains('files.send m1'));
     expect(find.text('Send 2 files to'), findsNothing);
   });
