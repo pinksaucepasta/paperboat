@@ -2,7 +2,7 @@
 // packer of the terminal's WASM: a folder and a file dropped on a terminal, a folder chosen in its Upload dialog, both
 // dropped on the Files page, and a folder dropped to send to a phone. What the page uploads is unpacked and compared with
 // the folder on disk.
-//   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [SHOTS=<folder>] node scripts/check-folder-drop.mjs
+//   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] node scripts/check-folder-drop.mjs
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -10,7 +10,6 @@ import { join } from "node:path"
 import { machineTicket } from "./machine-stub.mjs"
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
-const shots = process.env.SHOTS
 let failed = 0
 
 // The folder a person has: nested, empty and hidden entries, and more files than a browser lists at once.
@@ -129,19 +128,6 @@ await context.route(/\/api\/v1\/apps\/[^/]+\/deliveries/, (route) =>
 const expect = (ok, detail) => {
   if (!ok) throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail))
 }
-const shot = async (page, name) => {
-  if (!shots) return
-  // A chevron or a box may still be turning; a skeleton's pulse never ends, so only transitions are waited for.
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter((one) => one instanceof CSSTransition)
-        .map((one) => one.finished.catch(() => undefined)),
-    ),
-  )
-  await page.screenshot({ caret: "initial", path: `${shots}/folder-${name}.png` })
-}
 async function step(what, path, test) {
   const page = await context.newPage()
   try {
@@ -209,7 +195,6 @@ await step("a chosen folder waits for more in the Upload dialog, then goes up", 
   execFileSync("rm", ["-r", join(folder, "empty")])
   await dialog.getByLabel("Folder", { exact: true }).setInputFiles(folder)
   await dialog.getByRole("button", { name: "Add a folder" }).waitFor()
-  await shot(page, "chosen")
   expect((await page.evaluate(() => window.uploads.length)) === 0, "it went up before the person said so")
   await dialog.getByRole("button", { name: "Upload 1 folder" }).click()
   await arrived(page, 1)
@@ -225,7 +210,6 @@ await step(
     await drop(page, page.locator("body"), [folder, note])
     await arrived(page, 2)
     await page.getByRole("status").filter({ hasText: "Sent 2 of 2 to homelab" }).waitFor()
-    await shot(page, "sent")
   },
 )
 await step("a folder dropped to send to a phone goes up as a folder", "/machines/m5", async (page) => {
@@ -236,7 +220,6 @@ await step("a folder dropped to send to a phone goes up as a folder", "/machines
   await arrived(page, 1)
   expect((await page.evaluate(() => window.uploads[0].app)) === "m5", "it was not held for the phone")
   await page.getByRole("status").filter({ hasText: "Sent 1 of 1 to Pixel 9" }).waitFor()
-  await shot(page, "to-phone")
 })
 await browser.close()
 process.exit(failed ? 1 : 0)
