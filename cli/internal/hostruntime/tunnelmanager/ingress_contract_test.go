@@ -56,16 +56,16 @@ func TestHostdAgreesWithTheSharedIngressContract(t *testing.T) {
 		if err := decision.Authorize(decision, open, decision.EdgeNodeID, decision.EdgeProcessEpoch, vector.Now); err != nil {
 			t.Errorf("%s: hostd authorize: %v", vector.Case, err)
 		}
-		seen[b.Protocol+"/"+b.Lifecycle+"/"+b.Audience] = true
+		seen[b.Protocol+"/"+b.Audience] = true
 		if decision.NativeAuthorization != nil {
-			seen["native/"+b.Lifecycle] = true
+			seen["native"] = true
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		t.Fatal(err)
 	}
 	// The shapes that once split hostd from the edge must stay in the fixtures.
-	for _, want := range []string{"tls/durable/public", "tcp/durable/public", "native/durable", "native/ephemeral"} {
+	for _, want := range []string{"tls/public", "tcp/public", "native"} {
 		if !seen[want] {
 			t.Errorf("the shared ingress fixtures have no accepted %s vector", want)
 		}

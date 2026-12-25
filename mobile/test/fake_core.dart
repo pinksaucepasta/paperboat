@@ -25,6 +25,7 @@ final nas = Machine(
   dnsName: 'nas.example.test',
   canTerminal: true,
   canReceiveFiles: true,
+  canShare: true,
   services: const [
     MachineService(
       port: 3000,
@@ -33,6 +34,7 @@ final nas = Machine(
     ),
     MachineService(port: 8080, host: '8080.nas.example.test'),
   ],
+  tags: const ['tag:home', 'tag:prod'],
 );
 
 final laptop = Machine(
@@ -48,6 +50,8 @@ final laptop = Machine(
   lastSeenAt: DateTime.now().subtract(const Duration(hours: 3)),
   canTerminal: true,
   canReceiveFiles: true,
+  canReceiveLater: true,
+  tags: const ['tag:home'],
 );
 
 /// Every detail filled in with values as long as the server's own.
@@ -64,11 +68,11 @@ final studio = Machine(
   dnsName: 'studio-workstation.machines.example.test',
   canTerminal: true,
   canReceiveFiles: true,
+  canShare: true,
   architecture: 'arm64',
   version: '2026.12.21-4f9c2a1b7d3e6f8091a2b3c4d5e6f708192a3b4c',
   workspaceRoot: '/home/ada/projects/clients/northwind/website-redesign',
   enrolledAt: DateTime.now().subtract(const Duration(days: 40)),
-  publicIdentityKey: 'mF2pQ7xK9vR4tL8wZ1nB6cD3gH5jS0aE+uYiOqPfTlM=',
 );
 
 const longCommit = '4f9c2a1b7d3e6f8091a2b3c4d5e6f708192a3b4c';
@@ -86,9 +90,10 @@ const desk = Machine(
   dnsName: 'desk.example.test',
   terminalBlocked: Blocked.notAllowed,
   filesBlocked: Blocked.notAllowed,
+  tags: ['tag:office'],
 );
 
-/// Online, with a Paperboat that does not offer files yet.
+/// Online, with a Paperboat that is starting: files can wait for it.
 const pi = Machine(
   id: 'm4',
   alias: 'pi',
@@ -100,7 +105,9 @@ const pi = Machine(
   address: '100.127.0.8',
   dnsName: 'pi.example.test',
   canTerminal: true,
-  filesBlocked: Blocked.notSetUp,
+  canReceiveLater: true,
+  filesBlocked: Blocked.starting,
+  tags: ['tag:home'],
 );
 
 const _mb = 1000000;
@@ -177,6 +184,7 @@ class FakeCore implements Core {
     signedIn: true,
     account: ada,
     vpn: VpnState.off,
+    reportsAllowed: true,
   );
   Future<MachineList> Function() onMachines = () async =>
       MachineList([nas, laptop]);
@@ -193,7 +201,6 @@ class FakeCore implements Core {
 
   /// What the console's lists hold; the list calls filter and page them like the server does.
   var terminals = <TerminalRow>[];
-  var previews = <PreviewLink>[];
   var tunnels = <TunnelLink>[];
 
   /// Overrides the workspace the lists name in their replies (a reply that crossed a switch).
@@ -229,6 +236,9 @@ class FakeCore implements Core {
   /// The last error reports choice the app gave the core.
   bool? errorReports;
 
+  /// While set, `core.init` waits for it.
+  Completer<void>? initGate;
+
   /// When set, `core.init` throws it once.
   Object? initError;
 
@@ -244,6 +254,7 @@ class FakeCore implements Core {
   @override
   Future<CoreState> init(String serverUrl) async {
     calls.add('init');
+    await initGate?.future;
     final error = initError;
     if (error != null) {
       initError = null;
@@ -360,7 +371,6 @@ class FakeCore implements Core {
 
   /// What the device kept of each list's first page from an earlier run.
   Paged<TerminalRow>? keptTerminalPage;
-  Paged<PreviewLink>? keptPreviewPage;
   Paged<TunnelLink>? keptTunnelPage;
 
   @override
@@ -370,14 +380,10 @@ class FakeCore implements Core {
   }) async => keptTerminalPage;
 
   @override
-  Future<Paged<PreviewLink>?> keptPreviews({
+  Future<Paged<TunnelLink>?> keptTunnels({
     String? machineId,
-    String state = 'active',
-  }) async => keptPreviewPage;
-
-  @override
-  Future<Paged<TunnelLink>?> keptTunnels({String? machineId}) async =>
-      keptTunnelPage;
+    bool ended = false,
+  }) async => keptTunnelPage;
 
   /// What the device kept of the machine list from an earlier run.
   MachineList? kept;
@@ -388,6 +394,14 @@ class FakeCore implements Core {
   @override
   Future<void> wakeService(String serviceId) async =>
       calls.add('service.wake $serviceId');
+
+  Map<String, WakeStatus> wake = {};
+
+  @override
+  Future<Map<String, WakeStatus>> wakeStatus(String machineId) async {
+    calls.add('service.wakeStatus $machineId');
+    return wake;
+  }
 
   ExitNodes exits = const ExitNodes([]);
 
@@ -468,6 +482,7 @@ class FakeCore implements Core {
     return MachineList(
       rows,
       localDomain: list.localDomain,
+      refusedDomain: list.refusedDomain,
       workspace: list.workspace ?? workspace,
     );
   }
@@ -536,39 +551,25 @@ class FakeCore implements Core {
   }
 
   @override
-  Future<Paged<PreviewLink>> previewsList({
-    String? machineId,
-    String state = 'active',
-    String q = '',
-    int limit = 50,
-    String? cursor,
-  }) async {
-    calls.add('previews.list ${machineId ?? '*'} $state "$q" ${cursor ?? ''}');
-    return _page(
-      [
-        for (final p in previews)
-          if ((machineId == null || p.machineId == machineId) &&
-              (p.state == 'ended') == (state == 'ended') &&
-              _matches(q, [p.url, p.target]))
-            p,
-      ],
-      limit,
-      int.tryParse(cursor ?? '') ?? 0,
-    );
-  }
-
-  @override
   Future<Paged<TunnelLink>> tunnelsList({
     String? machineId,
+    bool ended = false,
     String q = '',
     int limit = 50,
     String? cursor,
   }) async {
-    calls.add('tunnels.list ${machineId ?? '*'} "$q" ${cursor ?? ''}');
+    calls.add(
+      'tunnels.list ${machineId ?? '*'}${ended ? ' ended' : ''} "$q" ${cursor ?? ''}',
+    );
     return _page(
       [
         for (final t in tunnels)
-          if (_matches(q, [t.name, t.url])) t,
+          if ((t.state == 'ended') == ended &&
+              (machineId == null ||
+                  t.machineId.isEmpty ||
+                  t.machineId == machineId) &&
+              _matches(q, [t.name, t.url, t.target]))
+            t,
       ],
       limit,
       int.tryParse(cursor ?? '') ?? 0,
@@ -608,6 +609,11 @@ class FakeCore implements Core {
 
   @override
   Future<String> consoleUrl() async => consoleAddress;
+
+  Set<String> features = {'billing'};
+
+  @override
+  Future<Set<String>> serverFeatures() async => features;
 
   @override
   Future<TerminalOpen> terminalOpen(
@@ -651,14 +657,28 @@ class FakeCore implements Core {
       inputs.add(data);
 
   @override
-  Future<List<LocalFile>> filesPick() {
-    calls.add('files.pick');
+  Future<Uint8List?> filesThumbnail(String uri) async => thumbnails[uri];
+
+  /// The pictures behind picked files' addresses.
+  final thumbnails = <String, Uint8List>{};
+
+  @override
+  Future<List<LocalFile>> filesPick([String source = 'files']) {
+    calls.add(source == 'files' ? 'files.pick' : 'files.pick $source');
     return onPick();
   }
 
   @override
-  Future<String> filesSend(String machineId, List<LocalFile> files) async {
-    calls.add('files.send $machineId');
+  Future<String> filesSend(
+    String machineId,
+    List<LocalFile> files, {
+    String? accessMode,
+    String? people,
+    int? lifetimeHours,
+  }) async {
+    calls.add(
+      ['files.send $machineId', ?accessMode, ?people, ?lifetimeHours].join(' '),
+    );
     final error = sendError;
     if (error != null) throw error;
     return 't1';
@@ -680,13 +700,51 @@ class FakeCore implements Core {
     return 't1';
   }
 
+  /// What `files.keepers` answers for each computer: nas keeps the files.
+  Keeper Function(String id) keeper = (id) =>
+      Keeper(id, holder: 'nas', holderId: 'm1');
+
+  @override
+  Future<List<Keeper>> filesKeepers(
+    List<String> machineIds, {
+    String carrierId = '',
+  }) async {
+    if (carrierId.isNotEmpty) {
+      calls.add('files.keepers ${machineIds.join(' ')} from $carrierId');
+    }
+    return [for (final id in machineIds) keeper(id)];
+  }
+
+  @override
+  Future<List<String>> filesSendLater(
+    List<String> machineIds,
+    List<LocalFile> files,
+  ) async {
+    calls.add('files.sendLater ${machineIds.join(' ')}');
+    final error = sendError;
+    if (error != null) throw error;
+    return [for (final id in machineIds) 'later-$id'];
+  }
+
   @override
   Future<void> filesCancel(String transferId) async =>
       calls.add('files.cancel $transferId');
 
   @override
-  Future<void> filesRetry(String transferId) async =>
-      calls.add('files.retry $transferId');
+  Future<void> filesRetry(
+    String transferId, {
+    String? accessMode,
+    String? people,
+    int? lifetimeHours,
+  }) async => calls.add(
+    ['files.retry $transferId', ?accessMode, ?people, ?lifetimeHours].join(' '),
+  );
+
+  /// The workspace's answer to who can open a new link.
+  var rules = const ShareRules(defaultAccess: 'public');
+
+  @override
+  Future<ShareRules> shareRules() async => rules;
 
   @override
   Future<InboxList> inboxList() {
@@ -701,16 +759,47 @@ class FakeCore implements Core {
   Future<void> shareLink(String text) async => calls.add('link.share $text');
 
   @override
-  Future<void> inboxShare(String id) async => calls.add('inbox.share $id');
+  Future<void> inboxShare(List<String> ids) async =>
+      calls.add('inbox.share ${ids.join(',')}');
+
+  /// What `inbox.folder` answers, by the folder's id.
+  var receivedFolders = <String, List<InboxFile>>{};
 
   @override
-  Future<void> inboxDelete(String id) async => calls.add('inbox.delete $id');
-
-  @override
-  Future<SavedFile> inboxSave(String id) async {
-    calls.add('inbox.save $id');
-    return (name: 'saved-$id', folder: 'Downloads/Paperboat');
+  Future<List<InboxFile>> inboxFolder(String id) async {
+    calls.add('inbox.folder $id');
+    final items = receivedFolders[id];
+    if (items == null) throw failure('not_found', 'It was removed.');
+    return items;
   }
+
+  @override
+  Future<List<LocalFile>> inboxLocalFiles(List<String> ids) async {
+    calls.add('inbox.localFiles ${ids.join(',')}');
+    return [
+      for (final id in ids)
+        LocalFile(
+          uri: 'content://inbox/$id',
+          name: id,
+          folder: receivedFolders.containsKey(id),
+        ),
+    ];
+  }
+
+  @override
+  Future<void> inboxDelete(String id) async {
+    calls.add('inbox.delete $id');
+    receivedFolders = {
+      for (final MapEntry(:key, :value) in receivedFolders.entries)
+        key: [
+          for (final f in value)
+            if (f.id != id) f,
+        ],
+    };
+  }
+
+  @override
+  Future<void> inboxSaveAgain() async => calls.add('inbox.saveAgain');
 
   /// What `machines.inbox` answers for any machine; [machineInboxError] makes it throw instead.
   var remoteFiles = <RemoteFile>[];
@@ -748,10 +837,30 @@ class FakeCore implements Core {
   Future<String> machineInboxDownload(
     String machineId,
     String fileId,
-    String name,
-  ) async {
-    calls.add('machines.inboxDownload $machineId $fileId');
+    String name, {
+    bool folder = false,
+  }) async {
+    calls.add(
+      'machines.inboxDownload $machineId $fileId${folder ? ' folder $name' : ''}',
+    );
     return 'd1';
+  }
+
+  /// What `machines.inboxFolder` answers, by the folder's id.
+  var remoteFolders = <String, List<RemoteFile>>{};
+
+  /// Every folder's answer says links were left out.
+  var folderLeftOut = false;
+
+  @override
+  Future<RemoteInbox> machineInboxFolder(
+    String machineId,
+    String fileId,
+  ) async {
+    calls.add('machines.inboxFolder $machineId $fileId');
+    final items = remoteFolders[fileId];
+    if (items == null) throw failure('not_found', 'It was removed.');
+    return RemoteInbox(items, total: items.length, leftOut: folderLeftOut);
   }
 
   @override
@@ -760,23 +869,58 @@ class FakeCore implements Core {
     List<String> fileIds,
   ) async {
     calls.add('machines.inboxDelete $machineId ${fileIds.join(',')}');
+    remoteFolders = {
+      for (final MapEntry(:key, :value) in remoteFolders.entries)
+        key: [
+          for (final f in value)
+            if (!fileIds.contains(f.id)) f,
+        ],
+    };
     return DeleteResult(fileIds, const []);
   }
 
   @override
+  Future<InboxSends> machineInboxSend(
+    String machineId,
+    List<String> fileIds,
+    String destinationId, {
+    String sendId = '',
+    String holderId = '',
+    bool phone = false,
+  }) async {
+    calls.add(
+      '${'machines.inboxSend $machineId ${fileIds.join(',')} $destinationId $sendId'.trim()}'
+      '${holderId.isEmpty ? '' : ' holder $holderId'}${phone ? ' phone' : ''}',
+    );
+    return InboxSends('s1', [
+      for (final id in fileIds)
+        (id: id, state: sendStates.removeAt(0), error: ''),
+    ]);
+  }
+
+  /// The states the next asks of `machines.inboxSend` answer, one per file.
+  var sendStates = <String>[];
+
+  @override
   Future<ShareLink> machineInboxShare(
     String machineId,
-    String fileId, {
+    List<String> fileIds, {
+    required int bytes,
     required String accessMode,
+    String? people,
     required int lifetimeHours,
   }) async {
     calls.add(
-      'machines.inboxShare $machineId $fileId $accessMode $lifetimeHours',
+      'machines.inboxShare $machineId ${fileIds.join(',')} $bytes ${[accessMode, ?people].join(' ')} $lifetimeHours',
     );
     return ShareLink(
-      url: 'https://share.example.test/f/$fileId',
+      url: 'https://share.example.test/f/${fileIds.first}',
       expiresAt: DateTime.utc(2030),
-      accessMode: accessMode,
+      access: switch (accessMode) {
+        'public' => 'anyone',
+        'team' => 'team',
+        _ => 'me',
+      },
     );
   }
 
@@ -807,6 +951,15 @@ class FakeCore implements Core {
   }
 
   @override
+  Future<void> teamCancel(String requestId, {String? phoneId}) async {
+    calls.add('teamInbox.cancel $requestId $phoneId');
+    serverTransfers = [
+      for (final t in serverTransfers)
+        if (t.id != requestId) t,
+    ];
+  }
+
+  @override
   Future<List<ServerTransfer>> teamTransfers() async {
     calls.add('teamInbox.transfers');
     return serverTransfers;
@@ -827,6 +980,17 @@ class FakeCore implements Core {
   Future<TransferMode> setTransferMode(TransferMode next) async {
     calls.add('files.setTransferMode ${next.name}');
     return mode = next;
+  }
+
+  String accountTheme = 'automatic';
+
+  @override
+  Future<String> terminalTheme() async => accountTheme;
+
+  @override
+  Future<void> setTerminalTheme(String id) async {
+    calls.add('terminal.setTheme $id');
+    accountTheme = id;
   }
 
   @override

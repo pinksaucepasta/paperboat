@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strconv"
 	"strings"
 	"time"
 
@@ -52,11 +51,8 @@ func routeListCommand() *cobra.Command {
 				match += *route.PathPrefix
 			}
 			endpoint := match
-			if route.PublicTCPPort != 0 {
-				endpoint = net.JoinHostPort(route.HostMatch.Hostname, strconv.Itoa(int(route.PublicTCPPort)))
-			}
-			if route.PublicUDPPort != 0 {
-				endpoint = udpEndpoint(route)
+			if port := publicRoutePort(route); port != "" {
+				endpoint = portEndpoint(route, port)
 			}
 			if _, err := fmt.Fprintf(command.OutOrStdout(), "%s\t%s\t%s\t%s\t%s://%s\t%s\n", route.ID, route.Name, route.Protocol, endpoint, route.Origin.Scheme, route.Origin.Address, route.DesiredState); err != nil {
 				return err
@@ -91,10 +87,14 @@ func routeAddCommand() *cobra.Command {
 		if (protocol == "udp") != (scheme == "udp") {
 			return errors.New("a udp route takes a udp:// origin, and only a udp route does")
 		}
-		if protocol == "udp" && (host != "" || command.Flags().Changed("path")) {
-			return errors.New("a udp route answers at the tunnel's own hostname and port, without --domain or --path")
+		if protocol == "udp" && command.Flags().Changed("path") {
+			return errors.New("a udp route has no --path")
 		}
 		proxyProtocol, e := proxyProtocolFlag(command, protocol)
+		if e != nil {
+			return e
+		}
+		region, e := regionFlag(command, protocol)
 		if e != nil {
 			return e
 		}
@@ -130,22 +130,23 @@ func routeAddCommand() *cobra.Command {
 		}
 		hostMatch := api.TunnelRouteHostMatch{Type: "catch_all"}
 		if host != "" {
-			if !validTunnelCLIHostname(host) {
-				return errors.New("domain is invalid")
-			}
-			hostMatch = api.TunnelRouteHostMatch{Type: "exact", Hostname: strings.ToLower(host)}
-			if strings.HasPrefix(host, "*.") {
-				one := 1
-				hostMatch = api.TunnelRouteHostMatch{Type: "one_label_wildcard", Hostname: strings.ToLower(host), WildcardLabels: &one}
+			if hostMatch, e = tunnelHostMatch(host); e != nil {
+				return e
 			}
 		}
 		if protocol == "tcp_private" && (host != "" || pathValue != nil || scheme != "tcp") {
 			return errors.New("tcp_private routes require tcp:// origin without domain or path matching")
 		}
-		// A TLS passthrough route is public TCP whose edge picks it by SNI: same managed hostname rule.
-		if (protocol == "tcp" || protocol == "tls") && (host != "" || pathValue != nil || scheme != "tcp") {
-			return errors.New("public tcp and tls routes use the tunnel managed hostname and require tcp:// origin without --domain or --path")
+		if (protocol == "tcp" || protocol == "tls") && (pathValue != nil || scheme != "tcp") {
+			return errors.New("public tcp and tls routes require a tcp:// origin and have no --path")
 		}
+		if (protocol == "tcp" || protocol == "udp") && host != "" {
+			return errors.New("--domain is for websites; a tcp or udp route is at its region's address and port")
+		}
+		if protocol == "tls" && strings.HasPrefix(host, "*.") {
+			return errors.New("a tls route takes one full hostname as its --domain")
+		}
+		domain := hostMatch.Hostname // bound to the route once it exists: only then is the route served there
 		if protocol == "http" && scheme == "tcp" {
 			return errors.New("HTTP routes cannot target a tcp origin")
 		}
@@ -185,7 +186,6 @@ func routeAddCommand() *cobra.Command {
 		// keep catch_all.
 		if protocol == "tcp" || protocol == "udp" || protocol == "tls" {
 			// The server names the tunnel's managed hostname; a self-hosted-only account has no customer URL to copy it from.
-			// A TLS route is served at a customer domain bound afterwards with `pb tunnel domain add --route`.
 			hostMatch = api.TunnelRouteHostMatch{Type: "managed_exact"}
 		}
 		if protocol == "http" && host == "" {
@@ -197,12 +197,11 @@ func routeAddCommand() *cobra.Command {
 				if tunnel.StableEndpoint == "" {
 					return fmt.Errorf("public HTTP routes require a verified customer domain; list routes with `pb tunnel route list %s`, add a domain with `pb tunnel domain add %s HOSTNAME --route ROUTE_ID`, then retry", tunnelID, tunnelID)
 				}
-				hostname, _, _ := strings.Cut(strings.TrimPrefix(tunnel.StableEndpoint, "https://"), ":")
-				hostMatch = api.TunnelRouteHostMatch{Type: "managed_exact", Hostname: hostname}
+				hostMatch = api.TunnelRouteHostMatch{Type: "managed_exact"}
 			}
 		}
 		out, e := retryTunnelRead(ctx, func() (api.TunnelRouteMutation, error) {
-			return c.CreateTunnelRouteV1(ctx, tunnelID, key, api.TunnelRouteInput{Name: name, Protocol: protocol, HostMatch: hostMatch, PathPrefix: pathValue, Origin: originValue, RewriteRules: routeRules, Priority: priority, ConnectTimeoutMS: int32(connectTimeout / time.Millisecond), IdleTimeoutMS: int32(idleTimeout / time.Millisecond), MaxConcurrentStreams: maxStreams, ProxyProtocol: proxyProtocol})
+			return c.CreateTunnelRouteV1(ctx, tunnelID, key, api.TunnelRouteInput{Name: name, Protocol: protocol, HostMatch: hostMatch, PathPrefix: pathValue, Origin: originValue, RewriteRules: routeRules, Priority: priority, ConnectTimeoutMS: int32(connectTimeout / time.Millisecond), IdleTimeoutMS: int32(idleTimeout / time.Millisecond), MaxConcurrentStreams: maxStreams, ProxyProtocol: proxyProtocol, Region: region})
 		})
 		if e != nil {
 			return e
@@ -211,7 +210,23 @@ func routeAddCommand() *cobra.Command {
 		if e != nil {
 			return e
 		}
-		return tunnelOutput(command, out, fmt.Sprintf("Created route %s; status: %s", out.Route.ID, tunnelOperationHuman(out.Operation)))
+		text := fmt.Sprintf("Created route %s; status: %s", out.Route.ID, tunnelOperationHuman(out.Operation))
+		port := publicRoutePort(out.Route)
+		if port != "" && out.Route.HostMatch.Hostname != "" {
+			text += "\nAddress: " + net.JoinHostPort(out.Route.HostMatch.Hostname, port)
+		}
+		if domain != "" {
+			bound, e := bindRouteDomain(ctx, command, c, tunnelID, out.Route.ID, domain)
+			if e != nil {
+				return e
+			}
+			at := "At"
+			if protocol == "tls" {
+				at = "Also at"
+			}
+			text += "\n" + at + ": " + tunnelDomainText(bound)
+		}
+		return tunnelOutput(command, out, text)
 	})
 	for flag, usage := range map[string]string{"name": "route name (required)", "to": "origin URL the route forwards to (required)"} {
 		command.Flags().String(flag, "", usage)
@@ -221,6 +236,7 @@ func routeAddCommand() *cobra.Command {
 	command.Flags().String("path", "", "HTTP path prefix, optionally ending in *")
 	command.Flags().String("protocol", "http", "route protocol (http, tcp, udp, tls passthrough, or tcp_private)")
 	addProxyProtocolFlag(command)
+	addRegionFlag(command)
 	addYesFlag(command)
 	tunnelRouteOriginFlags(command, true)
 	tunnelRouteRuleFlags(command, false)
@@ -269,13 +285,9 @@ func routeUpdateCommand() *cobra.Command {
 			v, _ := command.Flags().GetString("domain")
 			match := api.TunnelRouteHostMatch{Type: "catch_all"}
 			if v != "" {
-				if !validTunnelCLIHostname(v) {
-					return errors.New("domain is invalid")
-				}
-				match = api.TunnelRouteHostMatch{Type: "exact", Hostname: strings.ToLower(v)}
-				if strings.HasPrefix(v, "*.") {
-					one := 1
-					match = api.TunnelRouteHostMatch{Type: "one_label_wildcard", Hostname: strings.ToLower(v), WildcardLabels: &one}
+				var err error
+				if match, err = tunnelHostMatch(v); err != nil {
+					return err
 				}
 			}
 			patch.HostMatch = &match
@@ -445,7 +457,18 @@ func routeUpdateCommand() *cobra.Command {
 				return fmt.Errorf("read completed route update: %w", e)
 			}
 		}
-		return tunnelOutput(command, out, fmt.Sprintf("Updated route %s; status: %s", out.Route.ID, tunnelOperationHuman(out.Operation)))
+		text := fmt.Sprintf("Updated route %s; status: %s", out.Route.ID, tunnelOperationHuman(out.Operation))
+		if patch.HostMatch != nil && patch.HostMatch.Hostname != "" {
+			bound, e := bindRouteDomain(ctx, command, c, tunnelID, current.ID, patch.HostMatch.Hostname)
+			if e != nil {
+				return e
+			}
+			text += "\nAt: " + tunnelDomainText(bound)
+			if old := current.HostMatch; (old.Type == "exact" || old.Type == "one_label_wildcard") && old.Hostname != patch.HostMatch.Hostname {
+				text += fmt.Sprintf("\n%s stays with the tunnel; to stop serving it: pb tunnel domain remove %s %s", old.Hostname, tunnelID, old.Hostname)
+			}
+		}
+		return tunnelOutput(command, out, text)
 	})
 	command.Flags().String("name", "", "new route name")
 	command.Flags().String("to", "", "new origin URL")
@@ -505,6 +528,43 @@ func routeRemoveCommand() *cobra.Command {
 	tunnelMutationWaitFlags(command)
 	tunnelJSONFlag(command)
 	return command
+}
+
+// bindRouteDomain binds a hostname to a route, as pb tunnel domain add does. A name the tunnel already holds through
+// another route (a second path on it) needs no second binding.
+func bindRouteDomain(ctx context.Context, command *cobra.Command, c *api.Client, tunnelID, routeID, hostname string) (api.TunnelDomain, error) {
+	key, err := tunnelKey(ctx)
+	if err != nil {
+		return api.TunnelDomain{}, err
+	}
+	out, err := retryTunnelRead(ctx, func() (api.TunnelDomainMutation, error) {
+		return c.CreateTunnelDomainV1(ctx, tunnelID, key, api.TunnelDomainInput{Hostname: hostname, RouteID: routeID})
+	})
+	if refused := (*api.APIError)(nil); errors.As(err, &refused) && refused.Code == "domain_conflict" {
+		if held, heldErr := resolveTunnelDomain(ctx, c, tunnelID, hostname); heldErr == nil {
+			return held, nil
+		}
+	}
+	if err == nil {
+		_, err = waitForTunnelOperation(command, c, out.Operation)
+	}
+	if err != nil {
+		return api.TunnelDomain{}, tunnelCreateDomainError(tunnelID, hostname, routeID, "addition", err)
+	}
+	return out.Domain, nil
+}
+
+// tunnelHostMatch is the rule for one host name, or for the names one label below it (*.example.com).
+func tunnelHostMatch(raw string) (api.TunnelRouteHostMatch, error) {
+	host, err := api.NormalizeHostname(raw)
+	if err != nil {
+		return api.TunnelRouteHostMatch{}, err
+	}
+	if strings.HasPrefix(host, "*.") {
+		one := 1
+		return api.TunnelRouteHostMatch{Type: "one_label_wildcard", Hostname: host, WildcardLabels: &one}, nil
+	}
+	return api.TunnelRouteHostMatch{Type: "exact", Hostname: host}, nil
 }
 
 func resolveTunnelRoute(ctx context.Context, client *api.Client, tunnel, value string) (api.TunnelRoute, error) {

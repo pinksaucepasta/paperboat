@@ -18,11 +18,6 @@ import (
 
 func TestDaemonCommandRegistration(t *testing.T) {
 	root := NewCommand()
-	for _, command := range root.Commands() {
-		if command.Name() == "service" {
-			t.Fatal("duplicate daemon service command remains registered")
-		}
-	}
 
 	runCmd, _, err := root.Find([]string{"run"})
 	if err != nil || runCmd == nil || runCmd.Name() != "run" {

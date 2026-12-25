@@ -9,9 +9,9 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/publicationdns"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -23,15 +23,15 @@ func TestTunnelErrorPureTypedDomainOutcomes(t *testing.T) {
 		status                            int
 		retryable                         bool
 	}{
-		{name: "team subscription", err: previewtunnelstore.ErrTeamSubscriptionRequired, status: http.StatusForbidden, code: "team_subscription_required", outcome: "unchanged", repairAction: "manage_team_billing"},
-		{name: "machine publication", err: tunnelv1.ErrMachinePublicationDenied, status: http.StatusForbidden, code: "publication_not_granted", outcome: "unchanged", repairAction: "use_target_local_owner"},
-		{name: "if match required", err: previewtunnelapi.ErrIfMatchRequired, status: http.StatusPreconditionRequired, code: "if_match_required", outcome: "unchanged", repairAction: "fetch_current_tunnel"},
-		{name: "invalid etag", err: previewtunnelapi.ErrInvalidETag, status: http.StatusBadRequest, code: "invalid_etag", outcome: "unchanged", repairAction: "fetch_current_tunnel"},
-		{name: "invalid cursor", err: previewtunnelapi.ErrInvalidCursor, status: http.StatusBadRequest, code: "invalid_cursor", outcome: "unchanged", repairAction: "restart_pagination"},
-		{name: "idempotency required", err: previewtunnelapi.ErrIdempotencyRequired, status: http.StatusBadRequest, code: "idempotency_required", outcome: "unchanged", repairAction: "retry_with_idempotency_key"},
-		{name: "invalid idempotency", err: previewtunnelapi.ErrInvalidIdempotency, status: http.StatusBadRequest, code: "invalid_idempotency_key", outcome: "unchanged", repairAction: "send_valid_idempotency_key"},
-		{name: "host actor required", err: previewtunnelapi.ErrHostActorRequired, status: http.StatusForbidden, code: "forbidden", outcome: "unchanged", repairAction: "authenticate_with_required_host"},
-		{name: "forbidden", err: previewtunnelapi.ErrForbidden, status: http.StatusForbidden, code: "forbidden", outcome: "unchanged", repairAction: "authenticate_with_required_host"},
+		{name: "team subscription", err: tunnelstore.ErrTeamSubscriptionRequired, status: http.StatusForbidden, code: "team_subscription_required", outcome: "unchanged", repairAction: "manage_team_billing"},
+		{name: "machine publication", err: tunnelv1.ErrMachinePublicationDenied, status: http.StatusForbidden, code: "publication_not_granted", outcome: "unchanged", repairAction: "ask_owner"},
+		{name: "if match required", err: tunnelapi.ErrIfMatchRequired, status: http.StatusPreconditionRequired, code: "if_match_required", outcome: "unchanged", repairAction: "fetch_current_tunnel"},
+		{name: "invalid etag", err: tunnelapi.ErrInvalidETag, status: http.StatusBadRequest, code: "invalid_etag", outcome: "unchanged", repairAction: "fetch_current_tunnel"},
+		{name: "invalid cursor", err: tunnelapi.ErrInvalidCursor, status: http.StatusBadRequest, code: "invalid_cursor", outcome: "unchanged", repairAction: "restart_pagination"},
+		{name: "idempotency required", err: tunnelapi.ErrIdempotencyRequired, status: http.StatusBadRequest, code: "idempotency_required", outcome: "unchanged", repairAction: "retry_with_idempotency_key"},
+		{name: "invalid idempotency", err: tunnelapi.ErrInvalidIdempotency, status: http.StatusBadRequest, code: "invalid_idempotency_key", outcome: "unchanged", repairAction: "send_valid_idempotency_key"},
+		{name: "host actor required", err: tunnelapi.ErrHostActorRequired, status: http.StatusForbidden, code: "forbidden", outcome: "unchanged", repairAction: "authenticate_with_required_host"},
+		{name: "forbidden", err: tunnelapi.ErrForbidden, status: http.StatusForbidden, code: "forbidden", outcome: "unchanged", repairAction: "authenticate_with_required_host"},
 		{name: "host not found", err: tunnelv1.ErrHostNotFound, status: http.StatusForbidden, code: "forbidden", outcome: "unchanged", repairAction: "authenticate_with_required_host"},
 		{name: "machine owned by a team", err: &tunnelv1.HostTeamOwnedError{Team: "team-x"}, status: http.StatusForbidden, code: "machine_team_owned", outcome: "unchanged", repairAction: "grant_machine_tunnel_access"},
 		{name: "not found", err: tunnelv1.ErrNotFound, status: http.StatusNotFound, code: "tunnel_not_found", outcome: "unchanged", repairAction: "refresh"},
@@ -70,7 +70,7 @@ func TestTunnelErrorKeepsPureWorkspaceDenialAndReportsMixedFailure(t *testing.T)
 	}
 
 	const privateCanary = "PUBLICATION_URL_PRIVATE_CANARY"
-	_, targetErr := publicationdns.Target("https://operator:"+privateCanary+"@bad host.example/preview", "")
+	_, targetErr := publicationdns.Target("https://operator:"+privateCanary+"@bad host.example/tunnel", "")
 	if targetErr == nil {
 		t.Fatal("malformed publication endpoint was accepted")
 	}
@@ -129,7 +129,7 @@ func TestTunnelErrorMixedDomainFailuresReachFaultOwner(t *testing.T) {
 	}{
 		{name: "generation", err: tunnelv1.ErrGenerationConflict},
 		{name: "name conflict", err: tunnelv1.ErrNameConflict},
-		{name: "authorization", err: previewtunnelapi.ErrForbidden},
+		{name: "authorization", err: tunnelapi.ErrForbidden},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

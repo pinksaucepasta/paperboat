@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/access"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
@@ -56,6 +57,8 @@ func userMachinePairings(service *usermachines.Service) http.HandlerFunc {
 				writeError(w, r, http.StatusForbidden, "machine_plan_inactive", "The machine plan is inactive or its billing period has ended. Update billing and create a new install command.")
 			case errors.Is(err, usermachines.ErrSeatUnavailable):
 				writeError(w, r, http.StatusConflict, "machine_seat_unavailable", "No machine seat is available. Free a seat or update the plan, then create a new install command.")
+			case errors.Is(err, teams.ErrSSORequired):
+				writeWorkspaceError(w, r, workspace.ErrSSORequired)
 			case errors.Is(err, usermachines.ErrMachineIdentityConflict):
 				writeError(w, r, http.StatusConflict, "machine_identity_conflict", "This machine identity belongs to another account.")
 			case errors.Is(err, usermachines.ErrMachineNameConflict):
@@ -69,7 +72,19 @@ func userMachinePairings(service *usermachines.Service) http.HandlerFunc {
 			}
 			return
 		}
-		writeJSON(w, http.StatusCreated, SuccessResponse{Data: pairing})
+		answer := struct {
+			usermachines.Pairing
+			// Installation is what POST /v1/machines/pairings/installation answers for this verifier and key.
+			Installation json.RawMessage `json:"installation,omitempty"`
+		}{Pairing: pairing}
+		if strings.TrimSpace(body.EnrollmentToken) != "" {
+			// The token approved this pairing: its material goes with the answer. If it cannot be read now, or this
+			// answer is lost, the machine asks for it with its verifier.
+			if material, err := service.ConsumeInstallationForIdentityState(r.Context(), body.Verifier, body.PublicIdentityKey, false); err == nil {
+				answer.Installation = material
+			}
+		}
+		writeJSON(w, http.StatusCreated, SuccessResponse{Data: answer})
 	}
 }
 
@@ -117,6 +132,8 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusUnauthorized, "recipe_invalid", "This recipe token is not valid: the recipe was revoked or the token was mistyped.")
 		case errors.Is(err, usermachines.ErrInvalidSetup):
 			writeError(w, r, http.StatusBadRequest, "invalid_machine_setup", "Machine setup details are invalid or unsupported.")
+		case errors.Is(err, teams.ErrSSORequired):
+			writeWorkspaceError(w, r, workspace.ErrSSORequired)
 		case errors.Is(err, usermachines.ErrMachineIdentityConflict):
 			writeError(w, r, http.StatusConflict, "machine_identity_conflict", "This machine identity is already registered to another account.")
 		case errors.Is(err, usermachines.ErrMachineNameConflict):
@@ -208,7 +225,7 @@ func userMachineEnrollmentStart(service *usermachines.Service) http.HandlerFunc 
 				return
 			}
 			if errors.Is(err, usermachines.ErrWorkspaceForbidden) {
-				writeError(w, r, http.StatusForbidden, "workspace_forbidden", "You cannot add machines to that workspace.")
+				writeEnrollmentForbidden(w, r)
 				return
 			}
 			if errors.Is(err, usermachines.ErrIdempotencyKeyRequired) {
@@ -230,6 +247,10 @@ func userMachineEnrollmentStatus(service *usermachines.Service) http.HandlerFunc
 			return
 		}
 		result, err := service.Enrollment(r.Context(), p.User.ID, r.PathValue("enrollment_id"))
+		if errors.Is(err, usermachines.ErrWorkspaceForbidden) {
+			writeEnrollmentForbidden(w, r)
+			return
+		}
 		if errors.Is(err, usermachines.ErrEnrollmentNotFound) {
 			writeError(w, r, http.StatusNotFound, "user_machine_enrollment_not_found", "User-machine enrollment was not found.")
 			return
@@ -268,6 +289,10 @@ func userMachineEnrollmentRetry(service *usermachines.Service) http.HandlerFunc 
 			return
 		}
 		result, err := service.RetryEnrollment(r.Context(), p.User.ID, r.PathValue("enrollment_id"))
+		if errors.Is(err, usermachines.ErrWorkspaceForbidden) {
+			writeEnrollmentForbidden(w, r)
+			return
+		}
 		if errors.Is(err, usermachines.ErrEnrollmentState) {
 			writeError(w, r, http.StatusConflict, "user_machine_enrollment_not_retryable", "User-machine enrollment cannot be retried in its current state.")
 			return
@@ -738,6 +763,8 @@ func sharedTerminalConnectionDescriptor(service *usermachines.Service) http.Hand
 			return
 		}
 		switch {
+		case errors.Is(err, teams.ErrSSORequired):
+			writeWorkspaceError(w, r, workspace.ErrSSORequired)
 		case errors.Is(err, usermachines.ErrTerminalSessionNotFound), errors.Is(err, usermachines.ErrNotFound):
 			writeError(w, r, http.StatusNotFound, "terminal_session_not_found", "Terminal session was not found.")
 		case errors.Is(err, usermachines.ErrMachineCapabilityUnavailable):
@@ -1155,4 +1182,24 @@ func userMachineDelete(service *usermachines.Service, devices *auth.DeviceServic
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]bool{"deleted": true}})
 	}
+}
+
+func writePairingRejection(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case expectedHTTPErrorOnly(err, usermachines.ErrEnrollmentTokenExpired):
+		writeError(w, r, http.StatusGone, "enrollment_token_expired", "This install command has expired. Create a new install command.")
+	case expectedHTTPErrorOnly(err, usermachines.ErrEnrollmentTokenUsed):
+		writeError(w, r, http.StatusConflict, "enrollment_token_used", "This install command has already been used. Resume the existing installation on its original machine.")
+	case expectedHTTPErrorOnly(err, usermachines.ErrEnrollmentTokenInvalid):
+		writeError(w, r, http.StatusBadRequest, "enrollment_token_invalid", "This install command is invalid or revoked. Create a new install command.")
+	case expectedHTTPErrorOnly(err, usermachines.ErrPairingPlatformUnsupported):
+		writeError(w, r, http.StatusBadRequest, "pairing_platform_unsupported", "This platform or architecture is unsupported. Use a supported platform.")
+	default:
+		return false
+	}
+	return true
+}
+
+func writeEnrollmentForbidden(w http.ResponseWriter, r *http.Request) {
+	writeError(w, r, http.StatusForbidden, "workspace_forbidden", "You cannot add machines to that workspace.")
 }

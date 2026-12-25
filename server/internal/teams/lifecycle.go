@@ -33,6 +33,7 @@ OR NOT team_machine_capability_allowed(sender_account,team_id,destination_machin
 FROM user_machines m WHERE a.machine_id=m.id AND a.adopted_team_id=$1 AND a.revoked_at IS NULL AND ($2='' OR m.user_id=$2)`,
 		`DELETE FROM team_config_default_adoptions WHERE team_id=$1 AND ($2='' OR account_id=$2)`,
 		`DELETE FROM team_config_defaults WHERE team_id=$1 AND $2=''`,
+		`DELETE FROM team_config_repositories WHERE team_id=$1 AND $2=''`,
 		`DELETE FROM team_receipt_smtp WHERE team_id=$1 AND $2=''`,
 	} {
 		if _, err := tx.Exec(ctx, query, team, account); err != nil {

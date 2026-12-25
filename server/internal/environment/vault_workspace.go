@@ -2,7 +2,9 @@ package environment
 
 import (
 	"context"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 // Private member scopes use the member's Personal key, but membership and Team
@@ -18,6 +20,9 @@ func authorizeVaultScopeWorkspaceTx(ctx context.Context, tx *db.Tx, account, wor
 	}
 	if kind == "personal" && workspace != "personal" {
 		if err := requireVaultWorkspaceMemberTx(ctx, tx, account, workspace); err != nil {
+			return 0, err
+		}
+		if err := teams.SSOGuardTx(ctx, tx, workspace, account); err != nil {
 			return 0, err
 		}
 	}

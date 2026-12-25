@@ -22,6 +22,7 @@ import (
 type sendPrepareRequest struct {
 	DestinationID   string            `json:"destination_machine_id"`
 	SourceMachineID string            `json:"source_machine_id"`
+	HolderMachineID string            `json:"holder_machine_id"`
 	SessionID       string            `json:"session_id"`
 	RequestID       string            `json:"request_id"`
 	OperationID     string            `json:"operation_id"`
@@ -79,9 +80,10 @@ func sendPrepare(machines *usermachines.Service, inbox *teaminbox.Service, prefs
 			writeError(w, r, http.StatusBadRequest, "invalid_transfer_intent", "transfer_mode must be automatic or unlimited.")
 			return
 		}
+		r = withSSONamed(r, p.User.ID, usermachines.SSOSubject{Machine: destinationID})
 		created, err := inbox.Create(r.Context(), teaminbox.RequestInput{
 			RequestID: in.RequestID, OperationID: in.OperationID, SenderAccount: p.User.ID,
-			SourceMachineID: in.SourceMachineID, DestinationMachineID: destinationID,
+			SourceMachineID: in.SourceMachineID, DestinationMachineID: destinationID, HolderMachineID: in.HolderMachineID,
 			BatchID: in.BatchID, SealedManifest: in.SealedManifest, SealedKeys: in.SealedKeys, WriterPublic: in.WriterPublic,
 			FileCount: in.FileCount, TotalBytes: in.TotalBytes, ExpiresAt: in.ExpiresAt,
 		})
@@ -115,6 +117,15 @@ func sendPrepare(machines *usermachines.Service, inbox *teaminbox.Service, prefs
 
 func writePrepareInboxError(w http.ResponseWriter, r *http.Request, err error) {
 	if writeSDKLimitError(w, r, err) {
+		return
+	}
+	if errors.Is(err, teaminbox.ErrNoStorage) {
+		// no_team_storage lets a client say how files could wait for this machine (cli/internal/api).
+		writeErrorDetails(w, r, http.StatusConflict, "machine_offline", "Destination machine is offline. "+teamStorageHint, map[string]any{"no_team_storage": true})
+		return
+	}
+	if errors.Is(err, teaminbox.ErrHoldRefused) {
+		writeErrorDetails(w, r, http.StatusConflict, "machine_offline", holdRefusedText, map[string]any{"hold_not_allowed": true})
 		return
 	}
 	if errors.Is(err, teaminbox.ErrOffline) {

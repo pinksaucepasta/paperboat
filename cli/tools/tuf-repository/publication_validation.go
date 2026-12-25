@@ -122,6 +122,12 @@ func verifyPublishedDeploymentPoliciesAt(targets *metadata.Metadata[metadata.Tar
 	versions := make(map[string]binding)
 	published := make(map[string]string, len(targets.Signed.Targets)) // target name -> version
 	for name, info := range targets.Signed.Targets {
+		if isVersionTarget(name) {
+			if err := validateVersionTarget(name, info); err != nil {
+				return err
+			}
+			continue
+		}
 		if isSelfhostTarget(name) {
 			if err := validateSelfhostTarget(name, info); err != nil {
 				return err

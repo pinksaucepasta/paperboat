@@ -11,6 +11,7 @@ import (
 
 	runtimeconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 )
 
@@ -39,7 +40,7 @@ func productionSessionOwners(ctx context.Context, cfg runtimeconfig.Config, _ fu
 	start := func(ctx context.Context, wanted string) error {
 		if wanted != generation {
 			// An owner of another build is not started again: its build may be gone, and its terminals with it.
-			return sessionowner.ErrInvalid
+			return session.ErrOwnerUnavailable
 		}
 		if StartSessionsOwner == nil {
 			return errors.New("no sessions process starter: hostd runs only inside pb daemon __host")

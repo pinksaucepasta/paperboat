@@ -18,13 +18,14 @@ type liveTransfers struct {
 	mu      sync.Mutex
 	items   map[string]liveTransfer
 	lastAt  time.Time
-	lastNum int
+	lastNum int // files in progress at the last event
 }
 
 type liveTransfer struct {
 	name       string
 	sent, size int64
 	incoming   bool
+	files      int // how many files this stands for: a delivery being received is one entry for all it still brings
 }
 
 // emitTransfer sends one "transfer" event, and the "transfers" event when it changed what is in progress.
@@ -37,13 +38,13 @@ func (c *Core) emitTransfer(fields map[string]any) {
 		sent, _ := fields["sent"].(int64)
 		size, _ := fields["size"].(int64)
 		incoming, _ := fields["incoming"].(bool)
-		c.live.set(id, liveTransfer{name, sent, size, incoming}, c)
+		c.live.set(id, liveTransfer{name, sent, size, incoming, 1}, c)
 	default:
 		c.live.drop(c, id)
 	}
 }
 
-// forgetLive drops transfers that ended without a final event (a background receive that was stopped).
+// forgetLive drops transfers that ended without a final event (deliveries received or waiting to be).
 func (c *Core) forgetLive(ids ...string) { c.live.drop(c, ids...) }
 
 func (l *liveTransfers) set(id string, t liveTransfer, c *Core) {
@@ -74,25 +75,28 @@ func (l *liveTransfers) drop(c *Core, ids ...string) {
 // publish emits the totals (l.mu is held; it is released here). The emit happens under the lock so two goroutines
 // cannot send their totals in the opposite order and leave the service believing a stale count.
 func (l *liveTransfers) publish(c *Core, force bool) {
-	now := time.Now()
-	if !force && len(l.items) == l.lastNum && now.Sub(l.lastAt) < liveEventEvery {
+	now, files := time.Now(), 0
+	for _, t := range l.items {
+		files += t.files
+	}
+	if !force && files == l.lastNum && now.Sub(l.lastAt) < liveEventEvery {
 		l.mu.Unlock()
 		return
 	}
 	defer l.mu.Unlock()
-	l.lastAt, l.lastNum = now, len(l.items)
-	fields := map[string]any{"active": len(l.items), "incoming": 0, "outgoing": 0, "sent": int64(0), "size": int64(0)}
+	l.lastAt, l.lastNum = now, files
+	fields := map[string]any{"active": files, "incoming": 0, "outgoing": 0, "sent": int64(0), "size": int64(0)}
 	for _, t := range l.items {
 		key := "outgoing"
 		if t.incoming {
 			key = "incoming"
 		}
-		fields[key] = fields[key].(int) + 1
+		fields[key] = fields[key].(int) + t.files
 		fields["sent"] = fields["sent"].(int64) + t.sent
 		fields["size"] = fields["size"].(int64) + t.size
 		fields["name"] = t.name
 	}
-	if len(l.items) != 1 {
+	if files != 1 {
 		delete(fields, "name")
 	}
 	c.emit("transfers", fields)

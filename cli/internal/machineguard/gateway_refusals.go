@@ -69,7 +69,7 @@ func attributionRefusalReason(err error) string {
 	return refusalLookupFailed
 }
 
-// AttributionRefusalReason is attributionRefusalReason for callers outside the guard (the per-user preview proxy).
+// AttributionRefusalReason is attributionRefusalReason for callers outside the guard (the per-user tunnel proxy).
 func AttributionRefusalReason(err error) string { return attributionRefusalReason(err) }
 
 func gatewayRefusalSnapshot() map[string]uint64 {

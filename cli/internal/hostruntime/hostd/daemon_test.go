@@ -507,7 +507,7 @@ func TestNonRestartableOptionalFailureIsReportedNotRetried(t *testing.T) {
 	steps := newStepRecorder()
 	d, err := New(Config{
 		Workloads:  Workloads{Transfers: &filetransfer.Service{}},
-		Components: []Component{{Name: "preview_recovery", Service: failed}, {Name: "required", Required: true, Service: &testService{}}},
+		Components: []Component{{Name: "lease_recovery", Service: failed}, {Name: "required", Required: true, Service: &testService{}}},
 		Report:     steps.report,
 	})
 	if err != nil {
@@ -520,7 +520,7 @@ func TestNonRestartableOptionalFailureIsReportedNotRetried(t *testing.T) {
 	steps.mu.Lock()
 	reports := append([]stepReport(nil), steps.reports...)
 	steps.mu.Unlock()
-	if len(reports) != 1 || reports[0].component != "preview_recovery" || reports[0].err == nil || reports[0].retryAfter != 0 {
+	if len(reports) != 1 || reports[0].component != "lease_recovery" || reports[0].err == nil || reports[0].retryAfter != 0 {
 		t.Fatalf("reports %+v, want one failure without a retry", reports)
 	}
 	if err := d.Shutdown(context.Background()); err != nil {
@@ -575,10 +575,10 @@ func (*blockingStartService) Shutdown(context.Context) error { return nil }
 // A Remote component starts after Start returned, so hostd (and the host's ready, which follows it) never waits out a
 // control-plane timeout; Shutdown ends the pending start. A Remote component must be optional.
 func TestRemoteComponentStartsAfterStartReturned(t *testing.T) {
-	unreachable := &blockingStartService{entered: make(chan struct{})}
+	leases, unreachable := &blockingStartService{entered: make(chan struct{})}, &blockingStartService{entered: make(chan struct{})}
 	d, err := New(Config{
 		Workloads:  Workloads{Transfers: &filetransfer.Service{}},
-		Components: []Component{{Name: "runtime_observation", Remote: true, Service: unreachable}, {Name: "required", Required: true, Service: &testService{}}},
+		Components: []Component{{Name: "lease_recovery", Remote: true, Service: leases}, {Name: "runtime_observation", Remote: true, Service: unreachable}, {Name: "required", Required: true, Service: &testService{}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -586,10 +586,12 @@ func TestRemoteComponentStartsAfterStartReturned(t *testing.T) {
 	if err := d.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-unreachable.entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the Remote component was never started")
+	for name, component := range map[string]*blockingStartService{"tunnels": leases, "observation": unreachable} {
+		select {
+		case <-component.entered:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("the Remote component %s was never started; none waits for another", name)
+		}
 	}
 	done := make(chan error, 1)
 	go func() { done <- d.Shutdown(context.Background()) }()

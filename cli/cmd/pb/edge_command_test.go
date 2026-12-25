@@ -216,13 +216,8 @@ func TestEdgeRegionsGroupOwnServersUnderTheirRegion(t *testing.T) {
 	}
 }
 
-func TestSendManagementHasNoTransferAlias(t *testing.T) {
+func TestSendManagementCommandsAreRegistered(t *testing.T) {
 	root := newRootCommand()
-	for _, command := range root.Commands() {
-		if command.Name() == "transfer" {
-			t.Fatal("old transfer command remains registered")
-		}
-	}
 	for _, path := range [][]string{{"send", "destination"}, {"send", "destination", "set"}, {"send", "destination", "clear"}, {"send", "list"}, {"send", "status"}, {"send", "cancel"}} {
 		command, _, err := root.Find(path)
 		if err != nil || command == nil || command.Name() != path[len(path)-1] {

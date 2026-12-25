@@ -63,6 +63,7 @@ type TerminalSession struct {
 	Machine           string           `json:"machine"`
 	ID                string           `json:"id"`
 	Name              string           `json:"name"`
+	Named             bool             `json:"named"` // a person chose Name
 	IsDefault         bool             `json:"is_default"`
 	State             string           `json:"state"`
 	AttachedCount     *int             `json:"attached_count"`
@@ -371,4 +372,18 @@ func (c *Client) FileTransferMode(ctx context.Context) (string, error) {
 		return "", errors.New("server returned an unknown file transfer mode")
 	}
 	return out.FileTransferMode, nil
+}
+
+// TerminalTheme is the account's default terminal theme: a theme's id or "automatic" (GET /v1/me/preferences).
+func (c *Client) TerminalTheme(ctx context.Context) (string, error) {
+	var out struct {
+		TerminalTheme string `json:"terminal_theme"`
+	}
+	err := c.do(ctx, http.MethodGet, "/v1/me/preferences", nil, &out)
+	return out.TerminalTheme, err
+}
+
+// SetTerminalTheme changes only the account's default terminal theme (PATCH /v1/me/preferences).
+func (c *Client) SetTerminalTheme(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodPatch, "/v1/me/preferences", map[string]string{"terminal_theme": id}, &struct{}{})
 }

@@ -1,10 +1,13 @@
 package filetransfer
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -61,5 +64,44 @@ func TestHeldFilesLeaveTheDiskRoom(t *testing.T) {
 	}
 	if _, err := service.Create(context.Background(), heldRequest("app_2", "delivery_3", 4<<20, "automatic")); err != nil {
 		t.Fatalf("a send that still fits: %v", err)
+	}
+}
+
+// Files held for another device keep their place while they come in, however long that takes; an upload that stops
+// is given up after the idle time.
+func TestASlowUploadToHoldKeepsItsPlace(t *testing.T) {
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	service, _, _ := newService(t, func(c *Config) { c.Now = func() time.Time { return now } })
+	data := []byte("slow")
+	request := requestFor(data)
+	request.BatchID, request.SessionID, request.DestinationMachineID, request.DeliveryClientID = "held:request_1", "request_1", "request_1", "request_1"
+	created, err := service.Create(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := func() string {
+		t.Helper()
+		if err := service.CleanupExpired(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		batch, err := service.Batch(t.Context(), "held:request_1")
+		if err != nil || len(batch) != 1 {
+			t.Fatalf("batch = %+v, %v", batch, err)
+		}
+		return batch[0].State
+	}
+	for i := range data[:3] {
+		now = now.Add(8 * time.Minute)
+		// The sender is cut off after each byte; what arrived counts.
+		if _, err := service.Append(t.Context(), created[0].ID, int64(i), io.MultiReader(bytes.NewReader(data[i:i+1]), iotest.ErrReader(io.ErrUnexpectedEOF))); err == nil {
+			t.Fatal("a cut upload succeeded")
+		}
+		if got := state(); got != "uploading" {
+			t.Fatalf("after %d minutes with progress the upload is %q", 8*(i+1), got)
+		}
+	}
+	now = now.Add(11 * time.Minute)
+	if got := state(); got != "failed" {
+		t.Errorf("an upload nobody continues is %q, want failed", got)
 	}
 }

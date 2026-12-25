@@ -258,26 +258,26 @@ func (c *personalRotationControl) GetVaultRecord(ctx context.Context, coordinate
 	}
 	return api.VaultRecordState{}, &api.APIError{Status: 404}
 }
-func (c *personalRotationControl) PutVaultRecords(_ context.Context, coordinate api.VaultLayerCoordinate, in api.VaultRecordsPut) (api.VaultRecordsResult, error) {
+func (c *personalRotationControl) PutVaultRecords(_ context.Context, coordinate api.VaultLayerCoordinate, in api.VaultRecordsPut) (api.VaultRecordsWritten, error) {
 	key := scopeControlKey(coordinate.OwnerKind, coordinate.OwnerID, coordinate.MachineID)
 	result := c.records[key]
 	result.Sequence++
 	for _, mutation := range in.Records {
 		state, err := rotationRecordState(mutation.Envelope, c.writerPublic, result.Sequence)
 		if err != nil {
-			return api.VaultRecordsResult{}, err
+			return api.VaultRecordsWritten{}, err
 		}
 		index := -1
 		for i, old := range result.Records {
 			if old.RecordID == state.RecordID {
 				index = i
 				if old.Revision != mutation.ExpectedRevision {
-					return api.VaultRecordsResult{}, errors.New("record CAS conflict")
+					return api.VaultRecordsWritten{}, errors.New("record CAS conflict")
 				}
 			}
 		}
 		if index < 0 && mutation.ExpectedRevision != 0 {
-			return api.VaultRecordsResult{}, errors.New("record CAS conflict")
+			return api.VaultRecordsWritten{}, errors.New("record CAS conflict")
 		}
 		if index < 0 {
 			result.Records = append(result.Records, state)
@@ -286,11 +286,7 @@ func (c *personalRotationControl) PutVaultRecords(_ context.Context, coordinate 
 		}
 	}
 	c.records[key] = result
-	out := api.VaultRecordsResult{Sequence: result.Sequence}
-	for _, mutation := range in.Records {
-		state, _ := rotationRecordState(mutation.Envelope, c.writerPublic, result.Sequence)
-		out.Records = append(out.Records, state)
-	}
+	out := api.VaultRecordsWritten{Sequence: result.Sequence}
 	return out, nil
 }
 

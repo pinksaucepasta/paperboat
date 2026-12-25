@@ -8,15 +8,17 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
 // Manifest grants: the sender seals a stored request's manifest key (Km, never the content key) to the sender's and
 // recipient's account vault sharing keys, so an unlocked console can show the file names. The server stores the sealed
 // bytes and hands each account only its own grant; it cannot open them.
 
-// MaxManifestGrantBytes bounds one sealed grant; MaxManifestGrantLookup the request ids of one lookup.
+// MaxManifestGrantLookup bounds the request ids of one lookup.
 const (
-	MaxManifestGrantBytes  = 2048
 	MaxManifestGrantLookup = 200
 )
 
@@ -64,13 +66,16 @@ func (s *Service) vaultSharingKeys(ctx context.Context, tx *db.Tx, accounts []st
 }
 
 // storedViewersTx reads the sender's stored request and its viewers' current vault keys (sender first).
-func (s *Service) storedViewersTx(ctx context.Context, tx *db.Tx, sender, id string) ([]ManifestViewer, error) {
+func (s *Service) storedViewersTx(ctx context.Context, tx *db.Tx, sender, id string, sso func(context.Context, *db.Tx, string, string) error) ([]ManifestViewer, error) {
 	r, err := readTx(ctx, tx, id, sender)
 	if err != nil {
 		return nil, err
 	}
 	if r.SenderAccount != sender || !r.Stored {
 		return nil, ErrNotFound
+	}
+	if err := partyTx(ctx, tx, r, sender, sso); err != nil {
+		return nil, err
 	}
 	accounts := []string{r.SenderAccount}
 	if r.RecipientAccount != r.SenderAccount {
@@ -97,7 +102,7 @@ func (s *Service) StoredViewers(ctx context.Context, sender, id string) ([]Manif
 	var out []ManifestViewer
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var err error
-		out, err = s.storedViewersTx(ctx, tx, sender, id)
+		out, err = s.storedViewersTx(ctx, tx, sender, id, ssoCheckTx)
 		return err
 	})
 	return out, err
@@ -111,12 +116,12 @@ func (s *Service) PutManifestGrants(ctx context.Context, sender, id string, in [
 		return 0, ErrInvalid
 	}
 	for _, g := range in {
-		if len(g.Sealed) < 1 || len(g.Sealed) > MaxManifestGrantBytes || len(g.SharingPublicKey) != 32 {
+		if len(g.Sealed) < 1 || len(g.Sealed) > storedfiles.MaxSealedKeyBytes || len(g.SharingPublicKey) != hybridkem.PublicKeySize {
 			return 0, ErrInvalid
 		}
 	}
 	err := s.inStoredTeamTx(ctx, id, func(ctx context.Context, tx *db.Tx) error {
-		viewers, err := s.storedViewersTx(ctx, tx, sender, id)
+		viewers, err := s.storedViewersTx(ctx, tx, sender, id, teams.SSOGuardTx)
 		if err != nil {
 			return err
 		}
@@ -150,7 +155,7 @@ func (s *Service) PutManifestGrants(ctx context.Context, sender, id string, in [
 }
 
 // ManifestGrants is GET /v1/team-inbox/manifest-grants: the caller's own grants for the listed requests it is still a
-// party to. Other accounts' grants and unknown ids are absent.
+// party to. Other accounts' grants, unknown ids and requests whose team's SSO sign-in is due are absent.
 func (s *Service) ManifestGrants(ctx context.Context, account string, ids []string) ([]ManifestGrant, error) {
 	if !safeID.MatchString(account) || len(ids) < 1 || len(ids) > MaxManifestGrantLookup {
 		return nil, ErrInvalid
@@ -165,7 +170,7 @@ func (s *Service) ManifestGrants(ctx context.Context, account string, ids []stri
 		out = out[:0]
 		rows, err := tx.Query(ctx, `SELECT g.request_id,g.sealed,r.stored_metadata FROM paperboat.team_inbox_manifest_grants g
  JOIN paperboat.team_inbox_requests r USING(request_id)
- WHERE g.account_id=$1 AND g.request_id=ANY($2) AND (r.sender_account=$1 OR r.recipient_account=$1)
+ WHERE g.account_id=$1 AND g.request_id=ANY($2) AND (r.sender_account=$1 OR r.recipient_account=$1) AND NOT `+RecipientSSODue+`
  AND r.stored_prefix IS NOT NULL AND r.stored_metadata IS NOT NULL ORDER BY g.request_id`, account, ids)
 		if err != nil {
 			return err

@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 // The fragment names a machine once under every ending, and only pb's own rendering of exactly these endings parses.
@@ -152,5 +154,37 @@ func TestEveryEndingParsesToTheSameTarget(t *testing.T) {
 		if alias, err := ParseAliasHost(host, threeEndings); err == nil {
 			t.Errorf("%q parsed as machine %q", host, alias)
 		}
+	}
+}
+
+// The workspace's own domain names its machines one by one: `ssh www.<own domain>` stays the user's own host.
+func TestOwnedOpenSSHNamesMachinesUnderTheOwnDomainOneByOne(t *testing.T) {
+	names := threeEndings.WithDomains([]sshnames.Domain{{Name: "home.example.org", Machines: []string{"box", "printer"}}})
+	rendered, err := formatOwnedOpenSSH(names, lanFragment())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(rendered)
+	for _, want := range []string{
+		"Host box.home.example.org box.box.test ",
+		`Match host box.home.example.org,box.box.test,`,
+		"Host *.*.box.test *.*.exampleboat *.*.machines.example.test *.box.home.example.org *.printer.home.example.org\n",
+		"*.machines.example.test box.home.example.org printer.home.example.org !*.*.box.test ",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("fragment lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, " *.home.example.org") || strings.Contains(text, "*.*.home.example.org") {
+		t.Errorf("a rule for every name under the own domain:\n%s", text)
+	}
+	if parsed, ok := parseOwnedOpenSSH(rendered, names); !ok || len(parsed.Targets) != 1 || parsed.Targets[0].Alias != "box" {
+		t.Fatalf("the fragment must parse back: ok=%v %+v", ok, parsed)
+	}
+	if _, ok := parseOwnedOpenSSH(rendered, threeEndings); ok {
+		t.Error("the fragment parsed without the own domain")
+	}
+	if left := usableEndings([]byte("Host git.home.example.org\n  HostName 10.0.0.4\n"), names); left.ShownDomain() != "machines.example.test" {
+		t.Error("the user routes a host under the domain, and pb still takes it")
 	}
 }

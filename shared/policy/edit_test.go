@@ -77,13 +77,13 @@ func TestSetSimpleRuleOnTheTeamENV(t *testing.T) {
 	}
 }
 
-func TestSetSimpleRuleOnAPreview(t *testing.T) {
-	out, err := SetSimpleRule([]byte(`{}`), "user:cy@example.test", "preview:p1", []string{ActionReplay, ActionInspect})
+func TestSetSimpleRuleOnATunnel(t *testing.T) {
+	out, err := SetSimpleRule([]byte(`{}`), "user:cy@example.test", "tunnel:p1", []string{ActionReplay, ActionInspect})
 	if err != nil {
 		t.Fatal(err)
 	}
 	d, _ := Parse(out)
-	want := []SimpleRule{{Subject: "user:cy@example.test", Target: "preview:p1", Allow: []string{ActionInspect, ActionReplay}}}
+	want := []SimpleRule{{Subject: "user:cy@example.test", Target: "tunnel:p1", Allow: []string{ActionInspect, ActionReplay}}}
 	if got := SimpleRules(d); !reflect.DeepEqual(got, want) {
 		t.Fatalf("%+v", got)
 	}

@@ -39,7 +39,8 @@
       opener.addEventListener("click", open)
     }
   } else {
-    for (const opener of document.querySelectorAll<HTMLElement>("[data-privacy-choices]")) opener.closest("li")?.remove()
+    for (const opener of document.querySelectorAll<HTMLElement>("[data-privacy-choices]"))
+      opener.closest("li")?.remove()
   }
 </script>
 

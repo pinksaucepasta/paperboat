@@ -7,7 +7,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 )
 
 func TestInventoryContinuationPreservesInvocationAndFilters(t *testing.T) {
@@ -37,8 +37,8 @@ func TestHomePreferenceIDsMatchActualRows(t *testing.T) {
 		}
 	}
 }
-func TestPreviewListExposesPaginationAndFilters(t *testing.T) {
-	command, _, err := newRootCommand().Find([]string{"preview", "list"})
+func TestTemporaryListExposesPaginationAndFilters(t *testing.T) {
+	command, _, err := newRootCommand().Find([]string{"tunnel", "list"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestHomeSessionActionsRespectLifecycleAndSharing(t *testing.T) {
 }
 
 func TestInteractiveForegroundCommandsKeepTheirTerminal(t *testing.T) {
-	for _, args := range [][]string{{"new"}, {"session"}, {"machine"}, {"environments"}, {"daemon"}, {"daemon", "run"}, {"send", "file.txt", "--to", "target"}, {"rsync", "source", "target:"}} {
+	for _, args := range [][]string{{"new"}, {"session"}, {"machine"}, {"daemon"}, {"daemon", "run"}, {"send", "file.txt", "--to", "target"}, {"rsync", "source", "target:"}} {
 		if !interactiveStreaming(args) {
 			t.Errorf("foreground command captured: %v", args)
 		}

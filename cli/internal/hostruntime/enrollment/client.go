@@ -312,6 +312,7 @@ func writeIdentity(root string, value RuntimeIdentity) error {
 	if err := atomicfile.Write(filepath.Join(root, RuntimeIdentityFile), encoded, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
 		return unavailableEnrollment(err)
 	}
+	forgetRuntimeIdentity()
 	return nil
 }
 

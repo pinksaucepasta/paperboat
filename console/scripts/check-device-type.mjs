@@ -12,10 +12,20 @@ import { createServer as net } from "node:net"
 
 const playwright = await import(process.env.PW_MODULE ?? "playwright-core")
 const chromium = playwright.chromium ?? playwright.default.chromium
-const freePort = () => new Promise((resolve) => { const s = net().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)) }) })
+const freePort = () =>
+  new Promise((resolve) => {
+    const s = net().listen(0, "127.0.0.1", () => {
+      const { port } = s.address()
+      s.close(() => resolve(port))
+    })
+  })
 
 // The one list of ids: shared/devicetype/devicetype.go.
-const ids = [...readFileSync(new URL("../../shared/devicetype/devicetype.go", import.meta.url), "utf8").matchAll(/^\t[A-Za-z]+\s+= "([a-z-]+)"/gm)].map((m) => m[1])
+const ids = [
+  ...readFileSync(new URL("../../shared/devicetype/devicetype.go", import.meta.url), "utf8").matchAll(
+    /^\t[A-Za-z]+\s+= "([a-z-]+)"/gm,
+  ),
+].map((m) => m[1])
 
 // A valid object for a schema of the API description: required fields only, the first enum value, empty lists.
 const doc = JSON.parse(readFileSync(new URL("../../server/docs/openapi.json", import.meta.url), "utf8"))
@@ -36,10 +46,18 @@ const synth = (schema) => {
 const make = (name, over) => ({ ...synth({ $ref: `#/components/schemas/${name}` }), ...over })
 
 // One machine per type, each detected as that type; the first one's detected type is what Automatic names.
-const machines = ids.map((id, i) => make("Machine", {
-  id: `mach_${i}`, alias: `box-${id}`, state: "active", online: true, can_manage: true,
-  device_type: id, device_type_detected: id, device_type_override: null,
-}))
+const machines = ids.map((id, i) =>
+  make("Machine", {
+    id: `mach_${i}`,
+    alias: `box-${id}`,
+    state: "active",
+    online: true,
+    can_manage: true,
+    device_type: id,
+    device_type_detected: id,
+    device_type_override: null,
+  }),
+)
 // The list answers as the real endpoint does (a page with its pagination); every other read the pages make gets
 // a valid empty answer built from the API description.
 const list = synth({ $ref: "#/components/schemas/MachineListResponse" }).data
@@ -54,17 +72,38 @@ const answers = (path, method, body) => {
   if (found && method === "PATCH") {
     patches.push(JSON.parse(body))
     const type = JSON.parse(body).device_type
-    if (type !== undefined) Object.assign(found, { device_type_override: type || null, device_type: type || found.device_type_detected })
+    if (type !== undefined)
+      Object.assign(found, { device_type_override: type || null, device_type: type || found.device_type_detected })
     return found
   }
-  return found ?? ({
-    me: { id: "usr_1", email: "ana@example.test", display_name: "Ana", status: "active", role: "user", workos_subject: "sub_1" },
-    workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] },
-    announcements: { banner: null, notices: [], unread: 0 },
-    // The console's relay asks for a CSRF token before it forwards a PATCH.
-    "auth/csrf": { csrf_token: "stub" },
-    machines: { ...list, items: machines, total: machines.length, pagination: { ...list.pagination, total: machines.length } },
-  })[path] ?? fromSpec(path)
+  return (
+    found ??
+    {
+      me: {
+        id: "usr_1",
+        email: "ana@example.test",
+        display_name: "Ana",
+        status: "active",
+        role: "user",
+        workos_subject: "sub_1",
+      },
+      workspaces: {
+        items: [
+          { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } },
+        ],
+      },
+      announcements: { banner: null, notices: [], unread: 0 },
+      // The console's relay asks for a CSRF token before it forwards a PATCH.
+      "auth/csrf": { csrf_token: "stub" },
+      machines: {
+        ...list,
+        items: machines,
+        total: machines.length,
+        pagination: { ...list.pagination, total: machines.length },
+      },
+    }[path] ??
+    fromSpec(path)
+  )
 }
 const api = createServer((request, response) => {
   let body = ""
@@ -80,7 +119,12 @@ await new Promise((resolve) => api.listen(0, "127.0.0.1", resolve))
 const apiPort = api.address().port
 const port = await freePort()
 const next = spawn("bunx", ["next", "dev", "-p", String(port)], {
-  env: { ...process.env, PAPERBOAT_SERVER_URL: `http://127.0.0.1:${apiPort}`, WORKOS_REDIRECT_URI: `http://127.0.0.1:${port}/auth/callback`, NEXT_TELEMETRY_DISABLED: "1" },
+  env: {
+    ...process.env,
+    PAPERBOAT_SERVER_URL: `http://127.0.0.1:${apiPort}`,
+    WORKOS_REDIRECT_URI: `http://127.0.0.1:${port}/auth/callback`,
+    NEXT_TELEMETRY_DISABLED: "1",
+  },
   stdio: "ignore",
 })
 let failed = 0
@@ -93,7 +137,16 @@ if (shots) mkdirSync(shots, { recursive: true })
 let browser
 try {
   const origin = `http://127.0.0.1:${port}`
-  for (let i = 0; i < 120; i++) { if (await fetch(origin + "/auth/sign-in").then(() => true, () => false)) break; await new Promise((r) => setTimeout(r, 1000)) }
+  for (let i = 0; i < 120; i++) {
+    if (
+      await fetch(origin + "/auth/sign-in").then(
+        () => true,
+        () => false,
+      )
+    )
+      break
+    await new Promise((r) => setTimeout(r, 1000))
+  }
   browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
   const context = await browser.newContext({ viewport: { width: 1280, height: 1100 } })
   await context.addCookies([{ name: "pb-dev-session", value: "stub", url: origin }])
@@ -136,11 +189,18 @@ try {
   await step("the list shows each machine's own device icon", async () => {
     await open()
     const shown = await page.$$eval("#machines-table tbody tr", (rows) =>
-      rows.map((row) => [row.querySelector('a[href^="/machines/"]')?.getAttribute("href")?.split("/").pop(), row.querySelector("[data-device-type]")?.getAttribute("data-device-type")]),
+      rows.map((row) => [
+        row.querySelector('a[href^="/machines/"]')?.getAttribute("href")?.split("/").pop(),
+        row.querySelector("[data-device-type]")?.getAttribute("data-device-type"),
+      ]),
     )
     const expected = ids.map((id, i) => [`mach_${i}`, id])
     const sorted = (pairs) => JSON.stringify([...pairs].sort())
-    check("the list shows each machine's own device icon", sorted(shown) === sorted(expected), shown.map((pair) => pair.join("=")).join(","))
+    check(
+      "the list shows each machine's own device icon",
+      sorted(shown) === sorted(expected),
+      shown.map((pair) => pair.join("=")).join(","),
+    )
     if (shots) await page.screenshot({ path: `${shots}/console-devices-list.png` })
   })
 
@@ -150,11 +210,19 @@ try {
     const trigger = await dialog.getByRole("button", { name: "Icon", exact: true }).innerText()
     check("the picker starts on Automatic with the detected type", trigger.trim() === "Automatic (Laptop)", trigger)
     await choose(dialog, "Mac Studio", "console-devices-picker.png")
-    check("choosing a type sends PATCH {device_type: id} and nothing else", sent({ device_type: "mac-studio" }), JSON.stringify(patches.at(-1)))
+    check(
+      "choosing a type sends PATCH {device_type: id} and nothing else",
+      sent({ device_type: "mac-studio" }),
+      JSON.stringify(patches.at(-1)),
+    )
   })
 
   await step("the list shows the new icon", async () => {
-    await page.waitForFunction(() => document.querySelector('#machines-table [data-device-type="mac-studio"]') && !document.querySelector('#machines-table [data-device-type="laptop"]'))
+    await page.waitForFunction(
+      () =>
+        document.querySelector('#machines-table [data-device-type="mac-studio"]') &&
+        !document.querySelector('#machines-table [data-device-type="laptop"]'),
+    )
     check("the list shows the new icon", true)
   })
 

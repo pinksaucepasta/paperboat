@@ -20,6 +20,10 @@ func (f fakeStatusNodes) ListStatusNodes(context.Context) ([]controlplane.Status
 	return f.nodes, f.err
 }
 
+func (f fakeStatusNodes) ListStatusMachines(context.Context) ([]controlplane.StatusMachine, error) {
+	return []controlplane.StatusMachine{{Nodes: []string{"eu-1"}, AgeSeconds: 30}, {Nodes: []string{"us-1", "us-2"}, AgeSeconds: 600}}, nil
+}
+
 func TestStatusNodesRouteNeedsItsOwnToken(t *testing.T) {
 	token := strings.Repeat("s", 32)
 	get := func(mux *http.ServeMux, auth string) *httptest.ResponseRecorder {
@@ -39,7 +43,7 @@ func TestStatusNodesRouteNeedsItsOwnToken(t *testing.T) {
 		}
 	}
 	w := get(mux, "Bearer "+token)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"eu-1"`) || w.Header().Get("Cache-Control") != "no-store" {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"eu-1"`) || !strings.Contains(w.Body.String(), `"quiet":["us-1","us-2"]`) || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("authorized: %d %s", w.Code, w.Body.String())
 	}
 	failing := http.NewServeMux()

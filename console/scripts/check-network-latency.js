@@ -16,7 +16,11 @@
   check("Network section is on the page", Boolean(section), "")
   const shown = [...(section?.innerText.matchAll(/(\d+)\s*ms/g) ?? [])].map((m) => Number(m[1])).sort((a, b) => a - b)
   const reported = items.map((item) => item.rtt_ms).sort((a, b) => a - b)
-  check("every reported time is shown", reported.every((ms) => shown.includes(ms)), `API ${reported}, page ${shown}`)
+  check(
+    "every reported time is shown",
+    reported.every((ms) => shown.includes(ms)),
+    `API ${reported}, page ${shown}`,
+  )
   check("no time is shown that was not reported", shown.length === reported.length, `API ${reported}, page ${shown}`)
   check(
     "relays say so when none reported",

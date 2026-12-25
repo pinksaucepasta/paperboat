@@ -239,7 +239,7 @@ def read_targets(path, label):
         raise SystemExit(f"{label} TUF targets metadata does not contain the exact release asset set")
     # pb's stable targets, pb's next targets (next/<asset>, a release not yet stable) and, once published, the self-host
     # bundle's of either channel (release.yml's selfhost-release job), which pbh verifies.
-    products = {name for name in targets if not is_selfhost(name) and not name.startswith("next/")}
+    products = {name for name in targets if not is_selfhost(name) and not is_version(name) and not name.startswith("next/")}
     next_products = {name.removeprefix("next/") for name in targets if not is_selfhost(name) and name.startswith("next/")}
     if label == "candidate" and products != set(expected):
         raise SystemExit(f"{label} TUF targets metadata does not contain the exact release asset set")
@@ -249,7 +249,21 @@ def read_targets(path, label):
     for name in targets:
         if is_selfhost(name):
             validate_selfhost_target(name, targets[name])
+        elif is_version(name):
+            validate_version_target(name, targets[name])
     return targets
+
+def is_version(name):
+    return name.startswith("versions/")
+
+def validate_version_target(name, target):
+    """One stable version, kept for good: its small file is an asset of the selfhost-<version> release."""
+    match = re.fullmatch(r"versions/(.+)\.json", name)
+    length, digest, custom = (target.get("length"), (target.get("hashes") or {}).get("sha256"), target.get("custom")) if isinstance(target, dict) else (None, None, None)
+    if not match or type(length) is not int or not 1 <= length <= 64 << 10 or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest) \
+            or not isinstance(custom, dict) or set(custom) != {"repository"} or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", str(custom["repository"])):
+        raise SystemExit(f"version TUF target is invalid: {name}")
+    return version_parts(match[1], name)
 
 def is_selfhost(name):
     return name.removeprefix("next/").startswith("selfhost/")
@@ -420,7 +434,7 @@ except (OSError, ValueError) as error:
 refresh = not fresh and targets_path.read_bytes() == live_targets_path.read_bytes()
 requested_version_parts = version_parts(version, "candidate")
 candidate_repositories = set()
-live_metadata = {name: validate_target(name, target) for name, target in live_targets.items() if not is_selfhost(name)}
+live_metadata = {name: validate_target(name, target) for name, target in live_targets.items() if not is_selfhost(name) and not is_version(name)}
 live_repositories = {value[2] for value in live_metadata.values()}
 selected = []
 for name in expected:
@@ -494,6 +508,17 @@ for prefix in ("selfhost/", "next/selfhost/"):
     caught_up = prefix == "next/selfhost/" and stable_bundle and compare_versions(stable_bundle, newest(live_targets, dropped) or stable_bundle) >= 0
     if dropped and not added and not caught_up:
         raise SystemExit("candidate TUF targets drop the live self-host bundle")
+
+# Every published version stays, byte for byte; only the requested one may be added.
+for name in {name for name in set(candidate_targets) | set(live_targets) if is_version(name)}:
+    if name in live_targets:
+        if candidate_targets.get(name) != live_targets[name]:
+            raise SystemExit(f"candidate TUF targets change or drop a published version: {name}")
+        continue
+    if validate_version_target(name, candidate_targets[name]) != requested_version_parts:
+        raise SystemExit(f"version TUF target is not the requested version: {name}")
+    candidate_repositories.add(candidate_targets[name]["custom"]["repository"])
+    selected.append(name)
 
 if refresh and len(selected) != len(expected):
     raise SystemExit("refreshed TUF targets must all retain the requested release version")

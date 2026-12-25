@@ -42,7 +42,9 @@ const trayLocalInterval = 10 * time.Second
 // trayFeedDeps are the feed's outside effects, replaced in tests.
 type trayFeedDeps struct {
 	admin     func(context.Context, adminapi.Request) (adminapi.Response, error)
+	cuts      func(context.Context) string // what an update started now ends (updateCuts)
 	open      func(string) error
+	terminal  func(argv []string) error                                 // runs argv in a new terminal window of this desktop; errNoTerminal without one
 	pb        func(ctx context.Context, args ...string) ([]byte, error) // runs this pb binary, stdout only
 	guard     func(context.Context) (trustPending bool, err error)
 	workspace func() (string, error) // the active workspace (pb switch), from this account's own settings
@@ -71,8 +73,9 @@ type trayFeed struct {
 	// refused is set once paperboatd refused this account an operation (adminapi.RoleError): the controls stay off
 	// even when install.json names no login user to compare with.
 	refused   bool
-	inboxSeen int    // -1 until the first read
-	exitUsed  string // the exit node seen carrying this computer's web browsing; "" once its loss was told
+	inboxSeen int       // -1 until the first read
+	cutsTold  time.Time // when a click on Update was answered with what the update ends
+	exitUsed  string    // the exit node seen carrying this computer's web browsing; "" once its loss was told
 	refresh   chan struct{}
 	sendMu    sync.Mutex // serialises update()
 	// updated: the app started this feed right after an update (pb-tray -updated): say so once it is confirmed.
@@ -411,11 +414,14 @@ func defaultTrayFeedDeps(command *cobra.Command) trayFeedDeps {
 	base := command.Context()
 	return trayFeedDeps{
 		admin: adminapi.Call,
+		cuts:  func(context.Context) string { return updateCuts(base) },
 		open:  platformOpenBrowser,
 		pb:    runTrayPB,
+
+		terminal: openTerminal,
 		guard: func(ctx context.Context) (bool, error) {
 			status, err := installedGuardStatus(ctx)
-			return err == nil && status.Ready && !status.TrustReady && status.DefaultBrowserDomain != "", err
+			return err == nil && status.Ready && !status.TrustReady && status.BrowserDomain != "", err
 		},
 		workspace: func() (string, error) { return resolveWorkspaceInvocation(command) },
 		snapshots: func(ctx context.Context) (<-chan localapi.Snapshot, <-chan error) {

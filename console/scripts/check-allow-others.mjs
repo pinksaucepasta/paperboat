@@ -9,14 +9,26 @@ import { exec } from "node:child_process"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const { ORIGIN, STATE, CHROME, SERVICE, SECOND, MACHINE, NAMED, OTHER, OTHER_REACH } = process.env
-for (const [name, value] of Object.entries({ ORIGIN, STATE, CHROME, SERVICE, SECOND, MACHINE, NAMED, OTHER, OTHER_REACH }))
+for (const [name, value] of Object.entries({
+  ORIGIN,
+  STATE,
+  CHROME,
+  SERVICE,
+  SECOND,
+  MACHINE,
+  NAMED,
+  OTHER,
+  OTHER_REACH,
+}))
   if (!value) throw new Error(`${name} is not set; see the header of check-allow-others.mjs`)
 
 const target = `service:${MACHINE}/${SERVICE}`
 let failed = 0
 const log = (ok, step, detail = "") => {
   if (!ok) failed++
-  console.log(`${ok ? "PASS" : "FAIL"}  ${step}${detail ? `  (${String(detail).replace(/\s+/g, " ").slice(0, 300)})` : ""}`)
+  console.log(
+    `${ok ? "PASS" : "FAIL"}  ${step}${detail ? `  (${String(detail).replace(/\s+/g, " ").slice(0, 300)})` : ""}`,
+  )
   return ok
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -38,12 +50,17 @@ const refused = async (step, tries = 5) => {
 }
 
 const browser = await chromium.launch({ executablePath: CHROME })
-const page = await (
-  await browser.newContext({ storageState: STATE, viewport: { width: 1440, height: 900 } })
-).newPage()
+const page = await (await browser.newContext({ storageState: STATE, viewport: { width: 1440, height: 900 } })).newPage()
 page.setDefaultTimeout(30000)
 const button = (scope, name) => scope.getByRole("button", { name, exact: true })
-const seen = (locator) => locator.first().waitFor().then(() => true, () => false)
+const seen = (locator) =>
+  locator
+    .first()
+    .waitFor()
+    .then(
+      () => true,
+      () => false,
+    )
 const api = (method, path, body) =>
   page.evaluate(
     async ([method, path, body]) => {
@@ -80,7 +97,10 @@ const save = async () => {
   await button(page, "Review changes").click()
   const dialog = page.getByRole("dialog")
   const verb = dialog.getByRole("button", { name: /^Save/ })
-  await dialog.locator("[data-access-changes]").waitFor().catch(() => {})
+  await dialog
+    .locator("[data-access-changes]")
+    .waitFor()
+    .catch(() => {})
   const changes = await dialog.locator("[data-access-changes] li").allInnerTexts()
   await verb.click()
   await dialog.waitFor({ state: "detached" })
@@ -97,12 +117,20 @@ try {
   await allowOthers()
   const added = JSON.parse(await holds((text) => text !== before.policy))
   const rule = { src: ["role:member"], dst: [target], allow: ["private_access"] }
-  log(JSON.stringify(added.rules[0]) === JSON.stringify(rule), "Allow others opens Access with the rule for this service on this computer", JSON.stringify(added.rules[0]))
   log(
-    JSON.stringify({ ...added, rules: added.rules.slice(1) }) === JSON.stringify({ ...saved, rules: saved.rules ?? [] }),
+    JSON.stringify(added.rules[0]) === JSON.stringify(rule),
+    "Allow others opens Access with the rule for this service on this computer",
+    JSON.stringify(added.rules[0]),
+  )
+  log(
+    JSON.stringify({ ...added, rules: added.rules.slice(1) }) ===
+      JSON.stringify({ ...saved, rules: saved.rules ?? [] }),
     "and nothing else in the file is changed",
   )
-  log(await seen(page.getByText("A rule for every member was added")), "the page says a rule for every member was added")
+  log(
+    await seen(page.getByText("A rule for every member was added")),
+    "the page says a rule for every member was added",
+  )
   log((await policy()).version === before.version, "nothing is saved yet", `version ${before.version}`)
   await refused("and the other member still cannot reach it", 3)
 
@@ -113,7 +141,11 @@ try {
   await back()
   await allowOthers(SECOND)
   const second = JSON.parse(await holds((text) => text.includes(`/${SECOND}"`)))
-  log(second.rules[0].dst[0] === `service:${MACHINE}/${SECOND}` && second.rules.length === added.rules.length, "Allow others on another service shows that one's rule, not the first one's", JSON.stringify(second.rules[0]))
+  log(
+    second.rules[0].dst[0] === `service:${MACHINE}/${SECOND}` && second.rules.length === added.rules.length,
+    "Allow others on another service shows that one's rule, not the first one's",
+    JSON.stringify(second.rules[0]),
+  )
   await button(page, "Discard").click()
   log((await holds((text) => text === before.policy)) === before.policy, "Discard brings back the saved file")
   await back()
@@ -122,14 +154,26 @@ try {
   log(JSON.stringify(again) === JSON.stringify(added), "after Discard, Allow others adds the rule again")
 
   const named = (email) =>
-    JSON.stringify({ ...added, allow_private_access: true, rules: [{ ...rule, src: [`user:${email}`] }, ...added.rules.slice(1)] }, null, 2)
+    JSON.stringify(
+      { ...added, allow_private_access: true, rules: [{ ...rule, src: [`user:${email}`] }, ...added.rules.slice(1)] },
+      null,
+      2,
+    )
   await editor.fill(named(NAMED))
   await sleep(1500)
   log((await policy()).version === before.version, "editing the rule saves nothing", `version ${before.version}`)
   const gains = await save()
-  log(gains.length === 1 && gains[0].includes("Gains") && gains[0].includes(NAMED) && gains[0].includes(target.slice(8)), "the review names one gain: the member in the rule, this service", gains.join("; "))
+  log(
+    gains.length === 1 && gains[0].includes("Gains") && gains[0].includes(NAMED) && gains[0].includes(target.slice(8)),
+    "the review names one gain: the member in the rule, this service",
+    gains.join("; "),
+  )
   const after = await policy()
-  log(after.version === before.version + 1 && JSON.parse(after.policy).rules[0].src[0] === `user:${NAMED}`, "Save stores it as one new version", `version ${after.version}`)
+  log(
+    after.version === before.version + 1 && JSON.parse(after.policy).rules[0].src[0] === `user:${NAMED}`,
+    "Save stores it as one new version",
+    `version ${after.version}`,
+  )
   log((await explain(NAMED)) === true, "the server allows the member the rule names")
   log((await explain(OTHER)) === false, "and denies the member it does not name")
   await refused("the member the rule does not name still cannot reach the service")

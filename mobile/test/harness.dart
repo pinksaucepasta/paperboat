@@ -7,8 +7,10 @@ import 'package:paperboat/state/app_models.dart';
 import 'package:paperboat/state/settings.dart';
 import 'package:paperboat/ui/machine_row.dart';
 import 'package:paperboat/ui/terminal/terminal_themes.dart';
+import 'package:paperboat/ui/terminal/terminal_search.dart';
 import 'package:paperboat/ui/terminal/terminal_view.dart';
 import 'package:paperboat/widgets/copy.dart';
+import 'package:paperboat/widgets/status_dot.dart';
 
 import 'fake_core.dart';
 
@@ -47,6 +49,16 @@ class FakeTerminalController implements TerminalSurfaceController {
 
   @override
   Future<void> sendText(String text) async => calls.add('text $text');
+
+  @override
+  Future<void> submit(String text, {required bool enter}) async =>
+      calls.add('submit $text${enter ? ' enter' : ''}');
+
+  @override
+  Future<TerminalMatches> search(String text, int step) async {
+    calls.add('search $text $step');
+    return text == 'gone' ? (total: 0, index: -1) : (total: 3, index: 0);
+  }
 
   @override
   Future<List<String>> links() async {
@@ -130,6 +142,12 @@ Finder machineNamed(String name) =>
     find.descendant(of: find.byType(MachineRow), matching: find.text(name));
 
 /// The row that shows [value] and copies it whole: on screen a long one is shortened in the middle.
+/// A name whose dot says [state].
+Finder dotSaying(String state) => find.byWidgetPredicate(
+  (w) => w is DotName && w.state == state,
+  description: 'a dot saying $state',
+);
+
 Finder copyRow(String value) => find.byWidgetPredicate(
   (w) => w is CopyRow && w.value == value,
   description: 'copy row of $value',

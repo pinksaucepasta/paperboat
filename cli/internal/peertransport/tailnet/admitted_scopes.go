@@ -34,8 +34,13 @@ func (a *Authority) TrackAdmittedScope(peerID, resourceID, capability, direction
 	return nil, ErrAdmission
 }
 
+// standingAccess reports a machine_access scope held until revoked: the pair's access itself, not one session's.
+func standingAccess(s NetworkScope) bool {
+	return s.ResourceKind == "machine_access" && s.ExpiresAt == 0
+}
+
 // TrackAdmittedCarrier retains the exact signed authority that admits a
-// carrier. Personal-network authority takes precedence; resource-only peers
+// carrier. Personal-network authority takes precedence, then standing access to the machine; resource-only peers
 // retain their first eligible application authority until actual disconnect.
 func (a *Authority) TrackAdmittedCarrier(peerID string) (func(), NetworkScope, error) {
 	a.mu.Lock()
@@ -52,15 +57,14 @@ func (a *Authority) TrackAdmittedCarrier(peerID string) (func(), NetworkScope, e
 			if !scopeLive(scope, serverclock.Now().Unix()) {
 				continue
 			}
-			switch scope.ResourceKind {
-			case "machine_network":
+			switch {
+			case scope.ResourceKind == "machine_network":
 				if scope.Capability == "connect" {
 					backing = scope
 				}
-			default:
-				if backing.ResourceID == "" && peernetwork.ValidKind(scope.ResourceKind) {
-					backing = scope
-				}
+			case !peernetwork.ValidKind(scope.ResourceKind):
+			case backing.ResourceID == "", standingAccess(scope) && !standingAccess(backing):
+				backing = scope
 			}
 			if backing.ResourceKind == "machine_network" {
 				break
@@ -119,7 +123,8 @@ func (a *Authority) retainScopeLocked(scope NetworkScope) (func(), error) {
 }
 
 // AllowsAdmittedCarrier checks current signed peer identity without reapplying
-// snapshot or certificate credential expiry to an accepted carrier.
+// snapshot or certificate credential expiry to an accepted carrier. Standing access backs it while any capability of it
+// is listed: its generation moves with every saved team policy, and each stream ends with its own capability.
 func (a *Authority) AllowsAdmittedCarrier(peerID string, binding NetworkBinding, backing NetworkScope) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -132,7 +137,10 @@ func (a *Authority) AllowsAdmittedCarrier(peerID string, binding NetworkBinding,
 				return false
 			}
 			for _, scope := range peer.Scopes {
-				if scope.ResourceKind == backing.ResourceKind && scope.ResourceID == backing.ResourceID && scope.ResourceGeneration == backing.ResourceGeneration && scope.Capability == backing.Capability && scope.Direction == backing.Direction && scope.Port == backing.Port {
+				if scope.ResourceKind != backing.ResourceKind || scope.ResourceID != backing.ResourceID || scope.Direction != backing.Direction || scope.Port != backing.Port {
+					continue
+				}
+				if standingAccess(backing) && standingAccess(scope) || scope.ResourceGeneration == backing.ResourceGeneration && scope.Capability == backing.Capability {
 					return true
 				}
 			}

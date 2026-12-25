@@ -24,17 +24,13 @@ import (
 // gatePath is the host child's work-socket route to the worker's update gate (localapi.UpdateGatePath).
 const gatePath = "/v1/local/update-gate"
 
-// drainLimit bounds how long the admitted file transfers may take to finish before a swap (old supplied installs
-// waited 35 s); canaryLimit bounds the running version's health probe.
-const (
-	drainLimit  = 35 * time.Second
-	canaryLimit = 10 * time.Second
-)
+// canaryLimit bounds the running version's health probe and its answer to the update.
+const canaryLimit = 10 * time.Second
 
 // GateFunc sends one request to the worker's update gate.
 type GateFunc func(context.Context, hostdproto.UpdateGateRequest) (hostdproto.UpdateGateResponse, error)
 
-// ErrGateRefused means the gate answered and refused (a transfer that did not finish, a failed health probe).
+// ErrGateRefused means the gate answered and refused (a failed health probe).
 var ErrGateRefused = errors.New("the Paperboat host refused the update")
 
 // ErrGateNotReady means the host child's worker cannot answer the gate yet (a host-child handover is under way:
@@ -53,7 +49,7 @@ var (
 
 // HostGate asks the host child over the work socket (statedir.WorkSocket / WorkPipe; owner as for HostBusy).
 func HostGate(owner string) GateFunc {
-	client := &http.Client{Timeout: drainLimit + 10*time.Second, Transport: &http.Transport{
+	client := &http.Client{Timeout: 2 * canaryLimit, Transport: &http.Transport{
 		DialContext:       func(ctx context.Context, _, _ string) (net.Conn, error) { return dialWork(ctx, owner) },
 		DisableKeepAlives: true,
 	}}
@@ -74,6 +70,7 @@ func HostGate(owner string) GateFunc {
 		answer, _ := io.ReadAll(io.LimitReader(response.Body, 8<<10))
 		if response.StatusCode == http.StatusConflict {
 			var refusal struct {
+				Code    string `json:"code"`
 				Message string `json:"message"` // localapi writeError's body
 			}
 			_ = json.Unmarshal(answer, &refusal)
@@ -95,12 +92,11 @@ func HostGate(owner string) GateFunc {
 	}
 }
 
-// DrainForSwap fences new file transfers and waits for the admitted ones to finish before the running version is
-// replaced, so a swap never cuts a transfer (old prepareInstallMaintenance, 5de27f71b6 install_unix.go:341; the
-// canary probe of the running version is old workerupdate Candidate). The worker started after the swap serves
-// transfers again. A gate that does not answer means no host child runs: nothing to drain. A refusal is an error;
-// abort reopens admission when the swap does not happen. from == to (a reinstall or repair of the same version)
-// restarts the host child all the same, so it is drained too.
+// DrainForSwap asks the running version for the update before it is replaced: it must answer its health probe and record
+// the update, which the next version's stability check and commit refer to. It closes nothing: the running generation
+// serves on and finishes what it holds next to the new one. A gate that does not answer means no host child runs. A
+// refusal is an error; abort withdraws the update when the swap does not happen. from == to (a reinstall or repair of
+// the same version) restarts the host child all the same, so it is asked too.
 // waiting, when set, gets one line the first time the gate is not ready (a host-child handover): pb install prints it,
 // the updater logs it, so a wait of up to gateReadyLimit is never silent.
 func DrainForSwap(ctx context.Context, gate GateFunc, from, to, digest string, waiting func(string)) (abort func(), err error) {
@@ -149,7 +145,7 @@ func DrainForSwap(ctx context.Context, gate GateFunc, from, to, digest string, w
 		return abort, fmt.Errorf("the Paperboat host refused to start the update: %w", err)
 	}
 	if err != nil {
-		return abort, nil // no host child or worker answers: nothing is admitted, nothing to drain
+		return abort, nil // no host child or worker answers: nothing to ask
 	}
 	binding := target.Target
 	probe := hostdproto.UpdateGateRequest{Path: "/healthz", ExpectedStatus: http.StatusOK, Samples: 3, TimeoutMillis: canaryLimit.Milliseconds(), ExpectedTarget: &binding}
@@ -161,14 +157,13 @@ func DrainForSwap(ctx context.Context, gate GateFunc, from, to, digest string, w
 	abort = func() {
 		rollback := probe
 		rollback.Operation, rollback.PreviousVersion = hostdproto.UpdateGateRollback, from
-		// Best effort, and also after the caller's context ended (a cancelled update must not keep transfers
-		// refused until the gate's 30-minute lease runs out).
+		// Best effort, and also after the caller's context ended.
 		_, _ = callFrom(context.WithoutCancel(ctx), rollback, canaryLimit)
 	}
-	drain := hostdproto.UpdateGateRequest{Operation: hostdproto.UpdateGateDrain, PreviousVersion: from, TimeoutMillis: drainLimit.Milliseconds(), ExpectedTarget: &binding}
-	if _, err := call(drain, drainLimit); err != nil {
+	drain := hostdproto.UpdateGateRequest{Operation: hostdproto.UpdateGateDrain, PreviousVersion: from, TimeoutMillis: canaryLimit.Milliseconds(), ExpectedTarget: &binding}
+	if _, err := call(drain, canaryLimit); err != nil {
 		abort()
-		return func() {}, fmt.Errorf("file transfers in progress did not finish within %s; try again when they are done: %w", drainLimit, err)
+		return func() {}, fmt.Errorf("the running version did not accept the update: %w", err)
 	}
 	return abort, nil
 }

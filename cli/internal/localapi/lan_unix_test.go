@@ -39,6 +39,8 @@ func TestLocalAPILANRoutesAndStreams(t *testing.T) {
 			return client, nil
 		case "db.home.example.test":
 			return nil, &lanroute.Refusal{Err: lanroute.ErrNoAccess, Message: "No access to port 5432 of db.home.example.test: an access rule must allow it."}
+		case "sso.home.example.test":
+			return nil, &lanroute.Refusal{Err: lanroute.ErrSignInDue, Message: "Run `pb login`."}
 		case "10.20.0.9":
 			return nil, &lanroute.Refusal{Err: lanroute.ErrNotAnswering, Message: "Nothing is answering on port 81 of 10.20.0.9."}
 		}
@@ -79,6 +81,9 @@ func TestLocalAPILANRoutesAndStreams(t *testing.T) {
 	var refusal *lanroute.Refusal
 	if _, err := client.OpenLAN(ctx, "db.home.example.test", 5432); !errors.As(err, &refusal) || !errors.Is(err, lanroute.ErrNoAccess) || refusal.Message != "No access to port 5432 of db.home.example.test: an access rule must allow it." {
 		t.Fatalf("no access = %v", err)
+	}
+	if _, err := client.OpenLAN(ctx, "sso.home.example.test", 22); !errors.As(err, &refusal) || refusal.Err != lanroute.ErrSignInDue || refusal.Message != "Run `pb login`." {
+		t.Fatalf("SSO sign-in due = %v", err)
 	}
 	if _, err := client.OpenLAN(ctx, "10.20.0.9", 81); !errors.Is(err, lanroute.ErrNotAnswering) {
 		t.Fatalf("not answering = %v", err)

@@ -7,7 +7,7 @@ import json
 
 from e2e.core import platforms as P
 from e2e.core.meta import golden
-from e2e.fixtures import smoke_g22, smokerun, teams
+from e2e.fixtures import smoke_g22, smokerun
 from e2e.suites.golden import common, lifecycle
 
 SYNC_BOUND = 240  # the worker's own cadence; the old check's bound
@@ -89,10 +89,10 @@ def mask_worker(t, machine):
                  'the config sync lifecycle smoke passes every F11-01..04 check: repositories over local, HTTP and SSH, '
                  'credentials, both-way sync, review then approve, conflicts resolved both ways, force, unassign, team '
                  'default refusal',
-                 'console Config sync: GitHub shows not connected, Connect GitHub asks GitHub for a fresh state, GitHub '
+                 'console Config sync: GitHub shows not connected, Connect account asks GitHub for a fresh state, GitHub '
                  'accepts the app, and a forged /github/connect link or /github/callback code is refused with nothing '
                  'connected'],
-        timeout=3600, needs=['account', 'devices:1', 'browser', 'team'],
+        timeout=3600, needs=['account', 'devices:1', 'browser'],
         breaks={'worker-stopped': 'the daemon is stopped before apply, so config sync (in its host child) '
                                    'cannot run and nothing can be written'})
 def run(t):
@@ -194,9 +194,6 @@ def run(t):
             t.check(passed, f'{what}: {detail}')
 
     # LAST: the lifecycle unassigns the machine and deletes the repositories it connected
-    with t.setup('the account has a team for the team default check'):
-        if not common.pb_json(t, machine, 'team', 'list', '--json'):
-            teams.create(t, account)
     receipt = {}  # a failed smoke leaves no receipt: its checks then fail one by one, not as a NameError
     with t.step('config sync lifecycle smoke runs to its end'):
         directory = smokerun.stage(machine, 'config_sync_lifecycle')

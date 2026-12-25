@@ -50,7 +50,7 @@ func attributeSID(accepted net.Conn, lookup func(socketTuple) ([]tcpOwner, error
 		return "", err
 	}
 	var bound int64 // bind time of the row of the last answer; attributeOwner accepts only that answer
-	pid, err := attributeOwnerState(tuple, func(tuple socketTuple) ([]socketOwner, error) {
+	pid, err := attributeAccepted(accepted, tuple, func(tuple socketTuple) ([]socketOwner, error) {
 		rows, err := lookup(tuple)
 		owners := make([]socketOwner, len(rows))
 		bound = 0
@@ -66,20 +66,43 @@ func attributeSID(accepted net.Conn, lookup func(socketTuple) ([]tcpOwner, error
 	return user(pid, bound)
 }
 
+// socketOpen asks for the socket's TCP_INFO (SIO_TCP_INFO, Windows 10 1703; ConPTY already needs a newer one).
+func socketOpen(fd uintptr) (bool, error) {
+	const sioTCPInfo, tcpStateClosed = 0xD8000027, 0
+	var version, read uint32
+	var info [256]byte // TCP_INFO_v0 (88 bytes); it begins with the state
+	err := windows.WSAIoctl(windows.Handle(fd), sioTCPInfo, (*byte)(unsafe.Pointer(&version)), uint32(unsafe.Sizeof(version)), &info[0], uint32(len(info)), &read, nil, 0)
+	return err == nil && read >= 4 && binary.LittleEndian.Uint32(info[:]) != tcpStateClosed, err
+}
+
+// The connection tables, one scan of each shared by every lookup waiting for it.
+var (
+	tcpTable4 = &scanFlight[[]byte]{fetch: func() ([]byte, error) { return readTCPTable(windows.AF_INET) }}
+	tcpTable6 = &scanFlight[[]byte]{fetch: func() ([]byte, error) { return readTCPTable(windows.AF_INET6) }}
+)
+
 func lookupTCPOwners(tuple socketTuple) ([]tcpOwner, error) {
-	family := uint32(windows.AF_INET)
+	tables := tcpTable4
 	if tuple.Source.Addr().Is6() && tuple.Destination.Addr().Is6() {
-		family = windows.AF_INET6
+		tables = tcpTable6
 	} else if !tuple.Source.Addr().Is4() || !tuple.Destination.Addr().Is4() {
 		return nil, errAttributionUnsupported
 	}
+	table, err := tables.get()
+	if err != nil {
+		return nil, err
+	}
+	return matchTCPOwners(table, tuple)
+}
+
+func readTCPTable(family uint32) ([]byte, error) {
 	size := uint32(64 << 10)
 	for range 4 {
 		table := make([]byte, size)
 		result, _, _ := getExtendedTCPTable.Call(uintptr(unsafe.Pointer(&table[0])), uintptr(unsafe.Pointer(&size)), 0, uintptr(family), tcpTableOwnerModuleConnections, 0)
 		switch windows.Errno(result) {
 		case windows.ERROR_SUCCESS:
-			return matchTCPOwners(table, tuple)
+			return table, nil
 		case windows.ERROR_INSUFFICIENT_BUFFER:
 			if size > maxTCPTableLen {
 				return nil, fmt.Errorf("the TCP connection table needs %d bytes", size)
@@ -166,7 +189,7 @@ func processBoundConnection(created, bound int64) bool {
 	return bound != 0 && created <= bound
 }
 
-// ConnectionOwnerSID is connectionOwnerSID for the per-user preview proxy, which serves a client that may already
+// ConnectionOwnerSID is connectionOwnerSID for the per-user tunnel proxy, which serves a client that may already
 // have sent its request and half-closed (FIN_WAIT2 still names its user), like Linux's ConnectionOwnerUID.
 func ConnectionOwnerSID(accepted net.Conn) (string, error) {
 	return attributeSID(accepted, lookupTCPOwners, processUserSID, true)

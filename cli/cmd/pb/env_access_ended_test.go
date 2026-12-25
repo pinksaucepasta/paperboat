@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile/atomicfiletest"
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
@@ -34,6 +36,8 @@ import (
 type envTestRuntime struct {
 	failure error
 	values  []string
+	held    bool
+	asked   []string // paths
 }
 
 // controlRefusal is the layer service's error for a control-plane refusal with this status and code.
@@ -76,11 +80,12 @@ func loggedInForEnvRun(t *testing.T, rt *envTestRuntime) {
 		if r.Header.Get("Authorization") != "Bearer local-token" {
 			t.Errorf("runtime asked without its control token")
 		}
+		rt.asked = append(rt.asked, r.URL.Path)
 		if rt.failure != nil {
 			runtime.WriteShellEnvironmentFailure(w, rt.failure)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"values": rt.values}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"values": rt.values, "held": rt.held}})
 	}))
 	t.Cleanup(server.Close)
 	if err := os.MkdirAll(filepath.Join(stateRoot, "runtime"), 0o700); err != nil {
@@ -312,5 +317,54 @@ func TestEnvRunOfflineAsksTheRecipeOnce(t *testing.T) {
 				t.Fatalf("recipe asked %d times, run took %v", calls, elapsed)
 			}
 		})
+	}
+}
+
+// `pb env load` took the copy kept for shell startup, up to a minute old, so it loaded the old value right after
+// `pb env set`. Its half of the hook line asks as pb env run does, and only the startup half takes the copy.
+func TestEnvLoadAsksPaperboatAndShellStartupTakesTheCopy(t *testing.T) {
+	machineEnvTestEnv(t)
+	rt := &envTestRuntime{values: []string{"VALUE=one"}, held: true}
+	loggedInForEnvRun(t, rt)
+	emit := func(args ...string) (stdout, stderr string) {
+		t.Helper()
+		root := newRootCommand()
+		var out, errOut bytes.Buffer
+		root.SetOut(&out)
+		root.SetErr(&errOut)
+		root.SetArgs(append([]string{"env", "hook", "--emit", "bash"}, args...))
+		hook, _, err := root.Find([]string{"env", "hook"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		path, err := envHookRecordPath(hook)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record, _ := json.Marshal(envHookRecord{Schema: envHookSchema, ServerURL: "https://api.example.test", AccountID: "usr_1", WorkspaceID: "personal"})
+		atomicfiletest.WriteOwnerOnly(t, path, record)
+		if err := root.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		return out.String(), errOut.String()
+	}
+	if out, notice := emit("--load"); out != "export VALUE='one'\n" || notice != environmentHeldMessage+"\n" {
+		t.Fatalf("load printed %q, %q", out, notice)
+	}
+	rt.held = false
+	if out, notice := emit(); out != "export VALUE='one'\n" || notice != "" {
+		t.Fatalf("shell startup printed %q, %q", out, notice)
+	}
+	if want := []string{runtime.ShellEnvironmentLaunchPath, runtime.ShellEnvironmentPath}; !slices.Equal(rt.asked, want) {
+		t.Fatalf("asked %q, want %q", rt.asked, want)
+	}
+	for _, shell := range []string{"bash", "zsh", "fish", envhook.PowerShell} {
+		startup, load, ok := strings.Cut(envHookLine(shell, "/opt/pb"), "pb()")
+		if shell == "fish" || shell == envhook.PowerShell {
+			startup, load, ok = strings.Cut(envHookLine(shell, "/opt/pb"), "function pb")
+		}
+		if !ok || strings.Contains(startup, "--load") || !strings.Contains(load, "--emit "+shell+" --load") {
+			t.Fatalf("%s: startup %q, load %q", shell, startup, load)
+		}
 	}
 }

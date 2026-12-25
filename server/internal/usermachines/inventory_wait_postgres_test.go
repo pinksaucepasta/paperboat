@@ -41,12 +41,12 @@ func TestInventoryWaitHearsATeamMachinePostgres(t *testing.T) {
 	hub := machineevents.NewHub(f.store.Pool(), f.store.Direct())
 	ctx, stop := context.WithCancel(f.ctx)
 	defer stop()
+	first := hub.Watch("account:" + member) // before the listener: its start wakes only who already watches
 	go func() {
 		for ctx.Err() == nil {
 			_ = hub.ListenFor(ctx, 10*time.Second)
 		}
 	}()
-	first := hub.Watch("account:" + member)
 	if woken, err := first.Wait(ctx, 10*time.Second); err != nil || !woken { // LISTEN took effect
 		t.Fatalf("the listener never started: %v %v", woken, err)
 	}

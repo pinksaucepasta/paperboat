@@ -125,7 +125,7 @@ func TestMCPInstallPaths(t *testing.T) {
 	want := map[string]string{
 		"claude-code": "h/me/.claude.json", "claude-desktop": "c/fg/Claude/claude_desktop_config.json", "codex": "h/me/.codex/config.toml",
 		"cursor": "h/me/.cursor/mcp.json", "vscode": "h/me/.copilot/mcp-config.json", "copilot-cli": "h/me/.copilot/mcp-config.json",
-		"antigravity": "h/me/.gemini/config/mcp_config.json", "gemini-cli": "h/me/.gemini/settings.json", "windsurf": "h/me/.config/devin/mcp_config.json",
+		"antigravity": "h/me/.gemini/config/mcp_config.json", "gemini-cli": "h/me/.gemini/settings.json", "devin-desktop": "h/me/.config/devin/mcp_config.json",
 		"zed": "h/me/.config/zed/settings.json", "opencode": "h/me/.config/opencode/opencode.json", "kilo": "h/me/.config/kilo/kilo.json",
 		"cline": "h/me/.cline/data/settings/cline_mcp_settings.json", "kiro": "h/me/.kiro/settings/mcp.json", "junie": "h/me/.junie/mcp/mcp.json",
 		"goose": "h/me/.config/goose/config.yaml", "amp": "h/me/.config/amp/settings.json", "warp": "h/me/.warp/.mcp.json", "droid": "h/me/.factory/mcp.json",
@@ -133,7 +133,7 @@ func TestMCPInstallPaths(t *testing.T) {
 		"lm-studio": "h/me/.lmstudio/mcp.json", "visual-studio": "",
 	}
 	if runtime.GOOS == "windows" {
-		want["windsurf"], want["zed"] = "c/fg/devin/mcp_config.json", "c/fg/Zed/settings.json"
+		want["devin-desktop"], want["zed"] = "c/fg/devin/mcp_config.json", "c/fg/Zed/settings.json"
 		want["goose"], want["visual-studio"] = "c/fg/Block/goose/config/config.yaml", "h/me/.mcp.json"
 	}
 	for _, agent := range mcpAgents() {

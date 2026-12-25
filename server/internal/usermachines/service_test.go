@@ -80,7 +80,7 @@ func TestRandomEnrollmentTokenMatchesInstallerContract(t *testing.T) {
 
 func TestEnvironmentInjectionRemainsInInternalServiceComposition(t *testing.T) {
 	capabilities := defaultConfiguredCapabilities()
-	for _, name := range []string{"file_receive", "preview_launch", "terminal_host", "session_host", "ssh_host", "environment_injection"} {
+	for _, name := range []string{"file_receive", "tunnel_host", "terminal_host", "session_host", "ssh_host", "environment_injection"} {
 		if !slices.Contains(capabilities, name) {
 			t.Fatalf("missing default %s", name)
 		}

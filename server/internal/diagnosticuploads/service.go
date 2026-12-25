@@ -139,8 +139,8 @@ type Repository interface {
 	Reserve(context.Context, CreateRequest, [32]byte, Intent, DailyByteLimits) (Intent, error)
 	Get(context.Context, string, string) (Intent, error)
 	Complete(context.Context, string, string, ObjectMetadata, time.Time) (Intent, error)
-	// UploadedForCorrelation reports whether the user has a completed upload with this support reference.
-	UploadedForCorrelation(ctx context.Context, userID, correlationID string) (bool, error)
+	// UploadedForCorrelation names who has a completed upload with this support reference: the user, or anyone without one.
+	UploadedForCorrelation(ctx context.Context, userID, correlationID string) (string, error)
 }
 
 type ObjectStore interface {
@@ -240,11 +240,11 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) (Intent, Up
 	return intent, authority, nil
 }
 
-// Uploaded reports whether the user uploaded a diagnostic bundle under this support reference, so
-// the reference resolves in the support lookup although the upload is not a fault.
-func (s *Service) Uploaded(ctx context.Context, userID, reference string) (bool, error) {
-	if s == nil || !supportreport.ValidReference(reference) || !validIdentifier(userID, 1, 128) {
-		return false, ErrInvalid
+// Uploaded names who uploaded a diagnostic bundle under this support reference, empty when nobody did, so the reference
+// resolves in the support lookup although the upload is not a fault. Without a userID it is anyone's: for operators only.
+func (s *Service) Uploaded(ctx context.Context, userID, reference string) (string, error) {
+	if s == nil || !supportreport.ValidReference(reference) || (userID != "" && !validIdentifier(userID, 1, 128)) {
+		return "", ErrInvalid
 	}
 	return s.repository.UploadedForCorrelation(ctx, userID, reference)
 }

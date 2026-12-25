@@ -237,7 +237,7 @@ def refusal_names_remedy(text):
 
 
 def update_outcome(text):
-    """The `result` of a `pb update --json` answer (restarting, up_to_date, ...), or '' when there is none."""
+    """The `result` of a `pb update --json` answer (updated, up_to_date, ...), or '' when there is none."""
     try:
         value = common.payload(common.document(text or ''))
     except Exception:
@@ -260,7 +260,7 @@ def manual_update_on_disabled_service(t, peer, device, name, version):
     the user to enable the service, or it goes ahead and the daemon is reachable again within BACK_BOUND. Plain
     `pb update` on the installed release is up to date and swaps nothing, so after an up-to-date answer the step
     also runs `pb update --from` the installed build with --force (the same install path, same-version forced);
-    a `restarting` answer from plain `pb update` (a build that is behind) already counts as the attempt. The
+    an `updated` answer from plain `pb update` (a build that was behind) already counts as the attempt. The
     Automatic-and-start cleanup is registered before the first change, and the step's finally recovers the same way
     so the rollback steps after it run on the restored machine even while this step is red."""
     if not device.is_windows:
@@ -305,7 +305,7 @@ def manual_update_on_disabled_service(t, peer, device, name, version):
             t.note('disabled_service_pb_update_outcome', update_outcome(now.stdout))
             if now.code != 0:
                 refused(now, 'pb update')
-            elif update_outcome(now.stdout) == 'restarting':
+            elif update_outcome(now.stdout) == 'updated':
                 reachable_again()
             else:
                 supplied = device.pb('update', '--from', staged, '--force', '--json', timeout=UPDATE_TIMEOUT)
@@ -340,7 +340,7 @@ def install_previous_paired(t, device, name, account, previous):
 @golden('G-25', title='pb update: check, download, install; daemon back; an open exec survives or reconnects',
         platforms=P.HOSTS,
         asserts=['pb update check reports the newer release as available and verified',
-                 'pb update download then install succeed', 'pb --version is the new release',
+                 'pb update installs the new release and says so', 'pb --version is the new release',
                  'the daemon and its host child are back (one host child process that stays) and the account sees the machine Online; '
                  'doctor clean at the end (containers: serving again)',
                  'an exec that was running during the update finishes completely, or ends and a new one works within 90 s',
@@ -349,6 +349,7 @@ def install_previous_paired(t, device, name, account, previous):
                  'the same for a host child that exits 6 s after it started, and for one that stays up without becoming ready',
                  'the error\'s failed_step names that variant\'s failure (exited at once, exited after it started, '
                  'or never became ready)',
+                 'after the rollbacks a second update installs',
                  'after each, pb exec works within 30 s, exactly one host child serves (the previous generation '
                  'alone, no leftover) and the version is unchanged',
                  'Windows: while the Paperboat service start is Manual and then Disabled, the automatic update check '
@@ -403,15 +404,11 @@ def run(t):
         t.equal(check.get('update_available'), True, 'update_available')
         t.equal(check.get('verified'), True, 'verified')
 
-    with t.step('pb update download'):
-        common.pb_json(t, device, 'update', 'download', '--json', timeout=UPDATE_TIMEOUT)
-        status = update_status(t, device)
-        candidate = (status.get('candidate') or {}).get('id', '')
-        t.check(candidate, f'pb update status names no downloaded candidate: {status}')
-
     with t.step('pb update installs it'):
-        result = device.pb('update', '--approve', candidate, '--force', '--json', timeout=UPDATE_TIMEOUT)
+        result = device.pb('update', '--json', timeout=UPDATE_TIMEOUT)
         t.equal(result.code, 0, f'pb update exit ({result.output[-1500:]})')
+        data = common.payload(common.document(result.stdout or result.stderr))
+        t.equal((data.get('result'), data.get('to')), ('updated', latest), 'what pb update says it did')
 
     if t.broken('daemon-stopped-after-update'):
         device.daemon_stop()
@@ -506,6 +503,7 @@ def broken_update_rolls_back(t, peer, device, name, latest, manifests):
     """Each candidate in turn on the same machine. The next one is only judged on a machine the last one left as it
     was; otherwise the rest are noted as not run (the cell has failed by then)."""
     waiting = list(manifests)
+    failed = len(t.failed_steps)
     t.note('rollback_candidates', ', '.join(waiting))
     while waiting:
         variant = waiting.pop(0)
@@ -513,6 +511,19 @@ def broken_update_rolls_back(t, peer, device, name, latest, manifests):
             t.note('rollback_candidates_not_run',
                    f'{", ".join(waiting)}: {variant} did not leave the machine on {latest} and working')
             return
+    if len(t.failed_steps) == failed:
+        second_update_installs(t, device)
+
+
+def second_update_installs(t, device):
+    """A rolled-back update leaves nothing in the way of the next one: the installed build, forced, installs."""
+    with t.step('after the rollbacks a second update installs', independent=True):
+        suffix = secrets.token_hex(3)
+        staged = device.stage_build(build.manifest(), f'pb-again-{suffix}.exe' if device.is_windows
+                                    else f'/tmp/pb-again-{suffix}')
+        t.cleanup(lambda: remove(device, staged), 'remove the staged build of the second update')
+        data = common.pb_json(t, device, 'update', '--from', staged, '--force', '--json', timeout=UPDATE_TIMEOUT)
+        t.equal(data.get('result'), 'updated', 'what the second update says it did')
 
 
 def one_rolls_back(t, peer, device, name, latest, variant, manifest):

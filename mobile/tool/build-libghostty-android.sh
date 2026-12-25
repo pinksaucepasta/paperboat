@@ -126,8 +126,9 @@ for entry in "${targets[@]}"; do
   "${strip_tool}" --strip-unneeded "${JNI_DIR}/${abi}/libghostty-vt.so"
 done
 
+# For any CPU of this kind: CI keeps the library for runners with another one. The Android targets name their CPU kind, which means baseline.
 log "building for this host (tool/test-terminal-resize.sh)"
-(cd "${GHOSTTY_SOURCE_DIR}" && "${GHOSTTY_ZIG}" build -Demit-lib-vt -Doptimize=ReleaseFast -Dstrip=true -Dsimd=false -p "${build_root}/host")
+(cd "${GHOSTTY_SOURCE_DIR}" && "${GHOSTTY_ZIG}" build -Demit-lib-vt -Dcpu=baseline -Doptimize=ReleaseFast -Dstrip=true -Dsimd=false -p "${build_root}/host")
 mkdir -p "${VENDOR_DIR}/host"
 cp -L "${build_root}/host/lib/libghostty-vt.so" "${VENDOR_DIR}/host/libghostty-vt.so.1"
 log "done"

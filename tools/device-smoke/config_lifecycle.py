@@ -50,14 +50,14 @@ def main():
     if args.phase == 'set':
         args.state_dir.mkdir(mode=0o700, exist_ok=True)
         shown = effective()
-        originals = {'port': shown.get('ssh_target_port'), 'preferences': preferences()}
+        originals = {'port': shown.get('ssh-target-port'), 'preferences': preferences()}
         state.write_text(json.dumps(originals))
         path = run('config', 'path')[1].strip()
         absolute = pathlib.PureWindowsPath(path).is_absolute() if winhost.device() else pathlib.Path(path).is_absolute()
         if path != shown['path'] or not absolute:
             raise RuntimeError('config path and show disagree')
         data('config', 'set', 'ssh-target-port', PORT)
-        if str(effective().get('ssh_target_port')) != PORT:
+        if str(effective().get('ssh-target-port')) != PORT:
             raise RuntimeError('config set did not change the effective value')
         document = dict(originals['preferences'])
         document['shortcuts'] = {SHORTCUT: {'command': ['exec'], 'args': ['{1}', '--', 'uptime']}}
@@ -76,7 +76,7 @@ def main():
         return
     originals = json.loads(state.read_text())
     try:
-        if str(effective().get('ssh_target_port')) != PORT:
+        if str(effective().get('ssh-target-port')) != PORT:
             raise RuntimeError('config value did not survive the update')
         prefs = preferences()
         if SHORTCUT not in prefs.get('shortcuts', {}) or prefs.get('defaults') != {'exec': {'timeout': '45s'}}:

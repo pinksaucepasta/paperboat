@@ -23,7 +23,7 @@ func (c *certificateConnection) Send(response, net.Listener) error { return nil 
 func (c *certificateConnection) Close() error                      { return nil }
 func certificateGuard(t *testing.T) (*guardServer, *certificateConnection) {
 	t.Helper()
-	ca, err := splitdns.LoadOrCreateConstrainedCA(t.TempDir(), testBrowserDomain)
+	ca, err := splitdns.LoadOrCreateRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

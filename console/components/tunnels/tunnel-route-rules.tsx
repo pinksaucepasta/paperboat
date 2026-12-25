@@ -1,6 +1,6 @@
 "use client"
 
-import { PlusIcon, TrashIcon } from "@phosphor-icons/react"
+import { ArrowRightIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
   patchRoute,
@@ -11,11 +11,12 @@ import {
   type Tunnel,
   type TunnelRoute,
 } from "@/lib/tunnels"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { FieldName } from "@/components/fields"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Input } from "@/components/input"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -111,7 +112,6 @@ function HeaderRows({
         <Button
           type="button"
           variant="ghost"
-          size="sm"
           aria-label={`Add ${label.toLowerCase()}`}
           disabled={rules.length >= MAX_HEADERS}
           onClick={() => onChange([...rules, { op: "set", name: "", value: "" }])}
@@ -133,7 +133,7 @@ function HeaderRows({
                 spacing={0}
               >
                 {(["set", "add", "remove"] as const).map((op) => (
-                  <ToggleGroupItem key={op} value={op} className="h-8 px-2 text-xs">
+                  <ToggleGroupItem key={op} value={op} className="px-2">
                     {op === "set" ? "Set" : op === "add" ? "Add" : "Remove"}
                   </ToggleGroupItem>
                 ))}
@@ -162,7 +162,7 @@ function HeaderRows({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon"
+                size="icon-lg"
                 aria-label="Remove rule"
                 onClick={() => onChange(rules.filter((_, i) => i !== index))}
               >
@@ -247,10 +247,7 @@ export function RouteRulesDialog({
           <HeaderRows label="Request headers" rules={requestHeaders} onChange={setRequestHeaders} />
           <HeaderRows label="Response headers" rules={responseHeaders} onChange={setResponseHeaders} />
           <Field data-invalid={Boolean(rewriteProblem)} className="gap-1.5 border-t border-divider pt-4">
-            <FieldLabel className="flex items-baseline justify-between">
-              Path
-              <span className="text-xs font-normal text-muted-foreground">Optional</span>
-            </FieldLabel>
+            <FieldName optional>Path</FieldName>
             <div className="flex items-center gap-2">
               <Input
                 aria-label="Path to replace"
@@ -261,7 +258,7 @@ export function RouteRulesDialog({
                 autoComplete="off"
                 spellCheck={false}
               />
-              <span className="text-muted-foreground">→</span>
+              <ArrowRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
               <Input
                 aria-label="Path to use instead"
                 placeholder="/v1"
@@ -284,7 +281,6 @@ export function RouteRulesDialog({
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
                 aria-label="Add redirect"
                 disabled={redirects.length >= MAX_REDIRECTS}
                 onClick={() => setRedirects([...redirects, { from: "", code: 308, to: "" }])}
@@ -317,7 +313,7 @@ export function RouteRulesDialog({
                       spacing={0}
                     >
                       {[301, 302, 307, 308].map((code) => (
-                        <ToggleGroupItem key={code} value={String(code)} className="h-8 px-2 text-xs">
+                        <ToggleGroupItem key={code} value={String(code)} className="px-2">
                           {code}
                         </ToggleGroupItem>
                       ))}
@@ -334,7 +330,7 @@ export function RouteRulesDialog({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon"
+                      size="icon-lg"
                       aria-label="Remove redirect"
                       onClick={() => setRedirects(redirects.filter((_, i) => i !== index))}
                     >

@@ -9,6 +9,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -267,6 +268,74 @@ func TestMeshNeedGrantAuthorizesRemoteSender(t *testing.T) {
 	b.mesh.mu.Unlock()
 	if cached != 1 || b.mesh.drops[dropNoGrant].Load() == 0 {
 		t.Fatalf("the first packet of a flow is dropped while the grant is fetched: cached %d, no-grant drops %d", cached, b.mesh.drops[dropNoGrant].Load())
+	}
+}
+
+// Both sides renew their grants after a saved team policy moved the generation of their right, the host first. The relay
+// that holds the other one's earlier grant asks for the new one, and has a sender that is behind told, also one that gets
+// nothing back. It kept the first grant it had got, so two computers on two relays never reached each other again.
+func TestMeshFollowsRenewedGrants(t *testing.T) {
+	a, b := meshPair(t, true)
+	ka, kb := key.NewNode().Public(), key.NewNode().Public()
+	certA, certB := certificate(t), certificate(t)
+	tokens := func(f *fixture, k key.NodePublic, cert tls.Certificate, direction string) (*atomic.Pointer[string], func(uint64)) {
+		var token atomic.Pointer[string]
+		renew := func(generation uint64) {
+			g := f.grant(k, cert, "endpoint_"+direction)
+			g.Generation = generation
+			g.Memberships = []Scope{{ResourceKind: "machine_access", ResourceID: "machine", ResourceGeneration: generation, Capability: "terminal", Direction: direction, Port: 443, ExpiresAt: g.ExpiresAt}}
+			signed := f.token(g)
+			token.Store(&signed)
+		}
+		renew(1)
+		return &token, renew
+	}
+	tokenA, renewA := tokens(a.f, ka, certA, "dial")
+	tokenB, renewB := tokens(b.f, kb, certB, "accept")
+	ca, cb := a.f.client(a.addr, certA, a.f.grant(ka, certA, "")), b.f.client(b.addr, certB, b.f.grant(kb, certB, ""))
+	ca.config.Credential = func(context.Context) (string, error) { return *tokenA.Load(), nil }
+	cb.config.Credential = func(context.Context) (string, error) { return *tokenB.Load(), nil }
+	var told atomic.Bool
+	ca.config.Outdated = func(uint64) { told.Store(true) }
+	connect(t, ca)
+	connect(t, cb)
+	eventually(t, func() bool { return a.mesh.holder(kb) != nil && b.mesh.holder(ka) != nil })
+	deliverEventually(t, ca, kb, cb, ka, payloadOf(100))
+	deliverEventually(t, cb, ka, ca, kb, payloadOf(200))
+	if told.Load() {
+		t.Fatal("told of a newer grant before there was one")
+	}
+	renewB(2)
+	eventually(t, func() bool { _ = ca.Send(kb, payloadOf(1)); return told.Load() })
+	renewA(2)
+	deliverEventually(t, ca, kb, cb, ka, payloadOf(300))
+	deliverEventually(t, cb, ka, ca, kb, payloadOf(400))
+}
+
+// Many computers send to another relay at the moment a policy is saved: their questions for grants fill the queue between the
+// relays. The link stays, news of who is connected still gets through, and a question that was dropped is asked again.
+func TestMeshLinkOutlivesAFullQueueOfGrantQuestions(t *testing.T) {
+	a, b := meshPair(t, true)
+	ka, kb, ca, cb := pairedClients(t, a, b)
+	eventually(t, func() bool { return b.mesh.holder(ka) != nil })
+	link := b.mesh.holder(ka)
+	stuck := &meshLink{m: b.mesh, peer: link.peer, conn: link.conn, ctrl: make(chan meshFrame, meshControlDepth)} // nothing writes it
+	for range 2 * meshControlDepth {
+		b.mesh.needGrant(stuck, key.NewNode().Public(), 0)
+	}
+	for range 100 {
+		if err := b.mesh.answerNeed(stuck, meshFrame{Kind: meshNeedGrant, Key: KeyString(kb)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stuck.send(meshFrame{Kind: meshPresent, Keys: []string{KeyString(kb)}})
+	if link.conn.Context().Err() != nil || len(stuck.ctrl) != meshControlDepth/2+1 {
+		t.Fatalf("link ended: %v, queued %d", link.conn.Context().Err(), len(stuck.ctrl))
+	}
+	b.mesh.needGrant(stuck, ka, 0) // dropped too
+	deliverEventually(t, ca, kb, cb, ka, payloadOf(100))
+	if b.mesh.holder(ka) != link {
+		t.Fatal("the link was replaced")
 	}
 }
 

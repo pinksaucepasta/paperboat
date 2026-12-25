@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -47,6 +49,88 @@ func TestStreamingHeadersDoNotLiftTheRequestTimeoutOnOrdinaryRoutes(t *testing.T
 				t.Fatalf("status = %d, body = %s; want the request timeout", rec.Code, rec.Body.String())
 			}
 		})
+	}
+}
+
+// Variables may arrive over a slow line: once signed in, the body is read past the request timeout and the server's
+// ReadTimeout. A visitor who is refused keeps the connection no longer than that ReadTimeout.
+func TestVariablesOutliveTheRequestTimeout(t *testing.T) {
+	const short = 100 * time.Millisecond
+	server := httptest.NewUnstartedServer(timeout(short, slog.New(slog.NewTextHandler(io.Discard, nil)), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut { // the visitor who is not signed in
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if vaultBodyLimit(r.URL.Path) > 0 {
+			allowVaultBodyTime(w, r)
+		}
+		if body, err := io.ReadAll(r.Body); err != nil || string(body) != "slow" {
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	})))
+	server.Config.ReadTimeout = short
+	server.Start()
+	defer server.Close()
+	for path, want := range map[string]bool{"/v1/environment/scopes/personal/account_a/records": true, "/v1/environment/teams/team_a/rotate": true, "/v1/environment/scopes": false} {
+		body, writer := io.Pipe()
+		go func() {
+			time.Sleep(4 * short)
+			_, _ = io.WriteString(writer, "slow")
+			_ = writer.Close()
+		}()
+		response, err := http.Post(server.URL+path, "application/json", body)
+		if err == nil {
+			_ = response.Body.Close()
+		}
+		if got := err == nil && response.StatusCode == http.StatusOK; got != want {
+			t.Errorf("%s: a slow body was read: %v, want %v", path, got, want)
+		}
+	}
+
+	conn, err := net.Dial("tcp", server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := io.WriteString(conn, "PUT /v1/environment/scopes/personal/account_a/records HTTP/1.1\r\nHost: example.test\r\nContent-Length: 100000\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	go func() { // never finishes the body; ends when the connection is closed
+		for {
+			if _, err := io.WriteString(conn, "x"); err != nil {
+				return
+			}
+			time.Sleep(short / 4)
+		}
+	}()
+	if err := conn.SetReadDeadline(time.Now().Add(20 * short)); err != nil {
+		t.Fatal(err)
+	}
+	// A reset counts as closed too; only our own deadline means the server still holds the connection.
+	var timedOut net.Error
+	if _, err := io.ReadAll(conn); errors.As(err, &timedOut) && timedOut.Timeout() {
+		t.Error("a refused visitor still holds the connection past the server's ReadTimeout")
+	}
+}
+
+// The time follows the announced size, up to what the route takes; without a size, and elsewhere, it is five minutes.
+func TestALargeUploadGetsTimeForASlowLine(t *testing.T) {
+	const rotate = "/v1/environment/teams/team_a/rotate"
+	largest := vaultBodyLimit(rotate)
+	for _, test := range []struct {
+		path   string
+		length int64
+		want   time.Duration
+	}{
+		{rotate, 1 << 20, 5 * time.Minute}, {rotate, -1, 5 * time.Minute},
+		{rotate, largest, 30 * time.Minute}, {rotate, 1 << 40, 30 * time.Minute},
+		{"/v1/environment/scopes", 1 << 40, 5 * time.Minute},
+	} {
+		r := httptest.NewRequest(http.MethodPost, test.path, nil)
+		r.ContentLength = test.length
+		if got := vaultBodyTime(r).Round(time.Minute); got != test.want {
+			t.Errorf("%s with %d bytes: %s, want %s", test.path, test.length, got, test.want)
+		}
 	}
 }
 
@@ -97,7 +181,7 @@ func TestEventRouteJSONKeepsTheRequestTimeout(t *testing.T) {
 		accept    string
 		streaming bool
 	}{{"", false}, {"application/json", false}, {"text/event-stream", true}} {
-		req := httptest.NewRequest(http.MethodGet, "/v1/previews/prv_1/events", nil)
+		req := httptest.NewRequest(http.MethodGet, "/v1/tunnels/prv_1/events", nil)
 		if c.accept != "" {
 			req.Header.Set("Accept", c.accept)
 		}
@@ -145,15 +229,6 @@ func TestEdgeBrowserTerminalControlUpgradesPastTheRequestTimeout(t *testing.T) {
 	}
 	if _, message, err := connection.Read(ctx); err != nil || string(message) != "ticket" {
 		t.Fatalf("echo = %q, %v; want the socket to outlive the request timeout", message, err)
-	}
-}
-
-// The edge's endpoint pull is held up to 25 s for a change, past the request timeout; the same path by GET is not.
-func TestEdgeEndpointPullSkipsTheRequestTimeout(t *testing.T) {
-	for method, want := range map[string]bool{http.MethodPost: true, http.MethodGet: false} {
-		if got := isStreamingRoute(httptest.NewRequest(method, "/v1/edge/runtime/endpoint-admissions", nil)); got != want {
-			t.Fatalf("%s endpoint pull: streaming=%v, want %v", method, got, want)
-		}
 	}
 }
 

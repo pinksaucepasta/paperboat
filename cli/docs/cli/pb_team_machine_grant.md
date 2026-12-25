@@ -29,7 +29,7 @@ pb team machine grant <team> <machine-id> [flags]
 ```
       --active               set false to revoke this grant (default true)
       --all-members          grant every current and future accepted team member
-      --capability strings   exact capabilities: terminal,exec,managed_ssh,files,preview_manage,tunnel_manage,private_access
+      --capability strings   exact capabilities: terminal,exec,managed_ssh,files,tunnel_manage,private_access
       --generation uint      refuse the change unless this is the team's current generation (default: the current one)
   -h, --help                 help for grant
       --json                 print canonical JSON

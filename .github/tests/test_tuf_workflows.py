@@ -4,8 +4,11 @@ import hashlib
 import json
 from pathlib import Path
 import os
+import re
 import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 
 from cryptography.hazmat.primitives import serialization
@@ -108,6 +111,30 @@ class TUFWorkflowSignerTest(unittest.TestCase):
                     self.assertEqual(result.returncode, status)
                     self.assertIn(text, (result.stdout + result.stderr).decode())
 
+    def test_release_gates_are_off_only_by_the_prelaunch_variable(self):
+        jobs = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())["jobs"]
+        for job, name in [("ci-gate", "The CI check of the commit"), ("rehearsal", "Already rehearsed on this commit?")]:
+            step = next(s for s in jobs[job]["steps"] if s.get("name") == name)
+            self.assertEqual(step["env"]["RELEASE_GATES"], "${{ vars.PAPERBOAT_RELEASE_GATES }}")
+            for gate in ("off", "", "Off"):
+                with self.subTest(job=job, gate=gate), tempfile.TemporaryDirectory() as temporary:
+                    for tool in ("gh", "python3"):
+                        (Path(temporary) / tool).write_text("#!/bin/sh\necho failure\n")
+                        (Path(temporary) / tool).chmod(0o755)
+                    output = Path(temporary) / "output"
+                    result = subprocess.run(["bash", "-c", step["run"]], capture_output=True, timeout=30, text=True,
+                                            env=dict(os.environ, PATH=temporary+":"+os.environ["PATH"], RELEASE_GATES=gate, GITHUB_OUTPUT=str(output),
+                                                     GITHUB_REPOSITORY="example/source", SOURCE_SHA="a"*40))
+                    if gate == "off":
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn("off", output.read_text() if job == "rehearsal" else result.stdout)
+                    elif job == "ci-gate":
+                        self.assertEqual(result.returncode, 1)
+                    else:
+                        self.assertIn("state=failure", output.read_text())
+        for step in jobs["rehearsal"]["steps"][2:]:
+            self.assertIn("steps.prior.outputs.state != 'off'", step["if"])
+
     def test_release_creation_uses_source_repository_and_verified_tag(self):
         publication = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
         step = next(s for s in publication["jobs"]["release-publication"]["steps"]
@@ -168,11 +195,33 @@ class TUFWorkflowSignerTest(unittest.TestCase):
             (artifacts / products[1]).write_bytes(b"")
             self.assertNotEqual(validate(), 0, "empty product accepted")
 
+    def test_the_second_release_reads_only_pbs_targets(self):
+        """The signed list also holds self-host bundles and every kept version; the steps that compare pb's five assets skip both."""
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        steps = {tag: textwrap.dedent("          " + re.search(rf"<<'{tag}'[^\n]*\n\s*(.*?)\n\s*{tag}\n", workflow, re.S).group(1)) for tag in ("PYCOMMITTED", "PYPUBLISHED")}
+        names = ["pb-darwin-arm64", "pb-linux-amd64", "pb-linux-arm64", "pb-windows-amd64.exe", "pb-windows-arm64.exe"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "assets").mkdir()
+            (root / "manifest.json").write_text("{}")
+            for name in names:
+                (root / "assets" / name).write_text(name)
+            digest = lambda text: {"sha256": hashlib.sha256(text.encode()).hexdigest()}
+            targets = {name: {"custom": {"version": "2026.12.23.1", "asset_name": name, "repository": "example/paperboat"}, "hashes": digest(name), "length": len(name)} for name in names}
+            for other in ("selfhost/2026.12.22.1/paperboat-selfhost-linux-amd64.tar.gz", "next/selfhost/2026.12.23.1/paperboat-selfhost-linux-amd64.tar.gz", "versions/2026.12.22.1.json"):
+                targets[other] = {"custom": {"repository": "example/paperboat"}, "hashes": digest(other), "length": 1}
+            (root / "targets.json").write_text(json.dumps({"signed": {"targets": targets}}))
+
+            def run(tag, version):
+                env = {**os.environ, "RELEASE_VERSION": version, "RELEASE_CHANNEL": "stable", "PAPERBOAT_GITHUB_REPOSITORY": "example/paperboat", "SUPERVISOR_MAINTENANCE": "false"}
+                done = subprocess.run([sys.executable, "-c", steps[tag], root / "targets.json", root / "assets", root / "manifest.json"], env=env, capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                return done.stdout
+            self.assertIn("already_published=false", run("PYCOMMITTED", "2026.12.24.1"))
+            self.assertEqual(run("PYPUBLISHED", "2026.12.23.1").count("matches its signed TUF target"), 5)
+
     def test_release_workflow_builds_unsigned_windows_products_with_native_evidence(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
-        text = (ROOT / ".github/workflows/release.yml").read_text()
-        self.assertNotIn("Authenticode", text)
-        self.assertNotIn("SIGNING_PFX", text)
         for architecture in ("amd64", "arm64"):
             job = workflow["jobs"]["windows-" + architecture]
             self.assertIn(job["runs-on"], ("windows-2025", "windows-11-arm"))
@@ -194,6 +243,21 @@ class TUFWorkflowSignerTest(unittest.TestCase):
         count = "len(targets) != 5"
         for name in ("release.yml", "tuf-refresh.yml"):
             self.assertIn(count, (ROOT / ".github/workflows" / name).read_text(), name)
+
+    # Every release adds versions/<version>.json for pbh: counted as a pb target, it stopped the renewal of the signatures.
+    def test_refresh_and_rollout_read_only_pbs_targets(self):
+        targets = {f"pb-{number}": {"custom": {"version": "2026.12.25.1"}} for number in range(5)}
+        targets |= {name: {"custom": {}} for name in ("versions/2026.12.25.1.json", "selfhost/2026.12.25.1/bundle.tar.gz",
+                                                      "next/selfhost/2026.12.26.1/bundle.tar.gz", "next/pb-0")}
+        for name in ("tuf-refresh", "tuf-rollout"):
+            workflow = (ROOT / f".github/workflows/{name}.yml").read_text()
+            script = re.search(r"release_version=\$\(python3 - \S+ <<'PY'\n(.*?)\n *PY\n", workflow, re.S)
+            self.assertIsNotNone(script, name)
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "targets.json"
+                path.write_text(json.dumps({"signed": {"targets": targets}}))
+                result = subprocess.run([sys.executable, "-", str(path)], input=textwrap.dedent(script.group(1)), capture_output=True, text=True, timeout=20)
+            self.assertEqual((result.returncode, result.stdout.strip()), (0, "2026.12.25.1"), f"{name}: {result.stderr}")
 
     def test_publication_and_refresh_authorize_the_configured_online_secret(self):
         with tempfile.TemporaryDirectory() as temporary:

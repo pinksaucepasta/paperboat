@@ -5,10 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -91,7 +92,7 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 		t.Fatalf("single machine read recording team: %q err=%v", got.RecordingTeamID, err)
 	}
 	renamed, err := service.Rename(ctx, owner, machine, "shared-host")
-	ownerPermissions := []string{"terminal", "exec", "managed_ssh", "files", "preview_manage", "tunnel_manage", "private_access"}
+	ownerPermissions := []string{"terminal", "exec", "managed_ssh", "files", "tunnel_manage", "private_access"}
 	if err != nil || !renamed.CanManage || !slices.Equal(renamed.Permissions, ownerPermissions) {
 		t.Fatalf("rename management presentation: can_manage=%t permissions=%v error=%v", renamed.CanManage, renamed.Permissions, err)
 	}

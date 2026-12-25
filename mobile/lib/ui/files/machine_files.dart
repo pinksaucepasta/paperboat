@@ -57,7 +57,7 @@ class MachineFiles extends StatelessWidget {
                     const SectionHeader('Inbox'),
                   ],
                 ),
-                RemoteInboxSection(machineId: machine.id),
+                ListingSection(machineId: machine.id),
                 SliverPadding(padding: Space.list(context)),
               ],
             ),

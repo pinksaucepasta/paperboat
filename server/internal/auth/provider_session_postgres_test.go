@@ -24,23 +24,23 @@ const refreshTestKey = "refresh-lock-encryption-key"
 // lockCheckingRefresher fails the test if the session row is locked while WorkOS is called.
 type lockCheckingRefresher struct {
 	store  *db.DB
-	before WorkOSProfile
+	before SignInProfile
 	calls  atomic.Int32
 	during func(t *testing.T) // runs inside the provider call
-	result func() (WorkOSProfile, error)
+	result func() (SignInProfile, error)
 	t      *testing.T
 }
 
-func (v *lockCheckingRefresher) VerifyCallback(context.Context, CallbackInput) (WorkOSProfile, error) {
+func (v *lockCheckingRefresher) VerifyCallback(context.Context, CallbackInput) (SignInProfile, error) {
 	return v.before, nil
 }
 
-func (v *lockCheckingRefresher) RefreshSession(ctx context.Context, _ string) (WorkOSProfile, error) {
+func (v *lockCheckingRefresher) RefreshSession(ctx context.Context, _ string) (SignInProfile, error) {
 	v.calls.Add(1)
 	tx, err := v.store.SQL().BeginTx(ctx, nil)
 	if err != nil {
 		v.t.Error(err)
-		return WorkOSProfile{}, err
+		return SignInProfile{}, err
 	}
 	// Not NOWAIT: another caller's lease attempt may hold the row lock for one statement
 	// (a READ COMMITTED UPDATE locks the newest row version to recheck it). A lock held
@@ -60,7 +60,7 @@ func (v *lockCheckingRefresher) RefreshSession(ctx context.Context, _ string) (W
 	return v.result()
 }
 
-func newRefreshLockService(t *testing.T, result func(p WorkOSProfile) (WorkOSProfile, error)) (*Service, *lockCheckingRefresher, *db.DB, string) {
+func newRefreshLockService(t *testing.T, result func(p SignInProfile) (SignInProfile, error)) (*Service, *lockCheckingRefresher, *db.DB, string) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
 		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN")
@@ -78,11 +78,11 @@ func newRefreshLockService(t *testing.T, result func(p WorkOSProfile) (WorkOSPro
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	before := WorkOSProfile{Subject: fmt.Sprintf("workos_refresh_lock_%d", now.UnixNano()), Email: fmt.Sprintf("lock-%d@test.invalid", now.UnixNano()), EmailVerified: true, SessionID: "session_lock", RefreshToken: "before-refresh", AccessExpiresAt: now.Add(9 * time.Second)}
+	before := SignInProfile{Subject: fmt.Sprintf("workos_refresh_lock_%d", now.UnixNano()), Email: fmt.Sprintf("lock-%d@test.invalid", now.UnixNano()), EmailVerified: true, SessionID: "session_lock", RefreshToken: "before-refresh", AccessExpiresAt: now.Add(9 * time.Second)}
 	v := &lockCheckingRefresher{store: store, before: before, t: t}
-	v.result = func() (WorkOSProfile, error) { return result(before) }
+	v.result = func() (SignInProfile, error) { return result(before) }
 	s := NewService(store, audit.NewWriter(store), v, []string{"refresh-lock-test-key"}, false)
-	s.RequireWorkOSSessions(refreshTestKey)
+	s.RequireProviderSessions(refreshTestKey)
 	user, session, err := s.VerifyCallback(ctx, CallbackInput{Code: "first"})
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func newRefreshLockService(t *testing.T, result func(p WorkOSProfile) (WorkOSPro
 	return s, v, store, session.Token
 }
 
-func rotated(p WorkOSProfile) (WorkOSProfile, error) {
+func rotated(p SignInProfile) (SignInProfile, error) {
 	p.RefreshToken, p.AccessExpiresAt = "after-refresh", time.Now().Add(time.Hour)
 	return p, nil
 }
@@ -142,8 +142,8 @@ func TestWorkOSRefreshConcurrentSingleCallPostgres(t *testing.T) {
 }
 
 func TestWorkOSRefreshFailureHoldsNoLockPostgres(t *testing.T) {
-	s, v, store, token := newRefreshLockService(t, func(WorkOSProfile) (WorkOSProfile, error) {
-		return WorkOSProfile{}, errors.New("workos down")
+	s, v, store, token := newRefreshLockService(t, func(SignInProfile) (SignInProfile, error) {
+		return SignInProfile{}, errors.New("workos down")
 	})
 	// The access token is still valid for a few seconds, so a provider outage is tolerated.
 	if err := authenticate(s, token); err != nil {
@@ -166,7 +166,7 @@ func TestWorkOSRefreshFailureHoldsNoLockPostgres(t *testing.T) {
 func TestWorkOSRefreshTwoServersSingleCallPostgres(t *testing.T) {
 	s, v, store, token := newRefreshLockService(t, rotated)
 	other := NewService(store, audit.NewWriter(store), v, []string{"refresh-lock-test-key"}, false)
-	other.RequireWorkOSSessions(refreshTestKey)
+	other.RequireProviderSessions(refreshTestKey)
 	var wg sync.WaitGroup
 	errs := make([]error, 4)
 	for i := range errs {
@@ -212,8 +212,8 @@ func TestWorkOSRefreshCrashedLeaseExpiresPostgres(t *testing.T) {
 // The token is rotated behind this server's back while it waits on WorkOS: the stored
 // rotation wins, and a refusal for the superseded token does not revoke the session.
 func TestWorkOSRefreshLostRaceKeepsStoredTokenPostgres(t *testing.T) {
-	invalid := func(WorkOSProfile) (WorkOSProfile, error) { return WorkOSProfile{}, ErrWorkOSInvalidSession }
-	for name, result := range map[string]func(WorkOSProfile) (WorkOSProfile, error){
+	invalid := func(SignInProfile) (SignInProfile, error) { return SignInProfile{}, ErrProviderSessionEnded }
+	for name, result := range map[string]func(SignInProfile) (SignInProfile, error){
 		"success": rotated, "invalid": invalid,
 	} {
 		t.Run(name, func(t *testing.T) {

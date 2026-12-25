@@ -59,7 +59,10 @@
   button(document, (t) => t === "I saved it").click()
 
   await until(() => document.querySelector("[data-recipe-file]"))
-  pass("the recipe opens with its file", /"max_machines": 2/.test(document.querySelector("[data-recipe-file]")?.textContent ?? ""))
+  pass(
+    "the recipe opens with its file",
+    /"max_machines": 2/.test(document.querySelector("[data-recipe-file]")?.textContent ?? ""),
+  )
   pass("the server has it at revision 1", (await call(`${list}/${name}`)).data.recipe.revision === 1)
 
   ;(await until(() => button(document, (t) => t === "Rotate token"))).click()
@@ -75,7 +78,10 @@
 
   button(document, (t) => t === "Revoke").click()
   const revokeCode = await until(() => dialog()?.querySelector("label span.font-mono")?.textContent)
-  pass("revoking says what goes and asks for the code", Boolean(revokeCode) && /token stops working/.test(dialog().innerText))
+  pass(
+    "revoking says what goes and asks for the code",
+    Boolean(revokeCode) && /token stops working/.test(dialog().innerText),
+  )
   type(dialog().querySelector("input"), revokeCode)
   await sleep(300)
   button(dialog(), (t) => t === "Revoke recipe").click()

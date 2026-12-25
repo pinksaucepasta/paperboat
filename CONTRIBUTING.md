@@ -14,7 +14,7 @@ saves wasted work.
 - Run `make test` (and `bun run check` in `console/` for console changes) before pushing.
 - Describe what broke or what is missing, the cause, and how you checked the fix.
 
-By contributing, you agree that your contribution is licensed under the licence of the
-directory it changes (see [LICENSE](LICENSE)).
+Your pull request asks you to agree to the [Contributor License Agreement](CLA.md). You keep
+your rights in your work.
 
 Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).

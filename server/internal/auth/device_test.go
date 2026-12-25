@@ -92,16 +92,16 @@ func TestUserCodesAreReadableAndNormalizeCaseAndSeparator(t *testing.T) {
 	}
 }
 
-// inbox:share narrows previews:write: an app may hold it only where previews:write is allowed, and it never joins the
+// inbox:share narrows tunnels:write: an app may hold it only where tunnels:write is allowed, and it never joins the
 // configured set desktop clients request exactly.
-func TestInboxShareIsRequestableOnlyWithPreviewsWrite(t *testing.T) {
+func TestInboxShareIsRequestableOnlyWithTunnelsWrite(t *testing.T) {
 	allowed := config.Default().CLIAuth.AllowedScopes
 	if slices.Contains(allowed, "inbox:share") || !slices.Contains(requestableScopes("app", allowed), "inbox:share") {
-		t.Fatalf("app scopes with previews:write allowed = %v", requestableScopes("app", allowed))
+		t.Fatalf("app scopes with tunnels:write allowed = %v", requestableScopes("app", allowed))
 	}
-	without := slices.DeleteFunc(slices.Clone(allowed), func(v string) bool { return v == "previews:write" })
+	without := slices.DeleteFunc(slices.Clone(allowed), func(v string) bool { return v == "tunnels:write" })
 	if slices.Contains(requestableScopes("app", without), "inbox:share") {
-		t.Fatal("inbox:share was requestable without previews:write")
+		t.Fatal("inbox:share was requestable without tunnels:write")
 	}
 }
 

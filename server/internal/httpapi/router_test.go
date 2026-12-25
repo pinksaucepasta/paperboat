@@ -16,6 +16,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
 )
@@ -70,7 +71,7 @@ func TestTelemetryRouteFamilyIsFinite(t *testing.T) {
 		"/healthz":                     "health",
 		"/v1/edge/routes":              "edge_control",
 		"/tuf/root.json":               "release",
-		"/v1/previews/preview_1":       "public_api",
+		"/v1/tunnels/tunnel_1":         "public_api",
 		"/customer.example/token/path": "other",
 	}
 	for path, want := range tests {
@@ -203,6 +204,21 @@ func TestDiagnosticUploadUnavailableDoesNotFallThroughToEdgeControl(t *testing.T
 		router.ServeHTTP(recorder, request)
 		if recorder.Code != http.StatusServiceUnavailable || !strings.Contains(recorder.Body.String(), `"code":"diagnostic_upload_unavailable"`) || strings.Contains(recorder.Body.String(), "edge_control") {
 			t.Fatalf("path=%s status=%d body=%s", path, recorder.Code, recorder.Body.String())
+		}
+	}
+}
+
+// The node control answers every /v1/ address the router does not know. It must not tell a person's client that it is signed
+// out because this server lacks an endpoint.
+func TestAMissingEndpointIsNotASignedOutClient(t *testing.T) {
+	edge := controlplane.NewEdgeService(nil, "managed-control-credential-012345678901")
+	edge.SetMissing(http.HandlerFunc(NotOnThisServer))
+	router := NewRouter(Options{Config: config.Default(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), EdgeControl: edge.Handler()})
+	for path, want := range map[string]int{"/v1/a-later-feature": http.StatusNotFound, "/v1/nodes/heartbeat": http.StatusUnauthorized} {
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`)))
+		if missing := strings.Contains(recorder.Body.String(), `"code":"not_on_this_server"`); recorder.Code != want || missing != (want == http.StatusNotFound) {
+			t.Errorf("%s: %d %s", path, recorder.Code, recorder.Body.String())
 		}
 	}
 }
@@ -425,7 +441,7 @@ func TestTimeoutDoesNotBufferStreamingResponse(t *testing.T) {
 		}
 	})))
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/v1/previews/prv_1/events", nil)
+	req := httptest.NewRequest(http.MethodGet, "/v1/tunnels/prv_1/events", nil)
 	req.Header.Set("Accept", "text/event-stream")
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -454,7 +470,7 @@ func TestTimeoutBypassesStreamingRequestDeadline(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})))
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/v1/previews/prv_1/events", nil)
+	req := httptest.NewRequest(http.MethodGet, "/v1/tunnels/prv_1/events", nil)
 	req.Header.Set("Accept", "text/event-stream")
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -514,7 +530,7 @@ func TestRouterPreservesStreamingFlushSupport(t *testing.T) {
 		}),
 	})
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/v1/previews/prv_1/events", nil)
+	req := httptest.NewRequest(http.MethodGet, "/v1/tunnels/prv_1/events", nil)
 	req.Header.Set("Accept", "text/event-stream")
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {

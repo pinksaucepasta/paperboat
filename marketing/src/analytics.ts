@@ -55,10 +55,36 @@ function ids() {
 
 /** Coarse browser, OS and device class in PostHog's names (the SDK-less capture API does not derive them). */
 function client(ua: string, mobile?: boolean) {
-  const browser = /Edg\//.test(ua) ? "Microsoft Edge" : /OPR\/|Opera/.test(ua) ? "Opera" : /Firefox\/|FxiOS/.test(ua) ? "Firefox" : /Chrome\/|CriOS/.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Other"
-  const os = /Windows/.test(ua) ? "Windows" : /Android/.test(ua) ? "Android" : /iPhone|iPad|iPod/.test(ua) ? "iOS" : /Mac OS X|Macintosh/.test(ua) ? "Mac OS X" : /CrOS/.test(ua) ? "Chrome OS" : /Linux|X11/.test(ua) ? "Linux" : "Other"
+  const browser = /Edg\//.test(ua)
+    ? "Microsoft Edge"
+    : /OPR\/|Opera/.test(ua)
+      ? "Opera"
+      : /Firefox\/|FxiOS/.test(ua)
+        ? "Firefox"
+        : /Chrome\/|CriOS/.test(ua)
+          ? "Chrome"
+          : /Safari\//.test(ua)
+            ? "Safari"
+            : "Other"
+  const os = /Windows/.test(ua)
+    ? "Windows"
+    : /Android/.test(ua)
+      ? "Android"
+      : /iPhone|iPad|iPod/.test(ua)
+        ? "iOS"
+        : /Mac OS X|Macintosh/.test(ua)
+          ? "Mac OS X"
+          : /CrOS/.test(ua)
+            ? "Chrome OS"
+            : /Linux|X11/.test(ua)
+              ? "Linux"
+              : "Other"
   const tablet = /iPad/.test(ua) || (/Android/.test(ua) && !/Mobile/.test(ua))
-  return { $browser: browser, $os: os, $device_type: tablet ? "Tablet" : mobile || /Mobi|iPhone|iPod/.test(ua) ? "Mobile" : "Desktop" }
+  return {
+    $browser: browser,
+    $os: os,
+    $device_type: tablet ? "Tablet" : mobile || /Mobi|iPhone|iPod/.test(ua) ? "Mobile" : "Desktop",
+  }
 }
 
 function utm() {

@@ -6,13 +6,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/x509"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
@@ -76,19 +74,9 @@ func uninstallRoots(state string) ([]ownedRoot, error) {
 		if err != nil {
 			return nil, err
 		}
-		block, rest := pem.Decode(data)
-		if block == nil || block.Type != "CERTIFICATE" || strings.TrimSpace(string(rest)) != "" {
-			return nil, errors.New("invalid retained root certificate")
-		}
-		cert, err := x509.ParseCertificate(block.Bytes)
+		cert, err := parseLocalTrustRoot(data)
 		if err != nil {
-			return nil, err
-		}
-		if !cert.IsCA || cert.CheckSignatureFrom(cert) != nil || !cert.PermittedDNSDomainsCritical || len(cert.PermittedDNSDomains) != 1 || !splitdns.CAConstraintMatches(cert.PermittedDNSDomains[0], suffix) {
-			return nil, errors.New("retained certificate is not an owned constrained root")
-		}
-		if cert.Subject.CommonName != "Paperboat Local Root CA" || len(cert.Subject.Organization) != 1 || cert.Subject.Organization[0] != "Paperboat Local Development CA" {
-			return nil, errors.New("retained certificate is not a Paperboat-owned root")
+			return nil, fmt.Errorf("retained root certificate: %w", err)
 		}
 		roots = append(roots, ownedRoot{suffix: suffix, directory: filepath.Dir(path), pem: data, certificate: cert})
 	}

@@ -62,10 +62,8 @@ func addVaultScopeCommands(root *cobra.Command) {
 			if err != nil {
 				return err
 			}
-			confirmation, _ := command.Flags().GetString("confirm")
-			expected := "CANCEL ENV ROTATE " + manager.AccountID
-			if confirmation != expected {
-				return localArgumentError("rotation cancel requires --confirm `CANCEL ENV ROTATE <account_id>`")
+			if err := confirmMutation(command, "", "Cancel the unfinished key replacement?"); err != nil {
+				return err
 			}
 			if err := manager.AbortPersonalRotation(command.Context()); err != nil {
 				return safeEnvironmentVariableCommandError(command.Context(), err)
@@ -73,7 +71,7 @@ func addVaultScopeCommands(root *cobra.Command) {
 			return writeVaultMutationResult(command, map[string]any{"scope": "personal", "rotation_canceled": true}, "Canceled the unfinished key replacement.")
 		},
 	}
-	cancel.Flags().String("confirm", "", "exact confirmation phrase: CANCEL ENV ROTATE <account_id>")
+	addYesFlag(cancel)
 	rotate.Flags().Bool("json", false, "print JSON")
 	cancel.Flags().Bool("json", false, "print JSON")
 	rotate.AddCommand(cancel)
@@ -114,7 +112,6 @@ func addVaultScopeCommands(root *cobra.Command) {
 			return runVaultTeamRotate(command, args[0])
 		},
 	}
-	teamRotate.Flags().String("confirm", "", "exact confirmation phrase: ROTATE ENV TEAM <team>")
 	revoke := &cobra.Command{
 		Use:   "revoke <team>",
 		Short: "Replace the team's key and leave some members out",
@@ -122,22 +119,22 @@ func addVaultScopeCommands(root *cobra.Command) {
 		RunE: func(command *cobra.Command, args []string) error {
 			remove, _ := command.Flags().GetStringArray("remove")
 			totalLoss, _ := command.Flags().GetBool("total-loss")
-			confirm, _ := command.Flags().GetString("confirm")
-			return runVaultTeamRevoke(command, args[0], remove, totalLoss, confirm)
+			return runVaultTeamRevoke(command, args[0], remove, totalLoss)
 		},
 	}
 	revoke.Flags().StringArray("remove", nil, "account to remove; repeat for multiple accounts")
 	revoke.Flags().Bool("total-loss", false, "discard the previous team values while rotating the team key")
-	revoke.Flags().String("confirm", "", "exact confirmation phrase for this destructive rotation")
 	reset := &cobra.Command{
 		Use:   "reset <team>",
 		Short: "Delete every team variable and start again with a new key",
 		Args:  commandArgs(cobra.ExactArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
 			teamID := args[0]
-			confirmation, _ := command.Flags().GetString("confirm")
-			if !vaultCommandIdentifier(teamID) || confirmation != "RESET ENV TEAM "+teamID {
-				return localArgumentError("team reset requires --confirm `RESET ENV TEAM <team>`")
+			if !vaultCommandIdentifier(teamID) {
+				return localArgumentError("team must be a valid account identifier")
+			}
+			if err := confirmPermanent(command, "Delete every variable of team "+teamID+" and make a new key?", teamName(command, teamID)); err != nil {
+				return err
 			}
 			manager, err := envDependenciesOf(command.Context()).passwordVault(command)
 			if err != nil {
@@ -152,9 +149,11 @@ func addVaultScopeCommands(root *cobra.Command) {
 			return writeVaultMutationResult(command, map[string]any{"team": teamID, "reset": true}, fmt.Sprintf("Deleted every variable of team %s and made a new key.", teamID))
 		},
 	}
-	reset.Flags().String("confirm", "", "exact confirmation phrase: RESET ENV TEAM <team>")
 	for _, command := range []*cobra.Command{create, grant, teamRotate, revoke, reset} {
 		command.Flags().Bool("json", false, "print JSON")
+	}
+	for _, command := range []*cobra.Command{teamRotate, revoke, reset} {
+		addYesFlag(command)
 	}
 	team.AddCommand(create, grant, teamRotate, revoke, reset)
 	root.AddCommand(team)
@@ -487,9 +486,8 @@ func runVaultTeamRotate(command *cobra.Command, teamID string) error {
 	if !vaultCommandIdentifier(teamID) {
 		return localArgumentError("team must be a valid account identifier")
 	}
-	confirmation, _ := command.Flags().GetString("confirm")
-	if confirmation != "ROTATE ENV TEAM "+teamID {
-		return localArgumentError("team rotation requires --confirm `ROTATE ENV TEAM <team>`")
+	if err := confirmMutation(command, "", "Replace the key of team "+teamID+"? Its variables stay."); err != nil {
+		return err
 	}
 	manager, err := envDependenciesOf(command.Context()).passwordVault(command)
 	if err != nil {
@@ -504,18 +502,12 @@ func runVaultTeamRotate(command *cobra.Command, teamID string) error {
 	return writeVaultMutationResult(command, map[string]any{"team": teamID, "rotated": true, "values_preserved": true}, fmt.Sprintf("Replaced team %s's key. Its variables stay.", teamID))
 }
 
-func runVaultTeamRevoke(command *cobra.Command, teamID string, remove []string, totalLoss bool, confirmation string) error {
+func runVaultTeamRevoke(command *cobra.Command, teamID string, remove []string, totalLoss bool) error {
 	if !vaultCommandIdentifier(teamID) {
 		return localArgumentError("team must be a valid account identifier")
 	}
-	if totalLoss {
-		if len(remove) != 0 || confirmation != "RESET ENV TEAM "+teamID {
-			return localArgumentError("--total-loss requires --confirm `RESET ENV TEAM <team>` and no --remove flags")
-		}
-	} else {
-		if confirmation != "ROTATE ENV TEAM "+teamID {
-			return localArgumentError("team revoke requires --confirm `ROTATE ENV TEAM <team>`")
-		}
+	if totalLoss && len(remove) != 0 {
+		return localArgumentError("--total-loss takes no --remove flags")
 	}
 	seen := make(map[string]struct{}, len(remove))
 	for _, accountID := range remove {
@@ -526,6 +518,13 @@ func runVaultTeamRevoke(command *cobra.Command, teamID string, remove []string, 
 			return localArgumentError("an account may be removed only once")
 		}
 		seen[accountID] = struct{}{}
+	}
+	if totalLoss {
+		if err := confirmPermanent(command, "Delete every variable of team "+teamID+" and make a new key?", teamName(command, teamID)); err != nil {
+			return err
+		}
+	} else if err := confirmMutation(command, "", fmt.Sprintf("Replace the key of team %s and leave %d member(s) out?", teamID, len(remove))); err != nil {
+		return err
 	}
 	manager, err := envDependenciesOf(command.Context()).passwordVault(command)
 	if err != nil {

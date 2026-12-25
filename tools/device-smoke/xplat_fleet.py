@@ -236,7 +236,7 @@ def pair(dev, kind):
             if attempt or 'unfinished earlier enrollment' not in done.text:
                 break
             host = dev.run(['hostname']).text.strip()  # a half-finished enrollment of an earlier try is discarded first
-            dev.pb('reset', '--confirmation', 'RESET PAPERBOAT', '--hostname', host, '--enrollment-token-file', token_file, '--json')
+            dev.pb('reset', '--yes', '--enrollment-token-file', token_file, '--json')
         raise AssertionError('%s pair failed: %s' % (dev.name, done.text[-300:] + done.errtext[-300:]))
     finally:
         dev.remove(token_file)
@@ -261,7 +261,7 @@ def install(dev, binary):
 
 def uninstall(dev):
     host = dev.run(['hostname']).text.strip()
-    done = dev.pb('uninstall', '--confirmation', 'UNINSTALL PAPERBOAT', '--hostname', host, '--json', timeout=300)
+    done = dev.pb('uninstall', '--yes', '--json', timeout=300)
     value = json.loads(done.text.strip().splitlines()[-1])
     assert value.get('ok'), 'uninstall failed: ' + done.text[-300:] + done.errtext[-300:]
 

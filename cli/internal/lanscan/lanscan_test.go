@@ -191,6 +191,32 @@ func TestMergeFiltersAndBounds(t *testing.T) {
 	}
 }
 
+func TestLookupFindsOnlyOwnNetworkHosts(t *testing.T) {
+	mac, _ := net.ParseMAC("aa:bb:cc:dd:ee:01")
+	own := []netip.Prefix{netip.MustParsePrefix("192.168.1.5/24")}
+	nas, far := netip.MustParseAddr("192.168.1.20"), netip.MustParseAddr("10.0.0.20")
+	rows := []neighbor{{far, mac}}
+	greeted := 0
+	table := func() ([]neighbor, error) { return rows, nil }
+	answer := func(_ context.Context, target netip.Addr) error {
+		greeted++
+		rows = append(rows, neighbor{target, mac})
+		return nil
+	}
+	for target, want := range map[netip.Addr]string{nas: "aa:bb:cc:dd:ee:01", far: "", netip.MustParseAddr("192.168.1.5"): ""} {
+		if got, err := lookup(context.Background(), target, own, table, answer); err != nil || got != want {
+			t.Errorf("%s: %q %v, want %q", target, got, err, want)
+		}
+	}
+	if greeted != 1 {
+		t.Errorf("greeted %d hosts, want only the one not yet in the table", greeted)
+	}
+	silent := netip.MustParseAddr("192.168.1.21")
+	if got, err := lookup(context.Background(), silent, own, table, func(context.Context, netip.Addr) error { return nil }); err != nil || got != "" {
+		t.Errorf("a host that is off: %q %v", got, err)
+	}
+}
+
 func TestWarmTargetsBounds(t *testing.T) {
 	small := warmTargets([]netip.Prefix{netip.MustParsePrefix("192.168.1.10/24")})
 	if len(small) != 253 || slices.Contains(small, netip.MustParseAddr("192.168.1.10")) || slices.Contains(small, netip.MustParseAddr("192.168.1.0")) || slices.Contains(small, netip.MustParseAddr("192.168.1.255")) {

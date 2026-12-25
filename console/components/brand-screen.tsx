@@ -2,19 +2,35 @@ import Link from "next/link"
 import { Logo } from "@/components/logo"
 
 /** Full-screen brand page (CLI approval, sign-in failed): the brand-bar gradient, logo top left. */
-export function BrandScreen({ children }: { children: React.ReactNode }) {
+export function BrandScreen({
+  home = true,
+  children,
+}: {
+  /** False: the logo is no link, for a screen over a page that must stay. */ home?: boolean
+  children: React.ReactNode
+}) {
+  const lockup = (
+    <>
+      <Logo className="h-[18px]" />
+      <span className="font-heading text-[18px] leading-none font-medium tracking-[-0.025em]">paperboat</span>
+    </>
+  )
+  const corner = "absolute top-6 left-6 flex items-center gap-3"
   return (
     <main className="brand-bar min-h-svh text-white">
       {/* .brand-bar makes its children position: relative (for its texture), so the layers live in one. */}
       <div className="flex min-h-svh flex-col items-center justify-center px-6 py-24">
-        <Link
-          href="/"
-          aria-label="Paperboat home"
-          className="absolute top-6 left-6 flex items-center gap-3 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-white/50"
-        >
-          <Logo className="h-[18px]" />
-          <span className="font-heading text-[18px] leading-none font-medium tracking-[-0.025em]">paperboat</span>
-        </Link>
+        {home ? (
+          <Link
+            href="/"
+            aria-label="Paperboat home"
+            className={`${corner} rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-white/50`}
+          >
+            {lockup}
+          </Link>
+        ) : (
+          <div className={corner}>{lockup}</div>
+        )}
         <div className="flex w-full max-w-md flex-col gap-6">{children}</div>
       </div>
     </main>
@@ -39,12 +55,21 @@ export function Heading({ title, text }: { title: string; text: React.ReactNode 
 }
 
 /** A finished request: an icon, what happened and what to do next. */
-export function Outcome({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
+export function Outcome({
+  icon,
+  title,
+  children,
+}: {
+  icon: React.ReactNode
+  title: string
+  children: React.ReactNode
+}) {
   return (
-    <div className="flex flex-col items-center gap-3 text-center">
+    <div className="flex w-full flex-col items-center gap-3 text-center">
       {icon}
       <h1 className="font-heading text-2xl font-semibold tracking-[-0.02em]">{title}</h1>
-      <p className="text-base text-white/75">{children}</p>
+      {/* Full width, so an error's long reference is cut inside it instead of widening the page. */}
+      <p className="w-full text-base text-white/75 [&>span]:justify-center [&>span]:text-white/75">{children}</p>
     </div>
   )
 }

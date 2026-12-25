@@ -1,36 +1,25 @@
 import { expect, test } from "bun:test"
-import { convertBytes, editRecordingRules, formatClock, formatDuration, parseCast, playerClock, recordingNeedsAdmin, recordingNeedsEnv, recordingNeedsViewer, recordingRules, recordingScope, recordingsQuery, recordingWorkspaceFor, recordsSessions, SegmentFramer, startRecording, toBase64 } from "@/lib/recordings"
+import {
+  convertBytes,
+  formatClock,
+  formatDuration,
+  parseCast,
+  playerClock,
+  playerKey,
+  recordingControlSentence,
+  recordingNeedsAdmin,
+  recordingNeedsEnv,
+  recordingNeedsViewer,
+  recordingScope,
+  recordingsQuery,
+  recordingWorkspaceFor,
+  recordsSessions,
+  SegmentFramer,
+  skipPause,
+  startRecording,
+  toBase64,
+} from "@/lib/recordings"
 import { ApiError } from "@/lib/api"
-
-const policy = `{
-  "tags": { "tag:prod": [] },
-  "rules": [
-    { "src": ["role:member"], "dst": ["tag:prod"], "allow": ["terminal", "record"] },
-    { "src": ["role:admin"], "dst": ["machine:*"], "allow": ["recording_view"] }
-  ]
-}`
-
-test("recording rules list each recording action of a rule with its index", () => {
-  expect(recordingRules(policy)).toEqual([
-    { index: 0, action: "record", src: ["role:member"], dst: ["tag:prod"] },
-    { index: 1, action: "recording_view", src: ["role:admin"], dst: ["machine:*"] },
-  ])
-})
-
-test("removing a recording action keeps the rule's other actions and drops a rule left empty", () => {
-  const [record, view] = recordingRules(policy)
-  const kept = JSON.parse(editRecordingRules(policy, { remove: record })!)
-  expect(kept.rules[0].allow).toEqual(["terminal"])
-  const dropped = JSON.parse(editRecordingRules(policy, { remove: view })!)
-  expect(dropped.rules).toHaveLength(1)
-  expect(dropped.tags).toEqual({ "tag:prod": [] })
-})
-
-test("adding a recording rule appends it; a file with comments is never rewritten", () => {
-  const added = JSON.parse(editRecordingRules(policy, { add: { action: "record", src: "*", dst: "tag:prod" } })!)
-  expect(added.rules.at(-1)).toEqual({ src: ["*"], dst: ["tag:prod"], allow: ["record"] })
-  expect(editRecordingRules(`// mine\n${policy}`, { add: { action: "record", src: "*", dst: "tag:prod" } })).toBeUndefined()
-})
 
 test("an asciicast v2 recording parses into timed output and resize events", () => {
   const cast = parseCast(
@@ -80,16 +69,27 @@ test("the segment framer splits length-prefixed files across frames and refuses 
   expect(framer.push(0, stream.slice(0, 6))).toEqual([])
   expect(framer.pending).toBe(true)
   const done = framer.push(6, stream.slice(6))
-  expect(done.map((f) => Array.from(f))).toEqual([[1, 1, 1], [2, 2, 2, 2, 2]])
+  expect(done.map((f) => Array.from(f))).toEqual([
+    [1, 1, 1],
+    [2, 2, 2, 2, 2],
+  ])
   expect(framer.pending).toBe(false)
   expect(() => framer.push(0, stream)).toThrow()
   expect(toBase64(new Uint8Array([255, 0, 1]))).toBe("/wAB")
 })
 
 test("byte fields convert between the server's base64 and the vault's base64url, other strings untouched", () => {
-  const server = { team_id: "t+/", viewers: [{ account_id: "a", sharing_public_key: "+/8=" }], viewer_key: { generation: 1, sealed: "ab+/" } }
+  const server = {
+    team_id: "t+/",
+    viewers: [{ account_id: "a", sharing_public_key: "+/8=" }],
+    viewer_key: { generation: 1, sealed: "ab+/" },
+  }
   const vault = convertBytes(server, "url")
-  expect(vault).toEqual({ team_id: "t+/", viewers: [{ account_id: "a", sharing_public_key: "-_8" }], viewer_key: { generation: 1, sealed: "ab-_" } })
+  expect(vault).toEqual({
+    team_id: "t+/",
+    viewers: [{ account_id: "a", sharing_public_key: "-_8" }],
+    viewer_key: { generation: 1, sealed: "ab-_" },
+  })
   expect(convertBytes(vault, "std")).toEqual(server)
 })
 
@@ -109,10 +109,12 @@ test("recordsSessions reads the parsed policy, not its text", () => {
   }`
   expect(recordsSessions(odd)).toBe(true)
   // A commented-out rule and a deny are not rules that record; the old text match took the comment for one.
-  expect(recordsSessions(`{
+  expect(
+    recordsSessions(`{
     // "allow": ["record"]
     "rules": [{"src": ["*"], "dst": ["machine:*"], "deny": ["record"]}]
-  }`)).toBe(false)
+  }`),
+  ).toBe(false)
   expect(recordsSessions(`{"rules": [{"src": ["*"], "dst": ["machine:*"], "allow": ["recording_view"]}]}`)).toBe(false)
 })
 
@@ -122,10 +124,13 @@ test("starting a recording with no ENV vault refuses with the ENV sentence and m
   // The team has no recording key and its one viewer has no ENV vault, so the key cannot be made.
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     requests.push(`${init?.method ?? "GET"} ${String(input)}`)
-    return new Response(JSON.stringify({ data: { key: null, manual_start: "anyone", viewers: [{ account_id: "usr_1", has_grant: false }] } }), { status: 200, headers: { "content-type": "application/json" } })
+    return new Response(
+      JSON.stringify({ data: { key: null, can_create: true, viewers: [{ account_id: "usr_1", has_grant: false }] } }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    )
   }) as typeof fetch
   try {
-    await expect(startRecording(async () => "recording_unavailable", "team-1")).rejects.toThrow(recordingNeedsEnv)
+    await expect(startRecording(async () => "recording_key_unavailable", "team-1")).rejects.toThrow(recordingNeedsEnv)
     expect(requests.every((request) => request.startsWith("GET "))).toBe(true)
   } finally {
     globalThis.fetch = realFetch
@@ -134,9 +139,12 @@ test("starting a recording with no ENV vault refuses with the ENV sentence and m
 
 test("a team where nobody may replay says so, not that ENV is missing", async () => {
   const realFetch = globalThis.fetch
-  globalThis.fetch = (async () => Response.json({ data: { key: null, viewers: [], manual_start: "anyone" } })) as unknown as typeof fetch
+  globalThis.fetch = (async () =>
+    Response.json({ data: { key: null, can_create: true, viewers: [] } })) as unknown as typeof fetch
   try {
-    await expect(startRecording(async () => "recording_unavailable", "team-1")).rejects.toThrow(recordingNeedsViewer)
+    await expect(startRecording(async () => "recording_key_unavailable", "team-1")).rejects.toThrow(
+      recordingNeedsViewer,
+    )
   } finally {
     globalThis.fetch = realFetch
   }
@@ -159,7 +167,9 @@ test("the recordings query asks the server for one kind and keys it apart", asyn
   try {
     for (const kind of [undefined, "exec"] as const) {
       const options = recordingsQuery("t1", "m1", 2, kind)
-      await (options.queryFn as (context: { signal: AbortSignal }) => Promise<unknown>)({ signal: new AbortController().signal })
+      await (options.queryFn as (context: { signal: AbortSignal }) => Promise<unknown>)({
+        signal: new AbortController().signal,
+      })
     }
   } finally {
     globalThis.fetch = realFetch
@@ -187,12 +197,82 @@ test("a member who cannot make the team's first key is told who can", async () =
   const refused = async () => {
     throw new ApiError(403, "recording_forbidden", "The team's policy does not let you do this.")
   }
-  await expect(startRecording(async () => "recording_unavailable", "team-1", refused)).rejects.toThrow(recordingNeedsAdmin)
+  await expect(startRecording(async () => "recording_key_unavailable", "team-1", refused)).rejects.toThrow(
+    recordingNeedsAdmin,
+  )
 })
 
 test("a team whose key cannot be read (suspended) answers with the machine's refusal", async () => {
   const gone = async () => {
     throw new ApiError(404, "recording_not_found", "The recording or team is unavailable.")
   }
-  expect(await startRecording(async () => "recording_unavailable", "team-1", gone)).toBe("recording_unavailable")
+  expect(await startRecording(async () => "recording_key_unavailable", "team-1", gone)).toBe(
+    "recording_key_unavailable",
+  )
+})
+
+test("each refusal of the machine has its own sentence, and a personal machine's never names a team", async () => {
+  const codes = [
+    "recording_unavailable",
+    "recording_storage_failed",
+    "recording_policy_pending",
+    "recording_off",
+    "recording_key_unverified",
+    "recording_owner_only",
+    "recording_forbidden",
+    "team_plan_required",
+    "recording_key_unavailable",
+  ]
+  const sentences = codes.map(recordingControlSentence)
+  expect(new Set(sentences).size).toBe(codes.length)
+  for (const code of [
+    "recording_unavailable",
+    "recording_storage_failed",
+    "recording_policy_pending",
+    "recording_key_unverified",
+    "recording_owner_only",
+    "recording_key_unavailable",
+  ])
+    expect(recordingControlSentence(code)).not.toMatch(/team/i)
+  // A refusal no key can fix is answered as it is.
+  const ensure = async () => {
+    throw new Error("asked for a key")
+  }
+  expect(await startRecording(async () => "recording_owner_only", "team-1", ensure)).toBe("recording_owner_only")
+  await expect(startRecording(async () => "recording_key_unavailable", undefined, ensure)).rejects.toThrow(
+    recordingNeedsAdmin,
+  )
+})
+
+test("asking to record a terminal that is already recorded is no error", async () => {
+  expect(await startRecording(async () => "recording_active", "team-1")).toBeUndefined()
+})
+
+test("a replay skips what is left of a pause after two seconds", () => {
+  const events = [1, 2, 60, 61].map((time) => ({ time, code: "o" as const, data: "x" }))
+  expect(skipPause(events, 2, 3.9)).toBe(3.9)
+  expect(skipPause(events, 2, 4)).toBe(60)
+  expect(skipPause(events, 3, 60.5)).toBe(60.5)
+  expect(skipPause([{ time: 30, code: "o", data: "x" }], 0, 2)).toBe(30) // a pause at the start
+  expect(skipPause(events, 4, 90)).toBe(90) // nothing follows
+})
+
+test("the player's keys, and where they are left alone", () => {
+  const press = (key: string, inside: string[] = [], more = {}) =>
+    playerKey({
+      key,
+      target: { closest: (where: string) => (inside.some((one) => where.includes(one)) ? {} : null) },
+      ...more,
+    } as unknown as KeyboardEvent)
+  expect(press(" ")).toEqual({ toggle: true })
+  expect(press("ArrowLeft")).toEqual({ move: -5 })
+  expect(press("ArrowRight", ["button"])).toEqual({ move: 5 })
+  expect(press(">")).toEqual({ faster: true })
+  expect(press("<")).toEqual({ faster: false })
+  expect(press(" ", ["button"])).toBeUndefined() // the button acts itself
+  expect(press(" ", [], { repeat: true })).toBeUndefined()
+  expect(press("ArrowRight", ["textarea"])).toBeUndefined()
+  expect(press(" ", ['[role="dialog"]'])).toBeUndefined()
+  expect(press("ArrowRight", [], { metaKey: true })).toBeUndefined()
+  expect(press("a")).toBeUndefined()
 })

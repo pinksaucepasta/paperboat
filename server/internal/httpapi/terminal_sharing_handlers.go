@@ -6,6 +6,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"net/http"
 )
 
@@ -112,6 +113,10 @@ func terminalSessionSharing(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, 404, "terminal_session_not_found", "Terminal session was not found.")
 			return
 		}
+		if errors.Is(err, teams.ErrSSORequired) {
+			writeWorkspaceError(w, r, workspace.ErrSSORequired)
+			return
+		}
 		if err != nil {
 			writeError(w, r, 500, "internal_error", "Terminal sharing could not be loaded.", err)
 			return
@@ -180,6 +185,8 @@ func terminalSessionRemoveParticipant(service *usermachines.Service) http.Handle
 }
 func writeTerminalSharingMutation(w http.ResponseWriter, r *http.Request, item usermachines.SharedTerminalSession, err error) {
 	switch {
+	case errors.Is(err, teams.ErrSSORequired):
+		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case errors.Is(err, teams.ErrForbidden):
 		writeError(w, r, 403, "forbidden", "Only the terminal session owner can change sharing.")
 	case errors.Is(err, teams.ErrConflict):

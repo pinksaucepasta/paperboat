@@ -11,4 +11,5 @@ export const phoneSystem = ({ platform, phone }: PhoneMachine) =>
   [platform && formatPlatform(platform), phone.os_version].filter(Boolean).join(" ")
 
 /** "3 files": what machines hold until the phone collects it. */
-export const waitingFiles = ({ phone }: PhoneMachine) => `${phone.waiting_files} ${phone.waiting_files === 1 ? "file" : "files"}`
+export const waitingFiles = ({ phone }: PhoneMachine) =>
+  `${phone.waiting_files} ${phone.waiting_files === 1 ? "file" : "files"}`

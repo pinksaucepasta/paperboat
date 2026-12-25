@@ -28,7 +28,7 @@ ENV = dev_targets.smoke_environment(dev_targets.load())
 
 # check id -> the fixtures it needs (names of the verifiers below)
 NEEDS = {
-    'config-team-default': ['operator_session', 'config_repo', 'team_admin', 'team_plan', 'fixture_host'],
+    'config-team-rule': ['operator_session', 'team_admin', 'team_plan', 'fixture_host'],
     'free-plan': ['free_session', 'free_plan', 'fixture_host'],
     'team-business': ['operator_session', 'team_members', 'team_plan', 's3_keys', 'fixture_host'],
     'ssh-rsync': ['windows_rsync'],
@@ -38,14 +38,14 @@ NEEDS = {
     'console-invite-mail': ['console_tools', 'operator_session', 'team_admin'],
     'console-recording-replay': ['console_tools', 'fixture_host'],
     # console_pages.py: throwaway accounts and containers; the two read-only or fleet rows use the smoke team owner's session
-    **{check: ['console_tools', 'fixture_host'] for check in ('console-account', 'console-account-delete', 'console-previews', 'console-tunnels',
+    **{check: ['console_tools', 'fixture_host'] for check in ('console-account', 'console-account-delete', 'console-temporaries', 'console-tunnels',
        'console-files', 'console-team', 'console-env', 'console-config-sync', 'console-terminal', 'console-access-login')},
     **{check: ['console_tools'] for check in ('console-site', 'console-announcements', 'admin-panel')},
     'console-public': ['console_tools', 'operator_session'],
     'console-terminal-fleet': ['console_tools', 'operator_session'],
     # browser_links.py: a throwaway Free account and container; the browsers run on the fixture host through every edge
     **{check: ['console_tools', 'fixture_host', 'edge_addresses'] for check in ('browser-tunnel-signed-out', 'browser-tunnel-owner',
-       'browser-preview-signed-out', 'browser-preview-owner', 'browser-console-status')},
+       'browser-temporary-signed-out', 'browser-temporary-owner', 'browser-console-status')},
     # recipe_checks.py: throwaway console accounts and containers; the clean real machines are optional (their rows are NOT RUN without)
     **{check: ['console_tools', 'fixture_host'] for check in recipe_checks.CHECKS + account_rows.CHECKS},
     'billing-console': ['console_tools', 'workspace_db'],
@@ -62,10 +62,10 @@ NEEDS = {
     **{check: ['console_tools', 'fixture_host'] for check in ('policy-capabilities', 'policy-cli', 'policy-token','machine-tags', 'policy-team', 'tunnel-route-rules',
                                                               'tunnel-create', 'tunnel-origin', 'tunnel-origin-proxies')},
     'tunnel-ip-rules': ['console_tools', 'fixture_host', 'observer_host'],
-    'preview-ip-rules': ['console_tools', 'fixture_host', 'observer_host'],
+    'temporary-ip-rules': ['console_tools', 'fixture_host', 'observer_host'],
 }
 # the same checks run from windows_checks.py (the device is the machine): no Docker host, no Free fixture
-NEEDS_WINDOWS = {'ssh-rsync': ['windows_rsync'], 'config-team-default': ['operator_session', 'config_repo', 'team_admin', 'team_plan'],
+NEEDS_WINDOWS = {'ssh-rsync': ['windows_rsync'], 'config-team-rule': ['operator_session', 'team_admin', 'team_plan'],
                  'team-business': ['operator_session', 'team_members', 'team_plan']}
 FIX_ACCOUNTS = 'tools/device-smoke/README.md "Fixtures"'
 
@@ -117,17 +117,6 @@ def free_plan():
         return None
     return 'the Free fixture account is not a plain Free account (%s). Fix: the account must never subscribe; if it did, create a new one (%s)' % (
         'HTTP %s' % status if status != 200 else 'state=%s seats=%s' % (data.get('state'), data.get('seats_bought')), FIX_ACCOUNTS)
-
-
-def config_repo():
-    repo = setting('SMOKE_CONFIG_REPO')
-    if not repo:
-        return 'SMOKE_CONFIG_REPO is not set. Fix: connect a private GitHub config repository to the smoke team owner and set it (%s)' % FIX_ACCOUNTS
-    status, body = console('SMOKE_OPERATOR_STATE', 'GET', '/v1/config-repositories')
-    items = body.get('data', {}).get('items', []) if status == 200 and isinstance(body, dict) else []
-    if not any(i.get('provider') == 'github' and i.get('display_name') == repo and i.get('state') == 'active' for i in items):
-        return 'the config repository %s is not connected as an active GitHub repository of the operator account. Fix: console Config > Add repository, or POST /v1/config-repositories (%s)' % (repo, FIX_ACCOUNTS)
-    return None
 
 
 def team_json():
@@ -280,7 +269,7 @@ def observer_host():
     return None
 
 
-VERIFIERS = {f.__name__: f for f in (edge_addresses, operator_api, stripe_sandbox_key,observer_host,workspace_db, team_plan, operator_session, free_session, free_plan, config_repo, team_admin, team_members,
+VERIFIERS = {f.__name__: f for f in (edge_addresses, operator_api, stripe_sandbox_key,observer_host,workspace_db, team_plan, operator_session, free_session, free_plan, team_admin, team_members,
                                       s3_keys, fixture_host, windows_rsync, console_tools, operator_password)}
 
 

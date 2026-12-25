@@ -21,8 +21,7 @@
   const get = async (path) => (await (await fetch(`/api/v1/${path}`)).json()).data
   const dialog = () => document.querySelector("[role=dialog]")
   const note = () => dialog()?.querySelector("[data-new-machine-access]")
-  const radio = (name) =>
-    [...document.querySelectorAll("[role=menuitemradio]")].find((r) => r.textContent.includes(name))
+  const radio = (name) => [...document.querySelectorAll("[role=option]")].find((r) => r.textContent.includes(name))
 
   const workspaces = (await get("workspaces")).items
   const team = workspaces.find((w) => w.kind === "team")
@@ -51,7 +50,13 @@
     // The destination is a dropdown ("Workspace") of the dialog; its items live outside the dialog's own element.
     const press = (element) => {
       for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"])
-        element.dispatchEvent(new (type.startsWith("pointer") ? PointerEvent : MouseEvent)(type, { bubbles: true, button: 0, pointerType: "mouse" }))
+        element.dispatchEvent(
+          new (type.startsWith("pointer") ? PointerEvent : MouseEvent)(type, {
+            bubbles: true,
+            button: 0,
+            pointerType: "mouse",
+          }),
+        )
       element.click()
     }
     const choose = async (name) => {

@@ -11,7 +11,9 @@ import (
 type LocalIdentity struct {
 	MachineID string `json:"machine_id"` // "" while not enrolled
 	SignedIn  bool   `json:"signed_in"`
-	Sessions  bool   `json:"sessions"` // a sessions owner (pb daemon __sessions) serves this login user
+	// Registered: this computer holds a registration with a server, also one that cannot be read or used now.
+	Registered bool `json:"registered"`
+	Sessions   bool `json:"sessions"` // a sessions owner (pb daemon __sessions) serves this login user
 }
 
 func (i LocalIdentity) Validate() error {

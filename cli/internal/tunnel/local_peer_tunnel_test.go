@@ -76,9 +76,9 @@ func TestLocalPeerOfflineTerminalRequestCarriesNoCredential(t *testing.T) {
 	if err := request.Validate(time.Now()); err != nil {
 		t.Fatalf("the daemon refuses the offline terminal request: %v", err)
 	}
-	preview := request
-	preview.Consumer = "private_preview"
-	if err := preview.Validate(time.Now()); err == nil {
+	leased := request
+	leased.Consumer = "private_tunnel"
+	if err := leased.Validate(time.Now()); err == nil {
 		t.Fatal("a consumer that may not start offline passed validation")
 	}
 }
