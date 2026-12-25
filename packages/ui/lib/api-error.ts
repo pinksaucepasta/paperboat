@@ -21,5 +21,13 @@ export class ApiError extends Error {
   readonly requestId?: string
 }
 
+/** Whether a read is tried again: two more tries, except for what will not change on retry (a refusal, a service the server has not set up). */
+export const worthRetrying = (failures: number, error: unknown) =>
+  failures < 2 &&
+  !(
+    error instanceof ApiError &&
+    ((error.status >= 400 && error.status < 500) || error.code.endsWith("_not_configured"))
+  )
+
 /** A refusal retrying cannot fix, whose sentence the page shows instead of "Couldn't load": a 403. */
 export const isFinalRefusal = (error: unknown): error is ApiError => error instanceof ApiError && error.status === 403

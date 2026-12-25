@@ -9,6 +9,7 @@ import { ActionMenu } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
+import { idempotencyKey } from "@/lib/request"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
 
@@ -92,7 +93,7 @@ function Open({ problem }: { problem: Problem }) {
       operatorAction(
         "POST",
         `/v1/admin/problems/${encodeURIComponent(problem.problem_id)}/mute`,
-        { target: problem.problem_id, key: crypto.randomUUID() },
+        { target: problem.problem_id, key: idempotencyKey() },
         { hours },
       ),
     onSuccess: () => client.invalidateQueries({ queryKey: ["installation-problems"] }),

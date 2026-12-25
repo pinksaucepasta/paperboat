@@ -36,6 +36,19 @@ test("without storage it never reloads, so it cannot loop", async () => {
   expect(reloads()).toBe(0)
 })
 
+test("offline it never reloads: the page would be lost", async () => {
+  const reloads = browser()
+  const online = Object.getOwnPropertyDescriptor(navigator, "onLine")
+  Object.defineProperty(navigator, "onLine", { value: false, configurable: true })
+  try {
+    await expect(orReload(gone)()).rejects.toThrow("file gone")
+  } finally {
+    if (online) Object.defineProperty(navigator, "onLine", online)
+    else Reflect.deleteProperty(navigator, "onLine")
+  }
+  expect(reloads()).toBe(0)
+})
+
 test("a part that loads is passed on, and a failed fetch ahead is quiet", async () => {
   const reloads = browser()
   expect(await orReload(() => Promise.resolve("part"))()).toBe("part")

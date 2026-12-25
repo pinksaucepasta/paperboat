@@ -9,6 +9,7 @@ import { OneTimeSecret, type Secret } from "@/components/one-time-secret"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { ApiError, useApiQuery, type Data } from "@/lib/api"
+import { idempotencyKey } from "@/lib/request"
 
 /** What ActionDialog opens, loaded with the first opening. */
 export function ActionDialogBox<R>({
@@ -61,7 +62,7 @@ function Body<R>({ busy, setBusy, hold, close, ...props }: BodyProps<R>) {
   const [reason, setReason] = useState("")
   const [note, setNote] = useState("")
   const [typed, setTyped] = useState("")
-  const [key, setKey] = useState(() => crypto.randomUUID())
+  const [key, setKey] = useState(() => idempotencyKey())
   const [error, setError] = useState<Error>()
   const [once, setOnce] = useState<{ result: R; secrets: Secret[] }>()
   const why = reason.trim()
@@ -122,7 +123,7 @@ function Body<R>({ busy, setBusy, hold, close, ...props }: BodyProps<R>) {
       <form
         onSubmit={submit}
         // Changed input after a failure is another action: the server refuses one key for two inputs.
-        onChange={() => error && setKey(crypto.randomUUID())}
+        onChange={() => error && setKey(idempotencyKey())}
         aria-busy={busy}
         className="flex flex-col gap-4"
         data-action-dialog
