@@ -50,6 +50,34 @@ func TestStreamingHeadersDoNotLiftTheRequestTimeoutOnOrdinaryRoutes(t *testing.T
 	}
 }
 
+// Variables may arrive over a slow line: the body is read past the request timeout and the server's ReadTimeout.
+func TestVariablesOutliveTheRequestTimeout(t *testing.T) {
+	const short = 100 * time.Millisecond
+	server := httptest.NewUnstartedServer(timeout(short, slog.New(slog.NewTextHandler(io.Discard, nil)), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if body, err := io.ReadAll(r.Body); err != nil || string(body) != "slow" {
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	})))
+	server.Config.ReadTimeout = short
+	server.Start()
+	defer server.Close()
+	for path, want := range map[string]bool{"/v1/environment/scopes/personal/account_a/records": true, "/v1/environment/teams/team_a/rotate": true, "/v1/environment/scopes": false} {
+		body, writer := io.Pipe()
+		go func() {
+			time.Sleep(4 * short)
+			_, _ = io.WriteString(writer, "slow")
+			_ = writer.Close()
+		}()
+		response, err := http.Post(server.URL+path, "application/json", body)
+		if err == nil {
+			_ = response.Body.Close()
+		}
+		if got := err == nil && response.StatusCode == http.StatusOK; got != want {
+			t.Errorf("%s: a slow body was read: %v, want %v", path, got, want)
+		}
+	}
+}
+
 // A streaming route keeps its request context and its response past the server's ReadTimeout,
 // which applies to every other request on the connection.
 func TestStreamingRouteOutlivesServerReadTimeout(t *testing.T) {

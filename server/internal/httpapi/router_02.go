@@ -53,6 +53,10 @@ func timeout(duration time.Duration, logger *slog.Logger, next http.Handler) htt
 		if r.URL.Path == githubCallbackPath {
 			limit = max(limit, githubConnectTimeout)
 		}
+		if vaultBodyLimit(r.URL.Path) > 0 {
+			limit = max(limit, vaultBodyTime)
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(limit)) // past the server-wide ReadTimeout
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), limit)
 		defer cancel()
 
@@ -144,13 +148,25 @@ func acceptsEventStream(r *http.Request) bool {
 	return false
 }
 
+// vaultBodyTime is how long a request that carries a place's variables may take: the largest fits at 2.5 Mbit/s.
+const vaultBodyTime = 5 * time.Minute
+
+// vaultBodyLimit is the body limit of a route that carries a place's variables, 0 for every other route.
+func vaultBodyLimit(path string) int64 {
+	switch {
+	case strings.HasPrefix(path, "/v1/environment/teams/") && strings.HasSuffix(path, "/rotate"):
+		return int64(environment.MaximumVaultTeamRotateBodyBytes())
+	case strings.HasPrefix(path, "/v1/environment/scopes/") && strings.HasSuffix(path, "/records"), strings.HasPrefix(path, "/v1/environment/rotate-personal/"):
+		return environment.MaximumVaultRecordsBodyBytes
+	}
+	return 0
+}
+
 func bodyLimit(limit int64, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestLimit := limit
-		if strings.HasPrefix(r.URL.Path, "/v1/environment/teams/") && strings.HasSuffix(r.URL.Path, "/rotate") {
-			requestLimit = int64(environment.MaximumVaultTeamRotateBodyBytes())
-		} else if strings.HasPrefix(r.URL.Path, "/v1/environment/scopes/") && strings.HasSuffix(r.URL.Path, "/records") || strings.HasPrefix(r.URL.Path, "/v1/environment/rotate-personal/") {
-			requestLimit = environment.MaximumVaultRecordsBodyBytes
+		if vault := vaultBodyLimit(r.URL.Path); vault > 0 {
+			requestLimit = vault
 		} else if strings.HasPrefix(r.URL.Path, "/v1/environment-") || strings.Contains(r.URL.Path, "/environment-manifests/") {
 			requestLimit = 3 << 20
 		} else if strings.HasPrefix(r.URL.Path, "/v1/environment/") {

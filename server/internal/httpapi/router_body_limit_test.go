@@ -54,6 +54,18 @@ func TestBodyLimitAllowsLargeEnvironmentRotationAndRetainsDefault(t *testing.T) 
 			wantStatus: http.StatusNoContent,
 		},
 		{
+			name:       "a_full_place_of_variables",
+			path:       "/v1/environment/scopes/personal/account_a/records",
+			bodySize:   environment.MaximumVaultRecordsBodyBytes,
+			wantStatus: http.StatusNoContent,
+		},
+		{
+			name:       "a_full_place_of_variables_under_a_new_key",
+			path:       "/v1/environment/rotate-personal/operation_a/scopes",
+			bodySize:   environment.MaximumVaultRecordsBodyBytes,
+			wantStatus: http.StatusNoContent,
+		},
+		{
 			name:       "recording_key_grants_fit_a_thousand_viewers",
 			path:       "/v1/teams/team_a/recording-key/grants",
 			bodySize:   4 << 20,

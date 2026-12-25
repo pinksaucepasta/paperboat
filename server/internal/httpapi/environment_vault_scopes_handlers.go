@@ -4,7 +4,6 @@ import (
 	"context"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"net/http"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 )
@@ -99,9 +98,6 @@ func vaultScopePrincipal(w http.ResponseWriter, r *http.Request) (string, bool) 
 	}
 	return p.User.ID, true
 }
-
-// vaultTeamRotateReadTime bounds reading one team rotate body (~69 MiB at 2 Mbit/s fits).
-const vaultTeamRotateReadTime = 5 * time.Minute
 
 // vaultTeamRotateSlot admits one team rotate decode per server process at a time.
 var vaultTeamRotateSlot = make(chan struct{}, 1)
@@ -219,10 +215,8 @@ func environmentVaultTeamHandler(service environmentVaultScopesAPI, operation st
 			if !requireTeamWorkspaceTarget(w, r, team) {
 				return
 			}
-			// A 10,000-member rotate is up to ~69 MiB: give this route its own body bound and read time
-			// (the server-wide ReadTimeout is 15s), and admit one at a time to bound decode memory.
+			// A 10,000-member rotate is up to ~84 MiB: admit one at a time to bound decode memory.
 			limitEnvironmentJSON(w, r, int64(environment.MaximumVaultTeamRotateBodyBytes()))
-			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(vaultTeamRotateReadTime))
 			select {
 			case vaultTeamRotateSlot <- struct{}{}:
 				defer func() { <-vaultTeamRotateSlot }()
