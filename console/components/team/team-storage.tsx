@@ -21,8 +21,8 @@ import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
 /**
- * Team → Storage: the team's own S3-compatible bucket, where machines archive their terminal recordings. Owners and admins
- * change it. The access key is stored encrypted and never shown; saving checks the bucket and names the step that fails.
+ * Team → Storage: the team's own S3-compatible bucket, for terminal recordings and files that wait for an offline machine.
+ * Owners and admins change it. The access key is stored encrypted and never shown; saving checks the bucket and names the step that fails.
  */
 export function TeamStorage({ team, admin }: { team: string; admin: boolean }) {
   return <Bucket team={team} admin={admin} title="Bucket" />
@@ -69,6 +69,9 @@ function Bucket({ team, admin, title }: { team?: string; admin: boolean; title: 
           ) : undefined
         }
       >
+        <p className="border-b border-divider py-3 text-sm text-muted-foreground" data-storage-holds>
+          For recordings, and files for machines that are offline (up to 30 days).
+        </p>
         {bucket.data === undefined ? (
           <Row label="Bucket">
             <Skeleton className="my-0.5 h-4 w-40" />

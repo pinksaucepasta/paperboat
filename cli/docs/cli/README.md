@@ -12,7 +12,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb access tunnel](pb_access_tunnel.md) | Open private TCP access to a private tunnel route |
 | [pb account](pb_account.md) | Manage your Paperboat account |
 | [pb account bucket](pb_account_bucket.md) | Your own S3-compatible bucket (servers without plans) |
-| [pb account bucket get](pb_account_bucket_get.md) | Show your bucket and its uses |
+| [pb account bucket get](pb_account_bucket_get.md) | Show your bucket |
 | [pb account bucket remove](pb_account_bucket_remove.md) | Disconnect your bucket |
 | [pb account bucket set](pb_account_bucket_set.md) | Connect or change your bucket |
 | [pb account delete](pb_account_delete.md) | Show where to delete your Paperboat account |
@@ -228,7 +228,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team activity export](pb_team_activity_export.md) | Export the team audit log as CSV or JSON lines |
 | [pb team attach](pb_team_attach.md) | Attach or detach an explicitly selected personal resource |
 | [pb team bucket](pb_team_bucket.md) | The team's own S3-compatible bucket (owners and admins) |
-| [pb team bucket get](pb_team_bucket_get.md) | Show the team's bucket and its uses |
+| [pb team bucket get](pb_team_bucket_get.md) | Show the team's bucket |
 | [pb team bucket remove](pb_team_bucket_remove.md) | Disconnect the team's bucket |
 | [pb team bucket set](pb_team_bucket_set.md) | Connect or change the team's bucket |
 | [pb team cancel-invite](pb_team_cancel-invite.md) | Cancel an outstanding invitation |

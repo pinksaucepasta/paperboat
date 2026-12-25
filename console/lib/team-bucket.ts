@@ -5,7 +5,7 @@ import { api, ApiError } from "@/lib/api"
 import type { components } from "@/lib/api-schema"
 
 // A team's or a person's own S3-compatible bucket (contract: shared/teambucket). The server stores the access key encrypted and
-// never returns it; the team chooses what the bucket is for. Only ciphertext ever lands in it.
+// never returns it. Only ciphertext ever lands in it.
 
 export type TeamBucket = components["schemas"]["TeamBucket"]
 export type TeamBucketInput = components["schemas"]["TeamBucketInput"]

@@ -1,6 +1,6 @@
 ## pb account bucket get
 
-Show your bucket and its uses
+Show your bucket
 
 ### Synopsis
 

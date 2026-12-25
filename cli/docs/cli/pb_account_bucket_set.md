@@ -4,7 +4,7 @@ Connect or change your bucket
 
 ### Synopsis
 
-Save your bucket after Paperboat writes, reads back and deletes a small check object in it; a failing step is named and nothing is saved. Give the secret access key on standard input (--secret-access-key-stdin), never as an argument; leave it out to keep the stored key while the endpoint stays the same. Without --use-files, files for your offline machines are not kept.
+Save your bucket after Paperboat writes, reads back and deletes a small check object in it; a failing step is named and nothing is saved. Give the secret access key on standard input (--secret-access-key-stdin), never as an argument; leave it out to keep the stored key while the endpoint stays the same.
 
 JSON output is supported with --json.
 
@@ -30,7 +30,6 @@ pb account bucket set [flags]
       --prefix string             optional folder inside the bucket
       --region string             region of the bucket
       --secret-access-key-stdin   read the secret access key from standard input
-      --use-files                 hold encrypted files for your offline machines
 ```
 
 ### Options inherited from parent commands

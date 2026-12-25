@@ -112,11 +112,11 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, team string) error {
 	return teams.SSOGuardTx(ctx, tx, team, account)
 }
 
-const columns = `endpoint, region, bucket, prefix, path_style, access_key_id, checked_at, use_files`
+const columns = `endpoint, region, bucket, prefix, path_style, access_key_id, checked_at`
 
 func scan(row interface{ Scan(...any) error }) (shared.Config, error) {
 	var c shared.Config
-	err := row.Scan(&c.Endpoint, &c.Region, &c.Bucket, &c.Prefix, &c.PathStyle, &c.AccessKeyID, &c.CheckedAt, &c.UseFiles)
+	err := row.Scan(&c.Endpoint, &c.Region, &c.Bucket, &c.Prefix, &c.PathStyle, &c.AccessKeyID, &c.CheckedAt)
 	return c, err
 }
 
@@ -195,7 +195,7 @@ func (s *Service) put(ctx context.Context, account string, p place, in shared.In
 			return shared.Config{}, err
 		}
 	}
-	next := shared.Config{UseFiles: in.UseFiles, Endpoint: in.Endpoint, Region: in.Region, Bucket: in.Bucket, Prefix: in.Prefix, PathStyle: in.PathStyle,
+	next := shared.Config{Endpoint: in.Endpoint, Region: in.Region, Bucket: in.Bucket, Prefix: in.Prefix, PathStyle: in.PathStyle,
 		AccessKeyID: in.AccessKeyID, CheckedAt: s.now().UTC()}
 	if current != nil && in.SecretAccessKey == "" && sameBucket(*current, next) {
 		return *current, nil // nothing changed: the bucket was already proved
@@ -226,11 +226,11 @@ func (s *Service) put(ctx context.Context, account string, p place, in shared.In
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO `+p.table+`(`+p.column+`,endpoint,region,bucket,prefix,path_style,access_key_id,secret,checked_at,use_files)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+		if _, err := tx.Exec(ctx, `INSERT INTO `+p.table+`(`+p.column+`,endpoint,region,bucket,prefix,path_style,access_key_id,secret,checked_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
  ON CONFLICT(`+p.column+`) DO UPDATE SET endpoint=EXCLUDED.endpoint,region=EXCLUDED.region,bucket=EXCLUDED.bucket,prefix=EXCLUDED.prefix,path_style=EXCLUDED.path_style,
- access_key_id=EXCLUDED.access_key_id,secret=EXCLUDED.secret,checked_at=EXCLUDED.checked_at,use_files=EXCLUDED.use_files,updated_at=now()`,
-			p.id, next.Endpoint, next.Region, next.Bucket, next.Prefix, next.PathStyle, next.AccessKeyID, box, next.CheckedAt, next.UseFiles); err != nil {
+ access_key_id=EXCLUDED.access_key_id,secret=EXCLUDED.secret,checked_at=EXCLUDED.checked_at,updated_at=now()`,
+			p.id, next.Endpoint, next.Region, next.Bucket, next.Prefix, next.PathStyle, next.AccessKeyID, box, next.CheckedAt); err != nil {
 			return err
 		}
 		out = next
@@ -250,7 +250,7 @@ func (s *Service) put(ctx context.Context, account string, p place, in shared.In
 }
 
 func sameBucket(a, b shared.Config) bool {
-	return a.UseFiles == b.UseFiles && a.Endpoint == b.Endpoint && a.Region == b.Region && a.Bucket == b.Bucket && a.Prefix == b.Prefix && a.PathStyle == b.PathStyle && a.AccessKeyID == b.AccessKeyID
+	return a.Endpoint == b.Endpoint && a.Region == b.Region && a.Bucket == b.Bucket && a.Prefix == b.Prefix && a.PathStyle == b.PathStyle && a.AccessKeyID == b.AccessKeyID
 }
 
 // Delete is DELETE /v1/teams/{team}/bucket. Objects already in the bucket stay: they are the team's.
@@ -321,7 +321,7 @@ func (s *Service) OwnStore(ctx context.Context, tx *db.Tx, scope string) (Object
 	var sealed []byte
 	var c shared.Config
 	err := tx.QueryRow(ctx, `SELECT `+columns+`, secret FROM `+p.table+` WHERE `+p.column+`=$1`, p.id).
-		Scan(&c.Endpoint, &c.Region, &c.Bucket, &c.Prefix, &c.PathStyle, &c.AccessKeyID, &c.CheckedAt, &c.UseFiles, &sealed)
+		Scan(&c.Endpoint, &c.Region, &c.Bucket, &c.Prefix, &c.PathStyle, &c.AccessKeyID, &c.CheckedAt, &sealed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}

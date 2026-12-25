@@ -1062,7 +1062,11 @@ func friendlyAPIError(err error) string {
 	case "machine_unreachable": // a temporary tunnel create the server could not hand to the machine: its own words
 		return apiErr.Message
 	case "machine_offline":
-		return offlineMachineError(cmp.Or(apiErr.Machine, "the machine")).Error()
+		message := offlineMachineError(cmp.Or(apiErr.Machine, "the machine")).Error()
+		if apiErr.Details["no_team_storage"] == true { // a teammate's machine
+			message += "; or ask a team admin to connect storage (`pb team bucket set`): files then wait there for offline machines"
+		}
+		return message
 	case "machine_revoked":
 		return "this machine has been disconnected or revoked; repair or reconnect it in the Paperboat dashboard"
 	case "workspace_unavailable", "invalid_workspace":

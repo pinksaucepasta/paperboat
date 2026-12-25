@@ -83,7 +83,7 @@ func TestPostgresServerStorageAndPersonalBuckets(t *testing.T) {
 	folder := regexp.MustCompile(`^workspaces/[0-9a-f]{64}$`)
 	for _, scope := range []string{team, team + "0", recording.PersonalScope(alice), recording.PersonalScope(bob)} {
 		c, err := storeOf(without, scope)
-		if err != nil || !c.UseFiles || c.Bucket != "server-bucket" || c.Endpoint != "https://files.example.test" || !folder.MatchString(c.Prefix) || seen[c.Prefix] {
+		if err != nil || c.Bucket != "server-bucket" || c.Endpoint != "https://files.example.test" || !folder.MatchString(c.Prefix) || seen[c.Prefix] {
 			t.Fatalf("default storage of %s = %+v, %v", scope, c, err)
 		}
 		seen[c.Prefix] = true

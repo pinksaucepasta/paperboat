@@ -436,12 +436,13 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 		return err
 	})
 	if err != nil {
+		var refused *api.APIError
+		if errors.As(err, &refused) && refused.Code == "send_mode_changed" {
+			t.newRequest() // Retry asks for the send mode again
+		}
 		return sendFailure(machine.Alias, err)
 	}
 	request := prepared.Request
-	if request.Stored {
-		return failure("refused", storedSendRefusal, nil)
-	}
 	if request.Status == "consumed" {
 		request.Status = "approved" // a retry after a lost answer: the first call consumed the approval
 	}
@@ -497,8 +498,6 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 	return nil
 }
 
-const storedSendRefusal = "This team keeps sent files in its storage, which this device cannot send to yet. Send from a computer."
-
 // sealedSend is a send as Paperboat's servers hear of it, and what shows the receiving machine that it is the approved one.
 type sealedSend struct {
 	request  api.SendPrepareRequest
@@ -511,9 +510,6 @@ func sealSend(ctx context.Context, client *api.Client, request api.SendPrepareRe
 	mode, err := client.TeamInboxSendMode(ctx, request.SourceMachineID, request.DestinationMachineID)
 	if err != nil {
 		return nil, err
-	}
-	if mode.Stored {
-		return nil, failure("refused", storedSendRefusal, nil)
 	}
 	if mode.Own {
 		sendlist.Count(&request, files)
@@ -731,13 +727,16 @@ func sendFailure(alias string, err error) error {
 	if errors.As(err, &refused) {
 		switch refused.Code {
 		case "machine_offline":
+			if refused.Details["no_team_storage"] == true {
+				return failure("offline", alias+" is offline. Tap Retry when it is back. A team owner or admin can connect storage for the team; files sent from a computer then wait there.", err)
+			}
 			return failure("offline", alias+" is offline. Tap Retry when it is back.", err)
 		case "app_delivery_limit":
 			return failure("refused", "Too many sends already wait for "+alias+". Open Paperboat on it to receive them, then tap Retry.", err)
 		case "transfer_too_large":
 			return failure("too_large", "These files are larger than Automatic sends allow. Send fewer at a time, or turn on Unlimited in the console.", err)
 		case "send_mode_changed":
-			return failure("refused", "This team keeps sent files in its storage, which this phone cannot send to yet. Send from a computer.", err)
+			return failure("refused", "The machine changed during this send. Tap Retry.", err)
 		case "team_inbox_declined":
 			return failure("declined", "The owner of "+alias+" declined these files.", err)
 		}
