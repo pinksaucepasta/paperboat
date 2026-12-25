@@ -187,7 +187,7 @@ not perform shell expansion or execute local shell statements.
 ## Authentication and recovery
 
 See [install.md](install.md) for installing, updating, repairing and uninstalling `pb`,
-and [security.md](security.md) for what Paperboat protects. API tokens (`pb api-token`) call the
+and [threat-model.md](threat-model.md) for what Paperboat protects. API tokens (`pb api-token`) call the
 HTTP API described in [server/docs/api.md](../../server/docs/api.md) and
 [server/docs/openapi.json](../../server/docs/openapi.json).
 

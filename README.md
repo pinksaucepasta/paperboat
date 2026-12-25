@@ -20,7 +20,7 @@ pb tunnel 3000       # share a local port with a tunnel that ends by itself
 ```
 
 The [install guide](cli/docs/install.md), [CLI guide](cli/docs/cli.md) and
-[command reference](cli/docs/cli/README.md) cover the rest; [how Paperboat protects your machines](cli/docs/security.md)
+[command reference](cli/docs/cli/README.md) cover the rest; [how Paperboat protects your machines](cli/docs/threat-model.md)
 says what is encrypted and what is not. To run all of Paperboat on your own machine, see
 [self-hosting](docs/self-hosting.md); to host only the relay or the edge, see [`helper/`](helper/README.md).
 Release notes are in [CHANGELOG.md](CHANGELOG.md).

@@ -1,110 +1,87 @@
-# Paperboat CLI Threat Model
+# Threat model
 
-## Assets and trust boundaries
+For people who review Paperboat's design. The security page of the website is the short version
+for users, and [SECURITY.md](../../SECURITY.md) says how to report a vulnerability.
 
-- Paperboat access and refresh credentials are high-value assets. On Linux and
-  Windows they remain in the OS credential store, with owner-only `0600` files used
-  automatically when the credential service is unavailable on a headless system. On
-  macOS they are always owner-only `0600` files in a `0700` directory, never the
-  Keychain: the service that shares the sign-in is a system LaunchDaemon, which has
-  no login Keychain.
-- Machine codes are short-lived approval handles, not credentials. They are shown
-  only in the terminal and browser URL; tokens are never placed in URLs.
-- The CLI treats environment descriptors, route URLs, machine paths, and server error
-  messages as untrusted input. Descriptor validation and issuer binding happen
-  before a terminal or file-transfer connection is opened.
-- Private terminal, exec, temporary tunnel, SSH, and file content is end-to-end encrypted
-  between the initiating CLI endpoint and the target machine endpoint. Direct QUIC, relay
-  QUIC, WSS, relay HTTP/3, and relay HTTP/2 carry only authenticated ciphertext. WSS never
-  carries file bytes. `paperboat-server` and `paperboat-edge` have no content-decryption
-  key or support decryption path. Public-tunnel content is intentionally public and outside
-  this claim, and so is an Inbox file downloaded in the web console, which both pass on in plaintext.
-- Endpoint certificates bind account, endpoint ID, role, generation, and QUIC key,
-  serial, and expiry under an authenticated registered signing key. CLI enrollment registers
-  an independent machine signing identity under its account session; it does not require an
-  older machine or download its private identity. Private signing and endpoint keys stay in
-  their endpoint credential boundary and never enter a server/tunnel request, database, log,
-  metric, diagnostic bundle, or audit record.
+## Trust boundaries
 
-### Password-unlocked ENV vault
+- **Between machines, and between a browser and a machine**, content is end-to-end encrypted: terminals, `pb exec`,
+  SSH, file transfers, the Inbox, private access to ports, terminal details and request inspector captures. The server
+  and the edge hold no key that opens it. Machines reach each other directly over QUIC, or through a relay over QUIC or
+  WSS, which sees only ciphertext.
+- **Tunnels are not end-to-end.** The edge ends the visitor's TLS and reads HTTP requests, also of `--private` and
+  `--team` tunnels, and passes TCP and UDP on as they are. A `tls` route is forwarded without being decrypted.
+- **The control plane is trusted to say who is who.** It signs the network configuration, which names each machine's
+  public keys, and the short-lived credentials a machine accepts. What follows from that is in the table below.
+- Descriptors, URLs, paths and error messages from a server are untrusted input. Issuer, scope, generation and expiry
+  are checked before a connection is opened.
 
-The master password and optional recovery code unlock the same encrypted personal/team
-key inventory locally. Neither credential nor plaintext key inventory is sent to the
-control plane. Each encrypted head authenticates its account, generations, credential
-delegations and writer. Recovery requires normal account authentication and cannot grant
-team membership or restore a revoked machine identity. Machine private identities are not
-part of the vault. Password/recovery rotation cannot erase an already stolen historical
-encrypted snapshot or previously disclosed keys and values.
+## Keys and credentials
 
-Unlocked client custody uses the OS credential boundary. On macOS, Keychain holds a small
-random wrapping key and an owner-only authenticated ciphertext file holds the bounded
-record. Linux uses Secret Service; Windows uses the existing owner-protected DPAPI store.
-Where no OS credential store is available (for example a headless Linux session), the unlocked
-record is held only in the local daemon's memory for 15 minutes after `pb env unlock` (or `init` or `recover`) and is
-never written to disk or a general file store.
-Lock removes unlocked payloads while preserving encrypted recovery and pending publication.
-Explicit removal is separate from logout and token cleanup. Hosts receive only selected
-materialized values encrypted to their own recipient identity, never personal/team keys.
+- Each machine makes its own WireGuard, signing and QUIC keys. They stay in owner-only files in its state directory,
+  on every system. Each endpoint signs its own certificate, which binds account, endpoint, role, generation, QUIC key and
+  expiry. The server keeps the list of accepted signing keys.
+- The sign-in of `pb` is kept in Secret Service on Linux and with DPAPI on Windows. On macOS, and on a Linux system
+  without a credential store, it is an owner-only `0600` file in a `0700` directory. The service that shares the sign-in
+  on macOS is a system LaunchDaemon, which has no login Keychain.
+- The code `pb login` shows is a short-lived approval handle, not a credential. Tokens are never put in a URL.
+- The server stores tokens as hashes. Recipes, tunnel rules, and the access to GitHub and to a team's bucket are stored
+  encrypted with a key that is not in the database.
 
-### ENV host-recipient custody
+### ENV vault
 
-Native hosts retain the approved OS/systemd secure-store paths for the dedicated ENV
-recipient key (HPKE with the post-quantum hybrid MLKEM768-X25519, `shared/hybridkem`). Portable OCI hosts (including Docker and Podman) and Firecracker guests use the
-runtime's default writable state instead: a domain-separated key derived from the local machine
-identity seals a separate recipient key in an authenticated AES-GCM envelope at
-`environment/host-key.sealed`. The recipient private key is never accepted from an environment
-variable, setup flag, mount, or server response, and it is never written as plaintext.
+The password and the optional recovery code unlock the vault's keys locally. Neither is sent to the control plane, nor
+are the keys in readable form. Each encrypted head authenticates its account, generations, delegations and writer.
+Recovery needs a normal sign-in and cannot grant team membership or restore a revoked machine.
 
-The writable state and machine identity must survive a restart for offline ENV recovery. If the
-identity or state is recreated, the old envelope cannot be opened; the runtime creates a new
-recipient only in new state and requires the normal server authorization for it. The server can
-authorize and revoke the public recipient but cannot derive or decrypt the local wrapping key.
+Unlocked keys are kept in Secret Service on Linux and with DPAPI on Windows. On macOS the Keychain holds a small wrapping
+key, and an owner-only file holds the encrypted record. Where no credential store is available, the daemon holds the
+keys in memory for 15 minutes and never writes them to disk.
 
-## Exposed operational metadata
+A machine receives only the values selected for it, sealed to its own key with the hybrid of ML-KEM-768 and X25519
+(`shared/hybridkem`), never personal or team keys. On Windows that key is in the DPAPI store. On Linux and macOS it is in
+`environment/host-key.sealed`, encrypted with a key derived from the machine's identity. It is never accepted from an
+environment variable, a flag, a mount or a server response. When the machine's state is created anew, the machine needs
+a new authorization.
 
-The control plane and tunnel may process only the metadata needed for authorization, routing,
-abuse control, and accounting: account/environment/endpoint opaque identifiers, operation and
-intent identifiers, endpoint certificate public material and fingerprints, carrier and relay
-region, attempt/network/route generations, candidate addressing during authenticated signaling,
-timestamps and expiry, ciphertext lengths and counters, health states, and typed failure codes.
-They also receive, in plaintext: a terminal's name and launch folder; its title, current folder, foreground
-process and participants when a terminal list is read (live, not stored); the names, sizes and hashes of a live
-send; an Inbox listing, and the bytes of an Inbox file the console downloads (streamed, not stored); published
-ports, hosts, subnets and LAN scan results; and paths of skipped or conflicting config files.
-They must not receive private keys, `pb exec` commands in plaintext, terminal output, SSH payloads, or the file
-manifest and chunks of a stored send in plaintext.
+Rotating a password or key cannot undo what was already copied. A member who leaves loses access and the server's copy
+of their team key at once; the team key itself is replaced with `pb env team rotate`.
+
+## What the servers can read
+
+- The account's email and name. Machines: name, system, version, workspace folder, addresses, public keys, online state.
+- Connections: from, to, when, path, bytes and purpose, with the login name for SSH and the port for private access.
+- Names: terminals, tunnels, domains, access keys, ENV variables and who may receive them. Published ports, hosts and
+  subnets.
+- Sends: number of files, total size and delivery state. For a send that waits in a bucket also the exact size of each
+  file and the SHA-256 of each encrypted part.
+- Recordings: machine, people, system user, times, size, exit code, and who a shared one is for.
+- Config sync: the repository, revisions, and the paths and sizes of files that were skipped, conflict or need review.
+- The audit log, with IP address and program.
+- For up to 24 hours: the result of a LAN scan, and the arguments of an AI agent's request that waits for approval.
+
+They never receive private keys, vault passwords, ENV values, terminal content, a terminal's title, folder or program,
+`pb exec` commands in readable form, SSH traffic, file names or contents, Inbox listings, or recordings.
 
 ## Threats and controls
 
-| Threat | CLI control | Residual owner |
+| Threat | Control | What remains |
 | --- | --- | --- |
-| Machine-code phishing or brute force | Server-authoritative expiry/interval; user sees the complete URL and short code; no token in output | Server/dashboard rate limits and approval UX |
-| Token theft or refresh replay | OS credential store (owner-only files on macOS), issuer-namespaced profiles, refresh rotation, durable revoke queue | Server session-family revocation |
-| Malicious route or descriptor | Scheme, issuer, environment, endpoint, scope, generation, and expiry validation; no raw VM/public-TCP fallback | Server route authorization and `paperboat-edge` enforcement |
-| Compromised relay or control plane | Authenticated registered signing keys and endpoint certificates, endpoint-authenticated QUIC handshakes, encrypted stream headers and records, replay/generation fencing | Traffic timing, endpoint addressing, ciphertext length, and authorized routing metadata remain observable. A host accepts terminal and Inbox credentials the control plane signs, so a compromised control plane can open a session as the owner. Peer keys come from the network configuration it signs, and ENV and recording keys are sealed to the public keys it returns, so it can also substitute a key for a new connection or the next share |
-| Carrier downgrade | Authentication, authorization, certificate, protocol, revocation, and generation failures are terminal; only availability failures may select the next equally encrypted carrier | A network observer can block preferred carriers and force an allowed encrypted fallback |
-| Terminal injection | Non-file bytes pass through unchanged; rewriting is limited to a bracketed paste frame | `pb` host-runtime terminal authorization |
-| Compression side channel or decompression exhaustion | Each output event is an independent Zstandard frame with no dictionary or cross-session state; declared decoded size, frame content size, decoder memory, and concurrent codecs are bounded before delivery or ACK | A user controlling and observing the same authenticated terminal can still correlate its own input and output sizes |
-| File traversal or substitution | Absolute regular files only; symlinks/traversal rejected; one descriptor is hashed and streamed; signed size policy | `pb` host-runtime transfer verification and cleanup |
-| Static-serve traversal or source substitution | Loopback-only listener; pinned canonical source identity; root-scoped opens; dotfile, listing, traversal, and symlink-escape denial; identity revalidation before start and on every request | A user with local filesystem write access can make the source unavailable, but cannot silently replace the pinned source |
-| Static-serve path disclosure | Source paths and browsing activity stay in owner-only local state and are omitted from control-plane, dashboard, telemetry, and diagnostics | An authorized local user can inspect their own descriptor and served path |
-| Captured requests | Capture is off until the owner turns it on; captures stay in the machine's memory for at most 24 hours; inspecting and replaying are separate rights, checked again for every call | Captures are kept as sent: whoever may inspect and replay can act as the captured visitor on the service, cookies and tokens included |
-| Compromised machine endpoint | CLI receives only short-lived, scoped operation credentials; endpoint revocation and generation fencing stop future authorization | Content already decrypted or keys already exposed on that endpoint cannot be recovered cryptographically |
+| Phishing or guessing a login code | The server sets expiry and rate limits. The user sees the full link and the code. | Someone who approves a stranger's code lets them in. |
+| Stolen or replayed token | Credential store or owner-only file. Refresh tokens rotate, and reusing an old one ends the session after a 30-second grace for a lost answer. | Whoever runs code as the user can act as the user. |
+| Malicious descriptor or route | Issuer, endpoint, scope, generation and expiry are checked. There is no fallback to an unencrypted path. | None known. |
+| Compromised relay | It carries WireGuard ciphertext, and both ends verify each other's certificates. | It sees addresses, times and sizes. |
+| Compromised control plane | Updates need a release key it does not have. Stored ENV values and recordings are encrypted with keys it does not have. | It can sign access and open a session as the owner. It can name a false key for a new connection or the next share. |
+| Forced downgrade | A revoked or refused authorization ends the connection. Only an unavailable path leads to another one, with the same encryption and pinned certificates. | An observer can block a path and force a slower one. |
+| Terminal injection | Output passes unchanged. Input is rewritten only inside a bracketed paste, where a local file path becomes the path of the uploaded file. | A program the user runs can print anything. |
+| Decompression bombs and compression side channels | Every output event is its own Zstandard frame with declared, bounded sizes. | Someone who controls and observes the same terminal can compare sizes. |
+| File traversal or substitution | Regular files only. Symlinks inside a sent folder are refused; a symlink the user names is resolved first. Contents are hashed while they are sent. | None known. |
+| Escaping a folder shared with a static tunnel | Loopback listener, pinned source folder, opens limited to it. No dotfiles, listings or symlinks out of it. The source is checked again on every request. | The edge sees the requests, as with every tunnel. |
+| Captured requests | Capture is off until the owner turns it on. Captures stay in the machine's memory for up to 24 hours. Viewing and replaying are separate rights, checked on every call. | Headers and bodies are kept as sent, so a viewer sees the visitor's cookies and tokens. |
+| Compromised machine | Credentials are short-lived and scoped. Revoking the machine stops further access. | What it already had cannot be taken back. |
 
-## Incident actions
+## After an incident
 
-For a stolen machine, revoke its client session and endpoint certificate, then remove the
-local profile with `pb logout`. For a suspected incompatible or tampered server, stop
-retrying, capture only stable opaque IDs and fingerprints, and upgrade from a verified release.
-Never bypass the common Paperboat transport. `pb ssh` and the managed OpenSSH ProxyCommand are
-approved only because their SSH byte stream uses that transport and terminates at the machine's
-existing system `sshd`.
-
-Every CLI and machine signs its own endpoint certificate, and the server keeps the list of accepted keys;
-no key above them is held by the owner. Loss or suspected compromise of one endpoint key revokes and
-re-enrolls only that endpoint. Suspected compromise of the server's list requires revoking every endpoint
-certificate, advancing the authorization generation, and re-pairing every CLI and machine endpoint.
-
-The CLI intentionally cannot prove downstream revocation propagation;
-`paperboat-server`, `paperboat-edge`, and `paperboat` must provide that evidence
-in the release review.
+- **A lost or stolen machine:** `pb machine revoke <machine>`, then `pb env team rotate` for the teams it had keys of, and
+  change the secrets it held. Other machines are not affected.
+- **A compromised control plane:** revoke every endpoint certificate and pair every machine again.
