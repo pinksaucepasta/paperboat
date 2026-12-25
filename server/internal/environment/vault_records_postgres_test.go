@@ -91,7 +91,7 @@ func TestPostgresVaultRecordsCASAtomicSnapshotAndDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids := []string{fmt.Sprintf("%064x", 1), fmt.Sprintf("%064x", 2), fmt.Sprintf("%064x", 3)}
-	put := func(op string, expected []uint64, revisions []uint64, deleted []bool) (VaultRecordsPage, error) {
+	put := func(op string, expected []uint64, revisions []uint64, deleted []bool) (VaultRecordsWritten, error) {
 		in := VaultRecordsPut{OperationID: op + account}
 		for i, revision := range revisions {
 			in.Records = append(in.Records, VaultRecordMutation{ExpectedRevision: expected[i], Envelope: vaultRecordFixture(t, c, account, ids[i], revision, 1, deleted[i])})
@@ -182,8 +182,7 @@ func TestPostgresVaultRecordsCASAtomicSnapshotAndDeletion(t *testing.T) {
 			if err := writeVaultScopeTx(ctx, tx, next, writer.WriterPublicKey[:]); err != nil {
 				return err
 			}
-			_, err = service.RebuildVaultRecordsTx(ctx, tx, c, expected, documents, epoch, writer, envelopes, loss)
-			return err
+			return service.RebuildVaultRecordsTx(ctx, tx, c, expected, documents, epoch, writer, envelopes, loss)
 		})
 	}
 	newID := fmt.Sprintf("%064x", 4)

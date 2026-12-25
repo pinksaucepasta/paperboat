@@ -2,7 +2,6 @@ package environment
 
 import (
 	"crypto/ed25519"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 )

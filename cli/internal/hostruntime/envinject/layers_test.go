@@ -76,19 +76,16 @@ func TestLayerStoreWorkspaceHierarchyFloorsAndForeignActor(t *testing.T) {
 		r.DocumentID = layer.ID.String()
 		return api.VaultLayerDelivery{RecordSequence: generation, Recipient: r, Source: source, WriterAccount: "account_1", WriterPublic: base64.RawURLEncoding.EncodeToString(layer.Claims.WriterPublic), Envelope: base64.RawURLEncoding.EncodeToString(layer.Raw), State: "ready"}
 	}
-	boundedConfig := config
-	boundedConfig.Path = filepath.Join(t.TempDir(), "bounded-floor.json")
-	boundedConfig.Marker = &layerTestMarker{}
-	boundedStore, err := NewLayerStore(boundedConfig)
+	wideConfig := config
+	wideConfig.Path = filepath.Join(t.TempDir(), "wide-floor.json")
+	wideConfig.Marker = &layerTestMarker{}
+	wideStore, err := NewLayerStore(wideConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wide := []api.VaultLayerDelivery{seal("team_1", "team", "team_1", "", "wide", 1, 1, env.DocumentID{}), seal("team_1", "personal", "account_1", "", "wide", 1, 1, env.DocumentID{}), seal("team_1", "personal", "account_1", "machine_1", "wide", 1, 1, env.DocumentID{})}
-	if _, err := boundedStore.Environment(ctx, LaunchContext{"team_1", "account_1"}, api.VaultLayerContext{Recipient: recipient, WorkspaceID: "team_1", ActorAccountID: "account_1", MachineID: "machine_1", Layers: wide}); err == nil {
-		t.Fatal("merged layers exceeded existing ENV byte bound")
-	}
-	if _, err := os.Stat(boundedConfig.Path); !os.IsNotExist(err) {
-		t.Fatal("oversized merge persisted applied floor")
+	if all, err := wideStore.Environment(ctx, LaunchContext{"team_1", "account_1"}, api.VaultLayerContext{Recipient: recipient, WorkspaceID: "team_1", ActorAccountID: "account_1", MachineID: "machine_1", Layers: wide}); err != nil || len(all) != 12 {
+		t.Fatalf("a launch got %d of 12 variables from three places that together pass one place's 256 KiB: %v", len(all), err)
 	}
 	team := seal("team_1", "team", "team_1", "", "team", 1, 1, env.DocumentID{})
 	member := seal("team_1", "personal", "account_1", "", "member", 1, 1, env.DocumentID{})
