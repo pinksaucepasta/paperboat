@@ -90,6 +90,13 @@ type File struct {
 	Directory bool `json:"directory,omitempty"`
 }
 
+// Waiting is a transfer its collector has yet to fetch, as the collector's manifest reads it.
+type Waiting struct {
+	store.FileTransfer
+	// Directory says the bytes are the tar of a folder, which the collector unpacks.
+	Directory bool `json:"directory,omitempty"`
+}
+
 type CreateRequest struct {
 	BatchID              string
 	SourceMachineID      string

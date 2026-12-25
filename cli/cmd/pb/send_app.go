@@ -19,16 +19,20 @@ import (
 // file-transfer spool, held for the app, and the app collects it while Paperboat is open on it. pb waits for its
 // receipt, bounded by the policy's delivery timeout, like a send to a terminal session's client.
 
-func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Client, peer *localapi.Client, sourceMachineID string, app api.UserMachine, prepare func(platform string) (*filetransfer.PreparedBatch, error), jsonOutput bool) error {
+func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Client, peer *localapi.Client, sourceMachineID string, app api.UserMachine, prepare func(platform string) (*filetransfer.PreparedBatch, error), jsonOutput, several bool) error {
 	// The app keeps received files in its private storage (ext4 on Android): Linux naming rules apply.
 	prepared, err := prepare("linux")
 	if err != nil {
 		return err
 	}
 	defer prepared.Close()
-	for _, source := range prepared.Sources {
-		if source.Folder != nil {
-			return localArgumentError("A phone receives files, not folders. Send the files inside the folder, or a .zip of it.")
+	if err := receiverNameRefusal(app.Alias, "linux", prepared.Sources); err != nil {
+		return err
+	}
+	if !jsonOutput {
+		renameNotice(command.ErrOrStderr(), app.Alias, prepared.Sources)
+		if !several { // a send to several machines said it once
+			folderNotice(command.ErrOrStderr(), prepared.Sources)
 		}
 	}
 	batchID, err := filetransfer.NewBatchID()
@@ -81,14 +85,18 @@ func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Clien
 	}
 	stop(err == nil)
 	if err != nil {
-		return transferCut(err)
+		return transferCut(folderChanged(err))
 	}
 	if held {
 		return printSend(command, jsonOutput, sendWaiting, batch, fmt.Sprintf("Waiting on this machine for %s. Open Paperboat on it to receive the files; this machine must be online then.\n", app.Alias))
 	}
 	var delivered strings.Builder
-	for _, item := range batch.Transfers {
-		fmt.Fprintf(&delivered, "%s: delivered to %s\n", item.Basename, app.Alias)
+	for i, item := range batch.Transfers {
+		note := ""
+		if i < len(prepared.Sources) {
+			note = folderSuffix(prepared.Sources[i])
+		}
+		fmt.Fprintf(&delivered, "%s: delivered to %s%s\n", item.Basename, app.Alias, note)
 	}
 	return printSend(command, jsonOutput, sendSent, batch, delivered.String())
 }

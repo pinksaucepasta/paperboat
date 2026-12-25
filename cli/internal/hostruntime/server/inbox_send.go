@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -110,7 +109,7 @@ func (d *Dispatcher) SendInboxFile(user, root string, request machinechannel.Req
 			send.ended, send.state.State, send.state.Error = time.Now(), machinechannel.InboxSendFailed, "operation_failed"
 			return
 		}
-		err := d.config.SendInboxFile(context.Background(), send.user, send.machine, send.holder, filepath.Join(root, file.Name), func(sent int64) {
+		err := d.config.SendInboxFile(context.Background(), send.user, send.machine, send.holder, root, file.Path, func(sent int64) {
 			s.mu.Lock()
 			send.state.State, send.state.Sent = machinechannel.InboxSendSending, min(max(send.state.Sent, sent), send.state.Size)
 			s.mu.Unlock()

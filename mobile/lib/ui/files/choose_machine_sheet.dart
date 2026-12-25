@@ -25,7 +25,7 @@ Future<void> chooseMachineAndSend(
   title: 'Send ${files.length == 1 ? files.first.name : countPicked(files)} to',
   // Phones belong to the account: a team workspace has none, as in the console.
   phones: AppScope.of(context).workspace.current?.kind != 'team',
-  onSend: (machines, phones) =>
+  onSend: (machines, phones, _) =>
       startSendingToAll(context, machines, phones, files),
 );
 

@@ -343,6 +343,7 @@ console_browser() { # against stub servers, no real one
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 300 node scripts/check-arrivals.mjs
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-folder-drop.mjs
   mkdir -p /tmp/ci-output/shots; ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-inbox-folders.mjs
+  SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-shared-page.mjs # the page is made by cli's Go code
 }
 
 smoke_job() {

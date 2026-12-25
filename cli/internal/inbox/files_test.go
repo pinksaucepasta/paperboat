@@ -27,7 +27,7 @@ func TestFilesListsDeliveredFilesNewestFirstAndFindsByID(t *testing.T) {
 	writeFile(t, root, "old.txt", "old", base)
 	writeFile(t, root, "new.txt", "newer", base.Add(time.Hour))
 	writeFile(t, root, ".paperboat-receipts.json", "{}", base.Add(2*time.Hour))
-	writeFile(t, root, ".paperboat-transfer-x.part", "partial", base.Add(2*time.Hour))
+	writeFile(t, root, ".paperboat-transfer-self_0123456789abcdef.part", "partial", base.Add(2*time.Hour))
 	if err := os.Mkdir(filepath.Join(root, "folder"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestFilesListsDeliveredFilesNewestFirstAndFindsByID(t *testing.T) {
 		t.Fatal(err)
 	}
 	files, total, err := Entries(root, 10)
-	if err != nil || total != 3 || len(files) != 3 || files[0].Name != "folder" || !files[0].Folder || files[0].Items != 1 || files[1].Name != "new.txt" || files[1].Size != 5 || files[2].Name != "old.txt" {
+	if err != nil || total != 3 || len(files) != 3 || files[0].Name != "folder" || !files[0].Folder || files[0].Items != 2 || files[1].Name != "new.txt" || files[1].Size != 5 || files[2].Name != "old.txt" {
 		t.Fatalf("files = %+v err=%v", files, err)
 	}
 	if files, total, err := Entries(root, 1); err != nil || total != 3 || len(files) != 1 {
@@ -112,7 +112,7 @@ func TestRemoveDeletesOneFileAndKeepsTheRest(t *testing.T) {
 		t.Fatalf("second remove: %v", err)
 	}
 	if err := Remove(root, FileID(".paperboat-receipts.json")); !errors.Is(err, ErrFileNotFound) {
-		t.Fatalf("hidden file removable: %v", err)
+		t.Fatalf("the journal is removable: %v", err)
 	}
 }
 
@@ -140,7 +140,7 @@ func TestFolderEntriesListsOneLevelAndOpensNestedFiles(t *testing.T) {
 	}
 	defer folder.Close()
 	files, total, err := FolderEntries(folder, "", 10)
-	if err != nil || total != 2 || files[0].Name != "src" || !files[0].Folder || files[1].Name != "readme.md" || files[1].Size != 7 {
+	if err != nil || total != 3 || files[0].Name != ".git" || files[1].Name != "src" || !files[1].Folder || files[2].Name != "readme.md" || files[2].Size != 7 {
 		t.Fatalf("top = %+v of %d, %v", files, total, err)
 	}
 	if files, total, err = FolderEntries(folder, "src", 1); err != nil || total != 2 || len(files) != 1 || files[0].Name != "deep" {
@@ -154,7 +154,7 @@ func TestFolderEntriesListsOneLevelAndOpensNestedFiles(t *testing.T) {
 	if body, _ := io.ReadAll(handle); !bytes.Equal(body, []byte("package main")) {
 		t.Fatalf("body = %q", body)
 	}
-	if size, err := Size(root, id); err != nil || size != int64(len("read me")+len("package main")) {
+	if size, err := Size(root, id); err != nil || size != int64(len("read me")+len("package main")+len("secret")) {
 		t.Fatalf("size = %d, %v", size, err)
 	}
 	if _, _, err := Open(root, id); !errors.Is(err, ErrFileNotFound) {
@@ -169,7 +169,7 @@ func TestNothingOutsideADeliveredFolderIsReached(t *testing.T) {
 	root, id := folderFixture(t)
 	outside := t.TempDir()
 	writeFile(t, outside, "secret.txt", "secret", time.Now())
-	paths := []string{"..", "../beside.txt", "src/../../beside.txt", "/etc/passwd", filepath.Join(outside, "secret.txt"), "./readme.md", "src//main.go", ".git", ".git/config", "readme.md\x00"}
+	paths := []string{"..", "../beside.txt", "src/../../beside.txt", "/etc/passwd", filepath.Join(outside, "secret.txt"), "./readme.md", "src//main.go", "readme.md\x00"}
 	folder, _, err := OpenFolder(root, id)
 	if err != nil {
 		t.Fatal(err)

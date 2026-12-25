@@ -143,7 +143,7 @@ func (d *Dispatcher) OpenStream(ctx context.Context, authorization Authorization
 		return d.openRecordingStream(authorization, outcome)
 	}
 	if capability == machinechannel.Capability && outcome.ErrorCode == "" {
-		return d.openMachineStream(authorization, payload, outcome)
+		return d.openMachineStream(ctx, authorization, payload, outcome)
 	}
 	if capability == "file-transfer.v1" && outcome.ErrorCode == "" {
 		return d.openBrowserUpload(ctx, authorization, payload)

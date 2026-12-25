@@ -355,7 +355,8 @@ export function uploadToInbox(
     let connection: LastingConnection | null = null
     try {
       const browser = await loadBrowserTerminal()
-      const files = await filesFor(machine.platform ?? "", sources)
+      // For a phone, a folder's names follow Linux's rules, not those of the machine that keeps the files.
+      const files = await filesFor(app ? "linux" : (machine.platform ?? ""), sources)
       sessionID = (await startShell(machine.id, workspace)).id
       if (app) await holdAppDelivery(app.id, sessionID, workspace, files)
       connection = await lastingConnection(browser, {

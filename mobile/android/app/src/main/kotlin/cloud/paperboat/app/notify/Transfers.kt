@@ -98,11 +98,14 @@ object Transfers {
         post(context, id, title, message.ifEmpty { null }, done, FilesOpenActivity.intent(context))
     }
 
-    /** A received file is in the save folder: a tap opens it. */
-    internal fun saved(context: Context, file: SavedFile) = post(
-        context, file.uri, context.getString(R.string.transfer_received, file.name), context.getString(R.string.transfer_saved, file.folder), true,
-        FilesOpenActivity.intent(context, Uri.parse(file.uri), file.mime),
-    )
+    /** A received file or folder is in the save folder: a tap opens a file, and shows Files for a folder. */
+    internal fun saved(context: Context, file: SavedFile) {
+        val name = if (!file.isFolder) file.name else context.resources.getQuantityString(R.plurals.transfer_folder, file.files, file.name, file.files)
+        post(
+            context, file.uri, context.getString(R.string.transfer_received, name), context.getString(R.string.transfer_saved, file.folder), true,
+            if (file.isFolder) FilesOpenActivity.intent(context) else FilesOpenActivity.intent(context, Uri.parse(file.uri), file.mime),
+        )
+    }
 
     /** Received files are only in the app, and why: a tap shows the Inbox, which has the fix. */
     internal fun unsaved(context: Context, why: String) =

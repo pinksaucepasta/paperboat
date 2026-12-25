@@ -59,7 +59,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private var serverLink: String? = null // main thread: a link that arrived before the app listened
     private val screen = ScreenGuard(activity)
     private val deviceSave = DeviceSave(activity.applicationContext)
-    private val picked = PickedFiles(activity.applicationContext)
+    private val picked = PickedFiles(activity.applicationContext) { items().tree(it) }
     private val saved = SavedFiles(activity.applicationContext, deviceSave)
 
     init {
@@ -192,8 +192,10 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 "files.send" -> parse(core().sendFiles(args["machineId"] as String, picked.detach(args["files"] as List<*>)))
                 "files.sendLater" -> parse(core().sendFilesLater(JSONArray(args["machineIds"] as List<*>).toString(), picked.detach(args["files"] as List<*>)))
                 "files.sendToPhone" -> parse(core().sendFilesToPhone(args["appId"] as String, picked.detach(args["files"] as List<*>)))
-                "inbox.open" -> inboxIntent(args["id"] as String, Intent.ACTION_VIEW).let { null }
-                "inbox.share" -> inboxIntent(args["id"] as String, Intent.ACTION_SEND).let { null }
+                "inbox.open" -> inboxOpen(args["id"] as String).let { null }
+                "inbox.share" -> inboxShare((args["ids"] as List<*>).map { it as String }).let { null }
+                "inbox.folder" -> inboxFolder(args["id"] as String)
+                "inbox.localFiles" -> items().let { inbox -> mapOf("files" to (args["ids"] as List<*>).map { inbox.local(it as String) }) }
                 // A share link goes to another app as text: Android's own share sheet, like a received file's Share.
                 "link.share" -> shareText(args["text"] as? String ?: "").let { null }
                 "inbox.list" -> jsonToDart(saved.addTo(JSONObject(core().call(method, "{}")), inboxDir()))
@@ -354,25 +356,24 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     /** The current account's files still in the app. */
     private fun inboxDir() = File(JSONObject(core().call("inbox.path", "{}")).getString("path"))
 
-    /** The address of the received file [id] names (inbox.list): in the save folder, else directly in the Inbox, never a staging file or receipt. */
-    private fun inboxUri(id: String): Uri {
+    private fun items() = InboxItems(activity.applicationContext, saved, deviceSave, inboxDir())
+
+    /** A folder still in the app is the core's to list; a saved one is listed from its notes. */
+    private fun inboxFolder(id: String): Any? {
         val inbox = inboxDir()
-        val file = File(inbox, File(id).name)
-        if (!file.name.startsWith(".") && file.isFile) return FileProvider.getUriForFile(activity, DeviceSave.authority(activity), file)
-        val copy = saved.find(inbox, id)?.let { Uri.parse(it.uri) }
-        if (copy == null || deviceSave.gone(copy)) throw IllegalStateException(ERROR_INBOX_GONE)
-        return copy
+        if (inApp(inbox, id)?.isDirectory == true) return parse(core().call("inbox.folder", JSONObject().put("id", id).toString()))
+        return jsonToDart(saved.folder(inbox, id) ?: throw IllegalStateException(ERROR_INBOX_GONE))
     }
 
     private fun inboxDelete(id: String) {
         val inbox = inboxDir()
-        val copy = if (File(inbox, File(id).name).isFile) null else saved.find(inbox, id)
-        if (copy == null) {
+        val found = if (inApp(inbox, id) != null) null else saved.locate(inbox, id)
+        if (found == null) {
             core().call("inbox.delete", JSONObject().put("id", id).toString())
             return
         }
         try {
-            saved.delete(inbox, copy)
+            saved.delete(inbox, found.entry, found.path)
         } finally {
             CoreHolder.emit("""{"type":"inbox"}""")
         }
@@ -409,16 +410,29 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         if (waiting.size == 1) activity.requestPermissions(arrayOf(permission), requestCode)
     }
 
-    private fun inboxIntent(id: String, action: String) {
-        val uri = inboxUri(id)
-        val type = activity.contentResolver.getType(uri) ?: "application/octet-stream"
+    private fun inboxOpen(id: String) {
+        val uri = items().file(id)
+        val type = typeOf(uri)
         // The sending machine chose the name and so the type: only kinds a viewer renders without running anything
         // open here; everything else goes through Share to an app the user picks.
-        if (action == Intent.ACTION_VIEW && !safeToOpen(type)) throw IllegalStateException(ERROR_RISKY)
-        val intent = Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        if (action == Intent.ACTION_SEND) intent.setType(type).putExtra(Intent.EXTRA_STREAM, uri) else intent.setDataAndType(uri, type)
-        startOnUiThread(if (action == Intent.ACTION_SEND) Intent.createChooser(intent, null) else intent)
+        if (!safeToOpen(type)) throw IllegalStateException(ERROR_RISKY)
+        startOnUiThread(Intent(Intent.ACTION_VIEW).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).setDataAndType(uri, type))
     }
+
+    private fun inboxShare(ids: List<String>) {
+        val uris = items().shared(ids)
+        val one = uris.size == 1
+        val send = Intent(if (one) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .setType(uris.map(::typeOf).distinct().singleOrNull() ?: "*/*")
+        if (one) send.putExtra(Intent.EXTRA_STREAM, uris[0]) else {
+            send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+            // The grant covers what is in the clip data.
+            send.clipData = ClipData.newRawUri("", uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+        }
+        startOnUiThread(Intent.createChooser(send, null))
+    }
+
+    private fun typeOf(uri: Uri) = activity.contentResolver.getType(uri) ?: "application/octet-stream"
 
     private fun shareText(text: String) {
         if (text.isBlank() || text.length > MAX_SHARED_TEXT) throw IllegalStateException(ERROR_FILE_OPEN)

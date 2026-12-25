@@ -165,14 +165,26 @@ abstract class Core {
     List<LocalFile> files,
   );
 
-  /// What would keep files for these computers while they are offline.
-  Future<List<Keeper>> filesKeepers(List<String> machineIds);
+  /// What would keep files for these computers while they are offline; [carrierId] is the machine that sends them,
+  /// '' for files of this device.
+  Future<List<Keeper>> filesKeepers(
+    List<String> machineIds, {
+    String carrierId = '',
+  });
   Future<void> filesCancel(String transferId);
   Future<void> filesRetry(String transferId);
 
   Future<InboxList> inboxList();
   Future<void> inboxOpen(String id);
-  Future<void> inboxShare(String id);
+
+  /// Android's share sheet with these files; a folder among them gives the files in it.
+  Future<void> inboxShare(List<String> ids);
+
+  /// One level of a received folder, folders first.
+  Future<List<InboxFile>> inboxFolder(String id);
+
+  /// Received files and folders as ones picked on this phone, to send them on.
+  Future<List<LocalFile>> inboxLocalFiles(List<String> ids);
 
   /// Offers [text] (a share link) to another app, in Android's share sheet.
   Future<void> shareLink(String text);
@@ -185,31 +197,32 @@ abstract class Core {
   Future<RemoteInbox> machineInbox(String machineId, {String q = ''});
 
   /// Starts copying one Inbox file to this device; progress comes as `transfer` events (`incoming`).
-  /// [path] names a file inside the folder [fileId].
+  /// [folder]: [fileId] is a folder, copied whole and saved as `<name>.zip`. A [fileId] here and below names a file or
+  /// folder at any depth of the Inbox.
   Future<String> machineInboxDownload(
     String machineId,
     String fileId,
     String name, {
-    String path = '',
+    bool folder = false,
   });
 
-  /// One level of the folder [fileId] in a machine's Inbox: the folder at [path] inside it, '' for itself.
-  Future<RemoteInbox> machineInboxFolder(
-    String machineId,
-    String fileId,
-    String path,
-  );
+  /// One level of the folder [fileId] in a machine's Inbox.
+  Future<RemoteInbox> machineInboxFolder(String machineId, String fileId);
   Future<DeleteResult> machineInboxDelete(
     String machineId,
     List<String> fileIds,
   );
 
   /// Has the machine send files and folders to [destinationId] itself; with [sendId], says how far they are.
+  /// [holderId] is the machine that keeps them for an offline computer, [phone] says [destinationId] is another phone
+  /// of the account; both on every ask.
   Future<InboxSends> machineInboxSend(
     String machineId,
     List<String> fileIds,
     String destinationId, {
     String sendId = '',
+    String holderId = '',
+    bool phone = false,
   });
 
   /// One link that anyone (`public`) or only the signed-in owner (`private`) can open, for [lifetimeHours] hours.

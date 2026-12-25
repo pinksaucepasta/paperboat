@@ -1,8 +1,9 @@
 package sharedfolder
 
 import (
-	"archive/tar"
+	"archive/zip"
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"io/fs"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -55,20 +57,20 @@ func TestOpenGivesFilesAndFoldersInside(t *testing.T) {
 	}
 }
 
-func TestOpenRefusesOutsideHiddenAndLinks(t *testing.T) {
+func TestOpenRefusesOutsideAndLinks(t *testing.T) {
 	parent := t.TempDir()
 	folder := filepath.Join(parent, "site")
 	write(t, filepath.Join(parent, "outside.txt"))
 	write(t, filepath.Join(folder, "page.txt"))
-	write(t, filepath.Join(folder, ".env"))
-	write(t, filepath.Join(folder, ".git", "config"))
-	write(t, filepath.Join(folder, "docs", ".private", "a.txt"))
-	names := []string{"", "/page.txt", "../outside.txt", "docs/../../outside.txt", "./page.txt", "page.txt/", "missing.txt", "page.txt\x00",
-		".env", ".git", ".git/config", "docs/.private/a.txt", "\u200c.git/config"}
-	if runtime.GOOS == "windows" {
-		names = append(names, `..\outside.txt`, "GIT~1/config", "page.txt::$DATA", filepath.ToSlash(filepath.Join(parent, "outside.txt")))
+	hidden := []string{".env", ".git/config", "docs/.private/a.txt"}
+	for _, name := range hidden {
+		write(t, filepath.Join(folder, filepath.FromSlash(name)))
 	}
-	for link, target := range map[string]string{"out.txt": filepath.Join(parent, "outside.txt"), "up": "..", "in.txt": "page.txt", "env.txt": ".env"} {
+	names := []string{"", "/page.txt", "../outside.txt", "docs/../../outside.txt", "./page.txt", "page.txt/", "missing.txt", "page.txt\x00"}
+	if runtime.GOOS == "windows" {
+		names = append(names, `..\outside.txt`, "page.txt::$DATA", filepath.ToSlash(filepath.Join(parent, "outside.txt")))
+	}
+	for link, target := range map[string]string{"out.txt": filepath.Join(parent, "outside.txt"), "up": "..", "in.txt": "page.txt", ".link": ".env"} {
 		if err := os.Symlink(target, filepath.Join(folder, link)); err != nil {
 			if runtime.GOOS == "windows" {
 				t.Logf("no links here: %v", err)
@@ -84,8 +86,16 @@ func TestOpenRefusesOutsideHiddenAndLinks(t *testing.T) {
 			t.Errorf("Open(%q) opened a file that is not shared", name)
 		}
 	}
-	if _, _, err := Open(openRoot(t, folder), ".env"); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("a hidden file answers %v, want not found", err)
+	// A leading dot makes a file no less shared.
+	for _, name := range hidden {
+		file, _, err := Open(openRoot(t, folder), name)
+		if err != nil {
+			t.Fatalf("Open(%q): %v", name, err)
+		}
+		file.Close()
+	}
+	if _, _, err := Open(openRoot(t, folder), "missing.txt"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a missing file answers %v, want not found", err)
 	}
 }
 
@@ -105,12 +115,50 @@ func TestEnterRefusesALinkPutInTheFoldersPlace(t *testing.T) {
 	}
 }
 
-// archiveFixture is a folder with nested, empty, hidden and linked entries and a name too long for a plain tar header.
+func TestListSharedSaysWhetherItLeftALinkOut(t *testing.T) {
+	folder := t.TempDir()
+	write(t, filepath.Join(folder, "a.txt"))
+	write(t, filepath.Join(folder, "b.txt"))
+	list := func(limit int) (int, bool) {
+		file, _, err := Open(openRoot(t, folder), ".")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		infos, leftOut, err := ListShared(file, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(infos), leftOut
+	}
+	// What is beyond the limit is not "left out".
+	for limit, want := range map[int]int{10: 2, 1: 1} {
+		if count, leftOut := list(limit); count != want || leftOut {
+			t.Fatalf("limit %d: %d, left out %v", limit, count, leftOut)
+		}
+	}
+	write(t, filepath.Join(folder, ".env"))
+	want := 3
+	if runtime.GOOS != "windows" {
+		write(t, filepath.Join(folder, `no\path`)) // no path can name it; it is not a link either
+	}
+	if count, leftOut := list(10); count != want || leftOut {
+		t.Fatalf("with a hidden file: %d, left out %v", count, leftOut)
+	}
+	if err := os.Symlink("a.txt", filepath.Join(folder, "link.txt")); err != nil {
+		t.Skipf("no links here: %v", err)
+	}
+	if count, leftOut := list(10); count != want || !leftOut {
+		t.Fatalf("with a link: %d, left out %v", count, leftOut)
+	}
+}
+
+// archiveFixture is a folder with nested, empty, dot-named and linked entries and a long name.
 func archiveFixture(t *testing.T) (folder, long string) {
 	t.Helper()
 	folder = filepath.Join(t.TempDir(), "proj")
 	long = string(bytes.Repeat([]byte("n"), 150)) + ".txt"
-	for _, name := range []string{"a.txt", "src/deep/ünï.txt", "src/" + long, ".git/config", "src/.env"} {
+	for _, name := range []string{"a.txt", "src/deep/ünï.txt", "src/" + long, ".env", ".git/config", "src/.env"} {
 		write(t, filepath.Join(folder, filepath.FromSlash(name)))
 	}
 	if err := os.WriteFile(filepath.Join(folder, "big.bin"), bytes.Repeat([]byte("0123456789abcdef"), 9000), 0o600); err != nil {
@@ -125,70 +173,101 @@ func archiveFixture(t *testing.T) (folder, long string) {
 	return folder, long
 }
 
-func TestArchiveIsATarReadableInAnyPart(t *testing.T) {
-	folder, long := archiveFixture(t)
-	archive, err := ScanArchive(openRoot(t, folder))
+func folderSource(name, folder string) Source {
+	return Source{Name: name, Folder: func() (*os.Root, error) { return os.OpenRoot(folder) }}
+}
+
+// readArchive reads a new layout of sources in pieces of size.
+func readArchive(t *testing.T, size int64, sources ...Source) []byte {
+	t.Helper()
+	archive, err := ScanArchive(sources...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	read := func(size int64) []byte {
-		reader := archive.Reader(openRoot(t, folder))
-		defer reader.Close()
-		out := make([]byte, 0, archive.Size)
-		for offset := int64(0); offset < archive.Size; offset += size {
-			part := make([]byte, min(size, archive.Size-offset))
-			if n, err := reader.ReadAt(part, offset); n != len(part) || err != nil {
-				t.Fatalf("ReadAt(%d, %d) = %d, %v", len(part), offset, n, err)
-			}
-			out = append(out, part...)
+	reader := archive.Reader(context.Background())
+	defer reader.Close()
+	out := make([]byte, 0, archive.Size)
+	for offset := int64(0); offset < archive.Size; offset += size {
+		part := make([]byte, min(size, archive.Size-offset))
+		if n, err := reader.ReadAt(part, offset); n != len(part) || err != nil {
+			t.Fatalf("ReadAt(%d, %d) = %d, %v", len(part), offset, n, err)
 		}
-		return out
+		out = append(out, part...)
 	}
-	whole := read(archive.Size)
-	if parts := read(777); !bytes.Equal(whole, parts) {
+	if n, err := reader.ReadAt(make([]byte, 10), archive.Size-4); n != 4 || err != io.EOF {
+		t.Fatalf("past the end: %d, %v", n, err)
+	}
+	return out
+}
+
+func TestArchiveIsAZipOfItsSources(t *testing.T) {
+	folder, long := archiveFixture(t)
+	note := filepath.Join(t.TempDir(), "note.txt")
+	write(t, note)
+	sources := []Source{folderSource("proj", folder), {Name: "note (2).txt", File: func() (*os.File, error) { return os.Open(note) }}}
+	whole := readArchive(t, 1<<30, sources...)
+	if parts := readArchive(t, 777, sources...); !bytes.Equal(whole, parts) {
 		t.Fatal("the archive read in parts is another one")
 	}
+	archive, err := zip.NewReader(bytes.NewReader(whole), int64(len(whole)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	var names []string
-	for entries := tar.NewReader(bytes.NewReader(whole)); ; {
-		header, err := entries.Next()
-		if err == io.EOF {
-			break
-		}
+	for _, entry := range archive.File {
+		names = append(names, entry.Name)
+		content, err := entry.Open()
 		if err != nil {
 			t.Fatal(err)
 		}
-		names = append(names, header.Name)
-		if header.Name == "src/deep/ünï.txt" {
-			if body, _ := io.ReadAll(entries); string(body) != "content of ünï.txt" {
-				t.Fatalf("body = %q", body)
-			}
+		body, err := io.ReadAll(content) // checks the crc too
+		content.Close()
+		if err != nil || entry.Name == "proj/src/deep/ünï.txt" && string(body) != "content of ünï.txt" || strings.HasSuffix(entry.Name, "/.env") && string(body) != "content of .env" || entry.Name == "note (2).txt" && string(body) != "content of note.txt" {
+			t.Errorf("%s: %d bytes, %v", entry.Name, len(body), err)
 		}
 	}
-	if want := []string{"a.txt", "big.bin", "empty/", "src/", "src/deep/", "src/deep/ünï.txt", "src/" + long}; !slices.Equal(names, want) {
+	want := []string{"proj/", "proj/.env", "proj/.git/", "proj/.git/config", "proj/a.txt", "proj/big.bin", "proj/empty/", "proj/src/", "proj/src/.env", "proj/src/deep/", "proj/src/deep/ünï.txt", "proj/src/" + long, "note (2).txt"}
+	if !slices.Equal(names, want) {
 		t.Fatalf("names = %q", names)
-	}
-	reader := archive.Reader(openRoot(t, folder))
-	defer reader.Close()
-	if n, err := reader.ReadAt(make([]byte, 10), archive.Size-4); n != 4 || err != io.EOF {
-		t.Fatalf("past the end: %d, %v", n, err)
 	}
 }
 
 func TestArchiveNoticesAChangedFile(t *testing.T) {
 	folder, _ := archiveFixture(t)
-	archive, err := ScanArchive(openRoot(t, folder))
+	archive, err := ScanArchive(folderSource("proj", folder))
 	if err != nil {
+		t.Fatal(err)
+	}
+	reader := archive.Reader(context.Background())
+	defer reader.Close()
+	if _, err := reader.ReadAt(make([]byte, 10), 0); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chtimes(filepath.Join(folder, "a.txt"), time.Time{}, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	reader := archive.Reader(openRoot(t, folder))
-	defer reader.Close()
-	if _, err := reader.ReadAt(make([]byte, archive.Size), 0); !errors.Is(err, ErrChanged) {
+	if _, err := reader.ReadAt(make([]byte, archive.Size-10), 10); !errors.Is(err, ErrChanged) {
 		t.Fatalf("err = %v", err)
 	}
-	if again, err := ScanArchive(openRoot(t, folder)); err != nil || again.Tag == archive.Tag {
+	if again, err := ScanArchive(folderSource("proj", folder)); err != nil || again.Tag == archive.Tag {
 		t.Fatalf("the changed folder has the same tag, %v", err)
+	}
+}
+
+func TestSubOpensOnlySharedFolders(t *testing.T) {
+	folder, _ := archiveFixture(t)
+	root := openRoot(t, folder)
+	for _, name := range []string{".", "src", "src/deep", ".git"} {
+		sub, err := Sub(root, name)
+		if err != nil {
+			t.Fatalf("Sub(%q): %v", name, err)
+		}
+		sub.Close()
+	}
+	for _, name := range []string{"a.txt", "link.txt", "..", "src/missing"} {
+		if sub, err := Sub(root, name); err == nil {
+			sub.Close()
+			t.Errorf("Sub(%q) opened", name)
+		}
 	}
 }

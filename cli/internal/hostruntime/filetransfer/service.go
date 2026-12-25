@@ -99,7 +99,7 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) ([]store.Fi
 		platform = s.config.Platform
 	}
 	for i, file := range request.Files {
-		if !validBasename(platform, file.Basename) || file.Directory && request.DestinationMachineID != s.config.LocalMachineID {
+		if !validBasename(platform, file.Basename) {
 			return nil, &Error{Code: InvalidPath}
 		}
 		if file.Size < 0 || file.Size > maxFile {
@@ -482,7 +482,7 @@ func (s *Service) Complete(ctx context.Context, id string) (store.FileTransfer, 
 			return requested, &Error{Code: DigestMismatch}
 		}
 		if s.isDirectory(transfer.ID) {
-			if folderErr := s.checkFolder(contentPath); folderErr != nil {
+			if folderErr := s.checkFolder(contentPath, transfer.DestinationMachineID); folderErr != nil {
 				_ = s.cancelBatchLocked(context.Background(), transfers)
 				return requested, folderErr
 			}

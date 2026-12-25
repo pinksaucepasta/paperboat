@@ -434,9 +434,15 @@ class ChannelCore implements Core {
   }
 
   @override
-  Future<List<Keeper>> filesKeepers(List<String> machineIds) async => [
+  Future<List<Keeper>> filesKeepers(
+    List<String> machineIds, {
+    String carrierId = '',
+  }) async => [
     for (final k in asJsonList(
-      (await _call('files.keepers', {'machineIds': machineIds}))['keepers'],
+      (await _call('files.keepers', {
+        'machineIds': machineIds,
+        if (carrierId.isNotEmpty) 'carrierId': carrierId,
+      }))['keepers'],
     ))
       Keeper.fromJson(k),
   ];
@@ -457,7 +463,24 @@ class ChannelCore implements Core {
   Future<void> inboxOpen(String id) => _call('inbox.open', {'id': id});
 
   @override
-  Future<void> inboxShare(String id) => _call('inbox.share', {'id': id});
+  Future<void> inboxShare(List<String> ids) =>
+      _call('inbox.share', {'ids': ids});
+
+  @override
+  Future<List<InboxFile>> inboxFolder(String id) async => [
+    for (final f in asJsonList(
+      (await _call('inbox.folder', {'id': id}))['files'],
+    ))
+      InboxFile.fromJson(f),
+  ];
+
+  @override
+  Future<List<LocalFile>> inboxLocalFiles(List<String> ids) async => [
+    for (final f in asJsonList(
+      (await _call('inbox.localFiles', {'ids': ids}))['files'],
+    ))
+      LocalFile.fromJson(f),
+  ];
 
   @override
   Future<void> shareLink(String text) => _call('link.share', {'text': text});
@@ -479,14 +502,14 @@ class ChannelCore implements Core {
     String machineId,
     String fileId,
     String name, {
-    String path = '',
+    bool folder = false,
   }) async =>
       asText(
         (await _call('machines.inboxDownload', {
           'machineId': machineId,
           'fileId': fileId,
           'name': name,
-          if (path.isNotEmpty) 'path': path,
+          if (folder) 'folder': true,
         }))['transferId'],
       ) ??
       '';
@@ -495,12 +518,10 @@ class ChannelCore implements Core {
   Future<RemoteInbox> machineInboxFolder(
     String machineId,
     String fileId,
-    String path,
   ) async => RemoteInbox.fromJson(
     await _call('machines.inboxFolder', {
       'machineId': machineId,
       'fileId': fileId,
-      'path': path,
     }),
   );
 
@@ -521,12 +542,16 @@ class ChannelCore implements Core {
     List<String> fileIds,
     String destinationId, {
     String sendId = '',
+    String holderId = '',
+    bool phone = false,
   }) async => InboxSends.fromJson(
     await _call('machines.inboxSend', {
       'machineId': machineId,
       'fileIds': fileIds,
       'destinationId': destinationId,
       if (sendId.isNotEmpty) 'sendId': sendId,
+      if (holderId.isNotEmpty) 'holderId': holderId,
+      if (phone) 'phone': true,
     }),
   );
 

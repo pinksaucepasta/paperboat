@@ -56,7 +56,7 @@ func TestBrowserFilesMachine(t *testing.T) {
 	m.configure = func(config *server.DispatcherConfig) {
 		config.FileTransfers, config.InboxPath = transfers, root
 		// Signed in as nobody: files sent on go through the page.
-		config.SendInboxFile = func(context.Context, string, string, string, string, func(int64)) error {
+		config.SendInboxFile = func(context.Context, string, string, string, string, string, func(int64)) error {
 			return server.ErrInboxSendNotSignedIn
 		}
 	}

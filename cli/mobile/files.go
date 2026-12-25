@@ -12,11 +12,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"net"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -41,61 +39,6 @@ func (c *Core) inboxDir() string { return filepath.Join(c.dataDir, "Inbox", c.sl
 
 func (c *Core) inboxPath(arguments) (any, error) {
 	return map[string]any{"path": c.inboxDir()}, nil
-}
-
-func (c *Core) inboxList(arguments) (any, error) {
-	entries, err := os.ReadDir(c.inboxDir())
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, failure("inbox", "Paperboat could not read this phone's Inbox. Restart the app.", err)
-	}
-	files := make([]map[string]any, 0, len(entries))
-	for _, entry := range entries {
-		name := entry.Name()
-		if strings.HasPrefix(name, ".") || !entry.Type().IsRegular() {
-			continue // staging files and receipts are not received files yet
-		}
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-		file := map[string]any{"id": name, "name": name, "size": info.Size(), "receivedAt": info.ModTime().UTC().Format(time.RFC3339)}
-		if kind := mime.TypeByExtension(filepath.Ext(name)); kind != "" {
-			file["mime"] = kind
-		}
-		files = append(files, file)
-	}
-	sort.Slice(files, func(i, j int) bool { return files[i]["receivedAt"].(string) > files[j]["receivedAt"].(string) })
-	out := map[string]any{"files": files, "receiving": c.receiving()}
-	c.mu.Lock()
-	if c.receiveFailure != "" {
-		out["error"] = c.receiveFailure
-	}
-	c.mu.Unlock()
-	return out, nil
-}
-
-// inboxFile resolves an inbox id to its path, refusing anything outside the inbox.
-func (c *Core) inboxFile(id string) (string, error) {
-	if id == "" || id != filepath.Base(id) || strings.HasPrefix(id, ".") {
-		return "", failure("not_found", "This file is no longer in the Inbox.", nil)
-	}
-	path := filepath.Join(c.inboxDir(), id)
-	if _, err := os.Stat(path); err != nil {
-		return "", failure("not_found", "This file is no longer in the Inbox.", err)
-	}
-	return path, nil
-}
-
-func (c *Core) inboxDelete(a arguments) (any, error) {
-	path, err := c.inboxFile(a.str("id"))
-	if err != nil {
-		return nil, err
-	}
-	if err := os.Remove(path); err != nil {
-		return nil, failure("inbox", "Paperboat could not delete this file. Try again.", err)
-	}
-	c.emit("inbox", map[string]any{})
-	return nil, nil
 }
 
 // Sending files from the device to a machine's Inbox. The flow is `pb send`'s (cli/cmd/pb/send_command.go:45-387)
@@ -139,7 +82,6 @@ type transfer struct {
 	// incoming: a download from a machine's Inbox (files_remote.go) of fileID, not a send.
 	incoming bool
 	fileID   string
-	path     string     // of a file inside the folder fileID names, "" for the file itself
 	stage    string     // the download's temp file in the Inbox, kept between attempts to resume it (mu)
 	saved    string     // the Inbox name the finished download got, which differs from name when that was taken (mu)
 	etag     string     // the version of the machine's file its bytes belong to (mu)
@@ -211,7 +153,7 @@ func (c *Core) openFiles(t *transfer, filesJSON string) error {
 	t.newRequest()
 	for _, f := range picked {
 		name := strings.TrimSpace(f.Name)
-		if f.Folder == nil && f.FD < 0 || name == "" || name != filepath.Base(name) || strings.HasPrefix(name, ".") || len(name) > 255 {
+		if f.Folder == nil && f.FD < 0 || name == "" || name == "." || name == ".." || strings.Contains(name, "/") || len(name) > 255 {
 			closeFDs(picked)
 			return encodeError(failure("invalid_request", "One of the files has a name Paperboat cannot send. Rename it and try again.", nil))
 		}
@@ -224,10 +166,6 @@ func (c *Core) openFiles(t *transfer, filesJSON string) error {
 		}
 		t.folders[len(t.files)] = f
 		t.files = append(t.files, nil)
-	}
-	if t.appID != "" && len(t.folders) > 0 {
-		t.closeFiles()
-		return encodeError(failure("refused", "A phone receives files, not folders. Send the files inside the folder, or a zip of it.", nil))
 	}
 	batchID, err := filetransfer.NewBatchID()
 	if err != nil {

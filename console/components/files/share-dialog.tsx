@@ -249,7 +249,7 @@ function InboxBody({
       <SettingsRows settings={settings} />
       <p className="text-xs text-muted-foreground">
         {listed
-          ? "It opens as a page that lists the files and downloads them all as a zip. Hidden files are left out."
+          ? "It opens as a page that lists the files and downloads them all as a zip."
           : opens
             ? "It opens in the browser."
             : "It downloads when opened."}{" "}

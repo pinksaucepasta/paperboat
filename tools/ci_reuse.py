@@ -84,7 +84,9 @@ PACKAGE_KEYS = {
     # tools/ci-job.sh edge_extras (:228): the drain machine's test binary is built in cli
     "edge": ((Build("cli", ("./cmd/browserterminal-wasm",), AMD64, test=True, cgo="1"),), (), ("cli",)),
     # console/scripts/build-terminal-wasm.sh:13 and build-environment-vault-wasm.sh:39
-    "console": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),), (), None),
+    # and console/scripts/check-shared-page.mjs, which screenshots the page tunnelmanager's test writes
+    "console": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),
+                 Build("cli", ("./internal/hostruntime/tunnelmanager",), AMD64, test=True, cgo="1")), (), None),
     # tools/test-web-images.sh: the console image builds its WASM, the core image the server
     "core-web": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),
                   Build("server", ("./cmd/paperboat-server",), AMD64)), (), None),

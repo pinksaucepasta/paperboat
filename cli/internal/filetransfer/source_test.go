@@ -2,6 +2,7 @@ package filetransfer
 
 import (
 	"crypto/sha256"
+	"errors"
 	"github.com/google/uuid"
 	"io"
 	"os"
@@ -190,5 +191,106 @@ func TestCopiesOfABatchAreReadApart(t *testing.T) {
 	folder := renamed.Sources[1]
 	if folder.SHA256 == batch.Sources[1].SHA256 || len(folder.Folder.Renamed) != 1 || !slices.Contains(tarNames(t, readAll(t, folder)), "_CON.txt") || len(batch.Sources[1].Folder.Renamed) != 0 {
 		t.Fatalf("renamed folder: %+v", folder.Folder)
+	}
+}
+
+// With Inside the item named is sent itself: a link on its way is refused, and one put there after the preparation, in
+// its place or inside a folder, is not followed.
+func TestPrepareInsideNeverSendsWhatALinkPointsTo(t *testing.T) {
+	write := func(path, content string) {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// tree is a folder holding mid/item/dir/a.txt and mid/file.
+	tree := func(content string) string {
+		top := t.TempDir()
+		write(filepath.Join(top, "mid", "item", "dir", "a.txt"), content)
+		write(filepath.Join(top, "mid", "file"), content)
+		return top
+	}
+	outside := tree("secret") // the same tree and sizes, so only the link itself can stop a send
+	link := func(inbox, at string) {
+		path := filepath.Join(inbox, filepath.FromSlash(at))
+		if err := os.Rename(path, path+".moved"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(outside, filepath.FromSlash(at)), path); err != nil {
+			t.Skip("no symbolic links here:", err)
+		}
+	}
+	prepare := func(inbox, item string) *PreparedBatch {
+		batch, err := PrepareInside(inbox, item, Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = batch.Close() })
+		return batch
+	}
+	read := func(source Source) (string, error) {
+		if _, err := source.Reader.Seek(0, io.SeekStart); err != nil {
+			return "", err
+		}
+		data, err := io.ReadAll(source.Reader)
+		return string(data), err
+	}
+
+	for item, name := range map[string]string{"mid/file": "file", "mid/item": "item"} {
+		inbox := tree("shared")
+		if got := prepare(inbox, item).Sources[0].Basename; got != name {
+			t.Fatalf("%s is sent as %q", item, got)
+		}
+		// The item itself, then a folder in the middle of its path.
+		for _, at := range []string{item, "mid"} {
+			inbox := tree("shared")
+			link(inbox, at)
+			var refused *NotSharedError
+			if _, err := Prepare([]string{item}, Limits{Inside: inbox}); !errors.As(err, &refused) {
+				t.Fatalf("%s with a link at %s = %v", item, at, err)
+			}
+			followed, err := Prepare([]string{filepath.Join(inbox, filepath.FromSlash(item))}, Limits{})
+			if err != nil {
+				t.Fatalf("a link a person names (%s at %s) = %v", item, at, err)
+			}
+			followed.Close()
+		}
+	}
+
+	// A hidden file is a file like any other: named at any depth, and inside a folder.
+	hidden := tree("shared")
+	write(filepath.Join(hidden, ".env"), "top")
+	write(filepath.Join(hidden, "mid", ".env"), "nested")
+	write(filepath.Join(hidden, "mid", "item", ".env"), "within")
+	for item, want := range map[string]string{".env": "top", "mid/.env": "nested"} {
+		source := prepare(hidden, item).Sources[0]
+		if got, err := read(source); err != nil || got != want || source.Basename != ".env" {
+			t.Fatalf("%s: %q sent as %q, %v", item, got, source.Basename, err)
+		}
+	}
+	if got, err := read(prepare(hidden, "mid/item").Sources[0]); err != nil || !strings.Contains(got, "within") {
+		t.Fatalf("a hidden file inside a folder: %v", err)
+	}
+
+	inbox := tree("shared")
+	batch := prepare(inbox, "mid/file")
+	link(inbox, "mid/file")
+	if got, err := read(batch.Sources[0]); err != nil || got != "shared" {
+		t.Fatalf("a file swapped after the preparation: %q, %v", got, err)
+	}
+
+	for _, at := range []string{"mid", "mid/item", "mid/item/dir", "mid/item/dir/a.txt"} {
+		inbox := tree("shared")
+		batch := prepare(inbox, "mid/item")
+		if got, err := read(batch.Sources[0]); err != nil || !strings.Contains(got, "shared") {
+			t.Fatalf("an unchanged folder: %v", err)
+		}
+		link(inbox, at)
+		var changed *SourceChangedError
+		if got, err := read(batch.Sources[0]); !errors.As(err, &changed) || strings.Contains(got, "secret") {
+			t.Fatalf("a link put at %s after the preparation: %v", at, err)
+		}
 	}
 }

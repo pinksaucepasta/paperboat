@@ -18,7 +18,8 @@ export const machineTicket = (machine_id) => ({
 })
 
 /** `inbox`: the files each machine lists (`{ id, name, size, received_at }`), by machine id. A file reads as `content[id]`, else as zeros.
- *  A folder has `folder: true` and `tree`: its listings by the path inside it, "" for itself. A send to another machine arrives at once.
+ *  A folder has `folder: true` and `children`, its own entries in the order listed, and `left_out: true` when it holds links. Every
+ *  entry at any depth has its own id, which every call takes. A folder reads as `<name>.zip`. A send to another machine arrives at once.
  *  `terminals`: what each machine says about its terminals, by machine id and terminal id, after `delay` ms;
  *  `sends`: the files (`{ basename, size, sha256 }`) of sends to the account's machines, by request id. */
 export const stubMachines = (context, answers) =>
@@ -34,6 +35,21 @@ function worker({ inbox = {}, content = {}, terminals = {}, sends = {}, delay = 
   const machines = new Map()
   let last = 0
   const missing = { error: "inbox_file_not_found", message: "This file is no longer in the Inbox." }
+  const find = (files, id) => {
+    for (const file of files) {
+      const found = file.id === id ? file : file.children && find(file.children, id)
+      if (found) return found
+    }
+  }
+  const without = (files, id) =>
+    files
+      .filter((file) => file.id !== id)
+      .map((file) => {
+        if (!file.children) return file
+        const children = without(file.children, id)
+        return { ...file, children, items: file.items === undefined ? undefined : children.length }
+      })
+  const listed = (files) => files.map((file) => ({ ...file, children: undefined, left_out: undefined }))
   const methods = {
     ready: () => null,
     createIdentity: () => ({ id: `identity_${++last}`, public_key_sha256: "0".repeat(64) }),
@@ -52,17 +68,17 @@ function worker({ inbox = {}, content = {}, terminals = {}, sends = {}, delay = 
       )
       return { id: connection_id }
     },
-    machineRequest: async ([connection, { action, file_id, path = "", session_ids = [], lists, grant }]) => {
+    machineRequest: async ([connection, { action, file_id, session_ids = [], lists, grant }]) => {
       const machine = machines.get(connection)
       const files = inbox[machine] ?? []
       if (action === "inbox-list" && file_id) {
-        const items = files.find((file) => file.id === file_id)?.tree?.[path]
-        return items ? { result: { items, total: items.length } } : missing
+        const folder = find(files, file_id)
+        const items = folder?.children
+        return items ? { result: { items: listed(items), total: items.length, left_out: folder.left_out } } : missing
       }
-      if (action === "inbox-list")
-        return { result: { items: files.map((file) => ({ ...file, tree: undefined })), total: files.length } }
+      if (action === "inbox-list") return { result: { items: listed(files), total: files.length } }
       if (action === "inbox-send") {
-        const size = files.find((file) => file.id === file_id)?.size
+        const size = find(files, file_id)?.size
         return size === undefined ? missing : { result: { state: "sent", sent: size, size } }
       }
       if (action === "terminal-details") {
@@ -88,22 +104,19 @@ function worker({ inbox = {}, content = {}, terminals = {}, sends = {}, delay = 
         }
       }
       if (action !== "inbox-delete") return { error: "invalid_request", message: "The stub does not answer this." }
-      if (!files.some((file) => file.id === file_id)) return missing
-      inbox[machine] = files.filter((file) => file.id !== file_id)
+      if (!find(files, file_id)) return missing
+      inbox[machine] = without(files, file_id)
       return { result: {} }
     },
-    machineRead: ([connection, { file_id, path, offset = 0, length }]) => {
-      const found = (inbox[machines.get(connection)] ?? []).find((one) => one.id === file_id)
-      const at = path?.lastIndexOf("/") ?? -1
-      const file = path
-        ? found?.tree?.[path.slice(0, Math.max(at, 0))]?.find((one) => one.name === path.slice(at + 1))
-        : found
+    machineRead: ([connection, { file_id, offset = 0, length }]) => {
+      const file = find(inbox[machines.get(connection)] ?? [], file_id)
       if (!file) return missing
-      const stored = content[path ? `${file_id}/${path}` : file_id]
+      const stored = content[file_id]
       const text = stored && new TextEncoder().encode(stored)
       const size = text ? text.length : file.size
       const data = text ? text.slice(offset, offset + length) : new Uint8Array(Math.min(length, size - offset))
-      return { result: { name: file.name, size, etag: '"stub"', offset, length: data.length }, data }
+      const name = file.folder ? `${file.name}.zip` : file.name
+      return { result: { name, size, etag: '"stub"', offset, length: data.length }, data }
     },
   }
   self.onmessage = ({ data }) => {

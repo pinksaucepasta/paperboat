@@ -70,6 +70,7 @@ type Manifest struct {
 	Basename             string    `json:"basename"`
 	Size                 int64     `json:"size"`
 	SHA256               string    `json:"sha256"`
+	Directory            bool      `json:"directory,omitempty"` // the bytes are the tar of a folder, to be unpacked
 	CommittedOffset      int64     `json:"committed_offset"`
 	State                string    `json:"state"`
 	ResultCode           string    `json:"result_code,omitempty"`

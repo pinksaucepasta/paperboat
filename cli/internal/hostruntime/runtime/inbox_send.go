@@ -21,13 +21,15 @@ import (
 
 // sendInboxFile runs pb send on this machine, as its owner would in a terminal: the same sign-in, access checks, audit,
 // limits, resume and end-to-end path. pb send refuses when this machine is signed in as another account than user's.
-func sendInboxFile(ctx context.Context, user, machine, holder, path string, sent func(int64)) error {
+// The item is at path inside the Inbox at root; --inside keeps a link put on its way after it was checked from sending a
+// file outside the Inbox.
+func sendInboxFile(ctx context.Context, user, machine, holder, root, path string, sent func(int64)) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	self = strings.TrimSuffix(self, " (deleted)") // Linux names it so once an update replaced it
-	command := exec.CommandContext(ctx, self, "send", "--json", "--as-account", user, "--to", machine, "--hold-on", holder, "--", path)
+	command := exec.CommandContext(ctx, self, "send", "--json", "--as-account", user, "--to", machine, "--hold-on", holder, "--inside", root, "--", path)
 	processlaunch.ConfigureBackground(command)
 	return runInboxSend(command, sent)
 }

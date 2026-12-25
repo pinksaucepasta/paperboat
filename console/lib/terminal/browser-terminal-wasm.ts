@@ -42,10 +42,8 @@ export type BrowserTerminalEvent = {
 /** A request on a machine channel and the answer to an Inbox read (shared/machinechannel on the Go side). */
 export type MachineRequest = {
   action: "inbox-list" | "inbox-read" | "inbox-delete" | "inbox-send" | "terminal-details"
-  /** With `inbox-list`: a folder in the Inbox, whose content is listed. */
+  /** A file or folder in the Inbox, at any depth; with `inbox-list`, a folder whose content is listed. A folder reads as a zip. */
   file_id?: string
-  /** Inside the folder `file_id` names, slash-separated: the folder to list or the file to read. A folder read without it is a tar. */
-  path?: string
   offset?: number
   length?: number
   etag?: string

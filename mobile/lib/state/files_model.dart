@@ -84,6 +84,7 @@ class FilesModel extends ChangeNotifier {
     try {
       final list = await _core.inboxList();
       _inbox = list.files;
+      picked.retainAll({for (final f in list.files) f.id});
       receiving = list.receiving;
       receiveError = list.error;
       unsaved = list.unsaved;
@@ -147,8 +148,10 @@ class FilesModel extends ChangeNotifier {
     }
   }
 
-  Future<List<Keeper>> keepers(List<String> machineIds) =>
-      _core.filesKeepers(machineIds);
+  Future<List<Keeper>> keepers(
+    List<String> machineIds, {
+    String carrierId = '',
+  }) => _core.filesKeepers(machineIds, carrierId: carrierId);
 
   void _started(
     String id,
@@ -330,15 +333,35 @@ class FilesModel extends ChangeNotifier {
 
   // A machine's Inbox: [scope] is the one the Files page shows, null for this device's own.
   String? scope;
-  final _remotes = <String, RemoteInboxModel>{};
+  final _remotes = <String, ListingModel>{};
 
-  RemoteInboxModel remoteFor(String machineId) =>
-      _remotes.putIfAbsent(machineId, () => RemoteInboxModel(_core, machineId));
+  ListingModel remoteFor(String machineId) =>
+      _remotes.putIfAbsent(machineId, () => ListingModel(_core, machineId));
 
-  /// Files are picked in the shown machine's Inbox.
-  bool get selecting => _remotes[scope]?.selected.isNotEmpty ?? false;
+  /// A folder's listing for one screen (this phone's when [machineId] is null): what is ticked there belongs to it.
+  ListingModel folderOf(String? machineId, String folderId) =>
+      ListingModel(_core, machineId, folderId: folderId);
+
+  /// Ticked in this phone's Inbox.
+  final picked = <String>{};
+
+  void togglePicked(String id) {
+    if (!picked.remove(id)) picked.add(id);
+    notifyListeners();
+  }
+
+  void clearPicked() {
+    picked.clear();
+    notifyListeners();
+  }
+
+  /// Files are ticked in the shown Inbox.
+  bool get selecting => scope == null
+      ? picked.isNotEmpty
+      : _remotes[scope]?.selected.isNotEmpty ?? false;
 
   void chooseScope(String? machineId) {
+    picked.clear();
     _remotes[scope]?.selected.clear();
     scope = machineId;
     notifyListeners();
@@ -358,19 +381,17 @@ class FilesModel extends ChangeNotifier {
   bool isDownload(String transferId) => _downloads.contains(transferId);
 
   /// Copies a machine's Inbox file to this device; it shows under Transfers, then in This device's Inbox. [whenSaved]
-  /// gets the name it was saved under once it is there. A file inside the folder [folderId] is named by its [path] there.
+  /// gets the name it was saved under once it is there. A folder comes whole, as a zip.
   Future<void> download(
     String machineId,
     RemoteFile file, {
     void Function(String inboxId)? whenSaved,
-    String? folderId,
-    String path = '',
   }) async {
     final id = await _core.machineInboxDownload(
       machineId,
-      folderId ?? file.id,
+      file.id,
       file.name,
-      path: path,
+      folder: file.folder,
     );
     _downloads.add(id);
     if (whenSaved != null) _whenSaved[id] = whenSaved;
@@ -379,33 +400,31 @@ class FilesModel extends ChangeNotifier {
       Transfer(
         id: id,
         machineId: machineId,
-        name: file.name,
-        size: file.size,
+        name: file.folder ? '${file.name}.zip' : file.name,
+        size: file.folder ? -1 : file.size,
         incoming: true,
       ),
     );
   }
 
-  Future<RemoteInbox> openFolder(
-    String machineId,
-    String folderId,
-    String path,
-  ) => _core.machineInboxFolder(machineId, folderId, path);
-
   /// Has [machineId] send its files and folders to [destinationId], and waits for the end of it (the machine goes on
   /// when the app does not). Answers why some did not arrive, by file id: pb send's error code, `not_signed_in`, or
-  /// `lost` when the machine stopped answering.
+  /// `lost` when the machine stopped answering. [holderId] and [phone] as in [Core.machineInboxSend].
   Future<Map<String, String>> sendOn(
     String machineId,
     List<RemoteFile> files,
-    String destinationId,
-  ) async {
+    String destinationId, {
+    String holderId = '',
+    bool phone = false,
+  }) async {
     final open = {for (final f in files) f.id};
     final failed = <String, String>{};
     var answer = await _core.machineInboxSend(
       machineId,
       open.toList(),
       destinationId,
+      holderId: holderId,
+      phone: phone,
     );
     final sendId = answer.sendId;
     for (var silent = 0, wait = 1; ;) {
@@ -431,6 +450,8 @@ class FilesModel extends ChangeNotifier {
           open.toList(),
           destinationId,
           sendId: sendId,
+          holderId: holderId,
+          phone: phone,
         );
       } catch (_) {
         answer = InboxSends(sendId, const []); // no answer: asked again
@@ -481,7 +502,9 @@ class FilesModel extends ChangeNotifier {
   Future<void> cancel(String id) => _core.filesCancel(id);
   Future<void> retry(String id) => _core.filesRetry(id);
   Future<void> open(String id) => _core.inboxOpen(id);
-  Future<void> share(String id) => _core.inboxShare(id);
+  Future<void> share(List<String> ids) => _core.inboxShare(ids);
+  Future<List<LocalFile>> localFiles(List<String> ids) =>
+      _core.inboxLocalFiles(ids);
 
   /// Does what [unsaved] asks for; the Inbox reloads once the files are saved.
   Future<void> saveWaiting(Unsaved unsaved) => unsaved.fix == 'folder'
@@ -491,6 +514,7 @@ class FilesModel extends ChangeNotifier {
   /// Hides a file while its delete can still be undone.
   void hide(String id) {
     _hidden.add(id);
+    picked.remove(id);
     notifyListeners();
   }
 
@@ -529,6 +553,7 @@ class FilesModel extends ChangeNotifier {
     _inbox = const [];
     inboxQuery = '';
     _hidden.clear();
+    picked.clear();
     _downloads.clear();
     _whenSaved.clear();
     requests = const [];

@@ -96,7 +96,7 @@ func idle(t *testing.T, c *Core, id string) {
 
 func TestSendFilesRefusesBadInputAndClosesTheFiles(t *testing.T) {
 	c, _ := sendCore(t)
-	for _, name := range []string{"../escape", ".hidden", "", "a/b"} {
+	for _, name := range []string{"../escape", ".", "..", "/", "", "a/b"} {
 		fd := detachedFD(t, "f.txt", "x")
 		body, _ := json.Marshal([]map[string]any{{"fd": fd, "name": name, "size": 1}})
 		if _, err := c.SendFiles("mch_1", string(body)); err == nil || !strings.Contains(err.Error(), "invalid_request") {
@@ -112,6 +112,19 @@ func TestSendFilesRefusesBadInputAndClosesTheFiles(t *testing.T) {
 	fd := detachedFD(t, "f.txt", "x")
 	if _, err := c.SendFiles("", fmt.Sprintf(`[{"fd":%d,"name":"f.txt","size":1}]`, fd)); err == nil || fdOpen(fd) {
 		t.Fatalf("no machine: %v", err)
+	}
+}
+
+// A hidden file is a normal file: it is taken and sent under its own name.
+func TestSendTakesAHiddenFile(t *testing.T) {
+	c, _ := sendCore(t)
+	tr := &transfer{machineID: "mch_1"}
+	if err := c.openFiles(tr, fmt.Sprintf(`[{"fd":%d,"name":".env","size":1}]`, detachedFD(t, ".env", "x"))); err != nil {
+		t.Fatal(err)
+	}
+	defer tr.closeFiles()
+	if err := tr.hash("linux"); err != nil || tr.name != ".env" || tr.sources[0].Basename != ".env" {
+		t.Fatalf("name %q, sources %+v, %v", tr.name, tr.sources, err)
 	}
 }
 
@@ -241,16 +254,6 @@ func TestSendFolderIsPackedFromWhatThePhoneOpens(t *testing.T) {
 	tr = &transfer{files: []*os.File{nil}, openFile: platform.OpenFile, folders: map[int]sendFile{0: {Name: "photos", Folder: []sendFolderEntry{{Path: "a.txt", URI: filepath.Join(dir, "one"), Size: 9}}}}}
 	if err := tr.hash("linux"); err == nil || !strings.Contains(err.Error(), "a.txt in photos changed") {
 		t.Fatalf("a file of another size: %v", err)
-	}
-}
-
-// Phones collect files only, as pb send says, and nothing of the refused send stays open.
-func TestSendFolderToAPhoneIsRefusedAndClosesTheFiles(t *testing.T) {
-	c, _ := sendCore(t)
-	fd := detachedFD(t, "f.txt", "x")
-	_, err := c.SendFilesToPhone("machine_2", fmt.Sprintf(`[{"fd":%d,"name":"f.txt","size":1},{"name":"photos","folder":[]}]`, fd))
-	if err == nil || !strings.Contains(err.Error(), "files, not folders") || fdOpen(fd) {
-		t.Fatalf("a folder for a phone: %v", err)
 	}
 }
 

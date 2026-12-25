@@ -1,180 +1,194 @@
 package sharedfolder
 
 import (
-	"archive/tar"
-	"bytes"
+	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
-	"sort"
+	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/zipfolder"
 )
 
 // ErrChanged means a file is no longer the one an Archive was laid out with.
-var ErrChanged = errors.New("the folder changed while it was read")
+var ErrChanged = zipfolder.ErrChanged
 
-// Archive is the tar of everything shared in a folder, as a layout: which bytes of it are which file's. Any part can be
-// read on its own, in any order, straight from the files, so a browser downloads a folder in ranges as it does a file and
-// nothing is packed to disk first. (pb send streams a folder as a tar too, but only from its start.) It holds no open file.
-type Archive struct {
-	Size int64
-	// Tag names the content: it changes when a file in the folder is added, removed, resized or written.
-	Tag     string
-	entries []archiveEntry
-	starts  []int64 // where each entry's header begins
+// Source is one folder, or one file, that an Archive packs. One of Folder and File opens it; the Archive closes it.
+type Source struct {
+	Name   string // its name at the top of the archive
+	Folder func() (*os.Root, error)
+	File   func() (*os.File, error)
 }
 
-type archiveEntry struct {
-	name     string
-	dir      bool
+// Archive is the zip of everything shared in its sources, as a layout (zipfolder): any part of it can be read on its own,
+// in any order, straight from the files, so a browser downloads a folder in ranges as it does a file and nothing is
+// packed to disk first. It holds no open file.
+type Archive struct {
+	Size int64
+	// Tag names the content: it changes when a file is added, removed, resized or written.
+	Tag     string
+	layout  *zipfolder.Archive
+	sources []Source
+	files   []archiveFile // where each entry of the layout is
+}
+
+type archiveFile struct {
+	source   int
+	path     string // inside the source's folder, "" for the source itself
 	size     int64
 	modified time.Time
 }
 
-const tarBlock = 512
+// ScanArchive lays out the archive of sources: each under its name, a folder with everything shared in it.
+func ScanArchive(sources ...Source) (*Archive, error) {
+	archive, digest := &Archive{sources: sources}, sha256.New()
+	var entries []zipfolder.Entry
+	for i, source := range sources {
+		err := source.scan(func(name string, info fs.FileInfo) {
+			entry := zipfolder.Entry{Name: path.Join(source.Name, name), Dir: info.IsDir(), Modified: info.ModTime()}
+			if !entry.Dir {
+				entry.Size = info.Size()
+			}
+			entries = append(entries, entry)
+			archive.files = append(archive.files, archiveFile{source: i, path: name, size: entry.Size, modified: entry.Modified})
+			fmt.Fprintf(digest, "%q %t %d %d\n", entry.Name, entry.Dir, entry.Size, entry.Modified.UnixNano())
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	layout, err := zipfolder.New(entries)
+	if err != nil {
+		return nil, err
+	}
+	archive.layout, archive.Size = layout, layout.Size()
+	archive.Tag = hex.EncodeToString(digest.Sum(nil)[:16])
+	return archive, nil
+}
 
-// ScanArchive lays out the archive of folder.
-func ScanArchive(folder *os.Root) (*Archive, error) {
-	archive, digest := &Archive{}, sha256.New()
-	err := Walk(folder, func(name string, _ fs.FileInfo) error {
+// scan visits what the source puts into an archive: itself, then everything shared in it.
+func (s Source) scan(add func(name string, info fs.FileInfo)) error {
+	if s.File != nil {
+		file, err := s.File()
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		info, err := file.Stat()
+		if err == nil {
+			add("", info)
+		}
+		return err
+	}
+	folder, err := s.Folder()
+	if err != nil {
+		return err
+	}
+	defer folder.Close()
+	info, err := folder.Lstat(".")
+	if err != nil {
+		return err
+	}
+	add("", info)
+	return Walk(folder, func(name string, _ fs.FileInfo) error {
 		// Not the listing's: Windows updates that one late, and the size and time must be those of the open file.
 		info, err := folder.Lstat(filepath.FromSlash(name))
 		if err != nil || !Visible(info) {
 			return errors.Join(ErrChanged, err)
 		}
-		entry := archiveEntry{name: name, dir: info.IsDir(), modified: info.ModTime()}
-		if !entry.dir {
-			entry.size = info.Size()
-		}
-		header, err := entry.header()
-		if err != nil {
-			return err
-		}
-		archive.entries = append(archive.entries, entry)
-		archive.starts = append(archive.starts, archive.Size)
-		archive.Size += int64(len(header)) + (entry.size+tarBlock-1)/tarBlock*tarBlock
-		fmt.Fprintf(digest, "%q %t %d %d\n", name, entry.dir, entry.size, entry.modified.UnixNano())
+		add(name, info)
 		return nil
 	})
+}
+
+// Sub opens the shared folder at name inside folder ("." is folder itself) as a Root of its own. The caller closes it.
+func Sub(folder *os.Root, name string) (*os.Root, error) {
+	file, _, err := Open(folder, name) // refuses what is not shared
 	if err != nil {
 		return nil, err
 	}
-	archive.Size += 2 * tarBlock // the end of a tar
-	archive.Tag = hex.EncodeToString(digest.Sum(nil)[:16])
-	return archive, nil
-}
-
-func (e archiveEntry) header() ([]byte, error) {
-	header := tar.Header{Name: e.name, ModTime: e.modified.Truncate(time.Second), Typeflag: tar.TypeReg, Mode: 0o644, Size: e.size}
-	if e.dir {
-		header.Name, header.Typeflag, header.Mode = e.name+"/", tar.TypeDir, 0o755
+	file.Close()
+	if name == "." {
+		return folder.OpenRoot(".")
 	}
-	var out bytes.Buffer
-	err := tar.NewWriter(&out).WriteHeader(&header)
-	return out.Bytes(), err
+	current := folder
+	for _, part := range strings.Split(name, "/") {
+		next, err := Enter(current, part)
+		if current != folder {
+			current.Close()
+		}
+		if err != nil {
+			return nil, err
+		}
+		current = next
+	}
+	return current, nil
 }
 
-// ArchiveReader reads an archive from its folder, one caller at a time. Close closes both.
+// ArchiveReader reads an archive from its sources, one caller at a time, holding at most one folder and one file open.
 type ArchiveReader struct {
+	*zipfolder.Reader
 	archive *Archive
 	folder  *os.Root
-	file    *os.File
-	index   int // whose file is open
+	source  int // whose folder is open
 }
 
-func (a *Archive) Reader(folder *os.Root) *ArchiveReader {
-	return &ArchiveReader{archive: a, folder: folder}
+// Reader reads the archive until ctx ends. A read fails with ErrChanged when a file is no longer the one laid out.
+func (a *Archive) Reader(ctx context.Context) *ArchiveReader {
+	r := &ArchiveReader{archive: a}
+	r.Reader = a.layout.Reader(ctx, r.open)
+	return r
 }
 
-// ReadAt fails with ErrChanged when a file is no longer the one that was laid out.
-func (r *ArchiveReader) ReadAt(p []byte, offset int64) (int, error) {
-	if offset < 0 {
-		return 0, fs.ErrInvalid
+func (r *ArchiveReader) open(index int) (zipfolder.File, error) {
+	want := r.archive.files[index]
+	file, err := r.openFile(want)
+	if err != nil {
+		return nil, errors.Join(ErrChanged, err)
 	}
-	read := 0
-	for read < len(p) {
-		at := offset + int64(read)
-		if at >= r.archive.Size {
-			return read, io.EOF
+	info, err := file.Stat()
+	if err != nil || info.Size() != want.size || !info.ModTime().Equal(want.modified) {
+		file.Close()
+		return nil, errors.Join(ErrChanged, err)
+	}
+	return file, nil
+}
+
+func (r *ArchiveReader) openFile(want archiveFile) (*os.File, error) {
+	source := r.archive.sources[want.source]
+	if source.File != nil {
+		return source.File()
+	}
+	if r.folder == nil || r.source != want.source {
+		if err := r.closeFolder(); err != nil {
+			return nil, err
 		}
-		n, err := r.readPart(p[read:], at)
-		read += n
+		folder, err := source.Folder()
 		if err != nil {
-			return read, err
+			return nil, err
 		}
+		r.folder, r.source = folder, want.source
 	}
-	return read, nil
+	file, _, err := Open(r.folder, cmp.Or(want.path, "."))
+	return file, err
 }
 
-// readPart reads from one header, one file's content or the zeros behind it, whichever at lies in.
-func (r *ArchiveReader) readPart(p []byte, at int64) (int, error) {
-	index := sort.Search(len(r.archive.starts), func(i int) bool { return r.archive.starts[i] > at }) - 1
-	end := r.archive.Size
-	if index+1 < len(r.archive.starts) {
-		end = r.archive.starts[index+1]
+func (r *ArchiveReader) closeFolder() error {
+	if r.folder == nil {
+		return nil
 	}
-	if index >= 0 {
-		entry := r.archive.entries[index]
-		header, err := entry.header()
-		if err != nil {
-			return 0, err
-		}
-		at -= r.archive.starts[index]
-		end -= r.archive.starts[index]
-		if at < int64(len(header)) {
-			return copy(p, header[at:]), nil
-		}
-		at -= int64(len(header))
-		end -= int64(len(header))
-		if at < entry.size {
-			return r.readFile(p[:min(int64(len(p)), entry.size-at)], index, at)
-		}
-	}
-	zeros := p[:min(int64(len(p)), end-at)]
-	clear(zeros)
-	return len(zeros), nil
-}
-
-func (r *ArchiveReader) readFile(p []byte, index int, at int64) (int, error) {
-	entry := r.archive.entries[index]
-	if r.file == nil || r.index != index {
-		r.closeFile()
-		file, opened, err := Open(r.folder, entry.name)
-		if errors.Is(err, fs.ErrNotExist) {
-			return 0, ErrChanged
-		}
-		if err != nil {
-			return 0, err
-		}
-		if opened.Size() != entry.size || !opened.ModTime().Equal(entry.modified) {
-			file.Close()
-			return 0, ErrChanged
-		}
-		r.file, r.index = file, index
-	}
-	n, err := r.file.ReadAt(p, at)
-	if n == len(p) {
-		return n, nil
-	}
-	if err == io.EOF {
-		err = ErrChanged
-	}
-	return n, err
-}
-
-func (r *ArchiveReader) closeFile() {
-	if r.file != nil {
-		_ = r.file.Close()
-		r.file = nil
-	}
+	err := r.folder.Close()
+	r.folder = nil
+	return err
 }
 
 func (r *ArchiveReader) Close() error {
-	r.closeFile()
-	return r.folder.Close()
+	return errors.Join(r.Reader.Close(), r.closeFolder())
 }

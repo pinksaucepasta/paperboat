@@ -329,8 +329,11 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   listed as "Not yours".
 - **Tunnel address is not editable** once made. The server patches only `name`, `access_mode` and `expires_at`
   (`TunnelPatchRequest`), so the console renames the tunnel only.
-- **Folders in an Inbox** open in `components/files/folder-tree.tsx`: `@pierre/trees`, loaded with the first folder somebody
-  opens, one level per question to the machine. A folder downloads as a tar, packed on the machine as it is read.
+- **Folders in an Inbox** open in the list itself: their content is rows of the same table, indented
+  (`components/files/folder-rows.ts`), one level per question to the machine, refreshed like the Inbox. Every file and folder
+  at any depth has its own id that every call takes, so a nested one is downloaded, shared, sent and deleted like a
+  top-level one. A ticked folder stands for all it holds (`lib/inbox-selection.ts`). A folder downloads as a zip.
+  A folder goes to a phone as it does to a computer: uploaded as a tar marked as a directory, with Linux's naming rules.
 - **Share a file (drop.new-style) lives on the Files page.**
   Files has "Share a file" next to Send files and "Share link…" in each Inbox row's menu (`components/files/share-dialog.tsx`,
   one dialog for both); the links are temporary tunnels, so Tunnels keeps listing them. The server stays out of the file's

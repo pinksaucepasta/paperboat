@@ -1,6 +1,7 @@
 // Folders in the browser, against scripts/pages-stub.mjs (its header says how to start the stub and the console) and the real
-// packer of the terminal's WASM: a folder and a file dropped on a terminal, a folder chosen in its Upload dialog, and both
-// dropped on the Files page. What the page uploads is unpacked and compared with the folder on disk.
+// packer of the terminal's WASM: a folder and a file dropped on a terminal, a folder chosen in its Upload dialog, both
+// dropped on the Files page, and a folder dropped to send to a phone. What the page uploads is unpacked and compared with
+// the folder on disk.
 //   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] node scripts/check-folder-drop.mjs
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
@@ -58,24 +59,26 @@ function worker() {
     sendInput: ([, data]) => told.postMessage({ typed: new TextDecoder().decode(data) }),
     packFolder: async ([request]) => (await go).packFolder(request),
     hashFile: async ([file]) => (await go).hashFile(file),
-    fileRequest: ([, { action, files, transfer_id }]) => {
+    fileRequest: ([, { action, files, transfer_id, app_id }]) => {
       if (action === "policy") return { result: { policy: { max_batch_files: 10, automatic_max_batch_bytes: 2e9 } } }
       if (action === "create") {
         const made = files.map(({ directory, ...file }) => {
           const transfer = { ...file, transfer_id: `transfer_${++last}`, committed_offset: 0, state: "created" }
-          transfers.set(transfer.transfer_id, { transfer, directory })
+          transfers.set(transfer.transfer_id, { transfer, directory, app: app_id })
           return transfer
         })
         return { result: { transfers: made } }
       }
-      const { transfer } = transfers.get(transfer_id)
-      return {
-        result: { transfer: { ...transfer, state: "published", receipt_path: `/home/ana/Inbox/${transfer.basename}` } },
-      }
+      const { transfer, app } = transfers.get(transfer_id)
+      // What a machine keeps for a phone is never published in its Inbox.
+      const settled = app
+        ? { state: "pending" }
+        : { state: "published", receipt_path: `/home/ana/Inbox/${transfer.basename}` }
+      return { result: { transfer: { ...transfer, ...settled } } }
     },
     uploadFile: async ([, { transfer_id }, file]) => {
-      const { transfer, directory = false } = transfers.get(transfer_id)
-      told.postMessage({ name: transfer.basename, directory, bytes: new Uint8Array(await file.arrayBuffer()) })
+      const { transfer, directory = false, app } = transfers.get(transfer_id)
+      told.postMessage({ name: transfer.basename, directory, app, bytes: new Uint8Array(await file.arrayBuffer()) })
       return { result: { offset: file.size, done: true } }
     },
   }
@@ -117,6 +120,10 @@ await context.route("**/api/v1/terminal-sessions/*/browser-ticket", async (route
   const session = await context.request.get(sharing).then((answer) => answer.json())
   await route.fulfill({ json: { data: { ...machineTicket(session.data.target.machine_id), role: "owner" } } })
 })
+
+await context.route(/\/api\/v1\/apps\/[^/]+\/deliveries/, (route) =>
+  route.fulfill({ json: { data: { delivery_id: "delivery_1", machine_id: "m1" } } }),
+)
 
 const expect = (ok, detail) => {
   if (!ok) throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail))
@@ -205,5 +212,14 @@ await step(
     await page.getByRole("status").filter({ hasText: "Sent 2 of 2 to homelab" }).waitFor()
   },
 )
+await step("a folder dropped to send to a phone goes up as a folder", "/machines/m5", async (page) => {
+  await page.getByRole("button", { name: "Send files", exact: true }).click()
+  const zone = page.getByRole("dialog").locator("[data-file-drop]:enabled")
+  await zone.waitFor()
+  await drop(page, zone, [folder])
+  await arrived(page, 1)
+  expect((await page.evaluate(() => window.uploads[0].app)) === "m5", "it was not held for the phone")
+  await page.getByRole("status").filter({ hasText: "Sent 1 of 1 to Pixel 9" }).waitFor()
+})
 await browser.close()
 process.exit(failed ? 1 : 0)

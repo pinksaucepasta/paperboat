@@ -11,9 +11,10 @@ import java.io.File
 
 /**
  * Files and folders a person picked here or shared from another app, for the core to send. A folder is a tree of the
- * Storage Access Framework: it is listed whole, and the core opens its files one at a time (Platform.OpenFile).
+ * Storage Access Framework: it is listed whole, and the core opens its files one at a time (Platform.OpenFile). A folder
+ * of the Inbox has no tree of its own: [received] lists it by the id in its [InboxItems.SCHEME] address.
  */
-internal class PickedFiles(private val context: Context) {
+internal class PickedFiles(private val context: Context, private val received: (String) -> JSONArray = { JSONArray() }) {
     private val resolver get() = context.contentResolver
 
     /** The LocalFile of the bridge, or null for something that is gone. */
@@ -58,6 +59,7 @@ internal class PickedFiles(private val context: Context) {
 
     /** Every file and folder in [folder]: {path, uri ("" for a folder), size}. */
     fun list(folder: Uri): JSONArray {
+        if (folder.scheme == InboxItems.SCHEME) return received(folder.schemeSpecificPart)
         val out = JSONArray()
         val root = if (isTree(folder)) DocumentsContract.getTreeDocumentId(folder) else DocumentsContract.getDocumentId(folder)
         val open = ArrayDeque(listOf(root to ""))

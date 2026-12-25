@@ -196,10 +196,7 @@ export function SendFilesDialog({
   const canHold = Boolean(inbox || holders.length)
   // The machine that sends to an offline computer.
   const carrier = inbox?.machine ?? carriers.find((entry) => entry.id === machine?.id) ?? carriers[0]
-  // The app collects files, not folders.
-  const options = all.filter(
-    (entry) => entry.id !== inbox?.machine.id && !(entry.kind === "phone" && inbox?.files.some((file) => file.folder)),
-  )
+  const options = all.filter((entry) => entry.id !== inbox?.machine.id)
   // A phone opened from its own row or page is a destination before the list of phones has loaded.
   if (phone && !options.some((entry) => entry.id === phone.id)) options.push(phoneDestination(phone))
   const usable = options.filter((entry) =>
@@ -321,8 +318,6 @@ export function SendFilesDialog({
       return
     }
     try {
-      if (target.kind === "phone" && chosen.some(isFolder))
-        throw new Error("The phone app receives files, not folders. Send a zip of it.")
       if (waits) {
         const { id, label } = target
         const send = laterSends.get(carrierFor(target).id)!({ id, label, holderId: holderId ?? "" }, progress)

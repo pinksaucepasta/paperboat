@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/sharedfolder"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 )
 
@@ -68,22 +69,17 @@ type folderEntry struct {
 }
 
 // scanFolder lists what a folder holds in a fixed order (directories before their contents, names sorted), so the same
-// folder always streams the same bytes, which resume relies on.
-func scanFolder(root string, rename func(string) string) ([]folderEntry, *Folder, error) {
+// folder always streams the same bytes, which resume relies on. opened, when set, is root itself, listed in its place.
+func scanFolder(root string, opened *os.Root, rename func(string) string) ([]folderEntry, *Folder, error) {
 	var entries []folderEntry
 	folder := &Folder{}
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	visit := func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if path == root {
+		if rel == "." {
 			return nil
 		}
-		relative, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel := filepath.ToSlash(relative)
 		sent := sentPath(rel, rename)
 		switch {
 		case d.IsDir():
@@ -107,7 +103,22 @@ func scanFolder(root string, rename func(string) string) ([]folderEntry, *Folder
 		}
 		folder.add(rel, sent)
 		return nil
-	})
+	}
+	var err error
+	if opened != nil {
+		err = fs.WalkDir(opened.FS(), ".", visit)
+	} else {
+		err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			relative, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			return visit(filepath.ToSlash(relative), d, nil)
+		})
+	}
 	return entries, folder, err
 }
 
@@ -126,7 +137,7 @@ func ContentSize(paths []string) int64 {
 		switch {
 		case err != nil:
 		case info.IsDir():
-			if entries, _, err := scanFolder(path, nil); err == nil {
+			if entries, _, err := scanFolder(path, nil, nil); err == nil {
 				for _, entry := range entries {
 					total += entry.size
 				}
@@ -163,7 +174,8 @@ func (f *Folder) add(rel, sent string) {
 type folderStream struct {
 	root    string
 	entries []folderEntry
-	// open opens an entry of a folder that has no path here (PickedFolder); nil reads it below root.
+	// open opens an entry of a folder that has no path here (PickedFolder) or is never read by path (Limits.Inside);
+	// nil reads it below root.
 	open   func(rel string) (*os.File, error)
 	mu     sync.Mutex
 	pos    int64
@@ -268,14 +280,58 @@ func copyFolderFile(w io.Writer, path string, size int64) error {
 	return nil
 }
 
+// enter opens the folder at rel, slash-separated below top, refusing a link at every step. The caller closes it.
+func enter(top *os.Root, rel string) (*os.Root, error) {
+	dir := top
+	for part := range strings.SplitSeq(rel, "/") {
+		next, err := sharedfolder.Enter(dir, part)
+		if dir != top {
+			dir.Close()
+		}
+		if err != nil {
+			return nil, err
+		}
+		dir = next
+	}
+	return dir, nil
+}
+
+// openBelow is folderStream.open for the folder at rel below top, which is path on disk: every step from top to the file
+// is opened again without following a link, so one put there since the scan, on the folder or inside it, fails the send.
+func openBelow(top *os.Root, rel, path string) func(string) (*os.File, error) {
+	return func(entry string) (file *os.File, err error) {
+		full := rel + "/" + entry
+		at := strings.LastIndexByte(full, '/')
+		dir, err := enter(top, full[:at])
+		if err == nil {
+			file, _, err = sharedfolder.OpenEntry(dir, full[at+1:])
+			dir.Close()
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			err = &SourceChangedError{Path: filepath.Join(path, filepath.FromSlash(entry))}
+		}
+		return file, err
+	}
+}
+
 // prepareFolder opens a folder for sending: it scans it, hashes the tar stream once (bounded by the file limit, since the
 // folder is one transfer) and leaves a stream positioned at the start.
-func prepareFolder(path string, limits Limits) (Source, error) {
+// With top (Limits.Inside) it is the folder at rel below it, and nothing of it is read by path.
+func prepareFolder(path string, limits Limits, top *os.Root, rel string) (Source, error) {
 	name := filepath.Base(path)
 	if filepath.Dir(path) == path {
 		return Source{}, fmt.Errorf("%s is a drive or file system root; send a folder inside it", path)
 	}
-	entries, folder, err := scanFolder(path, limits.Rename)
+	var opened *os.Root
+	if top != nil {
+		entered, err := enter(top, rel)
+		if err != nil {
+			return Source{}, fmt.Errorf("open folder %s: %w", path, err)
+		}
+		defer entered.Close()
+		opened = entered
+	}
+	entries, folder, err := scanFolder(path, opened, limits.Rename)
 	if err != nil {
 		var tooMany *FolderEntriesError
 		if errors.As(err, &tooMany) {
@@ -290,7 +346,11 @@ func prepareFolder(path string, limits Limits) (Source, error) {
 	if content > limits.MaxFileBytes {
 		return Source{}, &LimitError{Scope: LimitFileBytes, Name: name, Value: content, Limit: limits.MaxFileBytes}
 	}
-	return folderSource(name, &folderStream{root: path, entries: entries}, folder, limits.MaxFileBytes)
+	stream := &folderStream{root: path, entries: entries}
+	if top != nil {
+		stream.open = openBelow(top, rel, path)
+	}
+	return folderSource(name, stream, folder, limits.MaxFileBytes)
 }
 
 // folderSource hashes the stream once, at most maxBytes of it, and leaves it at the start.
