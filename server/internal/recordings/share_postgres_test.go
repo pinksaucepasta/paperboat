@@ -410,7 +410,7 @@ func TestPostgresRecordingShareForTheTeam(t *testing.T) {
 	opens("signed out", "", ErrShareSignIn)
 	opens("an outsider", f.bo, ErrShareNotAllowed)
 
-	f.exec(`UPDATE paperboat.teams SET sso_required=true WHERE team_id=$1`, f.team)
+	f.exec(`UPDATE paperboat.teams SET sso_required=true, sso_session_seconds=86400 WHERE team_id=$1`, f.team)
 	opens("a member whose sign-in is due", f.admin, teams.ErrSSORequired)
 	opens("the owner, who comes in without it", f.owner, nil)
 	var bypassed int
