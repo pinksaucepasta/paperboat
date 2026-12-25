@@ -41,8 +41,6 @@ func customerTest(t *testing.T, f func(ctx context.Context, tx *db.Tx, s *Servic
 				t.Fatalf("%v\n%.300s", err, q)
 			}
 		}
-		// Serializable, the 100,000 rows would use up the database's predicate locks and fail the packages tested beside this one.
-		exec(`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`)
 		exec(`SET LOCAL session_replication_role = replica`)
 		f(ctx, tx, s, exec, func(role auth.Role, kind, target, after string, limit int) any {
 			t.Helper()

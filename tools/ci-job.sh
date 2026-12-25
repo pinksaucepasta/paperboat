@@ -108,7 +108,9 @@ go_module() {
   shard_plan # SHARD/SHARDS (a shard job) set PACKAGES (cli, server) or RUN (e2e) from the sharded plan
   install_go
   if $pg; then
-    start_postgres pg 5432 lane_test || failed=1
+    # Packages test side by side here, some with 100,000 rows in one transaction: with the default lock space the others fail
+    # with "out of shared memory".
+    start_postgres pg 5432 lane_test -c max_locks_per_transaction=512 -c max_pred_locks_per_transaction=2048 || failed=1
     apt_install postgresql-client
     export PGPASSWORD=postgres
     export PAPERBOAT_TEST_DATABASE_DSN='postgres://postgres:postgres@localhost:5432/lane_test?sslmode=disable&statement_timeout=600000'
