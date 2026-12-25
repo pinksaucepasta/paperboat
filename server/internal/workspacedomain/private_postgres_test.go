@@ -235,8 +235,8 @@ func TestPrivateDomainLifecycleOnPostgres(t *testing.T) {
 func TestPrivateDomainsOfTheInstallationOnPostgres(t *testing.T) {
 	database, ctx := openTestDB(t), context.Background()
 	suffix := fmt.Sprint(time.Now().UnixNano())
-	const operator, local = "operator_pdi", "boats.example.test"
-	owner, other := "pdi_owner_"+suffix, "pdi_other_"+suffix
+	const local = "boats.example.test"
+	operator, owner, other := "operator_pdi_"+suffix, "pdi_owner_"+suffix, "pdi_other_"+suffix
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := database.SQL().ExecContext(ctx, query, args...); err != nil {
@@ -244,6 +244,7 @@ func TestPrivateDomainsOfTheInstallationOnPostgres(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) SELECT u,u,u||'@example.test','active' FROM unnest($1::text[]) u`, []string{owner, other})
+	exec(`INSERT INTO paperboat.operator_accounts(id,email,password_hash,status,role) VALUES($1,$1||'@example.test','x','active','admin')`, operator)
 	t.Cleanup(func() { exec(`DELETE FROM paperboat.workspace_domains WHERE account_id IS NULL`) }) // every workspace of this database sees them
 
 	service := New(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test", LocalDomain: local, SSHEndings: []string{local}})
