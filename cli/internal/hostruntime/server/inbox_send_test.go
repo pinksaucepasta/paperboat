@@ -21,9 +21,9 @@ func TestInboxSendRunsOnceAndOutlivesItsAsker(t *testing.T) {
 	}
 	type started struct{ user, machine, path string }
 	starts, finish := make(chan started, 2), make(chan error)
-	d.config.SendInboxFile = func(_ context.Context, user, machine, _, path string, sent func(int64)) error {
+	d.config.SendInboxFile = func(_ context.Context, user, machine, _, inboxRoot, path string, sent func(int64)) error {
 		sent(3)
-		starts <- started{user, machine, path}
+		starts <- started{user, machine, filepath.Join(inboxRoot, path)}
 		return <-finish
 	}
 	asker := machineInbox
@@ -109,7 +109,7 @@ func TestInboxSendRunsOnceAndOutlivesItsAsker(t *testing.T) {
 	}
 
 	// Many sends in a row: the oldest finished one is forgotten, never the new one refused.
-	d.config.SendInboxFile = func(context.Context, string, string, string, string, func(int64)) error { return nil }
+	d.config.SendInboxFile = func(context.Context, string, string, string, string, string, func(int64)) error { return nil }
 	for n := range maxInboxSends + 5 {
 		ask.SendID = fmt.Sprintf("many-0123456789-%d", n)
 		ends(machinechannel.InboxSend{State: machinechannel.InboxSendSent, Sent: 5, Size: 5})
@@ -118,7 +118,7 @@ func TestInboxSendRunsOnceAndOutlivesItsAsker(t *testing.T) {
 	// What the page put here only to be sent on goes once it was sent, and stays when it was not.
 	var holders []string
 	refused := error(InboxSendFailed{Code: "holder_unavailable"})
-	d.config.SendInboxFile = func(_ context.Context, _, _, holder, _ string, _ func(int64)) error {
+	d.config.SendInboxFile = func(_ context.Context, _, _, holder, _, _ string, _ func(int64)) error {
 		holders = append(holders, holder)
 		return refused
 	}
@@ -146,8 +146,8 @@ func TestInboxSendOfAFolderIsLeftToPbSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	paths, answer := make(chan string, 1), error(nil)
-	d.config.SendInboxFile = func(_ context.Context, _, _, _, path string, _ func(int64)) error {
-		paths <- path
+	d.config.SendInboxFile = func(_ context.Context, _, _, _, inboxRoot, path string, _ func(int64)) error {
+		paths <- filepath.Join(inboxRoot, path)
 		return answer
 	}
 	asker := machineInbox

@@ -20,9 +20,17 @@ class SearchIcon extends StatelessWidget {
 /// The search box above a list: Material 3's search bar with a button that clears it. [onChanged] gets what was typed,
 /// '' once cleared.
 class SearchField extends StatefulWidget {
-  const SearchField({super.key, required this.hint, required this.onChanged});
+  const SearchField({
+    super.key,
+    required this.hint,
+    required this.onChanged,
+    this.initial = '',
+  });
 
   final String hint;
+
+  /// What the list is already narrowed by, when the box comes back to it.
+  final String initial;
   final ValueChanged<String> onChanged;
 
   @override
@@ -30,7 +38,7 @@ class SearchField extends StatefulWidget {
 }
 
 class _SearchFieldState extends State<SearchField> {
-  final _text = TextEditingController();
+  late final _text = TextEditingController(text: widget.initial);
 
   @override
   void dispose() {

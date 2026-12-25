@@ -66,8 +66,6 @@ func machineInboxPath(machineID string) string {
 
 // MachineInboxCredential is one single-use Inbox operation on one machine (and one file or folder, except a listing).
 type MachineInboxCredential struct {
-	// Path, set by the caller, reads the file at this slash-separated path inside the folder FileID names.
-	Path        string    `json:"-"`
 	FileID      string    `json:"file_id"`
 	OperationID string    `json:"operation_id"`
 	Token       string    `json:"token"`
@@ -163,39 +161,45 @@ func machineInboxCall(ctx context.Context, h *http.Client, method, machineID str
 
 // MachineInbox lists the newest files in a machine's Inbox and its total.
 func MachineInbox(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential) ([]MachineInboxFile, int, error) {
-	return machineInboxListing(ctx, h, machineID, credential, nil, MaxMachineInboxItems)
+	files, total, _, err := machineInboxListing(ctx, h, machineID, credential, nil, MaxMachineInboxItems)
+	return files, total, err
 }
 
-// MachineInboxFolder lists one level of the folder credential names: the folder at path inside it, "" for itself.
-func MachineInboxFolder(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential, path string) ([]MachineInboxFile, int, error) {
-	return machineInboxListing(ctx, h, machineID, credential, url.Values{"folder": {path}}, maxMachineInboxFolderItems)
+// MachineInboxFolder lists one level of the folder credential names, at any depth of the Inbox. leftOut says the folder
+// holds links, which are not listed.
+func MachineInboxFolder(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential) (files []MachineInboxFile, total int, leftOut bool, err error) {
+	if !ValidMachineInboxFileID(credential.FileID) {
+		return nil, 0, false, fmt.Errorf("%w: file id", ErrMachineInboxInvalid)
+	}
+	return machineInboxListing(ctx, h, machineID, credential, url.Values{"folder": {""}}, maxMachineInboxFolderItems)
 }
 
-func machineInboxListing(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential, query url.Values, most int) ([]MachineInboxFile, int, error) {
+func machineInboxListing(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential, query url.Values, most int) ([]MachineInboxFile, int, bool, error) {
 	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, query, nil, nil)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
 	defer resp.Body.Close()
 	var out struct {
-		Total *int                `json:"total"`
-		Items *[]MachineInboxFile `json:"items"`
+		Total   *int                `json:"total"`
+		Items   *[]MachineInboxFile `json:"items"`
+		LeftOut bool                `json:"left_out"`
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, machineInboxListBytes+1))
 	if err != nil {
-		return nil, 0, fmt.Errorf("read the machine's Inbox list: %w", err)
+		return nil, 0, false, fmt.Errorf("read the machine's Inbox list: %w", err)
 	}
 	if len(body) > machineInboxListBytes || json.Unmarshal(body, &out) != nil || out.Total == nil || out.Items == nil || len(*out.Items) > most || *out.Total < len(*out.Items) {
-		return nil, 0, fmt.Errorf("%w: missing or inconsistent total and items", ErrMachineInboxInvalid)
+		return nil, 0, false, fmt.Errorf("%w: missing or inconsistent total and items", ErrMachineInboxInvalid)
 	}
 	seen := map[string]bool{}
 	for _, f := range *out.Items {
 		if !ValidMachineInboxFileID(f.ID) || seen[f.ID] || f.Name == "" || len(f.Name) > machineInboxNameBytes || !utf8.ValidString(f.Name) || f.Size < 0 || f.Items < 0 || f.ReceivedAt.IsZero() {
-			return nil, 0, fmt.Errorf("%w: a file has an invalid id, name, size or time", ErrMachineInboxInvalid)
+			return nil, 0, false, fmt.Errorf("%w: a file has an invalid id, name, size or time", ErrMachineInboxInvalid)
 		}
 		seen[f.ID] = true
 	}
-	return *out.Items, *out.Total, nil
+	return *out.Items, *out.Total, out.LeftOut, nil
 }
 
 // MachineInboxDownload is an open Inbox file. Body starts at Offset of the file's Size bytes (0 unless a resume was
@@ -218,11 +222,7 @@ func MachineInboxContent(ctx context.Context, h *http.Client, machineID string, 
 	if resume > 0 && etag != "" {
 		extra = http.Header{"Range": {fmt.Sprintf("bytes=%d-", resume)}, "If-Range": {etag}}
 	}
-	var query url.Values
-	if credential.Path != "" {
-		query = url.Values{"path": {credential.Path}}
-	}
-	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, query, extra, nil)
+	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, nil, extra, nil)
 	if err != nil {
 		return MachineInboxDownload{}, err
 	}

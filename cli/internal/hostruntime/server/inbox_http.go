@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -10,11 +9,11 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	clienttransfer "github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
@@ -47,14 +46,16 @@ type InboxHandlerConfig struct {
 	Native bool
 	// Send has the machine send a file or folder on to another machine for a person (Dispatcher.SendInboxFile), Native only.
 	Send func(user, root string, request machinechannel.Request) (machinechannel.InboxSend, string)
+	// Archive is the zip of a folder a native read asks for (Dispatcher.InboxArchive); without it a folder is not read.
+	Archive func(root, id, etag string) (*sharedfolder.Archive, string, error)
 	// Transfers is the spool a file is held in for an app; without it the machine holds none.
 	Transfers    *filetransfer.Service
 	Capabilities CapabilityGate
 }
 
 // NewInboxHandler serves the Paperboat Inbox. On a native stream GET /v1/inbox-files lists it,
-// GET /v1/inbox-files/{id} streams one file, DELETE removes it and POST has this machine send it on to another. Of a folder, GET ?folder={path} lists one level and
-// ?path={path} streams a file in it, under the same credential to read that id. For the control plane HEAD answers a file's size
+// GET /v1/inbox-files/{id} streams one file, or the zip of a folder, DELETE removes it and POST has this machine send it on
+// to another. An id names an item at any depth; of a folder, GET ?folder lists its level. For the control plane HEAD answers a file's size
 // and POST holds a copy in the file-transfer spool for the app the credential names. Each call carries a
 // single-use credential bound to this machine and one operation (and one file); the file is found
 // by its id in the Inbox folder, never by a path the caller supplies. Nothing is kept anywhere else.
@@ -152,12 +153,12 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 			serveInboxSize(writer, root, id)
 			return
 		}
-		if folder := request.URL.Query(); folder.Has("folder") {
-			listing, err := listInboxFolder(root, id, folder.Get("folder"))
+		if request.URL.Query().Has("folder") {
+			listing, err := listInboxFolder(root, id)
 			serveInboxListing(writer, listing, err)
 			return
 		}
-		serveInboxRead(writer, request, root, id)
+		serveInboxRead(writer, request, config, root, id)
 	}), nil
 }
 
@@ -189,19 +190,19 @@ type inboxItem struct {
 type inboxListing struct {
 	Total int         `json:"total"`
 	Items []inboxItem `json:"items"`
+	// LeftOut: the folder also holds links, which are not listed.
+	LeftOut bool `json:"left_out,omitempty"`
 }
 
 func listInbox(root string) (inboxListing, error) {
 	return listingOf(inbox.Entries(root, inboxListLimit))
 }
 
-func listInboxFolder(root, id, path string) (inboxListing, error) {
-	folder, _, err := inbox.OpenFolder(root, id)
-	if err != nil {
-		return inboxListing{}, err
-	}
-	defer folder.Close()
-	return listingOf(inbox.FolderEntries(folder, path, inboxFolderLimit))
+func listInboxFolder(root, id string) (inboxListing, error) {
+	files, total, leftOut, err := inbox.ListFolder(root, id, inboxFolderLimit)
+	answer, err := listingOf(files, total, err)
+	answer.LeftOut = leftOut
+	return answer, err
 }
 
 func listingOf(files []inbox.File, total int, err error) (inboxListing, error) {
@@ -231,6 +232,9 @@ func serveInboxListing(writer http.ResponseWriter, answer inboxListing, err erro
 // serveInboxSize answers a file's size, or that of a folder's files together, and nothing else about it.
 func serveInboxSize(writer http.ResponseWriter, root, id string) {
 	size, err := inbox.Size(root, id)
+	if err == nil {
+		err = inbox.Pin(root, id) // a size is asked for a link, which has to open after a restart too
+	}
 	switch {
 	case errors.Is(err, inbox.ErrFileNotFound):
 		rejectInbox(writer, http.StatusNotFound, "inbox_file_not_found", "size")
@@ -289,26 +293,31 @@ func serveInboxSend(writer http.ResponseWriter, request *http.Request, config In
 	_ = json.NewEncoder(writer).Encode(state)
 }
 
-// serveInboxHold copies one Inbox file into the file-transfer spool, held for one app, exactly as an upload for that app
-// is (browser_file_transfer.go): the delivery is the batch's session and only the app may collect it. It answers the
-// size held, which the control plane declares to the app.
+// serveInboxHold copies one Inbox file or folder into the file-transfer spool, held for one app, exactly as an upload for
+// that app is (browser_file_transfer.go): the delivery is the batch's session and only the app may collect it. It answers
+// the size held, which the control plane declares to the app.
 func serveInboxHold(writer http.ResponseWriter, request *http.Request, config InboxHandlerConfig, root, id string, claims auth.Claims) {
-	handle, file, err := inbox.Open(root, id)
-	if errors.Is(err, inbox.ErrFileNotFound) {
+	var size int64
+	file, err := inbox.Find(root, id)
+	if err == nil {
+		size, err = holdInboxFile(request.Context(), config, root, file, claims)
+	}
+	var gone *clienttransfer.NotSharedError
+	if errors.Is(err, inbox.ErrFileNotFound) || errors.As(err, &gone) {
 		rejectInbox(writer, http.StatusNotFound, "inbox_file_not_found", "hold")
 		return
 	}
 	if err != nil {
 		log.Printf("inbox hold failed: %v", err)
-		rejectInbox(writer, http.StatusInternalServerError, "inbox_unavailable", "hold")
-		return
-	}
-	defer handle.Close()
-	if err := holdInboxFile(request.Context(), config, handle, file, claims); err != nil {
-		log.Printf("inbox hold failed: %v", err)
 		status, code := http.StatusInternalServerError, "inbox_unavailable"
+		var tooLarge *clienttransfer.LimitError
+		var changed *clienttransfer.SourceChangedError
 		var refused *filetransfer.Error
-		if errors.As(err, &refused) {
+		switch {
+		case errors.As(err, &tooLarge):
+			status, code = http.StatusRequestEntityTooLarge, "file_too_large"
+		case errors.As(err, &changed):
+		case errors.As(err, &refused):
 			switch refused.Code {
 			case filetransfer.InvalidSize, filetransfer.BatchLimit:
 				status, code = http.StatusRequestEntityTooLarge, "file_too_large"
@@ -321,75 +330,86 @@ func serveInboxHold(writer http.ResponseWriter, request *http.Request, config In
 	}
 	writer.Header().Set("Content-Type", "application/json")
 	writer.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(writer).Encode(map[string]int64{"size": file.Size})
+	_ = json.NewEncoder(writer).Encode(map[string]int64{"size": size})
 }
 
-func holdInboxFile(ctx context.Context, config InboxHandlerConfig, handle io.ReaderAt, file inbox.File, claims auth.Claims) error {
-	if file.Size > claims.MaxBytes {
-		return &filetransfer.Error{Code: filetransfer.InvalidSize}
+// holdInboxFile holds an Inbox item in the spool and returns the bytes held: a file's, or those of the tar a folder
+// travels as. The item is opened below the Inbox without following a link.
+func holdInboxFile(ctx context.Context, config InboxHandlerConfig, root string, file inbox.File, claims auth.Claims) (int64, error) {
+	batch, err := clienttransfer.Prepare([]string{file.Path}, clienttransfer.Limits{Inside: root, MaxFileBytes: claims.MaxBytes, MaxBatchBytes: claims.MaxBytes})
+	if err != nil {
+		return 0, err
 	}
-	// The file as it was when opened, for both reads: Complete checks the copy against the digest, so a file that
-	// changes in between fails instead of being delivered half old, half new.
-	content := func() io.Reader {
-		return io.NewSectionReader(contextReaderAt{ctx: ctx, reader: handle}, 0, file.Size)
-	}
-	hash := sha256.New()
-	if _, err := io.Copy(hash, content()); err != nil {
-		return err
-	}
+	defer func() { _ = batch.Close() }() // only reads
+	source := batch.Sources[0]
 	transfers, err := config.Transfers.Create(ctx, filetransfer.CreateRequest{
 		BatchID: "inbox_batch_" + claims.SessionID, SourceMachineID: config.MachineID, DestinationMachineID: claims.DeliveryClientID, DeliveryClientID: claims.DeliveryClientID,
 		InitiatingUserID: claims.ActorID, SessionID: claims.SessionID, TransferMode: claims.TransferMode, MaxBytes: claims.MaxBytes,
-		Files: []filetransfer.File{{Basename: file.Name, Size: file.Size, SHA256: hex.EncodeToString(hash.Sum(nil))}},
+		Files: []filetransfer.File{{Basename: source.Basename, Size: source.Size, SHA256: hex.EncodeToString(source.SHA256[:]), Directory: source.Folder != nil}},
 	})
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if _, err = config.Transfers.Append(ctx, transfers[0].ID, 0, content()); err == nil {
+	// The bytes that were hashed: Complete checks the copy against the digest, so an item that changes in between fails
+	// instead of being delivered half old, half new.
+	if _, err = config.Transfers.Append(ctx, transfers[0].ID, 0, io.LimitReader(source.Reader, source.Size)); err == nil {
 		_, err = config.Transfers.Complete(ctx, transfers[0].ID)
 	}
 	if err != nil {
 		// The caller may be gone (its context ended): the half copy still leaves the spool.
-		return errors.Join(err, config.Transfers.Cancel(context.WithoutCancel(ctx), transfers[0].ID))
+		return 0, errors.Join(err, config.Transfers.Cancel(context.WithoutCancel(ctx), transfers[0].ID))
 	}
-	return nil
+	return source.Size, nil
 }
 
-// serveInboxRead streams the file id names, or with ?path= the file at that path inside the folder id names.
-func serveInboxRead(writer http.ResponseWriter, request *http.Request, root, id string) {
-	handle, file, err := openInboxFile(root, id, request.URL.Query().Get("path"))
+// serveInboxRead streams the file id names, or the zip of the folder it names.
+func serveInboxRead(writer http.ResponseWriter, request *http.Request, config InboxHandlerConfig, root, id string) {
+	handle, file, err := inbox.Open(root, id)
+	if errors.Is(err, inbox.ErrFileNotFound) && config.Archive != nil {
+		serveInboxZip(writer, request, config, root, id)
+		return
+	}
+	if err != nil {
+		rejectInboxRead(writer, err)
+		return
+	}
+	defer handle.Close()
+	// Exactly the size read at open: a file that grows while it is read is cut off, not extended.
+	content := io.NewSectionReader(contextReaderAt{ctx: request.Context(), reader: handle}, 0, file.Size)
+	serveInboxContent(writer, request, transfername.Portable(file.Name), inboxEtag(file), content)
+}
+
+func serveInboxZip(writer http.ResponseWriter, request *http.Request, config InboxHandlerConfig, root, id string) {
+	// A resumed download names the layout it began with, so its files are not read again.
+	archive, name, err := config.Archive(root, id, request.Header.Get("If-Range"))
+	if err != nil {
+		rejectInboxRead(writer, err)
+		return
+	}
+	reader := archive.Reader(request.Context())
+	defer reader.Close()
+	serveInboxContent(writer, request, name, inboxArchiveEtag(archive), io.NewSectionReader(reader, 0, archive.Size))
+}
+
+func rejectInboxRead(writer http.ResponseWriter, err error) {
 	if errors.Is(err, inbox.ErrFileNotFound) {
 		rejectInbox(writer, http.StatusNotFound, "inbox_file_not_found", "read")
 		return
 	}
-	if err != nil {
-		log.Printf("inbox read failed: %v", err)
-		rejectInbox(writer, http.StatusInternalServerError, "inbox_unavailable", "read")
-		return
-	}
-	defer handle.Close()
+	log.Printf("inbox read failed: %v", err)
+	rejectInbox(writer, http.StatusInternalServerError, "inbox_unavailable", "read")
+}
+
+func serveInboxContent(writer http.ResponseWriter, request *http.Request, name, etag string, content io.ReadSeeker) {
 	header := writer.Header()
 	header.Set("Content-Type", "application/octet-stream")
 	header.Set("Cache-Control", "no-store")
 	header.Set("X-Content-Type-Options", "nosniff")
 	// A resuming client sends Range with If-Range set to this tag: the bytes it kept are only continued while the
 	// file still has this size and time, otherwise it gets the whole file again (net/http ServeContent).
-	header.Set("ETag", inboxEtag(file))
-	header.Set("Content-Disposition", "attachment; filename*=UTF-8''"+inboxDispositionName(transfername.Portable(file.Name)))
-	// Exactly the size read at open: a file that grows while it is read is cut off, not extended.
-	http.ServeContent(writer, request, "", time.Time{}, io.NewSectionReader(contextReaderAt{ctx: request.Context(), reader: handle}, 0, file.Size))
-}
-
-func openInboxFile(root, id, path string) (*os.File, inbox.File, error) {
-	if path == "" {
-		return inbox.Open(root, id)
-	}
-	folder, _, err := inbox.OpenFolder(root, id)
-	if err != nil {
-		return nil, inbox.File{}, err
-	}
-	defer folder.Close()
-	return inbox.OpenInFolder(folder, path)
+	header.Set("ETag", etag)
+	header.Set("Content-Disposition", "attachment; filename*=UTF-8''"+inboxDispositionName(name))
+	http.ServeContent(writer, request, "", time.Time{}, content)
 }
 
 type contextReaderAt struct {

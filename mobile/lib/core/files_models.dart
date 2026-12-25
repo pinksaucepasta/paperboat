@@ -34,6 +34,7 @@ class Keeper {
     this.id, {
     this.stored = false,
     this.holder = '',
+    this.holderId = '',
     this.notAllowed = false,
   });
 
@@ -41,6 +42,7 @@ class Keeper {
     asText(j['id']) ?? '',
     stored: j['stored'] == true,
     holder: asText(j['holder']) ?? '',
+    holderId: asText(j['holderId']) ?? '',
     notAllowed: j['notAllowed'] == true,
   );
 
@@ -48,6 +50,7 @@ class Keeper {
   final String id;
   final bool stored;
   final String holder;
+  final String holderId;
 
   /// A machine could, but the team's policy does not let it.
   final bool notAllowed;
@@ -66,6 +69,17 @@ class RemoteFile {
     this.folder = false,
     this.items = 0,
   });
+
+  /// A file or folder received on this phone, listed as one of a machine's Inbox is.
+  RemoteFile.received(InboxFile f)
+    : this(
+        id: f.id,
+        name: f.name,
+        size: f.size,
+        receivedAt: f.receivedAt,
+        folder: f.isFolder,
+        items: f.items,
+      );
 
   factory RemoteFile.fromJson(Json j) => RemoteFile(
     id: asText(j['id']) ?? '',
@@ -89,12 +103,18 @@ class RemoteFile {
 /// The newest files of a machine's Inbox; [truncated] when it holds more than [items] shows.
 @immutable
 class RemoteInbox {
-  const RemoteInbox(this.items, {this.total = 0, this.truncated = false});
+  const RemoteInbox(
+    this.items, {
+    this.total = 0,
+    this.truncated = false,
+    this.leftOut = false,
+  });
 
   factory RemoteInbox.fromJson(Json j) => RemoteInbox(
     [for (final f in asJsonList(j['items'])) RemoteFile.fromJson(f)],
     total: asInt(j['total']),
     truncated: j['truncated'] == true,
+    leftOut: j['leftOut'] == true,
   );
 
   static const empty = RemoteInbox([]);
@@ -102,6 +122,9 @@ class RemoteInbox {
   final List<RemoteFile> items;
   final int total;
   final bool truncated;
+
+  /// A folder's listing that left links out.
+  final bool leftOut;
 }
 
 /// What `machines.inboxDelete` did: the ids it removed and, per file, why it could not.

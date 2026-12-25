@@ -21,6 +21,7 @@ import { resourceId, type OperationOrResource, type Tunnel } from "@/lib/tunnels
  */
 
 export type InboxFile = {
+  /** Its own at any depth: every call about a file or folder takes it. */
   id: string
   name: string
   /** 0 for a folder. */
@@ -30,8 +31,11 @@ export type InboxFile = {
   /** What a folder in the Inbox holds itself, counted up to 1,000. */
   items?: number
 }
-/** A machine's Inbox right now, newest first (`total`; the list holds the newest 200), or one level of a folder in it. */
-export type InboxListing = { total: number; items: InboxFile[] }
+/**
+ * A machine's Inbox right now, newest first (`total`; the list holds the newest 200), or one level of a folder in it
+ * (`left_out`: it holds links, which aren't listed).
+ */
+export type InboxListing = { total: number; items: InboxFile[]; left_out?: boolean }
 
 /** A Team Inbox request as `GET /v1/team-inbox/requests` lists it (teaminbox.Request). */
 export type InboxRequest = Schemas["TeamInboxRequest"]
@@ -185,25 +189,19 @@ export const fileKeys = {
 const listInbox = (machineId: string, workspace: string) =>
   machines.request<InboxListing>(machineId, workspace, { action: "inbox-list" })
 
-/** One level of a folder in an Inbox: `path` is slash-separated, "" for the folder itself. At most 1,000 of `total`. */
-export const listInboxFolder = (machineId: string, workspace: string, folderId: string, path: string) =>
-  machines.request<InboxListing>(machineId, workspace, {
-    action: "inbox-list",
-    file_id: folderId,
-    ...(path && { path }),
-  })
+/** One level of a folder in an Inbox, at any depth; at most 1,000 of `total`. */
+export const listInboxFolder = (machineId: string, workspace: string, folderId: string) =>
+  machines.request<InboxListing>(machineId, workspace, { action: "inbox-list", file_id: folderId })
 
-/** The first level of a folder in an Inbox, read live from the machine. */
+/** The machine answers live, so poll gently and let a 409 machine_offline stand. */
+const live = { refetchInterval: 30_000, retry: false } as const
+
+/** What a folder in an Inbox holds, read live from the machine. */
 export const inboxFolderQuery = (machineId: string, workspace: string, folderId: string) =>
   queryOptions({
     queryKey: [...fileKeys.inboxes, machineId, folderId],
-    queryFn: () => listInboxFolder(machineId, workspace, folderId, ""),
-    // An open tree keeps what it has: refreshing under it would close the folders opened in it.
-    staleTime: Infinity,
-    gcTime: 0,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    retry: false,
+    queryFn: () => listInboxFolder(machineId, workspace, folderId),
+    ...live,
   })
 
 /** How large it is, as a row says it: a folder by what it holds. */
@@ -227,9 +225,7 @@ export const inboxQuery = (machineId: string, workspace: string) =>
   queryOptions({
     queryKey: [...fileKeys.inboxes, machineId],
     queryFn: () => listInbox(machineId, workspace),
-    // The machine answers live, so poll gently and let a 409 machine_offline stand.
-    refetchInterval: 30_000,
-    retry: false,
+    ...live,
   })
 
 export const requestsQuery = (workspace: string) =>

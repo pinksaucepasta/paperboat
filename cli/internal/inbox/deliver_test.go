@@ -52,7 +52,7 @@ func TestDeliverRefusesWrongBytesAndUnsafeNames(t *testing.T) {
 	if _, err := Deliver(root, "a.txt", 4, digest, bytes.NewReader(content)); !errors.Is(err, ErrDeliveredDigest) {
 		t.Fatalf("wrong size: %v", err)
 	}
-	for _, name := range []string{"", ".hidden", "../escape", "dir/file", `win\file`} {
+	for _, name := range []string{"", ".", "..", "../escape", "dir/file", `win\file`} {
 		if _, err := Deliver(root, name, 3, digest, bytes.NewReader(content)); err == nil {
 			t.Fatalf("name %q accepted", name)
 		}

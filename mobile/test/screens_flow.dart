@@ -651,6 +651,51 @@ Future<List<String>> screensFlow(
     await shot('19b-files-sent-to-phone');
   });
 
+  // A folder received on this phone: in the Inbox, opened, and ticked in both.
+  await step(() async {
+    core = home()
+      ..onInbox = (() async => InboxList([
+        InboxFile(
+          id: 'd1',
+          name: 'project',
+          isFolder: true,
+          items: 2,
+          receivedAt: DateTime.now().subtract(const Duration(minutes: 3)),
+          fromMachine: 'nas',
+          folder: 'Downloads/Paperboat',
+        ),
+        InboxFile(
+          id: 'f1',
+          name: 'report.pdf',
+          size: 1536000,
+          receivedAt: DateTime.now().subtract(const Duration(hours: 1)),
+          folder: 'Downloads/Paperboat',
+        ),
+      ]))
+      ..receivedFolders = {
+        'd1': const [
+          InboxFile(id: 'd2', name: 'src', isFolder: true, items: 4),
+          InboxFile(id: 'f2', name: 'readme.md', size: 4300),
+        ],
+      };
+    await boot(core);
+    await goTo('Files');
+    await shot('17b-files-received-folder');
+    await tap(find.text('project'));
+    await shot('17c-received-folder');
+    await tester.longPress(find.text('src'));
+    await settle();
+    await tap(find.text('readme.md'));
+    await shot('17d-received-folder-selected');
+    await tap(find.byTooltip('Clear selection'));
+    await tester.pageBack();
+    await settle();
+    await tester.longPress(find.text('project'));
+    await settle();
+    await tap(find.text('report.pdf'));
+    await shot('17e-files-received-selected');
+  });
+
   // Many machines and tags: the tags leave the list its room.
   await step(() async {
     const tags = [
@@ -948,6 +993,64 @@ Future<List<String>> screensFlow(
     await tap(find.text('Share link…'));
     await tap(find.text('Create link'));
     await shot('33b-share-link-dialog');
+  });
+
+  // A machine's Inbox with folders, an opened one, a selection, and where it can be sent.
+  await step(() async {
+    core = home()
+      ..otherPhones = [
+        const Phone(id: 'p1', name: 'Pixel 9', online: true),
+        Phone(
+          id: 'p2',
+          name: 'Galaxy Tab',
+          lastSeenAt: DateTime.now().subtract(const Duration(hours: 2)),
+        ),
+      ]
+      ..remoteFiles = [
+        const RemoteFile(id: 'd1', name: 'project', folder: true, items: 3),
+        const RemoteFile(id: 'd2', name: 'photos', folder: true, items: 1000),
+        RemoteFile(
+          id: 'f1',
+          name: 'backup.tar',
+          size: 2048,
+          receivedAt: DateTime.now().subtract(const Duration(hours: 2)),
+        ),
+        const RemoteFile(id: 'f2', name: 'notes.txt', size: 12),
+      ]
+      ..folderLeftOut = true
+      ..remoteFolders = {
+        'd1': const [
+          RemoteFile(id: 'd3', name: 'src', folder: true, items: 4),
+          RemoteFile(id: 'f3', name: 'readme.md', size: 4300),
+          RemoteFile(id: 'f4', name: 'go.mod', size: 210),
+        ],
+      };
+    await boot(core);
+    await goTo('Files');
+    Finder inSheet(String text) => find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.text(text),
+    );
+    await tap(find.byTooltip('Show another Inbox'));
+    await tap(inSheet('nas'));
+    await shot('33c-remote-inbox-folders');
+    await tap(find.text('project'));
+    await shot('33d-remote-folder');
+    await tester.longPress(find.text('src'));
+    await settle();
+    await tap(find.text('readme.md'));
+    await shot('33d2-remote-folder-selected');
+    await tap(find.byTooltip('Clear selection'));
+    await tester.pageBack();
+    await settle();
+    await tester.longPress(find.text('backup.tar'));
+    await settle();
+    await tap(find.text('notes.txt'));
+    await shot('33e-remote-inbox-selected');
+    await tap(find.byTooltip('Send selected files'));
+    await tap(inSheet('laptop'));
+    await tap(inSheet('Galaxy Tab'));
+    await shot('33f-remote-inbox-send');
   });
   return failures;
 }

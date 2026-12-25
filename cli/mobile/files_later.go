@@ -98,7 +98,8 @@ func keeperFor(ctx context.Context, client *api.Client, carrier api.UserMachine,
 	return k, err
 }
 
-// filesKeepers says, before a send, what keeps files for the computers machineIds while they are offline.
+// filesKeepers says, before a send, what keeps files for the computers machineIds while they are offline. carrierId is
+// the machine that sends them, when it already has them; else the online one that would get them from this phone.
 func (c *Core) filesKeepers(a arguments) (any, error) {
 	raw, _ := a["machineIds"].([]any)
 	if len(raw) == 0 || len(raw) > maxTransfers {
@@ -109,23 +110,31 @@ func (c *Core) filesKeepers(a arguments) (any, error) {
 		return nil, err
 	}
 	defer cancel()
-	machines, err := client.ListUserMachines(ctx)
-	if err != nil {
-		return nil, apiFailure("Paperboat could not load your machines", err)
+	carrier := api.UserMachine{ID: a.str("carrierId")}
+	if carrier.ID == "" {
+		machines, err := client.ListUserMachines(ctx)
+		if err != nil {
+			return nil, apiFailure("Paperboat could not load your machines", err)
+		}
+		if i := slices.IndexFunc(machines, canHold); i >= 0 {
+			carrier = machines[i]
+		}
 	}
 	keepers := make([]map[string]any, len(raw))
-	carrier := slices.IndexFunc(machines, canHold)
 	var asks errgroup.Group
 	asks.SetLimit(8)
 	for i, v := range raw {
 		id, _ := v.(string)
 		keepers[i] = map[string]any{"id": id}
-		if carrier < 0 {
+		if carrier.ID == "" {
 			continue
 		}
 		asks.Go(func() error {
-			k, err := keeperFor(ctx, client, machines[carrier], id)
+			k, err := keeperFor(ctx, client, carrier, id)
 			keepers[i]["stored"], keepers[i]["holder"], keepers[i]["notAllowed"] = k.stored, k.holder.Name, k.notAllowed
+			if k.holder.MachineID != "" {
+				keepers[i]["holderId"] = k.holder.MachineID
+			}
 			return err
 		})
 	}

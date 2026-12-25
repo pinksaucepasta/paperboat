@@ -691,12 +691,19 @@ class FakeCore implements Core {
   }
 
   /// What `files.keepers` answers for each computer: nas keeps the files.
-  Keeper Function(String id) keeper = (id) => Keeper(id, holder: 'nas');
+  Keeper Function(String id) keeper = (id) =>
+      Keeper(id, holder: 'nas', holderId: 'm1');
 
   @override
-  Future<List<Keeper>> filesKeepers(List<String> machineIds) async => [
-    for (final id in machineIds) keeper(id),
-  ];
+  Future<List<Keeper>> filesKeepers(
+    List<String> machineIds, {
+    String carrierId = '',
+  }) async {
+    if (carrierId.isNotEmpty) {
+      calls.add('files.keepers ${machineIds.join(' ')} from $carrierId');
+    }
+    return [for (final id in machineIds) keeper(id)];
+  }
 
   @override
   Future<List<String>> filesSendLater(
@@ -730,10 +737,44 @@ class FakeCore implements Core {
   Future<void> shareLink(String text) async => calls.add('link.share $text');
 
   @override
-  Future<void> inboxShare(String id) async => calls.add('inbox.share $id');
+  Future<void> inboxShare(List<String> ids) async =>
+      calls.add('inbox.share ${ids.join(',')}');
+
+  /// What `inbox.folder` answers, by the folder's id.
+  var receivedFolders = <String, List<InboxFile>>{};
 
   @override
-  Future<void> inboxDelete(String id) async => calls.add('inbox.delete $id');
+  Future<List<InboxFile>> inboxFolder(String id) async {
+    calls.add('inbox.folder $id');
+    final items = receivedFolders[id];
+    if (items == null) throw failure('not_found', 'It was removed.');
+    return items;
+  }
+
+  @override
+  Future<List<LocalFile>> inboxLocalFiles(List<String> ids) async {
+    calls.add('inbox.localFiles ${ids.join(',')}');
+    return [
+      for (final id in ids)
+        LocalFile(
+          uri: 'content://inbox/$id',
+          name: id,
+          folder: receivedFolders.containsKey(id),
+        ),
+    ];
+  }
+
+  @override
+  Future<void> inboxDelete(String id) async {
+    calls.add('inbox.delete $id');
+    receivedFolders = {
+      for (final MapEntry(:key, :value) in receivedFolders.entries)
+        key: [
+          for (final f in value)
+            if (f.id != id) f,
+        ],
+    };
+  }
 
   @override
   Future<void> inboxSaveAgain() async => calls.add('inbox.saveAgain');
@@ -775,27 +816,29 @@ class FakeCore implements Core {
     String machineId,
     String fileId,
     String name, {
-    String path = '',
+    bool folder = false,
   }) async {
     calls.add(
-      'machines.inboxDownload $machineId $fileId${path.isEmpty ? '' : ' $path'}',
+      'machines.inboxDownload $machineId $fileId${folder ? ' folder $name' : ''}',
     );
     return 'd1';
   }
 
-  /// What `machines.inboxFolder` answers, by the path inside the folder.
+  /// What `machines.inboxFolder` answers, by the folder's id.
   var remoteFolders = <String, List<RemoteFile>>{};
+
+  /// Every folder's answer says links were left out.
+  var folderLeftOut = false;
 
   @override
   Future<RemoteInbox> machineInboxFolder(
     String machineId,
     String fileId,
-    String path,
   ) async {
-    calls.add('machines.inboxFolder $machineId $fileId $path');
-    final items = remoteFolders[path];
+    calls.add('machines.inboxFolder $machineId $fileId');
+    final items = remoteFolders[fileId];
     if (items == null) throw failure('not_found', 'It was removed.');
-    return RemoteInbox(items, total: items.length);
+    return RemoteInbox(items, total: items.length, leftOut: folderLeftOut);
   }
 
   @override
@@ -804,6 +847,13 @@ class FakeCore implements Core {
     List<String> fileIds,
   ) async {
     calls.add('machines.inboxDelete $machineId ${fileIds.join(',')}');
+    remoteFolders = {
+      for (final MapEntry(:key, :value) in remoteFolders.entries)
+        key: [
+          for (final f in value)
+            if (!fileIds.contains(f.id)) f,
+        ],
+    };
     return DeleteResult(fileIds, const []);
   }
 
@@ -813,10 +863,12 @@ class FakeCore implements Core {
     List<String> fileIds,
     String destinationId, {
     String sendId = '',
+    String holderId = '',
+    bool phone = false,
   }) async {
     calls.add(
-      'machines.inboxSend $machineId ${fileIds.join(',')} $destinationId $sendId'
-          .trim(),
+      '${'machines.inboxSend $machineId ${fileIds.join(',')} $destinationId $sendId'.trim()}'
+      '${holderId.isEmpty ? '' : ' holder $holderId'}${phone ? ' phone' : ''}',
     );
     return InboxSends('s1', [
       for (final id in fileIds)

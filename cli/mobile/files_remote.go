@@ -217,22 +217,23 @@ func (c *Core) machineInbox(a arguments) (any, error) {
 	if len(q) > maxSearchBytes || strings.ContainsRune(q, 0) {
 		return nil, failure("invalid_request", "Keep the search short.", nil)
 	}
-	return c.listMachineInbox(a.str("machineId"), "list", nil, strings.ToLower(q), "Paperboat could not read this machine's Inbox", api.MachineInbox)
-}
-
-// machineInboxFolder lists one level of a folder in a machine's Inbox: the folder at path inside it, "" for itself.
-func (c *Core) machineInboxFolder(a arguments) (any, error) {
-	fileID, path := a.str("fileId"), a.str("path")
-	if !api.ValidMachineInboxFileID(fileID) || len(path) > transfername.MaxFolderPathBytes {
-		return nil, failure("invalid_request", "This folder cannot be opened. Refresh the machine's Inbox.", nil)
-	}
-	return c.listMachineInbox(a.str("machineId"), "read", []string{fileID}, "", "Paperboat could not open this folder",
-		func(ctx context.Context, h *http.Client, machineID string, credential api.MachineInboxCredential) ([]api.MachineInboxFile, int, error) {
-			return api.MachineInboxFolder(ctx, h, machineID, credential, path)
+	return c.listMachineInbox(a.str("machineId"), "list", nil, strings.ToLower(q), "Paperboat could not read this machine's Inbox",
+		func(ctx context.Context, h *http.Client, machineID string, credential api.MachineInboxCredential) ([]api.MachineInboxFile, int, bool, error) {
+			files, total, err := api.MachineInbox(ctx, h, machineID, credential)
+			return files, total, false, err
 		})
 }
 
-type inboxLister func(context.Context, *http.Client, string, api.MachineInboxCredential) ([]api.MachineInboxFile, int, error)
+// machineInboxFolder lists one level of the folder fileId, at any depth of a machine's Inbox.
+func (c *Core) machineInboxFolder(a arguments) (any, error) {
+	fileID := a.str("fileId")
+	if !api.ValidMachineInboxFileID(fileID) {
+		return nil, failure("invalid_request", "This folder cannot be opened. Refresh the machine's Inbox.", nil)
+	}
+	return c.listMachineInbox(a.str("machineId"), "read", []string{fileID}, "", "Paperboat could not open this folder", api.MachineInboxFolder)
+}
+
+type inboxLister func(context.Context, *http.Client, string, api.MachineInboxCredential) ([]api.MachineInboxFile, int, bool, error)
 
 func (c *Core) listMachineInbox(machineID, operation string, fileIDs []string, q, step string, list inboxLister) (any, error) {
 	if machineID == "" {
@@ -251,12 +252,13 @@ func (c *Core) listMachineInbox(machineID, operation string, fileIDs []string, q
 	}
 	defer stream.close()
 	type listed struct {
-		files []api.MachineInboxFile
-		total int
+		files   []api.MachineInboxFile
+		total   int
+		leftOut bool
 	}
 	answer, err := untilDone(ctx, func() (listed, error) {
-		files, total, err := list(ctx, stream.http, machineID, stream.credentials[0])
-		return listed{files, total}, err
+		files, total, leftOut, err := list(ctx, stream.http, machineID, stream.credentials[0])
+		return listed{files, total, leftOut}, err
 	}, nil)
 	if err != nil {
 		return nil, nativeFailure(s, machineID, step, err)
@@ -270,36 +272,45 @@ func (c *Core) listMachineInbox(machineID, operation string, fileIDs []string, q
 			items = append(items, map[string]any{"id": f.ID, "name": f.Name, "size": f.Size, "receivedAt": f.ReceivedAt.UTC().Format(time.RFC3339), "folder": f.Folder, "items": f.Items})
 		}
 	}
-	return map[string]any{"items": items, "total": answer.total, "truncated": answer.total > len(answer.files)}, nil
+	out := map[string]any{"items": items, "total": answer.total, "truncated": answer.total > len(answer.files)}
+	if answer.leftOut {
+		out["leftOut"] = true
+	}
+	return out, nil
 }
 
-// inboxName is the local name for a file named name on the server: its last path element only, no leading dot (the
-// device Inbox hides those), and the portable form a browser saves a download under (console download names).
+// inboxName is the local name for a file named name on the server: its last path element only, in the portable form a
+// browser saves a download under (console download names). A hidden file keeps its dot.
 func inboxName(name string) string {
 	name = strings.TrimSpace(strings.ToValidUTF8(name, "_"))
-	name = name[strings.LastIndexAny(name, `/\`)+1:]
-	name = transfername.Portable(strings.TrimLeft(name, ". "))
-	if name == "" {
+	name = strings.TrimLeft(name[strings.LastIndexAny(name, `/\`)+1:], " ")
+	if name == "" || name == "." || name == ".." {
 		return "file"
 	}
-	return name
+	return transfername.Portable(name)
 }
 
 // machineInboxDownload streams one file of a machine's Inbox into this device's Inbox in the background; progress
-// arrives as transfer events (incoming) and files.cancel and files.retry take its transferId.
+// arrives as transfer events (incoming) and files.cancel and files.retry take its transferId. With folder, fileId is a
+// folder, which the machine answers as a zip of it.
 func (c *Core) machineInboxDownload(a arguments) (any, error) {
-	machineID, fileID, path := a.str("machineId"), a.str("fileId"), a.str("path")
-	if machineID == "" || !api.ValidMachineInboxFileID(fileID) || len(path) > transfername.MaxFolderPathBytes {
+	machineID, fileID := a.str("machineId"), a.str("fileId")
+	folder, _ := a["folder"].(bool)
+	if machineID == "" || !api.ValidMachineInboxFileID(fileID) {
 		return nil, failure("invalid_request", "This file cannot be downloaded. Refresh the machine's Inbox.", nil)
 	}
 	s, err := c.currentSession()
 	if err != nil {
 		return nil, err
 	}
-	t := &transfer{id: "x_" + uuid.NewString(), machineID: machineID, fileID: fileID, path: path, name: inboxName(a.str("name")), incoming: true, sent: map[string]int64{}}
+	name := inboxName(a.str("name"))
+	if folder {
+		name = transfername.Portable(name + ".zip") // Portable again: the suffix can pass the name's length limit
+	}
+	t := &transfer{id: "x_" + uuid.NewString(), machineID: machineID, fileID: fileID, name: name, incoming: true, sent: map[string]int64{}}
 	c.mu.Lock()
 	for _, other := range c.transfers {
-		if other.incoming && other.machineID == machineID && other.fileID == fileID && other.path == path {
+		if other.incoming && other.machineID == machineID && other.fileID == fileID {
 			c.mu.Unlock()
 			return nil, failure("busy", "This file is already downloading, or waits for Retry in your transfers.", nil)
 		}
@@ -361,7 +372,6 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 		return stalled(err)
 	}
 	defer machine.close()
-	machine.credentials[0].Path = t.path
 	opened, err := untilDone(stream, func() (api.MachineInboxDownload, error) {
 		return api.MachineInboxContent(stream, machine.http, t.machineID, machine.credentials[0], offset, etag)
 	}, func(late api.MachineInboxDownload) { late.Body.Close() })
@@ -612,7 +622,9 @@ func (c *Core) deleteOne(s *session, machine *machineInboxStream, machineID stri
 
 // machineInboxSend has a machine send files and folders of its Inbox to another machine itself, as the console's Send to does. The
 // first call starts them and answers sendId; asked again with it, it says how far those of fileIds are. A send the machine
-// did not answer for is "unknown": asking again tells whether it ever started.
+// did not answer for is "unknown": asking again tells whether it ever started. holderId is the machine that keeps the
+// files while the destination is offline (files.keepers); every ask names it, since the machine compares it. destinationId
+// may be a phone of the account (the app's phone: true): the machine's pb send finds that out itself.
 func (c *Core) machineInboxSend(a arguments) (any, error) {
 	machineID, destination, sendID := a.str("machineId"), a.str("destinationId"), a.str("sendId")
 	ids, ok := a.inboxFileIDs(connectorprotocol.MaxSharedFiles)
@@ -627,7 +639,8 @@ func (c *Core) machineInboxSend(a arguments) (any, error) {
 	if !poll {
 		sendID = uuid.NewString()
 	}
-	rows, err := c.askInboxSends(c.lifetime, s, machineID, ids, machinechannel.Request{SendID: sendID, MachineID: destination, Poll: poll}, "Paperboat could not send this file")
+	ask := machinechannel.Request{SendID: sendID, MachineID: destination, HolderID: a.str("holderId"), Poll: poll}
+	rows, err := c.askInboxSends(c.lifetime, s, machineID, ids, ask, "Paperboat could not send this file")
 	if err != nil {
 		return nil, err
 	}

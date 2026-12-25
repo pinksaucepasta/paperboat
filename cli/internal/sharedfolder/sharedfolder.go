@@ -1,5 +1,5 @@
-// Package sharedfolder reads a folder for somebody who is not at this computer: files and folders inside it, never
-// outside it, never hidden ones and never through a link.
+// Package sharedfolder reads a folder for somebody who is not at this computer: the files and folders inside it, never
+// outside it and never through a link.
 package sharedfolder
 
 import (
@@ -12,11 +12,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
-	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // ErrTooMany means a folder holds more, or deeper, than one Walk covers.
@@ -66,7 +64,7 @@ func OpenEntry(parent *os.Root, name string) (*os.File, fs.FileInfo, error) {
 }
 
 // Open opens the file or folder at name, a slash-separated path inside folder ("." is the folder itself). Everything that
-// is not shared answers fs.ErrNotExist, so an answer never tells that a hidden file is there. The caller closes the file.
+// is not shared (a link, a special file, what no path can name) answers fs.ErrNotExist. The caller closes the file.
 func Open(folder *os.Root, name string) (*os.File, fs.FileInfo, error) {
 	// Localize refuses what Windows reads as something else than a name: a drive, a stream, a device, a backslash.
 	if _, err := filepath.Localize(name); err != nil || len(name) > transfername.MaxFolderPathBytes {
@@ -105,17 +103,25 @@ func Open(folder *os.Root, name string) (*os.File, fs.FileInfo, error) {
 
 // List reads at most limit entries of an open folder and gives those that are shared, in no order.
 func List(folder *os.File, limit int) ([]fs.FileInfo, error) {
+	infos, _, err := ListShared(folder, limit)
+	return infos, err
+}
+
+// ListShared is List and says whether an entry it read is a link, which is never listed.
+func ListShared(folder *os.File, limit int) (infos []fs.FileInfo, leftOut bool, err error) {
 	entries, err := folder.ReadDir(limit)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
+		return nil, false, err
 	}
-	infos := make([]fs.FileInfo, 0, len(entries))
+	infos = make([]fs.FileInfo, 0, len(entries))
 	for _, entry := range entries {
-		if info, err := entry.Info(); err == nil && Visible(info) {
+		if isLink(entry.Type()) {
+			leftOut = true
+		} else if info, err := entry.Info(); err == nil && Visible(info) {
 			infos = append(infos, info)
 		}
 	}
-	return infos, nil
+	return infos, leftOut, nil
 }
 
 // Walk visits everything shared in folder, a folder before what is in it, by its slash-separated path and in
@@ -175,18 +181,14 @@ func plain(info fs.FileInfo) bool {
 	return info.Mode().Type() == fs.ModeDir || info.Mode().IsRegular()
 }
 
-// Visible reports whether an entry of a shared folder is shared: a plain file or folder that is not hidden and can be
-// named in a path. info comes from Lstat or a directory listing, so a link shows itself and not what it leads to.
-func Visible(info fs.FileInfo) bool {
-	name := info.Name()
-	return plain(info) && utf8.ValidString(name) && !strings.ContainsRune(name, '\\') && !hiddenName(name) && !HiddenAttribute(info)
+// isLink: a symlink, or a Windows junction or other reparse point.
+func isLink(mode fs.FileMode) bool {
+	return mode&fs.ModeSymlink != 0 || runtime.GOOS == "windows" && mode&fs.ModeIrregular != 0
 }
 
-// shortName is a Windows 8.3 name: .git also opens as GIT~1.
-var shortName = lazyre.New(`^[^.~]{1,6}~[0-9]+(\.[^.]{0,3})?$`)
-
-func hiddenName(name string) bool {
-	// HFS+ ignores invisible characters in names: an invisible one before ".git" still opens .git.
-	name = strings.TrimLeftFunc(name, func(r rune) bool { return unicode.Is(unicode.Cf, r) })
-	return strings.HasPrefix(name, ".") || runtime.GOOS == "windows" && shortName.MatchString(strings.TrimRight(name, " ."))
+// Visible reports whether an entry of a shared folder is shared: a plain file or folder that can be named in a path.
+// info comes from Lstat or a directory listing, so a link shows itself and not what it leads to.
+func Visible(info fs.FileInfo) bool {
+	name := info.Name()
+	return plain(info) && utf8.ValidString(name) && !strings.ContainsRune(name, '\\')
 }

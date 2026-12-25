@@ -3,10 +3,14 @@
 package mobile
 
 import (
+	"archive/tar"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -104,6 +108,37 @@ func TestSendToAPhoneWaitsOnTheAccountsOwnMachine(t *testing.T) {
 	}
 	if msg, _ := done["message"].(string); done["appId"] != "machine_2" || done["path"] != nil || !strings.Contains(msg, "Waiting on nas. Open Paperboat on Pixel") {
 		t.Fatalf("done = %v", done)
+	}
+}
+
+// A picked folder goes to a phone as to a computer: one folder source, sized as its tar, which arrives as a folder.
+func TestSendAFolderToAPhoneSendsItAsAFolder(t *testing.T) {
+	server := &phoneServer{machines: ownHost, online: true}
+	c, ap := apiCore(t, server.ServeHTTP)
+	override(t, &prepareSendLease, func(context.Context, *session, resolver.ConnectInfo, string) (tunnel.DirectTransferStreamOpener, error) {
+		return silentLease{}, nil
+	})
+	var size int64
+	override(t, &sendBatch, func(_ context.Context, _ *filetransfer.NativeClient, _, _ string, sources []filetransfer.Source) ([]string, error) {
+		if len(sources) != 1 || sources[0].Folder == nil || sources[0].Basename != "photos" {
+			t.Errorf("sources = %+v", sources)
+			return nil, nil
+		}
+		size = sources[0].Size
+		if header, err := tar.NewReader(io.LimitReader(sources[0].Reader, size)).Next(); err != nil || header.Name != "a.txt" {
+			t.Errorf("the folder's first entry = %v, %v", header, err)
+		}
+		return nil, nil
+	})
+	path := filepath.Join(t.TempDir(), "a.txt")
+	if err := os.WriteFile(path, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal([]map[string]any{{"name": "photos", "folder": []map[string]any{{"path": "a.txt", "uri": path, "size": 5}}}})
+	transferID(t)(c.SendFilesToPhone("machine_2", string(body)))
+	done := waitTransfer(t, &ap.eventPlatform, "done")
+	if done["name"] != "photos" || size == 0 || done["size"] != float64(size) || server.body["declared_bytes"] != float64(size) || server.body["file_count"] != float64(1) {
+		t.Fatalf("done = %v, asked %v", done, server.body)
 	}
 }
 

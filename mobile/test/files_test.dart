@@ -143,13 +143,121 @@ void main() {
     final list = InboxList.fromJson({
       'files': [
         {'id': 'a', 'name': 'a', 'folder': 'Photos'},
-        {'id': 'b', 'name': 'b'},
+        {'id': 'b', 'name': 'b', 'isFolder': true, 'items': 3},
       ],
       'unsaved': {'count': 1, 'message': 'why', 'fix': 'folder'},
     });
     expect(list.files.map((f) => f.folder), ['Photos', null]);
+    expect(list.files.map((f) => (f.isFolder, f.items)), [
+      (false, 0),
+      (true, 3),
+    ]);
     expect(list.unsaved, (count: 1, message: 'why', fix: 'folder'));
     expect(InboxList.fromJson(const {'files': []}).unsaved, isNull);
+  });
+
+  FakeCore received() => FakeCore()
+    ..onInbox = (() async => InboxList([
+      const InboxFile(
+        id: 'd1',
+        name: 'project',
+        isFolder: true,
+        items: 2,
+        folder: 'Downloads/Paperboat',
+      ),
+      report,
+    ]))
+    ..receivedFolders = {
+      'd1': const [
+        InboxFile(id: 'd2', name: 'src', isFolder: true, items: 1),
+        InboxFile(id: 'f2', name: 'readme.md', size: 7),
+      ],
+      'd2': const [InboxFile(id: 'f3', name: 'main.go', size: 12)],
+    };
+
+  testWidgets('a received folder opens level by level, and a file in it', (
+    tester,
+  ) async {
+    final core = received();
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    expect(find.text('2 items · Downloads/Paperboat'), findsOneWidget);
+    await tester.tap(find.text('project'));
+    await settle(tester);
+    expect(core.calls, contains('inbox.folder d1'));
+    await tester.tap(find.text('src'));
+    await settle(tester);
+    await tester.tap(find.text('main.go'));
+    await settle(tester);
+    expect(core.calls, contains('inbox.open f3'));
+  });
+
+  testWidgets('items in a received folder are shared, sent on and deleted', (
+    tester,
+  ) async {
+    final core = received();
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await tester.tap(find.text('project'));
+    await settle(tester);
+
+    await tester.longPress(find.text('src'));
+    await settle(tester);
+    await tester.tap(find.text('readme.md'));
+    await settle(tester);
+    expect(find.text('2 selected'), findsOneWidget);
+    await tester.tap(find.byTooltip('Share selected files'));
+    await settle(tester);
+    expect(core.calls, contains('inbox.share d2,f2'));
+
+    await tester.tap(find.byTooltip('Send selected files'));
+    await settle(tester);
+    expect(core.calls, contains('inbox.localFiles d2,f2'));
+    expect(find.text('Send 2 items to'), findsOneWidget);
+    await tester.tap(find.text('nas'));
+    await settle(tester);
+    await tester.tap(find.text('Send to nas'));
+    await settle(tester);
+    expect(core.calls, contains('files.send m1'));
+
+    await tester.tap(find.byTooltip('Clear selection'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Actions for readme.md'));
+    await settle(tester);
+    await tester.tap(find.text('Delete'));
+    await settle(tester);
+    expect(
+      find.text('It’s removed from this phone. This can’t be undone.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    await settle(tester);
+    expect(core.calls, contains('inbox.delete f2'));
+    expect(find.text('readme.md'), findsNothing);
+  });
+
+  testWidgets('ticked received files are shared, and deleted with one Undo', (
+    tester,
+  ) async {
+    final core = received();
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await tester.longPress(find.text('project'));
+    await settle(tester);
+    await tester.tap(find.text('report.pdf'));
+    await settle(tester);
+    expect(find.text('2 selected'), findsOneWidget);
+    await tester.tap(find.byTooltip('Share selected files'));
+    await settle(tester);
+    expect(core.calls, contains('inbox.share d1,f1'));
+
+    await tester.tap(find.byTooltip('Delete selected files'));
+    await settle(tester);
+    expect(find.text('Deleted 2 files and folders'), findsOneWidget);
+    expect(find.text('This phone’s Inbox is empty'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
+    expect(core.calls, containsAll(['inbox.delete d1', 'inbox.delete f1']));
   });
 
   testWidgets('an Inbox that cannot load offers Retry', (tester) async {

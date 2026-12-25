@@ -265,6 +265,7 @@ func (c *Core) methods() map[string]handler {
 		"files.retry":            c.transferRetry,
 		"inbox.list":             c.inboxList,
 		"inbox.delete":           c.inboxDelete,
+		"inbox.folder":           c.inboxFolder,
 		"inbox.path":             c.inboxPath,
 		"machines.inbox":         c.machineInbox,
 		"machines.inboxFolder":   c.machineInboxFolder,

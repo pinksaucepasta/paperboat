@@ -30,6 +30,7 @@ type laterWorld struct {
 	fail     string            // the computer nas cannot send to, once
 	uploads  int
 	asked    []string // "computer holder remove" of each send nas was asked for
+	sources  []string // the sending machine of each question who keeps files
 }
 
 func (l *laterWorld) serve(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +46,7 @@ func (l *laterWorld) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/v1/machines/mch_new":
 		fmt.Fprint(w, `{"data":`+startingHost+`}`)
 	case r.URL.Path == "/v1/team-inbox/holders":
+		l.sources = append(l.sources, r.URL.Query().Get("source_machine_id"))
 		fmt.Fprint(w, `{"data":`+l.holders[r.URL.Query().Get("destination_machine_id")]+`}`)
 	case r.URL.Path == "/v1/team-inbox/send-mode":
 		fmt.Fprint(w, `{"data":{"own":true}}`)
@@ -193,12 +195,20 @@ func TestFilesKeepers(t *testing.T) {
 	c, _ := l.start(t)
 	keepers := call(t, c, "files.keepers", `{"machineIds":["mch_off","mch_new"]}`)["keepers"].([]any)
 	first, second := keepers[0].(map[string]any), keepers[1].(map[string]any)
-	if first["id"] != "mch_off" || first["holder"] != "nas" || first["stored"] != false || second["holder"] != "" || second["notAllowed"] != true {
+	if first["id"] != "mch_off" || first["holder"] != "nas" || first["holderId"] != "mch_1" || first["stored"] != false || second["holder"] != "" || second["holderId"] != nil || second["notAllowed"] != true {
 		t.Fatalf("keepers = %v", keepers)
 	}
 	l.mu.Lock()
-	l.machines = offlineHost
+	l.machines, l.sources = offlineHost, nil
 	l.mu.Unlock()
+	// Files a machine already has are sent by that machine, whatever else is on.
+	far := call(t, c, "files.keepers", `{"machineIds":["mch_off"],"carrierId":"mch_far"}`)["keepers"].([]any)[0].(map[string]any)
+	l.mu.Lock()
+	sources := l.sources
+	l.mu.Unlock()
+	if far["holderId"] != "mch_team" || !slices.Equal(sources, []string{"mch_far"}) {
+		t.Fatalf("keepers of mch_far = %v, asked for %q", far, sources)
+	}
 	if keepers = call(t, c, "files.keepers", `{"machineIds":["mch_off"]}`)["keepers"].([]any); keepers[0].(map[string]any)["holder"] != nil {
 		t.Fatalf("with no machine on: %v", keepers)
 	}

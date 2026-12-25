@@ -119,7 +119,7 @@ func (s *Service) HeldSend(ctx context.Context, requestID string) (path string, 
 	if len(transfers) != 1 {
 		return "", store.FileTransfer{}, store.ErrNotFound
 	}
-	return s.contentPath(transfers[0].ID), transfers[0], nil
+	return s.contentPath(transfers[0].ID), transfers[0].FileTransfer, nil
 }
 
 // EndHeld deletes deliveries nobody can collect any more.

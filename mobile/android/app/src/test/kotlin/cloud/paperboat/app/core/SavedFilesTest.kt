@@ -44,7 +44,7 @@ class SavedFilesTest {
 
     /** `inbox.list` as the app sees it: the core's answer is the files in the folder. */
     private fun list(): JSONObject {
-        val files = inbox.listFiles { f -> !f.name.startsWith(".") }.orEmpty().map { JSONObject().put("id", it.name).put("name", it.name) }
+        val files = inbox.listFiles { f -> inApp(inbox, f.name) != null }.orEmpty().map { JSONObject().put("id", it.name).put("name", it.name) }
         return saved.addTo(JSONObject().put("files", JSONArray(files)), inbox)
     }
 
@@ -118,7 +118,7 @@ class SavedFilesTest {
     @Test
     fun aSavedFileInAFolderOutOfReachStaysListedAndItsDeleteSaysWhatIsLeft() {
         val far = SavedFile("content://gone.example.documents/tree/card%3A/document/card%3Aa.txt", "a.txt", "a.txt", "Photos", 1, 0, "text/plain")
-        File(inbox, ".saved.json").writeText(
+        File(inbox, ".paperboat-saved.json").writeText(
             JSONArray().put(
                 JSONObject().put("uri", far.uri).put("was", far.was).put("name", far.name).put("folder", far.folder)
                     .put("size", far.size).put("receivedAt", far.receivedAt).put("mime", far.mime),
@@ -161,18 +161,27 @@ class SavedFilesTest {
     class Media : ContentProvider() {
         val rows = LinkedHashMap<Long, ContentValues>()
 
+        private var last = 0L
+
         override fun onCreate() = true
 
         override fun insert(uri: Uri, values: ContentValues?): Uri {
-            val id = rows.size + 1L
+            val id = ++last
             val name = values!!.getAsString("_display_name")
-            val taken = rows.values.any { it.getAsString("_display_name") == name }
+            val into = values.getAsString("relative_path")
+            val taken = rows.values.any { it.getAsString("_display_name") == name && it.getAsString("relative_path") == into }
             rows[id] = ContentValues(values).apply { if (taken) put("_display_name", name.replace(".", " (1).")) }
             return Uri.withAppendedPath(uri, "$id")
         }
 
-        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?) =
-            MatrixCursor(arrayOf("_display_name")).apply { rows[uri.lastPathSegment!!.toLong()]?.let { addRow(arrayOf(it.getAsString("_display_name"))) } }
+        /** One row, or for the collection every published one; MediaStore ends a row's folder with a slash. */
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?): MatrixCursor {
+            val columns = projection ?: arrayOf("_display_name")
+            val found = uri.lastPathSegment!!.toLongOrNull()?.let { listOfNotNull(rows[it]) } ?: rows.values.filter { it.getAsInteger("is_pending") != 1 }
+            return MatrixCursor(columns).apply {
+                for (row in found) addRow(columns.map { if (it == "relative_path") "${row.getAsString(it)}/" else row.getAsString(it) })
+            }
+        }
 
         override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?): Int {
             rows.getValue(uri.lastPathSegment!!.toLong()).putAll(values)

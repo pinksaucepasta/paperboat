@@ -681,6 +681,8 @@ class InboxFile {
     this.fromMachine,
     this.mime,
     this.folder,
+    this.isFolder = false,
+    this.items = 0,
   });
 
   factory InboxFile.fromJson(Json j) => InboxFile(
@@ -691,6 +693,8 @@ class InboxFile {
     fromMachine: asText(j['fromMachine']),
     mime: asText(j['mime']),
     folder: asText(j['folder']),
+    isFolder: j['isFolder'] == true,
+    items: asInt(j['items']),
   );
 
   final String id;
@@ -702,6 +706,10 @@ class InboxFile {
 
   /// The folder on the phone the file was saved to; null while it is only in the app.
   final String? folder;
+
+  /// A folder that was received, and how many files and folders it holds itself.
+  final bool isFolder;
+  final int items;
 }
 
 /// Received files that are still only in the app, why, and what one tap does about it: `folder` (choose one), `storage`

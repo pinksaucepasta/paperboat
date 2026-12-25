@@ -209,3 +209,13 @@ String? laterNote(List<Machine> later, List<Keeper> keepers, String? failed) {
       ? '$away. $who keeps the files, encrypted, for up to 7 days and sends them when $back. $who must be on at that time.'
       : '$away. $who keep the files, encrypted, for up to 7 days and send them when $back. They must be on at that time.';
 }
+
+/// Where [what], [count] files and folders, waits for [to] once a machine's own send has ended, in the console's words
+/// (file-dialogs.tsx statusLine).
+String keptNote(String what, int count, Machine to, Keeper keeper) {
+  final back = '${to.alias} is ${to.online ? 'ready' : 'back'}';
+  if (keeper.stored) {
+    return '$what in storage for ${to.alias}. ${count == 1 ? 'It arrives' : 'They arrive'} when $back.';
+  }
+  return '${keeper.holder} has $what for ${to.alias} and sends ${count == 1 ? 'it' : 'them'} when $back. ${keeper.holder} must be on at that time.';
+}

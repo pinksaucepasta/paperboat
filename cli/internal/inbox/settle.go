@@ -61,9 +61,9 @@ func inspect(path string) (keep, gone bool) {
 }
 
 // inboxClutter reports a file that is not a user file: OS clutter (.DS_Store, ._* AppleDouble, .localized, Icon\r,
-// desktop.ini, Thumbs.db) or a file the Inbox keeps itself (inbox.OwnedFileName, including atomicfile temporaries). Coordinator decision
+// desktop.ini, Thumbs.db) or, in the top folder, a file the Inbox keeps itself (OwnedFileName). Coordinator decision
 // 2026-12-01; everything else, other dotfiles and symlinks included, is a user file.
-func inboxClutter(entry fs.DirEntry) bool {
+func inboxClutter(entry fs.DirEntry, top bool) bool {
 	if !entry.Type().IsRegular() {
 		return false // a symlink, socket or device is the user's (and is never followed)
 	}
@@ -74,17 +74,27 @@ func inboxClutter(entry fs.DirEntry) bool {
 	case strings.EqualFold(name, "desktop.ini"), strings.EqualFold(name, "Thumbs.db"):
 		return true
 	}
-	return OwnedFileName(name)
+	return top && OwnedFileName(name)
 }
+
+// unfinishedFolder reports a folder a killed delivery left in root: the Inbox's own, whatever it holds.
+func unfinishedFolder(root, path string, entry fs.DirEntry) bool {
+	return entry.IsDir() && atTop(root, path) && stagingFolderName(entry.Name())
+}
+
+func atTop(root, path string) bool { return filepath.Dir(path) == filepath.Clean(root) }
 
 // directoryHoldsFiles reports whether a user file is under root. Symlinks are not followed.
 func directoryHoldsFiles(root string) (bool, error) {
 	found := false
-	err := filepath.WalkDir(root, func(_ string, entry fs.DirEntry, walkErr error) error {
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		if !entry.IsDir() && !inboxClutter(entry) {
+		if unfinishedFolder(root, path, entry) {
+			return filepath.SkipDir
+		}
+		if !entry.IsDir() && !inboxClutter(entry, atTop(root, path)) {
 			found = true
 			return filepath.SkipAll
 		}
@@ -101,11 +111,17 @@ func removeEmptyTree(root string) error {
 		if walkErr != nil {
 			return walkErr
 		}
+		if unfinishedFolder(root, path, entry) {
+			if err := os.RemoveAll(path); err != nil {
+				return err
+			}
+			return filepath.SkipDir
+		}
 		if entry.IsDir() {
 			directories = append(directories, path)
 			return nil
 		}
-		if !inboxClutter(entry) {
+		if !inboxClutter(entry, atTop(root, path)) {
 			return errors.New("the Inbox holds a user file")
 		}
 		return os.Remove(path)

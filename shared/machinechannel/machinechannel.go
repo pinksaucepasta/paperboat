@@ -44,12 +44,11 @@ const (
 // Request is the payload of a Capability request.
 type Request struct {
 	Action string `json:"action"`
+	// FileID names a file or folder of the Inbox, at any depth, by the id a listing gave. ActionInboxList without it lists
+	// the Inbox, with it that folder's level; ActionInboxRead of a folder reads a zip of it.
 	FileID string `json:"file_id,omitempty"`
 	Offset int64  `json:"offset,omitempty"`
 	Length int64  `json:"length,omitempty"`
-	// Path goes inside the delivered folder FileID names, slash-separated: ActionInboxList lists that one folder level, and
-	// ActionInboxRead reads that file. A read of the folder itself, without a Path, reads a tar of it.
-	Path string `json:"path,omitempty"`
 	// Etag names the file's content as an earlier InboxRange did; a read continues only that content.
 	Etag string `json:"etag,omitempty"`
 	// SendID, MachineID (the destination) and HolderID (which machine keeps the file while that is offline, "" for the

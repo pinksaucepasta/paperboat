@@ -51,6 +51,8 @@ func sendCommand() *cobra.Command {
 	command.Flags().String("hold-on", "", "machine that keeps the files, sealed, while the destination is offline, for at most 7 days (default: this machine; connected storage keeps them instead)")
 	command.Flags().String("as-account", "", "send only when signed in as this account (the console's sends)")
 	_ = command.Flags().MarkHidden("as-account")
+	command.Flags().String("inside", "", "the one path is inside this folder and is sent only if it stays there, through no link (the console's sends)")
+	_ = command.Flags().MarkHidden("inside")
 	addYesFlag(command)
 	command.Flags().Lookup("yes").Usage = fmt.Sprintf("send to more than %d machines without asking", askAboveMachines)
 	addSendManagementCommands(command)
@@ -186,7 +188,7 @@ func (run sendRun) send(destination api.UserMachine, known bool) error {
 		if dependencies.peerLocal == nil {
 			return errors.New("local daemon transport is unavailable for native file transfer")
 		}
-		return runSendToApp(ctx.Context, cobraCommand, client, dependencies.peerLocal, sourceMachineID, destination, run.prepare, jsonOutput)
+		return runSendToApp(ctx.Context, cobraCommand, client, dependencies.peerLocal, sourceMachineID, destination, run.prepare, jsonOutput, run.turn != nil)
 	}
 	if !known {
 		if err := destinationRefusal(destination, sessionID); err != nil {
@@ -561,6 +563,13 @@ var unlimitedTransferLimits = filetransfer.Limits{MaxFileBytes: 1 << 40, MaxBatc
 
 // prepareSendPaths is prepareSendSources for the paths of the command line.
 func prepareSendPaths(ctx context.Context, command *cobra.Command, client *api.Client, paths []string, platform string) (*filetransfer.PreparedBatch, error) {
+	if inside, _ := command.Flags().GetString("inside"); inside != "" {
+		if len(paths) != 1 || filepath.IsAbs(paths[0]) {
+			return nil, localArgumentError("--inside takes one path, relative to that folder.")
+		}
+		prepared, err := prepareSendSources(ctx, command, client, paths, platform)
+		return prepared, missingSendSource(err, nil)
+	}
 	absolute := make([]string, len(paths))
 	for i, path := range paths {
 		var err error
@@ -580,6 +589,8 @@ func prepareSendSources(ctx context.Context, command *cobra.Command, client *api
 	rename := func(name string) string { return transfername.Receivable(platform, name) }
 	unlimited, automatic := unlimitedTransferLimits, automaticTransferLimits
 	unlimited.Rename, automatic.Rename = rename, rename
+	inside, _ := command.Flags().GetString("inside")
+	unlimited.Inside, automatic.Inside = inside, inside
 	if flag, _ := command.Flags().GetBool("unlimited"); flag {
 		return filetransfer.Prepare(paths, unlimited)
 	}
@@ -617,6 +628,10 @@ func missingSendSource(err error, sources []string) error {
 	if errors.As(err, &notRegular) && slices.Contains(sources, notRegular.Path) {
 		message := notRegular.Path + " is not a regular file or a folder (a device, socket or pipe). Paperboat sends files and folders only."
 		return usageError{err: err, publicMessage: message, refusal: true}
+	}
+	var notShared *filetransfer.NotSharedError
+	if errors.As(err, &notShared) {
+		return usageError{err: err, publicMessage: notShared.Error() + ". Nothing was sent.", refusal: true}
 	}
 	var tooMany *filetransfer.FolderEntriesError
 	if errors.As(err, &tooMany) {

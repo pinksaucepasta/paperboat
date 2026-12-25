@@ -24,13 +24,21 @@ const _searchAbove = 6;
 
 /// Chooses the machines and phones that get something: tags and the search narrow the list, "Add all" takes what is left
 /// of it, and what was chosen stays in sight above the one Send button. [phones] lists the account's other phones too;
-/// [chosen] is a machine chosen from the start.
+/// [chosen] is a machine chosen from the start. [from] is the machine that sends files of its own Inbox: it is no
+/// destination, and it takes them to a phone or an offline computer itself. [onSend] gets [keepers] for the chosen
+/// computers that take no files now.
 Future<void> showSendPicker(
   BuildContext context, {
   required String title,
   required bool phones,
   String? chosen,
-  required void Function(List<Machine> machines, List<Phone> phones) onSend,
+  String? from,
+  required void Function(
+    List<Machine> machines,
+    List<Phone> phones,
+    List<Keeper> keepers,
+  )
+  onSend,
 }) => showListSheet<void>(
   context,
   title: title,
@@ -40,9 +48,10 @@ Future<void> showSendPicker(
     files: true,
     phones: phones,
     selected: chosen,
-    onSend: (machines, phones) {
+    from: from,
+    onSend: (machines, phones, keepers) {
       Navigator.of(sheet).pop();
-      onSend(machines, phones);
+      onSend(machines, phones, keepers);
     },
   ),
 );
@@ -85,6 +94,7 @@ class _Picker extends StatefulWidget {
     this.onThisDevice,
     this.selected,
     this.phones = false,
+    this.from,
     this.onSend,
   });
 
@@ -94,9 +104,15 @@ class _Picker extends StatefulWidget {
   final VoidCallback? onThisDevice;
   final String? selected;
   final bool phones;
+  final String? from;
 
   /// Set when several can be chosen; else a tap on one is the choice.
-  final void Function(List<Machine> machines, List<Phone> phones)? onSend;
+  final void Function(
+    List<Machine> machines,
+    List<Phone> phones,
+    List<Keeper> keepers,
+  )?
+  onSend;
 
   @override
   State<_Picker> createState() => _PickerState();
@@ -140,7 +156,8 @@ class _PickerState extends State<_Picker> {
 
   Future<void> _askKeepers(List<String> ids) async {
     try {
-      final keepers = await AppScope.read(context).files.keepers(ids);
+      final keepers = await AppScope.read(context).files
+          .keepers(ids, carrierId: widget.from ?? '');
       if (!mounted) return;
       setState(() {
         _keepersError = null;
@@ -178,8 +195,12 @@ class _PickerState extends State<_Picker> {
     final text = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     final needle = _q.toLowerCase();
+    final others = [
+      for (final m in model.machines)
+        if (m.id != widget.from) m,
+    ];
     final shown = [
-      for (final m in _order.of(model.machines, ready: _ready))
+      for (final m in _order.of(others, ready: _ready))
         if (m.alias.toLowerCase().contains(needle) &&
             _tags.every(m.tags.contains))
           m,
@@ -190,20 +211,21 @@ class _PickerState extends State<_Picker> {
         if (_tags.isEmpty && p.name.toLowerCase().contains(needle)) p,
     ];
     // What is sent to a phone or an offline computer goes to one of the person's own machines first.
-    final canHold = model.canHold;
+    final canHold = widget.from != null || model.canHold;
     final note = shown.isNotEmpty || shownPhones.isNotEmpty
         ? null
         : needle.isNotEmpty
         ? 'No machines match “$_q”'
         : model.state == LoadState.loading
         ? 'Loading machines…'
-        : model.machines.isNotEmpty
+        : others.isNotEmpty
         ? 'No machines have all these tags'
+        : widget.from != null
+        ? 'No other machines yet. Add one first.'
         : 'No machines yet. Add one first.';
     final tags = widget.onSend == null
         ? const <String>[]
-        : ({for (final m in model.machines) ...m.tags, ..._tags}.toList()
-            ..sort());
+        : ({for (final m in others) ...m.tags, ..._tags}.toList()..sort());
     final addable = widget.onSend == null
         ? const <String>[]
         : [
@@ -216,7 +238,7 @@ class _PickerState extends State<_Picker> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (model.machines.length + phones.length > _searchAbove)
+        if (others.length + phones.length > _searchAbove)
           SearchField(
             hint: 'Search machines',
             onChanged: (v) => setState(() => _q = v.trim()),
@@ -289,7 +311,7 @@ class _PickerState extends State<_Picker> {
           ),
         ),
         if (widget.onSend case final onSend?)
-          _sendBar(context, model.machines, phones, onSend),
+          _sendBar(context, others, phones, onSend),
       ],
     );
   }
@@ -299,7 +321,12 @@ class _PickerState extends State<_Picker> {
     BuildContext context,
     List<Machine> machines,
     List<Phone> phones,
-    void Function(List<Machine> machines, List<Phone> phones) onSend,
+    void Function(
+      List<Machine> machines,
+      List<Phone> phones,
+      List<Keeper> keepers,
+    )
+    onSend,
   ) {
     final to = [for (final id in _chosen) ...machines.where((m) => m.id == id)];
     final toPhones = [
@@ -376,7 +403,7 @@ class _PickerState extends State<_Picker> {
             child: FilledButton(
               onPressed: chosen.isEmpty || !ready
                   ? null
-                  : () => onSend(to, toPhones),
+                  : () => onSend(to, toPhones, keepers),
               child: Text(
                 switch (chosen.length) {
                   0 => 'Choose a machine',

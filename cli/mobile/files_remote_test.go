@@ -123,9 +123,11 @@ func TestInboxNameNeverLeavesTheInbox(t *testing.T) {
 		"/etc/passwd":           "passwd",
 		`C:\Users\me\notes.txt`: "notes.txt",
 		"a\x00b":                "a_b",
-		".hidden":               "hidden",
+		".env":                  ".env",
+		"dir/.env":              ".env",
+		".":                     "file",
 		"..":                    "file",
-		"...":                   "file",
+		"...":                   ".._",
 		"":                      "file",
 		"dir/":                  "file",
 		"bad\xffname":           "bad_name",
@@ -385,6 +387,18 @@ func inboxFiles(t *testing.T, c *Core) []string {
 	return names
 }
 
+// A hidden file is a normal file: it is saved under its own name.
+func TestInboxDownloadKeepsAHiddenFilesName(t *testing.T) {
+	c, p, _ := machineCore(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "hello") })
+	call(t, c, "machines.inboxDownload", `{"machineId":"mch_1","fileId":"0123456789abcdef","name":".env"}`)
+	if done := waitTransfer(t, &p.eventPlatform, "done"); done["name"] != ".env" || done["inboxId"] != ".env" {
+		t.Fatalf("done = %v", done)
+	}
+	if data, err := os.ReadFile(filepath.Join(c.inboxDir(), ".env")); err != nil || string(data) != "hello" {
+		t.Fatalf(".env = %q, %v", data, err)
+	}
+}
+
 func TestInboxDownloadRefusesOversizeAndFullDisk(t *testing.T) {
 	c, p, _ := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", "3221225472")
@@ -514,6 +528,31 @@ func TestInboxDownloadRetryResumesFromTheKeptBytes(t *testing.T) {
 	}
 	if done["sent"] != float64(10) {
 		t.Errorf("done = %v", done)
+	}
+	assertNoTemps(t, c)
+}
+
+// A folder is downloaded as the zip the machine makes of it, saved as one, and resumed like any file.
+func TestInboxDownloadSavesAFolderAsAZipAndResumesIt(t *testing.T) {
+	var ranges []string
+	c, p, _ := machineCore(t, resumingMachine("0123456789", `"v1"`, 4, &ranges))
+	args := `{"machineId":"mch_1","fileId":"0123456789abcdef","name":"Photos","folder":true}`
+	id := call(t, c, "machines.inboxDownload", args)["transferId"].(string)
+	waitTransfer(t, &p.eventPlatform, "failed")
+	idle(t, c, id)
+	call(t, c, "files.retry", `{"transferId":"`+id+`"}`)
+	if done := waitTransfer(t, &p.eventPlatform, "done"); done["name"] != "Photos.zip" || done["inboxId"] != "Photos.zip" {
+		t.Fatalf("done = %v", done)
+	}
+	if data, err := os.ReadFile(filepath.Join(c.inboxDir(), "Photos.zip")); err != nil || string(data) != "0123456789" {
+		t.Fatalf("Photos.zip = %q, %v", data, err)
+	}
+	if len(ranges) != 2 || ranges[1] != `bytes=4- "v1"` {
+		t.Errorf("requests = %q", ranges)
+	}
+	call(t, c, "machines.inboxDownload", `{"machineId":"mch_1","fileId":"0123456789abcdef","folder":true,"name":"`+strings.Repeat("a", 300)+`"}`)
+	if name := waitTransfer(t, &p.eventPlatform, "done")["name"].(string); len(name) != 255 || !strings.HasSuffix(name, "a.zip") {
+		t.Errorf("a long folder name became %d bytes: %q", len(name), name)
 	}
 	assertNoTemps(t, c)
 }
@@ -1020,15 +1059,44 @@ func TestInboxSendStartsAndAsksHowFar(t *testing.T) {
 	}
 }
 
-// A folder is listed one level at a time and a file in it downloaded by its path there, under the credential to read the folder.
+// The machine that keeps files for an offline destination is named when the send starts and on every ask after, since
+// the sending machine compares it.
+func TestInboxSendNamesTheKeeperOnEveryAsk(t *testing.T) {
+	var asked []string
+	var mu sync.Mutex
+	c, _, _ := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
+		var ask struct {
+			HolderID string `json:"holder_id"`
+			Poll     bool   `json:"poll"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&ask); err != nil {
+			t.Error(err)
+		}
+		mu.Lock()
+		asked = append(asked, ask.HolderID+" "+strconv.FormatBool(ask.Poll))
+		mu.Unlock()
+		_, _ = io.WriteString(w, `{"state":"sending","sent":3,"size":5}`)
+	})
+	args := `"machineId":"mch_1","destinationId":"mch_2","holderId":"mch_3","fileIds":["0123456789abcdef"]`
+	sendID := call(t, c, "machines.inboxSend", `{`+args+`}`)["sendId"].(string)
+	call(t, c, "machines.inboxSend", `{`+args+`,"sendId":"`+sendID+`"}`)
+	if want := []string{"mch_3 false", "mch_3 true"}; !slices.Equal(asked, want) {
+		t.Fatalf("asked %q", asked)
+	}
+}
+
+// Every item at any depth has an id of its own: a folder is listed one level at a time by its id, and what it holds is
+// opened by the ids that listing carried, each under the credential to read that id.
 func TestMachineInboxFolderAndAFileInIt(t *testing.T) {
 	c, p, _ := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
-		switch query := r.URL.Query(); {
+		switch listing := r.URL.Query().Has("folder"); {
 		case r.URL.Path == "/v1/inbox-files":
 			inboxList(w, 1, `{"id":"0123456789abcdef","name":"project","size":0,"received_at":"2026-12-01T10:00:00Z","folder":true,"items":2}`)
-		case query.Has("folder") && query.Get("folder") == "src/a b":
-			inboxList(w, 1, `{"id":"fedcba9876543210","name":"main.go","size":5,"received_at":"2026-12-01T10:00:00Z"}`)
-		case query.Get("path") == "src/a b/main.go":
+		case r.URL.Path == "/v1/inbox-files/0123456789abcdef" && listing:
+			inboxList(w, 1, `{"id":"aaaaaaaaaaaaaaaa","name":"src","size":0,"received_at":"2026-12-01T10:00:00Z","folder":true,"items":1}`)
+		case r.URL.Path == "/v1/inbox-files/aaaaaaaaaaaaaaaa" && listing:
+			_, _ = io.WriteString(w, `{"total":1,"left_out":true,"items":[{"id":"fedcba9876543210","name":"main.go","size":5,"received_at":"2026-12-01T10:00:00Z"}]}`)
+		case r.URL.Path == "/v1/inbox-files/fedcba9876543210" && r.URL.RawQuery == "":
 			w.Header().Set("Content-Length", "5")
 			_, _ = io.WriteString(w, "hello")
 		default:
@@ -1039,10 +1107,15 @@ func TestMachineInboxFolderAndAFileInIt(t *testing.T) {
 	if row := call(t, c, "machines.inbox", `{"machineId":"mch_1"}`)["items"].([]any)[0].(map[string]any); row["folder"] != true || row["items"] != float64(2) {
 		t.Fatalf("the folder's row = %v", row)
 	}
-	if out := call(t, c, "machines.inboxFolder", `{"machineId":"mch_1","fileId":"0123456789abcdef","path":"src/a b"}`); out["items"].([]any)[0].(map[string]any)["name"] != "main.go" {
-		t.Fatalf("the folder = %v", out)
+	top := call(t, c, "machines.inboxFolder", `{"machineId":"mch_1","fileId":"0123456789abcdef"}`)
+	if row := top["items"].([]any)[0].(map[string]any); row["id"] != "aaaaaaaaaaaaaaaa" || top["leftOut"] != nil {
+		t.Fatalf("the folder = %v", top)
 	}
-	call(t, c, "machines.inboxDownload", `{"machineId":"mch_1","fileId":"0123456789abcdef","name":"main.go","path":"src/a b/main.go"}`)
+	inner := call(t, c, "machines.inboxFolder", `{"machineId":"mch_1","fileId":"aaaaaaaaaaaaaaaa"}`)
+	if row := inner["items"].([]any)[0].(map[string]any); row["id"] != "fedcba9876543210" || inner["leftOut"] != true {
+		t.Fatalf("the folder in it = %v", inner)
+	}
+	call(t, c, "machines.inboxDownload", `{"machineId":"mch_1","fileId":"fedcba9876543210","name":"main.go"}`)
 	waitTransfer(t, &p.eventPlatform, "done")
 	if data, err := os.ReadFile(filepath.Join(c.inboxDir(), "main.go")); err != nil || string(data) != "hello" {
 		t.Fatalf("downloaded %q, %v", data, err)
