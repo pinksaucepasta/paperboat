@@ -95,6 +95,7 @@ func (c *Client) PutVaultRecords(ctx context.Context, coordinate VaultLayerCoord
 	if err := scoped.SetWorkspace(coordinate.WorkspaceID); err != nil {
 		return VaultRecordsWritten{}, err
 	}
+	scoped.withVaultUploadTime()
 	var out VaultRecordsWritten
 	q := url.Values{"machine_id": {coordinate.MachineID}}
 	err := scoped.vaultDataRequest(ctx, http.MethodPut, vaultRecordsPath(coordinate)+"?"+q.Encode(), in, &out)
