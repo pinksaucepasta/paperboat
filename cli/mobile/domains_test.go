@@ -4,10 +4,12 @@ package mobile
 
 import (
 	"crypto/x509"
+	"os"
 	"slices"
 	"testing"
 
-	"golang.org/x/net/dns/dnsmessage"
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
 // Every domain the server lists names the machines on this device: answered here, the first one shown, all under the one certificate
@@ -29,7 +31,7 @@ func TestEveryDomainNamesTheMachines(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"home.example.org.", "www.home.example.org.", "nobody.home.example.org."} {
-		if addr, code := resolveName(t, c, name); addr != "" || code != dnsmessage.RCodeServerFailure { // no upstream in a test
+		if addr, code := resolveName(t, c, name); addr != splitdns.BrowserGatewayIP {
 			t.Errorf("%s = %q (%v), want it left to the network's DNS", name, addr, code)
 		}
 	}
@@ -64,7 +66,7 @@ func TestEveryDomainNamesTheMachines(t *testing.T) {
 		}
 	}
 	call(t, c, "workspace.set", `{"id":"ws3"}`)
-	if addr, _ := resolveName(t, c, "mac.home.example.org."); addr != "" {
+	if addr, _ := resolveName(t, c, "mac.home.example.org."); addr != splitdns.BrowserGatewayIP {
 		t.Errorf("another workspace still answers under the domain: %q", addr)
 	}
 	call(t, c, "workspace.set", `{"id":"personal"}`)
@@ -72,7 +74,7 @@ func TestEveryDomainNamesTheMachines(t *testing.T) {
 	ws.private = []string{"short.example"}
 	ws.mu.Unlock()
 	call(t, c, "machines.list", "{}")
-	if addr, _ := resolveName(t, c, "mac.home.example.org."); addr != "" {
+	if addr, _ := resolveName(t, c, "mac.home.example.org."); addr != splitdns.BrowserGatewayIP {
 		t.Errorf("a removed domain still answers: %q", addr)
 	}
 	if addr, _ := resolveName(t, c, "mac.short.example."); addr != "100.127.1.7" {
@@ -83,5 +85,58 @@ func TestEveryDomainNamesTheMachines(t *testing.T) {
 	}
 	if again, err := c.CACertificatePEM(); err != nil || again != raw {
 		t.Errorf("other domains made another certificate to install: %v", err)
+	}
+}
+
+// A host that only the company's own DNS knows keeps its name when a machine has the same one. Another network is asked again.
+func TestAnInternalNameStaysTheNetworks(t *testing.T) {
+	c, _, ws := workspaceCore(t)
+	ws.mu.Lock()
+	ws.private = []string{"home.example.org"}
+	ws.mu.Unlock()
+	g, _ := testGateway(t, c)
+	const name = "mac.home.example.org"
+	call(t, c, "machines.list", "{}")
+	if addr, _ := resolveName(t, c, name+"."); addr != "100.127.1.7" {
+		t.Fatalf("on a network without such a host = %q", addr)
+	}
+	c.NetworkChanged("192.0.2.1", "", "wlan0", 100)
+	networkDNS(t, c, name) // that network's server
+	call(t, c, "machines.list", "{}")
+	if addr, _ := resolveName(t, c, name+"."); addr != "10.0.0.5" {
+		t.Errorf("the company's host = %q, want its own address", addr)
+	}
+	if _, err := g.issueCertificate(t.Context(), name); err == nil {
+		t.Error("the phone signed a certificate for the company's host")
+	}
+	if addr, _ := resolveName(t, c, "mac.example.test."); addr != "100.127.1.7" {
+		t.Errorf("under the server's domain = %q", addr)
+	}
+}
+
+// A server the person chose may use the default domain this app was built with; any other foreign one gets no names and is reported.
+func TestAChosenServerUsesTheDefaultDomainOnly(t *testing.T) {
+	built := buildinfo.DefaultLocalAccessDomain
+	t.Cleanup(func() { buildinfo.DefaultLocalAccessDomain = built })
+	buildinfo.DefaultLocalAccessDomain = "boats.example.org"
+	for domain, allowed := range map[string]bool{"boats.example.org": true, "boats.example.net": false, "sub.boats.example.org": false} {
+		c, _, ws := workspaceCore(t)
+		c.customServer = true // api.example.test
+		if err := os.Remove(c.domainFile()); err != nil {
+			t.Fatal(err)
+		}
+		ws.mu.Lock()
+		ws.domain = domain
+		ws.mu.Unlock()
+		listed := call(t, c, "machines.list", "{}")
+		addr, _ := resolveName(t, c, "mac."+domain+".")
+		g, _ := testGateway(t, c)
+		_, err := g.issueCertificate(t.Context(), "mac."+domain)
+		if allowed && (listed["localDomain"] != domain || listed["refusedDomain"] != nil || addr != "100.127.1.7" || err != nil) {
+			t.Errorf("%s: %v, %q, %v; want names and a certificate", domain, listed, addr, err)
+		}
+		if !allowed && (listed["localDomain"] != nil || listed["refusedDomain"] != domain || addr == "100.127.1.7" || err == nil) {
+			t.Errorf("%s: %v, %q, %v; want it refused and reported", domain, listed, addr, err)
+		}
 	}
 }

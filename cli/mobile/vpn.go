@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 	"gvisor.dev/gvisor/pkg/tcpip/header"
@@ -210,7 +212,11 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 		privateDNS = "private DNS" // never show the user a malformed name; the warning still stands
 	}
 	c.mu.Lock()
-	c.dns = servers
+	otherDNS := !slices.Equal(c.dns, servers)
+	if otherDNS { // another network can have a host of its own by a machine's name: every name is asked about again
+		c.dns, c.names = servers, new(sshnames.Checker)
+	}
+	vpn := c.vpn != nil
 	changed := c.privateDNS != privateDNS
 	c.privateDNS = privateDNS
 	moved := network != c.network || defaultInterface != c.networkInterface
@@ -236,6 +242,9 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 		}
 		if moved {
 			c.TerminalReconnectAll()
+		}
+		if otherDNS && vpn {
+			_, _, _ = c.refreshInventory(c.lifetime) // the names the VPN answers
 		}
 	}()
 }

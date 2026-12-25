@@ -474,6 +474,7 @@ class FakeCore implements Core {
     return MachineList(
       rows,
       localDomain: list.localDomain,
+      refusedDomain: list.refusedDomain,
       workspace: list.workspace ?? workspace,
     );
   }

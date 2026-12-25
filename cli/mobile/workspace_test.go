@@ -3,6 +3,7 @@
 package mobile
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -32,6 +33,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	hostserver "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
 
@@ -41,6 +43,7 @@ type workspaceServer struct {
 	requests  []*url.URL
 	failLists bool                // the machine list is refused
 	private   []string            // the personal workspace's domains before the server's; "www" has a public record of its own there
+	domain    string              // the server's own local access domain, "" for example.test
 	hook      func(*http.Request) // runs before each request is answered
 }
 
@@ -52,12 +55,12 @@ var workspaceMachines = map[string]api.UserMachine{
 func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 	ws.mu.Lock()
 	ws.requests = append(ws.requests, r.URL)
-	fail, hook, private := ws.failLists, ws.hook, ws.private
+	fail, hook, private, own := ws.failLists, ws.hook, ws.private, cmp.Or(ws.domain, "example.test")
 	ws.mu.Unlock()
 	if hook != nil {
 		hook(r)
 	}
-	domains, _ := json.Marshal(append(slices.Clone(private), "example.test"))
+	domains, _ := json.Marshal(append(slices.Clone(private), own))
 	w.Header().Set("Content-Type", "application/json")
 	switch {
 	case r.URL.Path == "/v1/workspaces":
@@ -88,7 +91,7 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/v1/machines/mch_p/terminal-sessions":
 		_, _ = io.WriteString(w, `{"data":{"items":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
 	case r.URL.Path == "/v1/client-configuration":
-		_, _ = io.WriteString(w, `{"data":{"version":"1","machines_url":"https://console.example.test/machines","local_access_base_domain":"example.test"}}`)
+		_, _ = io.WriteString(w, `{"data":{"version":"1","machines_url":"https://console.example.test/machines","local_access_base_domain":"`+own+`"}}`)
 	case r.URL.Path == "/v1/machine-services": // account-wide, as the server's: the inventory picks the selected machines
 		expires := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 		_, _ = io.WriteString(w, `{"data":{"items":[{"machine_id":"mch_p","alias":"mac","services":[{"port":8000}],"expires_at":"`+expires+`"},`+
@@ -128,7 +131,49 @@ func workspaceCore(t *testing.T) (*Core, *apiPlatform, *workspaceServer) {
 	if err := os.WriteFile(c.domainFile(), []byte("example.test\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	networkDNS(t, c)
 	return c, p, ws
+}
+
+// networkDNS is the DNS server of the network the device is on: every name leads to the device itself, as the domains' public
+// records do, except internal, hosts of that network's own.
+func networkDNS(t *testing.T, c *Core, internal ...string) {
+	t.Helper()
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	go func() {
+		buf := make([]byte, maxDNSMessage)
+		for {
+			n, from, err := conn.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			var parser dnsmessage.Parser
+			header, err := parser.Start(buf[:n])
+			if err != nil {
+				continue
+			}
+			question, err := parser.Question()
+			if err != nil {
+				continue
+			}
+			var answer *netip.Addr
+			if question.Type == dnsmessage.TypeA {
+				addr := netip.MustParseAddr(splitdns.BrowserGatewayIP)
+				if slices.Contains(internal, strings.TrimSuffix(question.Name.String(), ".")) {
+					addr = netip.MustParseAddr("10.0.0.5")
+				}
+				answer = &addr
+			}
+			_, _ = conn.WriteTo(reply(header, &question, dnsmessage.RCodeSuccess, "", answer), from)
+		}
+	}()
+	c.mu.Lock()
+	c.dns = []string{conn.LocalAddr().String()}
+	c.mu.Unlock()
 }
 
 // resolveName is what the device's DNS answers for name: the address, or "" with the response code.

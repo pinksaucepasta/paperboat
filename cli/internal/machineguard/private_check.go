@@ -52,7 +52,7 @@ func checkPrivateDomain(ctx context.Context, controlURL, domain string) (bool, e
 func checkPrivateName(ctx context.Context, controlURL, name string) (bool, error) {
 	return allAgree(ctx, []func(context.Context) (bool, error){
 		func(ctx context.Context) (bool, error) { return serverKnowsName(ctx, controlURL, name) },
-		func(ctx context.Context) (bool, error) { return NameLeadsHere(ctx, name) },
+		func(ctx context.Context) (bool, error) { return splitdns.NameLeadsHere(ctx, net.DefaultResolver, name) },
 	})
 }
 
@@ -88,26 +88,6 @@ func serverKnowsName(ctx context.Context, controlURL, name string) (bool, error)
 		return false, err
 	}
 	return api.New(serverURL, config.Credential{}, &http.Client{Timeout: privateCheckTimeout}).CheckPrivateName(ctx, name)
-}
-
-// NameLeadsHere asks the resolver this computer's programs use whether name is this computer. An IPv6-only network answers with the address inside its own
-// prefix (RFC 6052), which still leads nowhere else.
-func NameLeadsHere(ctx context.Context, name string) (bool, error) {
-	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", name+".")
-	if missing := (*net.DNSError)(nil); errors.As(err, &missing) && missing.IsNotFound {
-		return false, nil
-	}
-	return err == nil && onlyGateway(addresses), err
-}
-
-func onlyGateway(addresses []netip.Addr) bool {
-	want := gatewayAddr.As4()
-	for _, address := range addresses {
-		if raw := address.Unmap().AsSlice(); !bytes.Equal(raw[len(raw)-4:], want[:]) {
-			return false
-		}
-	}
-	return len(addresses) > 0
 }
 
 // resolverAgrees asks one public resolver: name is the computer's address and nothing else, and domain has an ownership record.
