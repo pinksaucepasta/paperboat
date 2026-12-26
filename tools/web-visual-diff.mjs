@@ -456,6 +456,22 @@ const lists = [
   ["machines-recipes", "/?tab=recipes"],
   ["machines-services", "/?tab=services"],
   ["machines-team", "/", undefined, false, "acme"],
+  // The machine with a real length of name and ID, and the dialogs that carry it.
+  ["long-machine", "/machines/machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272"],
+  ["long-config", "/machines/machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272/config"],
+  ["long-logs", "/machines/machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272/logs"],
+  [
+    "long-device",
+    "/machines/machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272/services",
+    async (page) => {
+      await opened("New service")(page);
+      await page.getByRole("dialog").getByRole("button", { name: "Device" }).click();
+    },
+  ],
+  ["long-terminals-closed", "/terminals", click("tab", /^Closed/)],
+  ["share-file", "/files", opened("Share a file or folder")],
+  ["vault-new", "/environment/vaults", opened("New vault")],
+  ["region-add", "/network/regions", opened("Add region")],
   ["machine-app", "/machines/m5"],
   ["machine-app-tags", "/machines/m5", opened("Edit tags")],
   ["add-machine", "/", opened("Add machine")],
