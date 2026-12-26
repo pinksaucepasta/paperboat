@@ -64,19 +64,19 @@ func (e commandPreparationFailure) Error() string {
 	case prepareInboxPreservation:
 		return "Paperboat could not verify Inbox preservation. Check the machine registration with `pb doctor`, then retry `pb uninstall`."
 	case prepareOpenSSH:
-		return "A supported OpenSSH client is unavailable. Install OpenSSH or repair its PATH entry, then retry `pb ssh doctor`."
+		return "A supported OpenSSH client is unavailable. Install OpenSSH or repair its PATH entry, then retry `pb ssh doctor <machine>`."
 	case prepareSSHConfiguration:
-		return "Paperboat's managed OpenSSH configuration is not ready. ~/.ssh/config needs the line `Include ~/.ssh/paperboat_config # paperboat-managed-ssh-include-v1` at the top, below an empty line; put it back if it is missing, commented out or inside a Host block. Paperboat rewrites a missing ~/.ssh/paperboat_config while its service runs (`pb status`). Then retry `pb ssh doctor`."
+		return "Paperboat's managed OpenSSH configuration is not ready. ~/.ssh/config needs the line `Include ~/.ssh/paperboat_config # paperboat-managed-ssh-include-v1` at the top, below an empty line; put it back if it is missing, commented out or inside a Host block. Paperboat rewrites a missing ~/.ssh/paperboat_config while its service runs (`pb status`). Then retry `pb ssh doctor <machine>`."
 	case prepareSSHIdentity:
-		return "Paperboat's managed SSH key is not ready on this computer. Run `pb login` again, then retry `pb ssh doctor`."
+		return "Paperboat's managed SSH key is not ready on this computer. Run `pb login` again, then retry `pb ssh doctor <machine>`."
 	case prepareSSHAgent:
-		return "Paperboat's SSH agent on this computer does not answer. Run `pb doctor` (the daemon may be stopped or restarting) or `pb login` again, then retry `pb ssh doctor`."
+		return "Paperboat's SSH agent on this computer does not answer. Run `pb doctor` (the daemon may be stopped or restarting) or `pb login` again, then retry `pb ssh doctor <machine>`."
 	case prepareSSHTransport:
-		return "Paperboat could not open an SSH stream to the machine. Check that it is online with `pb ls`, then retry `pb ssh doctor`."
+		return "Paperboat could not open an SSH stream to the machine. Check that it is online with `pb ls`, then retry `pb ssh doctor <machine>`."
 	case prepareSSHCertificate:
-		return "Paperboat could not get an SSH certificate for the machine. Check `pb doctor` and your access to the machine, then retry `pb ssh doctor`."
+		return "Paperboat could not get an SSH certificate for the machine. Check `pb doctor` and your access to the machine, then retry `pb ssh doctor <machine>`."
 	case prepareSSHHostVerification:
-		return "The machine's SSH login check failed: its host key or the managed key setup is not ready. Wait a minute for a new or reinstalled machine, then retry `pb ssh doctor`."
+		return "The machine's SSH login check failed: its host key or the managed key setup is not ready. Wait a minute for a new or reinstalled machine, then retry `pb ssh doctor <machine>`."
 	case prepareDoctorRepair:
 		if errors.Is(e.cause, elevation.ErrElevationRestrictedJob) {
 			return "Paperboat could not repair the installation: this terminal runs inside a restricted job (common in IDEs and CI) that can't start the administrator helper. Open a normal PowerShell window and run `pb doctor --repair` again."
