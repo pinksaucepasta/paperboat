@@ -342,7 +342,7 @@ var operatorTargetKinds = map[string]string{
 	"billing/workspaces": "billing_workspace", "billing/workspace-operations": "billing_workspace_operation", "publications": "hostname", "operators": "operator_account",
 	"settings/sign-in": "sign_in", "settings/sign-in/providers": "sign_in_provider", "users": "account", "users/invitations": "sign_in",
 	"regions": "region", "nodes": "node", "private-domains": "workspace_domain", "server-nodes": "node", "abuse-reports": "abuse_report", "ip-blocks": "ip_block", "announcements": "announcement",
-	"notices": "customer_notice", "breakglass/runs": "emergency_run", "breakglass/keys": "emergency_run", "mint/signing-keys": "signing_key",
+	"notices": "customer_notice", "breakglass/runs": "emergency_run", "breakglass/keys": "emergency_run", "breakglass/keys/drop-old": "emergency_run", "mint/signing-keys": "signing_key",
 	"release-authority/bundles": "release", "release-authority/requests": "release", "selfhost/servers": "selfhost_installation", "selfhost/joins": "region", "server-nodes/enrollments": "node",
 	"updates": "update", "updates/settings": "update", "updates/runs": "update", "updates/regions": "region", "main-servers": "main_server", "main-servers/join-codes": "main_server", "control-operations": "job", "problems": "problem", "transactional-mails": "mail", "plans": "plan_settings", "client-update-policy": "oldest_version", "maintenance": "maintenance",
 }

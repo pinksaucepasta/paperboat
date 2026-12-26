@@ -875,9 +875,8 @@ try {
     Object.assign(emergency, { ready: false, own: true, run: undefined })
     await open("/settings?tab=emergency")
     await button("Make new keys")
-    await dialog().getByLabel("6-digit code").fill("123456")
     await shot("admin-emergency-make-keys")
-    await dialog().getByRole("button", { name: "Make new keys" }).click()
+    await dialog().getByLabel("6-digit code").fill("123456") // the sixth digit sends the form
     await gone()
     const made = sentLast()
     expect(made.path === "/v1/admin/breakglass/keys" && made.body.totp_code === "123456", JSON.stringify(made))
