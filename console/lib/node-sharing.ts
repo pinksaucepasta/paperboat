@@ -20,5 +20,6 @@ export const createShareCode = (scope: Scope, id: string) =>
   api<ShareCode>(`selfhost/servers/${encodeURIComponent(id)}/share-code?${scopeQuery(scope)}`, post({}))
 export const inspectShareCode = (scope: Scope, code: string) =>
   api<ShareOffer>(`selfhost/share-codes/inspect?${scopeQuery(scope)}`, post({ code }))
-export const acceptShareCode = (scope: Scope, code: string) =>
-  api<Server>(`selfhost/shared-servers?${scopeQuery(scope)}`, post({ code }))
+/** `region` is one of this workspace's own; where the others have the node nobody is told. */
+export const acceptShareCode = (scope: Scope, code: string, region: string) =>
+  api<Server>(`selfhost/shared-servers?${scopeQuery(scope)}`, post({ code, region }))

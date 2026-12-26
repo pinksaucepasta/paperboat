@@ -21,24 +21,24 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
+import { UseSharedNode } from "@/components/network/node-sharing"
+import { GivenCode } from "@/components/selfhost/add-dialog"
 
 type Scope = ReturnType<typeof scopeOf>
 
 /**
  * New region: its name and its ID. The ID is suggested from the name until it is typed; it never changes afterwards, because the
  * servers, the addresses of TCP and UDP tunnels and the owner's DNS records carry it, so the dialog shows where it will stand.
+ * With a code for somebody else's node, the region starts with that node.
  */
 export function NewRegionDialog({
   workspace,
   scope,
   onClose,
-  onCode,
 }: {
   workspace: string
   scope: Scope
   onClose: () => void
-  /** Another account gave a code for its node, which brings its region along. */
-  onCode: () => void
 }) {
   const queryClient = useQueryClient()
   const [name, setName] = useState("")
@@ -55,15 +55,12 @@ export function NewRegionDialog({
       onClose()
     },
   })
+  const [withCode, setWithCode] = useState(false)
+  const [made, setMade] = useState<Region>()
   const wrong = id !== "" && !validRegionId(id)
-  return (
-    <RegionForm
-      title="Add region"
-      action="Create region"
-      ready={Boolean(name.trim()) && validRegionId(id)}
-      save={save}
-      onClose={onClose}
-    >
+  const ready = Boolean(name.trim()) && validRegionId(id)
+  const fields = (
+    <>
       <RegionNameField
         placeholder="Europe"
         value={name}
@@ -104,12 +101,28 @@ export function NewRegionDialog({
           )}
         </p>
       </Field>
-      <p className="text-xs text-muted-foreground">
-        Did someone give you a code for their node? Its region is added with it.{" "}
-        <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={onCode}>
-          Enter the code
-        </Button>
-      </p>
+    </>
+  )
+  if (withCode)
+    return (
+      <UseSharedNode
+        scope={scope}
+        title="Add region with a shared node"
+        ready={ready}
+        region={async () => {
+          if (made?.id === id) return id // it was made, and the code was refused
+          setMade(await createRegion(scope, name.trim(), id))
+          return id
+        }}
+        close={onClose}
+      >
+        {fields}
+      </UseSharedNode>
+    )
+  return (
+    <RegionForm title="Add region" action="Create region" ready={ready} save={save} onClose={onClose}>
+      {fields}
+      <GivenCode onCode={() => setWithCode(true)} />
     </RegionForm>
   )
 }

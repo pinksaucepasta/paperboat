@@ -24868,7 +24868,7 @@
             "minLength": 1,
             "maxLength": 40,
             "pattern": "^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$",
-            "description": "The ID as it was typed; the same for everyone who has the server, can change at any time."
+            "description": "The node ID, as this workspace has it; can change at any time."
           },
           "name": {
             "type": "string",
@@ -73434,7 +73434,7 @@
       "post": {
         "operationId": "post_v1_selfhost_share_codes_inspect",
         "summary": "What a share code gives",
-        "description": "Error codes: share_code_invalid.",
+        "description": "Error codes: share_code_invalid, already_shared.",
         "security": [
           {
             "cookieSession": [],
@@ -73476,22 +73476,12 @@
                       "type": "object",
                       "additionalProperties": false,
                       "required": [
-                        "node_name",
-                        "region",
-                        "region_in_use"
+                        "node_name"
                       ],
                       "properties": {
                         "node_name": {
                           "type": "string",
                           "maxLength": 80
-                        },
-                        "region": {
-                          "type": "string",
-                          "maxLength": 63
-                        },
-                        "region_in_use": {
-                          "type": "boolean",
-                          "description": "You already have this region: the two back each other up."
                         }
                       }
                     }
@@ -73551,7 +73541,7 @@
       "post": {
         "operationId": "post_v1_selfhost_shared_servers",
         "summary": "Add a server with a code",
-        "description": "The workspace has the server from now on, like everyone else who has it. Error codes: share_code_invalid, already_shared.",
+        "description": "The workspace has the server from now on, like everyone else who has it, in a region of its own and under a node ID of its own there. Error codes: share_code_invalid, already_shared, region_not_found.",
         "security": [
           {
             "cookieSession": [],
@@ -73566,12 +73556,18 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "code"
+                  "code",
+                  "region"
                 ],
                 "properties": {
                   "code": {
                     "type": "string",
                     "maxLength": 32
+                  },
+                  "region": {
+                    "type": "string",
+                    "maxLength": 63,
+                    "description": "The ID of the workspace's own region the server goes into. Whoever made the code has it in a region of theirs."
                   }
                 }
               }
@@ -76132,7 +76128,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "ID and name are the server's, for everyone who has it. tunnels and relay are the workspace's own switches: turning one off moves its work to its other servers, and when nobody else needs the role the server stops it at until. pbh follows at its next check-in.",
+        "description": "The name is the server's, for everyone who has it. The ID and the switches tunnels and relay are the workspace's own: turning one off moves its work to its other servers, and when nobody else needs the role the server stops it at until. pbh follows at its next check-in.",
         "requestBody": {
           "required": true,
           "content": {

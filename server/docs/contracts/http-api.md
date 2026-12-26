@@ -761,6 +761,11 @@ region is renamed. The command's token is stored as a hash, is for one server an
 `GET /v1/selfhost/joins/{joinID}` follows it. pbh uses it at `POST /v1/selfhost/join`, where the right of whoever made it is
 checked again. All but the last need a browser session.
 
+One server can serve several accounts and teams. `POST /v1/selfhost/servers/{serverID}/share-code` makes a code that works once,
+`POST /v1/selfhost/share-codes/inspect` says which server it is for, and `POST /v1/selfhost/shared-servers` with `code` and `region`
+gives the workspace that server in `region`, one of its own regions. Region, ID, `tunnels`, `relay` and removing it are each
+workspace's own, and none learns the others'; name, address, ports and version are the server's.
+
 The nodes for everyone work the same way for operators, under `/v1/admin/selfhost/servers`, `/joins` and `/ports`: reads need
 `operations`, changes `admin`, with `Operator-Target` (the region of a new node, otherwise the server ID). `node_ids` names
 their entries in `/v1/admin/nodes`. The region must exist and be turned on. Such a node gets its DNS name and domains with its

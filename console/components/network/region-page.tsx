@@ -9,7 +9,7 @@ import { serverState } from "@/lib/selfhost"
 import { useNow } from "@/lib/use-now"
 import { useShellState } from "@/lib/use-shell-state"
 import { RemoveRegionAction, RenameRegionDialog } from "@/components/network/region-dialogs"
-import { NodeShare } from "@/components/network/node-sharing"
+import { NodeShare, UseSharedNode } from "@/components/network/node-sharing"
 import { RemovedServerDialog, RemoveServer, useSelfhost } from "@/components/network/selfhost"
 import { ServerTable } from "@/components/network/server-table"
 import { AddServerDialog } from "@/components/selfhost/add-dialog"
@@ -32,7 +32,9 @@ export function RegionPage({ id }: { id?: string }) {
   const manage = managesWorkspace(workspace)
   const source = useSelfhost(workspace)
   const now = useNow()
-  const [dialog, setDialog] = useShellState<"rename" | "remove" | "add" | undefined>("network/region-page.tsx:dialog")
+  const [dialog, setDialog] = useShellState<"rename" | "remove" | "add" | "code" | undefined>(
+    "network/region-page.tsx:dialog",
+  )
   const [open, setOpen] = useShellState("network/region-page.tsx:server", "")
   const [removed, setRemoved] = useShellState("network/region-page.tsx:removed", "")
   const enabled = Boolean(workspace) && id !== undefined
@@ -166,7 +168,21 @@ export function RegionPage({ id }: { id?: string }) {
         <RenameRegionDialog scope={scope} region={region} onClose={() => setDialog(undefined)} />
       )}
       {region && workspace && all.data && dialog === "add" && (
-        <AddServerDialog source={source} region={region} servers={all.data} onClose={() => setDialog(undefined)} />
+        <AddServerDialog
+          source={source}
+          region={region}
+          servers={all.data}
+          onCode={() => setDialog("code")}
+          onClose={() => setDialog(undefined)}
+        />
+      )}
+      {region && dialog === "code" && (
+        <UseSharedNode
+          scope={scope}
+          title={`Add node to ${region.name}`}
+          region={async () => region.id}
+          close={() => setDialog(undefined)}
+        />
       )}
       {region && dialog === "remove" && (
         <RemoveRegionAction

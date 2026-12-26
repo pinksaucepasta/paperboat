@@ -165,7 +165,7 @@ export function selfhost(method, path, body, mail = true) {
       otpauth_url: "otpauth://totp/Paperboat:lisa?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Paperboat",
     }
   if (path === "auth/second-factor/setup/confirm") return { recovery_codes }
-  if (path === "selfhost/share-codes/inspect") return { node_name: "hetzner-1", region: "eu", region_in_use: true }
+  if (path === "selfhost/share-codes/inspect") return { node_name: "hetzner-1" }
   if (path === `selfhost/servers/${server.server_id}/share-code`)
     return { code: "Q4M2-7KXA", expires_at: ahead(15 * 60_000) }
   if (path.startsWith("auth/")) return signedIn

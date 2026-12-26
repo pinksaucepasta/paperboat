@@ -92,7 +92,7 @@ func TestATeamsServersAskForItsSSOSignIn(t *testing.T) {
 			return err
 		},
 		"use a share code": func(a string) error {
-			_, err := f.service.AddSharedServer(ctx, a, scope, "0000-0000-0000-0000")
+			_, err := f.service.AddSharedServer(ctx, a, scope, "0000-0000-0000-0000", "eu")
 			return err
 		},
 		"set the pool": func(a string) error {

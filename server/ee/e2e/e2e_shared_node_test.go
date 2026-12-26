@@ -24,19 +24,20 @@ import (
 // nodeUser is one account on the shared node, with what only it has there.
 type nodeUser struct {
 	account, machine, domain string
+	region                   string // where it has the node; the two call it differently
 	api                      e2eAPI
 	tcp, udp                 int
 }
 
 func (u *nodeUser) web() string { return "app." + u.domain }
 
-// TestE2ETwoAccountsOneNode runs one own node that two accounts use at the same time: each has its own domain, region address and
+// TestE2ETwoAccountsOneNode runs one own node that two accounts use at the same time, in a region of each one's own: each has its own domain, region address and
 // certificate, and a web, a TCP and a UDP tunnel, visited over real connections. When the account that added the node removes it, the
 // other one's go on.
 func TestE2ETwoAccountsOneNode(t *testing.T) {
 	const own = "e2e-shared-node"
-	bob := &nodeUser{account: "usr_e2e", machine: "e2e-a", domain: "a-domain.example.net"}
-	lisa := &nodeUser{account: "usr_e2e2", machine: "e2e-d", domain: "b-domain.example.net"}
+	bob := &nodeUser{account: "usr_e2e", machine: "e2e-a", domain: "a-domain.example.net", region: "home"}
+	lisa := &nodeUser{account: "usr_e2e2", machine: "e2e-d", domain: "b-domain.example.net", region: "cabin"}
 	both := []*nodeUser{bob, lisa}
 	e := startE2E(t, []string{bob.machine, lisa.machine})
 	bob.api = e.apiOf(&mxAuth{session: e2eSession, csrf: e2eCSRF})
@@ -68,7 +69,13 @@ func TestE2ETwoAccountsOneNode(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = lisa.api(http.MethodPost, "/v1/selfhost/shared-servers", map[string]any{"code": made["code"]})
+		if _, err = lisa.api(http.MethodPost, "/v1/selfhost/regions", map[string]any{"name": "Cabin", "id": lisa.region}); err != nil {
+			return err
+		}
+		added, err := lisa.api(http.MethodPost, "/v1/selfhost/shared-servers", map[string]any{"code": made["code"], "region": lisa.region})
+		if err == nil && (added["region"] != lisa.region || added["id"] != "cabin-1") {
+			err = fmt.Errorf("it has the node as %v in %v", added["id"], added["region"])
+		}
 		return err
 	})
 	e.step("the node was reached from outside", func() error {
@@ -85,7 +92,7 @@ func TestE2ETwoAccountsOneNode(t *testing.T) {
 	for _, u := range both {
 		e.step(u.account+" uses its region, under its own domain", func() error {
 			if err := waitFor(2*time.Minute, func() error {
-				_, err := u.api(http.MethodPut, "/v1/edges/pair", map[string]any{"kind": "self_hosted", "primary_region": "home"})
+				_, err := u.api(http.MethodPut, "/v1/edges/pair", map[string]any{"kind": "self_hosted", "primary_region": u.region})
 				return err
 			}); err != nil {
 				return err
@@ -93,7 +100,7 @@ func TestE2ETwoAccountsOneNode(t *testing.T) {
 			// The domain as it is once its owner's records are at the DNS provider and were checked: example.net itself has none.
 			domain := testutil.VerifiedWorkspaceDomain(t, database.SQL(), u.account, "", u.domain)
 			if err := exec(`UPDATE paperboat.workspace_domains SET dns_last_checked_at=now(),dns_next_check_at=now()+interval '1 day',
- observed_records=jsonb_build_array('home.'||hostname||' CNAME '||paperboat.tunnel_region_label_v1('account',$2,'home',true)||'.public.example.test') WHERE id=$1`, domain, u.account); err != nil {
+ observed_records=jsonb_build_array($3::text||'.'||hostname||' CNAME '||paperboat.tunnel_region_label_v1('account',$2,$3,true)||'.public.example.test') WHERE id=$1`, domain, u.account, u.region); err != nil {
 				return err
 			}
 			if err := waitFor(2*time.Minute, func() error {
@@ -108,7 +115,7 @@ func TestE2ETwoAccountsOneNode(t *testing.T) {
 			}
 			return waitFor(2*time.Minute, func() error {
 				data, err := u.api(http.MethodGet, "/v1/regions/own", nil)
-				if want := "home." + u.domain; err == nil && data["default_hostname"] != want {
+				if want := u.region + "." + u.domain; err == nil && data["default_hostname"] != want {
 					err = fmt.Errorf("its tunnels are at %v, want %s", data["default_hostname"], want)
 				}
 				return err
@@ -209,7 +216,7 @@ func (e *e2eCore) visitsOnNode(address string, u *nodeUser) map[string]func() er
 	return map[string]func() error{
 		"web": func() error { return e.getOnce(address, "443", "https://"+u.web()+"/", marker) },
 		"TCP": func() error {
-			return e.getOnce(address, strconv.Itoa(u.tcp), "http://home."+u.domain+"/", marker)
+			return e.getOnce(address, strconv.Itoa(u.tcp), "http://"+u.region+"."+u.domain+"/", marker)
 		},
 		"UDP": func() error {
 			return echoed(net.Dialer{}, net.JoinHostPort(address, strconv.Itoa(u.udp)), 16, 1200)
