@@ -533,14 +533,14 @@ FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON
 					return nil, "", e
 				}
 			}
-			// The stored region is what the owner sees and what pairs name: a machine that now reports another one
-			// is added again (removed first), never silently kept in the old region.
+			// A machine that now reports another region than it was installed with is added again (removed first), never
+			// silently kept in the old one. The stored one is not named: it can be another account's (selfhost_hand_over_v1).
 			var stored string
 			if e = tx.QueryRowContext(ctx, `SELECT coalesce(region,'') FROM paperboat.control_tunnel_nodes WHERE id=$1`, r.NodeID).Scan(&stored); e != nil {
 				return nil, "", e
 			}
 			if stored != c.Region {
-				return nil, "", invalidRegion("This machine is already added in region %s but now reports region %s: remove it from its region first, then add it again.", stored, c.Region)
+				return nil, "", invalidRegion("This machine is already added and now reports region %s: remove it from its region first, then add it again.", c.Region)
 			}
 			if c.Capability == "tunnel" {
 				// The key of a claim that is not finished gets the time of one more try.
