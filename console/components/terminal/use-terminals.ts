@@ -111,7 +111,8 @@ export function useTerminals(
 
   const moveKeyboard = useEffectEvent((to: "tab" | "terminal" | undefined) => {
     if (!tab) return
-    const chip = document.getElementById(chipId(tab.key))
+    // On a phone each pane has a chip of its own.
+    const chip = document.getElementById(chipId(narrow ? tab.pane : tab.key))
     // The whole tab, with its close button.
     chip?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" })
     if (to === "tab") return chip?.focus()
@@ -165,9 +166,15 @@ export function useTerminals(
     const panes = paneIds(at.tree)
     change((now) => selectPane(now, panes[(panes.indexOf(at.pane) + 1) % panes.length]))
   }
-  const close = (pane: string) => {
+  const showPane = (pane: string, on: "tab" | "terminal" = "terminal") => change((now) => selectPane(now, pane), on)
+  const close = (pane: string, keyboard: "tab" | "terminal" = "terminal") => {
     abandon(pane)
-    change((now) => closePane(now, pane))
+    change((now) => closePane(now, pane), keyboard)
+  }
+  const closeOthers = (pane: string) => {
+    const others = open.panes.map((one) => one.key).filter((key) => key !== pane)
+    others.forEach(abandon)
+    change((now) => selectPane(others.reduce(closePane, now), pane))
   }
   const closeWhere = (keys: string[], keyboard: "tab" | "terminal" = "terminal") => {
     if (keys.length >= open.tabs.length) return
@@ -217,7 +224,9 @@ export function useTerminals(
     nextPane,
     select,
     selectTab,
+    showPane,
     close,
+    closeOthers,
     closeWhere,
     resize,
     retry,

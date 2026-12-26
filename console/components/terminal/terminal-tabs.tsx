@@ -75,7 +75,16 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
     )
   }
   const { tabs } = open
-  const chips = tabs.map((tab) => ({ tab, ...info.get(tab.pane)! }))
+  // A phone has no panes: each pane of a split is a tab of its own in the strip, and the split stays as it is.
+  const chips = tabs.flatMap((tab, index) =>
+    (narrow ? paneIds(tab.tree) : [tab.pane]).map((key) => ({
+      tab,
+      index,
+      chip: narrow ? key : tab.key,
+      ...info.get(key)!,
+    })),
+  )
+  const chosen = narrow ? current.pane : current.key
   const { dragged } = drag
   // What is dragged takes no drop from itself.
   const own =
@@ -98,19 +107,24 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
           aria-label="Terminals"
           className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto"
         >
-          {chips.map(({ tab, pane, machine, name, named }, index) => (
+          {chips.map(({ tab, index, chip, pane, machine, name, named }, at) => (
             <TabChip
-              key={tab.key}
-              tabKey={tab.key}
+              key={chip}
+              tabKey={chip}
+              panelKey={tab.key}
               terminal={{ id: pane.id, name, named }}
               machine={machine}
               showMachine={several}
-              selected={tab === current}
-              closable={tabs.length > 1}
-              onSelect={() => terminals.selectTab(tab.key)}
-              onClose={(on) => terminals.closeWhere([tab.key], on)}
-              onCloseOthers={() => terminals.closeWhere(tabs.filter((one) => one !== tab).map((one) => one.key))}
-              onNew={machine && (() => terminals.add(machine, info.get(tab.pane)!.pane.workspace))}
+              selected={chip === chosen}
+              closable={chips.length > 1}
+              onSelect={() => (narrow ? terminals.showPane(pane.key) : terminals.selectTab(tab.key))}
+              onClose={(on) => (narrow ? terminals.close(pane.key, on) : terminals.closeWhere([tab.key], on))}
+              onCloseOthers={() =>
+                narrow
+                  ? terminals.closeOthers(pane.key)
+                  : terminals.closeWhere(tabs.filter((one) => one !== tab).map((one) => one.key))
+              }
+              onNew={machine && (() => terminals.add(machine, pane.workspace))}
               splits={!narrow}
               splitsHere={!!machine && !(tab === current && blocked)}
               onSplit={(direction, on) => terminals.split(tab.key, direction, on)}
@@ -130,8 +144,9 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
               drag={narrow ? undefined : drag.source({ kind: "tab", key: tab.key })}
               over={drag.chip(tab.key)}
               onStep={(to) => {
-                const next = to === "first" ? 0 : to === "last" ? -1 : (index + to) % tabs.length
-                terminals.selectTab(tabs.at(next)!.key, "tab")
+                const next = chips.at(to === "first" ? 0 : to === "last" ? -1 : (at + to) % chips.length)!
+                if (narrow) terminals.showPane(next.pane.key, "tab")
+                else terminals.selectTab(next.tab.key, "tab")
               }}
             />
           ))}
@@ -154,7 +169,7 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
             key={tab.key}
             id={panelId(tab.key)}
             role="tabpanel"
-            aria-labelledby={chipId(tab.key)}
+            aria-labelledby={chipId(narrow ? tab.pane : tab.key)}
             className={cn("absolute inset-0", tab !== current && "invisible")}
             inert={tab !== current}
           >

@@ -41,6 +41,7 @@ const longPressMs = 500
  */
 export function TabChip({
   tabKey,
+  panelKey,
   terminal,
   machine,
   showMachine,
@@ -63,6 +64,8 @@ export function TabChip({
   onStep,
 }: {
   tabKey: string
+  /** The tab the chip shows: the same, except on a phone, where each pane of a split has a chip. */
+  panelKey: string
   terminal: { id: string; name: string; named?: boolean }
   machine?: Target
   /** The open tabs are on more than one machine. */
@@ -118,7 +121,7 @@ export function TabChip({
           role="tab"
           id={chipId(tabKey)}
           aria-selected={selected}
-          aria-controls={panelId(tabKey)}
+          aria-controls={panelId(panelKey)}
           tabIndex={selected ? 0 : -1}
           title={showMachine && machine ? `${name} on ${machine.name}` : name}
           onClick={onSelect}

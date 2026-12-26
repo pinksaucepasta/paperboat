@@ -1,7 +1,7 @@
 // Split panes in the terminal page, against scripts/pages-stub.mjs (its header says how to start the stub and the
 // console): split by menu and shortcut, what goes to which pane, dividers, one pane big, what a reload brings back,
-// closing, dragging tabs and panes and the menus that do the same, a split on another machine, a narrow screen and
-// blocked storage.
+// closing, dragging tabs and panes and the menus that do the same, a split on another machine, Ctrl+C with text
+// selected, a narrow screen and blocked storage.
 //   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir for pictures>] \
 //     node scripts/check-terminal-panes.mjs
 import { mkdirSync } from "node:fs"
@@ -718,39 +718,210 @@ async function tabMenu(page) {
   await page.getByRole("menuitem").first().waitFor()
 }
 
+/** Ctrl+C is the shell's, unless text is selected in the terminal itself; on a Mac, always. */
+async function interrupts() {
+  const { context, page, seen } = await open({ viewport: { width: 1440, height: 900 } })
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin })
+  const step = steps("ctrl-c", page)
+  await page.goto(`${origin}/terminals/term_1`)
+  await ready(page, 1)
+  await page.keyboard.press("Control+Shift+O")
+  await ready(page, 2)
+  const [left, right] = await panes(page)
+  const host = (id) => page.locator(`${shown} [data-pane="${id}"] .terminal-host`)
+  const click = async (id) => {
+    await host(id).click({ position: { x: 300, y: 300 } })
+    await settle(page)
+  }
+  /** What the terminals get for one press. */
+  const press = async (keys) => {
+    const from = await mark(page)
+    await page.keyboard.press(keys)
+    await settle(page)
+    return JSON.stringify(await typed(page, from))
+  }
+  const only = (id, text) => JSON.stringify({ [id]: text })
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
+  const emptyClipboard = () => page.evaluate(() => navigator.clipboard.writeText(""))
+  const selected = () => page.evaluate(() => window.getSelection().toString())
+
+  await step("text selected elsewhere on the page or in the other pane does not take Ctrl+C", async () => {
+    await click(left.id)
+    for (const where of ["header", `${shown} [data-pane="${right.id}"] .terminal-host`]) {
+      const before = await page.evaluate((where) => {
+        document.querySelector("[data-pane-active] textarea").focus()
+        window.getSelection().selectAllChildren(document.querySelector(where))
+        return { text: window.getSelection().toString(), keys: document.activeElement.tagName }
+      }, where)
+      expect(before.text && before.keys === "TEXTAREA", { where, before })
+      const got = await press("Control+c")
+      expect(got === only(left.id, "\x03"), { where, got })
+      await page.evaluate(() => window.getSelection().removeAllRanges())
+    }
+  })
+  /** Selects in the terminal, then: Ctrl+C copies once, and the next one interrupts. */
+  const copiesOnce = async (id) => {
+    const got = await press("Control+c")
+    expect(got === "{}", { sent: got })
+    expect((await clipboard()).trim(), "nothing was copied")
+    expect((await selected()) === "", `still selected: ${await selected()}`)
+    const next = await press("Control+c")
+    expect(next === only(id, "\x03"), { next })
+  }
+  await step("text dragged over in a terminal is copied by Ctrl+C; the next one interrupts", async () => {
+    await click(left.id)
+    await emptyClipboard()
+    const box = await host(left.id).locator(".term-row").first().boundingBox()
+    await page.mouse.move(box.x + 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 90, box.y + box.height / 2, { steps: 10 })
+    await page.mouse.up()
+    await settle(page)
+    await copiesOnce(left.id)
+  })
+  await step("a double-clicked word is copied by Ctrl+C; the next one interrupts", async () => {
+    await click(right.id)
+    await emptyClipboard()
+    await host(right.id)
+      .locator(".term-row")
+      .first()
+      .dblclick({ position: { x: 20, y: 5 } })
+    await settle(page)
+    await copiesOnce(right.id)
+  })
+  await step("Ctrl+Shift+C copies and never reaches the shell", async () => {
+    await click(left.id)
+    expect((await press("Control+Shift+C")) === "{}", "sent with nothing selected")
+    await emptyClipboard()
+    await host(left.id)
+      .locator(".term-row")
+      .first()
+      .dblclick({ position: { x: 20, y: 5 } })
+    await settle(page)
+    expect((await press("Control+Shift+C")) === "{}", "sent with a word selected")
+    expect((await clipboard()).trim(), "nothing was copied")
+  })
+  await step("with both panes flooded, Ctrl+C reaches the pane with the keyboard and no other", async () => {
+    await click(left.id)
+    await page.evaluate(
+      (terminals) => {
+        const channel = new BroadcastChannel("stub-program")
+        window.flood = setInterval(() => {
+          for (const terminal of terminals)
+            channel.postMessage({ terminal, text: `\x1b[H${Math.random().toString(36).repeat(20)}\r\n` })
+        }, 5)
+      },
+      [left.id, right.id],
+    )
+    try {
+      for (const id of [left.id, right.id, left.id]) {
+        await click(id)
+        expect((await active(page)).id === id, await panes(page))
+        const got = await press("Control+c")
+        expect(got === only(id, "\x03"), { id, got })
+      }
+    } finally {
+      await page.evaluate(() => clearInterval(window.flood))
+    }
+  })
+  await step("a press on a pane's line keeps the keyboard, and no title is selectable", async () => {
+    await click(left.id)
+    const line = page.locator(`${shown} [data-pane="${left.id}"] [draggable="true"]`)
+    await line.click({ position: { x: 20, y: 10 } })
+    await settle(page)
+    const got = await press("Control+c")
+    expect(got === only(left.id, "\x03"), { got })
+    for (const title of [line, page.getByRole("tab").locator("..")])
+      expect((await title.evaluate((one) => getComputedStyle(one).userSelect)) === "none", "a title can be selected")
+  })
+  expect(seen.errors.length === 0, seen.errors)
+  await context.close()
+
+  const mac = await open({ viewport: { width: 1440, height: 900 } })
+  await mac.context.addInitScript(() => Object.defineProperty(navigator, "platform", { get: () => "MacIntel" }))
+  await steps("ctrl-c-mac", mac.page)("Ctrl+C and Ctrl+V are the shell's, also with text selected", async () => {
+    await mac.page.goto(`${origin}/terminals/term_1`)
+    await ready(mac.page, 1)
+    const word = mac.page.locator(`${shown} .term-row`).first()
+    for (const [keys, sent] of [
+      ["Control+c", "\x03"],
+      ["Control+v", "\x16"],
+      ["Meta+c", undefined],
+    ]) {
+      await word.dblclick({ position: { x: 20, y: 5 } })
+      await settle(mac.page)
+      const from = await mark(mac.page)
+      await mac.page.keyboard.press(keys)
+      await settle(mac.page)
+      const got = await typed(mac.page, from)
+      expect(got.term_1 === sent, { keys, got })
+    }
+    expect(mac.seen.errors.length === 0, mac.seen.errors)
+  })
+  await mac.context.close()
+}
+
 /** A window with panes made as narrow as a phone, and wide again. */
 async function resized() {
   const wide = { width: 1280, height: 800 }
+  const small = { width: 390, height: 844 }
   const { context, page, seen } = await open({ viewport: wide })
-  await steps("resized", page)(
-    "a narrow window shows the pane in use only, whole and without its line; a wide one all of them",
-    async () => {
-      await page.goto(`${origin}/terminals/term_1`)
-      await ready(page, 1)
-      await page.keyboard.press("Control+Shift+O")
-      await ready(page, 2)
-      const before = await panes(page)
-      const lines = page.getByRole("button", { name: /^Close .* pane$/ })
-      expect((await lines.count()) === 2, "each pane has its line")
-      await page.setViewportSize({ width: 390, height: 844 })
-      await ready(page, 2)
-      const seenNow = (await panes(page)).filter((pane) => pane.visible)
-      expect(seenNow.length === 1 && seenNow[0].active && seenNow[0].width >= 389, seenNow)
-      expect((await lines.count()) === 0, "a pane still has its line")
-      expect(
-        (await page.getByRole("button", { name: /^(Split|Zoom)/ }).count()) === 0,
-        "the bar still has pane buttons",
-      )
-      await page.setViewportSize(wide)
-      await ready(page, 2)
-      expect(same(before, await panes(page)) && seen.tickets.length === 2, {
-        before,
-        now: await panes(page),
-        tickets: seen.tickets,
-      })
-      expect(seen.errors.length === 0, seen.errors)
-    },
-  )
+  const step = steps("resized", page)
+  const tabs = page.getByRole("tab")
+  const lines = page.getByRole("button", { name: /^Close .* pane$/ })
+  const inUse = async () => (await panes(page)).filter((pane) => pane.visible)
+  let before
+  await step("a narrow window shows the pane in use only, whole and without its line", async () => {
+    await page.goto(`${origin}/terminals/term_1`)
+    await ready(page, 1)
+    await page.keyboard.press("Control+Shift+O")
+    await ready(page, 2)
+    await drag(page, handle(page, "vertical"), 120)
+    before = await panes(page)
+    expect((await lines.count()) === 2, "each pane has its line")
+    await page.setViewportSize(small)
+    await ready(page, 2)
+    const seenNow = await inUse()
+    expect(seenNow.length === 1 && seenNow[0].active && seenNow[0].width >= 389, seenNow)
+    expect((await lines.count()) === 0, "a pane still has its line")
+    expect((await page.getByRole("button", { name: /^(Split|Zoom)/ }).count()) === 0, "the bar still has pane buttons")
+  })
+  await step("there each pane is a tab of its own, and the split comes back as it was", async () => {
+    expect((await tabs.count()) === 2, `${await tabs.count()} tabs`)
+    expect((await page.locator('[role="tablist"] [draggable="true"]').count()) === 0, "a tab can be dragged")
+    for (const at of [0, 1]) {
+      await tabs.nth(at).click()
+      await settle(page)
+      const seenNow = await inUse()
+      expect(seenNow.length === 1 && seenNow[0].id === before[at].id && seenNow[0].width >= 389, { at, seenNow })
+      expect((await tabs.nth(at).getAttribute("aria-selected")) === "true", "the tab is not selected")
+      expect(new URL(page.url()).pathname === `/terminals/${before[at].id}`, page.url())
+      const from = await mark(page)
+      await page.keyboard.type("n")
+      await settle(page)
+      expect(JSON.stringify(await typed(page, from)) === JSON.stringify({ [before[at].id]: "n" }), at)
+    }
+    if (out) await page.screenshot({ path: `${out}/light-390-split-tabs.png` })
+    await page.setViewportSize(wide)
+    await ready(page, 2)
+    expect((await tabs.count()) === 1 && same(before, await panes(page)), { before, now: await panes(page) })
+    expect(seen.tickets.length === 2 && seen.starts.length === 1, seen)
+  })
+  await step("a tab closed on a narrow window closes only its pane", async () => {
+    await page.setViewportSize(small)
+    await ready(page, 2)
+    await tabs
+      .nth(1)
+      .locator("..")
+      .getByRole("button", { name: /^Close .* tab$/ })
+      .click()
+    await ready(page, 1)
+    expect((await tabs.count()) === 1 && (await active(page)).id === before[0].id, await panes(page))
+    await page.setViewportSize(wide)
+    await ready(page, 1)
+    expect((await lines.count()) === 0 && seen.closes.length === 0 && seen.tickets.length === 2, seen)
+    expect(seen.errors.length === 0, seen.errors)
+  })
   await context.close()
 }
 
@@ -889,7 +1060,7 @@ async function pictures() {
     }
 }
 
-for (const run of [desktop, dragging, blocked, resized, narrow, pictures]) {
+for (const run of [desktop, dragging, blocked, interrupts, resized, narrow, pictures]) {
   try {
     await run()
   } catch (error) {
