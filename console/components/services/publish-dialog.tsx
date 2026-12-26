@@ -181,7 +181,7 @@ export function PublishDialog({
     <Dialog open onOpenChange={(next) => !next && !publish.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="truncate pr-6">{fixed ? `New service on ${fixed.alias}` : "New service"}</DialogTitle>
+          <DialogTitle>{fixed ? `New service on ${fixed.alias}` : "New service"}</DialogTitle>
         </DialogHeader>
         <form
           className="flex min-w-0 flex-col gap-4"

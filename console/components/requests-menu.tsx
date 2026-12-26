@@ -293,11 +293,15 @@ function Notices({ notices, unread }: { notices: AnnouncementNotice[]; unread: n
                 <span className="sr-only">Unread</span>
               </span>
             )}
-            <span className={notice.read ? "min-w-0 break-words" : "min-w-0 font-medium break-words"}>
+            <span className={notice.read ? "min-w-0 break-words" : "min-w-0 font-medium break-words"} data-sentence>
               {notice.title}
             </span>
           </div>
-          {notice.body && <p className="break-words text-muted-foreground">{notice.body}</p>}
+          {notice.body && (
+            <p className="break-words text-muted-foreground" data-sentence>
+              {notice.body}
+            </p>
+          )}
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
             <Time iso={notice.sent_at} relative />
             {notice.link_url && (

@@ -92,8 +92,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
           },
           {
             header: "Event",
-            // On a phone the whole event, over as many lines as it needs.
-            cellClassName: "py-2 text-foreground whitespace-normal wrap-anywhere sm:py-0 sm:truncate",
+            cellClassName: "text-foreground",
             bar: "w-48",
             cell: (event) => (
               <>
@@ -101,6 +100,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
                 <button
                   type="button"
                   className="mr-2 text-left after:absolute after:inset-0"
+                  title={eventPhrase(event)}
                   aria-label={[eventPhrase(event), actor(event), event.target?.name, time.relative(event.occurred_at)]
                     .filter(Boolean)
                     .join(", ")}

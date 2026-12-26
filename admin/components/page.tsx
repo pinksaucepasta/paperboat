@@ -63,7 +63,7 @@ export function RecordHeader({
           ) : (
             shown.map((fact, index) => (
               // The dot is part of the fact's text, so on a wrapped fact it follows the last word.
-              <span key={index} className="min-w-0 wrap-anywhere">
+              <span key={index} className="min-w-0 truncate">
                 {fact}
                 {index < shown.length - 1 && (
                   <span aria-hidden className="ml-2">
@@ -167,12 +167,7 @@ export type Fact = [label: string, value: React.ReactNode] | false | undefined |
 /** Label and value rows of one record, two columns on a wide screen unless they stand in a dialog (`single`). */
 export function Facts({ rows, single }: { rows: Fact[]; single?: boolean }) {
   return (
-    <dl
-      className={cn(
-        "grid border-t border-divider max-sm:[&_time]:whitespace-normal",
-        !single && "sm:grid-cols-2 sm:gap-x-10",
-      )}
-    >
+    <dl className={cn("grid border-t border-divider", !single && "sm:grid-cols-2 sm:gap-x-10")}>
       {rows.map(
         (row) =>
           row && (

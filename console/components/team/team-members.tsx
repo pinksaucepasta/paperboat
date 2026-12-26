@@ -507,7 +507,7 @@ function MemberRole({ team, member, you, actor }: Member) {
         </Badge>
       )}
       {role.isError && (
-        <span className="block text-xs whitespace-normal text-destructive">
+        <span className="block text-xs whitespace-normal text-destructive" data-sentence>
           <ErrorMessage error={role.error} />
         </span>
       )}

@@ -43,7 +43,9 @@ async function Phone() {
       {/* A data URL made here, nothing to optimise. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={qr} alt="QR code of this page" className="size-56 rounded-lg bg-white" />
-      <code className="max-w-full rounded-md bg-white/10 px-2 py-1 text-sm break-all text-white/85">{data.issuer}</code>
+      <code className="max-w-full truncate rounded-md bg-white/10 px-2 py-1 text-sm text-white/85" title={data.issuer}>
+        {data.issuer}
+      </code>
       <Button
         size="lg"
         className={brandPrimary}

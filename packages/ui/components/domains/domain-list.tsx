@@ -318,7 +318,9 @@ function DomainPanel({
     <>
       <SheetHeader className="gap-1 border-b border-divider p-6">
         <SheetTitle className="flex items-center gap-2 font-mono text-base">
-          {domain.hostname}
+          <span className="truncate" title={domain.hostname}>
+            {domain.hostname}
+          </span>
           {status.tone === "ok" && <HoverTip label={status.label} content={<StatusDot online letters="small" />} />}
         </SheetTitle>
         {status.tone !== "ok" && <State tone={status.tone} label={status.label} />}
@@ -462,7 +464,7 @@ function AddDomainDialog({
                 </ToggleGroup>
               </>
             )}
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground" data-sentence>
               {purposes[purpose].text}{" "}
               <span className="inline-block max-w-full font-mono wrap-anywhere">
                 {purposes[purpose].name}.{name && !problem ? name : example}

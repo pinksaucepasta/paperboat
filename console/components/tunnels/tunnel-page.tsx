@@ -116,7 +116,9 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
           ) : (
             <h1 className="flex min-w-0 items-center gap-2 text-xl font-semibold">
               {gone || !address ? (
-                <span className="font-mono break-all text-muted-foreground">{hostOf(address) || "Ended tunnel"}</span>
+                <span className="truncate font-mono text-muted-foreground" title={hostOf(address)}>
+                  {hostOf(address) || "Ended tunnel"}
+                </span>
               ) : (
                 <LinkAddress href={address} />
               )}
@@ -386,7 +388,7 @@ function AddressValue({ tunnel }: { tunnel: Tunnel }) {
       {change?.state === "moving" && (
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground" role="status">
           <CircleNotchIcon className="size-3.5 shrink-0 animate-spin" aria-hidden />
-          <span className="min-w-0 break-words">
+          <span className="min-w-0 break-words" data-sentence>
             Moving to <span className="font-mono text-code">{change.hostname}</span>… The current address keeps working
             until the new one is ready.
           </span>
@@ -395,7 +397,7 @@ function AddressValue({ tunnel }: { tunnel: Tunnel }) {
       {change?.state === "failed" && (
         <p className="flex items-start gap-1.5 text-sm text-destructive" role="alert">
           <WarningCircleIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 break-words">
+          <span className="min-w-0 break-words" data-sentence>
             Moving to <span className="font-mono text-code">{change.hostname}</span> failed.{" "}
             {addressChangeReason(change.reason_code)} The address is unchanged.
           </span>

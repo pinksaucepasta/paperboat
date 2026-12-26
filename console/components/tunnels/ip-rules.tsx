@@ -84,7 +84,9 @@ function RulesForm({ id, saved }: { id: string; saved: SavedRules }) {
           </Button>
         }
       >
-        <p className="border-b border-divider py-3 text-sm break-words text-muted-foreground">{rulesSummary(saved)}</p>
+        <p className="border-b border-divider py-3 text-sm break-words text-muted-foreground" data-sentence>
+          {rulesSummary(saved)}
+        </p>
         <Notes notes={saved.notes} />
       </Section>
     )

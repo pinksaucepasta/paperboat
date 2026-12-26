@@ -141,7 +141,7 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle className="wrap-anywhere">{m.name}</DialogTitle>
+          <DialogTitle>{m.name}</DialogTitle>
         </DialogHeader>
         <Facts
           single
@@ -165,9 +165,8 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
               "Certificates",
               <span key="c" className="flex min-w-0 flex-col">
                 {m.certificates.map((cert) => (
-                  // One line from a tablet up; a phone breaks between the name and when it expires.
-                  <span key={cert.name} className="flex min-w-0 flex-wrap gap-x-1 sm:flex-nowrap">
-                    <span className="min-w-0 wrap-anywhere sm:truncate" title={cert.name}>
+                  <span key={cert.name} className="flex min-w-0 gap-x-1">
+                    <span className="min-w-0 truncate" title={cert.name}>
                       {cert.name},
                     </span>
                     <span className="shrink-0">
@@ -185,7 +184,7 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
             ],
             m.backup?.message !== undefined && [
               "Backup problem",
-              <span key="m" className="wrap-anywhere text-destructive">
+              <span key="m" className="wrap-anywhere text-destructive" data-sentence>
                 {m.backup.message}
               </span>,
             ],

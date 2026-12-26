@@ -97,7 +97,11 @@ function Request({ path }: { path: string }) {
           Connect
         </Button>
       </div>
-      {site && <p className="text-center text-xs wrap-anywhere text-muted-foreground">Returns to {site}</p>}
+      {site && (
+        <p className="truncate text-center text-xs text-muted-foreground" title={site}>
+          Returns to {site}
+        </p>
+      )}
     </AccountCard>
   )
 }

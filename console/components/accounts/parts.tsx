@@ -5,7 +5,9 @@ export function AccountCard({ title, children }: { title: string; children: Reac
   return (
     <BrandScreen home={false}>
       <div className="flex w-full max-w-sm flex-col gap-4 self-center rounded-xl bg-background p-6 text-foreground shadow-lg">
-        <h1 className="font-heading text-xl font-semibold tracking-tight wrap-anywhere">{title}</h1>
+        <h1 className="truncate font-heading text-xl font-semibold tracking-tight" title={title}>
+          {title}
+        </h1>
         {children}
       </div>
     </BrandScreen>

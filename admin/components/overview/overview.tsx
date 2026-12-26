@@ -299,7 +299,7 @@ function Numbers() {
             >
               {f.title}
             </Link>
-            <span className={`text-xl font-semibold wrap-anywhere tabular-nums ${f.wrong ? "text-destructive" : ""}`}>
+            <span className={`truncate text-xl font-semibold tabular-nums ${f.wrong ? "text-destructive" : ""}`}>
               {f.value}
             </span>
             <span className="flex min-h-4 flex-wrap gap-x-1 text-xs text-muted-foreground">

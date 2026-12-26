@@ -406,9 +406,7 @@ export function SendFilesDialog({
     <Dialog open onOpenChange={(next) => !next && close()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className={cn(inbox && "truncate pr-8")}>
-            {inbox ? `Send ${inboxNames(inbox.files)}` : "Send files"}
-          </DialogTitle>
+          <DialogTitle>{inbox ? `Send ${inboxNames(inbox.files)}` : "Send files"}</DialogTitle>
         </DialogHeader>
         {runs.length ? (
           <div className="flex min-w-0 flex-col gap-3">

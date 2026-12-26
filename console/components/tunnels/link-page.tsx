@@ -2,7 +2,7 @@
 
 import { ArrowSquareOutIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { Fragment, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { ApiError, useMachine } from "@/lib/api"
 import { hostOf, isWebAddress } from "@/lib/tunnels"
 import { CopyIcons, useCopy } from "@/components/copy-button"
@@ -43,27 +43,23 @@ export function LinkHeader({
   )
 }
 
-/** An address that breaks, where it is too long for the line, after a dot or an IPv6 group: not in a word, nor before its port. */
-export function AddressText({ value }: { value: string }) {
-  if (/^[\d.]+(:\d+)?$/.test(value)) return value
-  return value.split(value.startsWith("[") ? /(?<=[^\]]:)/ : /(?<=\.)/).map((part, index) => (
-    <Fragment key={index}>
-      {index > 0 && <wbr />}
-      {part}
-    </Fragment>
-  ))
-}
-
-/** The address, opened on click; a host:port is only text. */
+/** The address on one line, opened on click; a host:port is only text. */
 export function LinkAddress({ href, className }: { href: string; className?: string }) {
-  const text = <AddressText value={hostOf(href)} />
-  if (!isWebAddress(href)) return <span className={`min-w-0 font-mono wrap-anywhere ${className ?? ""}`}>{text}</span>
+  const text = hostOf(href)
+  const shared = `min-w-0 truncate font-mono ${className ?? ""}`
+  if (!isWebAddress(href))
+    return (
+      <span className={shared} title={text}>
+        {text}
+      </span>
+    )
   return (
     <a
       href={href}
       target="_blank"
       rel="noopener"
-      className={`min-w-0 font-mono wrap-anywhere underline-offset-4 outline-none hover:underline focus-visible:underline ${className ?? ""}`}
+      title={text}
+      className={`${shared} underline-offset-4 outline-none hover:underline focus-visible:underline`}
     >
       {text}
     </a>

@@ -82,7 +82,7 @@ export function TerminalShareDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="pr-8 wrap-anywhere">Share {session.name}</DialogTitle>
+          <DialogTitle>Share {session.name}</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
           Everyone who joins sees this terminal live, including any secrets shown in it.
@@ -414,7 +414,7 @@ function JoiningInfo({
         </Field>
       </div>
       {guests > 0 && (
-        <p className="text-xs wrap-anywhere text-muted-foreground">
+        <p className="text-xs wrap-anywhere text-muted-foreground" data-sentence>
           {live ? "Joined" : "Still in"}: {access.guests.map((guest) => guest.display_name).join(", ")}. A new code or
           stopping disconnects them.
         </p>

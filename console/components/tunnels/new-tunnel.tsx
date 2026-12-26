@@ -117,7 +117,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
         ) : create.data?.tunnel ? (
           <>
             {create.data.domainError && (
-              <p role="alert" className="text-sm break-words text-destructive">
+              <p role="alert" className="text-sm break-words text-destructive" data-sentence>
                 {create.data.tunnel.name} is created, but {hostname} wasn’t added to it.{" "}
                 <ErrorMessage error={create.data.domainError} />{" "}
                 <Link

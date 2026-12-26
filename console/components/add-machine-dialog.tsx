@@ -78,9 +78,7 @@ export function AddMachineWindow({ open, onOpenChange }: { open: boolean; onOpen
     <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(next) => !next && setSharing(false)}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="pr-8 wrap-anywhere">
-            {team ? `Share a machine with ${team.name}` : "Add a machine"}
-          </DialogTitle>
+          <DialogTitle>{team ? `Share a machine with ${team.name}` : "Add a machine"}</DialogTitle>
         </DialogHeader>
         {team ? (
           <PickMachine team={team} onDone={() => onOpenChange(false)} />

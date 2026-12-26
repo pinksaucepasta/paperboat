@@ -41,6 +41,7 @@ export function Detail({
         ) : (
           <div
             className={sentence ? "wrap-anywhere" : "truncate"}
+            data-sentence={sentence || undefined}
             title={!sentence && typeof children === "string" ? children : undefined}
           >
             {value}

@@ -62,8 +62,10 @@ export function MachineOverview() {
           )}
           {version && (
             <Detail label="Version">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="font-mono text-code">{version}</span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="min-w-0 truncate font-mono text-code" title={version}>
+                  {version}
+                </span>
                 <MachineUpdate machine={machine} />
                 <UpdateHealth machine={machine} />
               </span>
@@ -165,7 +167,7 @@ function UpdateHealth({ machine }: { machine: Machine }) {
   const rollbacks = availability.update_rollbacks
   if (availability.update_health !== "healthy" || rollbacks === 0) return null
   return (
-    <span className="text-muted-foreground">
+    <span className="min-w-0 truncate text-muted-foreground">
       · {rollbacks === 1 ? "last update rolled back" : `${rollbacks} updates rolled back`}
     </span>
   )
@@ -404,12 +406,12 @@ function KeepAwake({ machine }: { machine: Machine }) {
           : undefined
   const value = on ? "On" : "Off"
   return (
-    <span className="flex items-center gap-2">
+    <span className="flex min-w-0 items-center gap-2">
       {machine.can_manage && availability.status !== "unsupported" ? (
         <DropdownMenu>
           <DropdownMenuTrigger
             disabled={keepAwake.isPending}
-            className="inline-flex items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="inline-flex shrink-0 items-center gap-1 rounded-sm whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
           >
             {value}
             <CaretDownIcon className="size-3.5 text-muted-foreground" />
@@ -422,10 +424,16 @@ function KeepAwake({ machine }: { machine: Machine }) {
           </DropdownMenuContent>
         </DropdownMenu>
       ) : (
-        <span>{value}</span>
+        <span className="shrink-0">{value}</span>
       )}
       {note && (
-        <span className={cn("text-muted-foreground", availability.status === "error" && "text-destructive")}>
+        <span
+          className={cn(
+            "min-w-0 truncate text-muted-foreground",
+            availability.status === "error" && "text-destructive",
+          )}
+          title={note}
+        >
           · {note}
         </span>
       )}

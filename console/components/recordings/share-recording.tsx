@@ -45,7 +45,7 @@ export function ShareRecordingDialog({ id, title, onClose }: { id: string; title
         data-recording-share={state.data ? (state.data.share ? "live" : "new") : undefined}
       >
         <DialogHeader>
-          <DialogTitle className="line-clamp-2 pr-8 wrap-anywhere">Share {title}</DialogTitle>
+          <DialogTitle>Share {title}</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">Viewers see everything shown in the recording.</p>
         {state.data?.share ? (

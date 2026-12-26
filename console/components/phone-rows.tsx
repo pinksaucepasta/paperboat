@@ -103,7 +103,7 @@ function RenamePhoneDialog({ phone, onClose }: { phone: PhoneMachine; onClose: (
     <Dialog open onOpenChange={(open) => !open && !save.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="truncate pr-8">Rename {phone.alias}</DialogTitle>
+          <DialogTitle>Rename {phone.alias}</DialogTitle>
         </DialogHeader>
         <form
           className="flex min-w-0 flex-col gap-4"

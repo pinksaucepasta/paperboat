@@ -67,13 +67,13 @@ export function Agents() {
             columns={[
               {
                 header: "Agent",
-                cellClassName: "py-2 whitespace-normal",
+                cellClassName: "py-2",
                 bar: "w-28",
                 cell: (agent) => (
                   <>
                     <Name title={agentName(agent)} onOpen={() => setEditing(agent)} />
                     {/* On a phone the other columns are under the name. */}
-                    <span className="block text-xs text-muted-foreground sm:hidden">{accessText(agent)}</span>
+                    <span className="block truncate text-xs text-muted-foreground sm:hidden">{accessText(agent)}</span>
                     <span className="block text-xs text-muted-foreground sm:hidden">{lastUsed(agent)}</span>
                   </>
                 ),
@@ -141,7 +141,7 @@ function Permissions({ agent, onClose }: { agent: McpClient; onClose: () => void
     <Dialog open onOpenChange={(open) => !open && !save.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="pr-8 wrap-anywhere">{agentName(agent)}</DialogTitle>
+          <DialogTitle>{agentName(agent)}</DialogTitle>
         </DialogHeader>
         <AgentPermissions held={held} onChange={setHeld} disabled={save.isPending} />
         {save.isError && (

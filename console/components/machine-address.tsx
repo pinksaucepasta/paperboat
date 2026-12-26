@@ -48,7 +48,9 @@ export function MachineAddressDetail({ machine }: { machine: Machine }) {
   return (
     <Popover>
       <PopoverTrigger className="-ml-2.5 flex w-full items-center justify-between gap-4 rounded-md py-1.5 pr-2 pl-2.5 text-left font-mono text-code outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30 data-popup-open:bg-accent">
-        {hostnames[0]}
+        <span className="min-w-0 truncate" title={hostnames[0]}>
+          {hostnames[0]}
+        </span>
         <span className="shrink-0 font-sans text-xs text-muted-foreground">+{hostnames.length - 1}</span>
       </PopoverTrigger>
       {/* As wide as the row that opened it, so each copy icon sits under the "+N" you clicked. */}
