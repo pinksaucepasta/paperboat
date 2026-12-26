@@ -96,7 +96,6 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/nodes/{node_id}/resume":                           {"admin", "node_id", "", "node.resumed", false},
 	"POST /v1/admin/nodes/{node_id}/retire":                           {"admin", "node_id", "", "node.removed", true},
 	"POST /v1/admin/nodes/{node_id}/verify-ingress":                   {"admin", "node_id", "", "node.address_checked", false},
-	"POST /v1/admin/nodes/{node_id}/site":                             {"admin", "node_id", "", "node.city_set", false},
 	"POST /v1/admin/managed-ssh/accounts/{account_id}/rotate-user-ca": {"admin", "account_id", "", "ssh.user_key_rotated", true},
 	"GET /v1/admin/breakglass/preview":                                {"admin", "", "breakglass", "", false},
 	"POST /v1/admin/breakglass/runs":                                  {"admin", "", "breakglass", "emergency.started", true},

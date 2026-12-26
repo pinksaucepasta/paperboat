@@ -203,7 +203,6 @@ const node = (
   load_percent: 31,
   in_rotation: true,
   ingress_verified: true,
-  site: "Helsinki",
   version: "2026.12.20.1",
   bytes_month: 1.2e12,
   ...over,
@@ -303,7 +302,6 @@ const nodes = [
     id: "relay_3",
     endpoint_host: hosts[2],
     roles: ["relay"],
-    site: "Frankfurt",
     ready: false,
     state: "active",
     carriers: 0,
@@ -313,7 +311,6 @@ const nodes = [
     id: "edge_3",
     endpoint_host: hosts[2],
     roles: ["edge"],
-    site: "Frankfurt",
     ready: false,
     state: "active",
     carriers: 0,
@@ -812,7 +809,6 @@ function ownServer(w: World): World {
         roles: [role],
         region_id: id,
         edge_pool: id,
-        site: name,
         version,
         carriers: 6,
         load_percent: 6,
@@ -1912,11 +1908,6 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
     change(
       w.nodes.find((n) => n.id === id),
       { state: "active" },
-    )
-  if (area === "nodes" && action === "site")
-    change(
-      w.nodes.find((n) => n.id === id),
-      { site: String(body.site) },
     )
   if (area === "nodes" && action === "retire") w.nodes = w.nodes.filter((n) => n.id !== id)
   if (area === "selfhost") return writeSelfhost(w, method, id, action, last, body)

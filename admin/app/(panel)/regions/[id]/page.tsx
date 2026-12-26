@@ -1,5 +1,6 @@
 "use client"
 
+import { PlusIcon } from "@phosphor-icons/react"
 import dynamic from "next/dynamic"
 import { HoverTip } from "@/components/hover-tip"
 import { useParams, useRouter } from "next/navigation"
@@ -14,7 +15,7 @@ import { RemoveDialog, serverActions } from "@/components/regions/server-actions
 import { ActionMenu, copyAction, type DialogControl } from "@/components/row-menu"
 import { Button } from "@/components/button"
 import { Sheet, SheetContent } from "@/components/sheet"
-import { useCan, useFeature } from "@/lib/api"
+import { useCan } from "@/lib/api"
 import { count, formatBytes, formatCount } from "@/lib/format"
 import { orReload, useLoadWhenIdle } from "@/lib/load-later"
 import { useAllPages } from "@/lib/paging"
@@ -43,7 +44,6 @@ export default function RegionPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
   const admin = useCan("admin")
-  const statusPage = useFeature("status_page")
   const [adding, setAdding] = useState(false)
   const regions = useAllPages<Region>("/v1/admin/regions", "items", 30_000)
   const nodes = useAllPages<Node>(`/v1/admin/nodes?region=${encodeURIComponent(id)}`, "items", 10_000)
@@ -77,6 +77,7 @@ export default function RegionPage() {
           >
             {admin && region?.enabled && (
               <Button size="lg" onClick={() => setAdding(true)}>
+                <PlusIcon data-icon="inline-start" />
                 Add node
               </Button>
             )}
@@ -114,7 +115,7 @@ export default function RegionPage() {
                 placeholders={3}
                 rowKey={(s) => s.key}
                 empty="No nodes yet."
-                actions={admin ? (s) => serverActions(s, statusPage) : undefined}
+                actions={admin ? (s) => serverActions(s) : undefined}
                 columns={[
                   {
                     header: "Node",
@@ -149,9 +150,9 @@ export default function RegionPage() {
                     },
                   },
                   {
-                    header: "Where",
+                    header: "Address",
                     className: "hidden w-48 2xl:table-cell",
-                    cell: (s) => [s.city, s.name === s.host ? "" : s.host].filter(Boolean).join(", "),
+                    cell: (s) => (s.name === s.host ? "" : s.host),
                   },
                   {
                     header: "Version",
@@ -246,7 +247,6 @@ function NodePanel({
   servers: NonNullable<ReturnType<typeof useSelfhostServers>["data"]>
 }) {
   const source = useSelfhost()
-  const statusPage = useFeature("status_page")
   const now = useNow()
   const [removing, setRemoving] = useState(false)
   const server = row.server!
@@ -260,7 +260,7 @@ function NodePanel({
       server={server}
       servers={servers}
       status={status}
-      actions={source.manage && <ActionMenu label="More" actions={serverActions(row, statusPage, true)} />}
+      actions={source.manage && <ActionMenu label="More" actions={serverActions(row, true)} />}
       load={<NodeLoad nodes={row.nodes} />}
       remove={
         <>

@@ -347,7 +347,6 @@ func init() {
 			"region.emptied":                   "emptied the region",
 			"region.deleted":                   "removed the region",
 			"node.address_checked":             "checked the public address of",
-			"node.city_set":                    "set the city of",
 			"node.draining":                    "started emptying",
 			"node.emptied":                     "moved everything off",
 			"node.resumed":                     "used again",

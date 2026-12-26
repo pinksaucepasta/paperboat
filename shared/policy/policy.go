@@ -28,7 +28,7 @@ const (
 	ActionReplay        = "replay"
 	ActionENVRead       = "env_read"
 	ActionENVWrite      = "env_write"
-	// ActionRecord: the subject's Paperboat terminal sessions on the target are recorded (Teams).
+	// ActionRecord: the subject's Paperboat terminals and pb exec commands on the target are recorded (Teams).
 	ActionRecord = "record"
 	// ActionRecordingView: the subject may replay recordings made on the target (Teams).
 	ActionRecordingView = "recording_view"

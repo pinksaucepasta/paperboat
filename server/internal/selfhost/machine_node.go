@@ -26,7 +26,7 @@ var (
 	ErrMachineRunsServer = errors.New("this machine runs the server")
 
 	errMachineSetup = &JoinError{"join_refused", "The node of this machine is not set up as the server said. Run pbh apply again."}
-	errMachineNode  = &JoinError{"join_refused", "This machine has a node already. Remove the machine in the admin panel under Main servers, then add it again."}
+	errMachineNode  = &JoinError{"join_refused", "This machine has a node already. Remove it in the admin panel under Servers, then add it again."}
 	errAddressTaken = &JoinError{"join_refused", "Another node has this address already. Remove it in the admin panel, or use another address."}
 	errMachineName  = &JoinError{"join_refused", "Another node has the name of this one. Remove it in the admin panel under Regions first."}
 )

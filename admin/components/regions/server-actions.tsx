@@ -1,16 +1,8 @@
 "use client"
 
-import {
-  ArrowsClockwiseIcon,
-  DownloadSimpleIcon,
-  MapPinIcon,
-  PauseIcon,
-  PlayIcon,
-  TrashIcon,
-} from "@phosphor-icons/react"
+import { ArrowsClockwiseIcon, DownloadSimpleIcon, PauseIcon, PlayIcon, TrashIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
-import { TextField } from "@/components/fields"
 import { copyAction, type DialogControl, type RowAction } from "@/components/row-menu"
 import { operatorAction, type ActionHeaders } from "@/lib/api"
 import { serverPath } from "@/components/regions/selfhost"
@@ -33,28 +25,6 @@ async function onEach(
     )
 }
 
-function CityDialog({ server, ...control }: { server: Server } & DialogControl) {
-  const [city, setCity] = useState(server.nodes.find((n) => n.site)?.site ?? "")
-  return (
-    <ActionDialog
-      {...control}
-      title={`City of ${server.name}`}
-      target={server.nodes[0].id}
-      submitLabel="Save"
-      valid={city.trim() !== ""}
-      run={(h) => onEach(server.nodes, h, "site", () => ({ site: city.trim() }))}
-    >
-      <TextField
-        label="City"
-        value={city}
-        onChange={setCity}
-        maxLength={80}
-        hint="The public status page shows it beside the region."
-      />
-    </ActionDialog>
-  )
-}
-
 /** Removing a node: why it goes, its ID typed, and one request that takes both its jobs. */
 export function RemoveDialog({
   row,
@@ -62,7 +32,7 @@ export function RemoveDialog({
 }: { row: Server } & Omit<React.ComponentProps<typeof ActionDialog>, "title" | "target" | "submitLabel" | "run">) {
   const { server, nodes, host, name } = row
   const machines = sum(nodes, (n) => n.carriers)
-  // Two nodes can be in one city: what is typed must name one of them.
+  // Two nodes can have one name: what is typed must name one of them.
   const label = server?.id ?? (host.split(".")[0] || name)
   return (
     <ActionDialog
@@ -93,7 +63,7 @@ function UpdateDialog({ server, to, ...control }: { server: SelfhostServer; to: 
 }
 
 /** What an admin can do to a node: in the row's menu all of it; its panel has Update and Remove of its own. */
-export function serverActions(row: Server, statusPage: boolean, inPanel = false): RowAction[] {
+export function serverActions(row: Server, inPanel = false): RowAction[] {
   const { nodes, server, name, host } = row
   const on = onNodes(row)
   const out = on.filter((n) => n.state === "draining" || (n.state === "offline" && !n.ready))
@@ -133,16 +103,6 @@ export function serverActions(row: Server, statusPage: boolean, inPanel = false)
       : []),
     ...(nodes.length > 0
       ? [
-          ...(statusPage
-            ? [
-                {
-                  key: "city",
-                  label: "City on the status page",
-                  icon: MapPinIcon,
-                  dialog: (c: DialogControl) => <CityDialog {...c} server={row} />,
-                },
-              ]
-            : []),
           {
             key: "check",
             label: "Check public address again",

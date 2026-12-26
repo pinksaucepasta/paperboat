@@ -1,6 +1,6 @@
 "use client"
 
-import { CheckIcon, CircleNotchIcon } from "@phosphor-icons/react"
+import { PlusIcon, CheckIcon, CircleNotchIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useEffect, useRef, useState } from "react"
@@ -314,6 +314,7 @@ function Plans({
               nativeButton={false}
               render={<Link href="/team?create=1" />}
             >
+              <PlusIcon data-icon="inline-start" />
               Create team
             </Button>
           </PlanCard>

@@ -64,14 +64,14 @@ var (
 	versionPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}$`)
 )
 
-const joinAgain = "In the admin panel open Main servers, choose Add a machine and run the new command."
+const joinAgain = "In the admin panel open Servers, choose Add server and run the new command."
 
 // many reports a part that several machines may run at once; every other part has one place.
 func many(part string) bool {
 	return part == string(installation.Node) || part == string(installation.Watcher)
 }
 
-// notOffered reports a part that no line of Main servers adds: a node is added under Regions, the database before the server is set up.
+// notOffered reports a part that no command under Servers adds: a node is added under Regions, the database before the server is set up.
 func notOffered(part string) bool {
 	return part != string(installation.Watcher) && !page(part)
 }

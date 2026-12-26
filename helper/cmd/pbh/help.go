@@ -88,7 +88,7 @@ Examples:
   pbh restore --to '2026-12-22 14:30'`,
 	"admin link": `Print a one-time link into the admin panel: for the first admin while there is none, otherwise for an admin who is
 locked out. It works once, for one hour. Run it on the machine of the server. Needs root (it re-runs itself with sudo).`,
-	"admin machine": `Print the command that adds another machine for the console, the admin panel or the watcher, as "Add a machine" in the
+	"admin machine": `Print the command that adds another machine for the console, the admin panel or the watcher, as "Add server" in the
 admin panel does: for when the admin panel itself goes there. It works once, for one hour. Run it on the machine of the server.
 Needs root (it re-runs itself with sudo).
 Example:

@@ -115,7 +115,7 @@ all machines/tags, all tunnels, all services, or `env:team`.
 | `private_access` | machines, services | reach the machine's ports, or a published service, privately; `ports` narrows it (an allow on machines defaults to 80, 443 and 1024-65535; an allow on services and a deny default to every port) |
 | `inspect` | machines, tunnels | read captured requests (on a machine: every tunnel it publishes) |
 | `replay` | machines, tunnels | replay a captured request; `inspect` does not imply it |
-| `record` | machines (team, Teams plan) | the subject's Paperboat terminal sessions there are recorded (not ssh, scp, sftp or exec); not part of `*` |
+| `record` | machines (team, Teams plan) | the subject's Paperboat terminals and `pb exec` commands there are recorded (not ssh, scp, sftp or rsync); not part of `*` |
 | `recording_view` | machines (team, Teams plan) | replay recordings made there; not part of `*`, and owner and admins need a rule too |
 | `publish_service` | machines | deny only: the machine's managers may publish services on it unless a deny in the machine's home policy (its owner's personal policy, or the owning team's) matches; not part of `*` |
 | `exit_node` | machines | allow only: use the machine as an exit node (web browsing and apps that use the system proxy) once its managers offer it; the owner of a personal machine always may; not part of `*` |

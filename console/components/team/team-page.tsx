@@ -128,6 +128,7 @@ function Teams() {
         <header className="flex items-center justify-end gap-2">
           <Button size="lg" onClick={() => setCreating(true)}>
             <PlusIcon data-icon="inline-start" />
+            <PlusIcon data-icon="inline-start" />
             Create team
           </Button>
         </header>
@@ -169,6 +170,7 @@ function Teams() {
               Share machines, ENV and config with your team{sells && ", with roles and seats billed together"}.
             </p>
             <Button size="lg" onClick={() => setCreating(true)}>
+              <PlusIcon data-icon="inline-start" />
               Create team
             </Button>
           </div>
@@ -392,6 +394,7 @@ export function TeamsSkeleton() {
     <div className="flex flex-col gap-10">
       <header className="flex items-center justify-end gap-2">
         <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+          <PlusIcon data-icon="inline-start" />
           <PlusIcon data-icon="inline-start" />
           Create team
         </Button>

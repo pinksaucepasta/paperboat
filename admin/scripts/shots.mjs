@@ -168,7 +168,7 @@ export const pages = [
         await p.getByRole("dialog").waitFor()
       },
     ],
-    ["selfhost-server-add", "/servers", press("Add machine")],
+    ["selfhost-server-add", "/servers", press("Add server")],
     ["selfhost-sign-in", "/settings?tab=sign-in"],
     [
       "selfhost-join-rules",

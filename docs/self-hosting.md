@@ -159,8 +159,8 @@ pb tunnel 3000                  # a public address for port 3000 here, until you
 
 **More places for tunnels and relay**: in the admin panel open **Regions**, choose a region, then **Add node**.
 
-**The console, the admin panel or the watcher elsewhere**: in the admin panel open **Main
-servers**, choose **Add machine**, tick what it runs, and run the command it gives you on the new machine.
+**The console, the admin panel or the watcher elsewhere**: in the admin panel open
+**Servers**, choose **Add server**, tick what it runs, and run the command it gives you on the new machine.
 If the admin panel is to go there from the start, run `pbh admin machine console,admin` on the server's machine: it prints that command.
 
 **The database on its own machine**: run the install command there first, choose **Join my existing

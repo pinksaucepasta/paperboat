@@ -194,7 +194,7 @@ func setup(ctx context.Context, out io.Writer) error {
 		case "restore":
 			return restoreCommand(ctx, nil, out)
 		case "pages":
-			fmt.Fprintln(out, "Open Main servers in the admin panel, choose Add machine and run its command here.")
+			fmt.Fprintln(out, "Open Servers in the admin panel, choose Add server and run its command here.")
 			return nil
 		case "node":
 			fmt.Fprintln(out, "Open Regions in the admin panel, choose a region, then Add node, and run its command here.")

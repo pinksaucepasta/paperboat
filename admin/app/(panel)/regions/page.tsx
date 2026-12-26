@@ -1,5 +1,6 @@
 "use client"
 
+import { PlusIcon } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { Name, Table } from "@/components/data-table"
@@ -24,6 +25,7 @@ export default function RegionsPage() {
         action={
           admin && (
             <Button size="lg" onClick={() => setAdding(true)}>
+              <PlusIcon data-icon="inline-start" />
               Add region
             </Button>
           )

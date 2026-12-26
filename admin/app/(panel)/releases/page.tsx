@@ -1,5 +1,6 @@
 "use client"
 
+import { PlusIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { Name, Table } from "@/components/data-table"
 import { MachinesList } from "@/components/customers/machines"
@@ -77,6 +78,7 @@ function Releases() {
                 Download request
               </Button>
               <Button size="lg" onClick={() => setDialog("sign")}>
+                <PlusIcon data-icon="inline-start" />
                 Add signed file
               </Button>
             </span>

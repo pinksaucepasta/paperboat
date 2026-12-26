@@ -41,7 +41,7 @@ const groups: { label?: string; items: Page[] }[] = [
     label: "Service",
     items: [
       { href: "/regions", title: "Regions", icon: GlobeHemisphereWestIcon, roles: can.operate },
-      { href: "/servers", title: "Main servers", icon: HardDrivesIcon, roles: can.operate },
+      { href: "/servers", title: "Servers", icon: HardDrivesIcon, roles: can.operate },
       { href: "/releases", title: "Releases", icon: PackageIcon, roles: can.operate },
       { href: "/announcements", title: "Announcements", icon: MegaphoneIcon, roles: can.admin },
     ],

@@ -609,7 +609,6 @@ try {
           id,
           roles: [i ? "edge" : "relay"],
           endpoint_host: "eu-oslo-1.nodes.example.test",
-          site: undefined,
           ready: true,
           carriers: 0,
         })),
@@ -1321,7 +1320,7 @@ try {
     for (const [path, name] of [
       ["/users", "Invite person"],
       ["/teams", "Create team"],
-      ["/servers", "Add machine"],
+      ["/servers", "Add server"],
       ["/settings?tab=sign-in", "Add provider"],
       ["/settings?tab=domains", "Add domain"],
       ["/announcements", "New announcement"],

@@ -45,7 +45,7 @@ func adminCommand(ctx context.Context, args []string, out io.Writer) error {
 	return nil
 }
 
-// adminMachine prints what "Add a machine" in the admin panel gives, for an admin panel that is not there yet.
+// adminMachine prints what "Add server" in the admin panel gives, for an admin panel that is not there yet.
 func adminMachine(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("admin machine", flag.ContinueOnError)
 	dir := fs.String("state-dir", defaultState, "installation state directory")

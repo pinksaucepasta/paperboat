@@ -1,6 +1,6 @@
 "use client"
 
-import { LinkIcon } from "@phosphor-icons/react"
+import { LinkIcon, PlusIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { CursorTable } from "@/components/cursor-table"
@@ -201,6 +201,7 @@ export function Operators() {
     <div className="flex flex-col gap-3">
       <ListToolbar>
         <Button size="lg" onClick={() => setInviting(true)}>
+          <PlusIcon data-icon="inline-start" />
           {own ? "Add admin" : "Invite operator"}
         </Button>
       </ListToolbar>

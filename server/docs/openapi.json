@@ -13454,12 +13454,9 @@
               }
             }
           },
-          "site": {
-            "type": "string",
-            "description": "What the region's page shows about the server: its city, version, traffic since the first of the month (UTC), the last update asked for, and the installation that update and removal name."
-          },
           "version": {
-            "type": "string"
+            "type": "string",
+            "description": "What the region's page shows about the server: its version, traffic since the first of the month (UTC), the last update asked for, and the installation that update and removal name."
           },
           "bytes_month": {
             "type": "integer"
@@ -19660,9 +19657,6 @@
             "type": "string"
           },
           "region": {
-            "type": "string"
-          },
-          "site": {
             "type": "string"
           },
           "version": {
@@ -51066,7 +51060,7 @@
                               "role",
                               "region",
                               "region_name",
-                              "site",
+                              "name",
                               "host",
                               "tcp_port"
                             ],
@@ -51087,7 +51081,7 @@
                               "region_name": {
                                 "type": "string"
                               },
-                              "site": {
+                              "name": {
                                 "type": "string"
                               },
                               "host": {
@@ -52424,117 +52418,6 @@
         "responses": {
           "200": {
             "description": "Retired node or exact idempotent replay.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorNodeMutationResult"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/admin/nodes/{node_id}/site": {
-      "post": {
-        "operationId": "set_admin_node_site",
-        "summary": "Set the city or site a node shows next to its region",
-        "security": [
-          {
-            "csrfHeader": [],
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "admin",
-        "parameters": [
-          {
-            "name": "node_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "Operator-Target",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "name": "Operator-Reason",
-            "in": "header",
-            "required": true,
-            "description": "Opaque incident, ticket, or change reference; do not send prose or secrets.",
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "site"
-                ],
-                "properties": {
-                  "site": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80,
-                    "description": "A short display name, for example a city. Applies to any non-retired node, with no revision, and without restarting it."
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The node with its site set, or an exact idempotent replay.",
             "content": {
               "application/json": {
                 "schema": {

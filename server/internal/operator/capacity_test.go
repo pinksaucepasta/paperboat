@@ -129,8 +129,8 @@ func testCapacityPageAt(t *testing.T, store *db.DB, now time.Time, days []capaci
 	}
 	exec(`INSERT INTO operator_accounts(id,email,password_hash,status,role) VALUES($1,$2,'unused test login','active','operations')`, actorID, actorID+"@example.test")
 	for _, node := range []struct{ id, role string }{{edgeID, "edge"}, {relayID, "relay"}, {silentID, "edge"}} {
-		exec(`INSERT INTO control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,site)
- VALUES($1,'default','1.0','e',$1||'.example.test',443,444,'ready',true,$2,1,'hel','hel-a',ARRAY[$3],ARRAY['http3'],12,$2,$4,'Helsinki')`, node.id, now, node.role, now.Add(time.Hour))
+		exec(`INSERT INTO control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at)
+ VALUES($1,'default','1.0','e',$1||'.example.test',443,444,'ready',true,$2,1,'hel','hel-a',ARRAY[$3],ARRAY['http3'],12,$2,$4)`, node.id, now, node.role, now.Add(time.Hour))
 	}
 	t.Cleanup(func() {
 		bg := context.Background()
@@ -195,7 +195,7 @@ func testCapacityPageAt(t *testing.T, store *db.DB, now time.Time, days []capaci
 		after = page.NextAfter
 	}
 	edge, relay, silent, server := byID[edgeID], byID[relayID], byID[silentID], byID[serverID]
-	if edge.Kind != "edge" || relay.Kind != "relay" || server.Kind != "server" || edge.Site != "Helsinki" || edge.Region != "hel" || edge.Version != "dev-x" {
+	if edge.Kind != "edge" || relay.Kind != "relay" || server.Kind != "server" || edge.Region != "hel" || edge.Version != "dev-x" {
 		t.Fatalf("identity: edge=%+v relay=%+v server=%+v", edge, relay, server)
 	}
 	if edge.BytesToday == nil || *edge.BytesToday != wantToday || *edge.BytesMonth != wantMonth || edge.Connections == nil || *edge.Connections != 9 {

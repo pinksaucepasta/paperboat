@@ -1,5 +1,6 @@
 "use client"
 
+import { PlusIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { CommandBlock } from "@/components/command-block"
@@ -36,26 +37,27 @@ export function InstallationMachines() {
   const machine = servers.data?.machines.find((each) => each.machine_id === opened)
   return (
     <Panel
-      title="Machines"
+      title="Servers"
       action={
         admin && (
-          <Button size="lg" variant="outline" onClick={() => setAdding(true)}>
-            Add machine
+          <Button size="lg" onClick={() => setAdding(true)}>
+            <PlusIcon data-icon="inline-start" />
+            Add server
           </Button>
         )
       }
     >
       {servers.isError && !servers.data ? (
-        <ErrorBlock what="the machines" error={servers.error} retry={() => servers.refetch()} />
+        <ErrorBlock what="the servers" error={servers.error} retry={() => servers.refetch()} />
       ) : (
         <Table
           items={servers.data?.machines}
           placeholders={2}
           rowKey={(m) => m.machine_id}
-          empty="No machine has reported yet."
+          empty="No server has reported yet."
           columns={[
             {
-              header: "Machine",
+              header: "Server",
               cell: (m) => (
                 <Name
                   onOpen={() => setOpened(m.machine_id)}
@@ -195,7 +197,7 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
         />
         {admin && !m.parts.includes("server") && (
           <Button variant="destructive" size="lg" className="self-start" onClick={() => setRemoving(true)}>
-            Remove machine
+            Remove server
           </Button>
         )}
         {removing && (
@@ -232,7 +234,7 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="gap-4 sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Run this command on the machine</DialogTitle>
+            <DialogTitle>Run this command on the new server</DialogTitle>
           </DialogHeader>
           <CommandBlock command={code.command} wrap />
           <p className="text-sm text-muted-foreground">
@@ -240,7 +242,7 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
           </p>
           {pages.length > 0 && (
             <p className="text-sm text-muted-foreground">
-              Moving it from the server’s machine? It stays there until the new machine is ready. Then take{" "}
+              Moving it from another server? It stays there until the new one is ready. Then take{" "}
               <span className="font-mono text-code">{pages.join(",")}</span> out of PAPERBOAT_PARTS there and run{" "}
               <span className="font-mono text-code">pbh apply</span>.
             </p>
@@ -252,7 +254,7 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
     <ActionDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Add a machine"
+      title="Add a server"
       target="main-servers"
       submitLabel="Get install command"
       keepOpen

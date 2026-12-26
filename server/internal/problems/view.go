@@ -155,7 +155,7 @@ type MainServer struct {
 	Problems     int               `json:"problems"`
 }
 
-// MainServers is the Main servers page.
+// MainServers is the Servers page.
 type MainServers struct {
 	Machines  []MainServer `json:"machines"`
 	Elsewhere []Elsewhere  `json:"elsewhere"`

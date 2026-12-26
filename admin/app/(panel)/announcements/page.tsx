@@ -1,5 +1,6 @@
 "use client"
 
+import { PlusIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { AnnouncementDialog, EditDialog, type Announcement } from "@/components/announcements/announcement-dialog"
@@ -123,6 +124,7 @@ export default function AnnouncementsPage() {
           ]}
         >
           <Button size="lg" onClick={() => setAdding(true)}>
+            <PlusIcon data-icon="inline-start" />
             New announcement
           </Button>
         </ListToolbar>

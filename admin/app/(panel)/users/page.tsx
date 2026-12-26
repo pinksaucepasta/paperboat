@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { InvitePerson } from "@/components/customers/accounts"
 import { Button } from "@/components/button"
-import { ProhibitIcon } from "@phosphor-icons/react"
+import { PlusIcon, ProhibitIcon } from "@phosphor-icons/react"
 import { BanDialog, UnbanDialog } from "@/components/customers/ban"
 import { CursorTable } from "@/components/cursor-table"
 import { Name } from "@/components/data-table"
@@ -87,6 +87,7 @@ export default function UsersPage() {
         >
           {own && admin && (
             <Button size="lg" onClick={() => setInviting(true)}>
+              <PlusIcon data-icon="inline-start" />
               Invite person
             </Button>
           )}

@@ -1,5 +1,6 @@
 "use client"
 
+import { PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
@@ -309,7 +310,8 @@ function Providers() {
     <Panel
       title="Sign-in providers"
       action={
-        <Button size="lg" variant="outline" onClick={() => setAdding(true)}>
+        <Button size="lg" onClick={() => setAdding(true)}>
+          <PlusIcon data-icon="inline-start" />
           Add provider
         </Button>
       }

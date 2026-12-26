@@ -3,6 +3,7 @@
 import { StatusDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import {
+  PlusIcon,
   CaretDownIcon,
   CopyIcon,
   CrownSimpleIcon,
@@ -206,7 +207,8 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
           </p>
         </div>
         {admin && (
-          <Button disabled={team.data.suspended} onClick={() => setInviting(true)}>
+          <Button size="lg" disabled={team.data.suspended} onClick={() => setInviting(true)}>
+            <PlusIcon data-icon="inline-start" />
             Invite members
           </Button>
         )}
@@ -387,7 +389,8 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
           </p>
         </div>
         {admin && (
-          <Button tabIndex={-1} aria-hidden className="pointer-events-none">
+          <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+            <PlusIcon data-icon="inline-start" />
             Invite members
           </Button>
         )}

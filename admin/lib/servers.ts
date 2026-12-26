@@ -5,12 +5,11 @@ export type Node = Schemas["OperatorNode"]
 export type SelfhostServer = Schemas["SelfhostServer"]
 
 /** A row of a region: a node added with its install command, or nodes of no such server, one row per address. */
-export type Server = { key: string; host: string; name: string; city?: string; nodes: Node[]; server?: SelfhostServer }
+export type Server = { key: string; host: string; name: string; nodes: Node[]; server?: SelfhostServer }
 
 /** A server's two jobs are two nodes, named by its `node_ids`; what is left shares an address. */
 export function serversOf(nodes: Node[], servers: SelfhostServer[]): Server[] {
   const taken = new Set<string>()
-  const city = (of: Node[]) => of.find((n) => n.site)?.site
   const rows: Server[] = servers.map((server) => {
     const own = nodes.filter((n) => server.node_ids?.includes(n.id))
     for (const n of own) taken.add(n.id)
@@ -18,14 +17,13 @@ export function serversOf(nodes: Node[], servers: SelfhostServer[]): Server[] {
       key: server.server_id,
       host: own[0]?.endpoint_host || server.address,
       name: server.name,
-      city: city(own),
       nodes: own,
       server,
     }
   })
   const rest = new Map<string, Node[]>()
   for (const n of nodes) if (!taken.has(n.id)) rest.set(n.endpoint_host, [...(rest.get(n.endpoint_host) ?? []), n])
-  for (const [host, own] of rest) rows.push({ key: host, host, name: city(own) || host, nodes: own })
+  for (const [host, own] of rest) rows.push({ key: host, host, name: host, nodes: own })
   return rows.sort((a, b) => a.name.localeCompare(b.name) || a.host.localeCompare(b.host))
 }
 
