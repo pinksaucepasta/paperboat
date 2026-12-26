@@ -102,7 +102,7 @@ class OneLine extends StatelessWidget {
   );
 }
 
-/// A row of choices, one chosen: as the chips of the app's Tunnels list.
+/// Choices on one line, one chosen: as the chips of the app's Tunnels list. What does not fit is a swipe away.
 class Choices extends StatelessWidget {
   const Choices({
     super.key,
@@ -116,18 +116,18 @@ class Choices extends StatelessWidget {
   final void Function(String value) onSelected;
 
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
     padding: const EdgeInsets.symmetric(
       horizontal: Space.x4,
       vertical: Space.x1,
     ),
-    child: Wrap(
+    child: Row(
       spacing: Space.x2,
       children: [
         for (final MapEntry(key: value, value: name) in names.entries)
           ChoiceChip(
-            // A name longer than the screen at large text gets smaller, never cut off.
-            label: FittedBox(fit: BoxFit.scaleDown, child: Text(name)),
+            label: Text(name),
             selected: value == selected,
             onSelected: (_) {
               if (value != selected) onSelected(value);

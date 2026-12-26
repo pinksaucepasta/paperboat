@@ -32,6 +32,8 @@ Future<void> openUsage(
 }
 
 Future<void> press(WidgetTester tester, String text) async {
+  await tester.ensureVisible(find.text(text));
+  await tester.pumpAndSettle();
   await tester.tap(find.text(text));
   await settle(tester);
 }
