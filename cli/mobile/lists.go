@@ -6,6 +6,7 @@ import (
 	"context"
 	"math"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -195,10 +196,10 @@ func tunnelRow(t api.Tunnel, ended bool) map[string]any {
 	port := false
 	if t.Target != nil {
 		target, port = t.Target.Address, t.Target.Scheme == "tcp" || t.Target.Scheme == "udp"
-		if t.Target.Scheme == "file" { // the ids of shared files say nothing; an ended link has no address left, so it is called this
-			target = ""
-			if ended {
-				target = "Shared from the Inbox"
+		if t.Target.Scheme == "file" { // as the console says it: the ids of the files say nothing
+			target = "Shared from the Inbox"
+			if files := strings.Count(t.Target.Address, ",") + 1; files > 1 {
+				target = strconv.Itoa(files) + " shared from the Inbox"
 			}
 		}
 	}
