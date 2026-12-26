@@ -156,6 +156,7 @@ const latency = [
 ]
 const asked = []
 const renames = []
+const patches = []
 const sends = []
 const inboxText = "ok  build finished\n".repeat(200)
 const inboxFile = {
@@ -166,8 +167,16 @@ const inboxFile = {
 }
 const answers = (path, method, body) => {
   if (path === "machines/mach_9" && method === "PATCH") {
-    renames.push(JSON.parse(body).alias)
-    phoneMachine.alias = JSON.parse(body).alias.trim()
+    const patch = JSON.parse(body)
+    patches.push(patch)
+    if (patch.alias !== undefined) {
+      renames.push(patch.alias)
+      phoneMachine.alias = patch.alias.trim()
+    }
+    if (patch.device_type !== undefined) {
+      phoneMachine.device_type = patch.device_type || "phone"
+      phoneMachine.device_type_override = patch.device_type || null
+    }
   }
   if (path === `machines/mach_0/inbox/${inboxFile.id}/send`) {
     sends.push(JSON.parse(body).app_id)
@@ -380,6 +389,28 @@ try {
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-files-${tag}.png` })
         await page.keyboard.press("Escape")
         await send.waitFor({ state: "detached" })
+        // The app machine's icon is chosen with the computer's own Edit item and dialog.
+        await phone.getByRole("button", { name: "Actions for Pixel 6a" }).click()
+        await page.getByRole("menuitem", { name: "Edit" }).click()
+        const edit = page.getByRole("dialog")
+        await edit.getByRole("button", { name: "Icon" }).click()
+        await page.getByRole("menuitemradio", { name: "Laptop" }).click()
+        await edit.getByRole("button", { name: "Save" }).click()
+        await edit.waitFor({ state: "detached" })
+        const chosen = await phone
+          .locator("[data-device-type=laptop]")
+          .waitFor()
+          .then(
+            () => true,
+            () => false,
+          )
+        check(
+          `${tag}: the app machine's icon is changed from its menu and the row shows it`,
+          chosen && JSON.stringify(patches.at(-1)) === '{"device_type":"laptop"}',
+          JSON.stringify(patches.at(-1)),
+        )
+        phoneMachine.device_type = "phone"
+        phoneMachine.device_type_override = null
         const terminalOf = async (name) => {
           await page
             .getByRole("button", { name: `Actions for ${name}` })

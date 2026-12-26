@@ -70,12 +70,11 @@ List<Widget> _details(
         opens: false,
         onTap: () => showRenameMachine(context, m),
       ),
-      if (m.phone == null)
-        NavRow(
-          icon: Icons.category_outlined,
-          title: 'Change icon',
-          onTap: () => showMachineIconSheet(context, m),
-        ),
+      NavRow(
+        icon: Icons.category_outlined,
+        title: 'Change icon',
+        onTap: () => showMachineIconSheet(context, m),
+      ),
     ],
     DetailField('Status', machineStatus(m, now, seen: false), dot: m.online),
     DetailField(

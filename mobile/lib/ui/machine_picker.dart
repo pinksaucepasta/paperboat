@@ -300,7 +300,14 @@ class _PickerState extends State<_Picker> {
                   onTap: device,
                   child: Row(
                     children: [
-                      Icon(Icons.smartphone, color: cs.onSurfaceVariant),
+                      DeviceIcon(
+                        model.all
+                                .where((m) => m.phone?.own ?? false)
+                                .firstOrNull
+                                ?.deviceType ??
+                            'phone',
+                        color: cs.onSurfaceVariant,
+                      ),
                       const SizedBox(width: Space.x3),
                       Expanded(
                         child: Text('This phone', style: text.titleMedium),
@@ -470,7 +477,7 @@ class _PickerState extends State<_Picker> {
             ),
       child: Row(
         children: [
-          DeviceIcon('phone', color: cs.onSurfaceVariant),
+          DeviceIcon(p.deviceType, color: cs.onSurfaceVariant),
           const SizedBox(width: Space.x3),
           Expanded(
             child: Column(

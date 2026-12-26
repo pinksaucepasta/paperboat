@@ -5,17 +5,15 @@ import { useOwnerName } from "@/lib/api"
 import { addressTips, phoneAddress } from "@/lib/machine-addresses"
 import { phoneSystem, type PhoneMachine } from "@/lib/phones"
 import { useShellState } from "@/lib/use-shell-state"
-import { PhoneDot, RemovePhone, useRenamePhone } from "@/components/phone-rows"
+import { RemovePhone } from "@/components/phone-rows"
 import { Detail } from "@/components/detail"
-import { DeviceIcon } from "@/components/device-icon"
 import { SendFilesButton } from "@/components/files/file-dialogs"
 import { Transfers } from "@/components/files/transfers"
 import { MachineTags } from "@/components/machine-tags"
 import { InfoTip } from "@/components/info-tip"
 import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
-import { Button } from "@/components/button"
-import { TitleInPlace } from "@/components/in-place"
+import { MachineTitle } from "@/components/machine-identity"
 
 function Details({ children }: { children: React.ReactNode }) {
   return (
@@ -27,8 +25,8 @@ function Details({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * A phone's page, laid out like a computer's Overview with only what applies to a phone: its name (renamed in place)
- * and tags,
+ * A phone's page, laid out like a computer's Overview with only what applies to a phone: its name and icon (edited in
+ * place) and tags,
  * Send files where a computer has New terminal, what it is and what waits for it, and removing it. A phone hosts
  * nothing, so it has no tabs.
  */
@@ -42,7 +40,7 @@ export function PhonePage({ phone }: { phone: PhoneMachine }) {
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-6 md:px-8 md:py-8">
       <div className="flex flex-wrap items-start gap-4">
         <div className="flex min-w-0 flex-1 basis-60 flex-col gap-2">
-          <PhoneTitle phone={phone} />
+          <MachineTitle machine={phone} />
           <MachineTags machine={phone} />
         </div>
         <SendFilesButton phone={phone} />
@@ -97,25 +95,5 @@ export function PhonePage({ phone }: { phone: PhoneMachine }) {
         )}
       </DangerZone>
     </div>
-  )
-}
-
-/** The icon, the name (a pencil on hover renames it in place) and the status dot. */
-function PhoneTitle({ phone }: { phone: PhoneMachine }) {
-  const save = useRenamePhone(phone)
-  return (
-    <TitleInPlace
-      name={phone.alias}
-      icon={<DeviceIcon type={phone.device_type} className="mr-1 size-6" />}
-      after={
-        <PhoneDot
-          phone={phone}
-          letters={/^[a-z]/.test(phone.alias) ? "small" : undefined}
-          className="ml-1.5 text-2xl"
-        />
-      }
-      maxLength={120}
-      save={(name) => save.mutateAsync(name)}
-    />
   )
 }

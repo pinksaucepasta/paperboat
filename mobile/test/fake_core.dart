@@ -284,6 +284,7 @@ class FakeCore implements Core {
     online: true,
     platform: 'android',
     deviceType: 'phone',
+    deviceTypeDetected: 'phone',
     canManage: true,
     version: '1.0.0',
     phone: PhoneInfo(own: true, model: 'Google Pixel 9', osVersion: '16'),
@@ -300,6 +301,7 @@ class FakeCore implements Core {
       online: true,
       platform: 'android',
       deviceType: 'phone',
+      deviceTypeDetected: 'phone',
       canManage: true,
       phone: ownPhone.phone,
     );
