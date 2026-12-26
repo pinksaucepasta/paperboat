@@ -63,6 +63,10 @@ class TerminalHub extends ChangeNotifier {
       if (t.machineId == machineId) t,
   ];
 
+  /// The tabs of [machineId] whose terminal has not ended: what its row counts as open.
+  int openOn(String machineId) =>
+      tabsFor(machineId).where((t) => t.phase != TerminalPhase.ended).length;
+
   TerminalTab? selectedFor(String machineId) {
     final tabs = tabsFor(machineId);
     for (final t in tabs) {

@@ -1490,6 +1490,17 @@ void main() {
     }
     expect(core.calls.where((c) => c == 'terminal.open new'), hasLength(2));
     expect(find.text('2 terminals open'), findsOneWidget);
+    core.emit(
+      const TerminalEvent(handle: 'h1', phase: TerminalPhase.ended),
+    );
+    await settle(tester);
+    expect(find.text('1 terminal open'), findsOneWidget);
+    core.emit(
+      const TerminalEvent(handle: 'h2', phase: TerminalPhase.ended),
+    );
+    await settle(tester);
+    expect(find.textContaining('terminals open'), findsNothing);
+    expect(find.textContaining('terminal open'), findsNothing);
   });
 
   testWidgets('a screen reader reaches the row’s own button', (tester) async {
