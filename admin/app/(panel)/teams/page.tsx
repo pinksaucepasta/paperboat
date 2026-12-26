@@ -92,14 +92,14 @@ export default function TeamsPage() {
             },
             {
               header: "Owner",
-              className: "hidden w-56 md:table-cell",
+              className: "hidden w-48 md:table-cell xl:w-[22%]",
               cell: (t) => <Owner person={t.owner} />,
             },
             ...(sells
               ? [
                   {
                     header: "Plan",
-                    className: "hidden w-36 sm:table-cell",
+                    className: "hidden w-36 sm:table-cell xl:w-[15%]",
                     cell: (t: Team) =>
                       paymentFailed(t.billing_state) ? (
                         <span className="text-destructive">Payment failed</span>
@@ -109,11 +109,11 @@ export default function TeamsPage() {
                   },
                 ]
               : []),
-            { header: "Members", className: "w-28", cell: (t) => t.members },
-            { header: "Machines", className: "hidden w-28 md:table-cell", cell: (t) => t.machines },
+            { header: "Members", className: "w-24 xl:w-[10%]", cell: (t) => t.members },
+            { header: "Machines", className: "hidden w-24 md:table-cell xl:w-[10%]", cell: (t) => t.machines },
             {
               header: "Created",
-              className: "hidden w-36 lg:table-cell",
+              className: "hidden w-32 lg:table-cell xl:w-[14%]",
               cell: (t) => <Time iso={t.created_at} relative />,
             },
           ]}

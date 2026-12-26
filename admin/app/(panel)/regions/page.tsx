@@ -64,7 +64,7 @@ export default function RegionsPage() {
               },
               {
                 header: "Nodes",
-                className: "hidden w-48 sm:table-cell",
+                className: "hidden w-48 sm:table-cell xl:w-[22%]",
                 cell: (r) =>
                   r.down > 0 && r.enabled ? (
                     <span className="text-destructive">
@@ -76,17 +76,17 @@ export default function RegionsPage() {
               },
               {
                 header: "Machines connected",
-                className: "hidden w-44 sm:table-cell",
+                className: "hidden w-44 sm:table-cell xl:w-[19%]",
                 cell: (r) => formatCount(r.machines),
               },
               {
                 header: "Traffic this month",
-                className: "hidden w-40 md:table-cell",
+                className: "hidden w-40 md:table-cell xl:w-[18%]",
                 cell: (r) => formatBytes(r.bytes_month),
               },
               {
                 header: "Load",
-                className: "hidden w-24 md:table-cell",
+                className: "hidden w-24 md:table-cell xl:w-[13%]",
                 cell: (r) => (r.load_percent === undefined ? "None" : `${Math.round(r.load_percent)}%`),
               },
             ]}

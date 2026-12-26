@@ -99,11 +99,11 @@ export function MainServers() {
                 />
               ),
             },
-            { header: "Address", className: "hidden w-56 lg:table-cell xl:w-[23%]", cell: (r) => r.below },
-            { header: "Version", className: "hidden w-44 md:table-cell xl:w-[18%]", cell: (r) => r.version },
+            { header: "Address", className: "hidden w-56 lg:table-cell xl:w-[30%]", cell: (r) => r.below },
+            { header: "Version", className: "hidden w-44 md:table-cell xl:w-[20%]", cell: (r) => r.version },
             {
               header: "Last report",
-              className: "w-36 xl:w-[15%]",
+              className: "w-36 xl:w-[16%]",
               cell: (r) => (r.seen ? <Time iso={r.seen} relative /> : "Never"),
             },
           ]}

@@ -184,7 +184,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
               },
               {
                 header: "Address",
-                className: "hidden w-[24%] lg:table-cell",
+                className: "hidden w-[24%] lg:table-cell min-[1400px]:w-[21%]",
                 bar: "w-48",
                 cell: (tunnel) => {
                   const address = shownAddress(tunnel, now)
@@ -201,7 +201,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
               },
               {
                 header: "Type",
-                className: "hidden w-24 xl:table-cell",
+                className: "hidden w-24 xl:table-cell min-[1400px]:w-[8%]",
                 cellClassName: "whitespace-nowrap text-foreground",
                 bar: "w-8",
                 cell: typeOf,
@@ -209,7 +209,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
               scope
                 ? {
                     header: "Forwards to",
-                    className: "hidden w-28 xl:table-cell xl:w-[12%]",
+                    className: "hidden w-28 xl:table-cell xl:w-[11%]",
                     bar: "w-20",
                     cell: (tunnel) => (
                       <span className="block truncate font-mono text-xs" title={forwardsTo(tunnel)}>
@@ -219,14 +219,14 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
                   }
                 : {
                     header: "Machine",
-                    className: "hidden w-28 xl:table-cell xl:w-[12%]",
+                    className: "hidden w-28 xl:table-cell xl:w-[11%]",
                     cellClassName: "text-foreground",
                     bar: "w-20",
                     cell: (tunnel) => aliasOf(tunnel.created_by_host_id),
                   },
               {
                 header: "Who can open it",
-                className: "hidden w-52 min-[1400px]:table-cell xl:w-[21%]",
+                className: "hidden w-52 min-[1400px]:table-cell min-[1400px]:w-[15%]",
                 cellClassName: "py-2",
                 bar: "w-32",
                 // Nobody can open what has ended.
@@ -239,7 +239,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
               },
               {
                 header: "Status",
-                className: "hidden w-56 sm:table-cell xl:w-[23%]",
+                className: "hidden w-56 sm:table-cell xl:w-[20%] min-[1400px]:w-[16%]",
                 bar: "w-16",
                 cell: (tunnel) => {
                   const words = tunnelWords(tunnel, isOver(tunnel, now))

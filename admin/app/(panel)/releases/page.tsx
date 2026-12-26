@@ -126,7 +126,7 @@ function Releases() {
               },
               {
                 header: "Share",
-                className: "w-40 sm:w-56",
+                className: "w-40 sm:w-56 xl:w-[26%]",
                 cell: (r) => (
                   <span className="flex items-center gap-3">
                     <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-surface">
@@ -148,10 +148,14 @@ function Releases() {
               },
               ...systems.map((s) => ({
                 header: formatPlatform(s),
-                className: "hidden w-24 lg:table-cell",
+                className: "hidden w-24 lg:table-cell xl:w-[11%]",
                 cell: (r: ReturnType<typeof byVersion>[number]) => formatCount(r.by[s] ?? 0),
               })),
-              { header: "Machines", className: "hidden w-28 md:table-cell", cell: (r) => formatCount(r.machines) },
+              {
+                header: "Machines",
+                className: "hidden w-28 md:table-cell xl:w-[13%]",
+                cell: (r) => formatCount(r.machines),
+              },
             ]}
           />
         )}

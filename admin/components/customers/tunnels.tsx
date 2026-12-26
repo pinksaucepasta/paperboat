@@ -52,13 +52,13 @@ export function TunnelsList({
             />
           ),
         },
-        { header: "Address", className: "hidden w-1/4 2xl:table-cell", cell: (t) => t.address },
+        { header: "Address", className: "hidden w-1/4 xl:table-cell xl:w-[24%]", cell: (t) => t.address },
         ...(onMachine
           ? []
           : [
               {
                 header: "Machine",
-                className: "hidden w-1/5 md:table-cell",
+                className: "hidden w-1/5 md:table-cell xl:w-[17%]",
                 cell: (t: Tunnel) =>
                   t.machine_name ? (
                     <RecordLink href={machineHref(t.machine_id)}>{t.machine_name}</RecordLink>
@@ -70,7 +70,7 @@ export function TunnelsList({
         { header: "Who can open it", className: "hidden w-36 lg:table-cell xl:w-[15%]", cell: (t) => access[t.access] },
         {
           header: "Created",
-          className: "hidden w-36 sm:table-cell xl:w-[15%]",
+          className: "hidden w-36 sm:table-cell xl:w-[14%]",
           cell: (t) => <Time iso={t.created_at} relative />,
         },
       ]}

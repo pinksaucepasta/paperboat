@@ -268,7 +268,7 @@ function MachineTable(props: {
         columns={[
           {
             header: "Machine",
-            className: "md:w-[16%]",
+            className: "md:w-[16%] xl:w-[20%]",
             bar: "w-28",
             second: "w-20 md:hidden",
             cell: (environment) => {
@@ -301,7 +301,7 @@ function MachineTable(props: {
           },
           {
             header: "Direction",
-            className: "hidden w-[17%] xl:table-cell",
+            className: "hidden w-[15%] xl:table-cell xl:w-[14%]",
             bar: "w-20",
             cell: ({ mode = "" }) => (
               <span className="block truncate" title={directionLabels[mode]}>
@@ -311,20 +311,20 @@ function MachineTable(props: {
           },
           {
             header: "Chosen by",
-            className: "hidden w-[12%] xl:table-cell",
+            className: "hidden w-[11%] xl:table-cell xl:w-[10%]",
             bar: "w-16",
             cell: ({ source = "" }) => sourceLabels[source],
           },
           {
             header: "Files",
-            className: "hidden w-[8%] text-right sm:table-cell",
+            className: "hidden w-[6%] text-right sm:table-cell",
             cellClassName: "tabular-nums",
             bar: "w-6",
             cell: (environment) => environment.repository_name && environment.managed_path_count,
           },
           {
             header: "Status",
-            className: "w-[45%] sm:w-[20%]",
+            className: "w-[45%] sm:w-[16%] xl:w-[15%]",
             bar: "w-14",
             cell: (environment) => {
               const state = syncState(environment)
@@ -342,7 +342,7 @@ function MachineTable(props: {
           },
           {
             header: "Last synced",
-            className: "hidden w-36 sm:table-cell xl:w-[15%]",
+            className: "hidden w-32 sm:table-cell xl:w-[12%]",
             cellClassName: "whitespace-nowrap",
             bar: "w-20",
             cell: (environment) =>

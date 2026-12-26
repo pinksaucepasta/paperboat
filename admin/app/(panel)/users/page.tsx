@@ -110,12 +110,12 @@ export default function UsersPage() {
                 />
               ),
             },
-            { header: "Email", className: "hidden w-64 md:table-cell", cell: (a) => a.primary_email },
+            { header: "Email", className: "hidden w-56 md:table-cell xl:w-[24%]", cell: (a) => a.primary_email },
             ...(sells
               ? [
                   {
                     header: "Plan",
-                    className: "hidden w-36 sm:table-cell",
+                    className: "hidden w-32 sm:table-cell xl:w-[13%]",
                     cell: (a: Schemas["OperatorAccount"]) =>
                       paymentFailed(a.billing_state) ? (
                         <span className="text-destructive">Payment failed</span>
@@ -125,11 +125,15 @@ export default function UsersPage() {
                   },
                 ]
               : []),
-            { header: "Machines", className: "hidden w-28 md:table-cell", cell: (a) => a.machines },
-            { header: "Last seen", className: "w-36", cell: (a) => <Time iso={a.last_seen_at} relative /> },
+            { header: "Machines", className: "hidden w-24 md:table-cell xl:w-[9%]", cell: (a) => a.machines },
+            {
+              header: "Last seen",
+              className: "w-32 xl:w-[13%]",
+              cell: (a) => <Time iso={a.last_seen_at} relative />,
+            },
             {
               header: "Joined",
-              className: "hidden w-36 lg:table-cell",
+              className: "hidden w-32 lg:table-cell xl:w-[13%]",
               cell: (a) => <Time iso={a.created_at} relative />,
             },
           ]}
