@@ -12675,9 +12675,11 @@ export interface components {
             effective_access?: "public" | "signin_required_free" | "private" | "team";
             /**
              * Format: uri
-             * @description Console Billing page that makes it fully public. Only with effective_access signin_required_free.
+             * @description Console Billing page that makes it fully public, or runs a tunnel again that paused_by_plan names. Only with effective_access signin_required_free or paused_by_plan.
              */
             upgrade_url?: string;
+            /** @description True for a tunnel that is paused because Pro ended and its workspace has more tunnels than Free runs. It starts again by itself on Pro. On Free, pause another tunnel and resume this one. Absent otherwise. */
+            paused_by_plan?: boolean;
             /** @description The region visitors of the tunnel's public TCP and UDP ports come in on: every edge of it listens, and the tunnel keeps it. Absent for a tunnel without such ports. */
             region?: {
                 id: string;
@@ -12711,7 +12713,7 @@ export interface components {
             /** Format: date-time */
             last_renewed_at: string;
             /** @enum {string} */
-            state: "connecting" | "ready" | "origin_unavailable" | "owner_disconnected" | "expired" | "stopped";
+            state: "connecting" | "ready" | "origin_unavailable" | "paused" | "owner_disconnected" | "expired" | "stopped";
             /**
              * @description ready: stable_endpoint is its address. custom_domain_not_ready: on the workspace's own edges, no custom domain is verified yet. ended: the lease ended (stopped, expired or its owner disconnected). The last two have no address.
              * @enum {string}
@@ -17766,6 +17768,8 @@ export interface components {
              * @enum {string}
              */
             state: "active" | "paused";
+            /** @description Paused because its workspace is over the Free plan's limit, not by a person. Absent otherwise. */
+            paused_by_plan?: boolean;
             /**
              * @description public, private or team
              * @enum {string}

@@ -5361,6 +5361,8 @@ paths
 pattern
 pause
 paused
+paused_because
+paused_by_plan
 paying
 payload
 payload_too_large
@@ -8308,6 +8310,8 @@ tunnel_id
 tunnel_key
 tunnel_lease_ended
 tunnel_limit_reached
+tunnel_limits
+tunnel_limits_failed
 tunnel_list
 tunnel_log_entries
 tunnel_logs
@@ -8965,6 +8969,7 @@ worker_team_retention
 worker_transactional_mail
 worker_tunnel_expiry
 worker_tunnel_leases
+worker_tunnel_limits
 worker_unavailable
 worker_workspace_domains
 workers

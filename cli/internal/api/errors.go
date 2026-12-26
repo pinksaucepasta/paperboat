@@ -162,7 +162,7 @@ func planLimitMessage(code string, details map[string]any, billing string) strin
 		case "machine_limit_reached":
 			message = fmt.Sprintf("This workspace's plan allows %d machines. Remove machines you no longer use (`pb machine revoke <machine>`) or upgrade.", int64(limit))
 		case "tunnel_limit_reached":
-			message = fmt.Sprintf("This workspace's plan allows %d running tunnels. Stop one you no longer need, or upgrade.", int64(limit))
+			message = fmt.Sprintf("This workspace's plan allows %d running tunnels. Pause or stop one you no longer need, or upgrade.", int64(limit))
 		case "raw_tunnels_limit_reached":
 			message = fmt.Sprintf("This workspace's plan allows %d TCP and UDP tunnels. Stop one you no longer need, upgrade, or run your own tunnel edge (self-hosted tunnels are not limited).", int64(limit))
 		default:
@@ -251,7 +251,7 @@ var publicAPIMessages = map[string]string{
 	"machine_limit_reached":           "This workspace's plan machine limit is reached. Remove machines you no longer use (`pb machine revoke <machine>`) or upgrade under Billing in the Paperboat console.",
 	"browser_terminal_limit_reached":  "This workspace's plan limit for open browser terminals is reached. Close one you no longer need, or upgrade under Billing in the Paperboat console.",
 	"raw_tunnels_limit_reached":       "This workspace's plan limit for TCP and UDP tunnels is reached. Stop one you no longer need, upgrade under Billing in the Paperboat console, or run your own tunnel edge (self-hosted tunnels are not limited).",
-	"tunnel_limit_reached":            "This workspace's plan limit for running tunnels is reached. Stop one you no longer need, or upgrade under Billing in the Paperboat console.",
+	"tunnel_limit_reached":            "This workspace's plan limit for running tunnels is reached. Pause or stop one you no longer need, or upgrade under Billing in the Paperboat console.",
 	"tunnel_ended":                    "This tunnel has ended or has no time limit any more (`pb tunnel list`). Share the app again with `pb tunnel 3000` (your app's port).",
 	"tunnel_not_permanent":            "This one cannot be made permanent: a shared file or folder always ends, and a TCP tunnel has no list of people. Share the app itself with `pb tunnel create`.",
 	"tunnel_temporary":                "This tunnel is temporary: its name, address and route go with it. Keep it with `pb tunnel make-permanent <tunnel>`, then change it.",

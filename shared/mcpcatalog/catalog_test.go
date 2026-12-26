@@ -552,3 +552,12 @@ func TestSessionListSaysWhatRunsOnlyOnThePersonsComputer(t *testing.T) {
 		}
 	}
 }
+
+func TestTunnelRowOffersFreeOnlyToAWebTunnelItsPlanPaused(t *testing.T) {
+	for protocol, offered := range map[string]bool{"http": true, "udp": false} {
+		because, _ := tunnelRow(row{"paused_by_plan": true, "protocols": []any{"http", protocol}})["paused_because"].(string)
+		if !strings.Contains(because, "after an upgrade") || strings.Contains(because, "another web tunnel") != offered {
+			t.Errorf("%s: %q", protocol, because)
+		}
+	}
+}

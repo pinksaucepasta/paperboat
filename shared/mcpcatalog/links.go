@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 )
 
@@ -165,6 +166,13 @@ func tunnelRow(t row) row {
 	}
 	if lease := sub(t, "lease"); lease != nil {
 		out["temporary"], out["state"] = true, text(lease, "state")
+	}
+	if t["paused_by_plan"] == true {
+		because := "over the Free plan's limit; it starts again by itself after an upgrade"
+		if tunnelv1.RunsOnFree(texts(t, "protocols")) {
+			because += ", or now when another web tunnel is paused and this one resumed"
+		}
+		out["paused_because"] = because
 	}
 	addVisitorNote(out, t)
 	return out

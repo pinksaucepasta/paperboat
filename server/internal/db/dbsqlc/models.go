@@ -488,6 +488,9 @@ type BillingWorkspace struct {
 	AddonItemID            sql.NullString
 	AddonPriceID           sql.NullString
 	AddonUntil             sql.NullTime
+	TunnelBasis            sql.NullString
+	TunnelBasisNext        sql.NullString
+	TunnelsPausedAt        sql.NullTime
 }
 
 type BillingWorkspaceGrant struct {
@@ -3684,6 +3687,7 @@ type Tunnel struct {
 	AccessGeneration      int64
 	OwnerTeamID           sql.NullString
 	EntryRegion           sql.NullString
+	PausedByPlan          bool
 }
 
 type TunnelAddressHold struct {

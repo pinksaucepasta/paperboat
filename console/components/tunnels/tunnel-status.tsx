@@ -37,6 +37,7 @@ export function endsLabel(tunnel: Tunnel, now: number): string | undefined {
  * and the server's summary of its health (the same codes `/status` expands on).
  */
 export function tunnelState(tunnel: Tunnel): { healthy: boolean; label: string } {
+  if (tunnel.paused_by_plan) return { healthy: false, label: "Paused: over the Free plan’s limit" }
   if (tunnel.desired_state === "paused") return { healthy: false, label: "Paused" }
   switch (tunnel.summary_code) {
     case "ready":

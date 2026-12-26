@@ -245,6 +245,20 @@ const tunnels = [
     protocols: ["udp"],
     region: { id: "reg_eu", name: "Europe", online: true },
   }),
+  /** Paused by the server when Pro ended. */
+  ...["blog", "minecraft-old"].map((name, i) =>
+    tunnel(`t${7 + i}`, name, {
+      desired_state: "paused",
+      paused_by_plan: true,
+      upgrade_url: "http://127.0.0.1:3171/billing",
+      ...(i && {
+        stable_endpoint: "eu.tunnel.example.test:25570",
+        target: { scheme: "tcp", address: "localhost:25565" },
+        protocols: ["tcp"],
+        region: { id: "reg_eu", name: "Europe", online: true },
+      }),
+    }),
+  ),
 ]
 const route = (id, host, over = {}) =>
   named("TunnelRoute", {
@@ -1885,6 +1899,9 @@ export const server = createServer((request, response) => {
     const selfhosted = request.headers.cookie?.includes("pb-stub=selfhost")
     const mail = !request.headers.cookie?.includes("pb-stub=selfhost-nomail")
     const send = (status, body, headers = {}) => {
+      // A server without plans pauses nothing for one.
+      if (selfhosted && Array.isArray(body?.data?.items))
+        body.data.items = body.data.items.map((row) => (row.paused_by_plan ? { ...row, paused_by_plan: false } : row))
       response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers })
       // The billing role exists only where plans are sold.
       const text = JSON.stringify(body)

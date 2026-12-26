@@ -101,7 +101,10 @@ func parts(core app.Core) (app.Parts, error) {
 		Every: cfg.Business.AuditStreamBatchWindow, Timeout: 2 * time.Minute, Run: auditStreams.Deliver},
 		// A plan changed on one server counts on all of them within this time.
 		{Name: "worker_plans", Job: "plans_load", Code: "plans_load_failed", EveryServer: true,
-			Every: 20 * time.Second, Timeout: cfg.HTTP.RequestTimeout, Run: func(ctx context.Context) error { return billing.LoadPlans(ctx, store) }}}
+			Every: 20 * time.Second, Timeout: cfg.HTTP.RequestTimeout, Run: func(ctx context.Context) error { return billing.LoadPlans(ctx, store) }},
+		// Tunnels pause when a personal workspace's Pro ends, and run again when it is paid.
+		{Name: "worker_tunnel_limits", Job: "tunnel_limits", Code: "tunnel_limits_failed",
+			Every: 15 * time.Second, Timeout: 2 * time.Minute, Run: workspaceBilling.FitTunnels}}
 	if catalogue != nil {
 		workers = append(workers, app.Worker{Name: "worker_catalogue", Job: "catalogue_ensure", Code: "catalogue_ensure_failed",
 			Every: time.Minute, Timeout: 2 * time.Minute, Run: catalogue.Ensure})

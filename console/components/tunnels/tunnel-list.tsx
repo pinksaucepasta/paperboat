@@ -249,7 +249,10 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
                 const words = tunnelWords(tunnel, isOver(tunnel, now))
                 const ends = endsLabel(tunnel, now)
                 return (
-                  <span className="block truncate" title={words && ends ? `${words} · ${ends}` : (words ?? ends)}>
+                  <span
+                    className={cn("block", tunnel.paused_by_plan ? "whitespace-normal" : "truncate")}
+                    title={words && ends ? `${words} · ${ends}` : (words ?? ends)}
+                  >
                     {words ?? ends}
                   </span>
                 )

@@ -4816,7 +4816,11 @@
           "upgrade_url": {
             "type": "string",
             "format": "uri",
-            "description": "Console Billing page that makes it fully public. Only with effective_access signin_required_free."
+            "description": "Console Billing page that makes it fully public, or runs a tunnel again that paused_by_plan names. Only with effective_access signin_required_free or paused_by_plan."
+          },
+          "paused_by_plan": {
+            "type": "boolean",
+            "description": "True for a tunnel that is paused because Pro ended and its workspace has more tunnels than Free runs. It starts again by itself on Pro. On Free, pause another tunnel and resume this one. Absent otherwise."
           },
           "region": {
             "type": "object",
@@ -4988,6 +4992,7 @@
               "connecting",
               "ready",
               "origin_unavailable",
+              "paused",
               "owner_disconnected",
               "expired",
               "stopped"
@@ -23197,6 +23202,10 @@
               "active",
               "paused"
             ]
+          },
+          "paused_by_plan": {
+            "type": "boolean",
+            "description": "Paused because its workspace is over the Free plan's limit, not by a person. Absent otherwise."
           },
           "access": {
             "type": "string",

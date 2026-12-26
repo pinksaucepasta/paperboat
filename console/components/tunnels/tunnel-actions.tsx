@@ -41,7 +41,7 @@ import { useShellState } from "@/lib/use-shell-state"
 /**
  * What can be done to a tunnel, shared by its row menu (and right-click) in the list and its
  * page: open or copy its address, pause or resume it, take its time limit off, and delete it. A temporary one is
- * stopped instead of paused or deleted, and one that ended only has its page.
+ * stopped instead of paused or deleted (resumed when the plan paused it), and one that ended only has its page.
  */
 export function useTunnelActions(tunnel: Tunnel, { onDeleted }: { onDeleted?: () => void } = {}) {
   const queryClient = useQueryClient()
@@ -110,8 +110,11 @@ export function useTunnelActions(tunnel: Tunnel, { onDeleted }: { onDeleted?: ()
     { kind: "separator" },
     ...(temporary
       ? []
+      : [{ kind: "item" as const, label: "Rename", icon: PencilSimpleIcon, onSelect: () => setRenaming(true) }]),
+    // Only the plan pauses a temporary one, and then it can be started again.
+    ...(temporary && !paused
+      ? []
       : [
-          { kind: "item" as const, label: "Rename", icon: PencilSimpleIcon, onSelect: () => setRenaming(true) },
           {
             kind: "item" as const,
             label: paused ? "Resume" : "Pause",
