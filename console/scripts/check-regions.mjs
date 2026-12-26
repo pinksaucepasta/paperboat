@@ -414,12 +414,7 @@ try {
       "TCP 7277 Yes,TCP 443 Yes,UDP 443 Optional,TCP 80 Optional,TCP 7272 Yes,UDP 7273 Yes,TCP 10000-59999 Optional,UDP 10000-59999 Optional,TCP 7274 Yes,UDP 7274 Yes,UDP 7275 Yes",
     ports.join(),
   )
-  const ufw = await text(dialog.locator("code").first())
-  check(
-    "add server: one ufw line for all of them",
-    ufw.startsWith("sudo ufw allow") && /proto tcp to any port 7277,.*proto udp to any port 443,/.test(ufw),
-    ufw,
-  )
+  check("add server: no command before there is a node", (await dialog.locator("code").count()) === 0)
   check(
     "add server: a name and a node ID are suggested behind the region",
     (await dialog.getByLabel("Node ID").inputValue()) === "1" &&
