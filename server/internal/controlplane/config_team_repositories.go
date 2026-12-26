@@ -40,6 +40,7 @@ type TeamRepositoryGrant struct {
 	// One of the two reads it. SealedToken is encrypted; this package never opens it.
 	InstallationID                              int64
 	SealedToken                                 []byte
+	TokenExpiresAt                              time.Time // zero: it has no end
 	RepositoryID, DisplayName, CloneURL, Branch string
 }
 
@@ -131,10 +132,10 @@ func (s *ConfigAssignmentService) ConnectTeamRepository(ctx context.Context, use
 		if others >= maxTeamConfigRepositories {
 			return ErrTeamRepositoryLimit
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO team_config_repositories(team_id,external_repository_id,installation_id,display_name,clone_url,default_branch,connected_by,token_ciphertext)
- VALUES($1,$2,nullif($3::bigint,0),$4,$5,$6,$7,$8) ON CONFLICT(team_id,external_repository_id) DO UPDATE SET installation_id=EXCLUDED.installation_id,display_name=EXCLUDED.display_name,
- clone_url=EXCLUDED.clone_url,default_branch=EXCLUDED.default_branch,connected_by=EXCLUDED.connected_by,token_ciphertext=EXCLUDED.token_ciphertext,connected_at=now(),ended_at=NULL`,
-			teamID, grant.RepositoryID, grant.InstallationID, grant.DisplayName, grant.CloneURL, grant.Branch, userID, grant.SealedToken); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO team_config_repositories(team_id,external_repository_id,installation_id,display_name,clone_url,default_branch,connected_by,token_ciphertext,token_expires_at)
+ VALUES($1,$2,nullif($3::bigint,0),$4,$5,$6,$7,$8,$9) ON CONFLICT(team_id,external_repository_id) DO UPDATE SET installation_id=EXCLUDED.installation_id,display_name=EXCLUDED.display_name,
+ clone_url=EXCLUDED.clone_url,default_branch=EXCLUDED.default_branch,connected_by=EXCLUDED.connected_by,token_ciphertext=EXCLUDED.token_ciphertext,token_expires_at=EXCLUDED.token_expires_at,connected_at=now(),ended_at=NULL`,
+			teamID, grant.RepositoryID, grant.InstallationID, grant.DisplayName, grant.CloneURL, grant.Branch, userID, grant.SealedToken, sql.NullTime{Time: grant.TokenExpiresAt, Valid: !grant.TokenExpiresAt.IsZero()}); err != nil {
 			return err
 		}
 		// Machines that were told the repository is unreachable wait for this.

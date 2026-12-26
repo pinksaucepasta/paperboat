@@ -46,6 +46,7 @@ export function GitHubTokenDialog({
       title="Connect GitHub"
       url={url}
       choose="your config repository"
+      contents="Read and write"
       note="Machines that sync get this token, so choose only the repositories you want to sync."
       close={close}
       run={async (token) => {
@@ -63,6 +64,7 @@ export function TokenDialog({
   title,
   url,
   choose,
+  contents,
   note,
   run,
   close,
@@ -71,6 +73,8 @@ export function TokenDialog({
   url: string
   /** The repository to select for the token. */
   choose: string
+  /** The Contents permission it needs. */
+  contents: "Read-only" | "Read and write"
   note: string
   run: (token: string) => Promise<unknown>
   close: () => void
@@ -101,7 +105,9 @@ export function TokenDialog({
           </Button>
           <p className="text-sm text-muted-foreground">
             Under <span className="font-medium text-foreground">Repository access</span>, choose{" "}
-            <span className="font-medium text-foreground">Only select repositories</span>, then {choose}.
+            <span className="font-medium text-foreground">Only select repositories</span>, then {choose}. The{" "}
+            <span className="font-medium text-foreground">Contents</span> permission is{" "}
+            <span className="font-medium text-foreground">{contents}</span>.
           </p>
           <Field className="gap-1.5">
             <FieldLabel htmlFor="github-token">Access token</FieldLabel>

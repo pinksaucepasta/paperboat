@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -66,6 +67,22 @@ func privacyURL(siteURL string) string {
 	return strings.TrimRight(siteURL, "/") + "/legal/privacy/"
 }
 
+// features are what this server has now: an admin can make or remove its GitHub App while it runs.
+func (o Options) features(ctx context.Context) ([]string, error) {
+	if o.GitHub == nil {
+		return o.Features, nil
+	}
+	app, err := o.GitHub.HasStoredApp(ctx)
+	if err != nil || !app {
+		return o.Features, err
+	}
+	out := slices.Clone(o.Features)
+	if i := slices.Index(out, serverfeature.GitHubToken); i >= 0 {
+		out[i] = serverfeature.GitHub
+	}
+	return out, nil
+}
+
 func clientConfiguration(opts Options) http.HandlerFunc {
 	cfg := opts.Config
 	installerServer, installerVersion := cfg.InstallerSelection()
@@ -96,6 +113,13 @@ func clientConfiguration(opts Options) http.HandlerFunc {
 			writeError(w, r, http.StatusServiceUnavailable, "client_configuration_unavailable", "Server discovery is not configured; contact the server operator.")
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: response})
+		features, err := opts.features(r.Context())
+		if err != nil {
+			writeError(w, r, http.StatusServiceUnavailable, "client_configuration_unavailable", "The server's features could not be read. Try again.", err)
+			return
+		}
+		answer := response
+		answer.Features = features
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: answer})
 	}
 }

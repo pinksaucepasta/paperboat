@@ -81,6 +81,7 @@ export function TeamRepositories({ team }: { team: string }) {
             title={again ? `New token for ${again.display_name}` : "Connect a repository"}
             url={tokenUrl}
             choose={again ? again.display_name : "the team’s config repository and no other"}
+            contents="Read-only"
             note="The team’s machines get this token to read the repository. It ends when its maker loses access on GitHub."
             close={() => setConnecting(undefined)}
             run={(token) => connectTeamToken(team, token, again?.repository_id).then(refresh)}

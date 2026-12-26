@@ -113,6 +113,8 @@ GitHub narrows only an app's tokens. So on such a server, and only there:
 
 With an app nothing of this applies: a machine only ever gets a token narrowed to one repository, and never the full
 one. An account connected with the other kind, before the app was added or removed, says `reconnect_required`.
+The app is the one in the server's settings, else, on a server with its own accounts, the one an admin made in the panel
+(`/v1/admin/settings/github`); every request asks which one it is.
 
 A team on such a server connects a repository with an access token made for only that one
 (`POST /v1/teams/{team_id}/config-repositories`, owners and admins, browser session only). It is stored encrypted with the

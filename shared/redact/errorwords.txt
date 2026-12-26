@@ -1248,6 +1248,7 @@ client_refresh_redemptions
 client_report
 client_secret
 client_secret_cipher
+client_secret_ciphertext
 client_session
 client_session_touch_interval
 client_starts
@@ -2842,6 +2843,7 @@ git_for_windows
 github
 github_account_not_found
 github_accounts
+github_app
 github_app_not_installed
 github_app_private_key
 github_client_id
@@ -8908,6 +8910,7 @@ worker_fence
 worker_fenced
 worker_fleet_snapshot
 worker_generation
+worker_github_token_notices
 worker_id
 worker_installation_certificates
 worker_installation_health

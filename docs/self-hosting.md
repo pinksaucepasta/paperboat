@@ -261,20 +261,13 @@ Config sync needs none of this. It works with any Git URL, and people connect th
 they make on GitHub. A team's owner or admin connects its repository the same way, with a read-only token for only that
 repository. That token stops working when its maker loses access to the repository on GitHub; paste a new one then.
 
-A GitHub App of your own replaces tokens with a sign-in and gives each machine access to one repository only. After adding
-it, everyone connects their account once more, and teams connect their repositories again.
+A GitHub App of your own replaces the tokens: people sign in to GitHub and pick a repository, and each machine gets access to
+one repository only. Make it in the admin panel under Settings, GitHub, with one button. There is nothing to copy and no
+restart. After that, everyone connects their account once more, and teams connect their repositories again. Removing the app
+there goes back to tokens.
 
-Create the App on GitHub with the callback address `https://api.<your domain>/v1/github/oauth/callback` and, for
-repositories, read and write access to Contents and Administration. Then set:
-
-```sh
-PAPERBOAT_GITHUB_CLIENT_ID=...
-PAPERBOAT_GITHUB_CLIENT_SECRET_FILE=/etc/paperboat/github-client-secret
-PAPERBOAT_GITHUB_APP_ID=...
-# the App's name as it appears in its GitHub address
-PAPERBOAT_GITHUB_APP_SLUG=...
-PAPERBOAT_GITHUB_APP_PRIVATE_KEY_FILE=/etc/paperboat/github-app.pem
-```
+An app that only its owner can install reaches the repositories of the GitHub account or organization that owns it. If people
+connect GitHub accounts of their own, choose that when you make it.
 
 ### Error tracker
 

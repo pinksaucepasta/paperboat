@@ -26,6 +26,8 @@ var (
 type TeamTokenRepository struct {
 	Repo
 	Sealed []byte
+	// ExpiresAt is zero for a token without an end.
+	ExpiresAt time.Time
 }
 
 type tokenWriteProber interface {
@@ -35,17 +37,25 @@ type tokenWriteProber interface {
 // TeamTokenRepository checks an access token for a team: it reaches exactly one private repository (repositoryID, unless
 // empty) and cannot change it. No error holds the token.
 func (s *Service) TeamTokenRepository(ctx context.Context, repositoryID, token string) (TeamTokenRepository, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return TeamTokenRepository{}, err
+	}
 	prober, ok := s.client.(tokenWriteProber)
 	if !ok || !s.cfg.GitHubTokens() {
 		return TeamTokenRepository{}, ErrClientNotConfigured
 	}
-	token, err := cleanAccessToken(token)
+	token, err = cleanAccessToken(token)
 	if err != nil {
 		return TeamTokenRepository{}, err
 	}
 	repository, err := s.onlyRepository(ctx, token)
 	if err != nil {
 		return TeamTokenRepository{}, err
+	}
+	maker, err := s.client.CurrentUser(ctx, token) // for the end of the token, which GitHub says there
+	if err != nil {
+		return TeamTokenRepository{}, tokenRefusal(err)
 	}
 	if repositoryID != "" && repository.ID != repositoryID {
 		return TeamTokenRepository{}, ErrTokenOtherRepository
@@ -58,7 +68,7 @@ func (s *Service) TeamTokenRepository(ctx context.Context, repositoryID, token s
 		return TeamTokenRepository{}, ErrTokenWrites
 	}
 	sealed, err := secrets.Encrypt(s.cfg.Secrets.EncryptionKey, token)
-	return TeamTokenRepository{Repo: repository, Sealed: sealed}, err
+	return TeamTokenRepository{Repo: repository, Sealed: sealed, ExpiresAt: maker.TokenExpiresAt}, err
 }
 
 // onlyRepository is the one private repository the token reaches.
@@ -83,6 +93,10 @@ func (s *Service) onlyRepository(ctx context.Context, token string) (Repo, error
 // openTeamToken decrypts a team's access token and asks GitHub again that it reaches this repository and no other: what a
 // token reaches can be changed on GitHub at any time.
 func (s *Service) openTeamToken(ctx context.Context, sealed []byte, repositoryID string) (Repo, string, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return Repo{}, "", err
+	}
 	if !s.cfg.GitHubTokens() { // connected before the server got its app
 		return Repo{}, "", ErrRepositoryUnreachable
 	}

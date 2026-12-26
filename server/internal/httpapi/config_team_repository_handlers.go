@@ -76,13 +76,13 @@ func writeTeamConfigRepositoryError(w http.ResponseWriter, r *http.Request, err 
 		writeError(w, r, http.StatusConflict, "team_repositories_unavailable", "This server cannot connect repositories for teams: its GitHub App key is not set.")
 	case errors.Is(err, pbgithub.ErrClientNotConfigured):
 		NotOnThisServer(w, r)
-	case writeGitHubTokenRefusal(w, r, err):
+	case writeGitHubTokenRefusal(w, r, err, "Read-only"):
 	case errors.Is(err, pbgithub.ErrTokenManyRepositories):
-		writeError(w, r, http.StatusBadRequest, "github_token_many_repositories", "This token reaches more than one private repository. On GitHub, choose Only select repositories, then only the team's config repository.")
+		writeError(w, r, http.StatusBadRequest, "github_token_many_repositories", "This token reaches more than one private repository. On GitHub, set Repository access to Only select repositories, with only the team's config repository.")
 	case errors.Is(err, pbgithub.ErrTokenOtherRepository):
-		writeError(w, r, http.StatusBadRequest, "github_token_other_repository", "This token is for another repository. On GitHub, choose the repository you are reconnecting.")
+		writeError(w, r, http.StatusBadRequest, "github_token_other_repository", "This token is for another repository. On GitHub, set Repository access to Only select repositories, with the repository you are reconnecting.")
 	case errors.Is(err, pbgithub.ErrTokenWrites):
-		writeError(w, r, http.StatusBadRequest, "github_token_writes", "This token can change the repository. On GitHub, set its Contents permission to Read-only and give it no other permission.")
+		writeError(w, r, http.StatusBadRequest, "github_token_writes", "This token can change the repository. On GitHub, set the Contents permission to Read-only, and Administration to No access.")
 	case writeGitHubAppNotInstalled(w, r, err):
 	case errors.Is(err, pbgithub.ErrNotConnected), errors.Is(err, pbgithub.ErrMissingScopes):
 		writeError(w, r, http.StatusConflict, "github_not_connected", "Connect your own GitHub account first. It shows GitHub that the repository is yours to give.")

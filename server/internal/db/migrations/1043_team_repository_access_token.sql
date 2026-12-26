@@ -5,6 +5,7 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.team_config_repositories
  ALTER COLUMN installation_id DROP NOT NULL,
  ADD COLUMN token_ciphertext bytea,
+ ADD COLUMN token_expires_at timestamptz,
  ADD CONSTRAINT team_config_repositories_one_credential CHECK (num_nonnulls(installation_id, token_ciphertext) = 1) NOT VALID;
 
 -- +goose Down

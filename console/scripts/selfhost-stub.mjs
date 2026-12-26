@@ -188,7 +188,7 @@ export function selfhost(method, path, body, mail = true) {
       refused: 400,
       code: "github_token_writes",
       message:
-        "This token can change the repository. On GitHub, set its Contents permission to Read-only and give it no other permission.",
+        "This token can change the repository. On GitHub, set the Contents permission to Read-only, and Administration to No access.",
     }
   if (path === "github/accounts")
     return body.token.startsWith("ghp_")
@@ -196,7 +196,7 @@ export function selfhost(method, path, body, mail = true) {
           refused: 400,
           code: "github_token_classic",
           message:
-            "This is a classic token, which reaches everything in your GitHub account. Make a fine-grained token for only your config repository.",
+            "This is a classic token, which reaches everything in your GitHub account. Make a fine-grained token on GitHub: set Repository access to Only select repositories with your private config repository, and the Contents permission to Read and write.",
         }
       : { ...github("lisa-kern"), connected_account_id: "1" }
   if (path === "auth/password/sign-in")

@@ -271,6 +271,9 @@ func New(opts Options) (*App, error) {
 		}
 		githubService.SetAppTokens(appTokens)
 	}
+	if ownAccounts {
+		githubService.UseStoredApp(ProviderHTTPClient("github", opts.Config.HTTP.RequestTimeout))
+	}
 	mintKeys, err := mintKeyProvider(opts.Config)
 	if err != nil {
 		_ = store.Close()
@@ -432,7 +435,7 @@ func New(opts Options) (*App, error) {
 	configAssignmentService.SetTeamRepositoryCheck(func(ctx context.Context, userID, repositoryID, token string) (controlplane.TeamRepositoryGrant, error) {
 		if token != "" {
 			repository, err := githubService.TeamTokenRepository(ctx, repositoryID, token)
-			return controlplane.TeamRepositoryGrant{SealedToken: repository.Sealed, RepositoryID: repository.ID, DisplayName: repository.Owner + "/" + repository.Name,
+			return controlplane.TeamRepositoryGrant{SealedToken: repository.Sealed, TokenExpiresAt: repository.ExpiresAt, RepositoryID: repository.ID, DisplayName: repository.Owner + "/" + repository.Name,
 				CloneURL: repository.CloneURL, Branch: repository.DefaultBranch}, err
 		}
 		repository, err := githubService.TeamRepository(ctx, userID, repositoryID)
@@ -884,13 +887,17 @@ func New(opts Options) (*App, error) {
 		ownKeys = &breakglass.OwnKeys{Add: func() error { return alone(opts.Config.AddKeys(time.Now())) }, DropOld: func() error { return alone(opts.Config.DropOldKeys()) },
 			Restart: func() { once.Do(func() { close(restart) }) }}
 	}
+	var panelAppCredential []breakglass.Provider
+	if ownAccounts && opts.Config.GitHubTokens() {
+		panelAppCredential = []breakglass.Provider{{Name: "GitHub", What: "client secret and private key of the app made in this panel, if there is one", Where: "Settings, GitHub: remove the app, delete it on GitHub, then make a new one"}}
+	}
 	breakGlass, err := breakglass.New(breakglass.Config{
 		OwnKeys: ownKeys,
 		Store:   store, SSH: managedSSHService, Mint: mintKeys, Floor: clientUpdatePolicy, TOTP: operatorAuthService,
 		EncryptionKey: opts.Config.Secrets.EncryptionKey, SessionKeys: opts.Config.Secrets.SessionKeys,
 		PickupThreshold: opts.Config.BreakGlass.PickupThreshold, PickupTimeout: opts.Config.BreakGlass.PickupTimeout,
 		OnlineWindow: opts.Config.BreakGlass.OnlineWindow, MintDrain: opts.Config.BreakGlass.MintDrain, Batch: opts.Config.BreakGlass.Batch,
-		Credentials: slices.Concat(parts.Credentials, breakglass.ThirdParty(opts.Config)),
+		Credentials: slices.Concat(parts.Credentials, breakglass.ThirdParty(opts.Config), panelAppCredential),
 	})
 	if err != nil {
 		_ = store.Close()
@@ -1093,6 +1100,7 @@ func New(opts Options) (*App, error) {
 			return controlplane.NodeUpdateState(ctx, release, component, version, time.Now())
 		})
 	}), progress))
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_github_token_notices", periodicTunnelWorker(time.Hour, githubService.NotifyTokenExpiry), progress))
 	// The Releases page's rollout chart: today's version counts, rewritten every 10 minutes (fleet_version_daily).
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_fleet_snapshot", periodicTunnelWorker(10*time.Minute, operatorService.SnapshotFleet), progress))
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_health", periodicTunnelWorker(time.Minute, installationProblems.Check), progress))

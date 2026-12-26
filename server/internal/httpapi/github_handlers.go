@@ -184,7 +184,7 @@ func githubConnectToken(service *pbgithub.Service) http.HandlerFunc {
 			writeJSON(w, http.StatusOK, SuccessResponse{Data: connection})
 		case errors.Is(err, pbgithub.ErrClientNotConfigured):
 			NotOnThisServer(w, r)
-		case writeGitHubTokenRefusal(w, r, err):
+		case writeGitHubTokenRefusal(w, r, err, "Read and write"):
 		case expectedHTTPErrorOnly(err, pbgithub.ErrIdentityLinkedToAnotherUser):
 			writeGitHubOAuthFailure(w, r, err)
 		case errors.Is(err, pbgithub.ErrNativeLink), errors.Is(err, pbgithub.ErrNativeLinkOtherAccount), errors.Is(err, pbgithub.ErrNativeLinkExpired), errors.Is(err, pbgithub.ErrNativeLinkUsed):
@@ -195,15 +195,17 @@ func githubConnectToken(service *pbgithub.Service) http.HandlerFunc {
 	}
 }
 
-// writeGitHubTokenRefusal answers what is wrong with a pasted access token, a person's or a team's.
-func writeGitHubTokenRefusal(w http.ResponseWriter, r *http.Request, err error) bool {
+// writeGitHubTokenRefusal answers what is wrong with a pasted access token, a person's or a team's. It names the settings on
+// GitHub's page, for when that page does not come filled in; contents is the permission this token needs.
+func writeGitHubTokenRefusal(w http.ResponseWriter, r *http.Request, err error, contents string) bool {
+	settings := "set Repository access to Only select repositories with your private config repository, and the Contents permission to " + contents + "."
 	switch {
 	case errors.Is(err, pbgithub.ErrTokenClassic):
-		writeError(w, r, http.StatusBadRequest, "github_token_classic", "This is a classic token, which reaches everything in your GitHub account. Make a fine-grained token for only your config repository.")
+		writeError(w, r, http.StatusBadRequest, "github_token_classic", "This is a classic token, which reaches everything in your GitHub account. Make a fine-grained token on GitHub: "+settings)
 	case errors.Is(err, pbgithub.ErrTokenRefused):
-		writeError(w, r, http.StatusBadRequest, "github_token_refused", "GitHub does not accept this token. Copy the whole token, which starts with github_pat_, or make a new one.")
+		writeError(w, r, http.StatusBadRequest, "github_token_refused", "GitHub does not accept this token. Copy the whole token, which starts with github_pat_, or make a new one: "+settings)
 	case errors.Is(err, pbgithub.ErrTokenNoRepositories):
-		writeError(w, r, http.StatusBadRequest, "github_token_no_repositories", "This token reaches no private repository. On GitHub, choose Only select repositories, then your private config repository. An organization may have to approve the token first.")
+		writeError(w, r, http.StatusBadRequest, "github_token_no_repositories", "This token reaches no private repository. On GitHub, "+settings+" An organization may have to approve the token first.")
 	default:
 		return false
 	}

@@ -37,6 +37,9 @@ func TestATeamsAccessTokenReadsOnePrivateRepositoryOnly(t *testing.T) {
 				t.Errorf("listed with %s", r.URL.RawQuery)
 			}
 			reply = list
+		case "GET /user":
+			w.Header().Set("github-authentication-token-expiration", "2030-01-02 03:04:05 UTC")
+			reply = answer{200, `{"id":5,"login":"ana"}`}
 		case "POST /repos/acme/config/git/refs":
 			reply = refs
 		case "POST /repos/acme/config/keys":
@@ -84,7 +87,7 @@ func TestATeamsAccessTokenReadsOnePrivateRepositoryOnly(t *testing.T) {
 		got, err := service.TeamTokenRepository(ctx, tc.wanted, " "+token+"\n")
 		secretFree(err)
 		if tc.want == nil && !tc.unclear {
-			if err != nil || got.ID != "4242" || len(got.Sealed) == 0 || strings.Contains(string(got.Sealed), "s3cret") {
+			if err != nil || got.ID != "4242" || len(got.Sealed) == 0 || got.ExpiresAt.Year() != 2030 || strings.Contains(string(got.Sealed), "s3cret") {
 				t.Errorf("%s: %+v %v", name, got.Repo, err)
 			}
 			continue

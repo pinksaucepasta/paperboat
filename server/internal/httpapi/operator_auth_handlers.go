@@ -162,8 +162,13 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 			writeError(w, r, 503, "operator_unavailable", "Operator authentication is unavailable.", err)
 			return
 		}
+		features, err := opts.features(r.Context())
+		if err != nil {
+			writeError(w, r, 503, "operator_unavailable", "Operator authentication is unavailable.", err)
+			return
+		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"email": account.Email, "name": account.Name, "role": account.Role, "mfa": state, "features": opts.Features}})
+		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"email": account.Email, "name": account.Name, "role": account.Role, "mfa": state, "features": features}})
 	})
 	registerOperatorMFA(mux, opts)
 	mux.HandleFunc("POST /v1/operator/logout", func(w http.ResponseWriter, r *http.Request) {

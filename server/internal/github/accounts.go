@@ -81,6 +81,10 @@ func forEachAccount[T any](accounts []dbsqlc.ListGitHubAccountsRow, ask func(dbs
 }
 
 func (s *Service) Status(ctx context.Context, userID string) (Status, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return Status{}, err
+	}
 	rows, err := s.db.Queries().ListGitHubAccounts(ctx, userID)
 	if err != nil {
 		return Status{}, err
@@ -166,6 +170,10 @@ func (s *Service) requireApp(ctx context.Context, userID string, accountID int64
 // account it finishes or repairs that one: the App's installation page when the App is missing there (it authorizes in
 // the same step and returns the state), else GitHub's authorization for it.
 func (s *Service) ConnectURL(ctx context.Context, userID, state, redirectURI, accountID string) (string, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return "", err
+	}
 	rows, err := s.db.Queries().ListGitHubAccounts(ctx, userID)
 	if err != nil {
 		return "", err
@@ -199,6 +207,10 @@ func (s *Service) CompleteOAuth(ctx context.Context, userID, code, redirectURI s
 // completeOAuth adds the GitHub account behind the code, or renews it. Once it is stored, the returned connection names
 // it even with an error.
 func (s *Service) completeOAuth(ctx context.Context, userID, code, redirectURI string, guard func(context.Context, *db.Tx) error) (Connection, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return Connection{}, err
+	}
 	if s.client == nil {
 		return Connection{}, ErrClientNotConfigured
 	}
@@ -412,6 +424,10 @@ func (s *Service) reachRepository(ctx context.Context, userID, externalRepositor
 // returns the account to use it with. Coordinates supplied by callers are never trusted, and public or no-longer-
 // accessible repositories are rejected.
 func (s *Service) ResolvePrivateRepository(ctx context.Context, userID, externalRepositoryID string) (Repo, string, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return Repo{}, "", err
+	}
 	reached, err := s.reachRepository(ctx, userID, externalRepositoryID)
 	if err != nil {
 		return Repo{}, "", err

@@ -68,11 +68,15 @@ func cleanAccessToken(token string) (string, error) {
 // ConnectToken adds the GitHub account the access token belongs to, or replaces its token. With link it also completes
 // that pb request, in the same transaction. No error holds the token.
 func (s *Service) ConnectToken(ctx context.Context, userID, token string, link NativeLinkProof) (Connection, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return Connection{}, err
+	}
 	pager, ok := s.client.(repositoryPager)
 	if !ok || !s.cfg.GitHubTokens() {
 		return Connection{}, ErrClientNotConfigured
 	}
-	token, err := cleanAccessToken(token)
+	token, err = cleanAccessToken(token)
 	if err != nil {
 		return Connection{}, err
 	}
@@ -168,6 +172,10 @@ type repositoryFileReader interface {
 // ReadRepositoryFile reads one file of a connected repository here, for a caller that must not get the access token
 // itself: GitHub cannot narrow it to reading. ok is false with an app, whose tokens are narrowed instead.
 func (s *Service) ReadRepositoryFile(ctx context.Context, userID, providerAccountID, repositoryID, branch, path string) (file RepositoryFile, ok bool, err error) {
+	s, err = s.current(ctx)
+	if err != nil {
+		return RepositoryFile{}, false, err
+	}
 	if !s.cfg.GitHubTokens() {
 		return RepositoryFile{}, false, nil
 	}

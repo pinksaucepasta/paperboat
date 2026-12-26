@@ -73,6 +73,10 @@ func (s *Service) ConsoleOrigin() string {
 }
 
 func (s *Service) StartNativeLink(ctx context.Context, user, client string) (NativeLink, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return NativeLink{}, err
+	}
 	if !s.cfg.GitHubTokens() {
 		if _, err := s.OAuthAuthorizeURL("check", s.DefaultCallbackURL()); err != nil {
 			return NativeLink{}, err
@@ -83,7 +87,7 @@ func (s *Service) StartNativeLink(ctx context.Context, user, client string) (Nat
 	}
 	item := NativeLink{ID: newID("handoff"), State: "pending", ExpiresAt: s.now().UTC().Add(NativeLinkLifetime), PollIntervalSeconds: 2}
 	launch := nativeSecret()
-	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var id string
 		if err := tx.QueryRow(ctx, nativeActiveClient, client, user).Scan(&id); err != nil {
 			return nativeLinkUnavailableRow(err)
@@ -128,8 +132,12 @@ func (s *Service) NativeLinkStatus(ctx context.Context, user, client, id string,
 // ReviewNativeLink shows the signed-in console user the CLI's request. It changes nothing,
 // so a reload, a link temporary tunnel or a second tab never spends the request.
 func (s *Service) ReviewNativeLink(ctx context.Context, viewer, id, token string) (NativeLinkReview, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return NativeLinkReview{}, err
+	}
 	review := NativeLinkReview{TokenURL: s.tokenURL()}
-	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		_, err := s.pendingNativeLink(ctx, tx, viewer, id, token)
 		if err != nil {
 			return err
@@ -146,6 +154,10 @@ func (s *Service) ReviewNativeLink(ctx context.Context, viewer, id, token string
 // ApproveNativeLink spends the request once and returns where the browser goes to authorize
 // GitHub. state is the OAuth state the caller also puts in this browser's cookie; CompleteConnect finds the request by it.
 func (s *Service) ApproveNativeLink(ctx context.Context, viewer, id, token, state string) (string, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return "", err
+	}
 	if s.cfg.GitHubTokens() { // nothing to authorize, and the request stays open for ConnectToken
 		return "", ErrClientNotConfigured
 	}

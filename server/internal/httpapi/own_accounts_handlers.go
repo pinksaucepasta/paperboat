@@ -175,6 +175,9 @@ func registerOwnAccounts(mux *http.ServeMux, opts Options) {
 	registerOwnAccountProviders(open, opts)
 	registerOwnAccountSettings(mine, opts)
 	registerOwnAccountAdmin(mux, opts)
+	if opts.GitHub != nil {
+		registerPanelGitHub(mux, opts)
+	}
 	mux.Handle("POST /v1/teams", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, createOwnTeam(opts)))))
 }
 

@@ -122,6 +122,9 @@ type Service struct {
 	scoper RepositoryTokenScoper
 	// app acts as the GitHub App itself, for the repositories teams connected; nil: not configured.
 	app *AppTokens
+	// storedApp: this server's app is the one from the admin panel, if there is one (panel_app.go).
+	storedApp bool
+	webClient *http.Client
 }
 
 func (s *Service) repositoryTokenScoper() RepositoryTokenScoper {
@@ -183,6 +186,10 @@ func (s *Service) oauthAuthorizeURL(state, redirectURI, login string, selectAcco
 
 // ProvisionConfigRepo makes the person's private config repository on the GitHub account they connected first.
 func (s *Service) ProvisionConfigRepo(ctx context.Context, userID, idempotencyKey string) (ConfigRepo, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return ConfigRepo{}, err
+	}
 	if strings.TrimSpace(idempotencyKey) == "" {
 		return ConfigRepo{}, ErrIdempotencyKeyRequired
 	}
@@ -266,6 +273,10 @@ func githubOutcomeUncertain(err error) bool {
 // gets the access token the person made for this, which its owner limited to the
 // repositories they chose. Callers that only read get ReadRepositoryFile instead.
 func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, providerAccountID, repositoryID, contentsPermission string) (RepositoryAccess, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return RepositoryAccess{}, err
+	}
 	if contentsPermission != "read" && contentsPermission != "write" {
 		return RepositoryAccess{}, ErrRepositoryAccessUnavailable
 	}

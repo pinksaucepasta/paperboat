@@ -154,6 +154,10 @@ type installationReader interface {
 // it, GitHub names the App's installation that covers it, lists the repository for that account in that installation,
 // and says it administers it. No installation id from a browser is trusted. It then reads the repository once as the App.
 func (s *Service) TeamRepository(ctx context.Context, userID, repositoryID string) (TeamRepository, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return TeamRepository{}, err
+	}
 	reader, ok := s.client.(installationReader)
 	if s.app == nil || !ok {
 		return TeamRepository{}, ErrTeamConnectionsUnavailable
@@ -190,6 +194,10 @@ func (s *Service) TeamRepository(ctx context.Context, userID, repositoryID strin
 
 // IssueTeamRepositoryAccess makes a machine's credential for one repository a team connected.
 func (s *Service) IssueTeamRepositoryAccess(ctx context.Context, installationID int64, repositoryID string) (RepositoryAccess, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return RepositoryAccess{}, err
+	}
 	id, err := strconv.ParseInt(repositoryID, 10, 64)
 	if err != nil || id <= 0 || installationID <= 0 {
 		return RepositoryAccess{}, ErrRepoNotFound
