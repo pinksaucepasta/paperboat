@@ -8,12 +8,16 @@ import { CommandBlock } from "@/components/command-block"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useState } from "react"
+import { useState, useSyncExternalStore } from "react"
+
+const noop = () => () => {}
+const isWindows = () => /^Win/i.test(navigator.platform)
 
 /** The hosted address's setups, once the server's own address is known. */
 function useSetups() {
   const issuer = useApiQuery(clientConfigQuery).data?.issuer
-  return issuer ? setups(mcpEndpoint(issuer)) : undefined
+  const windows = useSyncExternalStore(noop, isWindows, () => undefined)
+  return issuer ? setups(mcpEndpoint(issuer), { windows }) : undefined
 }
 
 /** One tile per client; choosing one opens its steps. Shown inline on an empty page and inside the Connect dialog. */
@@ -77,11 +81,16 @@ function Steps({ setup, onBack }: { setup: Setup; onBack: () => void }) {
             <span className="font-medium">With pb</span>{" "}
             <span className="text-muted-foreground">also runs commands and reads files</span>
           </span>
-          <CommandBlock command={setup.local} />
+          <CommandBlock command={setup.local} wrap="words" />
           {setup.localNote && <span className="text-muted-foreground">{setup.localNote}</span>}
         </div>
       )}
-      {setup.local && <span className="font-medium">Without pb</span>}
+      {setup.local && (
+        <span>
+          <span className="font-medium">Without pb</span>{" "}
+          <span className="text-muted-foreground">cannot run commands or read files</span>
+        </span>
+      )}
       <ol
         className={cn(
           "flex flex-col gap-3",
@@ -92,7 +101,9 @@ function Steps({ setup, onBack }: { setup: Setup; onBack: () => void }) {
           <li key={step.text} className={cn(setup.steps.length > 1 && "pl-1")}>
             <div className="flex min-w-0 flex-col gap-2">
               <span>{step.text}</span>
-              {step.copy && <CommandBlock command={step.copy.code} label={`Copy ${step.copy.label.toLowerCase()}`} />}
+              {step.copy && (
+                <CommandBlock command={step.copy.code} label={`Copy ${step.copy.label.toLowerCase()}`} wrap="words" />
+              )}
             </div>
           </li>
         ))}
@@ -103,14 +114,16 @@ function Steps({ setup, onBack }: { setup: Setup; onBack: () => void }) {
           <ArrowLeftIcon data-icon="inline-start" />
           All agents
         </Button>
-        <a
-          className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
-          href={setup.docs}
-          target="_blank"
-          rel="noreferrer"
-        >
-          Docs
-        </a>
+        {setup.docs && (
+          <a
+            className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+            href={setup.docs}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Docs
+          </a>
+        )}
       </div>
     </div>
   )

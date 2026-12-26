@@ -7,6 +7,7 @@ import { BrandScreen, Heading, Outcome, brandPrimary, brandSecondary } from "@/c
 import { ErrorMessage } from "@/components/error-reference"
 import { Button } from "@/components/button"
 import { api, ApiError, type Data } from "@/lib/api"
+import { isLoopbackRedirect } from "@/lib/mcp-agents"
 
 type AgentRequest = Data<"/v1/auth/agent-requests/{request_id}">
 type Answer = Data<"/v1/auth/agent-requests/{request_id}/approve", "post">
@@ -70,10 +71,14 @@ function Request({ path }: { path: string }) {
           </>
         }
       />
-      <div>
-        <p className="text-sm text-white/85">The answer goes to</p>
-        <p className="font-mono break-all">{request.data.redirect_address}</p>
-      </div>
+      {isLoopbackRedirect(request.data.redirect_address) ? (
+        <p className="text-sm text-white/85">After this you go back to the agent on this computer.</p>
+      ) : (
+        <div>
+          <p className="text-sm text-white/85">The answer goes to</p>
+          <p className="font-mono break-all">{request.data.redirect_address}</p>
+        </div>
+      )}
       {answer.error && (
         <p role="alert" className="text-sm text-white">
           <ErrorMessage error={answer.error} />
