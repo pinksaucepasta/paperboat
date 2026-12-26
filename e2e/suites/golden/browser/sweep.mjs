@@ -105,6 +105,7 @@ export const POLLS = [
   poll("flows", 15, "lib/logs.ts", ["/logs", "/machines/<machine>/logs"]),
   poll("teams/:id/audit-streams", 15, "lib/audit-streams.ts", ["/logs"]),
   poll("teams/:id/recordings", 3, "lib/recordings.ts", ["/terminals", "/machines/<machine>/terminals", "/machines/<machine>/recordings"]), // 15 s idle, 3 s while recording
+  poll("announcements", 300, "lib/announcements.ts", "all"),
   poll("inspector/credentials/:id/renew", 15, "lib/inspector/channel.ts", ["/tunnels/[id]/inspect"]),
 ]
 // timers that make no HTTP request; request-files.tsx asks the sender's machine over the page's encrypted channel

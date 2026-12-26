@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import type { Workspace } from "@/lib/api"
 import {
   currentPlanRows,
+  isCheckoutPending,
   productRows,
   renewalPaymentStatus,
   seatsUsedLabel,
@@ -166,4 +167,12 @@ test("renewalPaymentStatus waits for the clock and shares grace vs paused wordin
     state: "paused",
     message: "This team is paused because a payment failed. Ask the owner or a billing admin.",
   })
+})
+
+test("checkout confirmation stays active until a non-granted plan arrives", () => {
+  expect(isCheckoutPending(null, undefined)).toBe(false)
+  expect(isCheckoutPending(1_000, undefined)).toBe(true)
+  expect(isCheckoutPending(1_000, { product_code: "", granted: false })).toBe(true)
+  expect(isCheckoutPending(1_000, { product_code: "pro-month", granted: true })).toBe(true)
+  expect(isCheckoutPending(1_000, { product_code: "pro-month", granted: false })).toBe(false)
 })
