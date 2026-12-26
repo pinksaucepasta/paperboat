@@ -157,7 +157,7 @@ void main() {
     await settle(tester);
     expect(
       core.calls,
-      contains('browser.open https://printer.nas.example.test'),
+      contains('browser.open http://printer.nas.example.test'),
     );
   });
 
@@ -286,6 +286,8 @@ void main() {
     await inSheet(tester, find.text('Wake'));
     expect(find.text('nas is offline.'), findsOneWidget);
     expect(enabled(tester), isFalse);
+    expect(enabled(tester, 'Open in browser'), isFalse);
+    expect(find.text('Set up HTTPS'), findsNothing);
   });
 
   testWidgets('a device whose network card is unknown says what to do', (

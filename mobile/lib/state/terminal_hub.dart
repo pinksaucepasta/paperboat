@@ -14,10 +14,14 @@ class TerminalTab {
     required this.sessionId,
     required this.name,
     this.named = false,
+    this.machine = '',
   });
 
   final String handle;
   final String machineId;
+
+  /// The machine's name when this was opened, for when it is no longer listed.
+  final String machine;
   final String sessionId;
 
   /// Empty until known: a new or unnamed session is opened without its name, which the hub reads afterwards.
@@ -106,6 +110,7 @@ class TerminalHub extends ChangeNotifier {
       sessionId: opened.sessionId,
       name: opened.sessionName.isEmpty ? name : opened.sessionName,
       named: opened.sessionName.isEmpty ? named : opened.named,
+      machine: machine.alias,
     );
     _tabs.add(tab);
     select(machine.id, tab.handle);

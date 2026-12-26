@@ -1406,7 +1406,10 @@ void main() {
     testWidgets('a machine with no published ports says how to add one', (
       tester,
     ) async {
-      final core = FakeCore();
+      final core = FakeCore()
+        ..onMachines = () async => const MachineList([
+          Machine(id: 'm2', alias: 'laptop', online: true, canTerminal: true),
+        ]);
       await pumpApp(tester, core);
       await tester.tap(find.byTooltip('Actions for laptop'));
       await settle(tester);

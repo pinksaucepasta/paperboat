@@ -11,16 +11,24 @@ import '../widgets/sheets.dart';
 import '../widgets/tap_row.dart';
 import 'ca_tutorial_screen.dart';
 import 'format.dart';
+import 'machine_actions.dart';
 import 'open_url.dart';
 import 'vpn_card.dart';
 
 /// "Open in browser": one row per published port, each opening a full URL (https once this device's certificate
 /// is installed, otherwise http). Needs the VPN; says so, and turns it on from here.
-Future<void> showBrowserSheet(BuildContext context, Machine machine) =>
-    showSheet<void>(
-      context,
-      builder: (sheet) => _BrowserSheet(machineId: machine.id, outer: context),
-    );
+Future<void> showBrowserSheet(BuildContext context, Machine machine) {
+  // An offline or blocked machine lists no ports: what stops it is said, not that it has none.
+  final why = machine.terminalWhy;
+  if (why == Blocked.offline ||
+      machine.services.isEmpty && why != Blocked.none) {
+    return showWhyBlocked(context, machine, files: false);
+  }
+  return showSheet<void>(
+    context,
+    builder: (sheet) => _BrowserSheet(machineId: machine.id, outer: context),
+  );
+}
 
 class _BrowserSheet extends StatelessWidget {
   const _BrowserSheet({required this.machineId, required this.outer});
@@ -137,7 +145,7 @@ class _BrowserSheet extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _Https(
+                      HttpsNote(
                         installed: installed,
                         forced: forced.isNotEmpty,
                         onSetUp: () {
@@ -173,25 +181,41 @@ class _BrowserSheet extends StatelessWidget {
   }
 }
 
-/// Why nothing here opens in the browser, with the button that turns the VPN on. Inside what listens to the VPN.
+/// Why nothing here opens in the browser, in the VPN card's words, with the button that turns the VPN on.
 class VpnOffCard extends StatelessWidget {
   const VpnOffCard({super.key});
 
   @override
-  Widget build(BuildContext context) => ReasonCard(
-    icon: Icons.vpn_lock_outlined,
-    title: 'The VPN is off',
-    fix: 'Turn it on to open machines in the browser.',
-    action: Align(
-      alignment: Alignment.centerLeft,
-      child: FilledButton(
-        onPressed: AppScope.of(context).vpn.state.phase == VpnPhase.stopping
-            ? null
-            : () => toggleVpn(context),
-        child: const Text('Turn on VPN'),
-      ),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final vpn = AppScope.of(context).vpn;
+    return ListenableBuilder(
+      listenable: vpn,
+      builder: (context, _) {
+        final state = vpn.state;
+        final busy =
+            state.phase == VpnPhase.starting ||
+            state.phase == VpnPhase.stopping;
+        return ReasonCard(
+          icon: Icons.vpn_lock_outlined,
+          title: state.phase == VpnPhase.off
+              ? 'The VPN is off'
+              : vpnWord(state),
+          fix: switch (state.phase) {
+            VpnPhase.off => 'Turn it on to open machines in the browser.',
+            VpnPhase.error => state.message,
+            _ => null,
+          },
+          action: Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton(
+              onPressed: busy ? null : () => toggleVpn(context),
+              child: const Text('Turn on VPN'),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _ServiceRow extends StatelessWidget {
@@ -264,9 +288,10 @@ class _ServiceRow extends StatelessWidget {
   }
 }
 
-/// Which scheme the rows use, and the way to https.
-class _Https extends StatelessWidget {
-  const _Https({
+/// Which scheme an address opens with, and the way to https.
+class HttpsNote extends StatelessWidget {
+  const HttpsNote({
+    super.key,
     required this.installed,
     required this.forced,
     required this.onSetUp,

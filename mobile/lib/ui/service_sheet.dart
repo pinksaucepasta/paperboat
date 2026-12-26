@@ -11,6 +11,7 @@ import '../theme/space.dart';
 import '../widgets/address_marks.dart';
 import '../widgets/copy.dart';
 import 'browser_sheet.dart';
+import 'ca_tutorial_screen.dart';
 import 'exit_node.dart';
 import 'format.dart';
 import 'machine_info.dart';
@@ -177,10 +178,11 @@ Future<void> showServiceSheet(
   ServicesModel model,
   PublishedService opened,
 ) {
-  final vpn = AppScope.of(context).vpn;
+  final models = AppScope.of(context);
+  final vpn = models.vpn;
   return showDetailsSheet(
     context,
-    listenable: Listenable.merge([model, vpn]),
+    listenable: Listenable.merge([model, vpn, models.cert]),
     details: (sheet) => _details(
       sheet,
       model,
@@ -263,6 +265,9 @@ class _Actions extends StatelessWidget {
     final host = item.opensInBrowser ? item.host : null;
     final id = item.wakeable ? item.id : null;
     final m = model.machine;
+    final installed = AppScope.read(context).cert.installed;
+    // The Status line says why it cannot open.
+    final canOpen = vpnOn && m.online && !item.noAccess && !item.shadowed;
     final waking = model.asking.contains(id) || item.wakeState == 'waiting';
     final wake = !m.online || waking || item.mac.isEmpty
         ? null
@@ -277,17 +282,12 @@ class _Actions extends StatelessWidget {
     final buttons = [
       if (host != null)
         FilledButton(
-          onPressed: !vpnOn
+          // As the browser sheet: https once this phone's certificate is installed.
+          onPressed: !canOpen
               ? null
               : () => openUrl(
                   context,
-                  item.kind == 'port'
-                      // As the browser sheet: https once this phone's certificate is installed.
-                      ? browserUrl(
-                          host,
-                          certInstalled: AppScope.read(context).cert.installed,
-                        )
-                      : 'https://$host',
+                  browserUrl(host, certInstalled: installed),
                 ),
           child: _oneLine('Open in browser'),
         ),
@@ -317,6 +317,25 @@ class _Actions extends StatelessWidget {
           if (id != null) ...[
             const SizedBox(height: Space.x2),
             _underWake(context, waking: waking),
+          ],
+          if (host != null && canOpen) ...[
+            const SizedBox(height: Space.x3),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: HttpsNote(
+                installed: installed,
+                forced: forcedHttps(host),
+                onSetUp: () {
+                  final navigator = Navigator.of(context);
+                  navigator.pop();
+                  navigator.push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const CaTutorialScreen(),
+                    ),
+                  );
+                },
+              ),
+            ),
           ],
         ],
       ),

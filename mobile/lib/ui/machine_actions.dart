@@ -161,6 +161,10 @@ Future<bool> sendFilesTo(BuildContext context, Machine machine) async {
     await showWhyBlocked(context, machine, files: true);
     return false;
   }
+  if (toPhone && !models.machines.canHold) {
+    await showReason(context, noMachineToHold(machine.alias));
+    return false;
+  }
   try {
     final files = await pickFiles(context);
     if (files.isEmpty || !context.mounted) return false;

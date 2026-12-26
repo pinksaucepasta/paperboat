@@ -119,11 +119,9 @@ class _AndroidTerminalState extends State<_AndroidTerminal> {
       _controller?.setTheme(_theme);
     }
     if (r.bell != _bell || r.label != _label) {
-      final turnedOn = r.bell.notify && !_bell.notify;
       _bell = r.bell;
       _label = r.label;
       _controller?.setBell(_bell, _label);
-      if (turnedOn) _controller?.requestNotifications();
     }
     if (r.covered != old.request.covered) {
       _controller?.setCovered(_physical(r.covered));

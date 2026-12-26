@@ -104,7 +104,11 @@ List<Widget> _details(
       DetailField('Added', relativeTime(m.enrolledAt!, now)),
     if (!m.online && m.lastSeenAt != null)
       DetailField('Last seen', relativeTime(m.lastSeenAt!, now)),
-    if (m.tags.isNotEmpty) DetailField('Tags', m.tags.join(', ')),
+    if (m.tags.isNotEmpty)
+      DetailField(
+        'Tags',
+        m.tags.map((t) => t.replaceFirst('tag:', '')).join(', '),
+      ),
     CopyRow(label: 'Machine ID', value: m.id),
     if (m.canManage) ...[
       NavRow(

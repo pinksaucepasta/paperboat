@@ -22,6 +22,15 @@ import 'machine_row.dart';
 /// How many machines it takes before the picker has a search box.
 const _searchAbove = 6;
 
+/// Why nothing can be sent to the app machine [name] now.
+Widget noMachineToHold(String name) => ReasonCard(
+  icon: Icons.cloud_off,
+  title: 'None of your machines is online',
+  fix:
+      'Files for $name wait on one of your machines. '
+      'Turn one on, then try again.',
+);
+
 /// Chooses the machines and phones that get something: tags and the search narrow the list, "Add all" takes what is left
 /// of it, and what was chosen stays in sight above the one Send button. [phones] lists the account's other phones too;
 /// [chosen] is a machine chosen from the start. [from] is the machine that sends files of its own Inbox: it is no
@@ -465,16 +474,7 @@ class _PickerState extends State<_Picker> {
     return TapRow(
       onTap: canHold || _chosen.contains(p.id)
           ? () => _toggle(_chosen, p.id)
-          : () => showReason(
-              context,
-              ReasonCard(
-                icon: Icons.cloud_off,
-                title: 'None of your machines is online',
-                fix:
-                    'Files for ${p.name} wait on one of your machines. '
-                    'Turn one on, then try again.',
-              ),
-            ),
+          : () => showReason(context, noMachineToHold(p.name)),
       child: Row(
         children: [
           DeviceIcon(p.deviceType, color: cs.onSurfaceVariant),
