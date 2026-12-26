@@ -31,7 +31,7 @@ import { TextButton } from "@/components/text-button"
 import { useShellState } from "@/lib/use-shell-state"
 
 /*
- * Share a file or folder as a link (like Vercel's drop.new), from the Files page: a new file dropped here, or one
+ * Share files as a link (like Vercel's drop.new), from the Files page: a new file dropped here, or one
  * already in a machine's Inbox ("Share link" in its row menu). The machine, who can open it and when it ends
  * are filled-in rows above the drop zone, so dropping is the only step. The links are temporary tunnels, so they stay
  * listed under Tunnels.
@@ -89,7 +89,7 @@ export function ShareFileButton({ machine }: { machine?: Machine }) {
     <>
       <Button variant="outline" size="lg" onClick={() => setOpen(true)}>
         <UploadSimpleIcon data-icon="inline-start" />
-        Share a file or folder
+        Share files
       </Button>
       {open && <ShareDialog source={{ kind: "upload", machine }} onClose={() => setOpen(false)} />}
     </>
@@ -138,9 +138,7 @@ export function ShareDialog({ source, onClose }: { source: ShareSource; onClose:
     >
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>
-            {source.kind === "inbox" ? `Share ${inboxNames(source.files)}` : "Share a file or folder"}
-          </DialogTitle>
+          <DialogTitle>{source.kind === "inbox" ? `Share ${inboxNames(source.files)}` : "Share files"}</DialogTitle>
         </DialogHeader>
         {shared ? (
           <Starting

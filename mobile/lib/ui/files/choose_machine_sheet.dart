@@ -35,7 +35,7 @@ Future<void> chooseMachineAndSend(
       startSendingToAll(context, machines, phones, files),
 );
 
-/// The console's Share a file or folder: [files], or what is picked now, go to a machine and one link leads to them.
+/// The console's Share files: [files], or what is picked now, go to a machine and one link leads to them.
 /// [machine] is the page's own; without it the person chooses, unless only one can hold them.
 Future<void> shareNew(
   BuildContext context, {

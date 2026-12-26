@@ -13,7 +13,7 @@ enum MachineAction {
   terminal('Open terminal'),
   browser('Open in browser'),
   files('Send files'),
-  share('Share a file or folder'),
+  share('Share files'),
   details('Details'),
   copyAddress('Copy address'),
   copyComputerIp('Copy computer IP'),

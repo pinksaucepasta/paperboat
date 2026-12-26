@@ -966,7 +966,7 @@ Future<List<String>> screensFlow(
     core = home();
     await boot(core);
     await goTo('Files');
-    await tap(find.byTooltip('Share a file or folder'));
+    await tap(find.byTooltip('Share files'));
     await tap(find.text('Choose files'));
     if (find.byType(AlertDialog).evaluate().isEmpty) {
       await tap(

@@ -44,7 +44,7 @@ Future<void> sendFromFiles(BuildContext context) async {
   }
 }
 
-/// Share a file or folder: held by the machine whose Inbox shows, else by the one the person chooses.
+/// Share files: held by the machine whose Inbox shows, else by the one the person chooses.
 Future<void> shareFromFiles(BuildContext context) {
   final models = AppScope.of(context);
   final shown = models.machines.byId(models.files.scope ?? '');

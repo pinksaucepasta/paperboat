@@ -812,7 +812,7 @@ void main() {
       'Open terminal',
       'Open in browser',
       'Send files',
-      'Share a file or folder',
+      'Share files',
       'Details',
       'Copy address',
       'Copy computer IP',

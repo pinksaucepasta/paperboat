@@ -469,7 +469,7 @@ const lists = [
     },
   ],
   ["long-terminals-closed", "/terminals", click("tab", /^Closed/)],
-  ["share-file", "/files", opened("Share a file or folder")],
+  ["share-file", "/files", opened("Share files")],
   ["vault-new", "/environment/vaults", opened("New vault")],
   ["region-add", "/network/regions", opened("Add region")],
   ["machine-app", "/machines/m5"],
