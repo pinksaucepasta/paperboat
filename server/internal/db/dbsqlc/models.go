@@ -463,34 +463,35 @@ type BillingUncertainRecovery struct {
 }
 
 type BillingWorkspace struct {
-	ID                     string
-	UserID                 sql.NullString
-	TeamID                 sql.NullString
-	ProviderCustomerID     sql.NullString
-	ProviderSubscriptionID sql.NullString
-	ProviderItemID         sql.NullString
-	ProductCode            sql.NullString
-	State                  string
-	Quantity               int32
-	PeriodStart            sql.NullTime
-	PeriodEnd              sql.NullTime
-	CancelAtPeriodEnd      bool
-	Revision               int64
-	UpdatedAt              time.Time
-	BandwidthAnchor        sql.NullTime
-	RenewalGraceUntil      sql.NullTime
-	RenewalGraceInvoiceID  sql.NullString
-	PendingSeatCapacity    sql.NullInt32
-	ScheduledQuantity      sql.NullInt32
-	ScheduledQuantityAt    sql.NullTime
-	GrantUntil             sql.NullTime
-	Addon                  sql.NullString
-	AddonItemID            sql.NullString
-	AddonPriceID           sql.NullString
-	AddonUntil             sql.NullTime
-	TunnelBasis            sql.NullString
-	TunnelBasisNext        sql.NullString
-	TunnelsPausedAt        sql.NullTime
+	ID                           string
+	UserID                       sql.NullString
+	TeamID                       sql.NullString
+	ProviderCustomerID           sql.NullString
+	ProviderSubscriptionID       sql.NullString
+	ProviderItemID               sql.NullString
+	ProductCode                  sql.NullString
+	State                        string
+	Quantity                     int32
+	PeriodStart                  sql.NullTime
+	PeriodEnd                    sql.NullTime
+	CancelAtPeriodEnd            bool
+	Revision                     int64
+	UpdatedAt                    time.Time
+	BandwidthAnchor              sql.NullTime
+	RenewalGraceUntil            sql.NullTime
+	RenewalGraceInvoiceID        sql.NullString
+	PendingSeatCapacity          sql.NullInt32
+	ScheduledQuantity            sql.NullInt32
+	ScheduledQuantityAt          sql.NullTime
+	GrantUntil                   sql.NullTime
+	Addon                        sql.NullString
+	AddonItemID                  sql.NullString
+	AddonPriceID                 sql.NullString
+	AddonUntil                   sql.NullTime
+	RenewalGraceExpiredInvoiceID string
+	TunnelBasis                  sql.NullString
+	TunnelBasisNext              sql.NullString
+	TunnelsPausedAt              sql.NullTime
 }
 
 type BillingWorkspaceGrant struct {
