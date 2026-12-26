@@ -81,6 +81,8 @@ type Destination struct {
 type Path struct {
 	Mode   string `json:"mode"`
 	NodeID string `json:"node_id"`
+	// NodeName is what the workspace calls the node, else its region's name; empty when neither is known.
+	NodeName string `json:"node_name"`
 }
 
 // Flow is one flow row in the documented shape (DESIGN B5), the same in the API, the export and the stream.
@@ -108,7 +110,9 @@ func RowJSON(f Flow) ([]byte, error) { return json.Marshal(f) }
 
 // Columns is the flow_events select list ScanFlow reads, in its order.
 const Columns = `id,started_at,last_seen,ended_at,coalesce(src_account_id,''),coalesce(src_email,''),coalesce(src_machine_id,''),coalesce(src_machine_name,''),
- dst_machine_id,dst_machine_name,coalesce(target,''),consumer,path_mode,coalesce(node_id,''),bytes_up,bytes_down,outcome,coalesce(reason,''),count,
+ dst_machine_id,dst_machine_name,coalesce(target,''),consumer,path_mode,coalesce(node_id,''),
+ coalesce(paperboat.node_name_v1(node_id,CASE WHEN workspace_id LIKE 'team:%' THEN 'team' ELSE 'account' END,split_part(workspace_id,':',2)),
+  (SELECT r.display_name FROM control_tunnel_nodes n JOIN operator_regions r ON r.id=n.region WHERE n.id=node_id),''),bytes_up,bytes_down,outcome,coalesce(reason,''),count,
  coalesce(access_session_id,''),final_sequence IS NULL`
 
 // ScanFlow reads one row selected with Columns.
@@ -116,7 +120,7 @@ func ScanFlow(row interface{ Scan(...any) error }) (Flow, error) {
 	var f Flow
 	var id int64
 	err := row.Scan(&id, &f.StartedAt, &f.LastSeen, &f.EndedAt, &f.Source.AccountID, &f.Source.Email, &f.Source.MachineID, &f.Source.MachineName,
-		&f.Destination.MachineID, &f.Destination.MachineName, &f.Destination.Target, &f.Protocol, &f.Path.Mode, &f.Path.NodeID, &f.BytesUp, &f.BytesDown,
+		&f.Destination.MachineID, &f.Destination.MachineName, &f.Destination.Target, &f.Protocol, &f.Path.Mode, &f.Path.NodeID, &f.Path.NodeName, &f.BytesUp, &f.BytesDown,
 		&f.Outcome, &f.Reason, &f.Count, &f.AccessSessionID, &f.Open)
 	f.ID = strconv.FormatInt(id, 10)
 	end := f.LastSeen
