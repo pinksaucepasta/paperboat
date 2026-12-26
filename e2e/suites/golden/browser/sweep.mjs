@@ -49,7 +49,6 @@ export const NOT_SWEPT = {
   "/recipes/[name]": "needs a recipe",
   "/recipes/[name]/edit": "needs a recipe",
   "/access-login": "sign-in of a tunnel's visitor (G-18)",
-  "/auth/phone": "only on a server with its own accounts; the hosted one answers 404",
   "/auth/deleted": "sign-in outcome page (G-01, G-22)",
   "/auth/failed": "sign-in outcome page (G-01, G-22)",
   "/cli/authorize": "needs a CLI approval code (G-03)",
