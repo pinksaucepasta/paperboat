@@ -11,7 +11,6 @@ root=$(cd "$(dirname "$0")/../.." && pwd) work=$(mktemp -d)
 domain=boat.example.test other=site.example.test settings=/etc/paperboat/paperboat.env state=/var/lib/paperboat-selfhost
 proxy=$(sed -n 's/.*echo "caddy \(caddy:2@sha256:[0-9a-f]\{64\}\)".*/\1/p' "$root/.github/workflows/release.yml")
 [ -n "$proxy" ] || { echo "release.yml names no caddy image" >&2; exit 2; }
-exec </dev/null # CI gives a terminal, and pbh would wait there until somebody has stored the recovery key
 step() { printf '\n== %s\n' "$*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 diagnose() {
