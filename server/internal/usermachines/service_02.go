@@ -509,8 +509,8 @@ type UserMachine struct {
 	// Reach is set when only a rule for ports, services or the exit node lets the viewer see the machine: what they may
 	// use on it. The details they do not see are empty then (withoutDetails).
 	Reach *MachineReach `json:"reach,omitempty"`
-	// Phone is set on a phone, and only there.
-	Phone *Phone `json:"phone,omitempty"`
+	// Phone is set on a machine running the Paperboat app, and only there.
+	Phone *Phone `json:"app,omitempty"`
 	// sortKey is the machine list's sort key of this row (Position).
 	sortKey string
 }

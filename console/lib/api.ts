@@ -359,7 +359,7 @@ export const machinesQuery = (workspace: string) =>
     select: computers,
   })
 
-/** A list to pick a machine for a terminal, port or folder from: phones host none. */
+/** A list to pick a machine for a terminal, port or folder from: app machines host none. */
 const computers = (page: MachinePage): MachinePage => ({
   ...page,
   items: page.items.filter((machine) => !isPhone(machine)),
@@ -542,7 +542,7 @@ export function removeMachine(id: string): Promise<unknown> {
   return api(`machines/${encodeURIComponent(id)}`, { method: "DELETE" })
 }
 
-/** Forgets one send that waits for one of the reader's phones. */
+/** Forgets one send that waits for one of the reader's app machines. */
 export const cancelPhoneSend = (phone: string, send: string) =>
   api(`apps/${encodeURIComponent(phone)}/deliveries/${encodeURIComponent(send)}`, { method: "DELETE" })
 
@@ -592,7 +592,7 @@ export function useMachines(live: boolean | number = false, enabled = true) {
   })
 }
 
-/** The phones of the reader's own account, whichever workspace is selected; `enabled` leaves them out. */
+/** The app machines of the reader's own account, whichever workspace is selected; `enabled` leaves them out. */
 export function usePhones(enabled: boolean) {
   return useApiQuery({
     ...machinesQuery("personal"),

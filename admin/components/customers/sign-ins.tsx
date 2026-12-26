@@ -1,6 +1,7 @@
 "use client"
 
 import { ProhibitIcon, SignOutIcon } from "@phosphor-icons/react"
+import { AppKindIcon } from "@/components/app-kind-icon"
 import { BlockIPDialog } from "@/components/abuse/block-dialogs"
 import { ActionDialog } from "@/components/action-dialog"
 import { CursorTable } from "@/components/cursor-table"
@@ -15,7 +16,7 @@ import { useCursorList } from "@/lib/paging"
 type Session = Schemas["OperatorCustomerSession"]
 const kinds: Record<Session["kind"], string> = {
   browser: "Browser",
-  app: "Phone app",
+  app: "App",
   cli: "pb on a computer",
   machine: "A machine’s own sign-in",
 }
@@ -40,7 +41,12 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
             {
               header: "Kind",
               className: "hidden w-56 md:table-cell",
-              cell: (s) => [kinds[s.kind], s.os && formatPlatform(s.os)].filter(Boolean).join(", "),
+              cell: (s) => (
+                <span className="inline-flex items-center gap-1.5">
+                  {s.kind === "app" && <AppKindIcon />}
+                  {[kinds[s.kind], s.os && formatPlatform(s.os)].filter(Boolean).join(", ")}
+                </span>
+              ),
             },
             { header: "Last used", className: "w-36", cell: (s) => <Time iso={s.used_at} relative /> },
             {

@@ -569,7 +569,7 @@ func stepName(area string) string {
 	case "terminal":
 		return "Opening the terminal"
 	case "phones":
-		return "Loading your phones"
+		return "Loading your app machines"
 	case "files":
 		return "Sending the files"
 	case "inbox":

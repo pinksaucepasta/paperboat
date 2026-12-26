@@ -329,10 +329,10 @@ works, it is the server's own.
 
 A new domain needs the two DNS records its panel shows, also when the server could write to that zone itself: a CNAME at
 `_paperboat.<domain>` that proves control, and `*.<domain>` to `127.100.0.1`. The server checks them like a workspace's
-domain. Once they are there, computers and phones pick the domain up by themselves; nothing is installed again. Nobody can
+domain. Once they are there, computers and app machines pick the domain up by themselves; nothing is installed again. Nobody can
 add a domain at or under one of these to a workspace, and one that a workspace has verified cannot be added here.
 
-A phone that signs in to a server of your own uses the domains under that server's own registrable domain and the one official
+The Paperboat app that signs in to a server of your own uses the domains under that server's own registrable domain and the one official
 servers share by default. It says so when the server uses another one.
 
 ## Backups

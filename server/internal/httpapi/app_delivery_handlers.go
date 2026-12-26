@@ -59,11 +59,11 @@ func appSetDevice(service *usermachines.Service) http.HandlerFunc {
 		case err == nil:
 			w.WriteHeader(http.StatusNoContent)
 		case errors.Is(err, usermachines.ErrNotFound):
-			writeError(w, r, http.StatusNotFound, "app_not_found", "That phone is not signed in to this account.")
+			writeError(w, r, http.StatusNotFound, "app_not_found", "That app machine is not signed in to this account.")
 		case errors.Is(err, usermachines.ErrInvalidPhoneDevice):
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "model, os_version and app_version are short texts without line breaks; push_address is an address of Google's push service.")
 		default:
-			writeError(w, r, http.StatusInternalServerError, "apps_unavailable", "What this phone runs on could not be saved. Retry.", err)
+			writeError(w, r, http.StatusInternalServerError, "apps_unavailable", "The app's device and OS could not be saved. Retry.", err)
 		}
 	}
 }
@@ -227,7 +227,7 @@ func writeAppDeliveryError(w http.ResponseWriter, r *http.Request, err error) bo
 	case errors.Is(err, usermachines.ErrMachineCapabilityUnavailable):
 		writeError(w, r, http.StatusConflict, "machine_capability_unavailable", "This machine does not receive files, so it cannot hold them for the app. Turn on receiving files on it.")
 	case errors.Is(err, teaminbox.ErrHoldRefused):
-		writeError(w, r, http.StatusConflict, "hold_not_allowed", "Your team’s access rules don’t allow this machine to hold files for your phone. Send from one of your own machines.")
+		writeError(w, r, http.StatusConflict, "hold_not_allowed", "Your team’s access rules don’t allow this machine to hold files for an app machine. Send from one of your own machines.")
 	case errors.Is(err, usermachines.ErrMachineOffline):
 		writeError(w, r, http.StatusConflict, "machine_offline", "The machine holding the files is offline.")
 	default:

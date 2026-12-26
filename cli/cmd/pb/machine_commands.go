@@ -70,7 +70,7 @@ func machineListCommand() *cobra.Command {
 			}
 			total = len(machines)
 			machines = machines[:min(total, maxItems)]
-			fmt.Fprintln(command.ErrOrStderr(), "Couldn't refresh; showing the last known state. Phones are not listed.")
+			fmt.Fprintln(command.ErrOrStderr(), "Couldn't refresh; showing the last known state. App machines are not listed.")
 		}
 		if len(tags) > 1 {
 			if machines, err = machineTagFilter(command, machines); err != nil {

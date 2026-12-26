@@ -4,7 +4,7 @@ List your machines (short for pb machine list)
 
 ### Synopsis
 
-The same as pb machine list. List your machines, phones included, online ones first, one per line: name,
+The same as pb machine list. List your machines and app machines, online ones first, one per line: name,
 state, when it was last seen and its system. Owner, tags and what you may do show when they differ between
 machines; --wide always shows them, with the IDs. Filter with --tag (repeat it to require several tags),
 --owner, --q and --state. The list stops at --limit unless you pass --all, and says how many

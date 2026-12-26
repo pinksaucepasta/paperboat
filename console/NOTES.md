@@ -315,7 +315,7 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
 - **TCP / UDP**: "Both" is one tunnel with `udp_origin` beside its TCP `origin`, on one public port. Its address is
   the region's name and the port, given by the server when it is created, so many tunnels share the host name
   (`default_hostname` of `GET /v1/regions/own`). Address is asked only where the workspace has a domain that can stand in front. Anyone with the address can connect: private use needs no tunnel. Where the plan has no public
-  ports, the tab shows the machine's private address (`assigned_ip`, and the same x.y as 100.127.x.y on a phone) instead of a form.
+  ports, the tab shows the machine's private address (`assigned_ip`, and the same x.y as 100.127.x.y on an app machine) instead of a form.
 - **"Only me"** covers a private link and a Free workspace's public one, which is closed to everyone else too (`linkAudience`).
   Choosing it always asks for `private`, so the link stays closed after an upgrade. A team's private link without a list
   is not that: "Its owner, and whoever an access rule allows" (`open_to_access_rules`).
@@ -333,7 +333,7 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   (`components/files/folder-rows.ts`), one level per question to the machine, refreshed like the Inbox. Every file and folder
   at any depth has its own id that every call takes, so a nested one is downloaded, shared, sent and deleted like a
   top-level one. A ticked folder stands for all it holds (`lib/inbox-selection.ts`). A folder downloads as a zip.
-  A folder goes to a phone as it does to a computer: uploaded as a tar marked as a directory, with Linux's naming rules.
+  A folder goes to an app machine as it does to a computer: uploaded as a tar marked as a directory, with Linux's naming rules.
 - **Share a file (drop.new-style) lives on the Files page.**
   Files has "Share a file" next to Send files and "Share link…" in each Inbox row's menu (`components/files/share-dialog.tsx`,
   one dialog for both); the links are temporary tunnels, so Tunnels keeps listing them. The server stays out of the file's
@@ -376,12 +376,12 @@ end-to-end encrypted channel (`lib/terminal/machine-channel.ts`; the contract is
 The server can still ask a machine for one Inbox file's size (the limit of a share link) and ask it to hold one for the app.
 
 **Sending files is one dialog** (`SendFilesDialog`; destinations in `components/files/destinations.tsx`) for the Files page,
-files dropped on it, an Inbox file's "Send to…", and a phone's row and page. Its one list holds every machine, phones
+files dropped on it, an Inbox file's "Send to…", and an app machine's row and page. Its one list holds every machine, app machines
 included; what can't be sent to now is listed with the reason. Tags above the list and the search narrow it (two tags: machines with
 both) and "Add all" adds what is left. Each machine is its own send, a few at a time (`lib/send-many.ts`); files are hashed once. To a machine, files go over the terminal's encrypted
 browser connection, not the server: `lib/terminal/inbox-upload.ts` opens a shell session per machine only to carry them, uploads
-through `FilePasteUploader` and closes the session (it counts toward the plan's browser-terminal limit). A phone never listens, so a
-machine holds its files until the app collects them: the page's machine or the first that can, changeable as "Held on". The phone
+through `FilePasteUploader` and closes the session (it counts toward the plan's browser-terminal limit). An app machine never listens, so a
+machine holds its files until the app collects them: the page's machine or the first that can, changeable as "Held on". The app machine
 may be closed. The upload ends with `POST /v1/apps/{app_id}/deliveries/{id}/held`, which makes the delivery last as long as
 machines keep transfers (7 days) instead of 30 minutes. A file already in an Inbox is held by its own machine
 (`POST /v1/machines/{id}/inbox/{file_id}/send`); to another machine that machine sends it itself (`inbox-send` on the machine

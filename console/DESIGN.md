@@ -5,10 +5,9 @@ fast, obvious. These rules come from product review; follow them for every new s
 
 ## Words
 
-- The product object is a **machine** (as in the API and the Go code), never "device", and a phone or TV signed in with the
-  Paperboat app is one too: one **Machines** list, one Machine ID. Each row offers only what that machine can do. A row's
+- The product object is a **machine** (as in the API and the Go code), never "device", and the Paperboat app on a phone, tablet or TV is one too: one **Machines** list, one Machine ID. Each row offers only what that machine can do. A row's
   main action is a button beside its "…" menu, in the same place for every kind: "New terminal" on a computer, "Send
-  files" on a phone that receives files. "Device" stays only for the sign-in device code, other products' own words, and
+  files" on an app machine that receives files. "Device" stays only for the sign-in device code, other products' own words, and
   a **device on a machine's network** (a NAS, a printer) that has no Paperboat: in Services it is never called a host.
 - No filler: no taglines, no explanatory paragraphs, no decorative badges or pills. A shadcn
   `Badge` (`variant="outline"`, muted text, normal weight) is fine for a short state label on a
@@ -130,7 +129,7 @@ line box's spacing differs by font and browser (Safari sits about 1px off Chrome
 - A trimmed text that can overflow uses `truncate-x`, not `truncate`; `overflow: hidden` would cut
   off descenders that now hang outside its box.
 - A status dot sits on the middle of the letters it is beside. Centred in the row that is a capital's ("Online"); beside a
-  machine's name, always lowercase, `StatusDot` takes `letters="small"`, and in a list that mixes machines with phones
+  machine's name, always lowercase, `StatusDot` takes `letters="small"`, and in a list that mixes machines with app machines
   ("Pixel 9") `letters="mixed"`, one line between the two. Set it in the text's own font size.
   `scripts/check-status-dots.mjs` measures the rendered pixels.
 - A row holding trimmed text gets a fixed height, `h-[1lh]`, and every text in it is trimmed.

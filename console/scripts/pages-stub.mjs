@@ -119,12 +119,12 @@ const machines = [
   machine("m3", "build-runner", "linux", true),
   machine("m4", "old-thinkpad", "windows", false),
 ]
-/** A phone signed in with the app: a machine of the same list. */
+/** An app machine: one machine running the Paperboat app, listed with the computers. */
 const phone = machine("m5", "Pixel 9", "android", true, {
   device_type: "phone",
   device_type_detected: "phone",
   assigned_ip: undefined,
-  phone: {
+  app: {
     model: "Google Pixel 9",
     os_version: "16",
     app_version: "0.9.0",
@@ -1118,9 +1118,9 @@ function answer(path, url, scenario, wrote) {
       }
     case "machines/overview":
       return {
-        machine_count: own.filter((row) => !row.phone).length,
+        machine_count: own.filter((row) => !row.app).length,
         machine_limit: 100,
-        available_machines: own.filter((row) => row.online && !row.phone).length,
+        available_machines: own.filter((row) => row.online && !row.app).length,
         bootstrap_command: "curl -fsSL https://get.example.test | sh",
       }
     case "machines/summary": {
@@ -1131,8 +1131,14 @@ function answer(path, url, scenario, wrote) {
         total,
         by_state: { online, offline: total - online, pending: 0 },
         by_platform: many
-          ? { linux: 3000, macos: 96, windows: 1000, android: 0 }
-          : { linux: on("linux"), macos: on("darwin"), windows: on("windows"), android: on("android") },
+          ? { linux: 3000, macos: 96, windows: 1000, android: 0, app: 0 }
+          : {
+              linux: on("linux"),
+              macos: on("darwin"),
+              windows: on("windows"),
+              android: on("android"),
+              app: on("android"),
+            },
       }
     }
     // What runs first, as server/internal/httpapi/publication_handlers.go lists it; `lifetime` narrows it to one kind.
@@ -1594,6 +1600,16 @@ function answer(path, url, scenario, wrote) {
           expires_at: ahead(9 * minute),
           created_at: ago(minute),
         }
+  if ((m = path.match(/^machine-enrollments\/([^/]+)$/)))
+    return named("MachineEnrollment", {
+      id: m[1],
+      operation_id: "op_enr_stub",
+      state: "awaiting_bootstrap",
+      generation: 1,
+      expires_at: ahead(15 * minute),
+      created_at: ago(minute),
+      updated_at: ago(minute),
+    })
   return wrote ? {} : answerFor(path)
 }
 
@@ -1619,6 +1635,21 @@ const cidr = (entry) => (entry.includes("/") ? entry : `${entry}/32`)
 /** What a page's own actions change, kept in memory: the check scripts read it back. Undefined: not a known write. */
 function change(method, path, body) {
   let m
+  if (method === "POST" && path === "machine-enrollments") {
+    return named("MachineEnrollmentStart", {
+      id: "enr_stub",
+      operation_id: "op_enr_stub",
+      state: "awaiting_bootstrap",
+      generation: 1,
+      bootstrap_token: "stub-token",
+      bootstrap_command: "curl -fsSL https://get.example.test | PB_TOKEN='stub-token' sh",
+      server_url: "https://api.example.test",
+      expires_at: ahead(15 * minute),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+  }
+  if (method === "POST" && path.match(/^machine-enrollments\/[^/]+\/cancel$/)) return {}
   if (method === "POST" && path === "tunnels" && body.lease) {
     const created = temporary(`new${state.temporaries.length}`, `fresh-breeze-${state.temporaries.length}`, {
       created_by_host_id: body.lease.owner_machine_id,

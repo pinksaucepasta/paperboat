@@ -221,9 +221,9 @@ void main() {
     expect(find.text('100.127.0.1'), findsNothing);
     await openSettings(tester);
     expect(find.text('100.127.0.1'), findsOneWidget);
-    await tester.tap(find.byTooltip('Copy phone IP'));
+    await tester.tap(find.byTooltip('Copy app IP'));
     await settle(tester);
-    expect(find.text('Phone IP copied'), findsOneWidget);
+    expect(find.text('App IP copied'), findsOneWidget);
   });
 
   testWidgets('This phone can be renamed from Settings', (tester) async {

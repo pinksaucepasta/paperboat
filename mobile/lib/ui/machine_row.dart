@@ -19,7 +19,7 @@ enum MachineAction {
   changeIcon('Change icon'),
   copyAddress('Copy address'),
   copyComputerIp('Copy computer IP'),
-  copyPhoneIp('Copy phone IP');
+  copyPhoneIp('Copy app IP');
 
   const MachineAction(this.label);
 

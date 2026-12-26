@@ -17,13 +17,13 @@ files on it (pb policy explain). Sending to this computer copies into its own In
 
 Repeat --to to send to several machines. tag:<name> stands for every machine of the workspace with
 that tag, tag:<name>+<name> for the machines that have all of these tags, and all for every machine
-of the workspace; machines that take no files from you, phones and this computer are left out of
+of the workspace; machines that take no files from you, app machines and this computer are left out of
 them. Each machine gets the files once, however often it is named, as an ordinary send of its own:
 one that fails does not stop the others, each gets one line, and the command exits with an error
 when any failed. --json then lists every machine. In a terminal, more than 10 machines are only sent
 to after you confirm, or with --yes. A machine that is itself named "all" is reached by its ID.
 
-Your phones receive files too, by name or ID, from any machine of yours. A phone whose app is
+Your app machines receive files too, by name or ID, from any machine of yours. An app machine whose app is
 closed gets them when Paperboat is opened on it; the sending machine must be online then.
 
 Files for a computer that is offline, or whose Paperboat is starting, wait on this machine for up
@@ -80,6 +80,6 @@ pb send [path...] [--to <machine>...] [flags]
 * [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb send cancel](pb_send_cancel.md)	 - Take back a waiting send, or with --on cancel a file transfer batch
 * [pb send destination](pb_send_destination.md)	 - Show the default transfer destination
-* [pb send list](pb_send_list.md)	 - List sends that wait for a machine or phone, or with --on the file transfers to one
+* [pb send list](pb_send_list.md)	 - List sends that wait for a machine or app, or with --on the file transfers to one
 * [pb send status](pb_send_status.md)	 - Inspect a waiting send, or with --on a file transfer
 

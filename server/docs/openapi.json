@@ -3352,7 +3352,7 @@
           },
           "push_public_key": {
             "type": "string",
-            "description": "The key a phone app registers with at Google Play services, so that this server can wake it when files wait for it: an uncompressed P-256 public key in base64url."
+            "description": "The key the Paperboat app registers with Google Play services, so that this server can wake it when files wait: an uncompressed P-256 public key in base64url."
           },
           "features": {
             "type": "array",
@@ -5759,7 +5759,7 @@
           },
           "machine_id": {
             "type": "string",
-            "description": "A phone's machine id. It belongs to the app's installation and the account, so it is the same after signing out and in again; a computer gets its id when it enrolls."
+            "description": "An app machine's ID. It belongs to the app's installation and the account, so it is the same after signing out and in again; a computer gets its ID when it enrolls."
           },
           "enrollment": {
             "type": "object",
@@ -14309,7 +14309,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The domains the workspace's machine names work under, all at the same time: <machine>.<domain>, on its own computers and phones. Show the first one. It is the workspace's own domain, else the default of the server's admin, else the server's local_access_base_domain, which is always listed. Only domains whose DNS records are in place are."
+            "description": "The domains the workspace's machine names work under, all at the same time: <machine>.<domain>, on its own computers and app machines. Show the first one. It is the workspace's own domain, else the default of the server's admin, else the server's local_access_base_domain, which is always listed. Only domains whose DNS records are in place are."
           },
           "default_access": {
             "type": "object",
@@ -16044,10 +16044,10 @@
             "type": "boolean",
             "description": "A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node)."
           },
-          "phone": {
+          "app": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Present on a phone, and only there: the Paperboat app on it receives files and hosts no terminal, command, port or tunnel. Every route that needs one of those answers 409 machine_is_a_phone for a phone of the caller's account.",
+            "description": "Present only on a machine running the Paperboat app: the app receives files and hosts no terminal, command, port or tunnel. Every route that needs one of those answers 409 machine_is_an_app for an app machine of the caller's account.",
             "required": [
               "signed_in_at",
               "waiting_files",
@@ -17396,7 +17396,7 @@
           "terminal_theme": {
             "type": "string",
             "pattern": "^[a-z0-9-]{1,40}$",
-            "description": "The account's default terminal theme: a theme's id, or automatic (Paperboat Dark or Light to suit the console's or app's appearance). A browser or phone with a choice of its own shows that instead; one that does not have the theme shows automatic."
+            "description": "The account's default terminal theme: a theme's id, or automatic (Paperboat Dark or Light to suit the console's or app's appearance). A browser or Paperboat app with a choice of its own shows that instead; one that does not have the theme shows automatic."
           }
         }
       },
@@ -17475,7 +17475,7 @@
               "tunnels",
               "private"
             ],
-            "description": "tunnels: public names of tunnels. private: private names of the workspace's machines, answered only by its own computers and phones."
+            "description": "tunnels: public names of tunnels. private: private names of the workspace's machines, answered only by its own computers and app machines."
           },
           "state": {
             "type": "string",
@@ -17608,7 +17608,7 @@
                   "failed",
                   "not_applicable"
                 ],
-                "description": "not_applicable: a private domain; each computer and phone makes its own certificate."
+                "description": "not_applicable: a private domain; each computer and app machine makes its own certificate."
               },
               "expires_at": {
                 "type": "string",
@@ -22702,9 +22702,9 @@
                           "request_id": {
                             "type": "string"
                           },
-                          "phone_id": {
+                          "app_id": {
                             "type": "string",
-                            "description": "The phone request_id waits for: the machine names the files it keeps, and there is nothing sealed to open."
+                            "description": "The app machine waiting for this delivery; its sending machine names the files it keeps, and there is nothing sealed to open."
                           },
                           "manifest_digest": {
                             "type": "string"
@@ -23780,7 +23780,7 @@
           "client": {
             "type": "string",
             "maxLength": 200,
-            "description": "Browser and system, or pb and the phone app by name."
+            "description": "Browser and system, or pb and the Paperboat app by name."
           },
           "address": {
             "type": "string",
@@ -36197,9 +36197,11 @@
                 "linux",
                 "macos",
                 "windows",
-                "android"
+                "android",
+                "app"
               ]
-            }
+            },
+            "description": "Operating system, or app for all Paperboat app platforms."
           },
           {
             "name": "tag",
@@ -36225,7 +36227,7 @@
             "description": "recipe lists only machines paired from a recipe, direct only the others; omitted lists both."
           }
         ],
-        "description": "Computers and phones in one list: online machines first, then offline ones, by name in each. A phone (a signed-in Paperboat app) carries phone, belongs to its account and is listed in that account's personal workspace only."
+        "description": "Computers and app machines in one list: online machines first, then offline ones, by name in each. An app machine (a signed-in Paperboat app) carries app, belongs to its account and is listed in that account's personal workspace only."
       }
     },
     "/v1/machine-enrollments": {
@@ -36566,7 +36568,8 @@
                             "linux",
                             "macos",
                             "windows",
-                            "android"
+                            "android",
+                            "app"
                           ],
                           "properties": {
                             "linux": {
@@ -36582,6 +36585,10 @@
                               "minimum": 0
                             },
                             "android": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "app": {
                               "type": "integer",
                               "minimum": 0
                             }
@@ -36609,7 +36616,7 @@
     "/v1/machines/events": {
       "get": {
         "summary": "Wait for a change to the signed-in person's machine list",
-        "description": "The console holds one long poll per tab. generation is opaque: send back the last one. The answer comes at once when it is missing or no longer current, otherwise when any machine the person can list in any workspace (their own machines and phones, their teams' machines, machines shared with them) goes online or offline, is added, renamed or removed, or changes its update state, or when the list itself changes with a membership or policy, or one of the person's preferences changes, or after 25 seconds with the same generation. It never contains machine data: the client reads the list again. A phone's online state is derived from its last use and does not wake the wait. A browser session holds at most 6 waits at once and an account 24. A session that ended while it waited is answered 401.",
+        "description": "The console holds one long poll per tab. generation is opaque: send back the last one. The answer comes at once when it is missing or no longer current, otherwise when any machine the person can list in any workspace (their own machines and app machines, their teams' machines, machines shared with them) goes online or offline, is added, renamed or removed, or changes its update state, or when the list itself changes with a membership or policy, or one of the person's preferences changes, or after 25 seconds with the same generation. It never contains machine data: the client reads the list again. An app machine's online state is derived from its last use and does not wake the wait. A browser session holds at most 6 waits at once and an account 24. A session that ended while it waited is answered 401.",
         "security": [
           {
             "cookieSession": []
@@ -37029,7 +37036,7 @@
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ],
-        "description": "A computer, or a phone of the account."
+        "description": "A computer or an app machine of the account."
       },
       "patch": {
         "summary": "Rename machine or set its device type",
@@ -37117,7 +37124,7 @@
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ],
-        "description": "A phone's name is shown, never an address: any text without control characters, trimmed, at most 120 bytes. Its device type is fixed."
+        "description": "An app machine's name is shown, never an address: any text without control characters, trimmed, at most 120 bytes. Its device type is fixed."
       },
       "delete": {
         "summary": "Delete machine",
@@ -37150,7 +37157,7 @@
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ],
-        "description": "Removing a phone signs it out at once and forgets the files waiting for it; a bearer needs clients:revoke for that."
+        "description": "Removing an app machine signs out the Paperboat app at once and forgets the files waiting for it; a bearer needs clients:revoke for that."
       }
     },
     "/v1/machines/{machine_id}/update-status": {
@@ -38603,8 +38610,8 @@
     "/v1/apps/{app_id}/deliveries/{delivery_id}": {
       "delete": {
         "operationId": "cancel_app_delivery",
-        "summary": "Cancel a send that waits for a phone",
-        "description": "Forgets a delivery the phone has not collected; the machine that keeps its files deletes them. 404 when the phone is not one of the caller's signed-in phones, or nothing of that id waits for it.",
+        "summary": "Cancel a send that waits for an app machine",
+        "description": "Forgets a delivery the Paperboat app has not collected; the machine that keeps its files deletes them. 404 when the app machine is not one of the caller's signed-in app machines, or nothing of that ID waits for it.",
         "security": [
           {
             "cookieSession": []
@@ -38720,7 +38727,7 @@
     "/v1/apps/{app_id}/device": {
       "put": {
         "operationId": "set_app_device",
-        "summary": "Report what the calling phone runs on",
+        "summary": "Report the calling app's device and OS",
         "description": "The Paperboat app sends this for its own machine each time it starts; machine lists and pages show it. 404 for any other session.",
         "security": [
           {
@@ -38773,7 +38780,7 @@
                   "push_address": {
                     "type": "string",
                     "maxLength": 1024,
-                    "description": "Where the server wakes this phone when files wait for it and its app is closed: the Web Push address Google Play services gave the app for push_public_key (GET /v1/client-configuration). It starts with https://fcm.googleapis.com/fcm/send/. Left out, the one reported before stays."
+                    "description": "Where the server wakes this app when files wait and it is closed: the Web Push address Google Play services gave the app for push_public_key (GET /v1/client-configuration). It starts with https://fcm.googleapis.com/fcm/send/. Left out, the one reported before stays."
                   }
                 }
               }
@@ -60221,7 +60228,7 @@
       "get": {
         "operationId": "get_v1_search",
         "summary": "Search everything the reader can open in a workspace",
-        "description": "One search across machines (phones too), running terminals, active tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.",
+        "description": "One search across machines (including app machines), running terminals, active tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.",
         "security": [
           {
             "cookieSession": []
@@ -78734,7 +78741,7 @@
       "post": {
         "operationId": "post_v1_admin_private_domains",
         "summary": "Add a private access domain for every workspace",
-        "description": "purpose must be private. It works once its DNS records are in place; computers and phones pick it up by themselves. Error codes: domain_reserved, domain_conflict, too_many_private_domains.",
+        "description": "purpose must be private. It works once its DNS records are in place; computers and app machines pick it up by themselves. Error codes: domain_reserved, domain_conflict, too_many_private_domains.",
         "security": [
           {
             "operatorCookie": [],

@@ -459,7 +459,7 @@ func machineItems(ctx context.Context, view homeView) []selector.Item {
 	for _, machine := range machines {
 		items = append(items, selector.Item{
 			ID: "machine:" + machine.ID, Title: machineDisplayTitle(machine, view.currentMachine),
-			Description: preferenceDetails(ctx, "machines", map[string]string{"status": machineAvailabilityLabel(machine), "platform": platformLabel(machine.Platform), "id": machine.ID}),
+			Description: preferenceDetails(ctx, "machines", map[string]string{"status": machineAvailabilityLabel(machine), "platform": machineSystemLabel(machine), "id": machine.ID}),
 			Search:      "machine connect terminal " + machine.ID + " " + machine.WorkspaceRoot, Favorite: view.favorites.IsFavorite("machine", machine.ID),
 		})
 	}
@@ -478,6 +478,13 @@ func platformLabel(platform string) string {
 		return "Android"
 	}
 	return platform
+}
+
+func machineSystemLabel(machine api.UserMachine) string {
+	if machine.Phone != nil {
+		return "App"
+	}
+	return platformLabel(machine.Platform)
 }
 
 func sortMachinesForDisplay(machines []api.UserMachine, favorites favoriteSet, currentMachineID string) {

@@ -191,7 +191,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb send destination](pb_send_destination.md) | Show the default transfer destination |
 | [pb send destination clear](pb_send_destination_clear.md) | Clear the default transfer destination |
 | [pb send destination set](pb_send_destination_set.md) | Set the default transfer destination |
-| [pb send list](pb_send_list.md) | List sends that wait for a machine or phone, or with --on the file transfers to one |
+| [pb send list](pb_send_list.md) | List sends that wait for a machine or app, or with --on the file transfers to one |
 | [pb send status](pb_send_status.md) | Inspect a waiting send, or with --on a file transfer |
 | [pb service](pb_service.md) | Publish Services: names for ports and LAN hosts of a machine |
 | [pb service hosts](pb_service_hosts.md) | Show the hosts of a published subnet and their addresses |

@@ -57,7 +57,7 @@ func (c *Client) FindPhone(ctx context.Context, requested string) (*UserMachine,
 		for i, phone := range named {
 			ids[i] = phone.ID
 		}
-		return nil, &APIError{Status: http.StatusConflict, Code: PhoneRefused, Message: fmt.Sprintf("%q names more than one phone (%s); use the machine ID.", requested, strings.Join(ids, ", "))}
+		return nil, &APIError{Status: http.StatusConflict, Code: PhoneRefused, Message: fmt.Sprintf("%q names more than one app machine (%s); use the machine ID.", requested, strings.Join(ids, ", "))}
 	}
 	return &named[0], nil
 }
@@ -99,7 +99,7 @@ func (c *Client) CancelPhoneSend(ctx context.Context, phoneID, deliveryID string
 }
 
 // PhoneRefused is the server's code for asking of a phone what only a computer has.
-const PhoneRefused = "machine_is_a_phone"
+const PhoneRefused = "machine_is_an_app"
 
 // IsPhoneRefusal reports that err is the answer of the server or of PhoneRefusal that a machine is a phone.
 func IsPhoneRefusal(err error) bool {
@@ -109,7 +109,7 @@ func IsPhoneRefusal(err error) bool {
 
 // PhoneRefusal says that a named machine is a phone, for a command that needs a computer.
 func PhoneRefusal(phone UserMachine) error {
-	return &APIError{Status: http.StatusConflict, Code: PhoneRefused, Message: phone.Alias + " is a phone: it has no terminal, commands or ports. Send it files with `pb send <file> --to " + strconv.Quote(phone.Alias) + "`."}
+	return &APIError{Status: http.StatusConflict, Code: PhoneRefused, Message: phone.Alias + " runs the Paperboat app and has no terminal, commands or ports. Send it files with `pb send <file> --to " + strconv.Quote(phone.Alias) + "`."}
 }
 
 // RenamePhone names a phone as typed: unlike a computer's, its name is no hostname.
