@@ -111,7 +111,8 @@ void main() {
       await openPicker(tester, 'nas');
       expect(find.text('Icon for nas'), findsOneWidget);
       expect(find.text('Automatic (Server)'), findsOneWidget);
-      double top(String t) => tester.getTopLeft(find.text(t)).dy;
+      // The picker is the last sheet: the details under it name the OS too.
+      double top(String t) => tester.getTopLeft(find.text(t).last).dy;
       expect(top('Automatic (Server)'), lessThan(top('Laptop')));
       expect(top('Laptop'), lessThan(top('Phone')));
       expect(top('Phone'), lessThan(top('Operating system')));

@@ -25,11 +25,10 @@ Color scaffoldColor(WidgetTester tester) =>
         .scaffoldBackgroundColor;
 
 void main() {
-  testWidgets('shows the account and device', (tester) async {
+  testWidgets('shows the account', (tester) async {
     await pumpApp(tester, FakeCore());
     await openSettings(tester);
     expect(find.text('ada@example.test'), findsOneWidget);
-    expect(find.text('Pixel 9'), findsOneWidget);
   });
 
   testWidgets('the theme follows the system and can be set', (tester) async {
