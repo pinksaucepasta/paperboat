@@ -921,6 +921,7 @@ call_request
 callback
 callback_origin
 callback_url
+callback_urls
 called
 caller
 caller_canceled
@@ -1196,6 +1197,7 @@ claimed_node_id
 claims
 claims_invalid
 class_invalid
+classic
 classify
 clean
 clean_shutdown
@@ -1244,6 +1246,7 @@ client_refresh_redemptions
 client_report
 client_secret
 client_secret_cipher
+client_secret_ciphertext
 client_session
 client_session_touch_interval
 client_starts
@@ -1783,6 +1786,7 @@ default_changed
 default_hostname
 default_inbound_action
 default_lifetime_days
+default_permissions
 default_route
 default_version
 defaults
@@ -2838,8 +2842,15 @@ git_for_windows
 github
 github_account_not_found
 github_accounts
+github_app
+github_app_exists
+github_app_expired
+github_app_in_settings_file
+github_app_not_found
 github_app_not_installed
 github_app_private_key
+github_app_refused
+github_app_unavailable
 github_client_id
 github_client_secret
 github_configured
@@ -2856,6 +2867,13 @@ github_oauth_tokens
 github_reconnect_required
 github_required
 github_scope_denied
+github_token
+github_token_classic
+github_token_many_repositories
+github_token_no_repositories
+github_token_other_repository
+github_token_refused
+github_token_writes
 github_unavailable
 give
 given
@@ -3030,6 +3048,7 @@ home
 home_kept
 home_not_answering
 hook
+hook_attributes
 hop_label
 hop_source_file
 hop_source_line
@@ -3797,6 +3816,7 @@ link_id
 link_incomplete
 link_invalid
 link_local
+link_token
 link_url
 linked
 linking
@@ -5341,6 +5361,8 @@ paths
 pattern
 pause
 paused
+paused_because
+paused_by_plan
 paying
 payload
 payload_too_large
@@ -6226,6 +6248,7 @@ redirect_address
 redirect_loop
 redirect_uri
 redirect_uris
+redirect_url
 redirected
 redirects
 reduction
@@ -6519,6 +6542,7 @@ request_ids
 request_incomplete
 request_limit
 request_match
+request_oauth_on_install
 request_received
 request_sha256
 request_timeout
@@ -7299,6 +7323,7 @@ shorten
 shorter
 shortly
 shorttemp
+should
 show
 shown
 shows
@@ -8285,6 +8310,8 @@ tunnel_id
 tunnel_key
 tunnel_lease_ended
 tunnel_limit_reached
+tunnel_limits
+tunnel_limits_failed
 tunnel_list
 tunnel_log_entries
 tunnel_logs
@@ -8900,6 +8927,7 @@ worker_fence
 worker_fenced
 worker_fleet_snapshot
 worker_generation
+worker_github_token_notices
 worker_id
 worker_installation_certificates
 worker_installation_health
@@ -8941,6 +8969,7 @@ worker_team_retention
 worker_transactional_mail
 worker_tunnel_expiry
 worker_tunnel_leases
+worker_tunnel_limits
 worker_unavailable
 worker_workspace_domains
 workers

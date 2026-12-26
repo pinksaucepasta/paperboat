@@ -411,7 +411,7 @@ func TestTunnelCreateWorkflowHumanOutputIsFinalAndSecretSafe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"Created tunnel workflow (tun_workflow)", "https://123e4567-e89b-42d3-a456-426614174000.tunnels.example.test -> http://127.0.0.1:8080", "Also at: https://app.example.test (certificate: "} {
+	for _, expected := range []string{"Created tunnel workflow (tun_workflow)", "https://123e4567-e89b-42d3-a456-426614174000.tunnels.example.test to http://127.0.0.1:8080", "Also at: https://app.example.test (certificate: "} {
 		if !strings.Contains(stdout, expected) {
 			t.Fatalf("output missing %q: %s", expected, stdout)
 		}

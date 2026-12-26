@@ -636,7 +636,7 @@ func downloadSegment(ctx context.Context, client *nethttp.Client, download teamb
 	}
 	defer response.Body.Close()
 	if response.StatusCode != nethttp.StatusOK {
-		return nil, errors.New("Could not download the recording from the bucket. Check the bucket settings and access, then try again.")
+		return nil, fmt.Errorf("Could not download the recording from the bucket. Check the bucket settings and access, then try again (HTTP %d).", response.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, recording.MaxSegmentFile+1))
 	if err != nil {

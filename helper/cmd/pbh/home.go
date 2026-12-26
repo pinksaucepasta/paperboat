@@ -221,11 +221,16 @@ func home(ctx context.Context, dir string, out io.Writer) error {
 func (a asker) homeAction(ctx context.Context, dir string, v *homeView, action string) error {
 	switch action {
 	case homeApply:
-		return a.applyHere(ctx, "Apply the settings?", nil)
+		if sure, err := a.sureToApply("Apply the settings?", nil); err != nil || !sure {
+			return err
+		}
+		return a.applyHere(ctx)
 	case homeParts:
 		return a.partsMenu(ctx, dir, v)
 	case homeUpdate:
-		if err := updateCommand(ctx, emptyFlags, a.out); err != nil {
+		err := updateCommand(ctx, emptyFlags, a.out)
+		signal.Reset(syscall.SIGHUP) // as after apply: this screen ends with its terminal
+		if err != nil {
 			return err
 		}
 		return goOn(ctx, a.out)
@@ -389,13 +394,20 @@ func (a asker) settingsMenu(ctx context.Context, dir string, file *settings.File
 		selected = chosen
 		switch chosen {
 		case homeApply, saveOnly:
+			if chosen == homeApply {
+				if sure, err := a.sureToApply("Apply the changes?", changed); err != nil && !leftWithEsc(err) {
+					return err
+				} else if !sure {
+					continue // nothing is written yet
+				}
+			}
 			if err := file.Save(settingsPath); err != nil {
 				return withMessage("the settings could not be written to "+settingsPath, err)
 			}
 			if chosen == saveOnly {
 				return nil
 			}
-			return a.applyHere(ctx, "Apply the changes?", changed)
+			return a.applyHere(ctx)
 		case "drop":
 			return nil
 		case "others":
@@ -420,17 +432,18 @@ func (a asker) settingsMenu(ctx context.Context, dir string, file *settings.File
 	}
 }
 
-// applyHere names the changed settings; nil is not known.
-func (a asker) applyHere(ctx context.Context, title string, changed []string) error {
+// sureToApply names the changed settings; nil is not known.
+func (a asker) sureToApply(title string, changed []string) (bool, error) {
 	about := "It usually takes a few minutes. The server keeps answering."
 	if len(changed) > 0 {
 		about = "You changed: " + strings.Join(changed, ", ") + ". " + about
 	}
 	sure, err := a.choose(title, about, "yes", yesOrNo("Apply", "Not now"))
-	if err != nil || sure != "yes" {
-		return err
-	}
-	err = applyOnScreen(ctx, a.out)
+	return err == nil && sure == "yes", err
+}
+
+func (a asker) applyHere(ctx context.Context) error {
+	err := applyOnScreen(ctx, a.out)
 	signal.Reset(syscall.SIGHUP) // apply ignores a closed terminal, this screen ends with it
 	if err != nil {
 		return err

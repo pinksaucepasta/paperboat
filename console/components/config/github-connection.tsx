@@ -6,7 +6,8 @@ import { GithubLogoIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useApiQuery, useWorkspace } from "@/lib/api"
-import { disconnectGitHub, githubLive, githubStatusQuery, useGitHubConnect, type GitHubAccount } from "@/lib/github"
+import { disconnectGitHub, githubLive, githubStatusQuery, type GitHubAccount } from "@/lib/github"
+import { SignInChanged, useConnectGitHub } from "@/components/github/github-token"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { Section } from "@/components/section"
@@ -17,6 +18,7 @@ import { ErrorMessage } from "@/components/error-reference"
 
 /** What an account needs from the person, if anything. */
 function accountState(account: GitHubAccount) {
+  if (account.sign_in_changed) return { broken: true, label: "Not connected", fix: "Connect GitHub" }
   if (account.install_required) return { broken: true, label: "App not installed", fix: "Install app" }
   if (account.reconnect_required) return { broken: true, label: "Access ended", fix: "Reconnect" }
   if (account.missing_scopes.length > 0) return { broken: true, label: "Access missing", fix: "Reconnect" }
@@ -34,9 +36,8 @@ export function GitHubConnection() {
   const team = useWorkspace()?.kind === "team"
   const status = useApiQuery(githubStatusQuery)
   const [disconnecting, setDisconnecting] = useState<GitHubAccount | null>(null)
-  const connect = useGitHubConnect("/config")
-  // Busy from the click until the browser has left for GitHub (success only starts the navigation).
-  const leaving = connect.isPending || connect.isSuccess
+  const connect = useConnectGitHub("/config")
+  const { leaving } = connect
   if (!githubLive) return null
   if (!status.data) {
     const loading = (
@@ -61,14 +62,14 @@ export function GitHubConnection() {
       loading
     )
   }
-  const { accounts } = status.data
+  const { accounts, token_url: byToken } = status.data
   return (
     <Section
       title="GitHub accounts"
       action={
-        <Button variant="outline" size="lg" disabled={leaving} onClick={() => connect.mutate(undefined)}>
+        <Button variant="outline" size="lg" disabled={leaving} onClick={() => connect.start()}>
           <GithubLogoIcon data-icon="inline-start" weight="fill" />
-          {leaving && !connect.variables ? "Opening GitHub…" : "Connect account"}
+          {leaving && !connect.account ? "Opening GitHub…" : "Connect account"}
         </Button>
       }
     >
@@ -76,6 +77,11 @@ export function GitHubConnection() {
         <p className="border-b border-divider py-2 text-sm text-muted-foreground">
           In a team, your own account only picks which repositories you connect. The team keeps them if you leave.
         </p>
+      )}
+      {accounts.some((account) => account.sign_in_changed) && (
+        <SignInChanged byToken={Boolean(byToken)}>
+          Connect your account again to go on syncing. Your repositories and the files on your machines stay.
+        </SignInChanged>
       )}
       {accounts.length === 0 && (
         <p className={`${row} text-muted-foreground`} data-github="disconnected">
@@ -103,8 +109,8 @@ export function GitHubConnection() {
               {state.broken && <span className="truncate text-destructive max-sm:hidden">{state.label}</span>}
             </div>
             {state.broken && (
-              <Button disabled={leaving} onClick={() => connect.mutate(account.id)}>
-                {leaving && connect.variables === account.id ? "Opening GitHub…" : state.fix}
+              <Button disabled={leaving} onClick={() => connect.start(account.id)}>
+                {leaving && connect.account === account.id ? "Opening GitHub…" : state.fix}
               </Button>
             )}
             <Button
@@ -118,17 +124,22 @@ export function GitHubConnection() {
           </div>
         )
       })}
-      {connect.isError && (
+      {connect.error && (
         <p className="py-2 text-sm text-destructive">
           <ErrorMessage error={connect.error} />
         </p>
       )}
+      {connect.dialog}
       {disconnecting && (
         <ConfirmAction
           open
           onOpenChange={(open) => !open && setDisconnecting(null)}
           title={`Disconnect ${disconnecting.login}?`}
-          description="Its repositories can no longer be used for config sync. They stay on GitHub, and your other GitHub accounts are not affected. You can also revoke Paperboat in this account’s GitHub settings, under Applications."
+          description={`Its repositories can no longer be used for config sync. They stay on GitHub, and your other GitHub accounts are not affected. ${
+            byToken
+              ? "Machines may still have the token, so delete it in this account’s GitHub settings too."
+              : "You can also revoke Paperboat in this account’s GitHub settings, under Applications."
+          }`}
           action="Disconnect"
           pending="Disconnecting…"
           mutation={{

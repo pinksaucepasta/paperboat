@@ -26,6 +26,19 @@ const press = (name) => async (p) => {
   await p.getByRole("button", { name, exact: true }).first().click()
   await p.getByRole("dialog").waitFor()
 }
+/** The GitHub section once the app is made. */
+const withGitHubApp = async (p) => {
+  const app = {
+    source: "panel",
+    name: "Paperboat Acme",
+    url: "https://github.example.test/apps/paperboat-acme",
+    people: 3,
+    teams: 1,
+  }
+  await p.route("**/v1/admin/settings/github", (route) => route.fulfill({ json: { data: app } }), { times: 1 })
+  await p.reload()
+  await p.getByRole("link", { name: app.name }).waitFor()
+}
 const toCode = async (p) => {
   await p.getByLabel("Email").fill("root@example.test")
   await p.getByRole("button", { name: "Continue", exact: true }).click()
@@ -204,6 +217,24 @@ export const pages = [
       async (p) => {
         await p.getByRole("switch", { name: "Sign in with a password" }).click()
         await p.getByRole("link", { name: "Show them" }).waitFor()
+      },
+    ],
+    ["selfhost-github", "/settings?tab=github"],
+    [
+      "selfhost-github-make",
+      "/settings?tab=github",
+      async (p) => {
+        await press("Make GitHub App")(p)
+        await p.getByRole("dialog").getByText("3 people and 1 team connected GitHub already.").waitFor()
+      },
+    ],
+    ["selfhost-github-app", "/settings?tab=github", withGitHubApp],
+    [
+      "selfhost-github-remove",
+      "/settings?tab=github",
+      async (p) => {
+        await withGitHubApp(p)
+        await press("Remove")(p)
       },
     ],
     ["selfhost-file", "/settings?tab=file"],

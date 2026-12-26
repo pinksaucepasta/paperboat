@@ -196,6 +196,101 @@ const reports = async (stub, sent) => {
   await page.context().close()
   return text
 }
+// Without a GitHub app an account is connected with an access token: the dialog, a refused token, the list after it, an
+// account whose token ended, and the page pb opens. A team connects its
+// repository with a read-only one.
+try {
+  const said = async (page, text) => (await page.locator("body").innerText()).includes(text)
+  const connect = async (page, token) => {
+    await page.getByLabel("Access token").fill(token)
+    await button(page.getByRole("dialog").last(), /^Connect$/).click()
+  }
+  const page = await open("/config", "personal", "selfhost-nogithub")
+  await button(page, "Connect account").click()
+  const make = page
+    .getByRole("button", { name: "Make a token on GitHub" })
+    .or(page.getByRole("link", { name: "Make a token on GitHub" }))
+  const target = await make.first().getAttribute("href")
+  if (!target?.startsWith("https://github.example.test/settings/personal-access-tokens/new?"))
+    fail("GitHub token", `the button opens ${target}`)
+  if ((await page.getByLabel("Access token").getAttribute("type")) !== "password")
+    fail("GitHub token", "it is readable")
+  await connect(page, "ghp_classic")
+  await page.getByRole("alert").filter({ hasText: "This is a classic token" }).waitFor()
+  await connect(page, "github_pat_fixture")
+  await page.getByRole("dialog").waitFor({ state: "detached" })
+  await page.locator('[data-github="connected"]').filter({ hasText: "lisa-kern" }).waitFor()
+  await button(page, "Connect a repository").click()
+  await page.getByRole("option", { name: "lisa-kern/dotfiles" }).waitFor()
+  await page.context().close()
+
+  const ended = await open("/config", "personal")
+  const row = ended.locator('[data-github="broken"]').filter({ hasText: "kern-studio" })
+  await row.getByText("Access ended").waitFor()
+  await row.getByRole("button", { name: "Reconnect" }).click()
+  await ended.getByLabel("Access token").waitFor()
+  await ended.context().close()
+
+  const team = await open("/config", "acme")
+  await team.getByText("Team repositories").first().waitFor()
+  if (await said(team, "GitHub accounts")) fail("GitHub token", "a team shows GitHub accounts")
+  await button(team, "Paste a new token").click()
+  await team.getByRole("heading", { name: "New token for acme/server-config" }).waitFor()
+  await connect(team, "github_pat_writes")
+  await team.getByRole("alert").filter({ hasText: "This token can change the repository" }).waitFor()
+  await connect(team, "github_pat_fixture")
+  await team.getByRole("dialog").waitFor({ state: "detached" })
+  await button(team, "Connect a repository").click()
+  await team.getByLabel("Access token").waitFor()
+  await team.context().close()
+
+  const keyed = await open("/config", "acme")
+  await keyed.getByRole("button", { name: "Actions for acme/dotfiles" }).click()
+  await keyed.getByRole("menuitem", { name: "Remove" }).click()
+  const tokens = keyed.getByRole("link", { name: "delete its key" })
+  if ((await tokens.getAttribute("href")) !== "https://github.example.test/settings/personal-access-tokens")
+    fail("GitHub token", "removing a repository does not lead to GitHub's tokens")
+  await keyed.context().close()
+  const leaving = await open("/team", "acme")
+  await leaving
+    .getByRole("button", { name: /^Actions for / })
+    .last()
+    .click()
+  await leaving.getByRole("menuitem", { name: "Remove from team" }).click()
+  await leaving.getByText("Their computer has the key to acme/dotfiles, acme/server-config.").waitFor()
+  await leaving.context().close()
+
+  // The server got its GitHub App: what was connected with a token says so, with one button for GitHub.
+  for (const [workspace, row] of [
+    ["personal", '[data-github="broken"]'],
+    ["acme", '[data-team-repository="connected"]'],
+  ]) {
+    const changed = await open("/config", workspace, "selfhost-newapp")
+    await changed.getByText("This server now signs in to GitHub.").first().waitFor()
+    await Promise.all([
+      changed.waitForRequest((request) => new URL(request.url()).host === "github.example.test"),
+      changed.locator(row).first().getByRole("button", { name: "Connect GitHub" }).click(),
+    ])
+    await changed.context().close()
+  }
+
+  // Back from GitHub it goes on with the team's repository by itself, or says why it could not.
+  const onward = await open("/github/callback?code=ok&state=s", "acme", "selfhost-newapp")
+  await onward.getByText("The team’s repository acme/dotfiles is connected again.").waitFor()
+  await onward.context().close()
+  const refused = await open("/github/callback?code=invisible&state=s", "acme", "selfhost-newapp")
+  await refused.getByRole("heading", { name: "acme/server-config is not connected yet" }).waitFor()
+  await refused.getByText("GitHub does not give the Paperboat app access to this repository.").waitFor()
+  await refused.context().close()
+
+  const pb = await open("/github/connect?link=link_1#fixture", "personal")
+  await button(pb, "Approve").click()
+  await connect(pb, "github_pat_fixture")
+  await pb.getByRole("heading", { name: "GitHub connected" }).waitFor()
+  await pb.context().close()
+} catch (error) {
+  fail("GitHub token", error.message.split("\n")[0])
+}
 // "From recipes" has one column more than "Machines": every machine's name still shows whole.
 try {
   const page = await open("/?tab=recipes", "personal")
