@@ -176,10 +176,12 @@ export function RegionPage({ id }: { id?: string }) {
           onClose={() => setDialog(undefined)}
         />
       )}
-      {region && dialog === "code" && (
+      {region && all.data && dialog === "code" && (
         <UseSharedNode
           scope={scope}
           title={`Add node to ${region.name}`}
+          region={region}
+          servers={all.data}
           into={(accept) => accept(region.id)}
           close={() => setDialog(undefined)}
         />

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 type nodeUser struct {
 	account, machine, domain string
 	region                   string // where it has the node; the two call it differently
+	auth                     *mxAuth
 	api                      e2eAPI
 	tcp, udp                 int
 }
@@ -40,8 +42,8 @@ func TestE2ETwoAccountsOneNode(t *testing.T) {
 	lisa := &nodeUser{account: "usr_e2e2", machine: "e2e-d", domain: "b-domain.example.net", region: "cabin"}
 	both := []*nodeUser{bob, lisa}
 	e := startE2E(t, []string{bob.machine, lisa.machine})
-	bob.api = e.apiOf(&mxAuth{session: e2eSession, csrf: e2eCSRF})
-	lisa.api = e.apiOf(&mxAuth{session: e2eSession + "-2", csrf: e2eCSRF + "-2"})
+	bob.auth, lisa.auth = &mxAuth{session: e2eSession, csrf: e2eCSRF}, &mxAuth{session: e2eSession + "-2", csrf: e2eCSRF + "-2"}
+	bob.api, lisa.api = e.apiOf(bob.auth), e.apiOf(lisa.auth)
 	database, err := db.Open(config.Database{Driver: "postgres", DSN: os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")})
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +67,15 @@ func TestE2ETwoAccountsOneNode(t *testing.T) {
 		return err
 	})
 	e.step("the other one adds it with a code", func() error {
+		// Bob's own name for it, and when he added it: neither may reach Lisa by any answer.
+		for _, table := range []string{"selfhost_servers", "selfhost_installations"} {
+			if err := exec(`UPDATE paperboat.`+table+` SET created_at=$2::timestamptz WHERE server_id=$1`, server, bobsDay); err != nil {
+				return err
+			}
+		}
+		if _, err := bob.api(http.MethodPatch, "/v1/selfhost/servers/"+server, map[string]any{"name": bobsName}); err != nil {
+			return err
+		}
 		made, err := bob.api(http.MethodPost, "/v1/selfhost/servers/"+server+"/share-code", nil)
 		if err != nil {
 			return err
@@ -72,12 +83,13 @@ func TestE2ETwoAccountsOneNode(t *testing.T) {
 		if _, err = lisa.api(http.MethodPost, "/v1/selfhost/regions", map[string]any{"name": "Cabin", "id": lisa.region}); err != nil {
 			return err
 		}
-		added, err := lisa.api(http.MethodPost, "/v1/selfhost/shared-servers", map[string]any{"code": made["code"], "region": lisa.region})
-		if err == nil && (added["region"] != lisa.region || added["id"] != "cabin-1") {
-			err = fmt.Errorf("it has the node as %v in %v", added["id"], added["region"])
+		added, err := lisa.api(http.MethodPost, "/v1/selfhost/shared-servers", map[string]any{"code": made["code"], "region": lisa.region, "node_id": "1", "name": "Cabin 1"})
+		if err == nil && (added["region"] != lisa.region || added["id"] != "cabin-1" || added["name"] != "Cabin 1") {
+			err = fmt.Errorf("it has the node as %v, %v, in %v", added["name"], added["id"], added["region"])
 		}
 		return err
 	})
+	e.step("nothing the other one reads has the first one's name for it", func() error { return e.namedForEach(bob, lisa, server) })
 	e.step("the node was reached from outside", func() error {
 		return waitFor(2*time.Minute, func() error {
 			var reached bool
@@ -139,6 +151,7 @@ func TestE2ETwoAccountsOneNode(t *testing.T) {
 		}
 		return failed
 	})
+	e.step("nor after both used it", func() error { return e.namedForEach(bob, lisa, server) })
 	e.step("each has its own certificate, and its own numbers", func() error {
 		if bob.tcp == lisa.tcp || bob.udp == lisa.udp {
 			return fmt.Errorf("one number for two tunnels: TCP %d %d, UDP %d %d", bob.tcp, lisa.tcp, bob.udp, lisa.udp)
@@ -170,6 +183,49 @@ func TestE2ETwoAccountsOneNode(t *testing.T) {
 		})
 	})
 	e.step("and nothing of the other one changed", func() error { return e.visitOnce(address, lisa) })
+}
+
+const bobsName, bobsDay = "Bobs cellar box", "2020-01-02"
+
+// namedForEach reads what each account can read about the node, over the API and with pb. Lisa never reads Bob's name for it, his
+// region or node ID, when he added it, or anything of his; nor he hers.
+func (e *e2eCore) namedForEach(bob, lisa *nodeUser, server string) error {
+	for _, side := range []struct {
+		u    *nodeUser
+		own  string
+		none []string
+	}{
+		{lisa, "Cabin 1", []string{bobsName, bobsDay, `"home"`, `"home-1"`, bob.account + `"`, bob.domain, bob.machine}},
+		{bob, bobsName, []string{"Cabin 1", `"cabin"`, `"cabin-1"`, lisa.account, lisa.domain, lisa.machine}},
+	} {
+		u := side.u
+		read := map[string]string{}
+		for _, path := range []string{"/v1/selfhost/servers", "/v1/selfhost/servers/" + server, "/v1/selfhost/installations", "/v1/selfhost/regions", "/v1/regions/own", "/v1/activity", "/v1/announcements"} {
+			status, raw, err := e.rawAs(u.auth, http.MethodGet, path, "")
+			if err != nil || status != http.StatusOK {
+				return fmt.Errorf("%s reads %s: status %d %v", u.account, path, status, err)
+			}
+			read[path] = string(raw)
+		}
+		for _, args := range [][]string{{"relay", "list", "--json"}, {"tunnel", "list", "--json"}, {"doctor", "--json"}} {
+			out, err := e.pbBound(2*time.Minute, u.machine, args...)
+			if err != nil && (args[0] != "doctor" || out == "") { // doctor exits non-zero for a finding; what it printed counts
+				return fmt.Errorf("pb %v of %s: %w", args, u.account, err)
+			}
+			read["pb "+args[0]] = out
+		}
+		if !strings.Contains(read["/v1/selfhost/servers"], side.own) {
+			return fmt.Errorf("%s does not read its own name %q: %s", u.account, side.own, read["/v1/selfhost/servers"])
+		}
+		for from, answer := range read {
+			for _, other := range side.none {
+				if strings.Contains(answer, other) {
+					return fmt.Errorf("%s reads %q in %s: %s", u.account, other, from, answer)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // publishOnNode serves a page and an echo on u's machine and publishes the page as a web and a TCP tunnel and the echo as a UDP one.

@@ -157,7 +157,7 @@ func (s *Service) ListScoped(ctx context.Context, actor string, scope Scope, ope
 // list is ListScoped for an authorized scope.
 func (s *Service) list(ctx context.Context, actor string, scope Scope, operator bool) (out []Installation, returnErr error) {
 	filtered := scope.Kind != ""
-	rows, err := s.database.SQL().QueryContext(ctx, `SELECT i.id,i.node_id,n.endpoint_host,`+installationRegionSQL+`,i.name,i.capability,`+installationWorkspaceSQL+`,i.claim_complete,`+installationReadySQL+`,n.last_heartbeat_at,`+installationDrainSQL+` FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id`+installationMineSQL+` WHERE `+installationListedSQL+` ORDER BY i.name,i.capability,i.id LIMIT 257`, operator, actor, filtered, scope.Kind, scope.ID)
+	rows, err := s.database.SQL().QueryContext(ctx, `SELECT i.id,i.node_id,n.endpoint_host,`+installationRegionSQL+`,`+installationNameSQL+` AS name,i.capability,`+installationWorkspaceSQL+`,i.claim_complete,`+installationReadySQL+`,n.last_heartbeat_at,`+installationDrainSQL+` FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id`+installationMineSQL+` WHERE `+installationListedSQL+` ORDER BY name,i.capability,i.id LIMIT 257`, operator, actor, filtered, scope.Kind, scope.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -222,21 +222,21 @@ func (s *Service) PoolScoped(ctx context.Context, actor, capability string, scop
 	if err = json.Unmarshal(raw, &out.InstallationIDs); err != nil {
 		return out, err
 	}
-	out.Members, err = s.poolMembers(ctx, out.InstallationIDs)
+	out.Members, err = s.poolMembers(ctx, scope, out.InstallationIDs)
 	return out, err
 }
 
-// poolMembers reads the names of a pool's active servers (a pool holds at most 32), in pool order.
-func (s *Service) poolMembers(ctx context.Context, ids []string) ([]PoolMember, error) {
+// poolMembers reads what scope calls the active servers of its pool (a pool holds at most 32), in pool order.
+func (s *Service) poolMembers(ctx context.Context, scope Scope, ids []string) ([]PoolMember, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
 	raw, _ := json.Marshal(ids)
-	rows, err := s.database.SQL().QueryContext(ctx, `SELECT i.id,i.name,coalesce(n.endpoint_host,'')
+	rows, err := s.database.SQL().QueryContext(ctx, `SELECT i.id,coalesce(paperboat.node_name_v1(i.node_id,$2,$3),''),coalesce(n.endpoint_host,'')
 FROM jsonb_array_elements_text($1::jsonb) WITH ORDINALITY AS wanted(id, position)
 JOIN paperboat.selfhost_installations i ON i.id=wanted.id AND i.state='active'
 JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
-ORDER BY wanted.position`, string(raw))
+ORDER BY wanted.position`, string(raw), scope.Kind, scope.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -402,8 +402,8 @@ const installationRemovedEvent = "server.removed"
 // rows are hard-deleted later (retention requires the removal's event).
 func auditServer(ctx context.Context, tx *sql.Tx, event, id, actor string, scope Scope, changes ...audit.Change) error {
 	var node, name, capability, host, addresses string
-	if err := tx.QueryRowContext(ctx, `SELECT i.node_id,i.name,i.capability,n.endpoint_host,coalesce(to_jsonb(i.endpoint_addresses),'[]'::jsonb)::text
-FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.id=$1`, id).Scan(&node, &name, &capability, &host, &addresses); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT i.node_id,coalesce(paperboat.node_name_v1(i.node_id,$2,$3),i.node_id),i.capability,n.endpoint_host,coalesce(to_jsonb(i.endpoint_addresses),'[]'::jsonb)::text
+FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.id=$1`, id, scope.Kind, scope.ID).Scan(&node, &name, &capability, &host, &addresses); err != nil {
 		return err
 	}
 	actorType := audit.ActorUser

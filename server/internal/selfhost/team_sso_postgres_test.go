@@ -88,11 +88,10 @@ func TestATeamsServersAskForItsSSOSignIn(t *testing.T) {
 		"check the ports": func(a string) error { _, err := f.service.CheckServerPorts(ctx, a, scope, server, false); return err },
 		"share a server":  func(a string) error { _, err := f.service.CreateShareCode(ctx, a, scope, server); return err },
 		"see a share code": func(a string) error {
-			_, err := f.service.InspectShareCode(ctx, a, scope, "0000-0000-0000-0000")
-			return err
+			return f.service.InspectShareCode(ctx, a, scope, "0000-0000-0000-0000")
 		},
 		"use a share code": func(a string) error {
-			_, err := f.service.AddSharedServer(ctx, a, scope, "0000-0000-0000-0000", "eu")
+			_, err := f.service.AddSharedServer(ctx, a, scope, "0000-0000-0000-0000", "eu", "1", "Node")
 			return err
 		},
 		"set the pool": func(a string) error {

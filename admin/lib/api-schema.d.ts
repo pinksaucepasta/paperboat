@@ -10273,8 +10273,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * What a share code gives
-         * @description Error codes: share_code_invalid, already_shared.
+         * Check a share code
+         * @description Whether the workspace can use the code, which stays unused. Nothing is said about the node. Error codes: share_code_invalid, already_shared.
          */
         post: operations["post_v1_selfhost_share_codes_inspect"];
         delete?: never;
@@ -10294,7 +10294,7 @@ export interface paths {
         put?: never;
         /**
          * Add a server with a code
-         * @description The workspace has the server from now on, like everyone else who has it, in a region of its own and under a node ID of its own there. Error codes: share_code_invalid, already_shared, region_not_found.
+         * @description The workspace has the server from now on, like everyone else who has it, under a name of its own, in a region of its own and under a node ID of its own there. Error codes: share_code_invalid, already_shared, region_not_found, server_exists, invalid_request.
          */
         post: operations["post_v1_selfhost_shared_servers"];
         delete?: never;
@@ -43299,9 +43299,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: {
-                            node_name: string;
-                        };
+                        data: Record<string, never>;
                     };
                 };
             };
@@ -43332,6 +43330,10 @@ export interface operations {
                     code: string;
                     /** @description The ID of the workspace's own region the server goes into. Whoever made the code has it in a region of theirs. */
                     region: string;
+                    /** @description The node ID as the person types it, without the region, as for a join. */
+                    node_id: string;
+                    /** @description What the workspace calls the node. Others who have it see their own name. */
+                    name: string;
                 };
             };
         };

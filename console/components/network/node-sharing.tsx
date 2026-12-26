@@ -3,10 +3,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { refreshNetwork, type scopeOf } from "@/lib/network"
-import { acceptShareCode, createShareCode, inspectShareCode, type ShareOffer } from "@/lib/node-sharing"
+import { acceptShareCode, createShareCode, inspectShareCode } from "@/lib/node-sharing"
+import { validNodeId, type Server } from "@/lib/selfhost"
 import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
 import { PanelSection } from "@/components/panel-section"
+import { nextNumber } from "@/components/selfhost/add-dialog"
+import { ServerLabelFields } from "@/components/selfhost/server-panel"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
@@ -60,6 +63,8 @@ export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>
 export function UseSharedNode({
   scope,
   title,
+  region,
+  servers = [],
   into,
   ready = true,
   close,
@@ -67,6 +72,9 @@ export function UseSharedNode({
 }: {
   scope: ReturnType<typeof scopeOf>
   title: string
+  /** This account's region the node goes into, which the name and node ID are suggested from. */
+  region: { name: string; node_prefix: string }
+  servers?: Server[]
   /** Called once the person said yes to the node: uses the code with the ID of the region it goes into. */
   into: (accept: (region: string) => Promise<unknown>) => Promise<unknown>
   ready?: boolean
@@ -76,12 +84,23 @@ export function UseSharedNode({
 }) {
   const queryClient = useQueryClient()
   const [code, setCode] = useState("")
-  const [offer, setOffer] = useState<ShareOffer>()
-  const look = useMutation({ mutationFn: () => inspectShareCode(scope, code.trim()), onSuccess: setOffer })
+  const [found, setFound] = useState(false)
+  // Suggested until typed, as in Add node.
+  const [typedName, setName] = useState<string>()
+  const [typedId, setId] = useState<string>()
+  const suggested = nextNumber(region.node_prefix, servers)
+  const name = typedName ?? (region.name && `${region.name} ${suggested}`)
+  const id = typedId ?? String(suggested)
+  const named = Boolean(name.trim()) && validNodeId(region.node_prefix, id)
+  const look = useMutation({
+    mutationFn: () => inspectShareCode(scope, code.trim()),
+    onSuccess: () => setFound(true),
+  })
   const use = useMutation({
-    mutationFn: () => into((region) => acceptShareCode(scope, code.trim(), region)),
+    mutationFn: () =>
+      into((into) => acceptShareCode(scope, code.trim(), { region: into, node_id: id, name: name.trim() })),
     onSuccess: close,
-    onError: () => setOffer(undefined), // back to the fields, where it can be put right
+    onError: () => setFound(false), // back to the fields, where it can be put right
     onSettled: () => refreshNetwork(queryClient),
   })
   const busy = look.isPending || use.isPending
@@ -89,18 +108,18 @@ export function UseSharedNode({
     <Dialog open onOpenChange={(open) => !open && !busy && close()}>
       <DialogContent className="gap-4 text-sm sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{offer ? `Use ${offer.node_name}?` : title}</DialogTitle>
+          <DialogTitle>{found ? "Use this node?" : title}</DialogTitle>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
-            if (offer) return use.mutate()
+            if (found) return use.mutate()
             use.reset()
             look.mutate()
           }}
         >
-          {offer ? (
+          {found ? (
             <p>Anyone who can sign in to this node’s machine can read the web traffic of your tunnels on it.</p>
           ) : (
             <>
@@ -121,6 +140,20 @@ export function UseSharedNode({
                   is: there is nothing to install and no address to enter.
                 </p>
               </Field>
+              <ServerLabelFields
+                nameLabel={children ? "Node name" : undefined}
+                name={name}
+                id={id}
+                prefix={region.node_prefix}
+                onName={(value) => {
+                  use.reset()
+                  setName(value)
+                }}
+                onId={(value) => {
+                  use.reset()
+                  setId(value)
+                }}
+              />
             </>
           )}
           <Failed error={look.error ?? use.error} />
@@ -128,8 +161,8 @@ export function UseSharedNode({
             <Button type="button" size="lg" variant="outline" disabled={busy} onClick={close}>
               Cancel
             </Button>
-            <Button type="submit" size="lg" disabled={!code.trim() || !ready || busy}>
-              {busy ? (offer ? "Using it…" : "Continuing…") : offer ? "Use it" : "Continue"}
+            <Button type="submit" size="lg" disabled={!code.trim() || !named || !ready || busy}>
+              {busy ? (found ? "Using it…" : "Continuing…") : found ? "Use it" : "Continue"}
             </Button>
           </DialogFooter>
         </form>

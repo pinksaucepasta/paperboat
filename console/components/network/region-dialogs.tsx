@@ -107,6 +107,7 @@ export function NewRegionDialog({
       <UseSharedNode
         scope={scope}
         title="Add region with a shared node"
+        region={{ name: name.trim(), node_prefix: id.slice(0, 24).replace(/-+$/, "") || "eu" }}
         ready={ready}
         into={async (accept) => {
           const made = await createRegion(scope, name.trim(), id)

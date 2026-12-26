@@ -247,7 +247,7 @@ export const pages = [
     "region-code",
     "/network/regions",
     all(inDialog("Add region"), press("Enter the code"), async (p) => {
-      await p.getByLabel("Name").fill("Cabin")
+      await p.getByLabel("Name", { exact: true }).fill("Cabin")
       await p.locator("#share-code").fill("Q4M2-7KXA")
     }),
   ],

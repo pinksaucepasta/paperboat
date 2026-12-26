@@ -204,14 +204,13 @@ const api = createServer(async (request, response) => {
   // A code for a node Bob has in his region "eu": no answer names it.
   if (method === "POST" && path === "selfhost/share-codes/inspect")
     return (await read(request)).code === "GOOD-CODE"
-      ? ok(response, { node_name: "Bobs box" })
+      ? ok(response, {})
       : fail(response, 409, "share_code_invalid", "This code does not work.")
   if (method === "POST" && path === "selfhost/shared-servers") {
     const body = await read(request)
     state.posts.code.push(body)
     if (state.posts.code.length === 1) return fail(response, 409, "share_code_invalid", "Somebody was faster.")
-    const n = state.servers.filter((v) => v.region === body.region).length + 1
-    state.servers.push(server(`${body.region}-${n}`, "Bobs box", { region: body.region }))
+    state.servers.push(server(`${body.region}-${body.node_id}`, body.name, { region: body.region }))
     return ok(response, state.servers.at(-1), 201)
   }
   if (method === "POST" && path === "selfhost/joins") {
@@ -644,16 +643,21 @@ try {
   // 12. A code for somebody else's node: a new region of one's own with it, in one dialog, then another into a region that is there.
   await page.getByRole("button", { name: "Add region" }).first().click()
   await dialog.getByRole("button", { name: "Enter the code" }).click()
-  await dialog.getByLabel("Name").fill("Cabin")
+  await dialog.getByLabel("Name", { exact: true }).fill("Cabin")
   const go = dialog.getByRole("button", { name: "Continue" })
   check("code: a region and a code are needed", await go.isDisabled())
   await dialog.getByLabel("Code").fill("BAD")
   await go.click()
   await dialog.getByText("This code does not work.").waitFor(slow)
   await dialog.getByLabel("Code").fill("GOOD-CODE")
+  check(
+    "code: the node's name and ID are suggested from the new region",
+    (await dialog.getByLabel("Node name").inputValue()) === "Cabin 1" &&
+      (await dialog.getByLabel("Node ID").inputValue()) === "1",
+  )
   await screen("14-region-with-code")
   await go.click()
-  await dialog.getByRole("heading", { name: "Use Bobs box?" }).waitFor(slow)
+  await dialog.getByRole("heading", { name: "Use this node?" }).waitFor(slow)
   await screen("15-use-node")
   const created = state.posts.create.length
   check("code: nothing is made before the yes", !state.regions.length)
@@ -662,7 +666,7 @@ try {
   check("code: a refused code leaves no empty region", !state.regions.length)
   check(
     "code: after a refusal the region is still in the form",
-    (await dialog.getByLabel("Name").inputValue()) === "Cabin",
+    (await dialog.getByLabel("Name", { exact: true }).inputValue()) === "Cabin",
   )
   await go.click()
   await dialog.getByRole("button", { name: "Use it" }).click()
@@ -670,17 +674,23 @@ try {
   check(
     "code: the node goes into the new region",
     state.posts.create.length === created + 2 &&
-      JSON.stringify(state.posts.code.at(-1)) === '{"code":"GOOD-CODE","region":"cabin"}',
+      JSON.stringify(state.posts.code.at(-1)) ===
+        '{"code":"GOOD-CODE","region":"cabin","node_id":"1","name":"Cabin 1"}',
     JSON.stringify(state.posts.code),
   )
   await page.locator('tr[data-region="cabin"]:visible').getByRole("link").click()
   await page.waitForURL("**/network/regions/cabin", slow)
-  await card.getByText("Bobs box").first().waitFor(slow)
+  await card.getByText("Cabin 1").first().waitFor(slow)
   await card.getByRole("button", { name: "Add node" }).click()
   await screen("16-add-node")
   await dialog.getByRole("button", { name: "Enter the code" }).click()
   await dialog.getByRole("heading", { name: "Add node to Cabin" }).waitFor()
-  check("code: a region that is there is not asked for", (await dialog.getByLabel("Name").count()) === 0)
+  check("code: a region that is there is not asked for", (await dialog.getByLabel("ID", { exact: true }).count()) === 0)
+  check(
+    "code: the node's name and ID are suggested from the region of the page",
+    (await dialog.getByLabel("Name", { exact: true }).inputValue()) === "Cabin 2" &&
+      (await dialog.getByLabel("Node ID").inputValue()) === "2",
+  )
   await dialog.getByLabel("Code").fill("GOOD-CODE")
   await screen("17-code")
   await go.click()
