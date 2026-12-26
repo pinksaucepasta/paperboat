@@ -190,12 +190,37 @@ BEGIN
  ELSE
   pools := ARRAY(SELECT wanted.kind||':'||wanted.id||':'||coalesce(chosen,'') UNION SELECT 'node:'||u.installation_id
   FROM paperboat.selfhost_node_scopes u WHERE u.installation_id=ANY(policy.installation_ids) AND u.region=chosen
-   AND ((u.scope_kind=wanted.kind AND u.scope_id=wanted.id) OR (wanted.kind='account' AND u.scope_kind='team')) ORDER BY 1); -- also those of a team they left: they may come back
+   AND ((u.scope_kind=wanted.kind AND u.scope_id=wanted.id) OR (wanted.kind='account' AND u.scope_kind='team'
+    AND EXISTS (SELECT 1 FROM paperboat.team_members m WHERE m.team_id=u.scope_id AND m.account_id=wanted.id))) ORDER BY 1); -- also a team they left: they may come back
  END IF;
  IF moved THEN
   PERFORM paperboat.move_public_ports_v1(wanted_tunnel,wanted.kind||':'||wanted.id,pools); -- all its numbers go with it, or none
  END IF;
  RETURN pools;
+END $$;
+-- +goose StatementEnd
+
+-- A person can have a node themselves in one region and through a team in another (node_region_v1). When the one takes the other's place,
+-- the region they chose for their tunnels goes with the node, unless another node still serves the old one or the new one is chosen too.
+-- +goose StatementBegin
+CREATE FUNCTION paperboat.selfhost_follow_region_v1(wanted_node text, wanted_kind text, wanted_id text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+ here text := paperboat.node_region_v1(wanted_node,wanted_kind,wanted_id);
+ served text[];
+ gone text;
+BEGIN
+ SELECT p.installation_ids INTO served FROM paperboat.selfhost_pool_policies p
+  WHERE p.capability='tunnel' AND p.mode='self-hosted-only' AND p.scope_kind=wanted_kind AND p.scope_id=wanted_id
+   AND EXISTS (SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=wanted_node AND i.id=ANY(p.installation_ids));
+ IF served IS NULL OR here IS NULL THEN RETURN; END IF;
+ SELECT r.region INTO gone FROM paperboat.workspace_edge_sets s CROSS JOIN LATERAL unnest(s.regions) WITH ORDINALITY AS r(region,place)
+  WHERE s.mode='self-hosted-only' AND s.scope_kind=wanted_kind AND s.scope_id=wanted_id AND here<>ALL(s.regions)
+   AND NOT EXISTS (SELECT 1 FROM paperboat.selfhost_installations i WHERE i.id=ANY(served) AND i.state='active'
+    AND paperboat.selfhost_node_usable_v1(i.id,wanted_kind,wanted_id) AND paperboat.node_region_v1(i.node_id,wanted_kind,wanted_id)=r.region)
+  ORDER BY r.place LIMIT 1;
+ IF gone IS NOT NULL THEN
+  UPDATE paperboat.workspace_edge_sets SET regions=array_replace(regions,gone,here),generation=generation+1 WHERE scope_kind=wanted_kind AND scope_id=wanted_id;
+ END IF;
 END $$;
 -- +goose StatementEnd
 
@@ -208,9 +233,13 @@ BEGIN
   WHERE i.server_id=wanted_server AND i.capability=wanted_capability AND i.scope_kind<>'global' ORDER BY i.state='active' DESC,i.created_at DESC LIMIT 1;
  IF NOT FOUND THEN RETURN; END IF;
  IF wanted_capability='tunnel' THEN
-  UPDATE paperboat.tunnel_public_ports SET released_at=now() WHERE released_at IS NULL AND owner=wanted_kind||':'||wanted_id AND pool='node:'||left_node.id;
-  DELETE FROM paperboat.selfhost_placements p USING paperboat.tunnels t WHERE p.installation_id=left_node.id AND p.resource_kind='tunnel'
-   AND t.id=p.resource_id AND CASE WHEN wanted_kind='team' THEN t.owner_team_id=wanted_id ELSE t.owner_team_id IS NULL AND t.account_id=wanted_id END;
+  IF paperboat.selfhost_node_usable_v1(left_node.id,wanted_kind,wanted_id) THEN -- through a team: the tunnels stay on it
+   PERFORM paperboat.selfhost_follow_region_v1(left_node.node_id,wanted_kind,wanted_id);
+  ELSE
+   UPDATE paperboat.tunnel_public_ports SET released_at=now() WHERE released_at IS NULL AND owner=wanted_kind||':'||wanted_id AND pool='node:'||left_node.id;
+   DELETE FROM paperboat.selfhost_placements p USING paperboat.tunnels t WHERE p.installation_id=left_node.id AND p.resource_kind='tunnel'
+    AND t.id=p.resource_id AND CASE WHEN wanted_kind='team' THEN t.owner_team_id=wanted_id ELSE t.owner_team_id IS NULL AND t.account_id=wanted_id END;
+  END IF;
   INSERT INTO paperboat.workspace_edge_wakes(scope_kind,scope_id) VALUES(wanted_kind,wanted_id) ON CONFLICT DO NOTHING;
  ELSE
   WITH people AS (SELECT wanted_id AS id WHERE wanted_kind='account'

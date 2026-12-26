@@ -167,6 +167,21 @@ func (s *Service) openShareCode(ctx context.Context, typed string) (offered, []b
 	return o, hash, err
 }
 
+// lockSharer keeps the maker of a code one who may give it until the transaction ends.
+func lockSharer(find finder, o offered) error {
+	err := lockMaker(find, &joining{maker: o.maker, scope: o.by})
+	if err == nil {
+		err = lockTeamWrite(find, o.maker, o.by)
+	}
+	if err == nil && o.by.Kind == "team" {
+		err = find(`SELECT 1 FROM paperboat.teams WHERE team_id=$1 AND NOT suspended`, o.by.ID)
+	}
+	if errors.Is(err, ErrUnauthorized) || errors.Is(err, sql.ErrNoRows) {
+		return ErrShareCode
+	}
+	return err
+}
+
 // InspectShareCode says what a code gives scope, and leaves it unused.
 func (s *Service) InspectShareCode(ctx context.Context, actor string, scope Scope, code string) (ShareOffer, error) {
 	scope, err := s.regionScope(ctx, actor, scope, true)
@@ -201,6 +216,9 @@ func (s *Service) AddSharedServer(ctx context.Context, actor string, scope Scope
 	// lockScope's lock, as in nodeLine: the region is not removed meanwhile, and no two servers get one ID.
 	err = s.database.InTxUnderSessionLock(ctx, scope.lockKey(), scopeLockSeed, func(ctx context.Context, tx *db.Tx) error {
 		if err := requireTeamManager(ctx, tx, actor, scope); err != nil {
+			return err
+		}
+		if err := lockSharer(findTx(ctx, tx), o); err != nil {
 			return err
 		}
 		if err := lockServer(ctx, tx, o.server, o.by); errors.Is(err, ErrServerNotFound) {
@@ -396,6 +414,9 @@ func startUsing(ctx context.Context, tx *db.Tx, node, capability string, scope S
 	if capability == "tunnel" {
 		ws := edgeset.Scope{Kind: scope.Kind, ID: scope.ID}
 		if err := edgeset.LockWorkspace(ctx, tx, ws); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT paperboat.selfhost_follow_region_v1($1,$2,$3)`, node, scope.Kind, scope.ID); err != nil {
 			return err
 		}
 		if err := syncTunnelPool(ctx, tx, ws); err != nil {

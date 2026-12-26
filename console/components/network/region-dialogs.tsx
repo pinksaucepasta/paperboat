@@ -56,7 +56,6 @@ export function NewRegionDialog({
     },
   })
   const [withCode, setWithCode] = useState(false)
-  const [made, setMade] = useState<Region>()
   const wrong = id !== "" && !validRegionId(id)
   const ready = Boolean(name.trim()) && validRegionId(id)
   const fields = (
@@ -109,10 +108,15 @@ export function NewRegionDialog({
         scope={scope}
         title="Add region with a shared node"
         ready={ready}
-        region={async () => {
-          if (made?.id === id) return id // it was made, and the code was refused
-          setMade(await createRegion(scope, name.trim(), id))
-          return id
+        into={async (use) => {
+          const made = await createRegion(scope, name.trim(), id)
+          try {
+            return await use(made.id)
+          } catch (error) {
+            // Without its node the region is not wanted. If the node did get there, the server refuses this.
+            await deleteRegion(scope, made).catch(() => {})
+            throw error
+          }
         }}
         close={onClose}
       >

@@ -60,15 +60,15 @@ export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>
 export function UseSharedNode({
   scope,
   title,
-  region,
+  into,
   ready = true,
   close,
   children,
 }: {
   scope: ReturnType<typeof scopeOf>
   title: string
-  /** The ID of the region it goes into; a new region is made here, once the person said yes to the node. */
-  region: () => Promise<string>
+  /** Called once the person said yes to the node: uses the code with the ID of the region it goes into. */
+  into: (use: (region: string) => Promise<unknown>) => Promise<unknown>
   ready?: boolean
   close: () => void
   /** What is asked beside the code. */
@@ -79,7 +79,7 @@ export function UseSharedNode({
   const [offer, setOffer] = useState<ShareOffer>()
   const look = useMutation({ mutationFn: () => inspectShareCode(scope, code.trim()), onSuccess: setOffer })
   const use = useMutation({
-    mutationFn: async () => acceptShareCode(scope, code.trim(), await region()),
+    mutationFn: () => into((region) => acceptShareCode(scope, code.trim(), region)),
     onSuccess: close,
     onError: () => setOffer(undefined), // back to the fields, where it can be put right
     onSettled: () => refreshNetwork(queryClient),

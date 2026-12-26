@@ -664,6 +664,7 @@ try {
   check("code: nothing is made before the yes", !state.regions.length)
   await dialog.getByRole("button", { name: "Use it" }).click()
   await dialog.getByText("Somebody was faster.").waitFor(slow)
+  check("code: a refused code leaves no empty region", !state.regions.length)
   check(
     "code: after a refusal the region is still in the form",
     (await dialog.getByLabel("Name").inputValue()) === "Cabin",
@@ -672,8 +673,8 @@ try {
   await dialog.getByRole("button", { name: "Use it" }).click()
   await dialog.waitFor({ state: "detached", ...slow })
   check(
-    "code: the region is made once, and the node goes into it",
-    state.posts.create.length === created + 1 &&
+    "code: the node goes into the new region",
+    state.posts.create.length === created + 2 &&
       JSON.stringify(state.posts.code.at(-1)) === '{"code":"GOOD-CODE","region":"cabin"}',
     JSON.stringify(state.posts.code),
   )
