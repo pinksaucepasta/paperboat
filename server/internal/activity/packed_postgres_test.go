@@ -346,8 +346,9 @@ func TestPackedLogAnswersLikeTheRowsOnPostgres(t *testing.T) {
 				if limited := f.pages(ws, own, retention, q, limit); asJSON(t, limited) != asJSON(t, theirs) {
 					t.Fatalf("%s: %s %+v: a limited reader gets %d events, want %d", stage, ws, q, len(limited), len(theirs))
 				}
-				if q == (Query{}) {
+				if q == (Query{}) { // the list leaves out what is written per connection
 					got = f.lists(w.account, w.scope, limit)
+					want = slices.DeleteFunc(want, func(e Event) bool { return e.Action == "machine.access_started" || e.Action == "machine.access_ended" })
 				}
 				if a, b := asJSON(t, got), asJSON(t, want); a != b {
 					at := 0
