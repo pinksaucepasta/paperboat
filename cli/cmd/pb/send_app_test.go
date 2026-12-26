@@ -33,7 +33,7 @@ func TestAPhoneIsFoundByNameAndRefusedInPlainWords(t *testing.T) {
 			}
 			_, err := resolveUserMachine(t.Context(), client, name)
 			message := commandFailureMessage(err, classifyCommandFailure(err))
-			if !api.IsPhoneRefusal(err) || !strings.Contains(message, "My Pixel runs the Paperboat app: it has no terminal, commands or ports.") || !strings.Contains(safeExecError(err), "My Pixel runs the Paperboat app") {
+			if !api.IsPhoneRefusal(err) || !strings.Contains(message, "My Pixel runs the Paperboat app and has no terminal, commands or ports.") || !strings.Contains(safeExecError(err), "My Pixel runs the Paperboat app") {
 				t.Fatalf("a computer named %s = %v, message %q", name, err, message)
 			}
 		}
