@@ -42,7 +42,7 @@ export function RemoveDialog({
     <ActionDialog
       {...control}
       title={`Remove ${label}?`}
-      description={`${machines > 0 ? `${count(machines, "machine still uses", "machines still use")} it and lose it now${only ? "" : ": take it out of service first"}. ` : ""}${only ? `${nothingElse} ` : ""}It can’t come back; add it again as a new node. Afterwards run pbh uninstall on it, or, if the machine runs your server too, take edge and relay out of PAPERBOAT_PARTS and run pbh apply.`}
+      description={`${machines > 0 ? `${count(machines, "machine still uses", "machines still use")} it and lose it now${only ? "" : ": take it out of service first"}. ` : ""}${only ? `${nothingElse} ` : ""}It can’t come back; add it again as a new node. Afterwards run pbh uninstall on it, or, if the machine runs your server too, take node out of PAPERBOAT_PARTS and run pbh apply.`}
       target={server?.server_id ?? nodes[0].id}
       destructive
       reason
