@@ -192,13 +192,13 @@ function TokenTable({
           team && { header: "Owner", className: "hidden w-[18%] lg:table-cell", bar: "w-28", cell: ownerOf },
           {
             header: "Last used",
-            className: "hidden w-36 sm:table-cell",
+            className: "hidden w-36 sm:table-cell xl:w-[15%]",
             bar: "w-20",
             cell: (token) => (token.last_used_at ? <Time iso={token.last_used_at} relative /> : "Never"),
           },
           {
             header: active ? "Expires" : "Ended",
-            className: active ? "w-24 sm:w-32" : "w-44",
+            className: active ? "w-24 sm:w-32 xl:w-[13%]" : "w-44 xl:w-[18%]",
             cellClassName: "whitespace-nowrap",
             bar: "w-20",
             cell: (token) =>

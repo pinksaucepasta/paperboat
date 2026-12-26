@@ -73,7 +73,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
         columns={[
           {
             header: "Time",
-            className: "w-28 sm:w-36",
+            className: "w-28 sm:w-36 xl:w-[15%]",
             cellClassName: "whitespace-nowrap text-muted-foreground tabular-nums",
             bar: "w-24",
             info,

@@ -126,7 +126,7 @@ export function OldestAllowed() {
             { header: "Part", cell: (r) => <Name title={r.part.name} /> },
             {
               header: "Oldest allowed",
-              className: "w-40",
+              className: "w-40 xl:w-[16%]",
               cell: (r) => (
                 <span className={r.policy.minimum_version ? "text-foreground tabular-nums" : undefined}>
                   {r.policy.minimum_version || "Any"}
@@ -135,13 +135,13 @@ export function OldestAllowed() {
             },
             {
               header: "Newest",
-              className: "hidden w-40 sm:table-cell",
+              className: "hidden w-40 sm:table-cell xl:w-[16%]",
               cell: (r) => r.policy.latest_version || "None yet",
             },
             { header: "Reason", className: "hidden w-1/4 lg:table-cell", cell: (r) => r.policy.reason },
             {
               header: "Since",
-              className: "hidden w-36 md:table-cell",
+              className: "hidden w-36 md:table-cell xl:w-[15%]",
               cell: (r) =>
                 r.policy.enforce_at && r.policy.minimum_version ? <Time iso={r.policy.enforce_at} relative /> : "",
             },

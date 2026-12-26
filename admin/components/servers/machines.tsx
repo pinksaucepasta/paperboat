@@ -96,7 +96,7 @@ export function InstallationMachines() {
             },
             {
               header: "Memory",
-              className: "hidden w-36 tabular-nums xl:table-cell",
+              className: "hidden w-36 tabular-nums xl:table-cell xl:w-[15%]",
               cell: (m) => {
                 if (m.memory_bytes === undefined) return "—"
                 const text = used(m.memory_used_bytes ?? 0, m.memory_bytes)
@@ -110,7 +110,7 @@ export function InstallationMachines() {
             { header: "Disk", className: "w-16 tabular-nums sm:w-20", cell: (m) => fullestDisk(m.disks) },
             {
               header: "Version",
-              className: "hidden w-32 sm:table-cell",
+              className: "hidden w-32 sm:table-cell xl:w-[13%]",
               cell: (m) => (
                 <span className="block truncate font-mono text-code" title={m.version}>
                   {m.version}
@@ -119,7 +119,7 @@ export function InstallationMachines() {
             },
             {
               header: "Last report",
-              className: "w-28",
+              className: "w-28 xl:w-[12%]",
               cell: (m) => (m.last_report_at ? <Time iso={m.last_report_at} relative /> : "Never"),
             },
           ]}

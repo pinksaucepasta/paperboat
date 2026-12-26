@@ -62,7 +62,7 @@ export function MachinesList({
           : [
               {
                 header: "Owner",
-                className: "hidden w-56 sm:table-cell",
+                className: "hidden w-56 sm:table-cell xl:w-[23%]",
                 cell: (m: Machine) =>
                   m.team_id ? (
                     <Owner person={m.owner} team={{ id: m.team_id, name: m.team_name }} />
@@ -71,10 +71,10 @@ export function MachinesList({
                   ),
               },
             ]),
-        { header: "System", className: "hidden w-52 md:table-cell", cell: systemOf },
+        { header: "System", className: "hidden w-52 md:table-cell xl:w-[21%]", cell: systemOf },
         {
           header: "Version",
-          className: "hidden w-56 lg:table-cell",
+          className: "hidden w-56 lg:table-cell xl:w-[23%]",
           cell: (m) => (
             <>
               <span className="tabular-nums">{m.version || "Unknown"}</span>
@@ -90,7 +90,7 @@ export function MachinesList({
             </>
           ),
         },
-        { header: "Last seen", className: "w-36", cell: (m) => <LastSeen machine={m} /> },
+        { header: "Last seen", className: "w-36 xl:w-[15%]", cell: (m) => <LastSeen machine={m} /> },
       ]}
     />
   )

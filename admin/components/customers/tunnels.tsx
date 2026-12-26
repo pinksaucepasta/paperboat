@@ -67,10 +67,10 @@ export function TunnelsList({
                   ),
               },
             ]),
-        { header: "Who can open it", className: "hidden w-36 lg:table-cell", cell: (t) => access[t.access] },
+        { header: "Who can open it", className: "hidden w-36 lg:table-cell xl:w-[15%]", cell: (t) => access[t.access] },
         {
           header: "Created",
-          className: "hidden w-36 sm:table-cell",
+          className: "hidden w-36 sm:table-cell xl:w-[15%]",
           cell: (t) => <Time iso={t.created_at} relative />,
         },
       ]}

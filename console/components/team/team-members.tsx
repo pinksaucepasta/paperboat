@@ -430,10 +430,10 @@ const memberColumns: Column<Member>[] = [
     bar: "w-40",
     cell: ({ member, email }) => (member.display_name ? email : ""),
   },
-  { header: "Role", className: "w-32 sm:w-36", bar: "w-16", cell: (row) => <MemberRole {...row} /> },
+  { header: "Role", className: "w-32 sm:w-36 xl:w-[15%]", bar: "w-16", cell: (row) => <MemberRole {...row} /> },
   {
     header: "Joined",
-    className: "hidden w-36 md:table-cell",
+    className: "hidden w-36 md:table-cell xl:w-[15%]",
     bar: "w-20",
     cell: ({ member }) => (member.joined_at ? <Time iso={member.joined_at} relative /> : "—"),
   },
@@ -660,12 +660,12 @@ function InvitationsTable({
           },
           {
             header: "Role",
-            className: "hidden w-28 sm:table-cell",
+            className: "hidden w-28 sm:table-cell xl:w-[12%]",
             cell: (invitation) => roleLabels[invitation.role] ?? invitation.role,
           },
           {
             header: "Invited by",
-            className: "hidden w-28 md:table-cell",
+            className: "hidden w-28 md:table-cell xl:w-[12%]",
             cell: (invitation) =>
               invitation.created_by === me.id
                 ? "You"
@@ -673,13 +673,13 @@ function InvitationsTable({
           },
           {
             header: "Expires",
-            className: "hidden w-28 md:table-cell",
+            className: "hidden w-28 md:table-cell xl:w-[12%]",
             cell: (invitation) => <Time iso={invitation.expires_at} relative />,
           },
           {
             header: "Actions",
             head: null,
-            className: "w-40 text-right sm:w-44",
+            className: "w-40 text-right sm:w-44 xl:w-[18%]",
             cellClassName: "whitespace-normal text-foreground max-sm:px-0",
             cell: (invitation) => (
               <>

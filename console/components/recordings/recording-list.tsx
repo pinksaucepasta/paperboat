@@ -196,13 +196,13 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             },
             {
               header: "Result",
-              className: "hidden w-32 xl:table-cell",
+              className: "hidden w-32 xl:table-cell xl:w-[13%]",
               bar: "w-20",
               cell: (recording) => recording.exit_code != null && `Exit ${recording.exit_code}`,
             },
             {
               header: "Started",
-              className: "hidden w-36 sm:table-cell",
+              className: "hidden w-36 sm:table-cell xl:w-[15%]",
               bar: "w-28",
               cell: (recording) => <Time iso={recording.started_at} relative />,
             },

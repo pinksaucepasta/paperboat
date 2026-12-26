@@ -327,8 +327,12 @@ function Running({ run }: { run: Run }) {
                   />
                 ),
               },
-              { header: "System", className: "hidden w-40 sm:table-cell", cell: (m) => formatPlatform(m.platform) },
-              { header: "Last asked", className: "w-40", cell: (m) => <Time iso={m.fetched_at} relative /> },
+              {
+                header: "System",
+                className: "hidden w-40 sm:table-cell xl:w-[16%]",
+                cell: (m) => formatPlatform(m.platform),
+              },
+              { header: "Last asked", className: "w-40 xl:w-[16%]", cell: (m) => <Time iso={m.fetched_at} relative /> },
             ]}
           />
         </Panel>
@@ -532,7 +536,7 @@ function SigningKeys() {
             { header: "Reason", className: "hidden w-1/3 md:table-cell", cell: (k) => k.reason },
             {
               header: "State",
-              className: "w-40",
+              className: "w-40 xl:w-[16%]",
               cell: (k) =>
                 k.revoked_at ? (
                   "Revoked"
@@ -546,7 +550,7 @@ function SigningKeys() {
             },
             {
               header: "Revoked",
-              className: "hidden w-36 sm:table-cell",
+              className: "hidden w-36 sm:table-cell xl:w-[15%]",
               cell: (k) => (k.revoked_at ? <Time iso={k.revoked_at} relative /> : ""),
             },
           ]}
