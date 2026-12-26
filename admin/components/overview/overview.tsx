@@ -119,12 +119,7 @@ function PartRow({ part: p, alwaysState }: { part: Part; alwaysState?: boolean }
           <HoverTip
             label={p.state}
             content={
-              <StatusDot
-                online={p.tone === "ok"}
-                warn={p.tone === "today"}
-                bad={p.tone === "now"}
-                letters="mixed"
-              />
+              <StatusDot online={p.tone === "ok"} warn={p.tone === "today"} bad={p.tone === "now"} letters="mixed" />
             }
           />
         </span>
@@ -163,8 +158,7 @@ function Service() {
     state: ready ? "Running" : "Not ready",
     tone: ready ? "ok" : "now",
   }
-  const parts: Part[] | undefined =
-    status.data && mains.data ? serviceParts(mains.data, server, mail) : undefined
+  const parts: Part[] | undefined = status.data && mains.data ? serviceParts(mains.data, server, mail) : undefined
   return (
     <Panel title="Service">
       <ul className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10" data-service={parts?.length}>
@@ -174,7 +168,9 @@ function Service() {
               <Skeleton className="h-4 w-48" />
             </li>
           ))}
-        {parts?.map((p) => <PartRow key={p.key} part={p} />)}
+        {parts?.map((p) => (
+          <PartRow key={p.key} part={p} />
+        ))}
       </ul>
     </Panel>
   )

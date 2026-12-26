@@ -62,7 +62,7 @@ export function RecordHeader({
             <Skeleton className="my-0.5 h-4 w-72 max-w-full" />
           ) : (
             shown.map((fact, index) => (
-              <span key={index} className="flex min-w-0 max-w-full items-center">
+              <span key={index} className="flex max-w-full min-w-0 items-center">
                 <span className="min-w-0 truncate" title={typeof fact === "string" ? fact : undefined}>
                   {fact}
                 </span>

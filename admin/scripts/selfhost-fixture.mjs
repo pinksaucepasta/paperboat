@@ -119,7 +119,22 @@ export const selfhostReads = {
     machines: [
       machine("m1", "box-1", ["server", "console", "admin", "node"], 33),
       machine("m2", "db-1", ["database"], 50, { backup: { last_good_at: ago(9 * hour) } }),
-      machine("m3", "watch-1", ["watcher"], 8),
+      machine(
+        "machine_f430af19-db74-4e36-8600-c860ff209681",
+        "staging-frankfurt-watcher-with-a-very-long-name-01",
+        ["watcher"],
+        8,
+        {
+          version: "2026.12.26.1",
+          address: "staging-frankfurt-watcher-with-a-very-long-name-01.boat.example.test",
+          certificates: [
+            {
+              name: "admin-internal-control-plane.staging.frankfurt.boat.example.test",
+              expires_at: ahead(61 * day),
+            },
+          ],
+        },
+      ),
     ],
     elsewhere: [{ kind: "storage", address: "s3.example.test", reachable: true, answer_ms: 38 }],
   },
