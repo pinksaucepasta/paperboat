@@ -1104,12 +1104,23 @@ void main() {
             state: 'active',
             status: 'ready',
           ),
+          const TunnelLink(
+            id: 't4',
+            name: '',
+            url: 'https://f1.tunnel.example.test',
+            files: 1,
+            state: 'active',
+            status: 'ready',
+            machineId: 'm1',
+            access: 'anyone',
+          ),
         ];
       await openDetails(tester, core);
       expect(core.calls, contains('tunnels.list m1 "" '));
       await tab(tester, 'Tunnels');
       expect(find.text('localhost:3000'), findsOneWidget);
-      expect(dotSaying('Live'), findsNWidgets(2)); // the web and UDP tunnels
+      expect(find.text('Shared from nas'), findsOneWidget);
+      expect(dotSaying('Live'), findsNWidgets(3)); // the web and UDP tunnels, and the shared file
       expect(find.text('Only me'), findsOneWidget);
       expect(
         find.textContaining('Its owner, and whoever an access rule allows'),

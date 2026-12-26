@@ -540,6 +540,7 @@ class TunnelLink {
     required this.name,
     required this.url,
     this.target = '',
+    this.files = 0,
     this.state = '',
     this.status = '',
     this.machineId = '',
@@ -553,6 +554,7 @@ class TunnelLink {
     name: asText(j['name']) ?? '',
     url: asText(j['url']) ?? '',
     target: asText(j['target']) ?? '',
+    files: asInt(j['files']),
     state: asText(j['state']) ?? '',
     status: asText(j['status']) ?? '',
     machineId: asText(j['machineId']) ?? '',
@@ -569,6 +571,9 @@ class TunnelLink {
 
   /// What it leads to on the machine, e.g. "localhost:3000".
   final String target;
+
+  /// How many files and folders of the machine it shares; 0 for a tunnel to an app.
+  final int files;
 
   /// active, paused, ended or deleted.
   final String state;

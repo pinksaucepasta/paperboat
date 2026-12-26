@@ -466,10 +466,10 @@ export const urlOf = (host: string) => (/^[a-z]+:\/\//.test(host) ? host : `http
 /** Where traffic goes on the machine, written the way people type it: `localhost:3000`. */
 export function originLabel(origin: { scheme: string; address: string }) {
   if (origin.scheme === "unix") return `unix:${origin.address}`
-  // Files and folders of the machine's Inbox, by their ids: the machine serves them itself.
+  // Files and folders of the machine, by their ids: it serves them itself.
   if (origin.scheme === "file") {
     const shared = origin.address.split(",").length
-    return shared === 1 ? "Shared from the Inbox" : `${shared} shared from the Inbox`
+    return shared === 1 ? "Shared file" : `${shared} shared files`
   }
   const address = origin.address.replace(/^127\.0\.0\.1(?=:)/, "localhost")
   return origin.scheme === "http" ? address : `${origin.scheme}://${address}`

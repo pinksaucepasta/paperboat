@@ -137,10 +137,10 @@ func TestTunnelRows(t *testing.T) {
 		}
 	}
 	// A shared file's target is its id in the Inbox, which says nothing to anyone.
-	for ids, want := range map[string]string{"0123456789abcdef": "Shared from the Inbox", "0123456789abcdef,fedcba9876543210": "2 shared from the Inbox"} {
+	for ids, want := range map[string]int{"0123456789abcdef": 1, "0123456789abcdef,fedcba9876543210": 2} {
 		lease.Target = &tunnelv1.Target{Scheme: "file", Address: ids}
-		if got := tunnelRow(lease, false)["target"]; got != want {
-			t.Errorf("a shared file's target = %v, want %s", got, want)
+		if got := tunnelRow(lease, false); got["target"] != "" || got["files"] != want {
+			t.Errorf("shared files = %v of %v, want %d and no target", got["files"], got["target"], want)
 		}
 	}
 	for state, want := range map[string]string{"ready": "ready", "connecting": "starting"} {

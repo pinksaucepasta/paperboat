@@ -80,6 +80,12 @@ String _bareUrl(String url) => url.replaceFirst(RegExp('^https?://'), '');
 String _machineName(BuildContext context, String id) =>
     AppScope.read(context).machines.byId(id)?.alias ?? '';
 
+/// "Shared from nas", "2 shared from nas".
+String _sharedFrom(int files, String machine) => [
+  files == 1 ? 'Shared' : '$files shared',
+  if (machine.isNotEmpty) 'from $machine',
+].join(' ');
+
 class TerminalsList extends StatelessWidget {
   const TerminalsList({super.key, this.machine, this.onTotal});
 
@@ -214,16 +220,18 @@ class TunnelsList extends StatelessWidget {
           // Else the host:port of a TCP or UDP tunnel.
           final opens = url.startsWith('https://');
           final ends = t.endsAt;
+          final on = _machineName(context, t.machineId);
+          final target = t.files == 0 ? t.target : _sharedFrom(t.files, on);
           return ListItem(
             title: t.name.isNotEmpty
                 ? t.name
                 : t.url.isEmpty
-                ? t.target
+                ? target
                 : _bareUrl(t.url),
             subtitle: [
               if (t.name.isNotEmpty) _bareUrl(t.url),
-              if (t.name.isNotEmpty || t.url.isNotEmpty) t.target,
-              if (machine == null) _machineName(context, t.machineId),
+              if (t.name.isNotEmpty || t.url.isNotEmpty) target,
+              if (machine == null && t.files == 0) on,
             ].where((s) => s.isNotEmpty).join(' · '),
             // A TCP or UDP address ends in its port, and an IPv6 one is long.
             subtitleLines: t.url.isEmpty || t.url.startsWith('https://')

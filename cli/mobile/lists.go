@@ -6,7 +6,6 @@ import (
 	"context"
 	"math"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -193,14 +192,11 @@ func tunnelRow(t api.Tunnel, ended bool) map[string]any {
 	if strings.Contains(address, "://") {
 		address = publicURL(address)
 	}
-	port := false
+	port, files := false, 0
 	if t.Target != nil {
 		target, port = t.Target.Address, t.Target.Scheme == "tcp" || t.Target.Scheme == "udp"
-		if t.Target.Scheme == "file" { // as the console says it: the ids of the files say nothing
-			target = "Shared from the Inbox"
-			if files := strings.Count(t.Target.Address, ",") + 1; files > 1 {
-				target = strconv.Itoa(files) + " shared from the Inbox"
-			}
+		if t.Target.Scheme == "file" { // files of the machine: the app says how many and from where, their ids say nothing
+			files, target = strings.Count(t.Target.Address, ",")+1, ""
 		}
 	}
 	if t.Lease != nil {
@@ -208,6 +204,9 @@ func tunnelRow(t api.Tunnel, ended bool) map[string]any {
 	}
 	row := map[string]any{"id": t.ID, "name": name, "url": address, "target": target, "state": t.DesiredState, "status": status, "machineId": t.CreatedByHostID,
 		"access": whoOpens(t.AccessMode, t.EffectiveAccess, t.AllowedViewers, t.OpenToAccessRules, port)}
+	if files > 0 {
+		row["files"] = files
+	}
 	if t.PausedByPlan {
 		row["pausedByPlan"] = true
 	}
