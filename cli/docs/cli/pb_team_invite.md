@@ -9,6 +9,8 @@ that email address, then accept the invitation. The invitation is for the member
 expires; change the role afterwards with pb team role.
 
 The team needs a spare seat, otherwise the invitation is refused and you must add seats first.
+
+On a server without plans there are no seats, so an invitation is not refused for one.
 The change applies to the team as it is now. A script that must not act on a team it has not
 seen can pass --generation with the number from pb team get: any other generation is refused.
 

@@ -26,7 +26,7 @@ link stays up; without it the tunnel stays until you delete it, and pb tunnel ex
 serves a web app at a name under your own verified domain too. A TCP or UDP tunnel has one address: its
 region and a port, or on your own edges your domain's name for the region, else the server's IP address.
 --host-header sends a different Host to the app, for servers that allow-list one (a bare name without a
-port).
+port). Plan limits apply only on a server with plans.
 
 A change returns once the request is accepted, and the tunnel may still be connecting. Pass
 --wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel

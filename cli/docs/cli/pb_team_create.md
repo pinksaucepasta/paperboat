@@ -6,7 +6,7 @@ Create a team
 
 Create a team. The command prints a Checkout link, opens it in a
 browser when it can, and then waits until payment completes and the team exists. The owner uses
-one of the seats.
+one of the seats. On a server without plans there is no checkout: the team is made at once.
 
 Paying needs your agreement to the no-refund terms: without --accept-terms the command prints
 them and stops. Add --accept-terms to agree and continue.
