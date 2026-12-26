@@ -145,7 +145,7 @@ export function actorName(event: ActivityEvent, meId?: string, memberNames?: Rea
   if (actor.kind === "directory") return "Directory sync"
   if (actor.kind === "operator") return "Paperboat"
   if (actor.kind === "deleted_user") return "Deleted user"
-  const person = actor.id === meId ? "You" : (memberNames?.get(actor.id) ?? actor.email)
+  const person = actor.id === meId ? "You" : (memberNames?.get(actor.id) ?? actor.display_name ?? actor.email)
   if (actor.kind === "api_token") return person ? `${person} (API token)` : "API token"
   if (actor.kind === "recipe") return person ? `${person} (recipe)` : "Recipe"
   if (actor.kind === "agent") return person ? `${person} (AI agent)` : "AI agent"
@@ -175,12 +175,21 @@ export const eventPhrase = (event: ActivityEvent) => {
   return phrase.charAt(0).toUpperCase() + phrase.slice(1)
 }
 
+/** How a target reads: the person's name when known, with their email in parentheses in details. */
+export function targetLabel(target: ActivityEvent["target"] | undefined, withSecondary = false): string {
+  if (!target) return ""
+  const primary = target.display_name || target.name || ""
+  if (withSecondary && target.display_name && target.name) return `${target.display_name} (${target.name})`
+  return primary
+}
+
 /** Where a target opens in the console, when it has a page. */
 export function targetHref(target: ActivityEvent["target"] | undefined): string | undefined {
   if (!target?.id) return
   const id = encodeURIComponent(target.id)
   switch (target.kind) {
     case "machine":
+    case "machine_ssh_target":
       return `/machines/${id}`
     case "terminal_session":
       return `/terminals/${id}`
@@ -189,10 +198,20 @@ export function targetHref(target: ActivityEvent["target"] | undefined): string 
     case "tunnel":
       return `/tunnels/${id}`
     case "domain":
+    case "domain_binding":
       return "/network/domains#domains"
     case "environment":
     case "environment_manifest":
       return "/environment"
+    case "environment_vault":
+      return `/environment/vaults/${id}`
+    case "config_repository":
+      return "/config"
+    case "recipe":
+      return `/recipes/${id}`
+    case "billing_workspace":
+      return "/billing"
+    case "account":
     case "member":
     case "user":
       return "/team"

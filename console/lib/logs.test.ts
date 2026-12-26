@@ -11,6 +11,7 @@ import {
   reasonText,
   switchView,
   targetHref,
+  targetLabel,
   writeLogFilters,
   type ActivityEvent,
 } from "@/lib/logs"
@@ -117,9 +118,17 @@ test("a change reads as before and after", () => {
 
 test("targets with a page link to it; others stay text", () => {
   expect(targetHref({ kind: "machine", id: "m/1" })).toBe("/machines/m%2F1")
+  expect(targetHref({ kind: "machine_ssh_target", id: "m/1" })).toBe("/machines/m%2F1")
   expect(targetHref({ kind: "recording", id: "r1" })).toBe("/recordings/r1")
   expect(targetHref({ kind: "policy", id: "p" })).toBe("/access")
+  expect(targetHref({ kind: "account", id: "u1" })).toBe("/team")
+  expect(targetHref({ kind: "billing_workspace", id: "personal:u1" })).toBe("/billing")
   expect(targetHref({ kind: "team", id: "t" })).toBeUndefined()
+  expect(targetLabel({ kind: "user", id: "u1", name: "a@example.test", display_name: "Ana" })).toBe("Ana")
+  expect(targetLabel({ kind: "user", id: "u1", name: "a@example.test", display_name: "Ana" }, true)).toBe(
+    "Ana (a@example.test)",
+  )
+  expect(targetLabel({ kind: "tunnel", id: "t1", name: "web" }, true)).toBe("web")
 })
 
 test("refusal codes read as words", () => {

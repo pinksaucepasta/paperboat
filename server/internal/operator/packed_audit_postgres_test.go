@@ -124,7 +124,8 @@ func TestOperatorAuditResolvesTargetNamesOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	x := fmt.Sprint(time.Now().UnixNano())
-	uid, teamID, machineID, regionID, opID, cliID, webID := "usr_an_"+x, "team_an_"+x, "host_an_"+x, "reg_an_"+x, "op_an_"+x, "session_cli_"+x, "session_web_"+x
+	uid, goneUID, teamID, machineID, regionID, opID, cliID, webID := "usr_an_"+x, "usr_gone_"+x, "team_an_"+x, "host_an_"+x, "reg_an_"+x, "op_an_"+x, "session_cli_"+x, "session_web_"+x
+	tunnelID, nodeID, mainID, tokenID := "tun_an_"+x, "node_an_"+x, "main_an_"+x, "apitok_an_"+x
 	exec := func(q string, args ...any) {
 		t.Helper()
 		if _, err := store.SQL().ExecContext(context.Background(), q, args...); err != nil {
@@ -136,18 +137,30 @@ func TestOperatorAuditResolvesTargetNamesOnPostgres(t *testing.T) {
 			`DELETE FROM audit_events WHERE id LIKE 'aud_an_'||$1||'_%'`,
 			`DELETE FROM cli_client_sessions WHERE id=$1`,
 			`DELETE FROM sessions WHERE id=$1`,
+			`DELETE FROM tunnels WHERE id=$1`,
+			`DELETE FROM control_tunnel_nodes WHERE id=$1`,
+			`DELETE FROM installation_machines WHERE machine_id=$1`,
+			`DELETE FROM api_tokens WHERE id=$1`,
 			`DELETE FROM user_machines WHERE id=$1`,
 			`DELETE FROM teams WHERE team_id=$1`,
 			`DELETE FROM operator_regions WHERE id=$1`,
 			`DELETE FROM operator_accounts WHERE id=$1`,
-			`DELETE FROM users WHERE id=$1`,
+			`DELETE FROM users WHERE id=ANY($1::text[])`,
 		} {
-			arg := x
+			var arg any = x
 			switch {
 			case q == `DELETE FROM cli_client_sessions WHERE id=$1`:
 				arg = cliID
 			case q == `DELETE FROM sessions WHERE id=$1`:
 				arg = webID
+			case q == `DELETE FROM tunnels WHERE id=$1`:
+				arg = tunnelID
+			case q == `DELETE FROM control_tunnel_nodes WHERE id=$1`:
+				arg = nodeID
+			case q == `DELETE FROM installation_machines WHERE machine_id=$1`:
+				arg = mainID
+			case q == `DELETE FROM api_tokens WHERE id=$1`:
+				arg = tokenID
 			case q == `DELETE FROM user_machines WHERE id=$1`:
 				arg = machineID
 			case q == `DELETE FROM teams WHERE team_id=$1`:
@@ -156,22 +169,31 @@ func TestOperatorAuditResolvesTargetNamesOnPostgres(t *testing.T) {
 				arg = regionID
 			case q == `DELETE FROM operator_accounts WHERE id=$1`:
 				arg = opID
-			case q == `DELETE FROM users WHERE id=$1`:
-				arg = uid
+			case q == `DELETE FROM users WHERE id=ANY($1::text[])`:
+				arg = []string{uid, goneUID}
 			}
 			_, _ = store.SQL().ExecContext(context.Background(), q, arg)
 		}
 	}()
-	exec(`INSERT INTO users(id,workos_subject,primary_email,display_name,status) VALUES($1,$1,$1||'@example.test','Selfhost Admin','active')`, uid)
+	exec(`INSERT INTO users(id,workos_subject,primary_email,display_name,status) VALUES($1,$1,$1||'@example.test','Selfhost Admin','active'),($2,'deleted:'||$2,'deleted:'||$2,'','deleted')`, uid, goneUID)
 	exec(`INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Northwind Ops')`, teamID, uid)
 	exec(`INSERT INTO user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,alias,online,last_seen_at,reporter_version) VALUES($1,$2,$1,'linux','amd64','/w','online','occupied','prod-box-01',true,now(),'2026.12.26.1')`, machineID, uid)
 	exec(`INSERT INTO operator_regions(id,display_name) VALUES($1,'Frankfurt')`, regionID)
 	exec(`INSERT INTO operator_accounts(id,email,password_hash,status,role,display_name) VALUES($1,$1||'@example.test','unused','active','admin','Ops Lead')`, opID)
 	exec(`INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'pb','laptop','cli','linux','{}','active',now(),now())`, cliID, uid)
 	exec(`INSERT INTO sessions(id,user_id,session_hash,csrf_hash,expires_at) VALUES($1,$2,'h_'||$1,'c',now()+interval '1 day')`, webID, uid)
+	exec(`INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,'Shop demo','shop-demo','https://shop-demo.example.test',$3,$2)`, tunnelID, uid, machineID)
+	exec(`INSERT INTO control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host) VALUES($1,'default','1','e1','fra-1.example.test')`, nodeID)
+	exec(`INSERT INTO installation_machines(machine_id,name,parts,public_key) VALUES($1,'control-1',ARRAY['server'],decode(repeat('01',32),'hex'))`, mainID)
+	exec(`INSERT INTO api_tokens(id,account_id,name,secret_hash,expires_at) VALUES($1,$2,'CI deploy',decode(repeat('02',32),'hex'),now()+interval '1 day')`, tokenID, uid)
 	rows := []struct{ id, actor, actorType, event, resType, resID, targets string }{
 		{"cli", uid, "user", "cli.approved", "client_session", cliID, `[]`},
 		{"web", uid, "user", "cli.signed_out", "client_session", webID, `[]`},
+		{"deleted", opID, "admin", "account.banned", "user", goneUID, `[]`},
+		{"inbox", uid, "user", "inbox.changed", "personal_inbox", uid, `[]`},
+		{"mfa", opID, "admin", "operator.authenticator_added", "operator_mfa", opID, `[]`},
+		{"ssh", uid, "user", "ssh.port_changed", "machine_ssh_target", machineID, `[]`},
+		{"tunnel", uid, "user", "tunnel.paused", "tunnel", tunnelID, `[{"type":"edge_node","id":"` + nodeID + `"},{"type":"main_server","id":"` + mainID + `"},{"type":"api_token","id":"` + tokenID + `"}]`},
 		{"team", opID, "admin", "team.banned", "team", teamID, `[{"type":"user_machine","id":"` + machineID + `"},{"type":"region","id":"` + regionID + `"},{"type":"operator","id":"` + opID + `"}]`},
 		{"ws", opID, "admin", "plan.changed", "billing_workspace", "team:" + teamID, `[]`},
 		{"missing", uid, "user", "cli.signed_out", "client_session", "session_gone_" + x, `[]`},
@@ -192,6 +214,32 @@ func TestOperatorAuditResolvesTargetNamesOnPostgres(t *testing.T) {
 				seen++
 				if e.Target.Kind != "user" || e.Target.ID != uid || e.Target.DisplayName != "Selfhost Admin" || e.Target.Name != uid+"@example.test" {
 					t.Errorf("%s session target = %+v", e.ID, e.Target)
+				}
+			case "aud_an_" + x + "_deleted":
+				seen++
+				if e.Target.DisplayName != "Deleted user" || e.Target.Name != "" {
+					t.Errorf("deleted user target = %+v", e.Target)
+				}
+			case "aud_an_" + x + "_inbox":
+				seen++
+				if e.Target.DisplayName != "Selfhost Admin" || e.Target.Name != uid+"@example.test" {
+					t.Errorf("personal_inbox target = %+v", e.Target)
+				}
+			case "aud_an_" + x + "_mfa":
+				seen++
+				if e.Target.DisplayName != "Ops Lead" || e.Target.Name != opID+"@example.test" {
+					t.Errorf("operator_mfa target = %+v", e.Target)
+				}
+			case "aud_an_" + x + "_ssh":
+				seen++
+				if e.Target.Kind != "machine" || e.Target.Name != "prod-box-01" {
+					t.Errorf("machine_ssh_target = %+v", e.Target)
+				}
+			case "aud_an_" + x + "_tunnel":
+				seen++
+				if e.Target.Name != "Shop demo" || len(e.Targets) != 3 ||
+					e.Targets[0].Name != "fra-1.example.test" || e.Targets[1].Name != "control-1" || e.Targets[2].Name != "CI deploy" {
+					t.Errorf("tunnel event = %+v / %+v", e.Target, e.Targets)
 				}
 			case "aud_an_" + x + "_team":
 				seen++

@@ -40,12 +40,25 @@ const why = (e: AuditEvent) =>
 
 function targetHref(target: Target): string | undefined {
   if (!target.id) return
-  if (target.kind === "account" || target.kind === "user" || target.kind === "member") return userHref(target.id)
+  if (
+    target.kind === "account" ||
+    target.kind === "user" ||
+    target.kind === "member" ||
+    target.kind === "personal_bucket" ||
+    target.kind === "personal_inbox" ||
+    target.kind === "personal_recording"
+  )
+    return userHref(target.id)
   if (target.kind === "team") return teamHref(target.id)
-  if (target.kind === "machine") return machineHref(target.id)
+  if (target.kind === "machine" || target.kind === "machine_ssh_target") return machineHref(target.id)
   if (target.kind === "region") return regionHref(target.id)
   if (target.kind === "billing_workspace" && (target.id.startsWith("personal:") || target.id.startsWith("team:")))
     return workspaceHref(target.id)
+  if (target.kind === "operator" || target.kind === "operator_mfa") return "/settings?tab=operators"
+  if (target.kind === "main_server") return "/servers"
+  if (target.kind === "announcement") return "/announcements"
+  if (target.kind === "abuse_report") return "/abuse"
+  if (target.kind === "plan_settings") return "/settings?tab=plans"
 }
 
 function ActorLabel({ event, withEmail }: { event: AuditEvent; withEmail?: boolean }) {
@@ -77,7 +90,7 @@ function ActorLabel({ event, withEmail }: { event: AuditEvent; withEmail?: boole
 function TargetName({ target }: { target: Target }) {
   const href = targetHref(target)
   const label = target.display_name || target.name
-  if (!label) return <Copied value={target.id} />
+  if (!label) return href ? <RecordLink href={href}>{target.id}</RecordLink> : <Copied value={target.id} />
   const shown = target.display_name && target.name ? `${target.display_name} (${target.name})` : label
   return (
     <span className="block truncate" title={shown}>
