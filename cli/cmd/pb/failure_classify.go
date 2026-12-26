@@ -20,6 +20,7 @@ import (
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
+	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmentmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
@@ -345,7 +346,7 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 		case errUsage:
 			set(commandUsage, current)
 			continue
-		case tunnelrouterules.ErrInvalid, api.ErrUnauthenticated, config.ErrSecretNotFound, config.ErrNoCredentials, environmentmanager.ErrVaultPending, environmentmanager.ErrVaultNotSetUp, environmentmanager.ErrVaultLocked, environmentmanager.ErrVaultChanged, environmentmanager.ErrVaultTeamGrantRequired, environmentmanager.ErrVariableNotConfigured, preferences.ErrChanged, preferences.ErrBusy, localdaemon.ErrServiceNotInstalled, localwait.ErrMachineNotFound, localwait.ErrMachineAmbiguous, resolver.ErrMachineNotFound, resolver.ErrMachineAmbiguous, resolver.ErrSharedSessionAuthority, localwait.ErrInvalid, tailnet.ErrAuthority, tailnet.ErrAdmission:
+		case tunnelrouterules.ErrInvalid, api.ErrUnauthenticated, config.ErrSecretNotFound, config.ErrNoCredentials, environmente2ee.ErrVaultUnlock, environmentmanager.ErrVaultPending, environmentmanager.ErrVaultNotSetUp, environmentmanager.ErrVaultLocked, environmentmanager.ErrVaultChanged, environmentmanager.ErrVaultTeamGrantRequired, environmentmanager.ErrVariableNotConfigured, preferences.ErrChanged, preferences.ErrBusy, localdaemon.ErrServiceNotInstalled, localwait.ErrMachineNotFound, localwait.ErrMachineAmbiguous, resolver.ErrMachineNotFound, resolver.ErrMachineAmbiguous, resolver.ErrSharedSessionAuthority, localwait.ErrInvalid, tailnet.ErrAuthority, tailnet.ErrAdmission:
 			set(commandRejected, current)
 			continue
 		case tunnel.ErrTransportLost, localapi.ErrTransportUnavailable, localapi.ErrDaemonNotAnswering:

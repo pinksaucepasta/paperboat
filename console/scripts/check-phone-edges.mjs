@@ -415,7 +415,7 @@ try {
           phoneText,
         )
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-page-${tag}.png` })
-        await page.getByRole("button", { name: "Rename" }).click()
+        await page.getByRole("button", { name: "Edit name" }).click()
         await page.getByLabel("Name").fill("  Kitchen phone ")
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-rename-${tag}.png` })
         await page.getByLabel("Name").press("Enter")

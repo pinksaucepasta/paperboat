@@ -1,8 +1,9 @@
 "use client"
 
 import { useState } from "react"
-import { ChoiceField, optionsOf, TextField } from "@/components/fields"
-import { personName, RecordLink, teamHref, teamName, userHref } from "@/components/links"
+import { ChoiceField, optionsOf } from "@/components/fields"
+import { RecordLink, teamHref, teamName, userHref } from "@/components/links"
+import { SearchField } from "@/components/list-toolbar"
 import { Button } from "@/components/button"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useApiQuery, useFeature, type Data, type Schemas } from "@/lib/api"
@@ -70,7 +71,7 @@ type Person = { id: string; name: string; below?: string }
 const ofTeam = (t: Schemas["OperatorTeam"]): Person => ({
   id: t.id,
   name: teamName(t),
-  below: t.name ? personName(t.owner) : t.owner.email,
+  below: `owned by ${t.owner.email}`,
 })
 const ofUser = (a: Schemas["OperatorAccount"]): Person => ({
   id: a.id,
@@ -85,7 +86,7 @@ function PersonField({ kind, value, onChange }: { kind: string; value: string; o
   const path = team ? "/v1/admin/teams" : "/v1/admin/accounts"
   const found = useApiQuery<Partial<Data<"/v1/admin/teams"> & Data<"/v1/admin/accounts">>>(
     ["audience", kind, q],
-    q && !value ? `${path}?q=${encodeURIComponent(q)}&limit=5` : null,
+    value ? null : `${path}?${q && `q=${encodeURIComponent(q)}&`}limit=3`,
   )
   const one = useApiQuery<Schemas["OperatorTeam"] & Schemas["OperatorAccount"]>(
     ["audience", kind, "one", value],
@@ -114,34 +115,31 @@ function PersonField({ kind, value, onChange }: { kind: string; value: string; o
   }
   return (
     <div className="flex flex-col gap-1.5">
-      <TextField
-        label={team ? "Team" : "User"}
+      <SearchField
+        wide
         value={typed}
         onChange={setTyped}
-        placeholder={team ? "Name or owner" : "Name or email"}
-        autoComplete="off"
+        placeholder={team ? "Search teams by name or owner" : "Search users by name or email"}
       />
-      {q && (
-        <ul className="flex flex-col text-sm" aria-label="Matches">
-          {people.map((p) => (
-            <li key={p.id}>
-              <button
-                type="button"
-                className="flex w-full items-baseline gap-2 rounded-md px-3 py-1.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/30"
-                onClick={() => onChange(p.id)}
-              >
-                <span className="min-w-0 truncate">{p.name}</span>
-                {p.below && <span className="min-w-0 truncate text-xs text-muted-foreground">{p.below}</span>}
-              </button>
-            </li>
-          ))}
-          {people.length === 0 && (
-            <li className="px-3 py-1.5 text-muted-foreground">
-              {found.isPending ? "Searching…" : found.isError ? "Couldn’t search. Try again." : "No match."}
-            </li>
-          )}
-        </ul>
-      )}
+      <ul className="flex flex-col text-sm" aria-label="Matches">
+        {people.map((p) => (
+          <li key={p.id}>
+            <button
+              type="button"
+              className="flex w-full items-baseline gap-2 rounded-md px-3 py-1.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/30"
+              onClick={() => onChange(p.id)}
+            >
+              <span className="min-w-0 truncate">{p.name}</span>
+              {p.below && <span className="min-w-0 truncate text-xs text-muted-foreground">{p.below}</span>}
+            </button>
+          </li>
+        ))}
+        {people.length === 0 && (
+          <li className="px-3 py-1.5 text-muted-foreground">
+            {found.isPending ? "Searching…" : found.isError ? "Couldn’t search. Try again." : "No match."}
+          </li>
+        )}
+      </ul>
     </div>
   )
 }

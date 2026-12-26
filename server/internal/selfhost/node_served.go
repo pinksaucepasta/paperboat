@@ -2,6 +2,7 @@ package selfhost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
 )
 
 // AuthoritativeServed waits, at most 15 s, until every nameserver of domain answers name with exactly addresses. A
@@ -18,22 +20,30 @@ import (
 func AuthoritativeServed(ctx context.Context, domain, name string, addresses []string) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	ns, err := net.DefaultResolver.LookupNS(ctx, domain)
-	if err != nil || len(ns) == 0 {
-		ns, err = net.DefaultResolver.LookupNS(ctx, domain) // one retry: a resolver hiccup, not the node
-	}
-	if err != nil || len(ns) == 0 {
-		return fmt.Errorf("%w: the control plane could not find the nameservers of %s (%v); retry", ErrUnreachable, domain, err)
-	}
-	var servers []string
-	for _, n := range ns {
-		servers = append(servers, net.JoinHostPort(n.Host, "53"))
+	servers, err := zoneServers(ctx, net.DefaultResolver.LookupNS, domain)
+	if err != nil {
+		return err
 	}
 	client := &dns.Client{Timeout: 3 * time.Second}
 	return servedBy(ctx, servers, name, addresses, func(ctx context.Context, s string, m *dns.Msg) (*dns.Msg, error) {
 		r, _, err := client.ExchangeContext(ctx, m, s)
 		return r, err
 	})
+}
+
+// zoneServers are the nameservers of the zone that holds domain: a name such as boat.example.com has none of its own.
+func zoneServers(ctx context.Context, lookup dnsrecords.NameServers, domain string) ([]string, error) {
+	_, servers, err := dnsrecords.Zone(ctx, lookup, domain)
+	if err != nil {
+		_, servers, err = dnsrecords.Zone(ctx, lookup, domain) // one retry: a resolver hiccup, not the node
+	}
+	if err != nil {
+		return nil, errors.Join(&JoinError{"join_unreachable", fmt.Sprintf("Paperboat can’t find the nameservers of %s. Check that this server can look up names on the internet, then try again.", domain)}, err)
+	}
+	for i, server := range servers {
+		servers[i] = net.JoinHostPort(server, "53")
+	}
+	return servers, nil
 }
 
 // servedBy polls each nameserver for name's A and AAAA (no recursion) until all answer exactly addresses or ctx ends.

@@ -55,6 +55,9 @@ var defaultAddressURL string
 // defaultReleaseURL is Paperboat's signed release feed (https://HOST/tuf), where every pbh gets its updates.
 var defaultReleaseURL string
 
+// defaultDocsURL is where the guide is, for the Docs link of the console and the admin panel.
+var defaultDocsURL string
+
 const defaultState = "/var/lib/paperboat-selfhost"
 const defaultBinaries = "/usr/local/lib/paperboat-selfhost"
 

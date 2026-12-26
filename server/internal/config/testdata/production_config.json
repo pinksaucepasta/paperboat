@@ -326,7 +326,6 @@
   "retry_max": 120000000000
  },
  "config_sync": {
-  "mode": "leased_writes",
   "home_override": "",
   "manifest_contract": "paperboat-manifest-v1",
   "manifest_max_bytes": 262144,

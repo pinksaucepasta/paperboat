@@ -227,7 +227,7 @@ func joinMachine(ctx context.Context, in *machineInstall, out io.Writer) (m cont
 	}
 	if len(missing) > 0 {
 		if in.code == "" && !containers.ServerInstalled(in.dir) {
-			return m, ready, commandError(fmt.Sprintf("adding %s to this machine needs an install command: in the admin panel open Main servers and choose Add a machine", partNames(missing)))
+			return m, ready, commandError(fmt.Sprintf("adding %s to this machine needs an install command: in the admin panel open Servers and choose Add server", partNames(missing)))
 		}
 		if in.code == "" {
 			if in.code, err = containers.LocalCode(ctx, in.dir, missing); err != nil {
@@ -353,7 +353,7 @@ func dropNode(ctx context.Context, dir string, out io.Writer) error {
 	return errors.Join(append(errs, err, installService(ctx))...)
 }
 
-// installMachine is pbh install with the line of the admin panel's Main servers: the parts and the server's address go into the
+// installMachine is pbh install with the line of the admin panel's Servers: the parts and the server's address go into the
 // settings file, then the machine joins.
 func installMachine(ctx context.Context, src flagSource, dir, api, code string, images containers.Images, noService bool, out io.Writer) error {
 	if noService {

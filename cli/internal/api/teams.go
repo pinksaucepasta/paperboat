@@ -74,6 +74,7 @@ type TeamTerminalSessionGrant struct {
 type TeamCreateRequest struct {
 	OperationID string `json:"operation_id"`
 	TeamID      string `json:"team_id"`
+	Name        string `json:"name,omitempty"` // the team ID when empty
 	Seats       int    `json:"seats,omitempty"`
 	Interval    string `json:"interval,omitempty"`
 	SuccessURL  string `json:"success_url,omitempty"`

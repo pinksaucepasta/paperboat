@@ -167,11 +167,11 @@ func (s *Service) nodes(ctx context.Context, now time.Time) ([]Node, error) {
 
 // updates are the updates of nodes for everyone that did not go through and were not tried again.
 func (s *Service) updates(ctx context.Context) ([]Update, error) {
-	rows, err := s.Store.Pool().Query(ctx, `SELECT u.node_id,coalesce(nullif(concat_ws(' · ',r.display_name,nullif(n.site,'')),''),u.node_id),u.state='rolled_back',u.detail,u.updated_at
+	rows, err := s.Store.Pool().Query(ctx, `SELECT u.node_id,coalesce(nullif(concat_ws(' · ',r.display_name,v.name),''),u.node_id),u.state='rolled_back',u.detail,u.updated_at
  FROM paperboat.selfhost_update_requests u
  JOIN paperboat.selfhost_installations i ON i.node_id=u.node_id AND i.scope_kind='global' AND i.state='active'
  JOIN paperboat.control_tunnel_nodes n ON n.id=u.node_id AND n.state<>'retired'
- LEFT JOIN paperboat.operator_regions r ON r.id=n.region
+ LEFT JOIN paperboat.operator_regions r ON r.id=n.region LEFT JOIN paperboat.selfhost_servers v ON v.server_id=i.server_id
  WHERE u.state IN ('failed','rolled_back') ORDER BY u.node_id LIMIT $1`, maxMachines)
 	if err != nil {
 		return nil, fmt.Errorf("read the failed updates: %w", err)

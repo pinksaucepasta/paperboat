@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { NewTeam } from "@/components/customers/accounts"
 import { Button } from "@/components/button"
-import { ProhibitIcon } from "@phosphor-icons/react"
+import { PlusIcon, ProhibitIcon } from "@phosphor-icons/react"
 import { BanDialog, UnbanDialog } from "@/components/customers/ban"
 import { CursorTable } from "@/components/cursor-table"
 import { Name } from "@/components/data-table"
@@ -67,6 +67,7 @@ export default function TeamsPage() {
         >
           {own && admin && (
             <Button size="lg" onClick={() => setCreating(true)}>
+              <PlusIcon data-icon="inline-start" />
               Create team
             </Button>
           )}

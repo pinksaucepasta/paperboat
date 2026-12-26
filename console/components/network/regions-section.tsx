@@ -3,16 +3,13 @@
 import { HoverTip } from "@/components/hover-tip"
 import { CaretRightIcon, GlobeHemisphereWestIcon, PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { useState } from "react"
 import { edgesQuery, managesWorkspace, relaysQuery, useApiQuery, type Workspace } from "@/lib/api"
-import { regionsQuery, regionState, regionStateLabel, scopeOf, serversQuery, type Region } from "@/lib/network"
+import { regionsQuery, regionState, regionStateLabel, scopeOf } from "@/lib/network"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
 import { useFeature } from "@/lib/features"
-import { AddServerDialog } from "@/components/selfhost/add-dialog"
-import { AddNode } from "@/components/network/node-sharing"
+import { UseSharedNode } from "@/components/network/node-sharing"
 import { NewRegionDialog } from "@/components/network/region-dialogs"
-import { useSelfhost } from "@/components/network/selfhost"
 import { StatusDot } from "@/components/status-dot"
 import { LoadError } from "@/components/load-error"
 import { SectionHeading } from "@/components/section"
@@ -29,7 +26,6 @@ const count = (servers: number) => (servers === 1 ? "1 node" : `${servers} nodes
 export function RegionsSection({ workspace }: { workspace: Workspace | undefined }) {
   const scope = scopeOf(workspace)
   const team = workspace?.kind === "team"
-  const source = useSelfhost(workspace)
   const [creating, setCreating] = useShellState("network/regions-section.tsx:creating", false)
   const regions = useApiQuery({ ...regionsQuery(scope), enabled: Boolean(workspace) })
   const lastRows = useLastCount(`network/regions:${workspace?.id ?? ""}`, regions.data?.length)
@@ -40,17 +36,15 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
   const edges = useApiQuery({ ...edgesQuery, enabled: ownServer && none })
   const relays = useApiQuery({ ...relaysQuery, enabled: ownServer && none })
   const noNode = edges.data?.length === 0 && relays.data?.length === 0
-  const [adding, setAdding] = useShellState("network/regions-section.tsx:adding", false)
-  const [machine, setMachine] = useState<Region>()
-  const servers = useApiQuery({ ...serversQuery(scope), enabled: Boolean(workspace) && machine !== undefined })
+  const [sharing, setSharing] = useShellState("network/regions-section.tsx:sharing", false)
   const create = manage && (
     <div className="flex gap-2">
-      <Button size="lg" variant="outline" onClick={() => setCreating(true)}>
-        New region
+      <Button size="lg" variant="outline" onClick={() => setSharing(true)}>
+        Use a shared node
       </Button>
-      <Button size="lg" onClick={() => setAdding(true)}>
+      <Button size="lg" onClick={() => setCreating(true)}>
         <PlusIcon data-icon="inline-start" />
-        Add node
+        New region
       </Button>
     </div>
   )
@@ -70,7 +64,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
               {noNode &&
                 "Until a node is added, tunnels and terminals in the browser do not work and some computers cannot connect. "}
               {manage
-                ? "Add a node: a new machine, or the code of one that exists."
+                ? "Make a region, then add your machines to it as nodes."
                 : "An owner or admin of the team can add one."}
             </EmptyDescription>
           </EmptyHeader>
@@ -130,29 +124,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
         />
       )}
       {creating && <NewRegionDialog workspace={workspace?.id ?? ""} scope={scope} onClose={() => setCreating(false)} />}
-      {adding && regions.data && (
-        <AddNode
-          scope={scope}
-          regions={regions.data}
-          onMachine={(region) => {
-            setAdding(false)
-            setMachine(region)
-          }}
-          onRegion={() => {
-            setAdding(false)
-            setCreating(true)
-          }}
-          close={() => setAdding(false)}
-        />
-      )}
-      {machine && servers.data && (
-        <AddServerDialog
-          source={source}
-          region={machine}
-          servers={servers.data}
-          onClose={() => setMachine(undefined)}
-        />
-      )}
+      {sharing && <UseSharedNode scope={scope} close={() => setSharing(false)} />}
     </section>
   )
 }

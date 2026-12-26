@@ -415,7 +415,7 @@ func addDNS(file *settings.File, extra map[string]string) error {
 			return err
 		}
 		if value == "" && field.Required {
-			return fmt.Errorf("%s is missing: %s needs it", dnsSetting(field.Name), company.Label)
+			return fmt.Errorf("%s is missing: %s needs it", dnsAnswer(field), company.Label)
 		}
 		if value != "" {
 			fields[field.Name] = value

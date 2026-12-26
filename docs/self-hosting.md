@@ -12,6 +12,8 @@ them), and an API key from that company. The key is required: Paperboat makes ev
 make one by hand. It uses `api.`, `app.`, `admin.`, `s3.`, `*.tunnel.` and `*.runtime.` below your domain, and a
 name for each node and region. It never touches a record it did not make.
 
+**Private names** of computers are under `ppr.boats` by default; `PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN` sets another one.
+
 **Open ports** in your provider's firewall, for a machine that runs everything:
 
 | Protocol | Ports |
@@ -61,7 +63,7 @@ somewhere else: nobody can restore a backup without it.
 For scripts and AI agents: no step here asks anything. You need the same machine, domain, DNS key and open ports as
 [above](#what-you-need). Run it as root, or as a user whose `sudo` asks for no password.
 
-**1.** Install `pbh`, and Docker when it is missing. Without a terminal the command stops there; `setsid` takes the terminal away:
+**1.** Install `pbh`, and Docker when it is missing. Without a terminal the command installs them, then stops and asks you to run `pbh setup` in a terminal. `setsid` takes the terminal away:
 
 ```sh
 setsid -w sh -c 'curl -fsSL https://get.pprbt.dev/selfhost | sh' </dev/null
@@ -116,7 +118,7 @@ private and store the key somewhere else.
 
 ## First sign-in
 
-Open the link from the last screen. It works once, for one hour. Choose a password of 12 or more characters and set up the second factor in any authenticator app. The same
+Open the link from the last screen. It works once, for one hour. Enter your name (required, up to 80 characters), choose a password of 12 or more characters and set up the second factor in any authenticator app. The same
 account signs in to the console at `app.<your domain>` and to the admin panel at `admin.<your domain>`.
 
 At first only invited people can join. Change that, and add sign-in providers, in the admin panel under **Settings**,
@@ -129,7 +131,8 @@ one hour.
 ## Add a computer and your phone
 
 **A computer** (Linux, macOS or Windows): in the console, on **Machines**, choose **Add machine** and run the command it
-shows on that computer.
+shows on that computer. The command first drops any old enrollment on that computer (`pb reset`), so a computer that belongs
+to another server moves here. The machine on that other server stays there until you remove it.
 
 **The phone app**: on the sign-in screen choose **Use a different server**, enter `https://api.<your domain>`, then
 **Use server**.
@@ -156,8 +159,8 @@ pb tunnel 3000                  # a public address for port 3000 here, until you
 
 **More places for tunnels and relay**: in the admin panel open **Regions**, choose a region, then **Add node**.
 
-**The console, the admin panel or the watcher elsewhere**: in the admin panel open **Main
-servers**, choose **Add machine**, tick what it runs, and run the command it gives you on the new machine.
+**The console, the admin panel or the watcher elsewhere**: in the admin panel open
+**Servers**, choose **Add server**, tick what it runs, and run the command it gives you on the new machine.
 If the admin panel is to go there from the start, run `pbh admin machine console,admin` on the server's machine: it prints that command.
 
 **The database on its own machine**: run the install command there first, choose **Join my existing
@@ -197,7 +200,7 @@ shop.example.com {
 
 ## Updates
 
-Press **Update to** and the version on the **Updates** page of the admin panel, or run this on the server:
+Press **Update to** and the version under **Settings, Updates** in the admin panel, or run this on the server:
 
 ```sh
 pbh update
@@ -214,9 +217,18 @@ old one keeps serving and you see why. `pbh update --to VERSION` goes to a versi
 The backups hold the database: accounts, computers and settings. Recordings and other files are not in them, so copy
 the file storage yourself.
 
+Backups are set in the settings file. `PAPERBOAT_BACKUP_SCHEDULE` is `none` by default, which means off; it can be `hourly`,
+`daily`, `weekly` or a cron expression. `PAPERBOAT_BACKUP_TO_TYPE` names the place (`s3`, `azure`, `gcs`, `sftp` or `disk`), and
+the `PAPERBOAT_BACKUP_TO_*` settings for that type give the rest. `PAPERBOAT_BACKUP_ANY_SECOND=true` saves every change too, and
+`PAPERBOAT_BACKUP_KEEP_DAYS` sets how many days are kept (14 by default, 28 with ANY_SECOND). A second place goes in the
+`PAPERBOAT_BACKUP_ALSO_TO_*` settings. When backups are switched on, setup or `pbh apply` shows the **recovery key** once:
+store it somewhere else.
+
 **On a new machine**: switch the old one off, run the install command and choose **Restore from a backup**.
 Say where the backups are, give the recovery key and pick the newest state or a moment. It installs the version that
 made the backup and checks it before the new machine takes over. When it asks, copy the old machine's files over.
+
+Without questions, give the backup file and the recovery key file: `pbh restore --from FILE --recovery-key-file FILE`.
 
 **Back in time** on a running server, with your own moment:
 

@@ -22,7 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
-// MainCodePrefix marks the code of a line that adds a machine to the installation (Main servers in the admin panel); the token of a
+// MainCodePrefix marks the code of a line that adds a machine to the installation (Servers in the admin panel); the token of a
 // person's own node starts otherwise.
 const MainCodePrefix = "pbm_"
 

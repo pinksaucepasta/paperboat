@@ -6524,7 +6524,6 @@
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "mode",
               "revision",
               "max_file_bytes",
               "max_batch_bytes",
@@ -6535,14 +6534,6 @@
               "manifest_max_pattern_bytes"
             ],
             "properties": {
-              "mode": {
-                "type": "string",
-                "enum": [
-                  "disabled",
-                  "read_only",
-                  "leased_writes"
-                ]
-              },
               "revision": {
                 "type": "string"
               },
@@ -9673,7 +9664,7 @@
           "name": {
             "type": "string",
             "maxLength": 160,
-            "description": "Only on a server with its own accounts."
+            "description": "What people see. The team ID when it is not given."
           }
         },
         "required": [
@@ -11761,7 +11752,8 @@
           "session_key_ids",
           "client_update_floor_now",
           "checks",
-          "third_party_checklist"
+          "third_party_checklist",
+          "own_keys"
         ],
         "properties": {
           "accounts_with_ssh_ca": {
@@ -11841,6 +11833,10 @@
             "items": {
               "$ref": "#/components/schemas/BreakGlassProvider"
             }
+          },
+          "own_keys": {
+            "type": "boolean",
+            "description": "The server makes the next keys itself (POST /v1/admin/breakglass/keys)."
           }
         }
       },
@@ -12024,7 +12020,8 @@
           "billing_state",
           "machines",
           "last_seen_at",
-          "created_at"
+          "created_at",
+          "operator"
         ],
         "properties": {
           "id": {
@@ -12074,6 +12071,10 @@
           "banned_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "operator": {
+            "type": "boolean",
+            "description": "They can open the admin panel, so they cannot be banned."
           }
         }
       },
@@ -13449,12 +13450,9 @@
               }
             }
           },
-          "site": {
-            "type": "string",
-            "description": "What the region's page shows about the server: its city, version, traffic since the first of the month (UTC), the last update asked for, and the installation that update and removal name."
-          },
           "version": {
-            "type": "string"
+            "type": "string",
+            "description": "What the region's page shows about the server: its version, traffic since the first of the month (UTC), the last update asked for, and the installation that update and removal name."
           },
           "bytes_month": {
             "type": "integer"
@@ -19657,9 +19655,6 @@
           "region": {
             "type": "string"
           },
-          "site": {
-            "type": "string"
-          },
           "version": {
             "type": "string"
           },
@@ -22704,7 +22699,8 @@
           "created_at",
           "email_verified",
           "teams",
-          "open_abuse_reports"
+          "open_abuse_reports",
+          "operator"
         ],
         "properties": {
           "id": {
@@ -22771,6 +22767,10 @@
           "open_abuse_reports": {
             "type": "integer",
             "description": "OpenAbuseReports counts unanswered reports about addresses they serve now."
+          },
+          "operator": {
+            "type": "boolean",
+            "description": "They can open the admin panel, so they cannot be banned."
           }
         }
       },
@@ -51056,7 +51056,7 @@
                               "role",
                               "region",
                               "region_name",
-                              "site",
+                              "name",
                               "host",
                               "tcp_port"
                             ],
@@ -51077,7 +51077,7 @@
                               "region_name": {
                                 "type": "string"
                               },
-                              "site": {
+                              "name": {
                                 "type": "string"
                               },
                               "host": {
@@ -51179,6 +51179,18 @@
           }
         },
         "parameters": [
+          {
+            "name": "failures",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Leaves out what was refused as it should be, such as a missing sign-in or a wrong address"
+          },
           {
             "name": "limit",
             "in": "query",
@@ -52414,117 +52426,6 @@
         "responses": {
           "200": {
             "description": "Retired node or exact idempotent replay.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorNodeMutationResult"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/admin/nodes/{node_id}/site": {
-      "post": {
-        "operationId": "set_admin_node_site",
-        "summary": "Set the city or site a node shows next to its region",
-        "security": [
-          {
-            "csrfHeader": [],
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "admin",
-        "parameters": [
-          {
-            "name": "node_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "Operator-Target",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "name": "Operator-Reason",
-            "in": "header",
-            "required": true,
-            "description": "Opaque incident, ticket, or change reference; do not send prose or secrets.",
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "site"
-                ],
-                "properties": {
-                  "site": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80,
-                    "description": "A short display name, for example a city. Applies to any non-retired node, with no revision, and without restarting it."
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The node with its site set, or an exact idempotent replay.",
             "content": {
               "application/json": {
                 "schema": {
@@ -65518,6 +65419,170 @@
           },
           "403": {
             "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Break-glass unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/breakglass/keys": {
+      "post": {
+        "summary": "Make the next keys",
+        "description": "A server that made its keys itself puts a new one beside each old one and starts again with them. Refused (409) on a server that was given its keys, and while servers are updated or a run is running.",
+        "operationId": "post_v1_admin_breakglass_keys",
+        "security": [
+          {
+            "csrfHeader": [],
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "description": "Opaque incident, ticket, or change reference; do not send prose or secrets.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Made; the server starts again with them."
+          },
+          "409": {
+            "description": "The server was given its keys, servers are being updated, or a run is running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Break-glass unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The authenticator code is wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "totp_code"
+                ],
+                "properties": {
+                  "totp_code": {
+                    "type": "string",
+                    "description": "A current six-digit authenticator code; spent by this request."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/breakglass/keys/drop-old": {
+      "post": {
+        "summary": "Remove the old keys",
+        "description": "Removes the keys a finished run replaced and starts the server again without them. Refused (409) until such a run is done and no stored secret needs an old key.",
+        "operationId": "post_v1_admin_breakglass_keys_drop_old",
+        "security": [
+          {
+            "csrfHeader": [],
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "description": "Opaque incident, ticket, or change reference; do not send prose or secrets.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed; the server starts again without them."
+          },
+          "409": {
+            "description": "The old keys are still needed, servers are being updated, or a run is running",
             "content": {
               "application/json": {
                 "schema": {

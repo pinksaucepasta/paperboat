@@ -96,10 +96,11 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/nodes/{node_id}/resume":                           {"admin", "node_id", "", "node.resumed", false},
 	"POST /v1/admin/nodes/{node_id}/retire":                           {"admin", "node_id", "", "node.removed", true},
 	"POST /v1/admin/nodes/{node_id}/verify-ingress":                   {"admin", "node_id", "", "node.address_checked", false},
-	"POST /v1/admin/nodes/{node_id}/site":                             {"admin", "node_id", "", "node.city_set", false},
 	"POST /v1/admin/managed-ssh/accounts/{account_id}/rotate-user-ca": {"admin", "account_id", "", "ssh.user_key_rotated", true},
 	"GET /v1/admin/breakglass/preview":                                {"admin", "", "breakglass", "", false},
 	"POST /v1/admin/breakglass/runs":                                  {"admin", "", "breakglass", "emergency.started", true},
+	"POST /v1/admin/breakglass/keys":                                  {"admin", "", "breakglass", "emergency.keys_added", false},
+	"POST /v1/admin/breakglass/keys/drop-old":                         {"admin", "", "breakglass", "emergency.keys_removed", false},
 	"GET /v1/admin/breakglass/runs/{run_id}":                          {"admin", "run_id", "", "", false},
 	"POST /v1/admin/breakglass/runs/{run_id}/cancel":                  {"admin", "run_id", "", "emergency.cancelled", true},
 
@@ -341,7 +342,7 @@ var operatorTargetKinds = map[string]string{
 	"billing/workspaces": "billing_workspace", "billing/workspace-operations": "billing_workspace_operation", "publications": "hostname", "operators": "operator_account",
 	"settings/sign-in": "sign_in", "settings/sign-in/providers": "sign_in_provider", "users": "account", "users/invitations": "sign_in",
 	"regions": "region", "nodes": "node", "private-domains": "workspace_domain", "server-nodes": "node", "abuse-reports": "abuse_report", "ip-blocks": "ip_block", "announcements": "announcement",
-	"notices": "customer_notice", "breakglass/runs": "emergency_run", "mint/signing-keys": "signing_key",
+	"notices": "customer_notice", "breakglass/runs": "emergency_run", "breakglass/keys": "emergency_run", "breakglass/keys/drop-old": "emergency_run", "mint/signing-keys": "signing_key",
 	"release-authority/bundles": "release", "release-authority/requests": "release", "selfhost/servers": "selfhost_installation", "selfhost/joins": "region", "server-nodes/enrollments": "node",
 	"updates": "update", "updates/settings": "update", "updates/runs": "update", "updates/regions": "region", "main-servers": "main_server", "main-servers/join-codes": "main_server", "control-operations": "job", "problems": "problem", "transactional-mails": "mail", "plans": "plan_settings", "client-update-policy": "oldest_version", "maintenance": "maintenance",
 }
@@ -474,7 +475,7 @@ var operatorListFilters = map[string][]string{
 	"machines":           {"q", "account", "team", "state", "platform", "version", "update"},
 	"tunnels":            {"account", "team", "machine"},
 	"blocks":             {"q", "state"},
-	"support_references": {"account", "q", "related"},
+	"support_references": {"account", "q", "related", "failures"},
 	"billing_operations": {"state", "workspace"},
 	"control_operations": {"state"},
 	"audit":              {"by", "actor", "action", "about", "result", "since", "until"},
@@ -583,6 +584,8 @@ func operatorMutationError(w http.ResponseWriter, r *http.Request, err error) bo
 		writeError(w, r, 409, limit.Code(), planLimitMessage(limit))
 	case expectedHTTPErrorOnly(err, operatoractions.ErrForbidden):
 		writeError(w, r, 403, "forbidden", "This staff role cannot perform this action.")
+	case expectedHTTPErrorOnly(err, operatoractions.ErrStaff):
+		writeError(w, r, 409, "operator_conflict", "They can open the admin panel. Shut them out under Settings, Operators first.")
 	case expectedHTTPErrorOnly(err, operatoractions.ErrInvalid):
 		writeError(w, r, 400, "invalid_request", "Use the documented fields and current target revision.")
 	case expectedHTTPErrorOnly(err, operatoractions.ErrNotFound):

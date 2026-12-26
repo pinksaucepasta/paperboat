@@ -36,7 +36,7 @@ reuses the same order instead of billing twice.
 On a server with its own accounts there is nothing to buy: the team is created at once, and
 --seats, --interval, --accept-terms, --no-wait and --wait-timeout are refused.`,
 		Example: `
-  pb team create acme --seats 5 --accept-terms
+  pb team create acme --name "Acme Inc" --seats 5 --accept-terms
   pb team create acme --seats 5 --interval year --no-wait --accept-terms
   pb team create acme --json`},
 	"pb team invite": {
@@ -45,6 +45,8 @@ that email address, then accept the invitation. The invitation is for the member
 expires; change the role afterwards with pb team role.
 
 The team needs a spare seat, otherwise the invitation is refused and you must add seats first.
+
+On a server without plans there are no seats, so an invitation is not refused for one.
 ` + teamGenerationNote,
 		Example: `
   pb team get acme

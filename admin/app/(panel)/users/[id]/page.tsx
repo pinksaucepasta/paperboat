@@ -162,7 +162,12 @@ export default function UserPage() {
                     {u.status === "active" && (
                       <DangerRow
                         title="Ban"
-                        description="They can’t sign in, and everything of theirs stops. Their data is kept."
+                        description={
+                          u.operator
+                            ? "They can open this panel. Shut them out under Settings, Operators first."
+                            : "They can’t sign in, and everything of theirs stops. Their data is kept."
+                        }
+                        disabled={u.operator}
                         action="Ban"
                         onAction={() => setDialog("ban")}
                       />
@@ -239,7 +244,7 @@ function Teams({ teams }: { teams: User["teams"] }) {
         rowKey={(t) => t.id}
         empty=""
         columns={[
-          { header: "Team", cell: (t) => <Name href={teamHref(t.id)} title={t.name || "Unnamed team"} /> },
+          { header: "Team", cell: (t) => <Name href={teamHref(t.id)} title={t.name || t.id} /> },
           {
             header: "Role",
             className: "w-36",

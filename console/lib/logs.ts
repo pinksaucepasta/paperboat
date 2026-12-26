@@ -2,6 +2,7 @@
 
 import { infiniteQueryOptions } from "@tanstack/react-query"
 import { api, type Data, type Schemas } from "@/lib/api"
+import { capital } from "@/lib/format"
 import { mcpPhrase } from "@/lib/mcp-agents"
 import { queryKeys } from "@/lib/query-keys"
 import {
@@ -239,5 +240,6 @@ export function pathText(path: Flow["path"]) {
 /** An event's details as label–value lines; nested values as JSON. */
 export const detailLines = (details: Record<string, unknown>) =>
   Object.entries(details).map(
-    ([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value)] as const,
+    ([key, value]) =>
+      [capital(key.replaceAll("_", " ")), typeof value === "string" ? value : JSON.stringify(value)] as const,
   )

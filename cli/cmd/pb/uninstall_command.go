@@ -137,7 +137,7 @@ func uninstallCommand() *cobra.Command {
 						return homeErr
 					}
 					_, err := managedssh.UninstallOpenSSHConfig(home, uint32(os.Geteuid()))
-					return err
+					return errors.Join(err, takePbOutOfGit(command.Context()))
 				}},
 				{name: "remove managed SSH public identity", run: func() error {
 					if rootFixedPathsOnly {

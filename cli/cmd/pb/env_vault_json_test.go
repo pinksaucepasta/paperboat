@@ -77,6 +77,15 @@ func TestVaultJSONInitUsesPasswordStdinWithoutPromptOrSecretOutput(t *testing.T)
 	if data["action"] != "init" || data["completed"] != true || strings.Contains(output.String(), string(password)) || errorOutput.Len() != 0 {
 		t.Fatalf("init JSON data=%#v output=%q stderr=%q", data, output.String(), errorOutput.String())
 	}
+	// A second time: it says what to do, and leaves no recovery file whose code opens nothing.
+	recovery := filepath.Join(t.TempDir(), "recovery")
+	_, _, err = executePasswordVaultCommand(t, ctx, "init", "--json", "--password-file", writeVaultInputFile(t, password, 0o600), "--recovery-file", recovery)
+	if err == nil || !strings.Contains(err.Error(), "set up already") || !strings.Contains(err.Error(), "pb env unlock") {
+		t.Fatalf("init of a set up account: %v", err)
+	}
+	if _, err := os.Lstat(recovery); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the recovery file stayed: %v", err)
+	}
 }
 
 func TestVaultPasswordFilePreservesRawBytesAcrossInitAndUnlock(t *testing.T) {

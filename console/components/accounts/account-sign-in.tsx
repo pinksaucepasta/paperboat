@@ -336,14 +336,15 @@ export function SignInSessionsSection() {
             key={session.session_id}
             className="flex min-h-12 items-center justify-between gap-4 border-b border-divider text-sm"
           >
-            <div className="flex min-w-0 flex-1 items-baseline gap-3">
-              <span className="truncate font-medium">
-                {session.current ? `${session.client} (this one)` : session.client}
+            <div className="flex min-w-0 flex-1 items-baseline gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-0 max-sm:py-2">
+              <span className="max-w-full truncate font-medium">
+                {session.client || "Unknown browser"}
+                {session.current && " (this one)"}
               </span>
               {session.address && (
                 <span className="hidden truncate text-muted-foreground sm:inline">{session.address}</span>
               )}
-              <span className="ml-auto shrink-0 text-muted-foreground">
+              <span className="shrink-0 text-muted-foreground sm:ml-auto">
                 {session.last_seen_at ? "used " : "since "}
                 <Time iso={session.last_seen_at ?? session.created_at} relative />
               </span>
@@ -366,7 +367,7 @@ export function SignInSessionsSection() {
         <ConfirmAction
           open
           onOpenChange={(next) => !next && setEnding(undefined)}
-          title={ending === "others" ? "Sign out everywhere else?" : `Sign out ${ending.client}?`}
+          title={ending === "others" ? "Sign out everywhere else?" : `Sign out ${ending.client || "this browser"}?`}
           description="It has to sign in again."
           action="Sign out"
           pending="Signing out…"

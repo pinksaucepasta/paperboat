@@ -44,7 +44,7 @@ locked out. It works once, for one hour. Run it on the machine of the server. Ne
 	machine := &cobra.Command{
 		Use:   "machine <parts>",
 		Short: "Print the install command for the machine of the console, admin panel or watcher",
-		Long: `Print the command that adds another machine for the console, the admin panel or the watcher, as "Add a machine" in the
+		Long: `Print the command that adds another machine for the console, the admin panel or the watcher, as "Add server" in the
 admin panel does: for when the admin panel itself goes there. It works once, for one hour. Run it on the machine of the server.
 Needs root (it re-runs itself with sudo).`,
 		Example: "  pbh admin machine console,admin",
@@ -92,7 +92,7 @@ func adminLink(ctx context.Context, o adminLinkOptions, out io.Writer) error {
 	return nil
 }
 
-// adminMachine prints what "Add a machine" in the admin panel gives, for an admin panel that is not there yet.
+// adminMachine prints what "Add server" in the admin panel gives, for an admin panel that is not there yet.
 func adminMachine(ctx context.Context, dir, parts string, out io.Writer) error {
 	if os.Geteuid() != 0 && dir == defaultState {
 		return elevatedHere(ctx, out)

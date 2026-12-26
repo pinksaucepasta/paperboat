@@ -22,7 +22,7 @@ export function AddMainServerDialog(control: DialogControl) {
     <ActionDialog
       {...control}
       wide
-      title="Add a main server"
+      title="Add an API server"
       target={address}
       submitLabel="Add server"
       valid={ready && secret.trim() !== ""}

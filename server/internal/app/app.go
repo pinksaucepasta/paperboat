@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -463,10 +464,8 @@ func New(opts Options) (*App, error) {
 	})
 	configCredentialService := controlplane.NewConfigCredentialService(store, mintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), opts.Config.Secrets.EncryptionKey)
 	configCredentialService.SetWarningRevision(opts.Config.ConfigSync.WarningRevision)
-	configCredentialService.SetMode(opts.Config.ConfigSync.Mode)
 	configLeaseService := controlplane.NewConfigLeaseService(store, auditWriter)
 	configLeaseService.ConfigureAuthentication(enrollmentService, mintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), opts.Config.ConfigSync.WarningRevision)
-	configLeaseService.ConfigureMode(opts.Config.ConfigSync.Mode)
 	configStatusService := controlplane.NewConfigStatusService(store, enrollmentService, opts.Config.ConfigSync.SummaryLimit)
 	configStatusService.SetAccountPolicy(opts.Config.ConfigSync)
 	configRepositoryAccessService := controlplane.NewConfigRepositoryAccessService(store, configLeaseService,
@@ -839,8 +838,22 @@ func New(opts Options) (*App, error) {
 		apiTokens.UseOwnAccounts()
 		parts.Features = append(parts.Features, serverfeature.OwnAccounts)
 	}
+	restart := make(chan struct{})
+	var ownKeys *breakglass.OwnKeys
+	if opts.Config.ReplaceableKeys() {
+		var once sync.Once
+		alone := func(err error) error {
+			if errors.Is(err, config.ErrStateShared) {
+				return breakglass.ErrUpdating
+			}
+			return err
+		}
+		ownKeys = &breakglass.OwnKeys{Add: func() error { return alone(opts.Config.AddKeys(time.Now())) }, DropOld: func() error { return alone(opts.Config.DropOldKeys()) },
+			Restart: func() { once.Do(func() { close(restart) }) }}
+	}
 	breakGlass, err := breakglass.New(breakglass.Config{
-		Store: store, SSH: managedSSHService, Mint: mintKeys, Floor: clientUpdatePolicy, TOTP: operatorAuthService,
+		OwnKeys: ownKeys,
+		Store:   store, SSH: managedSSHService, Mint: mintKeys, Floor: clientUpdatePolicy, TOTP: operatorAuthService,
 		EncryptionKey: opts.Config.Secrets.EncryptionKey, SessionKeys: opts.Config.Secrets.SessionKeys,
 		PickupThreshold: opts.Config.BreakGlass.PickupThreshold, PickupTimeout: opts.Config.BreakGlass.PickupTimeout,
 		OnlineWindow: opts.Config.BreakGlass.OnlineWindow, MintDrain: opts.Config.BreakGlass.MintDrain, Batch: opts.Config.BreakGlass.Batch,
@@ -1230,6 +1243,7 @@ func New(opts Options) (*App, error) {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_platform_certificates", certificateRuntime.PlatformWorker.Worker(opts.Config.TerminalSessions.WorkerInterval, 3), progress))
 	}
 	application := &App{
+		restart:              restart,
 		draining:             draining,
 		maintenance:          maintenanceMode,
 		updatePolicy:         clientUpdatePolicy,

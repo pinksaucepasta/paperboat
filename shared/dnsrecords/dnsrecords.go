@@ -58,6 +58,11 @@ func Open(company string, settings map[string]string, client *http.Client) (*Acc
 			return nil, fmt.Errorf("%w: the AWS settings of this machine cannot be read", companies.ErrSettings)
 		}
 	}
+	if c.Name == "googleclouddns" { // its module reads the key from a file only
+		if values["gcp_application_default"], err = secretFile(values["gcp_application_default"]); err != nil {
+			return nil, err
+		}
+	}
 	a.provider = openers[c.Name](values)
 	if p, ok := a.provider.(*cloudflare.Provider); ok {
 		if client == nil {

@@ -5,12 +5,15 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { ErrorBlock } from "@/components/error-block"
-import { ChoiceField, optionsOf } from "@/components/fields"
+import { Choice } from "@/components/choice"
+import { optionsOf } from "@/components/fields"
 import { OneLine } from "@/components/one-line"
-import { Facts, Page, Panel } from "@/components/page"
+import { Facts, Panel } from "@/components/page"
 import type { DialogControl } from "@/components/row-menu"
 import { HoverTip } from "@/components/hover-tip"
+import { SettingRow } from "@/components/section"
 import { StatusDot } from "@/components/status-dot"
+import { Switch } from "@/components/switch"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -18,27 +21,28 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Label } from "@/components/label"
 import { operatorAction, post, useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
 import type { paths } from "@/lib/api-schema"
-import { behind, stepStates, weekdays } from "@/lib/updates"
+import { useAllPages } from "@/lib/paging"
+import { behind, inOrder, stepStates, weekdays } from "@/lib/updates"
+import { useSave } from "@/lib/use-save"
 
 type Updates = Data<"/v1/admin/updates">
 type Run = Schemas["UpdateRun"]
 type Settings = Schemas["UpdateSettings"]
 type Check = paths["/v1/admin/updates/check"]["post"]["responses"][200]["content"]["application/json"]["data"]
-type Open = "update" | "settings"
 
 /** Updates of a server that runs its own releases from us: the version, one button for every machine, and how it went. */
-export function UpdatesPage() {
+export function UpdatesSettings() {
   const admin = useCan("operate")
   const updates = useApiQuery<Updates>(["updates"], "/v1/admin/updates", (data) =>
     data?.run?.state === "running" ? 3000 : 60_000,
   )
-  const [open, setOpen] = useState<Open>()
+  const [open, setOpen] = useState(false)
   const data = updates.data
-  const control = { open: true, onOpenChange: () => setOpen(undefined) }
+  const control = { open: true, onOpenChange: setOpen }
   const running = data?.run?.state === "running"
   const value = (of: (data: Updates) => React.ReactNode) => (data ? of(data) : <Skeleton className="my-0.5 h-4 w-32" />)
   return (
-    <Page title="Updates">
+    <>
       {updates.isError && !data ? (
         <ErrorBlock what="the updates" error={updates.error} retry={() => updates.refetch()} />
       ) : (
@@ -49,7 +53,7 @@ export function UpdatesPage() {
               admin &&
               data?.available &&
               !running && (
-                <Button size="lg" onClick={() => setOpen("update")}>
+                <Button size="lg" onClick={() => setOpen(true)}>
                   Update to {data.available.version}
                 </Button>
               )
@@ -58,7 +62,10 @@ export function UpdatesPage() {
             <Facts
               rows={[
                 ["Running version", value((d) => <span className="font-mono text-code">{d.version}</span>)],
-                data?.available && ["New version", <NewVersion key="new" available={data.available} />],
+                data !== undefined && [
+                  "New version",
+                  data.available ? <NewVersion key="new" available={data.available} /> : "None, you have the newest",
+                ],
                 data?.available && ["Released", <Time key="released" iso={data.available.published_at} relative />],
                 data?.channel === "next" && ["Channel", "next"],
                 data !== undefined && data.own_nodes_behind > 0 && ["Nodes behind", data.own_nodes_behind],
@@ -66,35 +73,11 @@ export function UpdatesPage() {
             />
           </Panel>
           {data?.run && <RunPanel run={data.run} version={data.version} admin={admin} />}
-          <Panel
-            title="When"
-            action={
-              admin && (
-                <Button size="lg" variant="outline" disabled={!data} onClick={() => setOpen("settings")}>
-                  Change
-                </Button>
-              )
-            }
-          >
-            <Facts
-              rows={[
-                [
-                  "Automatic updates",
-                  value((d) =>
-                    d.settings.automatic
-                      ? `${weekdays[d.settings.weekday ?? 0]} at ${d.settings.hour ?? 0}:00 UTC`
-                      : "Off",
-                  ),
-                ],
-                ["Region order", value((d) => d.settings.region_order.join(", ") || "Any")],
-              ]}
-            />
-          </Panel>
+          {data && <When settings={data.settings} admin={admin} />}
         </>
       )}
-      {open === "update" && data?.available && <UpdateDialog {...control} version={data.available.version} />}
-      {open === "settings" && data && <SettingsDialog {...control} settings={data.settings} />}
-    </Page>
+      {open && data?.available && <UpdateDialog {...control} version={data.available.version} />}
+    </>
   )
 }
 
@@ -256,77 +239,96 @@ function UpdateDialog({ version, ...control }: { version: string } & DialogContr
 
 const hours = Object.fromEntries(Array.from({ length: 24 }, (_, hour) => [`${hour}`, `${hour}:00 UTC`]))
 
-function SettingsDialog({ settings, ...control }: { settings: Settings } & DialogControl) {
-  const [automatic, setAutomatic] = useState(settings.automatic ? "weekly" : "off")
-  const [weekday, setWeekday] = useState(`${settings.weekday ?? 0}`)
-  const [hour, setHour] = useState(`${settings.hour ?? 3}`)
-  const [order, setOrder] = useState(settings.region_order)
+type Region = Schemas["OperatorRegion"]
+
+/** When updates run by themselves and which region is first; each is changed in its row. */
+function When({ settings, admin }: { settings: Settings; admin: boolean }) {
+  const regions = useAllPages<Region>("/v1/admin/regions", "items")
+  const { save, shown } = useSave<Settings>("/v1/admin/updates/settings", "updates", ["updates"])
+  const now = shown ?? settings
+  const set = (change: Partial<Settings>) => save({ ...now, ...change })
+  const order = inOrder(regions.data ?? [], now.region_order)
   const move = (from: number, to: number) => {
-    const next = [...order]
+    const next = order.map((region) => region.id)
     next.splice(to, 0, ...next.splice(from, 1))
-    setOrder(next)
+    set({ region_order: next })
   }
   return (
-    <ActionDialog
-      {...control}
-      title="When updates run"
-      target="updates"
-      submitLabel="Save"
-      run={(h) =>
-        operatorAction("PUT", "/v1/admin/updates/settings", h, {
-          automatic: automatic === "weekly",
-          ...(automatic === "weekly" && { weekday: Number(weekday), hour: Number(hour) }),
-          region_order: order,
-        })
-      }
-    >
-      <ChoiceField
-        label="Automatic updates"
-        value={automatic}
-        onChange={setAutomatic}
-        options={optionsOf({ off: "Off", weekly: "Every week" })}
-      />
-      {automatic === "weekly" && (
-        <div className="grid grid-cols-2 gap-3">
-          <ChoiceField
-            label="Day"
-            value={weekday}
-            onChange={setWeekday}
-            options={weekdays.map((label, index) => ({ value: `${index}`, label }))}
-          />
-          <ChoiceField label="Time" value={hour} onChange={setHour} options={optionsOf(hours)} />
+    <>
+      <Panel title="Automatic updates">
+        <div className="border-t border-divider">
+          <SettingRow
+            label="Update by itself"
+            description="Once a week, when there is a new version."
+            htmlFor="automatic-updates"
+          >
+            <Switch
+              id="automatic-updates"
+              aria-label="Update by itself"
+              checked={now.automatic}
+              disabled={!admin}
+              onCheckedChange={(automatic) => set({ automatic })}
+            />
+          </SettingRow>
+          {now.automatic && (
+            <>
+              <SettingRow label="Day">
+                <Choice
+                  name="update-day"
+                  title="Day"
+                  value={`${now.weekday ?? 0}`}
+                  options={weekdays.map((label, index) => ({ value: `${index}`, label }))}
+                  onChange={(day) => set({ weekday: Number(day) })}
+                  disabled={!admin}
+                />
+              </SettingRow>
+              <SettingRow label="Time">
+                <Choice
+                  name="update-hour"
+                  title="Time"
+                  value={`${now.hour ?? 0}`}
+                  options={optionsOf(hours)}
+                  onChange={(hour) => set({ hour: Number(hour) })}
+                  disabled={!admin}
+                />
+              </SettingRow>
+            </>
+          )}
         </div>
-      )}
+      </Panel>
       {order.length > 1 && (
-        <div className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">Region order</span>
-          {order.map((region, index) => (
-            <span key={region} className="flex items-center gap-2 border-b border-divider py-1">
-              <span className="min-w-0 flex-1 truncate">{region}</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-lg"
-                aria-label={`Move ${region} earlier`}
-                disabled={index === 0}
-                onClick={() => move(index, index - 1)}
-              >
-                <ArrowUpIcon />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-lg"
-                aria-label={`Move ${region} later`}
-                disabled={index === order.length - 1}
-                onClick={() => move(index, index + 1)}
-              >
-                <ArrowDownIcon />
-              </Button>
-            </span>
-          ))}
-        </div>
+        <Panel title="Region order" info="Regions are updated one after the other, from the top.">
+          <ul className="border-t border-divider" data-region-order>
+            {order.map((region, index) => (
+              <li key={region.id} className="flex min-h-12 items-center gap-2 border-b border-divider text-sm">
+                <span className="min-w-0 flex-1 truncate">{region.display_name}</span>
+                {admin && (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="icon-lg"
+                      aria-label={`Move ${region.display_name} up`}
+                      disabled={index === 0}
+                      onClick={() => move(index, index - 1)}
+                    >
+                      <ArrowUpIcon />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-lg"
+                      aria-label={`Move ${region.display_name} down`}
+                      disabled={index === order.length - 1}
+                      onClick={() => move(index, index + 1)}
+                    >
+                      <ArrowDownIcon />
+                    </Button>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Panel>
       )}
-    </ActionDialog>
+    </>
   )
 }

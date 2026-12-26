@@ -90,7 +90,6 @@ account_key_reference
 account_kid
 account_mbit
 account_mismatch
-account_name
 account_not_found
 account_owns_team
 account_platform
@@ -1174,6 +1173,7 @@ choose_another_subdomain
 choose_different_domain
 choose_different_hostname
 choose_different_match
+choose_people
 choose_repository
 chooses
 chosen
@@ -1390,7 +1390,6 @@ config_sync_pending_provider_revocations
 config_sync_pending_resolutions
 config_sync_reporting_environments
 config_sync_uncertain_publications
-config_writes_disabled
 configapply
 configsync
 configurable
@@ -1399,7 +1398,6 @@ configuration_changed
 configuration_delta
 configuration_generation
 configuration_invalid
-configuration_name
 configuration_not_delivered
 configuration_revision
 configuration_revoked
@@ -2248,6 +2246,7 @@ emailpolicy
 emails
 emails_refused
 embedded
+emergency
 emergency_run
 emitted
 empty
@@ -3753,7 +3752,6 @@ lease_id
 lease_invalid
 lease_lost
 lease_recovery
-leased_writes
 leases
 least
 leave
@@ -3928,6 +3926,7 @@ login_key
 login_lifetime
 login_not_allowed
 login_origin
+login_refused
 login_rotate_before
 login_user
 logon
@@ -4809,6 +4808,7 @@ one-label
 one-shot
 one_label_wildcard
 one_time
+ones
 online
 online_machines
 online_window
@@ -5009,6 +5009,7 @@ overwrite
 own
 own_accounts
 own_domain
+own_keys
 own_machines
 own_nodes_behind
 owned
@@ -6690,7 +6691,6 @@ revert
 review
 review_required
 review_revision
-reviewed
 revision
 revision_conflict
 revocable
@@ -7016,7 +7016,6 @@ securely
 securing
 security
 security_deferral
-security_token
 see
 seed
 seed_base64url
@@ -7224,7 +7223,6 @@ session_running
 session_runtime
 session_seconds
 session_superseded
-session_token
 session_type
 sessionname
 sessionowner
@@ -8326,6 +8324,7 @@ tunnel_udp
 tunnel_unavailable
 tunnel_unserved
 tunnel_update
+tunnel_without_team
 tunnelapi
 tunnelcert
 tunnelcreatejournal
@@ -8992,7 +8991,6 @@ write-bundle
 write-only
 write_at
 write_failed
-write_mode
 write_stall
 write_toolsets
 write_updated_at
@@ -9038,7 +9036,6 @@ zero
 zip
 zipfolder
 zone
-zone_token
 zsh
 zstd
 zstd_frames

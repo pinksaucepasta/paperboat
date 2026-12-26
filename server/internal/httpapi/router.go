@@ -68,6 +68,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
@@ -250,6 +251,8 @@ func NewRouter(opts Options) http.Handler {
 		}
 		if opts.BreakGlass != nil && opts.OperatorAuth != nil {
 			mux.Handle("GET /v1/admin/breakglass/preview", operatorRoute(opts, breakGlassPreview(opts.BreakGlass)))
+			mux.Handle("POST /v1/admin/breakglass/keys", operatorRoute(opts, breakGlassAddKeys(opts.BreakGlass)))
+			mux.Handle("POST /v1/admin/breakglass/keys/drop-old", operatorRoute(opts, breakGlassDropOldKeys(opts.BreakGlass)))
 			mux.Handle("POST /v1/admin/breakglass/runs", operatorRoute(opts, breakGlassStart(opts.BreakGlass)))
 			mux.Handle("GET /v1/admin/breakglass/runs/{run_id}", operatorRoute(opts, breakGlassGet(opts.BreakGlass)))
 			mux.Handle("POST /v1/admin/breakglass/runs/{run_id}/cancel", operatorRoute(opts, breakGlassCancel(opts.BreakGlass)))
@@ -392,6 +395,7 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/edge/runtime/carrier-admissions", opts.RuntimeCarrierAttachment)
 			mux.Handle("POST /v1/edge/runtime/carrier-observations", opts.RuntimeCarrierAttachment)
 			mux.Handle("POST /v1/edge/runtime/endpoint-admissions", opts.RuntimeCarrierAttachment)
+			mux.Handle("POST "+runtimewire.EdgeTunnelChangesPath, opts.RuntimeCarrierAttachment)
 			mux.Handle("POST "+nodemesh.HoldersPath, opts.RuntimeCarrierAttachment)
 		}
 		if opts.PrivateAccessGrant != nil {

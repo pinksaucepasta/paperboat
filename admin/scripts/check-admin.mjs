@@ -351,21 +351,16 @@ try {
       )
       await open("/overview?tab=problems")
       await has("This installation")
-      await open("/releases")
-      expect(
-        (await main()
-          .getByText(/Oldest|Roll out|Who runs what/)
-          .count()) === 0,
-        "release controls",
-      )
-      for (const path of ["/errors", "/analytics"]) {
-        await open(path)
-        await has("Not available on this server")
-        await main()
-          .getByRole("button", { name: "Go to Overview" })
-          .or(main().getByRole("link", { name: "Go to Overview" }))
-          .waitFor()
-      }
+      expect((await p.locator('a[href="/releases"]').count()) === 0, "a Releases page")
+      await open("/errors")
+      await main().getByPlaceholder("Paste a reference (support_…, request_…)").waitFor()
+      expect((await p.getByRole("tab", { name: "Error tracker" }).count()) === 0, "an error tracker")
+      await open("/analytics")
+      await has("Not available on this server")
+      await main()
+        .getByRole("button", { name: "Go to Overview" })
+        .or(main().getByRole("link", { name: "Go to Overview" }))
+        .waitFor()
       await shot("not-on-this-server")
     } finally {
       await p.context().close()
@@ -383,7 +378,7 @@ try {
       ["/abuse?tab=blocked", "Nothing is blocked."],
       ["/regions", "No regions yet."],
       ["/announcements", "Nothing announced yet."],
-      ["/errors", "No errors in the last seven days."],
+      ["/errors", "Nothing failed in the last seven days."],
       ["/audit", "Nothing yet."],
     ]
     try {
@@ -615,7 +610,6 @@ try {
           id,
           roles: [i ? "edge" : "relay"],
           endpoint_host: "eu-oslo-1.nodes.example.test",
-          site: undefined,
           ready: true,
           carriers: 0,
         })),
@@ -875,6 +869,24 @@ try {
     fixture.world("admin").emergency.run = emergencyRun("done")
     await open("/settings?tab=emergency")
     await has("Tell customers")
+  })
+  await step("emergency: a server that made its keys makes the new ones, and takes the old ones away", async () => {
+    const emergency = fixture.world("admin").emergency
+    Object.assign(emergency, { ready: false, own: true, run: undefined })
+    await open("/settings?tab=emergency")
+    await button("Make new keys")
+    await shot("admin-emergency-make-keys")
+    await dialog().getByLabel("6-digit code").fill("123456") // the sixth digit sends the form
+    await gone()
+    const made = sentLast()
+    expect(made.path === "/v1/admin/breakglass/keys" && made.body.totp_code === "123456", JSON.stringify(made))
+    emergency.run = emergencyRun("done", true)
+    await open("/settings?tab=emergency")
+    await button("Remove")
+    await dialog().getByRole("button", { name: "Remove" }).click()
+    await gone()
+    expect(sentLast().path === "/v1/admin/breakglass/keys/drop-old", JSON.stringify(sentLast()))
+    Object.assign(emergency, { ready: false, own: false, run: undefined })
   })
 
   await step(
@@ -1199,7 +1211,7 @@ try {
           JSON.stringify({ width, from, to }),
         )
         await shot(`audit-pick-${width}`)
-        await open("/releases")
+        await open("/settings?tab=updates")
         for (const label of ["Running version", "New version", "Released"])
           await main().locator("dt").getByText(label, { exact: true }).waitFor()
         const named = (name) => main().getByRole("button", { name }).boundingBox()
@@ -1247,6 +1259,32 @@ try {
       }
     },
   )
+  await step("settings that are one choice are changed in their row, and the regions can be put in order", async () => {
+    await open("/settings?tab=updates")
+    await p.getByRole("switch", { name: "Update by itself" }).click()
+    await p.waitForTimeout(300)
+    expect(sentLast().path === "/v1/admin/updates/settings" && sentLast().body.automatic === true, "not saved")
+    await main()
+      .getByRole("button", { name: /^Move .* down$/ })
+      .first()
+      .click()
+    await p.waitForTimeout(300)
+    expect(sentLast().body.region_order?.length > 1, JSON.stringify(sentLast()))
+    await open("/settings?tab=sign-in")
+    await p.getByRole("switch", { name: "Sign in with a password" }).click()
+    await dialog().getByText("could not sign in any more").waitFor()
+  })
+  await step("a new announcement keeps its dialog when the place changes", async () => {
+    await open("/announcements")
+    await p.getByRole("button", { name: "New announcement" }).click()
+    const box = await dialog().elementHandle()
+    await dialog()
+      .getByRole("button", { name: /^Where: / })
+      .click()
+    expect((await p.getByRole("menuitemradio", { name: "By mail" }).count()) === 0, "mail is offered")
+    await p.getByRole("menuitemradio", { name: "Above every page" }).click()
+    expect(await box.evaluate((el) => el.isConnected), "the dialog was replaced")
+  })
   await step("a server without billing never speaks of plans", async () => {
     const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/]
     const found = []
@@ -1270,7 +1308,7 @@ try {
       "/abuse",
       "/regions",
       "/regions/fra",
-      "/releases",
+      "/settings?tab=updates",
       "/servers",
       "/announcements",
       "/audit",
@@ -1301,7 +1339,7 @@ try {
     for (const [path, name] of [
       ["/users", "Invite person"],
       ["/teams", "Create team"],
-      ["/servers", "Add machine"],
+      ["/servers", "Add server"],
       ["/settings?tab=sign-in", "Add provider"],
       ["/settings?tab=domains", "Add domain"],
       ["/announcements", "New announcement"],

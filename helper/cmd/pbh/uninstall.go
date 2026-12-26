@@ -174,7 +174,7 @@ func removeMainLocal(dir string) error {
 func runUninstall(ctx context.Context, env uninstallEnv, removeData bool, out io.Writer) error {
 	last := "Remove this node in the console too: Network, its region, the node, Remove."
 	if m, err := containers.LoadMachine(filepath.Dir(env.paths.record)); err == nil && !slices.Contains(m.Parts, installation.Server) {
-		last = "Remove this machine in the admin panel too: Main servers, the machine, Remove machine."
+		last = "Remove this machine in the admin panel too: Servers, this machine, Remove server."
 	}
 	touched, err := stopServices(ctx, env.systemctl, env.unitDir)
 	if err != nil {

@@ -138,7 +138,6 @@ const errors: Record<string, string> = {
   access_decrypt_failed: "Couldn’t read the repository credentials",
   config_conflict: "Conflict",
   config_sync_failed: "Couldn’t sync",
-  config_writes_disabled: "Writing config is turned off",
   credential_expired: "Repository access expired",
   network_error: "Couldn’t reach the repository",
   provider_outcome_uncertain: "Couldn’t confirm the last sync",

@@ -205,7 +205,7 @@ func setup(ctx context.Context, out io.Writer) error {
 		case "restore":
 			return restoreCommand(ctx, restoreOptions{}, out)
 		case "pages":
-			fmt.Fprintln(out, "Open Main servers in the admin panel, choose Add machine and run its command here.")
+			fmt.Fprintln(out, "Open Servers in the admin panel, choose Add server and run its command here.")
 			return nil
 		case "node":
 			fmt.Fprintln(out, "Open Regions in the admin panel, choose a region, then Add node, and run its command here.")
@@ -309,6 +309,7 @@ var questions = []question{
 	{"clients", "Server's machine", databaseAlone, has(installation.DatabaseClients), value(installation.DatabaseClients), asker.clients},
 	{"backups", "Backups", databaseIn, has(installation.BackupSchedule), shownBackups, asker.backups},
 	{"mail", "Mail server", serverIn, nil, shownMail, asker.mail},
+	{"support", "Support address", serverIn, nil, shownSupport, asker.support},
 }
 
 func serverIn(file *settings.File) bool {
@@ -460,19 +461,28 @@ func (a asker) dns(ctx context.Context, file *settings.File) error {
 		if name != typedAt {
 			typed, typedAt = map[string]string{}, name
 		}
-		fields := map[string]string{}
+		fields, kept := map[string]string{}, map[string]string{} // what the company gets, and what the settings file keeps
 		for _, field := range company.Fields {
-			if fields[field.Name], err = a.dnsField(company, field, file, typed[field.Name]); err != nil {
+			answer, err := a.dnsField(company, field, file, typed[field.Name])
+			if err != nil {
 				return err
 			}
-			typed[field.Name] = fields[field.Name]
-			if fields[field.Name] == "" {
-				delete(fields, field.Name)
+			typed[field.Name] = answer
+			if answer == "" {
+				continue
+			}
+			kept[dnsAnswer(field)], fields[field.Name] = answer, answer
+			if field.File {
+				content, err := settings.ReadBounded(answer) // dnsField read it already
+				if err != nil {
+					return err
+				}
+				fields[field.Name] = strings.TrimSpace(string(content))
 			}
 		}
 		fmt.Fprintln(a.out, "Checking the token")
 		if err = a.testKey(ctx, name, fields, zone, domain); err == nil {
-			return keepDNS(file, name, fields)
+			return keepDNS(file, name, kept)
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -484,8 +494,19 @@ func (a asker) dns(ctx context.Context, file *settings.File) error {
 
 func dnsSetting(field string) string { return installation.DNSPrefix + strings.ToUpper(field) }
 
+// dnsAnswer is the setting an answer is kept in: of a key file its path, which pbh reads again at every apply.
+func dnsAnswer(field companies.Field) string {
+	if field.File {
+		return dnsSetting(field.Name) + "_FILE"
+	}
+	return dnsSetting(field.Name)
+}
+
 func (a asker) dnsField(company companies.Company, field companies.Field, file *settings.File, typed string) (string, error) {
 	now, err := file.Value(dnsSetting(field.Name))
+	if field.File {
+		now = file.Get(dnsAnswer(field))
+	}
 	if err != nil || file.Get(installation.DNSProvider) != company.Name {
 		now = ""
 	}
@@ -496,7 +517,12 @@ func (a asker) dnsField(company companies.Company, field companies.Field, file *
 		if !field.Required {
 			about = "Leave it empty if you have none."
 		}
-		if field.Secret {
+		if field.File {
+			answer, err = a.text(title, "The path of the file on this machine.", now, func(v string) error {
+				_, err := settings.ReadBounded(strings.TrimSpace(v))
+				return err
+			})
+		} else if field.Secret {
 			if now != "" {
 				about = "Leave it empty to keep the present one."
 			}
@@ -517,8 +543,8 @@ func (a asker) dnsField(company companies.Company, field companies.Field, file *
 	}
 }
 
-// keepDNS writes the company and its fields, and takes the fields of another company out.
-func keepDNS(file *settings.File, company string, fields map[string]string) error {
+// keepDNS writes the company and its settings, and takes the fields of another company out.
+func keepDNS(file *settings.File, company string, kept map[string]string) error {
 	for _, s := range file.All() {
 		if strings.HasPrefix(s.Name, installation.DNSPrefix) {
 			if err := file.Set(s.Name, ""); err != nil {
@@ -529,8 +555,8 @@ func keepDNS(file *settings.File, company string, fields map[string]string) erro
 	if err := file.Set(installation.DNSProvider, company); err != nil {
 		return err
 	}
-	for name, value := range fields {
-		if err := file.Set(dnsSetting(name), value); err != nil {
+	for name, value := range kept {
+		if err := file.Set(name, value); err != nil {
 			return err
 		}
 	}
@@ -848,6 +874,26 @@ func (a asker) mail(_ context.Context, file *settings.File) error {
 		}
 	}
 	return nil
+}
+
+func (a asker) support(_ context.Context, file *settings.File) error {
+	answer, err := a.text("Which email address should people write to for help?", "The console shows it to everyone, also before they sign in. Leave it empty to show none.", file.Get(installation.SupportEmail), func(v string) error {
+		if v = strings.TrimSpace(v); v != "" && !containers.ValidEmail(v) {
+			return errors.New("write an address such as help@example.com, or leave it empty")
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return file.Set(installation.SupportEmail, strings.TrimSpace(answer))
+}
+
+func shownSupport(file *settings.File) string {
+	if address := file.Get(installation.SupportEmail); address != "" {
+		return address
+	}
+	return "none"
 }
 
 func shownMail(file *settings.File) string {

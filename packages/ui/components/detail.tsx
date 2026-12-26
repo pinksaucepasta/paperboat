@@ -31,8 +31,9 @@ export function Detail({
       </dt>
       <dd className={cn("min-w-0 flex-1 max-sm:flex-none", mono && "font-mono text-code")}>
         {copy ? (
-          <CopyRow value={copy} className="-ml-2.5">
-            <span className={whole}>{value}</span>
+          // What is copied needs no second line: it is whole on hover and in the clipboard.
+          <CopyRow value={copy} title={copy} className="-ml-2.5">
+            {value}
           </CopyRow>
         ) : control ? (
           value

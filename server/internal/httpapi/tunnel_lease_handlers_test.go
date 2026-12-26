@@ -32,11 +32,12 @@ type fakeTunnelLeaseAPI struct {
 	stop          tunnellease.StopResult
 	err           error
 	createRequest tunnellease.CreateRequest
+	createActor   tunnelapi.Actor
 	mutation      tunnellease.MutationRequest
 }
 
-func (f *fakeTunnelLeaseAPI) Create(_ context.Context, _ tunnelapi.RequestContext, request tunnellease.CreateRequest) (tunnellease.CreateResult, error) {
-	f.createRequest = request
+func (f *fakeTunnelLeaseAPI) Create(_ context.Context, asked tunnelapi.RequestContext, request tunnellease.CreateRequest) (tunnellease.CreateResult, error) {
+	f.createRequest, f.createActor = request, asked.Actor
 	return f.create, f.err
 }
 

@@ -328,15 +328,7 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 	r.adoptPushBaselineAncestors(baselineFiles, localFiles.Files, remoteFiles.Files)
 	pulledAncestors := r.adoptPullBaselineAncestors(baselineFiles, localFiles.Files, remoteFiles.Files)
 	effectiveMode := r.descriptor.Mode
-	writesEnabled := r.descriptor.WriteMode == "leased_writes"
-	if !writesEnabled && effectiveMode == ModeBidirectional {
-		effectiveMode = ModePullOnly
-	}
 	plan := PlanReconciliationMode(baselineFiles, localFiles.Files, remoteFiles.Files, effectiveMode)
-	if !writesEnabled {
-		plan.PublishUpdates = nil
-		plan.PublishDeletes = nil
-	}
 	mergedContents := map[string]mergedContent{}
 	// The identity of each disagreement is needed up front: a frozen conflict is only still frozen while it is the same one.
 	plan.Conflicts = identifyConflicts(
@@ -351,7 +343,7 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 	}
 	run := mergeRun{
 		repositoryRoot: repositoryRoot, worktree: worktree, remoteHash: remoteHash, remoteHome: remoteHome,
-		baselineRevision: baselineRevision, mode: effectiveMode, writesEnabled: writesEnabled,
+		baselineRevision: baselineRevision, mode: effectiveMode,
 		baseline: baselineFiles, local: localFiles.Files, remote: remoteFiles.Files, ancestors: ancestors,
 		baseHomes: map[string]string{},
 	}
@@ -425,10 +417,6 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 				plan = PlanReconciliationMode(baselineFiles, localFiles.Files, remoteFiles.Files, planningMode)
 				for path, action := range forcedPaths {
 					forcePlanPath(&plan, path, action, localFiles.Files, remoteFiles.Files)
-				}
-				if !writesEnabled {
-					plan.PublishUpdates = nil
-					plan.PublishDeletes = nil
 				}
 				plan.Conflicts = identifyConflicts(
 					r.descriptor.RepositoryID, r.descriptor.AssignmentID, remote.Revision,
@@ -554,7 +542,7 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 		}
 		settled := settleConcurrentEdits(merged.Files, localFiles.Files, plan, mergedContents)
 		r.observeLocal(settled, plan.DeleteLocal)
-		accepted := AcceptedBaseline(baselineFiles, settled, remoteFiles.Files, r.descriptor.Mode, writesEnabled)
+		accepted := AcceptedBaseline(baselineFiles, settled, remoteFiles.Files, r.descriptor.Mode)
 		freezeConflictBaseline(accepted, baselineFiles, plan.Conflicts)
 		frozen := nextFrozenPaths(baselineFrozen, plan.Conflicts, baselineRevision)
 		r.pending = &pendingBaseline{CommitID: remote.Revision, Value: Baseline{
@@ -581,7 +569,7 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 	}
 	settled := settleConcurrentEdits(merged.Files, localFiles.Files, plan, mergedContents)
 	r.observeLocal(settled, plan.DeleteLocal)
-	accepted := AcceptedBaseline(baselineFiles, settled, settled, r.descriptor.Mode, writesEnabled)
+	accepted := AcceptedBaseline(baselineFiles, settled, settled, r.descriptor.Mode)
 	freezeConflictBaseline(accepted, baselineFiles, plan.Conflicts)
 	frozen := nextFrozenPaths(baselineFrozen, plan.Conflicts, baselineRevision)
 	r.pending = &pendingBaseline{CommitID: commit.String(), Value: Baseline{

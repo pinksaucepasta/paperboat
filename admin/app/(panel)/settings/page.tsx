@@ -24,7 +24,11 @@ const SettingsFile = dynamic(orReload(loadSettingsFile), { loading: () => <Skele
 const loadSignIn = () => import("@/components/settings/sign-in").then((m) => m.SignIn)
 const SignIn = dynamic(orReload(loadSignIn), { loading: () => <Skeleton className="h-24 w-full" /> })
 
+const loadUpdates = () => import("@/components/updates/updates").then((m) => m.UpdatesSettings)
+const Updates = dynamic(orReload(loadUpdates), { loading: () => <Skeleton className="h-24 w-full" /> })
+
 const ahead = {
+  updates: loadUpdates,
   "sign-in": loadSignIn,
   file: loadSettingsFile,
   domains: loadPrivateDomains,
@@ -36,6 +40,7 @@ const ahead = {
 const titles = {
   operators: "Operators",
   "sign-in": "Sign-in",
+  updates: "Updates",
   file: "Settings file",
   domains: "Domains",
   plans: "Plans",
@@ -43,15 +48,21 @@ const titles = {
   emergency: "Emergency",
 }
 
+/** A self-hosted server has admins only. */
+const ownTitles: Partial<Record<keyof typeof titles, string>> = { operators: "Admins" }
+
 export default function SettingsPage() {
   const admin = useCan("admin")
   const operate = useCan("operate")
   const billing = useCan("billing")
   // A server with its own accounts sets its sign-in rules here and keeps the rest in its settings file.
   const own = useFeature("own_accounts")
+  const publishes = useFeature("releases")
   const tabs = [
     ...(admin ? (["operators"] as const) : []),
-    ...(admin && own ? (["sign-in", "file"] as const) : []),
+    ...(admin && own ? (["sign-in"] as const) : []),
+    ...(operate && !publishes ? (["updates"] as const) : []),
+    ...(admin && own ? (["file"] as const) : []),
     ...(operate ? (["domains"] as const) : []),
     ...(billing ? (["plans"] as const) : []),
     "me" as const,
@@ -65,12 +76,14 @@ export default function SettingsPage() {
         value={tab}
         onChange={setTab}
         ahead={ahead}
-        tabs={tabs.map((id) => ({ id, title: id === "emergency" && own ? "Maintenance" : titles[id] }))}
+        tabs={tabs.map((id) => ({ id, title: (own && ownTitles[id]) || titles[id] }))}
       >
         {tab === "operators" ? (
           <Operators />
         ) : tab === "sign-in" ? (
           <SignIn />
+        ) : tab === "updates" ? (
+          <Updates />
         ) : tab === "file" ? (
           <SettingsFile />
         ) : tab === "domains" ? (

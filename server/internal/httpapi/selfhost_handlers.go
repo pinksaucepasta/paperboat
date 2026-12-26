@@ -56,7 +56,7 @@ func selfhostError(w http.ResponseWriter, r *http.Request, e error) {
 	}
 	var join *selfhost.JoinError
 	if errors.As(e, &join) {
-		writeError(w, r, joinStatus(join.Code), join.Code, join.Message)
+		writeError(w, r, joinStatus(join.Code), join.Code, join.Message, e)
 		return
 	}
 	switch {

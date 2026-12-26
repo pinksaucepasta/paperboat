@@ -135,7 +135,7 @@ export const selfhostReads = {
         problem_id: "p2",
         title: "Mumbai is one version behind",
         detail: "Update it before the next release.",
-        link: "/releases",
+        link: "/settings?tab=updates",
         level: "later",
         since: ago(hour),
       },

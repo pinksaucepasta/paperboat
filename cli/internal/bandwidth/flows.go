@@ -85,12 +85,15 @@ func newFlowID() string {
 	return hex.EncodeToString(id[:])
 }
 
-// flowConsumer is the consumer name a flow row carries; "" means the stream is not logged.
+// flowConsumer is the consumer name a flow row carries; "" means the stream is not logged. The server
+// takes only the names of flowlog.Consumers.
 func flowConsumer(consumer string) string {
 	switch {
 	case consumer == peerconsumer.HealthProbe:
 		return ""
-	case peerconsumer.NetworkCapability(consumer) == "":
+	case consumer == peerconsumer.TerminalDetails:
+		return peerconsumer.Terminal
+	case consumer == peerconsumer.Machine, peerconsumer.NetworkCapability(consumer) == "":
 		return "unknown"
 	}
 	return consumer

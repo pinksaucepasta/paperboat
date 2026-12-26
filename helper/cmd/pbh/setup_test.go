@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -130,13 +131,13 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 	}
 	a := &answers{t: t, refuse: 1, given: [][2]string{
 		{"Which domain", "boat.example.com"},
-		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-wrong"}, {"Cloudflare Second", ""}, // refused by the company: asked again
-		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"}, {"Cloudflare Second", ""},
+		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-wrong"}, // refused by the company: asked again
+		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"},
 		{"What is your email", "you@example.com"},
 		{"What should run", "some"}, {"Which parts", "console,admin"},
 		{"What is the S3", "s3.example.com"}, {"Which region", "eu"}, {"What is the bucket", "boat"}, {"What is the access", "hidden-id"}, {"What is the secret", "hidden-secret"}, {"Does your storage", "ENTER"},
 		{"What is your database", "nonsense"}, {"What is your database", "postgres://u:hidden-pw@db.example.com/paperboat"},
-		{"Do you want to add", "no"},
+		{"Do you want to add", "no"}, {"Which email address should", "help@example.com"},
 		{"Ready to install", "parts"}, {"What should run", "all"}, // the database comes here too, so its backups are asked
 		{"How often", "ENTER"}, {"Also save", "yes"}, {"How many days", "ENTER"}, {"Where should backups", "disk"}, {"Which folder", "/mnt/nas"}, {"Which subfolder", ""},
 		{"Ready to install", "email"}, {"What is your email", "ESC"}, // back to the summary
@@ -149,7 +150,7 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 	if len(a.given) != 0 || a.tested != 2 || a.company != "cloudflare example.com boat.example.com" {
 		t.Errorf("left %v, tried %d keys, last at %q", a.given, a.tested, a.company)
 	}
-	for name, want := range map[string]string{"PAPERBOAT_DOMAIN": "boat.example.com", "PAPERBOAT_DNS_PROVIDER": "cloudflare", "PAPERBOAT_OPERATOR_EMAIL": "you@example.com",
+	for name, want := range map[string]string{"PAPERBOAT_DOMAIN": "boat.example.com", "PAPERBOAT_DNS_PROVIDER": "cloudflare", "PAPERBOAT_OPERATOR_EMAIL": "you@example.com", "PAPERBOAT_SUPPORT_EMAIL": "help@example.com",
 		"PAPERBOAT_PARTS": "database,storage,server,console,admin,node,watcher", "PAPERBOAT_STORAGE_ENDPOINT": "", "PAPERBOAT_DATABASE_DSN": "", "PAPERBOAT_SMTP_HOST": "",
 		"PAPERBOAT_BACKUP_SCHEDULE": "daily", "PAPERBOAT_BACKUP_ANY_SECOND": "true", "PAPERBOAT_BACKUP_KEEP_DAYS": "28", "PAPERBOAT_BACKUP_TO_DIR": "/mnt/nas"} {
 		if got := file.Get(name); got != want {
@@ -204,8 +205,8 @@ func TestNothingNextToTheServer(t *testing.T) {
 // Esc goes back to the question before, whose answer can change; on the first one it leaves.
 func TestEscGoesBackOneQuestion(t *testing.T) {
 	file, _ := settings.Parse("PAPERBOAT_PARTS=server,database,storage\nPAPERBOAT_DOMAIN=boat.example.com\nPAPERBOAT_BACKUP_SCHEDULE=none\n")
-	a := &answers{t: t, given: [][2]string{{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-one"}, {"Cloudflare Second", ""}, {"What is your email", "ESC"},
-		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-two"}, {"Cloudflare Second", ""}, {"What is your email", "you@example.com"}, {"Ready to install", "save"}}}
+	a := &answers{t: t, given: [][2]string{{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-one"}, {"What is your email", "ESC"},
+		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-two"}, {"What is your email", "you@example.com"}, {"Ready to install", "save"}}}
 	if _, err := a.asker().setup(t.Context(), file); err != nil || file.Get("PAPERBOAT_DNS_API_TOKEN") != "hidden-two" || len(a.given) != 0 {
 		t.Fatal(err, a.given)
 	}
@@ -230,8 +231,8 @@ func TestSetupTakesTheProxyOfTheShell(t *testing.T) {
 	before := shellProxy
 	t.Cleanup(func() { shellProxy = before })
 	shellProxy = proxy
-	first := [][2]string{{"What should run", "all"}, {"Which domain", "boat.example.com"}, {"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"}, {"Cloudflare Second", ""},
-		{"What is your email", "you@example.com"}, {"How often", "none"}, {"Do you want to add", "no"}}
+	first := [][2]string{{"What should run", "all"}, {"Which domain", "boat.example.com"}, {"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"},
+		{"What is your email", "you@example.com"}, {"How often", "none"}, {"Do you want to add", "no"}, {"Which email address should", ""}}
 	file, _ := newSettings(false)
 	a := &answers{t: t, given: append(slices.Clone(first), [2]string{"Ready to install", "save"})}
 	if _, err := a.asker().setup(t.Context(), file); err != nil || file.Get("PAPERBOAT_HTTPS_PROXY") != proxy || os.Getenv("HTTPS_PROXY") != proxy || shownProxy(file) != "proxy.example.test:3128" {
@@ -271,5 +272,25 @@ func TestOwnStorageIsTried(t *testing.T) {
 		if err := a.asker().storage(t.Context(), file); err != nil || len(a.places) != 0 {
 			t.Fatal(untried, err, a.places)
 		}
+	}
+}
+
+// A key file is named by its path: the company is tried with its content, and the settings keep the path.
+func TestSetupTakesAKeyFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "key.pem")
+	if err := os.WriteFile(path, []byte("first line\nsecond line\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, _ := settings.Parse("PAPERBOAT_PARTS=server,database,storage\nPAPERBOAT_DOMAIN=boat.example.com\nPAPERBOAT_BACKUP_SCHEDULE=none\n")
+	a := &answers{t: t, given: [][2]string{{"Where is the DNS", "transip"}, {"TransIP User", "me"}, {"TransIP File", path}, {"What is your email", "you@example.com"}, {"Ready to install", "save"}}}
+	ask := a.asker()
+	ask.testKey = func(_ context.Context, _ string, fields map[string]string, _, _ string) error {
+		if fields["private_key"] != "first line\nsecond line" {
+			t.Errorf("tried with %q", fields["private_key"])
+		}
+		return nil
+	}
+	if _, err := ask.setup(t.Context(), file); err != nil || file.Get("PAPERBOAT_DNS_PRIVATE_KEY_FILE") != path || len(a.given) != 0 {
+		t.Fatal(err, a.given, file.Text())
 	}
 }

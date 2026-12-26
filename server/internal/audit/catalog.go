@@ -296,6 +296,8 @@ func init() {
 			"signing_key.revoked":              "revoked the signing key",
 			"node.went_silent":                 "stopped hearing from the server",
 			"node.drained":                     "finished emptying the server",
+			"emergency.keys_added":             "made new keys for this server",
+			"emergency.keys_removed":           "removed the old keys of this server",
 			"emergency.started":                "started an emergency run",
 			"emergency.cancelled":              "cancelled an emergency run",
 			"emergency.finished":               "finished an emergency run",
@@ -347,7 +349,6 @@ func init() {
 			"region.emptied":                   "emptied the region",
 			"region.deleted":                   "removed the region",
 			"node.address_checked":             "checked the public address of",
-			"node.city_set":                    "set the city of",
 			"node.draining":                    "started emptying",
 			"node.emptied":                     "moved everything off",
 			"node.resumed":                     "used again",
@@ -401,6 +402,19 @@ func TypesUnder(action string) []string {
 	var out []string
 	for eventType := range catalog {
 		if eventType == action || strings.HasPrefix(eventType, action+".") {
+			out = append(out, eventType)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// TypesSaying lists the event types whose name or phrase holds word, sorted: "access policy" finds what changed one.
+func TypesSaying(word string) []string {
+	var out []string
+	word = strings.ToLower(strings.TrimSpace(word))
+	for eventType, kind := range catalog {
+		if len(word) >= 3 && (strings.Contains(eventType, word) || strings.Contains(strings.ToLower(kind.Phrase), word)) {
 			out = append(out, eventType)
 		}
 	}

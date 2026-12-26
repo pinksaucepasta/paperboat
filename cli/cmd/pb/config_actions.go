@@ -144,11 +144,11 @@ func configApproveRevision(c *command.Context) error {
 	}
 	items, err := selectConfigEnvironments(status.Environments, target.id)
 	if err != nil || len(items) != 1 {
-		return errors.Join(errors.New("configuration revision is unavailable"), err)
+		return errors.Join(configSyncRefusal(target.name+" does not sync configuration. Run `pb config sync apply` on it first."), err)
 	}
 	item := items[0]
 	if item.RemoteRevision == "" || item.AssignmentVersion < 1 {
-		return errors.New("no reviewed configuration revision is pending")
+		return configSyncRefusal("No configuration revision of " + target.name + " is waiting for approval.")
 	}
 	if len(item.Review) > 0 && !c.Bool("json") {
 		fmt.Fprintf(c.Writer, "Revision %s changes:\n", item.RemoteRevision)

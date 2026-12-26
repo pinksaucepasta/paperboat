@@ -5877,23 +5877,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/nodes/{node_id}/site": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Set the city or site a node shows next to its region */
-        post: operations["set_admin_node_site"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/nodes/{node_id}/verify-ingress": {
         parameters: {
             query?: never;
@@ -8534,6 +8517,46 @@ export interface paths {
         get: operations["get_v1_admin_breakglass_preview"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/breakglass/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the next keys
+         * @description A server that made its keys itself puts a new one beside each old one and starts again with them. Refused (409) on a server that was given its keys, and while servers are updated or a run is running.
+         */
+        post: operations["post_v1_admin_breakglass_keys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/breakglass/keys/drop-old": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the old keys
+         * @description Removes the keys a finished run replaced and starts the server again without them. Refused (409) until such a run is done and no stored secret needs an old key.
+         */
+        post: operations["post_v1_admin_breakglass_keys_drop_old"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12954,8 +12977,6 @@ export interface components {
         };
         ConfigSyncStatus: {
             policy: {
-                /** @enum {string} */
-                mode: "disabled" | "read_only" | "leased_writes";
                 revision: string;
                 /** Format: int64 */
                 max_file_bytes: number;
@@ -13726,7 +13747,7 @@ export interface components {
             cancel_url?: string;
             /** @description Version of the no-refund consent the buyer accepted; the current one is purchase_consent.version in client configuration. Other values return 400 terms_consent_required. */
             terms_version?: string;
-            /** @description Only on a server with its own accounts. */
+            /** @description What people see. The team ID when it is not given. */
             name?: string;
         };
         TeamMutationRequest: {
@@ -14331,6 +14352,8 @@ export interface components {
             client_update_floor_now: string;
             checks: components["schemas"]["BreakGlassCheck"][];
             third_party_checklist: components["schemas"]["BreakGlassProvider"][];
+            /** @description The server makes the next keys itself (POST /v1/admin/breakglass/keys). */
+            own_keys: boolean;
         };
         BreakGlassStage: {
             /** @enum {string} */
@@ -14409,6 +14432,8 @@ export interface components {
             ban_reason?: string;
             /** Format: date-time */
             banned_at?: string;
+            /** @description They can open the admin panel, so they cannot be banned. */
+            operator: boolean;
         };
         OperatorTeamMember: {
             id: string;
@@ -14835,8 +14860,7 @@ export interface components {
                 /** Format: int64 */
                 bytes_out?: number;
             };
-            /** @description What the region's page shows about the server: its city, version, traffic since the first of the month (UTC), the last update asked for, and the installation that update and removal name. */
-            site?: string;
+            /** @description What the region's page shows about the server: its version, traffic since the first of the month (UTC), the last update asked for, and the installation that update and removal name. */
             version?: string;
             bytes_month: number;
             installation_id?: string;
@@ -16560,7 +16584,6 @@ export interface components {
             kind: "edge" | "relay" | "server";
             state?: string;
             region?: string;
-            site?: string;
             version?: string;
             cpu_percent?: number;
             cpu_sustained_percent?: number;
@@ -17484,6 +17507,8 @@ export interface components {
             teams: components["schemas"]["OperatorAccountTeam"][];
             /** @description OpenAbuseReports counts unanswered reports about addresses they serve now. */
             open_abuse_reports: number;
+            /** @description They can open the admin panel, so they cannot be banned. */
+            operator: boolean;
         };
         OperatorTeamRecord: {
             id: string;
@@ -31875,7 +31900,7 @@ export interface operations {
                                 role: "edge" | "relay";
                                 region: string;
                                 region_name: string;
-                                site: string;
+                                name: string;
                                 host: string;
                                 tcp_port: number;
                             }[];
@@ -31891,6 +31916,8 @@ export interface operations {
     get_v1_admin_support: {
         parameters: {
             query?: {
+                /** @description Leaves out what was refused as it should be, such as a missing sign-in or a wrong address */
+                failures?: "1";
                 limit?: number;
                 after?: string;
                 /** @description Only what one account was shown */
@@ -32443,48 +32470,6 @@ export interface operations {
         };
         responses: {
             /** @description Retired node or exact idempotent replay. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorNodeMutationResult"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    set_admin_node_site: {
-        parameters: {
-            query?: never;
-            header: {
-                "Operator-Target": string;
-                /** @description Opaque incident, ticket, or change reference; do not send prose or secrets. */
-                "Operator-Reason": string;
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                node_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description A short display name, for example a city. Applies to any non-retired node, with no revision, and without restarting it. */
-                    site: string;
-                };
-            };
-        };
-        responses: {
-            /** @description The node with its site set, or an exact idempotent replay. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -38588,6 +38573,104 @@ export interface operations {
             };
             /** @description Operator session or capability required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Break-glass unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    post_v1_admin_breakglass_keys: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                "Operator-Target": string;
+                /** @description Opaque incident, ticket, or change reference; do not send prose or secrets. */
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description A current six-digit authenticator code; spent by this request. */
+                    totp_code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Made; the server starts again with them. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The authenticator code is wrong */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The server was given its keys, servers are being updated, or a run is running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Break-glass unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    post_v1_admin_breakglass_keys_drop_old: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                "Operator-Target": string;
+                /** @description Opaque incident, ticket, or change reference; do not send prose or secrets. */
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed; the server starts again without them. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The old keys are still needed, servers are being updated, or a run is running */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

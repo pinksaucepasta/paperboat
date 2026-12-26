@@ -157,8 +157,8 @@ export const pages = [
       },
     ],
     ["selfhost-teams-new", "/teams", press("Create team")],
-    ["selfhost-updates", "/releases"],
-    ["selfhost-update-dialog", "/releases", press("Update to 2027.01.06")],
+    ["selfhost-updates", "/settings?tab=updates"],
+    ["selfhost-update-dialog", "/settings?tab=updates", press("Update to 2027.01.06")],
     ["selfhost-servers", "/servers"],
     [
       "selfhost-server",
@@ -168,7 +168,7 @@ export const pages = [
         await p.getByRole("dialog").waitFor()
       },
     ],
-    ["selfhost-server-add", "/servers", press("Add machine")],
+    ["selfhost-server-add", "/servers", press("Add server")],
     ["selfhost-sign-in", "/settings?tab=sign-in"],
     [
       "selfhost-join-rules",
@@ -183,12 +183,7 @@ export const pages = [
       "selfhost-passwords-off",
       "/settings?tab=sign-in",
       async (p) => {
-        await p.getByRole("button", { name: "Change", exact: true }).nth(1).click()
-        await p
-          .getByRole("dialog")
-          .getByRole("button", { name: /^Password: / })
-          .click()
-        await p.getByRole("menuitemradio", { name: "Off", exact: true }).click()
+        await p.getByRole("switch", { name: "Sign in with a password" }).click()
         await p.getByRole("link", { name: "Show them" }).waitFor()
       },
     ],

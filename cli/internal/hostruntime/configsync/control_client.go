@@ -689,8 +689,6 @@ func (c *ControlClient) leaseRequest(ctx context.Context, path, operationID stri
 		}
 		decodeErr := decodeBoundedJSON(response.Body, &envelope)
 		switch envelope.Error.Code {
-		case "config_writes_disabled":
-			return Lease{}, controlHTTPFailure(response, ErrWritesDisabled, decodeErr)
 		case "lease_busy":
 			return Lease{}, controlHTTPFailure(response, ErrLeaseBusy, decodeErr)
 		case "lease_lost":

@@ -142,11 +142,11 @@ export const myInvitationsQuery = queryOptions({
   staleTime: minute,
 })
 
-export function createTeam(teamId: string) {
+export function createTeam(teamId: string, name: string) {
   return api<TeamSummary>("teams", {
     method: "POST",
     headers: json,
-    body: JSON.stringify({ operation_id: idempotencyKey(), team_id: teamId }),
+    body: JSON.stringify({ operation_id: idempotencyKey(), team_id: teamId, name }),
   })
 }
 
@@ -156,6 +156,7 @@ export function createTeam(teamId: string) {
  */
 export async function createPaidTeam(
   teamId: string,
+  name: string,
   seats: number,
   interval: "month" | "year",
   key: string,
@@ -170,6 +171,7 @@ export async function createPaidTeam(
     body: JSON.stringify({
       operation_id: key,
       team_id: teamId,
+      name,
       seats,
       interval,
       success_url: `${back}?created=${encodeURIComponent(teamId)}`,

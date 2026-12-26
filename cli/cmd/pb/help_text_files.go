@@ -79,7 +79,7 @@ this computer is off. The link shows the copy: later changes to your files are n
 It is public unless your workspace's policy sets another default (default_access). On the Free plan a
 public link is open only to you and the people you add, who sign in. --public, --private (only you)
 and --team (teammates you grant) choose for this one, and --allow adds people by email. The link ends
-after 24 hours, or sooner with --ttl.
+after 24 hours, or sooner with --ttl. Plan limits apply only on a server with plans.
 
 A link is a tunnel: pb tunnel list shows yours, pb tunnel delete stops one, and pb tunnel access
 changes who can open it. The files stay in the Inbox when the link ends.`,
@@ -187,7 +187,8 @@ team; the team's bucket can hold an archived copy. Replay and export are audited
 before any data moves, come encrypted from the bucket, or from the machine when the bucket does
 not hold the whole recording, and are decrypted on your computer with your unlocked ENV vault (pb env unlock).
 
-The policy action record covers Paperboat terminals and pb exec, not ssh, scp, sftp or rsync.`,
+The policy action record covers Paperboat terminals and pb exec, not ssh, scp, sftp or rsync. On a server without plans, a finished recording is copied to the server's own storage by itself,
+when that storage is set up, and it plays from there first.`,
 		Example: `
   pb recordings list
   pb recordings play rec_abc123 --speed 2
@@ -214,7 +215,9 @@ unless you pass --all.`,
 is audited and needs your ENV vault unlocked; if it is locked the command says to run
 pb env unlock. A whole copy in the bucket is played first, else the
 machine's. --archive plays what the bucket holds of a recording that is not all there, for when
-the machine is offline.`,
+the machine is offline.
+
+On a server without plans the bucket is the server's own storage.`,
 		Example: `
   pb recordings play rec_abc123
   pb recordings play rec_abc123 --speed 2 --idle-limit 1s
@@ -225,7 +228,9 @@ without it the recording goes to standard output. The file is created readable b
 an existing file is never overwritten; a partial file is removed if the export fails. Like a
 replay, the export is audited and needs your unlocked ENV vault. A whole copy
 in the bucket is read first, else the machine's. --archive reads what the bucket holds of a
-recording that is not all there, for when the machine is offline.`,
+recording that is not all there, for when the machine is offline.
+
+On a server without plans the bucket is the server's own storage.`,
 		Example: `
   pb recordings export rec_abc123 -o session.cast
   pb recordings export rec_abc123 --archive > session.cast`},
@@ -233,7 +238,7 @@ recording that is not all there, for when the machine is offline.`,
 		Long: `Share one finished recording by link. --allow lets the people you name open it after they sign in
 with that email address; --team lets the members of the recording's team open it after they sign in;
 --public lets anyone who has the link open it. The workspace's plan and policy (recording_sharing)
-may refuse some of these. The link works for 7 days unless --ttl says otherwise.
+may refuse some of these. The link works for 7 days unless --ttl says otherwise. Plan limits apply only on a server with plans.
 
 Without --public, --team, --allow, --remove or --ttl the command prints the link a shared recording already
 has. With them it changes who can open that link and until when: --allow and --remove add to and

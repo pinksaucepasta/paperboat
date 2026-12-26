@@ -46,13 +46,13 @@ PAPERBOAT_DNS_API_TOKEN_FILE=/root/secrets/cloudflare-token
 - **A database or file storage elsewhere:** take `database` or `storage` out of `PAPERBOAT_PARTS` and give
   `PAPERBOAT_DATABASE_DSN`, or `PAPERBOAT_STORAGE_ENDPOINT`, `_REGION`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY` and
   `_PATH_STYLE`.
-- **The console, the admin panel or the watcher on a machine of its own:** in the admin panel, Main servers, Add machine,
+- **The console, the admin panel or the watcher on a machine of its own:** in the admin panel, Servers, Add server,
   choose it and run the command it shows on the machine. The console and the admin panel need ports 80 and 443 open there;
   nothing else of the server runs on it. A node is added under Regions; a database of its own is set up before the server
   (`docs/self-hosting.md`).
 - **Moving the console or the admin panel:** 1. Run that command on the new machine; the old one keeps the name until the page
   answers on the new one. 2. Take the part out of `PAPERBOAT_PARTS` on the server's machine and run `pbh apply`.
-  Back: put the part in again there and run `pbh apply`, then remove the other machine under Main servers.
+  Back: put the part in again there and run `pbh apply`, then remove the other machine under Servers.
 - **Secrets** (the server reads each as `NAME` or `NAME_FILE`): give the value inline or a file path. Either way pbh
   copies the value owner-only into `/var/lib/paperboat-selfhost/server/secrets` and passes the server only its path,
   so no secret is in the container's environment or on a command line.

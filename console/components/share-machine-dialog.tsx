@@ -1,5 +1,6 @@
 "use client"
 
+import { PlusIcon } from "@phosphor-icons/react"
 import { WorkspacePicker } from "@/components/workspace-picker"
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
@@ -183,6 +184,7 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
               router.push("/team?create=1")
             }}
           >
+            <PlusIcon data-icon="inline-start" />
             Create a team
           </Button>
         </DialogFooter>

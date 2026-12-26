@@ -18,7 +18,7 @@ Free plan a public tunnel is open only to you and the people you add, who sign i
 one, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
 link stays up, at most 24h. --domain serves it at a
 verified custom domain too, and waits up to 15 minutes for its certificate. --host-header sends a
-different Host to the app, for servers that allow-list one (a bare name without a port).
+different Host to the app, for servers that allow-list one (a bare name without a port). Plan limits apply only on a server with plans.
 
 To keep it without the terminal, --background hands it to this computer's background service and returns once it is ready; it
 runs until pb tunnel delete (or --ttl) or until the computer restarts. For an address that stays, use pb tunnel create, or
@@ -54,7 +54,7 @@ pb tunnel extend moves the end later.
 serves a web app at a name under your own verified domain too. A TCP or UDP tunnel has one address: its
 region and a port, or on your own edges your domain's name for the region, else the server's IP address.
 --host-header sends a different Host to the app, for servers that allow-list one (a bare name without a
-port).
+port). Plan limits apply only on a server with plans.
 
 ` + waitNote,
 		Example: `

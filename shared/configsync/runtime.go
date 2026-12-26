@@ -62,7 +62,6 @@ type RuntimeDescriptor struct {
 	ConfigurationRevision string              `json:"configuration_revision"`
 	PathRules             []PathRule          `json:"path_rules"`
 	RepositoryBindings    []RepositoryBinding `json:"repository_bindings"`
-	WriteMode             string              `json:"write_mode"`
 	Mode                  AssignmentMode      `json:"mode"`
 	RepositoryID          string              `json:"repository_id"`
 	PullRepositoryID      string              `json:"pull_repository_id,omitempty"`

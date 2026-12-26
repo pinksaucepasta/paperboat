@@ -1,6 +1,6 @@
 "use client"
 
-import { TrashIcon } from "@phosphor-icons/react"
+import { PlusIcon, TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { ApiError, useApiQuery } from "@/lib/api"
@@ -61,7 +61,8 @@ function Keys({ id, address, open }: Target & { address: string; open: boolean }
       title="Access keys"
       action={
         !open && (
-          <Button size="lg" variant="secondary" onClick={() => setCreating(true)} disabled={!query.data}>
+          <Button size="lg" onClick={() => setCreating(true)} disabled={!query.data}>
+            <PlusIcon data-icon="inline-start" />
             Create key
           </Button>
         )

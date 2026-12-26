@@ -1,21 +1,13 @@
 "use client"
 
-import {
-  ArrowsClockwiseIcon,
-  DownloadSimpleIcon,
-  MapPinIcon,
-  PauseIcon,
-  PlayIcon,
-  TrashIcon,
-} from "@phosphor-icons/react"
+import { ArrowsClockwiseIcon, DownloadSimpleIcon, PauseIcon, PlayIcon, TrashIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
-import { TextField } from "@/components/fields"
 import { copyAction, type DialogControl, type RowAction } from "@/components/row-menu"
 import { operatorAction, type ActionHeaders } from "@/lib/api"
 import { serverPath } from "@/components/regions/selfhost"
 import { count } from "@/lib/format"
-import { onNodes, sum, updateOf, type Node, type SelfhostServer, type Server } from "@/lib/servers"
+import { nothingElse, onNodes, sum, updateOf, type Node, type SelfhostServer, type Server } from "@/lib/servers"
 
 /** One action on both nodes of a server, one after the other; each keeps its own retry key, so trying again repeats nothing. */
 async function onEach(
@@ -33,36 +25,24 @@ async function onEach(
     )
 }
 
-function CityDialog({ server, ...control }: { server: Server } & DialogControl) {
-  const [city, setCity] = useState(server.nodes.find((n) => n.site)?.site ?? "")
-  return (
-    <ActionDialog
-      {...control}
-      title={`City of ${server.name}`}
-      target={server.nodes[0].id}
-      submitLabel="Save"
-      valid={city.trim() !== ""}
-      run={(h) => onEach(server.nodes, h, "site", () => ({ site: city.trim() }))}
-    >
-      <TextField label="City" value={city} onChange={setCity} maxLength={80} hint="Users see it beside the region." />
-    </ActionDialog>
-  )
-}
-
 /** Removing a node: why it goes, its ID typed, and one request that takes both its jobs. */
 export function RemoveDialog({
   row,
+  only,
   ...control
-}: { row: Server } & Omit<React.ComponentProps<typeof ActionDialog>, "title" | "target" | "submitLabel" | "run">) {
+}: { row: Server; only: boolean } & Omit<
+  React.ComponentProps<typeof ActionDialog>,
+  "title" | "target" | "submitLabel" | "run"
+>) {
   const { server, nodes, host, name } = row
   const machines = sum(nodes, (n) => n.carriers)
-  // Two nodes can be in one city: what is typed must name one of them.
+  // Two nodes can have one name: what is typed must name one of them.
   const label = server?.id ?? (host.split(".")[0] || name)
   return (
     <ActionDialog
       {...control}
       title={`Remove ${label}?`}
-      description={`${machines > 0 ? `${count(machines, "machine still uses", "machines still use")} it and lose it now: take it out of service first. ` : ""}It can’t come back; add it again as a new node. Uninstall it on the node afterwards.`}
+      description={`${machines > 0 ? `${count(machines, "machine still uses", "machines still use")} it and lose it now${only ? "" : ": take it out of service first"}. ` : ""}${only ? `${nothingElse} ` : ""}It can’t come back; add it again as a new node. Afterwards run pbh uninstall on it, or, if the machine runs your server too, take node out of PAPERBOAT_PARTS and run pbh apply.`}
       target={server?.server_id ?? nodes[0].id}
       destructive
       reason
@@ -87,7 +67,7 @@ function UpdateDialog({ server, to, ...control }: { server: SelfhostServer; to: 
 }
 
 /** What an admin can do to a node: in the row's menu all of it; its panel has Update and Remove of its own. */
-export function serverActions(row: Server, inPanel = false): RowAction[] {
+export function serverActions(row: Server, only: boolean, inPanel = false): RowAction[] {
   const { nodes, server, name, host } = row
   const on = onNodes(row)
   const out = on.filter((n) => n.state === "draining" || (n.state === "offline" && !n.ready))
@@ -128,12 +108,6 @@ export function serverActions(row: Server, inPanel = false): RowAction[] {
     ...(nodes.length > 0
       ? [
           {
-            key: "city",
-            label: "Set city",
-            icon: MapPinIcon,
-            dialog: (c: DialogControl) => <CityDialog {...c} server={row} />,
-          },
-          {
             key: "check",
             label: "Check public address again",
             icon: ArrowsClockwiseIcon,
@@ -168,7 +142,7 @@ export function serverActions(row: Server, inPanel = false): RowAction[] {
               <ActionDialog
                 {...c}
                 title={`Take ${name} out of service?`}
-                description={`${machines > 0 ? `${count(machines, "machine moves", "machines move")} to other nodes within 90 seconds. ` : ""}You can put it back.`}
+                description={`${only ? `${nothingElse} ` : machines > 0 ? `${count(machines, "machine moves", "machines move")} to other nodes within 90 seconds. ` : ""}You can put it back.`}
                 target={target}
                 destructive
                 reason
@@ -186,7 +160,7 @@ export function serverActions(row: Server, inPanel = false): RowAction[] {
             label: "Remove node",
             icon: TrashIcon,
             destructive: true,
-            dialog: (c: DialogControl) => <RemoveDialog {...c} row={row} />,
+            dialog: (c: DialogControl) => <RemoveDialog {...c} row={row} only={only} />,
           },
         ]
       : []),
