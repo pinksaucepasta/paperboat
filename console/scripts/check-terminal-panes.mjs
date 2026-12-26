@@ -1,6 +1,7 @@
 // Split panes in the terminal page, against scripts/pages-stub.mjs (its header says how to start the stub and the
 // console): split by button and shortcut, what goes to which pane, dividers, one pane big, what a reload brings back,
-// closing, a narrow screen and blocked storage.
+// closing, dragging tabs and panes and the menus that do the same, a split on another machine, a narrow screen and
+// blocked storage.
 //   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir for pictures>] \
 //     node scripts/check-terminal-panes.mjs
 import { mkdirSync } from "node:fs"
@@ -518,6 +519,136 @@ async function desktop() {
   await context.close()
 }
 
+/** Presses on `from`, holds the drag over each of `places` for its time, and lets go at the last. */
+async function carry(page, from, ...places) {
+  const box = await from.boundingBox()
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 12, y, { steps: 4 })
+  await page.waitForTimeout(150)
+  for (const [to, holdMs = 100] of places) {
+    const at = typeof to === "function" ? await to() : to
+    await page.mouse.move(at.x, at.y, { steps: 10 })
+    await page.mouse.move(at.x + 1, at.y + 1)
+    await page.waitForTimeout(holdMs)
+  }
+  await page.mouse.up()
+  await settle(page)
+}
+
+/** A point in an element, as parts of its width and height. */
+const within = (locator, across, down) => async () => {
+  const box = await locator.boundingBox()
+  return { x: box.x + box.width * across, y: box.y + box.height * down }
+}
+
+async function dragging() {
+  const { context, page, seen } = await open({ viewport: { width: 1440, height: 900 } })
+  const step = steps("dragging", page)
+  const tabs = page.getByRole("tab")
+  const order = () => tabs.evaluateAll((list) => list.map((tab) => tab.id))
+  const pane = (id) => page.locator(`${shown} [data-pane="${id}"]`)
+  const title = (id) => pane(id).locator('[draggable="true"]')
+  const strip = page.locator('[role="tablist"]').locator("..")
+  const menuOf = async (tab, ...items) => {
+    await tab.click({ button: "right" })
+    for (const item of items) await page.getByRole("menuitem", { name: item }).click()
+    await page.getByRole("menuitem").first().waitFor({ state: "detached" })
+    await settle(page)
+  }
+  const beside = async () => {
+    const [first, second] = await panes(page)
+    expect(second.x >= first.x + first.width && Math.abs(first.y - second.y) <= 2, [first, second])
+    return [first.id, second.id]
+  }
+  const under = async () => {
+    const [first, second] = await panes(page)
+    expect(second.y >= first.y + first.height && Math.abs(first.x - second.x) <= 2, [first, second])
+    return [first.id, second.id]
+  }
+  await page.goto(`${origin}/terminals/term_1`)
+  await ready(page, 1)
+  await page.goto(`${origin}/terminals/term_2`)
+  await ready(page, 1)
+
+  await step("a tab dragged along the strip moves", async () => {
+    const before = await order()
+    await carry(page, tabs.nth(1), [within(tabs.nth(0), 0.1, 0.5)])
+    expect(JSON.stringify(await order()) === JSON.stringify([...before].reverse()), await order())
+    await carry(page, tabs.nth(0), [within(tabs.nth(1), 0.9, 0.5)])
+    expect(JSON.stringify(await order()) === JSON.stringify(before), await order())
+  })
+  const connected = seen.tickets.length
+  await step("a tab dragged onto the right half of a terminal splits it, and nothing reconnects", async () => {
+    await tabs.nth(0).click()
+    await ready(page, 1)
+    await carry(page, tabs.nth(1), [within(pane("term_1"), 0.9, 0.5)])
+    await ready(page, 2)
+    expect(JSON.stringify(await beside()) === '["term_1","term_2"]', await panes(page))
+    expect((await tabs.count()) === 1 && (await active(page)).id === "term_2", await panes(page))
+    expect(seen.tickets.length === connected && seen.starts.length === 0, seen)
+  })
+  await step("a pane dragged by its title to another edge is arranged there", async () => {
+    await carry(page, title("term_2"), [within(pane("term_1"), 0.5, 0.9)])
+    await ready(page, 2)
+    expect(JSON.stringify(await under()) === '["term_1","term_2"]', await panes(page))
+    await carry(page, title("term_2"), [within(pane("term_1"), 0.1, 0.5)])
+    await ready(page, 2)
+    expect(JSON.stringify(await beside()) === '["term_2","term_1"]', await panes(page))
+  })
+  await step("a pane dragged to the strip has its own tab", async () => {
+    await carry(page, title("term_2"), [within(strip, 0.8, 0.5)])
+    await ready(page, 1)
+    expect((await tabs.count()) === 2 && (await active(page)).id === "term_2", await order())
+    expect(seen.tickets.length === connected, seen.tickets)
+  })
+  await step("held over another tab's chip, that tab opens and takes the drop", async () => {
+    await carry(page, tabs.nth(1), [within(tabs.nth(0), 0.5, 0.5), 900], [within(pane("term_1"), 0.5, 0.9)])
+    await ready(page, 2)
+    expect((await tabs.count()) === 1 && JSON.stringify(await under()) === '["term_1","term_2"]', await panes(page))
+    expect(seen.tickets.length === connected, seen.tickets)
+  })
+  await step("the menus move a pane to a new tab and a tab into a split", async () => {
+    await menuOf(tabs.nth(0), "Move pane to new tab")
+    await ready(page, 1)
+    expect((await tabs.count()) === 2, await order())
+    await menuOf(tabs.nth(0), "Move into split", "Right")
+    await ready(page, 2)
+    expect((await tabs.count()) === 1, await order())
+    await beside()
+    await title("term_1").click({ button: "right" })
+    await page.getByRole("menuitem", { name: "Move pane to new tab" }).click()
+    await ready(page, 1)
+    expect((await tabs.count()) === 2 && seen.tickets.length === connected, await order())
+  })
+  await step("the arrow beside Split right opens the split on another machine", async () => {
+    const asked = page.waitForRequest(
+      (request) => request.method() === "POST" && request.url().includes("/machines/m2/terminal-sessions"),
+    )
+    await page.getByRole("button", { name: "Split right on another machine" }).click()
+    await page.getByRole("option", { name: /macbook/ }).click()
+    await asked
+    await ready(page, 2)
+    await beside()
+  })
+  await step("the tab's menu splits down on a chosen machine", async () => {
+    const asked = page.waitForRequest(
+      (request) => request.method() === "POST" && request.url().includes("/machines/m1/terminal-sessions"),
+    )
+    await page.getByRole("tab", { selected: true }).click({ button: "right" })
+    await page.getByRole("menuitem", { name: "Split down" }).click()
+    await page.getByRole("menuitem", { name: "On this machine" }).waitFor()
+    if (out) await page.screenshot({ path: `${out}/light-1440-split-menu.png` })
+    // The pane with the keyboard is on macbook now, so the others are listed.
+    await page.getByRole("menuitem", { name: /^homelab/ }).click()
+    await asked
+    await ready(page, 3)
+  })
+  expect(seen.errors.length === 0, seen.errors)
+  await context.close()
+}
+
 async function blocked() {
   const { context, page, seen } = await open({ viewport: { width: 1280, height: 800 } }, { blocked: true })
   await steps("blocked-storage", page)("the page works and splits without storage", async () => {
@@ -711,7 +842,7 @@ async function pictures() {
     }
 }
 
-for (const run of [desktop, blocked, resized, narrow, pictures]) {
+for (const run of [desktop, dragging, blocked, resized, narrow, pictures]) {
   try {
     await run()
   } catch (error) {

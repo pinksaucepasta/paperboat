@@ -1,7 +1,7 @@
 "use client"
 
-import { PlusIcon } from "@phosphor-icons/react"
-import { useMemo } from "react"
+import { CaretDownIcon, PlusIcon } from "@phosphor-icons/react"
+import { useMemo, useRef } from "react"
 import { useMachines, useWorkspace, type Machine } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { pickerOption } from "@/components/crumb-picker"
@@ -69,6 +69,58 @@ function MachinePickerButton({ onChoose, variant }: { onChoose: (machine: Machin
   )
 }
 
+/** The small arrow beside a button that acts on this machine: the same on any of the machines. */
+export function MachineCaret({
+  label,
+  listLabel,
+  current,
+  open,
+  onOpenChange,
+  onChoose,
+}: {
+  /** What the arrow is called, and what its list of machines is called. */
+  label: string
+  listLabel?: string
+  current?: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onChoose: (machine: Machine) => void
+}) {
+  // What is chosen takes the focus; leaving the menu without a choice returns it to the arrow.
+  const chosen = useRef(false)
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger
+        render={
+          <Button
+            size="icon-lg"
+            variant="ghost"
+            aria-label={label}
+            className="w-5 text-muted-foreground hover:text-foreground"
+          />
+        }
+      >
+        <CaretDownIcon className="size-3" />
+      </PopoverTrigger>
+      <MachineMenuContent
+        open={open}
+        label={listLabel}
+        current={current}
+        finalFocus={() => {
+          const acted = chosen.current
+          chosen.current = false
+          return !acted
+        }}
+        onChoose={(machine) => {
+          chosen.current = true
+          onOpenChange(false)
+          onChoose(machine)
+        }}
+      />
+    </Popover>
+  )
+}
+
 /** With more machines than this the menu shows its search field; typing narrows a shorter list too. */
 const searchFrom = 8
 
@@ -78,8 +130,10 @@ export function MachineMenuContent({
   current,
   onChoose,
   finalFocus,
+  label = "New terminal on",
 }: {
   open: boolean
+  label?: string
   /** The machine this terminal is on, in bold. */
   current?: string
   onChoose: (machine: Machine) => void
@@ -101,7 +155,7 @@ export function MachineMenuContent({
           // A list this short needs no on-screen keyboard over it.
           inputMode={searchable ? undefined : "none"}
         />
-        <CommandList aria-label="New terminal on">
+        <CommandList aria-label={label}>
           <CommandEmpty>
             {machines.isPending ? "Loading machines…" : list.length ? "No machines found" : "No machines yet"}
           </CommandEmpty>
