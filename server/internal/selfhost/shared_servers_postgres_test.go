@@ -929,6 +929,8 @@ func TestASharedNodeBacksUpTheOnesOfItsNewRegion(t *testing.T) {
 	if err := f.tunnel(f.bob, "bobs", 21001); err == nil {
 		t.Error("Bob has Lisa's number on the shared node")
 	}
+	f.exec(`UPDATE paperboat.control_tunnel_nodes SET transports=ARRAY['http3','http2'],carrier_endpoint_host='edge.example.test',carrier_endpoint_tcp_port=7272,carrier_endpoint_quic_port=7273,
+ carrier_server_spki_sha256='sha256:'||repeat('ab',32),carrier_server_certificate_chain_pem='pem',tls_spki_sha256=decode(repeat('ab',32),'hex') WHERE id IN ($1,$2)`, f.edge, own)
 	serve := func(what, address string, nodes ...string) {
 		t.Helper()
 		for _, node := range []string{f.edge, own} {
