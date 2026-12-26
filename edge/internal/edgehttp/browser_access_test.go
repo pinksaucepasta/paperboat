@@ -341,7 +341,7 @@ func TestBrowserCallbackDeniedOnAFreePublicLinkSaysTheRule(t *testing.T) {
 	w := httptest.NewRecorder()
 	b.callback(w, r, true)
 	body := w.Body.String()
-	if w.Code != 403 || !strings.Contains(body, "free plan") || strings.Contains(body, notFoundMessage) || !strings.Contains(body, "switch=1&amp;transaction_id=bat_test") {
+	if w.Code != 403 || !strings.Contains(body, "This account doesn’t have access to this link") || strings.Contains(body, notFoundMessage) || !strings.Contains(body, "switch=1&amp;transaction_id=bat_test") {
 		t.Fatalf("status=%d body=%s", w.Code, body)
 	} // A transaction control does not know (404) is not a refusal of this account: never the free-plan rule.
 	r = httptest.NewRequest("POST", "https://app.example.test"+browserCallbackPath, strings.NewReader("transaction_id=bat_other&handoff=bah_test"))
