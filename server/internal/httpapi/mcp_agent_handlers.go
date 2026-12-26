@@ -12,7 +12,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
-	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
 )
 
 // The person's side of the hosted MCP endpoint: which AI agents are connected and what each may change. Reading and
