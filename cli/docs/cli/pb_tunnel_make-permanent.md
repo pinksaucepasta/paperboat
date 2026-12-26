@@ -9,6 +9,8 @@ open it, the people you allowed, its IP rules, custom domains and team sharing; 
 a restart. --name names the tunnel (1 to 63 letters, digits, ".",
 "_" or "-"); without it the tunnel is named after the first part of the address. A shared file cannot be made permanent.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel make-permanent <tunnel> [flags]
 ```

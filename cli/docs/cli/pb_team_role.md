@@ -10,6 +10,8 @@ manages the team, not the resource grants the member already has.
 Pass --generation with the number from pb team get to refuse the change if the team has
 changed since.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb team role <team> <account> <admin|billing|auditor|member> [flags]
 ```

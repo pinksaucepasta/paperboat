@@ -4,9 +4,9 @@ Remove a config repository assignment
 
 ### Synopsis
 
-Remove a config repository assignment
+Remove a repository assignment from the selected machine. The repository and its content remain; the confirmation names the local synchronization change. Check pb config status afterwards to confirm the assignment is gone.
 
-Remove a repository assignment from the selected machine. The repository and its content remain; the confirmation names the local synchronization change.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config unassign <machine> [flags]

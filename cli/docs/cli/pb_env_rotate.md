@@ -4,9 +4,9 @@ Replace your encryption key; your variables stay
 
 ### Synopsis
 
-Replace your encryption key; your variables stay
-
 Encrypts every variable again with a new key, for example after losing a computer that had them unlocked. Your password and recovery code stay the same.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env rotate [flags]

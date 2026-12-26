@@ -4,9 +4,9 @@ Share a team's variables: give members the key, replace it, start over
 
 ### Synopsis
 
-Share a team's variables: give members the key, replace it, start over
-
 The owner turns team variables on once with create, then gives each member the key with grant. Set them with pb env set <name> --team.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env team [flags]

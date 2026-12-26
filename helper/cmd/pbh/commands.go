@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
+	"github.com/pinksaucepasta/paperboat/shared/cliusage"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -102,13 +103,19 @@ func newRootCommand(observe func(context.Context, string, error)) *cobra.Command
 your own Paperboat (the parts in /etc/paperboat/paperboat.env), be a node of
 one, or hold its database.
 
-Parts: ` + strings.Join(everyPart, ", ") + ` (the database when pbh runs it).
+Settings parts (PAPERBOAT_PARTS): database, storage, server, console, admin, node, watcher.
+Log and restart parts: ` + strings.Join(everyPart, ", ") + ` (the database when pbh runs it).
 
 Add --debug to any command to also print its structured diagnostic records.
 pbh reports its own errors to Paperboat. Add --no-telemetry to a command to
 send it none; setup, install and restore keep that as PAPERBOAT_TELEMETRY=off
 in /etc/paperboat/paperboat.env. For the first admin, or an admin who is
-locked out, ` + "`pbh admin link`" + ` prints a one-time link into the admin panel.`,
+locked out, ` + "`pbh admin link`" + ` prints a one-time link into the admin panel, and
+` + "`pbh admin machine`" + ` prints the install command that adds another machine.
+
+Exit status is 0 on success, 1 on failure, 2 for wrong use, 3 when going back
+to an older server is refused for schema skew, and 4 when an update failed
+after the new server took every request (do not roll back).`,
 		Example: `  pbh setup             ask what to set up here
   pbh apply --check     say whether the settings are good, changing nothing
   pbh doctor            check the parts on this machine
@@ -119,7 +126,7 @@ locked out, ` + "`pbh admin link`" + ` prints a one-time link into the admin pan
 		Version:       versionLine(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
-				return usage("unknown command; run pbh help")
+				return unknownCommandUsage(args[0])
 			}
 			if !isTerminal(os.Stdin) {
 				return usage("without a terminal, name a command: pbh install, pbh apply, pbh admin link, pbh status, pbh doctor, pbh logs or pbh restart [" + partWords + "], or pbh uninstall (pbh help lists every command)")
@@ -131,14 +138,22 @@ locked out, ` + "`pbh admin link`" + ` prints a one-time link into the admin pan
 	root.PersistentFlags().Bool("debug", false, "also print structured diagnostic records")
 	root.PersistentFlags().Bool("no-telemetry", false, "send no error reports to Paperboat")
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
-		if f := cmd.Flags().Lookup("debug"); f != nil && f.Changed {
+		if value, _ := cmd.Flags().GetBool("debug"); value {
 			debug = true
 		}
-		if f := cmd.Flags().Lookup("no-telemetry"); f != nil && f.Changed {
+		if value, _ := cmd.Flags().GetBool("no-telemetry"); value {
 			noTelemetry = true
 		}
 		return nil
 	}
+	// A mistyped flag is a usage error in pb's wording, never a reported
+	// failure: exit 2, one line, and no value echoed.
+	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		if message, ok := cliusage.Message(cmd.CommandPath(), cmd.HasAvailableSubCommands(), err); ok {
+			return usage(message)
+		}
+		return usage(genericUsage(cmd.CommandPath()))
+	})
 	for _, group := range []struct{ id, title string }{
 		{"set-up", "Set up this machine:"},
 		{"run", "Run and update it:"},
@@ -195,9 +210,35 @@ locked out, ` + "`pbh admin link`" + ` prints a one-time link into the admin pan
 	for _, child := range root.Commands() {
 		if child.Name() == "completion" {
 			child.Long = "Generate the autocompletion script for bash, fish, powershell or zsh and print it to standard output. Follow the selected subcommand's installation instructions; generating a script does not modify your shell configuration."
+			for _, sub := range child.Commands() {
+				if sub.Name() == "bash" || sub.Name() == "zsh" { // pbh is Linux-only; drop Cobra's macOS instructions
+					sub.Long = stripMacOS(sub.Long)
+				}
+			}
 		}
 	}
 	return root
+}
+
+// stripMacOS removes a "#### macOS:" section (up to the next heading or
+// paragraph) from a completion script's instructions.
+func stripMacOS(long string) string {
+	start := strings.Index(long, "#### macOS:")
+	if start < 0 {
+		return long
+	}
+	rest := long[start:]
+	end := strings.Index(rest, "\n#### ")
+	if end < 0 {
+		// runs to the next blank-line-separated paragraph block's end: the
+		// macOS block is followed by a "You will need" paragraph
+		if i := strings.Index(rest, "\n\nYou will need"); i >= 0 {
+			end = i + 1
+		} else {
+			end = len(rest)
+		}
+	}
+	return strings.TrimSpace(strings.ReplaceAll(strings.TrimSpace(long[:start]+rest[end:]), "\n\n\n", "\n\n")) + "\n"
 }
 
 // noArgsUsage is cobra.NoArgs with pbh's own sentence for the mistake.
@@ -214,9 +255,9 @@ func serveCommandC(observe func(context.Context, string, error)) *cobra.Command 
 	command := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the node in the foreground (the systemd unit runs this)",
-		Long: `Run the installed node in the foreground: reapply the host firewall rules, serve the claim API on
-the address chosen at install, and supervise the relay and edge containers until SIGINT or
-SIGTERM. The paperboat-selfhost systemd unit runs this; run it by hand only to debug.`,
+		Long: `Run the installed parts in the foreground (server or pages, node firewall, claim API, relay and
+edge, machine reporting, proxy certificate renewal, and update polling) until SIGINT or SIGTERM.
+The paperboat-selfhost systemd unit runs this; run it by hand only to debug.`,
 		Args: noArgsUsage("unexpected arguments"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir, _ := cmd.Flags().GetString("state-dir")
@@ -231,8 +272,8 @@ func statusCommandC() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Show the paperboat-selfhost service state",
-		Long: `Show the paperboat-selfhost service state (systemctl status). A running service is not
-readiness; use pbh doctor for the host and the console, Network, for what it runs.`,
+		Long: `Show the paperboat-selfhost service state (systemctl status). A running service does not mean
+it is ready; run pbh doctor to check this host, and open Network in the console to check what it runs.`,
 		Example: "  pbh status",
 		Args:    noArgsUsage("status accepts no arguments"),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -250,7 +291,7 @@ func checkHostCommandC() *cobra.Command {
 		Short: "Check that this operating system and architecture are supported",
 		Long: `Check that this operating system and architecture are supported, and with an install command's --api and
 join token that this machine can use the command (as root, when it is a node already). Changes nothing.`,
-		Example: "  pbh check-host --api https://api.example.test --join-file /root/pb-join-token",
+		Example: "  pbh check-host --api https://api.example.com --join-file /root/pb-join-token",
 		Args:    noArgsUsage("unexpected check-host arguments"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return checkHost(cmd.Context(), cmdFlags{cmd}, cmd.OutOrStdout())
@@ -359,11 +400,48 @@ func normalizeArgs(root *cobra.Command, args []string) []string {
 	return out
 }
 
+func findChild(parent *cobra.Command, name string) *cobra.Command {
+	for _, child := range parent.Commands() {
+		if child.Name() == name {
+			return child
+		}
+	}
+	return nil
+}
+
+// unknownCommandUsage is pb's sentence for a mistyped command word.
+func unknownCommandUsage(word string) error {
+	if message, ok := cliusage.Message("pbh", true, fmt.Errorf("unknown command %q for %q", word, "pbh")); ok {
+		return usage(message)
+	}
+	return usage(genericUsage("pbh"))
+}
+
 // runTree executes the tree and turns Cobra's flag and lookup errors into the
 // one-line usage errors pbh has always printed. Logic errors pass through.
 func runTree(ctx context.Context, args []string, out io.Writer, observe func(context.Context, string, error)) error {
 	invocationArgs = args
 	root := newRootCommand(observe)
+	// An unknown first word is an unknown command even when junk flags
+	// follow it: Cobra would otherwise report the flag first. The root's
+	// own flags are booleans, so the first word is found by skipping them.
+	root.InitDefaultHelpCmd()
+	for _, arg := range args {
+		switch {
+		case arg == "--":
+			goto checked
+		case strings.HasPrefix(arg, "-"):
+			if name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "="); name != "debug" && name != "no-telemetry" && name != "help" && name != "version" {
+				goto checked
+			}
+		default:
+			if findChild(root, arg) == nil {
+				return unknownCommandUsage(arg)
+			}
+			goto checked
+		}
+	}
+checked:
 	root.SetOut(out)
 	root.SetErr(io.Discard)
 	root.SetArgs(normalizeArgs(root, args))
@@ -377,36 +455,41 @@ func runTree(ctx context.Context, args []string, out io.Writer, observe func(con
 	return err
 }
 
+// genericUsage is pb's sentence for a mistyped invocation cliusage does
+// not name (a bad flag syntax, a wrong argument count): no value is echoed.
+func genericUsage(path string) string {
+	return fmt.Sprintf("The command arguments are invalid. Run `%s --help` and retry.", path)
+}
+
 func usageMessage(root *cobra.Command, args []string, err error) (error, bool) {
 	var mistyped usageError
 	var owned commandError
 	if errors.As(err, &mistyped) || errors.As(err, &owned) {
 		return err, false
 	}
-	path := commandPathOf(root, args)
-	message := firstLine(err.Error())
+	// Flag parse errors already became usage errors in the FlagErrorFunc.
+	// What reaches here from Cobra itself is an unknown command (checked
+	// before any flag, so `pbh bogus --bad` names the command, not the
+	// flag) and the arity and help-topic errors of generated commands.
+	first := firstLine(err.Error())
+	deepest, path := deepestCommand(root, args)
+	full := "pbh"
+	if path != "" {
+		full += " " + path
+	}
 	switch {
-	case strings.HasPrefix(message, "unknown flag: "):
-		message = "unknown flag " + strings.TrimPrefix(message, "unknown flag: ")
-	case strings.HasPrefix(message, "unknown shorthand flag:"):
-		// pflag's wording stands.
-	case strings.HasPrefix(message, "unknown command"):
-		if path == "admin" {
-			return usage("use pbh admin link or pbh admin machine"), true
+	case strings.HasPrefix(first, "unknown command"):
+		if message, ok := cliusage.Message(full, deepest.HasAvailableSubCommands(), err); ok {
+			return usage(message), true
 		}
-		if path == "" {
-			return usage("unknown command; run pbh help"), true
-		}
-		return usage(fmt.Sprintf("%s: unknown command; run pbh %s --help", path, path)), true
-	case strings.HasPrefix(message, "invalid argument"), strings.HasPrefix(message, "flag needs an argument"), strings.HasPrefix(message, "unknown flag"):
-		// wording stands
-	default:
-		return err, false
+		return usage(genericUsage(full)), true
+	case strings.HasPrefix(first, "bad flag syntax:"),
+		strings.HasPrefix(first, "accepts "),
+		strings.HasPrefix(first, "requires at least"),
+		strings.HasPrefix(first, "unknown help topic"):
+		return usage(genericUsage(full)), true
 	}
-	if path == "" {
-		return usage(message + "; run pbh help"), true
-	}
-	return usage(fmt.Sprintf("%s: %s; run pbh %s --help", path, message, path)), true
+	return err, false
 }
 
 func firstLine(text string) string {
@@ -416,9 +499,9 @@ func firstLine(text string) string {
 	return text
 }
 
-// commandPathOf walks the words of args that name subcommands and returns
-// their path without the leading "pbh", or "" at the root.
-func commandPathOf(root *cobra.Command, args []string) string {
+// deepestCommand walks the words of args that name subcommands and returns
+// the deepest command they reach and its path without the leading "pbh".
+func deepestCommand(root *cobra.Command, args []string) (*cobra.Command, string) {
 	current := root
 	var path []string
 	for _, arg := range args {
@@ -438,5 +521,5 @@ func commandPathOf(root *cobra.Command, args []string) string {
 		path = append(path, arg)
 		current = next
 	}
-	return strings.Join(path, " ")
+	return current, strings.Join(path, " ")
 }

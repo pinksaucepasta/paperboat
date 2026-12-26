@@ -9,6 +9,8 @@ lowercased, accents are dropped and other characters become hyphens ("Zoë's Mac
 zoes-mac); the assigned name is printed. A phone keeps its name as typed. Its ID and grants
 stay as they are. Afterwards the local machine list refreshes, so the new name resolves at once.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb machine rename <machine> <name> [flags]
 ```

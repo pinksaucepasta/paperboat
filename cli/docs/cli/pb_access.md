@@ -11,6 +11,8 @@ and the access ends with it. Nothing here makes a public URL; public access is p
 Access is authorized for the exact machine, port or route, and team machines also
 need the matching grant.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb access [flags]
 ```

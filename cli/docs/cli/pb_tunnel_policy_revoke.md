@@ -8,6 +8,8 @@ Revoke one on-demand port policy so later activations are denied. --generation i
 generation you expect; without it the command reads the current one first. Unrelated tunnel
 routes are not affected.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel policy revoke <policy> [flags]
 ```

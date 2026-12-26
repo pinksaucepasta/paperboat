@@ -1,6 +1,6 @@
 # pbh command reference
 
-Generated from the public CLI command definitions. Do not edit individual pages.
+Generated from the public CLI command definitions. Do not edit individual pages. Run `go test -update-cli-docs` after updating command help.
 
 | Command | Description |
 | --- | --- |

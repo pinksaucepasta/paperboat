@@ -16,6 +16,8 @@ downloads and installation to manual commands. Manual update check, download,
 and install commands remain available either way. These settings apply to the
 machine, independently of the selected account.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb update settings [flags]
 ```

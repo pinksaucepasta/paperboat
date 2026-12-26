@@ -4,11 +4,11 @@ Replace the team's key; its variables stay
 
 ### Synopsis
 
-Replace the team's key; its variables stay
-
 Encrypts the team's variables again with a new key and gives it to every member who has access now. Nothing changes for them.
 
 A team's variables are encrypted with a key that only the members you give it to hold.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env team rotate <team> [flags]

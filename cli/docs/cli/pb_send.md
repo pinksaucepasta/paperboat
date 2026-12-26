@@ -42,6 +42,8 @@ and recorded the files. --unlimited lifts the size limit by sending only directl
 two machines or through your own relay, and waits while neither is available; without it your
 account's transfer mode applies. A self-hosted server has no size limit.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb send [path...] [--to <machine>...] [flags]
 ```

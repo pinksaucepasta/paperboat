@@ -34,6 +34,8 @@ On macOS, after installing:
   source <(pb completion bash)
 
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb completion bash
 ```

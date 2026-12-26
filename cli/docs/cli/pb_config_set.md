@@ -21,6 +21,8 @@ pb keeps a skill for AI agents (Claude Code, Codex, Cursor and others) in ~/.age
 the folders of Claude Code, Antigravity and Kiro when they are used here. It teaches them to use pb and gives them no
 access of its own. agent-skill off removes it and keeps it away. A copy you changed is yours: pb neither updates nor removes it.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb config set <key> <value> [flags]
 ```

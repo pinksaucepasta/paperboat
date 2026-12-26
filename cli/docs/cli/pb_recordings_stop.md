@@ -8,6 +8,8 @@ Stop recording the terminal session that a pb connect on this computer is attach
 session ID is optional; name it when you are attached to more than one session. A recording a
 rule started can only be stopped by an admin.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb recordings stop [session-id] [flags]
 ```

@@ -21,6 +21,9 @@ On Windows, pb install sets up Git (core.sshCommand) so that clone, pull and pus
 .PP
 On Windows, \fBpb ssh <machine> -- <ssh options> ...\fR run from a PowerShell pipeline or background job can hang after the command finishes (a Win32-OpenSSH issue: ssh.exe waits on an open input pipe). Run it from cmd with \fB<NUL\fR, or from an interactive console.
 
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 
 .SH OPTIONS
 \fB-h\fP, \fB--help\fP

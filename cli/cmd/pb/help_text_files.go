@@ -86,7 +86,7 @@ changes who can open it. The files stay in the Inbox when the link ends.`,
 		Example: `
   pb share report.pdf
   pb share ./photos --on homelab
-  pb share report.pdf --allow ana@example.test --ttl 2h
+  pb share report.pdf --allow ana@example.com --ttl 2h
   pb share report.pdf data.csv ./photos --private --json
   pb tunnel list
   pb tunnel delete tunnel_abc123`},
@@ -193,7 +193,7 @@ when that storage is set up, and it plays from there first.`,
   pb recordings list
   pb recordings play rec_abc123 --speed 2
   pb recordings export rec_abc123 -o session.cast
-  pb recordings share rec_abc123 --allow ana@example.test`},
+  pb recordings share rec_abc123 --allow ana@example.com`},
 	"pb recordings list": {
 		Long: `List recordings you may replay, one per line: ID, machine, start time, length (or
 "recording" while it runs), kind (terminal or exec), trigger and state (with "shared" while a link
@@ -248,7 +248,7 @@ The link opens this recording and nothing else of your account. The part after t
 it is made on your computer with your unlocked ENV vault (pb env unlock) and Paperboat never sees
 it, so send the whole link. Viewers see everything shown in the recording and can keep a copy.`,
 		Example: `
-  pb recordings share rec_abc123 --allow ana@example.test
+  pb recordings share rec_abc123 --allow ana@example.com
   pb recordings share rec_abc123 --public --ttl 24h
   pb recordings share rec_abc123`},
 	"pb recordings share stop": {

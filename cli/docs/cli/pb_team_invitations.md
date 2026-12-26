@@ -8,6 +8,8 @@ List pending invitations: the ones addressed to you, or with a team argument the
 that team has outstanding (owners and admins). Each line shows invitation ID, team, recipient,
 state and expiry. Filter with --q (email or ID); the list stops at --limit unless you pass --all.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb team invitations [team] [flags]
 ```

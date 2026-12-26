@@ -4,11 +4,11 @@ Preview the configured status bar
 
 ### Synopsis
 
-Preview the configured status bar
-
 Render the current status bar at the requested width without opening a remote session. Use it to check truncation and theme choices before connecting.
 
 The status bar is rendered by the interactive terminal client. Preferences affect local presentation and do not change remote sessions. Use preview to inspect the result before relying on a theme or width setting.
+
+Global options () apply to this command too; see pb(1).
 
 ```
 pb config status-bar preview [flags]

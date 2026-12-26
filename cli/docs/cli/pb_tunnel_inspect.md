@@ -14,6 +14,8 @@ together with --enable.
 Captures are kept as sent, cookies and tokens included: whoever may inspect and replay can act as
 the captured visitor on your service.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel inspect <tunnel> [flags]
 ```

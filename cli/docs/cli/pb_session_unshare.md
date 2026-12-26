@@ -4,9 +4,9 @@ End sharing while preserving the owner's terminal
 
 ### Synopsis
 
-End sharing while preserving the owner's terminal
-
 End sharing for one session while preserving the owner's terminal and history. Teammates lose the shared grant, and guests who joined with a code are disconnected, also after the code stopped letting new people join.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb session unshare <session-id> [flags]

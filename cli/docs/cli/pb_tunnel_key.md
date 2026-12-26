@@ -11,6 +11,8 @@ Send it in the header Paperboat-Access-Token: that opens everything, pages too. 
 set headers takes the link with ?paperboat-access-token= and the key; that link never opens a page in
 a browser. Paperboat removes both before your app sees the request.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel key [flags]
 ```

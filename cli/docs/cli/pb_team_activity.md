@@ -8,6 +8,8 @@ Search the team audit log, newest first. Owners, admins and auditors can read it
 
 Events are kept for a year on the Team plan, and as long as its admin sets on a self-hosted server; export them with pb team activity export.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb team activity <team> [flags]
 ```

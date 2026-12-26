@@ -4,9 +4,9 @@ Show the active Paperboat account
 
 ### Synopsis
 
-Show the active Paperboat account
+Report the active account and session for the configured server. Use this before an account-scoped operation to check which identity the CLI will use. With no active session it says so; sign in with pb login.
 
-Report the active account and session for the configured server. Use this before an account-scoped operation to check which identity the CLI will use.
+Global options () apply to this command too; see pb(1).
 
 ```
 pb auth status [flags]

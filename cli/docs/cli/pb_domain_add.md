@@ -9,9 +9,11 @@ DNS provider: a CNAME that proves you control it, and the records that point nam
 Paperboat. Then run pb domain verify. Once the domain is verified, any name one level under it
 works with --domain on tunnels.
 
-With --for private the domain names your machines: homelab.home.example.test, 3000.homelab.home.example.test
+With --for private the domain names your machines: homelab.home.example.com, 3000.homelab.home.example.com
 and the services on them open on every computer and phone of the workspace, and nowhere else. A workspace has
 one such domain, and nothing has to be set up on the computers.
+
+Global options () apply to this command too; see pb(1).
 
 ```
 pb domain add <domain> [flags]
@@ -20,9 +22,9 @@ pb domain add <domain> [flags]
 ### Examples
 
 ```
-  pb domain add dev.example.test
-  pb domain add home.example.test --for private
-  pb domain add dev.example.test --json
+  pb domain add dev.example.com
+  pb domain add home.example.com --for private
+  pb domain add dev.example.com --json
 ```
 
 ### Options

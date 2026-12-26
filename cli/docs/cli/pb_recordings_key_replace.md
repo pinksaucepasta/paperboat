@@ -10,6 +10,8 @@ The new key is made and signed here with your ENV vault: only a member who holds
 
 Needs the security permission on the team and an unlocked ENV vault (`pb env unlock`).
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb recordings key replace [flags]
 ```

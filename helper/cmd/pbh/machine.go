@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -30,10 +31,11 @@ type machineInstall struct {
 	images      containers.Images
 	pages       *containers.ServerConfig // the console, the admin panel or both, on a machine without the server
 	file        *settings.File
+	removeNode  bool // the settings file no longer names the node, which the machine record lists: take it off
 }
 
 // joinedMachine is who this machine is, nil before it joined. A part that runs here and is not in parts any more is refused; only a
-// page can be taken away.
+// page, or the node, can be taken away (pbh apply removes the node then).
 func joinedMachine(dir, server string, parts []installation.Part) (*containers.Machine, error) {
 	m, err := containers.LoadMachine(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -49,7 +51,7 @@ func joinedMachine(dir, server string, parts []installation.Part) (*containers.M
 		return nil, commandError(fmt.Sprintf("this machine belongs to %s; run pbh uninstall before it joins another server", m.ServerURL))
 	}
 	for _, part := range m.Parts {
-		if !slices.Contains(parts, part) && !containers.IsPage(part) {
+		if !slices.Contains(parts, part) && !containers.IsPage(part) && part != installation.Node {
 			return nil, commandError(fmt.Sprintf("the %s runs on this machine and pbh cannot take a single part away: put it back into %s, or run pbh uninstall", part, installation.PartsHere))
 		}
 	}
@@ -85,15 +87,16 @@ func applyMachine(ctx context.Context, in machineInstall, out io.Writer) error {
 	}
 	switch {
 	case !runsNode && !containers.ServerInstalled(in.dir):
-		if nodeInstalled(in.dir) { // the settings file no longer names the node: take it off this machine
-			if err := dropNode(ctx, in.dir, out); err != nil {
+		if in.removeNode { // the settings file no longer names the node: take it off this machine
+			if err := removeNode(ctx, in.dir, out); err != nil {
 				return err
 			}
+			return nil
 		}
 		return installService(ctx) // it reports and watches
 	case !runsNode:
-		if nodeInstalled(in.dir) { // the settings file no longer names the node: take it off this machine
-			return dropNode(ctx, in.dir, out)
+		if in.removeNode {
+			return removeNode(ctx, in.dir, out)
 		}
 		return nil
 	case ready:
@@ -137,8 +140,8 @@ func applyPages(ctx context.Context, in machineInstall, m containers.Machine, re
 	}
 	switch {
 	case !in.pages.BehindEdge:
-		if nodeInstalled(in.dir) { // the settings file no longer names the node: take it off this machine
-			return dropNode(ctx, in.dir, out)
+		if in.removeNode { // the settings file no longer names the node: take it off this machine
+			return removeNode(ctx, in.dir, out)
 		}
 		return nil
 	case ready:
@@ -331,6 +334,80 @@ func setUpNode(ctx context.Context, in machineInstall, m containers.Machine, out
 		"Node added", out)
 }
 
+// hostNetworkRemover is removeHostNetwork with the real host paths; tests
+// point it at a fake host.
+var hostNetworkRemover = func(ctx context.Context, dir string, out io.Writer) error {
+	return removeHostNetwork(ctx, execCommander, defaultHostPaths(dir), out)
+}
+
+// nodeRemoval decides whether pbh apply takes the node off this machine.
+// It happens only when the machine record lists the node and the settings
+// file (here) names other parts but not it; --unattended never removes it,
+// and a node installation the record does not know is left alone, with a
+// line saying so. The returned line is printed before anything happens.
+func nodeRemoval(known *containers.Machine, here []installation.Part, unattended, check, nodeHere bool, dir string) (remove bool, stays bool, line string) {
+	if known != nil && slices.Contains(known.Parts, installation.Node) && !slices.Contains(here, installation.Node) {
+		if unattended && !check {
+			return false, true, "The settings file no longer names the node, but --unattended never removes it; it keeps running. Run pbh apply yourself to remove it."
+		}
+		return true, false, "Removing the node from this machine; tunnels through it stop."
+	}
+	if nodeHere && !slices.Contains(here, installation.Node) {
+		return false, false, fmt.Sprintf("pbh apply: found a node installation in %s that the machine record does not list, so it was left as it is. Add node to PAPERBOAT_PARTS to manage it with pbh apply again, or run pbh uninstall to remove everything.", filepath.Join(dir, "selfhost.json"))
+	}
+	return false, false, ""
+}
+
+// removeNode takes a claimed node off this machine because the settings
+// file no longer names it: its containers and firewall rules go, its own
+// files are deleted, and the machine record forgets it. The server (or the
+// pages) of this machine keeps running and serves port 443 itself again.
+// The proxy configuration is read first, so a failure there stops nothing;
+// once the service is stopped, it is started again even on failure.
+func removeNode(ctx context.Context, dir string, out io.Writer) error {
+	if _, err := containers.LoadProxyConfig(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if _, err := stopServices(ctx, systemctlCommand, systemUnitDir); err != nil {
+		return err
+	}
+	errs := []error{containers.Teardown(ctx, dir), hostNetworkRemover(ctx, dir, out), removeNodeFiles(dir)}
+	if m, err := containers.LoadMachine(dir); err == nil {
+		_, err = m.ForgetNode(dir)
+		errs = append(errs, err)
+	}
+	errs = append(errs, installService(ctx))
+	return errors.Join(errs...)
+}
+
+// removeNodeFiles deletes only the node's own files in dir: its
+// configuration, runtime images, claim certificate and staged trust
+// copies. The installation number, the error flood state and everything
+// of the server stay.
+func removeNodeFiles(dir string) error {
+	var errs []error
+	for _, name := range []string{"selfhost.json", "images.json", "tls.crt", "tls.key", ".selfhost.lock"} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+		return errors.Join(errs...)
+	}
+	for _, entry := range entries {
+		if name := entry.Name(); strings.HasPrefix(name, controlCAFile.kind+"-") && strings.HasSuffix(name, ".pem") {
+			if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // dropNode removes a node that nobody claimed. The server of this machine, which waited behind it, serves port 443 itself again.
 func dropNode(ctx context.Context, dir string, out io.Writer) error {
 	if _, err := stopServices(ctx, systemctlCommand, systemUnitDir); err != nil {
@@ -450,6 +527,16 @@ func applyOtherMachine(ctx context.Context, dir string, file *settings.File, par
 			return err
 		}
 	}
+	// Taking the node out of PAPERBOAT_PARTS removes it from this machine
+	// (see nodeRemoval), as in applyCommand.
+	removeNode, nodeStays, line := nodeRemoval(m, parts, unattended, check, nodeInstalled(dir), dir)
+	if line != "" {
+		fmt.Fprintln(out, line)
+	}
+	pageParts := parts
+	if nodeStays {
+		pageParts = append(slices.Clone(parts), installation.Node) // it stays in front of the pages
+	}
 	if alone {
 		_, backups := backupsIn(file)
 		_, _, clients := databaseClients(file)
@@ -457,12 +544,12 @@ func applyOtherMachine(ctx context.Context, dir string, file *settings.File, par
 			return err
 		}
 	}
-	in := machineInstall{dir: dir, server: server, address: file.Get(installation.Address), parts: parts, images: images, file: file}
+	in := machineInstall{dir: dir, server: server, address: file.Get(installation.Address), parts: parts, images: images, file: file, removeNode: removeNode}
 	if m != nil {
 		in.controlCA, in.server = m.ControlCA, m.ServerURL
 	}
 	var err error
-	if in.pages, err = pagesHere(in.server, in.controlCA, parts, pageImages); err != nil {
+	if in.pages, err = pagesHere(in.server, in.controlCA, pageParts, pageImages); err != nil {
 		return err
 	}
 	if check || noService {

@@ -4,9 +4,9 @@ Apply the reviewed file configuration to this machine
 
 ### Synopsis
 
-Apply the reviewed file configuration to this machine
-
 Read and resolve the machine configuration, preview its effective assignment, then apply the reviewed revision. It asks before changing anything; pass --yes to skip the question, and without a terminal the command needs --yes. Synced files are plaintext in Git, and prior content remains in repository history.
+
+Global options () apply to this command too; see pb(1).
 
 ```
 pb config sync apply [flags]

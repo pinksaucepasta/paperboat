@@ -27,6 +27,9 @@ reuses the same order instead of billing twice.
 On a server with its own accounts there is nothing to buy: the team is created at once, and
 --seats, --interval, --accept-terms, --no-wait and --wait-timeout are refused.
 
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 
 .SH OPTIONS
 \fB--accept-terms\fP
@@ -45,6 +48,10 @@ On a server with its own accounts there is nothing to buy: the team is created a
 	print canonical JSON
 
 .PP
+\fB--name\fP=""
+	the name people see, such as "Acme Inc" (default: the team ID)
+
+.PP
 \fB--no-wait\fP
 	print the Checkout link and return without waiting for payment
 
@@ -59,7 +66,7 @@ On a server with its own accounts there is nothing to buy: the team is created a
 
 .SH EXAMPLE
 .EX
-  pb team create acme --seats 5 --accept-terms
+  pb team create acme --name "Acme Inc" --seats 5 --accept-terms
   pb team create acme --seats 5 --interval year --no-wait --accept-terms
   pb team create acme --json
 .EE

@@ -4,9 +4,9 @@ Configure the interactive terminal status bar
 
 ### Synopsis
 
-Configure the interactive terminal status bar
+Inspect, set, preview, or reset local status-bar preferences. These settings affect interactive terminal display and do not modify remote shell state. Preview renders the bar at a width without connecting.
 
-Inspect, set, preview, or reset local status-bar preferences. These settings affect interactive terminal display and do not modify remote shell state.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config status-bar [flags]

@@ -10,6 +10,8 @@ account's rule for team file requests (policy), and the team file requests waiti
 decision (requests, approve, decline). Files stay in the Inbox until you remove them. Sending
 is pb send.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb inbox [flags]
 ```

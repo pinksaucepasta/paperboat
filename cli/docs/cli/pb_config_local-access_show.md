@@ -6,6 +6,8 @@ Show the domains of private addresses
 
 Show the domains this computer uses for private addresses, and for each private domain whether it works here. This is a read-only view: it changes nothing.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb config local-access show [flags]
 ```

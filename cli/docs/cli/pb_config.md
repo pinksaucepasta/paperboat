@@ -4,9 +4,9 @@ Change settings, shortcuts and config sync
 
 ### Synopsis
 
-Change settings, shortcuts and config sync
+Show local configuration and synchronization commands. Use show for effective values, path for the active file, and status for repository synchronization. Configuration commands distinguish local CLI settings from synchronized repository content; synchronization reports conflicts instead of silently overwriting one side. Interactive terminals open local config controls.
 
-Show local configuration and synchronization commands. Use show for effective values, path for the active file, and status for repository synchronization. Interactive terminals open local config controls.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config [flags]

@@ -14,6 +14,8 @@ picks a free loopback port. 0.0.0.0 or a LAN address opens it to your network (w
 service and its connection must be authorized. For a team machine that includes a grant of
 private_access.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb access machine <machine> [flags]
 ```

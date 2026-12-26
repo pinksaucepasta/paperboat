@@ -8,6 +8,8 @@ Switch maintenance on or off, or show it. While it is on nothing works for users
 why; it never ends by itself. When the database does not answer, on works for the server of this machine alone and says so. Run it on
 the machine of the server. Needs root (it re-runs itself with sudo).
 
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
+
 ```
 pbh maintenance <on|off|status> [flags]
 ```

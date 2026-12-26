@@ -7,6 +7,8 @@ Show an on-demand port policy
 Show one on-demand port policy: its target, access mode, state, ID and generation. Use the ID
 and generation to update it with pb tunnel policy allow or end it with pb tunnel policy revoke.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel policy get <policy> [flags]
 ```

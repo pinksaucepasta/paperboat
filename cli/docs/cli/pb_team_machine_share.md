@@ -10,6 +10,8 @@ new machines (approve_new_machines in its access policy), the machine waits unti
 Pass --generation with the number from pb team get to refuse the change if the team has
 changed since.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb team machine share <team> <machine-id> [flags]
 ```

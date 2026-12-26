@@ -9,6 +9,8 @@ that lists it under env.vaults get them, even with nobody online; your other mac
 On a machine set up by a recipe, a variable set for you or the machine wins over the vault's.
 Add variables with pb env set <name> --vault <vault> or pb env import .env --vault <vault>.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb env vault [flags]
 ```

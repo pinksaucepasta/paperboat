@@ -7,6 +7,8 @@ List teams
 List the teams this account belongs to: your role, and how many members and machines each
 has. Use pb team get for the members, permissions and machines themselves.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb team list [flags]
 ```

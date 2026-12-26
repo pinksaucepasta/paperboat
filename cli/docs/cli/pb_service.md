@@ -4,9 +4,9 @@ Publish Services: names for ports and LAN hosts of a machine
 
 ### Synopsis
 
-Publish Services: names for ports and LAN hosts of a machine
-
 Publish and manage Services: names for ports and LAN hosts of a machine. Use publish, ls, rename and unpublish; ports adds or removes ports, and hosts lists what a published network contains.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb service [flags]

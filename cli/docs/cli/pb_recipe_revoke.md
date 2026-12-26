@@ -10,6 +10,8 @@ name. In a script it prints a confirmation code; run it again with --confirm <co
 which applies exactly the version that was shown. Use pb recipe rotate instead to
 replace a leaked token and keep the machines.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb recipe revoke <name> [flags]
 ```

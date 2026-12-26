@@ -15,6 +15,8 @@ How an AI agent finds and uses a secret:
 Never print, echo or write a value to a file or log: let the program that needs it read it from its environment.
 `pb env run` gives a command the whole workspace set; there is no per-name scoping.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb env names [flags]
 ```

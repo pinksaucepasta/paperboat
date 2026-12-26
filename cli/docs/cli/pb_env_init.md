@@ -4,9 +4,9 @@ Set up variables: choose the password that encrypts them
 
 ### Synopsis
 
-Set up variables: choose the password that encrypts them
-
 Choose a password; it encrypts your variables and never leaves this computer. Without a recovery code a forgotten password means the variables are lost, so pass --recovery-file to save one in a new file.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env init [flags]

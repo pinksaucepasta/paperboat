@@ -6,6 +6,8 @@ Directory sync (SCIM) for a team (owners and admins)
 
 Directory sync for a team through WorkOS: connect your company directory (Okta, Entra ID, Google Workspace and others) and Paperboat adds, updates and removes members to match it within seconds. Map directory groups to team roles. Removing someone in the directory removes them from the team at once and ends their open sessions.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb team scim [flags]
 ```

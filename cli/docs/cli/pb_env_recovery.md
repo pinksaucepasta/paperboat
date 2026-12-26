@@ -4,9 +4,9 @@ Create, replace or turn off the recovery code
 
 ### Synopsis
 
-Create, replace or turn off the recovery code
-
 --recovery-file makes a new code and saves it in that file; an older code stops working. --disable turns it off: a forgotten password then means your variables are lost.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env recovery [flags]

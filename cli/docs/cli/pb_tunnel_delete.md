@@ -10,6 +10,8 @@ at your own provider are not touched, and audit history stays.
 Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
 the command needs --yes.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel delete <tunnel> [flags]
 ```

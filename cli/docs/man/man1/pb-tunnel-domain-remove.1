@@ -16,6 +16,9 @@ Stop serving a tunnel at a hostname. The workspace domain and its DNS records st
 Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
 the command needs --yes.
 
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 
 .SH OPTIONS
 \fB-h\fP, \fB--help\fP
@@ -40,8 +43,8 @@ the command needs --yes.
 
 .SH EXAMPLE
 .EX
-  pb tunnel domain remove web app.example.test
-  pb tunnel domain remove web app.example.test --yes
+  pb tunnel domain remove web app.example.com
+  pb tunnel domain remove web app.example.com --yes
 .EE
 
 

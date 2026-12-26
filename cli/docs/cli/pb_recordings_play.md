@@ -11,6 +11,10 @@ pb env unlock. A whole copy in the bucket is played first, else the
 machine's. --archive plays what the bucket holds of a recording that is not all there, for when
 the machine is offline.
 
+On a server without plans the bucket is the server's own storage.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb recordings play <recording-id> [flags]
 ```

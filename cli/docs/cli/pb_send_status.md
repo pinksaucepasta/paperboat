@@ -8,6 +8,8 @@ Show what a waiting send, named by its ID in pb send list, waits for. With --on,
 were sent to, show one outgoing transfer: its delivery progress and receipt. Delivered to the receiver is not the same as verified by it;
 only the receiver's verified receipt means done.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb send status <id> [flags]
 ```

@@ -8,6 +8,8 @@ Show one tunnel's identity, address, access mode and desired state. Name it by I
 exact name; if a name is ambiguous, retry with the tunnel's ID. --json prints the whole
 resource. For current health use pb tunnel status; for history use pb tunnel logs.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel show <tunnel> [flags]
 ```

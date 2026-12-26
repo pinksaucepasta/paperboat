@@ -4,9 +4,9 @@ List connected repositories
 
 ### Synopsis
 
-List connected repositories
-
 List the connected repositories available to your signed-in account, including their stable IDs, display names, and providers. Use the stable repository ID when names are ambiguous or when scripting later configuration commands.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config repository list [flags]

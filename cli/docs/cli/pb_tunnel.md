@@ -23,6 +23,8 @@ pb tunnel make-permanent to keep the link you already have.
 
 The commands below work on every tunnel, whichever way it was made.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel [port|url|path] [flags]
 ```

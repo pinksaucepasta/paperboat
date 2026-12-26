@@ -8,6 +8,8 @@ Show one domain: its DNS records, verification state, certificate state and expi
 for a failed check, and the tunnels that use it. Name it by hostname or ID; case
 and a trailing dot are ignored.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb domain show <domain> [flags]
 ```
@@ -15,8 +17,8 @@ pb domain show <domain> [flags]
 ### Examples
 
 ```
-  pb domain show dev.example.test
-  pb domain show dev.example.test --json
+  pb domain show dev.example.com
+  pb domain show dev.example.com --json
 ```
 
 ### Options

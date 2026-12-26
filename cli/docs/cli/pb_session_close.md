@@ -4,9 +4,9 @@ Close one or all terminal sessions
 
 ### Synopsis
 
-Close one or all terminal sessions
-
 Close one selected terminal session or every applicable session with --all. Closing ends the remote process and deletes its recent output; the closed record remains temporarily. It asks before changing anything; pass --yes to skip the question, and without a terminal the command needs --yes.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb session close <machine> [<session>] [flags]

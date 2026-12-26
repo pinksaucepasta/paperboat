@@ -10,6 +10,8 @@ removes, then save it. A save that changes anyone's access asks for
 confirmation; --yes confirms the printed changes without asking. --dry-run
 stops after validation. Use - to read the file from standard input.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb policy set <file|-> [flags]
 ```

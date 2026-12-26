@@ -8,6 +8,8 @@ Withdraw the team's access to a machine of yours. Its grants end and you stay th
 Pass --generation with the number from pb team get to refuse the change if the team has
 changed since.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb team machine unshare <team> <machine-id> [flags]
 ```

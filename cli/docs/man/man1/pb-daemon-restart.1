@@ -10,13 +10,13 @@ pb-daemon-restart - Restart Paperboat's connection and terminals host on this ma
 
 
 .SH DESCRIPTION
-Restart Paperboat's connection and terminals host on this machine
-
-.PP
 Restart Paperboat's host on this machine: the Paperboat service stops and starts the process that runs connections, exec, files and tunnels as this computer's login user. Terminals survive the restart. The service itself keeps running; inspect pb daemon status afterward.
 
 .PP
 start, stop, restart and status act on this computer's one Paperboat service, which runs as root (LocalSystem on Windows) and starts Paperboat's host as the login user. pb daemon --foreground and pb daemon run are the processes themselves, for a container or service supervision.
+
+.PP
+Global options () apply to this command too; see pb(1).
 
 
 .SH OPTIONS

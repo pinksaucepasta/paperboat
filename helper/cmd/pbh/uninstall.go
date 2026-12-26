@@ -26,11 +26,12 @@ func uninstallCommandC() *cobra.Command {
 		Short: "Remove the service and containers",
 		Long: `Stop the service and remove its containers, host firewall rules and the pbh
 executables. On a machine that runs the server it asks first, because uninstalling stops the server for everyone;
---yes answers without asking, and without a terminal --yes is required. To remove only the node, take edge and
-relay out of PAPERBOAT_PARTS in /etc/paperboat/paperboat.env and run pbh apply. Protected identity,
+--yes answers without asking, and without a terminal --yes is required. To remove only the node, take node
+out of PAPERBOAT_PARTS in /etc/paperboat/paperboat.env and run pbh apply. Protected identity,
 credentials and configuration are kept for a reinstall unless --remove-data is given, which deletes them
-permanently: it asks first on a terminal, and needs --yes without one. Remove the server in the console too
-(Network, its region, the server), or in the admin panel (Regions). Needs root (it re-runs itself with sudo).`,
+permanently: it asks first on a terminal, and needs --yes without one. Remove the record too: in the console
+(Network, its region, the node, Remove) or, for a main server, in the admin panel (Main servers, the
+machine, Remove machine). Needs root (it re-runs itself with sudo).`,
 		Example: `  pbh uninstall
   pbh uninstall --remove-data --yes`,
 		Args: noArgsUsage("unexpected uninstall arguments"),
@@ -47,12 +48,14 @@ permanently: it asks first on a terminal, and needs --yes without one. Remove th
 
 // serverHere reports whether this machine runs the server (or its pages, or
 // the database pbh made), so pbh uninstall stops the whole Paperboat here,
-// not only a node. Tests replace it.
+// not only a node. Tests replace it (and serverInstalledHere).
 var serverHere = func() bool {
 	return containers.ServerInstalled(defaultState) || containers.PagesInstalled(defaultState) || databaseIsOurs()
 }
 
-const nodeOnlyWay = "To remove only the node, take edge and relay out of PAPERBOAT_PARTS in /etc/paperboat/paperboat.env and run pbh apply."
+var serverInstalledHere = func() bool { return containers.ServerInstalled(defaultState) }
+
+const nodeOnlyWay = "To remove only the node, take node out of PAPERBOAT_PARTS in /etc/paperboat/paperboat.env and run pbh apply."
 
 func uninstall(ctx context.Context, removeData, yes bool, out io.Writer) error {
 	ask := removeData && !yes
@@ -70,7 +73,11 @@ func uninstall(ctx context.Context, removeData, yes bool, out io.Writer) error {
 		fmt.Fprintln(out, "Nothing changed.")
 		return nil
 	}
-	if askServer && !askYes(confirmInput(), out, "This machine runs your Paperboat server, not only a node. Uninstalling stops it for everyone. Continue?") {
+	question := "This machine runs your Paperboat server, not only a node. Uninstalling stops it for everyone. Continue?"
+	if !serverInstalledHere() {
+		question = "This machine runs part of your Paperboat installation, not only a node. Uninstalling stops it for everyone. Continue?"
+	}
+	if askServer && !askYes(confirmInput(), out, question) {
 		fmt.Fprintln(out, nodeOnlyWay)
 		fmt.Fprintln(out, "Nothing changed.")
 		return nil
@@ -196,16 +203,18 @@ func runUninstall(ctx context.Context, env uninstallEnv, removeData bool, out io
 	if err := reloadSystemd(ctx, env.systemctl, touched || removed, env.runtimeDir); err != nil {
 		return err
 	}
+	// The manuals go before the binary: once pbh is gone, a failure here
+	// could not be retried by rerunning pbh uninstall.
+	if env.removeManuals != nil {
+		if err := env.removeManuals(); err != nil {
+			return withMessage("removing pbh's manuals failed; fix the cause and rerun pbh uninstall", err)
+		}
+	}
 	if err := os.RemoveAll(env.binaries); err != nil {
 		return err
 	}
 	if err := os.Remove(env.binary); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
-	}
-	if env.removeManuals != nil {
-		if err := env.removeManuals(); err != nil {
-			return withMessage("removing pbh's manuals failed; fix the cause and rerun pbh uninstall", err)
-		}
 	}
 	if removeData {
 		if err := env.removeLocal(); err != nil {

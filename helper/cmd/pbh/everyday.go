@@ -167,11 +167,11 @@ func journalCommandC() *cobra.Command {
 		Short: "Size the host journal that keeps the logs (install runs it too)",
 		Long: `Size the host journal that keeps the containers' logs, the way pbh install and update do: logs are capped by
 size only (the oldest lines go first, with no age limit) and the journal never takes its disk below a free-space
-floor. PAPERBOAT_LOG_MAX_SIZE (default 32G) sets the cap and PAPERBOAT_LOG_KEEP_FREE (default 10G) the floor, both in
-the settings file; a value set once is kept. Logs survive every container recreate: read them with
-journalctl -t paperboat-edge (or -server, and so on). Named a part (` + partWords + `), it also prints
-that container's Docker logging as JSON; the database has no container and keeps its own log. Needs root (it re-runs
-itself with sudo).`,
+floor. PAPERBOAT_LOG_MAX_SIZE (default 32G) sets the cap and PAPERBOAT_LOG_KEEP_FREE (default 10G, at most a
+fifth of the disk) the floor, both in the settings file; a value set once is kept. Logs survive every container
+recreate: read them with journalctl -t paperboat-edge (or -server, and so on). Named a container part
+(server|console|admin|proxy|storage|relay|edge), it also prints that container's Docker logging as JSON; the
+database is not accepted because it keeps its own log file. Needs root (it re-runs itself with sudo).`,
 		Example: "  pbh journal edge",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 1 || len(args) == 1 && !slices.Contains(everyPart, args[0]) {

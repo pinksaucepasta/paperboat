@@ -18,6 +18,8 @@ The table identifies each region's name, source and status. A region is ready
 while any of its servers is. Use --json for paperboat.edge-list/v1 output with
 the active workspace's pool mode and region list.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb edge list [flags]
 ```

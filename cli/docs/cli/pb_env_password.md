@@ -4,9 +4,9 @@ Change the password that unlocks your variables
 
 ### Synopsis
 
-Change the password that unlocks your variables
-
 Your variables must be unlocked on this machine. The recovery code keeps working, and other machines ask for the new password the next time you unlock there.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env password [flags]

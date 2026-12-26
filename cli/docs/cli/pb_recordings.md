@@ -10,7 +10,10 @@ team; the team's bucket can hold an archived copy. Replay and export are audited
 before any data moves, come encrypted from the bucket, or from the machine when the bucket does
 not hold the whole recording, and are decrypted on your computer with your unlocked ENV vault (pb env unlock).
 
-The policy action record covers Paperboat terminals and pb exec, not ssh, scp, sftp or rsync.
+The policy action record covers Paperboat terminals and pb exec, not ssh, scp, sftp or rsync. On a server without plans, a finished recording is copied to the server's own storage by itself,
+when that storage is set up, and it plays from there first.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb recordings [flags]
@@ -22,7 +25,7 @@ pb recordings [flags]
   pb recordings list
   pb recordings play rec_abc123 --speed 2
   pb recordings export rec_abc123 -o session.cast
-  pb recordings share rec_abc123 --allow ana@example.test
+  pb recordings share rec_abc123 --allow ana@example.com
 ```
 
 ### Options

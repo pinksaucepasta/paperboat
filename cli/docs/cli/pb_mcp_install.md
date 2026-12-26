@@ -15,6 +15,8 @@ instead and you sign in once in the browser: that works for agents that do not r
 tools to run commands or read files. --read-only, --toolsets, --tools and --tool-search limit what the agent gets
 (see pb mcp --help).
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb mcp install <agent...> [flags]
 ```

@@ -11,6 +11,8 @@ starts recording, you reproduce the issue and press Enter, then it uploads; whil
 computer traces every operation, tagged with the reference. --local keeps the bundle on this
 computer only: nothing is sent or traced, and the command prints where the bundle is.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb bugreport [flags]
 ```

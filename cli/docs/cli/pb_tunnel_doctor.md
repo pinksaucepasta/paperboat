@@ -9,6 +9,8 @@ origin. --bundle shows a bounded support bundle for the absolute path you give a
 nothing; add --write-bundle to write the bundle exactly as shown. --bundle-max-bytes
 bounds its size (64KiB to 8MiB, default 2MiB).
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel doctor <tunnel> [flags]
 ```

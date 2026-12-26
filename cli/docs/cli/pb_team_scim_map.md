@@ -6,6 +6,8 @@ Map a directory group to a team role
 
 Map a directory group, by name or ID, to a team role: admin, billing, auditor or member, or none to remove the mapping. Someone in several mapped groups gets the highest role. With --mapped-only, only members of mapped groups are provisioned and everyone else is removed. Members managed by the directory change only through it.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb team scim map <team> <group> <admin|billing|auditor|member|none> [flags]
 ```

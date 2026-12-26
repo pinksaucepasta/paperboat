@@ -4,9 +4,9 @@ Put a configuration value back to its default
 
 ### Synopsis
 
-Put a configuration value back to its default
-
 Put one key of pb config set back to its default: server, ssh-target-port, telemetry, agent-skill or route. Unsetting server does not revoke the current account session.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config unset <key> [flags]

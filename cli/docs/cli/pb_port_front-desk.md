@@ -8,6 +8,8 @@ A machine's front desk is the port where <name>.<machine>.<domain> goes when no
 port has that name: a reverse proxy such as Coolify, Traefik or Caddy. The default is
 port 80 over http. Machine managers set it; the scheme defaults to https for port 443.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb port front-desk <machine> [<port> [http|https]] [flags]
 ```

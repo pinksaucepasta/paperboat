@@ -9,6 +9,8 @@ revoke the machine, so pb asks first; a script passes --yes.
 Pass --generation with the number from pb team get to refuse the change if the team has
 changed since.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb team machine transfer-to-team <team> <machine-id> [flags]
 ```

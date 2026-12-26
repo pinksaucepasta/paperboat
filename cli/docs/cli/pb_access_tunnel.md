@@ -12,6 +12,8 @@ heartbeating.
 --listen is an IP address with an optional port; the default 127.0.0.1:0 picks a free
 loopback port. 0.0.0.0 or a LAN address opens it to your network (with a warning).
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb access tunnel <tunnel-or-route> [flags]
 ```

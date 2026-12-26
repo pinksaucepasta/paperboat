@@ -24,6 +24,8 @@ Exit status:
 --json prints one paperboat.doctor/v1 report; needs_action is true when the exit
 status is 1.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb doctor [machine] [flags]
 ```

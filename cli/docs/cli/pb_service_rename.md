@@ -8,6 +8,8 @@ Give a published service a new name. <service> is <name>.<machine> or its id. Th
 old address stops working at once and the new one takes its place; who may reach the
 service does not change.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb service rename <service> <new-name> [flags]
 ```

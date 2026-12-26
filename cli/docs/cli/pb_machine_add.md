@@ -14,6 +14,8 @@ printed command stays valid. In a script (or with --json) it prints the commands
 
 If the printed commands cannot be shown, the unused enrollment is cancelled again.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb machine add [flags]
 ```

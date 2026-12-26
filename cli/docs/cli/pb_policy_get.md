@@ -10,6 +10,8 @@ Use --version to print an earlier version; pb policy versions lists them. With
 --json, print the whole policy record: version, digest, author and the names
 the policy may use.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb policy get [flags]
 ```

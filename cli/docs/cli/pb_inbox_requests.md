@@ -9,6 +9,8 @@ status and expiry. A request is a sender asking to deliver an exact set of files
 decline it by its request ID. Filter with --owner, --q and --state; the list stops at --limit
 unless you pass --all.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb inbox requests [flags]
 ```

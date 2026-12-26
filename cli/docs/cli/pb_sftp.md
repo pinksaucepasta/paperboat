@@ -9,6 +9,8 @@ unchanged; pb parses no flags of its own. The destination is the first argument 
 option (after -- if present), written [user@]machine with an optional :path, and it is replaced
 with the machine's managed SSH address. Host identity checks stay on.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb sftp <standard sftp arguments...> [flags]
 ```

@@ -4,9 +4,9 @@ Connect custom Git repositories and manage machine credentials
 
 ### Synopsis
 
-Connect custom Git repositories and manage machine credentials
-
 Connect a Git repository to your account, inspect registered repositories, and configure authentication separately on this machine. Connecting a repository does not select local files; define explicit machine path rules before enabling synchronization.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config repository [flags]

@@ -11,6 +11,8 @@ connection to the machine. ssh also waits for managed SSH to be ready. --timeout
 
 Exit status: 0 ready, 203 timed out, 205 cancelled, 1 any other failure.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb wait <machine> [flags]
 ```

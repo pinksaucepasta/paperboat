@@ -7,6 +7,7 @@ package clidocs
 import (
 	"bytes"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -16,20 +17,31 @@ import (
 	"github.com/spf13/pflag"
 )
 
+// manItalics matches the \fI...\fP pairs Cobra's man converter makes from
+// _underscore_ pairs in the texts: PAPERBOAT_BACKUP_TO_ would come out as
+// PAPERBOAT_BACKUP\fITO\fP. The generated pages carry no italics.
+var manItalics = regexp.MustCompile(`\\fI(.*?)\\fP`)
+
 // date is stamped on every page; a fixed date keeps regeneration byte-stable.
 var date = time.Date(2026, 9, 19, 0, 0, 0, 0, time.UTC)
 
 // Generate renders one page per available command of root, in both formats,
-// plus the index. The returned map is keyed by slash path under the docs
-// directory ("man/man1/pb-team-list.1", "cli/pb_team_list.md",
-// "cli/README.md"). A command whose description is too thin to stand alone
-// is reported in the error, with its page still generated.
-func Generate(root *cobra.Command) (map[string][]byte, error) {
+// plus the index whose middle paragraph is header (how to regenerate the
+// pages, and a guide to read first, where the tool has one). The returned
+// map is keyed by slash path under the docs directory
+// ("man/man1/pb-team-list.1", "cli/pb_team_list.md", "cli/README.md"). A
+// command whose description is too thin to stand alone is reported in the
+// error, with its page still generated.
+func Generate(root *cobra.Command, header string) (map[string][]byte, error) {
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
 	files := map[string][]byte{}
 	var index strings.Builder
-	index.WriteString("# " + root.Name() + " command reference\n\nGenerated from the public CLI command definitions. Do not edit individual pages.\n\n| Command | Description |\n| --- | --- |\n")
+	index.WriteString("# " + root.Name() + " command reference\n\nGenerated from the public CLI command definitions. Do not edit individual pages.")
+	if header != "" {
+		index.WriteString(" " + header)
+	}
+	index.WriteString("\n\n| Command | Description |\n| --- | --- |\n")
 	var short []string
 	var visit func(*cobra.Command)
 	visit = func(c *cobra.Command) {
@@ -47,6 +59,17 @@ func Generate(root *cobra.Command) (map[string][]byte, error) {
 		c.InitDefaultVersionFlag()
 		if c.Long == "" {
 			c.Long = c.Short
+		}
+		if c != root {
+			// The global options are hidden below, so the page says they
+			// apply here too and where they are documented.
+			var globals []string
+			root.PersistentFlags().VisitAll(func(flag *pflag.Flag) {
+				if !flag.Hidden {
+					globals = append(globals, "--"+flag.Name)
+				}
+			})
+			c.Long += fmt.Sprintf("\n\nGlobal options (%s) apply to this command too; see %s(1).", strings.Join(globals, ", "), root.Name())
 		}
 		// The root's persistent (global) options are documented once, on the
 		// root page; repeating them under every subcommand adds pages without
@@ -68,6 +91,7 @@ func Generate(root *cobra.Command) (map[string][]byte, error) {
 			manPage = bytes.ReplaceAll(manPage, []byte("&gt;"), []byte(">"))
 			// A switch's default is off; spelling [=false] after every one is noise.
 			manPage = bytes.ReplaceAll(manPage, []byte("[=false]"), nil)
+			manPage = manItalics.ReplaceAll(manPage, []byte("$1"))
 			if strings.Contains(c.Use, "<") && !bytes.Contains(manPage, []byte("<")) {
 				short = append(short, c.CommandPath()+" man synopsis lost an argument placeholder")
 			}

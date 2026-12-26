@@ -8,6 +8,8 @@ Show the saved default machine for pb send, or with --session the destination sa
 terminal session. --to on a single send overrides it. This setting only chooses where your
 sends go; it does not change any Inbox directory.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb send destination [flags]
 ```

@@ -18,6 +18,9 @@ your provider are not touched; delete them there.
 Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
 the command needs --yes.
 
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 
 .SH OPTIONS
 \fB-h\fP, \fB--help\fP
@@ -34,8 +37,8 @@ the command needs --yes.
 
 .SH EXAMPLE
 .EX
-  pb domain remove dev.example.test
-  pb domain remove dev.example.test --yes
+  pb domain remove dev.example.com
+  pb domain remove dev.example.com --yes
 .EE
 
 

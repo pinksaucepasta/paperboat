@@ -8,6 +8,8 @@ List your variables and who each is set for; values are never printed. --machine
 
 This needs your variables unlocked (pb env unlock). pb env names lists what commands on this machine receive, without the password.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb env list [flags]
 ```

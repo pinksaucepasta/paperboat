@@ -6,6 +6,8 @@ Generate the autocompletion script for the specified shell
 
 Generate the autocompletion script for bash, fish, powershell or zsh and print it to standard output. Follow the selected subcommand's installation instructions; generating a script does not modify your shell configuration.
 
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
+
 ### Options
 
 ```

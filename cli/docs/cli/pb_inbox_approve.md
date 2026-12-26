@@ -11,6 +11,8 @@ this system cannot store is refused before it is approved.
 --generation is optional: without it the command uses the request's current generation. Pass it
 to approve only if the request has not changed since you looked at it.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb inbox approve <request-id> [flags]
 ```

@@ -4,11 +4,11 @@ Set a status-bar preference
 
 ### Synopsis
 
-Set a status-bar preference
-
 Set one status-bar preference by key and value. Preview the result before using it in a full-screen terminal application.
 
 The status bar is rendered by the interactive terminal client. Preferences affect local presentation and do not change remote sessions. Use preview to inspect the result before relying on a theme or width setting.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config status-bar set <key> <value> [flags]

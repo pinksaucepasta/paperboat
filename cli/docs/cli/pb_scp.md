@@ -10,6 +10,8 @@ machine's managed SSH address; other operands (local paths, URLs, Windows drive 
 alone. At least one operand must name a machine. Host identity checks stay on, and you must be
 signed in with the machine paired.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb scp <standard scp arguments...> [flags]
 ```

@@ -10,6 +10,8 @@ change would do with set --dry-run, save it with set, explain any decision
 with explain, and go back to an earlier version with restore. Every save that
 changes anyone's access shows the changes and asks for confirmation.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb policy [flags]
 ```

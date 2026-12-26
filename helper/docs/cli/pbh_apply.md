@@ -11,6 +11,8 @@ refused. The new server checks the file before anything changes; then it starts 
 --help). --server-image REF rolls out a server build that is not a signed release. --check says whether the settings are good and what would change, and changes nothing.
 Needs root (it re-runs itself with sudo).
 
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
+
 ```
 pbh apply [flags]
 ```
@@ -20,7 +22,7 @@ pbh apply [flags]
 ```
   pbh apply --check
   pbh apply
-  pbh apply --server-image registry.example.test/paperboat/server@sha256:<digest> --hold 10m
+  pbh apply --server-image registry.example.com/paperboat/server@sha256:<digest> --hold 10m
 ```
 
 ### Options

@@ -18,6 +18,8 @@ reuses the same order instead of billing twice.
 On a server with its own accounts there is nothing to buy: the team is created at once, and
 --seats, --interval, --accept-terms, --no-wait and --wait-timeout are refused.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb team create <team> [flags]
 ```
@@ -25,7 +27,7 @@ pb team create <team> [flags]
 ### Examples
 
 ```
-  pb team create acme --seats 5 --accept-terms
+  pb team create acme --name "Acme Inc" --seats 5 --accept-terms
   pb team create acme --seats 5 --interval year --no-wait --accept-terms
   pb team create acme --json
 ```
@@ -37,6 +39,7 @@ pb team create <team> [flags]
   -h, --help                    help for create
       --interval string         billing interval: month or year (default "month")
       --json                    print canonical JSON
+      --name string             the name people see, such as "Acme Inc" (default: the team ID)
       --no-wait                 print the Checkout link and return without waiting for payment
       --seats int               seats to buy, including the owner's (default 1)
       --wait-timeout duration   how long to wait for payment before returning (default 15m0s)

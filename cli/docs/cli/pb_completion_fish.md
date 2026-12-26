@@ -17,6 +17,8 @@ To load completions for every new session, execute once:
 You will need to start a new shell for this setup to take effect.
 
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb completion fish [flags]
 ```

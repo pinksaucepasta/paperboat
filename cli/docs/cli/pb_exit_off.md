@@ -8,6 +8,8 @@ Stop using the exit node on this computer: within a few seconds the local proxy 
 sending anything to it, and web browsing goes back to your own network.
 Running it when no exit node is in use changes nothing and still succeeds.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb exit off [flags]
 ```

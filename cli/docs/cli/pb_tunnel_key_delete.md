@@ -7,6 +7,8 @@ Delete an access key, by name or ID
 Delete an access key of this tunnel, by its name or ID, after asking. Within 10 seconds,
 requests and WebSockets that use the key end and new ones are refused.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel key delete <tunnel> <key> [flags]
 ```

@@ -4,9 +4,9 @@ Check a domain's DNS now and wait until it is verified
 
 ### Synopsis
 
-Check a domain's DNS now and wait until it is verified
-
 Ask the server to check the domain's DNS now and wait (up to --timeout) until it is verified and its certificate is issued, or show why not.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb domain verify <domain> [flags]
@@ -15,8 +15,8 @@ pb domain verify <domain> [flags]
 ### Examples
 
 ```
-  pb domain verify dev.example.test
-  pb domain verify dev.example.test --timeout 10m
+  pb domain verify dev.example.com
+  pb domain verify dev.example.com --timeout 10m
 ```
 
 ### Options

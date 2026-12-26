@@ -8,6 +8,8 @@ Sharing includes up to 64 KiB of recent output, further bounded by attachment ca
 
 Grant a named teammate or team viewer or interactive access to one exact session. --all selects the all-team audience; --role controls whether the recipient can type.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb session share <session-id> [flags]
 ```

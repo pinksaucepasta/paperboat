@@ -12,6 +12,8 @@ key is generated unless you pass --idempotency-key; reuse one key to retry safel
 --request, --path, --header and --data change the request first; the rest is sent as captured.
 It always goes to the same service.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel replay <tunnel> <capture-id> [flags]
 ```

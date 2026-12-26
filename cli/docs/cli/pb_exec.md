@@ -28,6 +28,8 @@ Exit status: the remote command's own; 124 when --timeout ran out; 130 when canc
 the machine refused or could not start the command; 255 when the connection failed and the
 command did not run.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb exec <machine> [flags] -- <argv...>
 ```

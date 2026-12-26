@@ -6,6 +6,8 @@ Print the pb version
 
 Print this pb's version, the same as `pb --version`. With --json it prints the version and the source commit it was built from, which is what support and bug reports ask for.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb version [flags]
 ```

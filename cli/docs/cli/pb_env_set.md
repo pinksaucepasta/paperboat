@@ -6,6 +6,8 @@ Set a variable; the value is typed hidden or read from stdin or a file
 
 Set a variable for all your machines, one machine (--machine) or your team (--team). Setting a name again replaces its value. New terminals and commands get the change.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb env set <name> [flags]
 ```

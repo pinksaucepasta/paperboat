@@ -29,6 +29,8 @@ keeps the list short and lets the agent look tools up, which saves context in cl
 start a program. It listens on this computer only and every request needs the token pb prints, or the one in
 PB_MCP_TOKEN (32 characters or more).
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb mcp [flags]
 ```

@@ -44,7 +44,7 @@ func TestPbhDisabledReporterKeepsSafeFailureAndProcessReference(t *testing.T) {
 		t.Fatal("selfhost diagnostic fields missing")
 	}
 	public.Reset()
-	if code := execute(ctx, reporter, []string{"unknown"}, io.Discard, &public); code != 2 || !strings.Contains(public.String(), "run pbh help") {
+	if code := execute(ctx, reporter, []string{"unknown"}, io.Discard, &public); code != 2 || !strings.Contains(public.String(), "is not a command of pbh") {
 		t.Fatal("owned command guidance lost")
 	}
 }

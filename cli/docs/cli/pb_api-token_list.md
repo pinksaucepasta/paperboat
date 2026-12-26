@@ -9,6 +9,8 @@ you are an owner or admin. The table shows each token's name, id, creator,
 expiry, last use, state and whether a scope narrows it. Secrets are never
 shown again after creation.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb api-token list [flags]
 ```

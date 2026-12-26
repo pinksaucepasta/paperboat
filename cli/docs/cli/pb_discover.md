@@ -9,6 +9,8 @@ table and devices that announce names over mDNS. It never sweeps ports. Each dev
 shown with a ready pb service publish command. The machine greets the addresses near it first,
 so quiet devices show up too. pb waits up to 30 seconds; results are kept for 24 hours.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb discover <machine> [flags]
 ```

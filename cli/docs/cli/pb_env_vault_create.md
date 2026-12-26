@@ -7,6 +7,8 @@ Create a vault
 Create a vault in the active workspace. Its key is made on this computer, so unlock your
 variables first with pb env unlock. Names use lowercase letters, digits and -, up to 63 characters.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb env vault create <vault> [flags]
 ```

@@ -4,9 +4,9 @@ Inspect and resolve configuration conflicts
 
 ### Synopsis
 
-Inspect and resolve configuration conflicts
-
 List current path conflicts and inspect one with show. Edit the file on the machine if needed, then resolve the exact current path by choosing the machine or repository version.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config conflict [flags]

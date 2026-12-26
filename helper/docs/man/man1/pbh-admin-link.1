@@ -13,10 +13,13 @@ pbh-admin-link - Print a one-time link into the admin panel, for the first or a 
 Print a one-time link into the admin panel: for the first admin while there is none, otherwise for an admin who is
 locked out. It works once, for one hour. Run it on the machine of the server. Needs root (it re-runs itself with sudo).
 
+.PP
+Global options () apply to this command too; see pbh(1).
+
 
 .SH OPTIONS
 \fB--email\fP=""
-	the admin's address (default: PAPERBOAT_OPERATOR_EMAIL)
+	the admin's address, such as you@example.test (default: PAPERBOAT_OPERATOR_EMAIL)
 
 .PP
 \fB-h\fP, \fB--help\fP

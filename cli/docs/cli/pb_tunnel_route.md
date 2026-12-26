@@ -8,6 +8,8 @@ List, add, update or remove the routes of a tunnel. A route ties a protocol, a m
 (a hostname and an optional path prefix) and an origin together, and a tunnel can have several.
 Each change may return an operation that is still connecting; see pb tunnel status.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel route [flags]
 ```
@@ -16,7 +18,7 @@ pb tunnel route [flags]
 
 ```
   pb tunnel route list web
-  pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.test
+  pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com
 ```
 
 ### Options

@@ -4,11 +4,11 @@ Show whether Paperboat is running and online on this machine
 
 ### Synopsis
 
-Show whether Paperboat is running and online on this machine
-
 Ask the Paperboat service whether it runs, whether this machine is online or "offline (stopped by owner)" after pb daemon stop, whether its host is ready, and which account uses Paperboat here. Any local account may ask; pb status and pb doctor say more about connectivity.
 
 start, stop, restart and status act on this computer's one Paperboat service, which runs as root (LocalSystem on Windows) and starts Paperboat's host as the login user. pb daemon --foreground and pb daemon run are the processes themselves, for a container or service supervision.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb daemon status [flags]

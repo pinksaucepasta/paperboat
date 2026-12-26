@@ -9,6 +9,8 @@ every version, so a restore can itself be undone. When the restore changes
 anyone's access, the changes are printed and must be confirmed; --yes confirms
 them without asking. pb policy versions lists the versions.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb policy restore <version> [flags]
 ```

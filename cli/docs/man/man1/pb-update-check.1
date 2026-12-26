@@ -10,13 +10,13 @@ pb-update-check - Check which version your server runs, without installing it
 
 
 .SH DESCRIPTION
-Check which version your server runs, without installing it
-
-.PP
 Ask your server which version of pb it runs and check it in the signed release metadata, without installing it. The result can report availability and trust errors separately from installed state.
 
 .PP
 Updates use signed release metadata and preserve artifact authenticity and rollback protection. Check asks your server which version it runs; status reports the installed updater state. A failed update should leave the known installation usable and report a recovery action.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS

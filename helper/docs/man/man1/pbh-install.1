@@ -17,6 +17,9 @@ hour. The node gets its region and name from it, and what it runs is chosen wher
 was cut off. On a machine that has a node, pbh install upgrades it in place and keeps its data (pbh update does that with the
 newest release). For a Paperboat of your own use pbh setup. Needs root (it re-runs itself with sudo) unless --no-service is given.
 
+.PP
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
+
 
 .SH OPTIONS
 \fB--api\fP=""
@@ -52,7 +55,7 @@ newest release). For a Paperboat of your own use pbh setup. Needs root (it re-ru
 
 .PP
 \fB--proxy-file\fP=""
-	file with this network's internet proxy, such as http://proxy.example.com:3128; the installer writes it, and pbh keeps it in the settings file
+	file with this network's internet proxy, such as http://proxy.example.test:3128; the installer writes it (pbh install saves it in the settings file)
 
 .PP
 \fB--relay-image\fP=""

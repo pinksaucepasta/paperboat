@@ -4,9 +4,9 @@ Validate and apply this machine's configuration file
 
 ### Synopsis
 
-Validate and apply this machine's configuration file
-
 Inspect, initialize, validate, or apply this machine's authoritative configuration file. The file defines repository choices and explicit path rules. Validate the effective configuration before applying a confirmed change to the enrolled machine's synchronization assignment.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config sync [flags]

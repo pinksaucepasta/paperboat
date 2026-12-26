@@ -8,6 +8,8 @@ Remove a published service. <service> is <name>.<machine> or its id. Its address
 stops working for everyone at once; the port, host or network itself is not touched,
 and you can publish it again.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb service unpublish <service> [flags]
 ```

@@ -8,6 +8,8 @@ Accept a machine a member asked to add to the team (see pb team machine requests
 owners and admins can. --generation is optional here: without it the command uses the team's
 current generation.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb team machine approve <team> <machine-id> [flags]
 ```

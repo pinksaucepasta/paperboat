@@ -10,6 +10,8 @@ Only the team owner can. The new key is made here and signed with your ENV vault
 
 Needs an unlocked ENV vault (`pb env unlock`).
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb recordings key reset [flags]
 ```

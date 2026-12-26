@@ -31,6 +31,8 @@ A change returns once the request is accepted, and the tunnel may still be conne
 --wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
 status.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel create [name] [port|url] [flags]
 ```
@@ -40,7 +42,7 @@ pb tunnel create [name] [port|url] [flags]
 ```
   pb tunnel create web 8080
   pb tunnel create api http://127.0.0.1:9000 --private
-  pb tunnel create docs 3000 --domain docs.example.test --wait
+  pb tunnel create docs 3000 --domain docs.example.com --wait
   pb tunnel create temp 8080 --ttl 24h
   pb tunnel create shop 3000 --subdomain my-shop
   pb tunnel create minecraft --tcp 25565 --udp 25565

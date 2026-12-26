@@ -6,6 +6,8 @@ Show your bucket
 
 Show your own bucket: its endpoint, region, bucket name, folder prefix, access key ID and when Paperboat last checked it. The secret access key is never shown.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb account bucket get [flags]
 ```

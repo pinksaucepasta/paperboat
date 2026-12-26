@@ -19,12 +19,10 @@ To load completions for every new session, execute once:
 
 	pbh completion bash > /etc/bash_completion.d/pbh
 
-#### macOS:
-
-	pbh completion bash > $(brew --prefix)/etc/bash_completion.d/pbh
-
 You will need to start a new shell for this setup to take effect.
 
+
+Global options () apply to this command too; see pbh(1).
 
 ```
 pbh completion bash

@@ -4,11 +4,11 @@ Bring this machine online: start Paperboat in the background (undoes pb daemon s
 
 ### Synopsis
 
-Bring this machine online: start Paperboat in the background (undoes pb daemon stop)
-
 Bring this machine online and undo pb daemon stop: Paperboat starts its host, so the machine shows Online and accepts remote exec, terminal and SSH. It returns once the host is ready and, on a machine paired from a recipe, the recipe's ENV is loaded. Where Paperboat is installed as a service (systemd, launchd, the Windows service) it also starts that service when it is stopped; in a container without an init it starts pb daemon --foreground detached, for example pb daemon start && pb env run -- npm start. Does nothing when Paperboat already runs.
 
 start, stop, restart and status act on this computer's one Paperboat service, which runs as root (LocalSystem on Windows) and starts Paperboat's host as the login user. pb daemon --foreground and pb daemon run are the processes themselves, for a container or service supervision.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb daemon start [flags]

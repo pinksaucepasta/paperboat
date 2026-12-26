@@ -7,6 +7,8 @@ Clear the default transfer destination
 Clear the saved default send destination, account-wide or for one --session. Transfers
 already made and files already received are unaffected; later sends need --to again.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb send destination clear [flags]
 ```

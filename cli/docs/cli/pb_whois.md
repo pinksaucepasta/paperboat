@@ -12,6 +12,8 @@ It answers for the account Paperboat runs as on this machine and for root, and o
 connections that are open now. Use --udp for a UDP app. An HTTP app does not need this command:
 it gets the same facts in the Paperboat-User-* headers of every request.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb whois <address:port> [flags]
 ```

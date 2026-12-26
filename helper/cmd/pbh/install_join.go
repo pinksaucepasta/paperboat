@@ -25,7 +25,7 @@ var joinRetry = 10 * time.Second
 func addJoinFlagsC(command *cobra.Command) {
 	command.Flags().String("api", "", "address of the Paperboat server that made the install command")
 	command.Flags().String("join-file", "", "file with the install command's join token; the installer writes it")
-	command.Flags().String("proxy-file", "", "file with this network's internet proxy, such as http://proxy.example.com:3128; the installer writes it, and pbh keeps it in the settings file")
+	command.Flags().String("proxy-file", "", "file with this network's internet proxy, such as http://proxy.example.test:3128; the installer writes it (pbh install saves it in the settings file)")
 }
 
 // joinLine is the --api and the token of an install line, both empty without one.

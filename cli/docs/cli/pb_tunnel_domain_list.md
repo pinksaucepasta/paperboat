@@ -7,6 +7,8 @@ List tunnel domains
 List the hostnames a tunnel is served at, with the certificate state of each. Add
 hostnames with pb tunnel domain add and withdraw them with pb tunnel domain remove.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel domain list <tunnel> [flags]
 ```

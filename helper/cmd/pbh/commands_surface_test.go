@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
-	"github.com/spf13/cobra"
 )
 
 // The Cobra conversion must not move a single command or flag: every name
@@ -75,13 +74,4 @@ func TestCommandSurfacePreserved(t *testing.T) {
 			t.Errorf("%s has no help group", visible)
 		}
 	}
-}
-
-func findChild(parent *cobra.Command, name string) *cobra.Command {
-	for _, child := range parent.Commands() {
-		if child.Name() == name {
-			return child
-		}
-	}
-	return nil
 }

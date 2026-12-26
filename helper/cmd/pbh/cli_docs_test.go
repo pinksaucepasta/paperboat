@@ -16,7 +16,7 @@ var updateCLIReference = flag.Bool("update-cli-docs", false, "regenerate the che
 // prints, exactly like pb's (cli's TestCLIReference).
 func TestCLIReference(t *testing.T) {
 	root := newRootCommand(nil)
-	files, err := clidocs.Generate(root)
+	files, err := clidocs.Generate(root, "Run `go test -update-cli-docs` after updating command help.")
 	if err != nil {
 		t.Error(err)
 	}

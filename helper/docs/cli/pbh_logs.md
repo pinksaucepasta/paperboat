@@ -9,6 +9,8 @@ for all of them, each line marked with its part. --lines (default 200, at most 1
 (for example 10m) the containers' lines; the database's log is a file, so only --lines bounds it. --follow keeps
 streaming until interrupted. Needs root (it re-runs itself with sudo).
 
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
+
 ```
 pbh logs [part] [flags]
 ```

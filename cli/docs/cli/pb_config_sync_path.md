@@ -4,9 +4,9 @@ Show the authoritative machine configuration path
 
 ### Synopsis
 
-Show the authoritative machine configuration path
-
 Print the authoritative local machine configuration path so you can edit or inspect the source file. This command only resolves the location; it does not create a file or change the machine's synchronization assignment.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config sync path [flags]

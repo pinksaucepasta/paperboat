@@ -15,6 +15,8 @@ other members see the ones they may replay. --team defaults to the active worksp
 Personal, your own); --machine limits the list to one machine ID. The list stops at --limit
 unless you pass --all.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb recordings list [flags]
 ```

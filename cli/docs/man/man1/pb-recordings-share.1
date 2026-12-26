@@ -25,6 +25,9 @@ The link opens this recording and nothing else of your account. The part after t
 it is made on your computer with your unlocked ENV vault (pb env unlock) and Paperboat never sees
 it, so send the whole link. Viewers see everything shown in the recording and can keep a copy.
 
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 
 .SH OPTIONS
 \fB--public\fP
@@ -57,7 +60,7 @@ it, so send the whole link. Viewers see everything shown in the recording and ca
 
 .SH EXAMPLE
 .EX
-  pb recordings share rec_abc123 --allow ana@example.test
+  pb recordings share rec_abc123 --allow ana@example.com
   pb recordings share rec_abc123 --public --ttl 24h
   pb recordings share rec_abc123
 .EE

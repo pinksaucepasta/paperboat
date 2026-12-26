@@ -9,6 +9,8 @@ machines each has paired (of its max_machines), when its token expires and when 
 was last used. Tokens are never shown again after create and rotate; the list prints
 only their public id.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb recipe list [flags]
 ```

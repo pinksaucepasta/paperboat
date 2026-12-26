@@ -21,12 +21,10 @@ To load completions for every new session, execute once:
 
 	pbh completion zsh > "${fpath[1]}/_pbh"
 
-#### macOS:
-
-	pbh completion zsh > $(brew --prefix)/share/zsh/site-functions/_pbh
-
 You will need to start a new shell for this setup to take effect.
 
+
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
 
 ```
 pbh completion zsh [flags]

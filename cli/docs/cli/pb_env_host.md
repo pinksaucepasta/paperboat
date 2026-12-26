@@ -4,9 +4,9 @@ Check whether a machine has received its variables
 
 ### Synopsis
 
-Check whether a machine has received its variables
+Machines receive variables by themselves. Use show when a value you set does not appear on one: it says whether this machine published your variables and applied them, without showing any value.
 
-Machines receive variables by themselves. Use show when a value you set does not appear on one.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env host [flags]

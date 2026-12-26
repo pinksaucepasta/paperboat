@@ -18,7 +18,7 @@ func TestCLIReference(t *testing.T) {
 	root := newRootCommand()
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
-	files, err := clidocs.Generate(root)
+	files, err := clidocs.Generate(root, "Run `make cli-docs` after updating command help.\n\nRead the [CLI guide](../cli.md) for interactive use, scripting, installation of man pages, and recovery.")
 	if err != nil {
 		t.Error(err)
 	}

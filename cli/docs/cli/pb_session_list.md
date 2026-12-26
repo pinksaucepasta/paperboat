@@ -4,9 +4,9 @@ List terminal sessions on every machine, or on one
 
 ### Synopsis
 
-List terminal sessions on every machine, or on one
-
 Without a machine, list the sessions on every machine of the workspace (the same list on every computer); with one, only that machine's. Shows the automatic application title or foreground process and current directory where observed. “Started in” labels the launch directory when current metadata is unavailable. --wide adds the session ID; choose an exact session ID for attach, rename, close, or sharing.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb session list [machine] [flags]

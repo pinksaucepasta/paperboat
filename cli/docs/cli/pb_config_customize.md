@@ -24,6 +24,8 @@ The editor validates changes and detects concurrent saves. Invalid preferences c
 be repaired with import or reset; these commands remain available without loading
 the invalid file.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb config customize [flags]
 ```

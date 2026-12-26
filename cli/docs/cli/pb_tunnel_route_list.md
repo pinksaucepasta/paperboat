@@ -7,6 +7,8 @@ List tunnel routes
 List a tunnel's routes: ID, name, protocol, match, origin and state. Use the route ID
 with route update, route remove, domain add and inspect. Page with --cursor and --limit.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel route list <tunnel> [flags]
 ```

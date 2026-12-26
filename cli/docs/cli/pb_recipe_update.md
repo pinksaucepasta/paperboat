@@ -9,6 +9,8 @@ name. The token stays the same. Online machines from the recipe apply the new
 revision at once (tags change server-side; ENV, config and tunnel sections
 are created, changed or removed on each machine).
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb recipe update -f <file> [flags]
 ```

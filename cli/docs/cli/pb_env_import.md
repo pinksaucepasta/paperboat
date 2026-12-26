@@ -6,6 +6,8 @@ Set every variable in a .env file
 
 Set every variable in a .env file for all your machines, one machine (--machine), your team (--team) or a vault (--vault), in one step: all of them or none. Names already set there get the file's value; others stay. Use - to read stdin. The file is not changed.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb env import <file> [flags]
 ```

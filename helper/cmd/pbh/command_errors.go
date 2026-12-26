@@ -40,9 +40,18 @@ var debug bool
 
 const noTelemetryFlag = "--no-telemetry"
 
-// takeFlag takes a flag every command has out of a command line, wherever it stands.
+// takeFlag takes a flag every command has out of a command line, wherever
+// it stands before a "--" (after it, words are arguments, not flags).
 func takeFlag(args []string, name string) (rest []string, found bool) {
-	rest = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == name })
+	end := len(args)
+	for i, arg := range args {
+		if arg == "--" {
+			end = i
+			break
+		}
+	}
+	rest = slices.DeleteFunc(slices.Clone(args[:end]), func(arg string) bool { return arg == name })
+	rest = append(rest, args[end:]...)
 	return rest, len(rest) != len(args)
 }
 

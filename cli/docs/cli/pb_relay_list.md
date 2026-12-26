@@ -20,6 +20,8 @@ are for display and never choose a path.
 Sign-in and the local daemon are required. With --json the output is paperboat.relay-list/v1:
 the pool mode and the relays, each with latency_ms once measured.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb relay list [flags]
 ```

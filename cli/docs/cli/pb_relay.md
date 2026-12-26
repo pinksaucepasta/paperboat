@@ -9,6 +9,8 @@ they cannot reach each other directly. The list combines the relays Paperboat ru
 self-hosted relays your account has selected, and shows how long this machine took to reach
 each one.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb relay [flags]
 ```

@@ -8,6 +8,8 @@ Ask the machine that published a LAN host to send it a Wake-on-LAN magic packet.
 machine must be online on the same network as the host. It learns how to wake the host the
 first time it sees it turned on. <service> is <name>.<machine> or its id.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb wake <service> [flags]
 ```

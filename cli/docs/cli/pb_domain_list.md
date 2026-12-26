@@ -7,6 +7,8 @@ List the workspace's domains
 List the workspace's domains with their DNS verification state, certificate state and how many
 tunnels use each. pb domain show has the DNS records. With --json the output is {"items": [...]}.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb domain list [flags]
 ```

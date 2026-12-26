@@ -28,6 +28,9 @@ A red step sends every request back to the previous server, stops the new one an
 --force skips the steps; --abort stops a running upgrade. A server build that is not a signed release is rolled out
 the same way by pbh apply --server-image REF. PAPERBOAT_UPGRADE_HOLD and PAPERBOAT_UPGRADE_STEPS in the settings file set the defaults.
 
+.PP
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
+
 
 .SH OPTIONS
 \fB--abort\fP

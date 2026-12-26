@@ -11,6 +11,8 @@ checks it before the restore counts; only then this machine takes over. Switch t
 On a machine that runs Paperboat, --to takes its database back in time. The present one comes back when the server does not
 work with the earlier one, and is kept for a week otherwise. Files are not part of either. Needs root (it re-runs itself with sudo).
 
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
+
 ```
 pbh restore [flags]
 ```

@@ -14,6 +14,8 @@ To load completions for every new session, add the output of the above command
 to your powershell profile.
 
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb completion powershell [flags]
 ```

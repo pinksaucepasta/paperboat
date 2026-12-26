@@ -11,6 +11,8 @@ your provider are not touched; delete them there.
 Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
 the command needs --yes.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb domain remove <domain> [flags]
 ```
@@ -18,8 +20,8 @@ pb domain remove <domain> [flags]
 ### Examples
 
 ```
-  pb domain remove dev.example.test
-  pb domain remove dev.example.test --yes
+  pb domain remove dev.example.com
+  pb domain remove dev.example.com --yes
 ```
 
 ### Options

@@ -9,6 +9,8 @@ a snapshot, not a wait: use pb doctor for a deeper check, pb daemon status for t
 service and pb wait to wait for a condition. On a machine that is waiting to be added, status
 reports the signed-out state; run pb login.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb status [machine] [flags]
 ```

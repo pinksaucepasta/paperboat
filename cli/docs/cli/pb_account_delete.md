@@ -6,6 +6,8 @@ Show where to delete your Paperboat account
 
 Deleting your Paperboat account removes your machines, sessions and data and cannot be undone. It is done in the Paperboat console, where you confirm it with your email; pb prints the link.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb account delete [flags]
 ```

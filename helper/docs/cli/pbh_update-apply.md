@@ -7,6 +7,8 @@ Run an update the dashboard requested (its Update button starts this)
 Run the update the dashboard requested for this node, reporting each step to it. The service starts this in
 its own systemd unit; run pbh update to update by hand.
 
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
+
 ```
 pbh update-apply [flags]
 ```

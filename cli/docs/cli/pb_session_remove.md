@@ -4,9 +4,9 @@ Remove a teammate, including access through an all-team grant
 
 ### Synopsis
 
-Remove a teammate, including access through an all-team grant
-
 Remove one teammate from a session, including access that came through an all-team grant, or one guest who joined with a code (by the ID `pb session participants` shows). The owner's session remains active for other authorized participants.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb session remove <session-id> <account-id> [flags]

@@ -4,11 +4,11 @@ Validate preferences without executing any action
 
 ### Synopsis
 
-Validate preferences without executing any action
-
 Check the current preference document for invalid keys, values, and command expansions. Validation does not execute a shortcut or change preferences.
 
 Customization is local to this CLI installation. It can change shortcuts, command defaults, and terminal appearance without changing account credentials or remote resources. Validate or explain preferences before applying an unfamiliar document.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config customize validate [flags]

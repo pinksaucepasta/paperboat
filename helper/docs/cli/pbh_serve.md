@@ -4,9 +4,11 @@ Run the node in the foreground (the systemd unit runs this)
 
 ### Synopsis
 
-Run the installed node in the foreground: reapply the host firewall rules, serve the claim API on
-the address chosen at install, and supervise the relay and edge containers until SIGINT or
-SIGTERM. The paperboat-selfhost systemd unit runs this; run it by hand only to debug.
+Run the installed parts in the foreground (server or pages, node firewall, claim API, relay and
+edge, machine reporting, proxy certificate renewal, and update polling) until SIGINT or SIGTERM.
+The paperboat-selfhost systemd unit runs this; run it by hand only to debug.
+
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
 
 ```
 pbh serve [flags]

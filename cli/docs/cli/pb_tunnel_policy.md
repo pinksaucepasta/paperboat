@@ -10,6 +10,8 @@ never publishes a public URL and never opens other ports of the machine. Revokin
 blocks later activations. If the application behind an approved port is replaced, the new one
 inherits access; Paperboat does not start the application.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel policy [flags]
 ```

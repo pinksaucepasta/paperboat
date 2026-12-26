@@ -6,6 +6,8 @@ Open the WorkOS Admin Portal to verify a domain and connect your identity provid
 
 Print, and open in a browser where possible, a short-lived WorkOS Admin Portal link for one setup step. Use --step domain to verify a domain with a DNS TXT record, then --step sso to connect the identity provider with the guide for your provider. The team needs enough seats; the first run creates its WorkOS organization.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb team sso setup <team> [flags]
 ```

@@ -9,6 +9,8 @@ or detach it with --active=false. Only tunnels can be attached.
 Pass --generation with the number from pb team get to refuse the change if the team has
 changed since.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb team attach <team> tunnel <resource> [flags]
 ```

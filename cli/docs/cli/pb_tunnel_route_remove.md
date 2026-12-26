@@ -9,6 +9,8 @@ Remove one route from a tunnel. The tunnel and its other routes keep serving.
 Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
 the command needs --yes.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel route remove <tunnel> <route> [flags]
 ```

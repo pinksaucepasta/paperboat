@@ -8,6 +8,8 @@ Stop sharing a recording. Its link stops opening at once, also for whoever is lo
 sharing it again makes a new link. The recording itself stays, and people who already watched it
 may have kept a copy.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb recordings share stop <recording-id> [flags]
 ```

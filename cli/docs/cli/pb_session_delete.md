@@ -4,9 +4,9 @@ Delete a closed terminal session record
 
 ### Synopsis
 
-Delete a closed terminal session record
-
 Delete a closed non-default terminal session record, or use --all for all such records on the machine. Close a running terminal first. It asks before deleting; pass --yes to skip the question, and without a terminal the command needs --yes.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb session delete <machine> [<session>] [flags]

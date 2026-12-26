@@ -8,6 +8,8 @@ Decline one pending team file request. The sender is told it was declined and ca
 deliver those files. --generation is optional: without it the command uses the request's
 current generation.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb inbox decline <request-id> [flags]
 ```

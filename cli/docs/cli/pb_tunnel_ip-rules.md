@@ -6,6 +6,8 @@ Show or set which client addresses may open this tunnel
 
 Without flags, show the tunnel's IP allow and deny lists. --allow and --deny take an address or CIDR and repeat; each replaces that whole list. An address a deny entry matches is refused, and when the allow list is not empty only its addresses get in. Links answer on IPv4 and IPv6, and one visitor often has both: name both kinds. Refused visitors see 403 "Access to this link is restricted".
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel ip-rules <tunnel> [flags]
 ```

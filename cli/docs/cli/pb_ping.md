@@ -11,6 +11,8 @@ The connection is set up before the first sample and is not part of any round-tr
 at most 1m). Exit status is 1 when every sample is lost. An offline machine is an error, not a
 lost sample. A reachable transport does not mean the service on the machine is ready.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb ping <machine> [flags]
 ```

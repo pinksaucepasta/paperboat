@@ -4,9 +4,9 @@ List, reopen, share and close terminal sessions
 
 ### Synopsis
 
-List, reopen, share and close terminal sessions
-
 List, attach, rename, close, or delete durable terminal sessions, and manage exact session sharing. Use --all only on commands that expose it and inspect the affected environment first.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb session [flags]

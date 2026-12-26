@@ -13,6 +13,8 @@ value changes nothing. Without it, the command shows the current and pending fin
 asks [y/N] in a terminal, and refuses outside one. --json needs --fingerprint. It does not run
 OpenSSH.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb ssh trust-host <machine> [flags]
 ```

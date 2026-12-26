@@ -4,11 +4,11 @@ Show command expansion without executing it
 
 ### Synopsis
 
-Show command expansion without executing it
-
 Expand the supplied command arguments using the current local shortcuts and defaults without running the result. Place arguments after -- so they are interpreted as the proposed command.
 
 Customization is local to this CLI installation. It can change shortcuts, command defaults, and terminal appearance without changing account credentials or remote resources. Validate or explain preferences before applying an unfamiliar document.
+
+Global options () apply to this command too; see pb(1).
 
 ```
 pb config customize explain -- <arguments...> [flags]

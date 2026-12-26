@@ -10,6 +10,8 @@ script it prints a confirmation code; run it again with --confirm <code>, which
 applies exactly the version that was shown. The new token is printed once:
 replace PB_RECIPE everywhere the old one is stored.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb recipe rotate <name> [flags]
 ```

@@ -8,6 +8,8 @@ Show current health for one tunnel, by ID or name. A route that is configured is
 necessarily ready to serve. --watch keeps refreshing every --interval (250ms to 1m, default 1s)
 until interrupted.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel status <tunnel> [flags]
 ```

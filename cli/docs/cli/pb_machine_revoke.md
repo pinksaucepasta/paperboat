@@ -15,6 +15,8 @@ Revoking a phone signs its Paperboat app out and drops the files waiting for it.
 Revoking a machine that is already disconnected reports success. If the machine was lost or
 compromised, rotate your ENV keys afterwards.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb machine revoke <machine> [flags]
 ```

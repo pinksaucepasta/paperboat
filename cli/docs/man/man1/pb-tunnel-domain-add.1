@@ -11,7 +11,7 @@ pb-tunnel-domain-add - Serve a tunnel route at a hostname under a verified works
 
 .SH DESCRIPTION
 Serve one route of a tunnel at a hostname under a verified workspace domain: for example
-app.example.test when example.test is added and verified with pb domain add and pb domain verify.
+app.example.com when example.com is added and verified with pb domain add and pb domain verify.
 The domain's verification and certificate cover the hostname, so there is no DNS step of its
 own. --route picks the route the hostname serves.
 
@@ -19,6 +19,9 @@ own. --route picks the route the hostname serves.
 A change returns once the request is accepted, and the tunnel may still be connecting. Pass
 --wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
 status.
+
+.PP
+Global options () apply to this command too; see pb(1).
 
 
 .SH OPTIONS
@@ -44,8 +47,8 @@ status.
 
 .SH EXAMPLE
 .EX
-  pb tunnel domain add web app.example.test --route route_xyz
-  pb tunnel domain add web app.example.test --route route_xyz --wait
+  pb tunnel domain add web app.example.com --route route_xyz
+  pb tunnel domain add web app.example.com --route route_xyz --wait
 .EE
 
 

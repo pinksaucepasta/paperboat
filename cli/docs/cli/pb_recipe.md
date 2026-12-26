@@ -10,6 +10,8 @@ pulls config from, which tunnel it opens, and when it is removed. Create
 one with pb recipe create -f ci.jsonc; the printed token, set as PB_RECIPE, pairs and
 sets up a machine with one command and no prompt.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb recipe [flags]
 ```

@@ -13,6 +13,8 @@ enrollment, it does not just hide the machine from the list.
 In an interactive terminal, pb machine with no subcommand opens the machine picker. Elsewhere it
 prints this help.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb machine [flags]
 ```

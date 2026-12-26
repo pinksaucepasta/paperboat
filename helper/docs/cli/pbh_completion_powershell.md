@@ -14,6 +14,8 @@ To load completions for every new session, add the output of the above command
 to your powershell profile.
 
 
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
+
 ```
 pbh completion powershell [flags]
 ```

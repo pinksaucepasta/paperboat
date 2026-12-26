@@ -4,11 +4,11 @@ Take this machine offline until pb daemon start; the service keeps running
 
 ### Synopsis
 
-Take this machine offline until pb daemon start; the service keeps running
-
 Take this machine offline, like tailscale down: the Paperboat service stops its host, so the machine shows Offline and remote exec, terminal and SSH to it fail. It stays offline, across reboots too, until pb daemon start. The service keeps running and nothing is uninstalled; pb uninstall removes Paperboat. Only the login user or an administrator can stop or start it.
 
 start, stop, restart and status act on this computer's one Paperboat service, which runs as root (LocalSystem on Windows) and starts Paperboat's host as the login user. pb daemon --foreground and pb daemon run are the processes themselves, for a container or service supervision.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb daemon stop [flags]

@@ -9,6 +9,8 @@ they wait for. With --on, list the outgoing transfers to that machine instead. F
 with --limit (default 50) and --offset. Use a listed transfer ID with status or cancel. For
 sends to this computer the history is read from the local Inbox.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb send list [flags]
 ```

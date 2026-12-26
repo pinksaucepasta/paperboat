@@ -16,6 +16,8 @@ deleting or giving away a team. recipes=change revokes recipes only; making,
 changing or rotating one needs you to sign in.
 The secret is printed once; store it right away.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb api-token create <name> [flags]
 ```

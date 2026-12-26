@@ -6,6 +6,8 @@ Show the team's bucket
 
 Show the team's bucket: its endpoint, region, bucket name, folder prefix, access key ID and when Paperboat last wrote, read and deleted a check object in it. The secret access key is stored encrypted and is never shown, by this command or anywhere else.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb team bucket get <team> [flags]
 ```

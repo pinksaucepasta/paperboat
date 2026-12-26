@@ -8,13 +8,19 @@ Installs and manages your own Paperboat on this host: this machine can run
 your own Paperboat (the parts in /etc/paperboat/paperboat.env), be a node of
 one, or hold its database.
 
-Parts: server, console, admin, proxy, storage, relay, edge, database (the database when pbh runs it).
+Settings parts (PAPERBOAT_PARTS): database, storage, server, console, admin, node, watcher.
+Log and restart parts: server, console, admin, proxy, storage, relay, edge, database (the database when pbh runs it).
 
 Add --debug to any command to also print its structured diagnostic records.
 pbh reports its own errors to Paperboat. Add --no-telemetry to a command to
 send it none; setup, install and restore keep that as PAPERBOAT_TELEMETRY=off
 in /etc/paperboat/paperboat.env. For the first admin, or an admin who is
-locked out, `pbh admin link` prints a one-time link into the admin panel.
+locked out, `pbh admin link` prints a one-time link into the admin panel, and
+`pbh admin machine` prints the install command that adds another machine.
+
+Exit status is 0 on success, 1 on failure, 2 for wrong use, 3 when going back
+to an older server is refused for schema skew, and 4 when an update failed
+after the new server took every request (do not roll back).
 
 ```
 pbh [flags]

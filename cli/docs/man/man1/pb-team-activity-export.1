@@ -12,6 +12,9 @@ pb-team-activity-export - Export the team audit log as CSV or JSON lines
 .SH DESCRIPTION
 Download every audit log event that matches the filters, newest first, as a CSV file or as one JSON object per line, for an archive or a SIEM. The same filters as pb team activity apply. The file is written to a temporary name and renamed when complete, so a failed download never leaves a partial file. Each export is itself recorded in the audit log.
 
+.PP
+Global options () apply to this command too; see pb(1).
+
 
 .SH OPTIONS
 \fB--action\fP=""

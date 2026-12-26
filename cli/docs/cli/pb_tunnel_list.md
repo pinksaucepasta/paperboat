@@ -8,6 +8,8 @@ List tunnels you can see, temporary ones too: name, link, access and state (--js
 (name or ID), --state and --owner (mine, shared or an authorized account ID); page with
 --cursor and --limit (1-200, default 100). --state is live, paused or ended; ended ones are left out without it.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb tunnel list [flags]
 ```

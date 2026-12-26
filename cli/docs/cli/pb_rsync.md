@@ -10,6 +10,8 @@ with the machine's managed SSH address; at least one operand must name a machine
 path on a Windows machine is converted to the absolute form rsync reads. What is copied or
 deleted, and the exit status, are rsync's: read the command line before using --delete.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb rsync <standard rsync arguments...> [flags]
 ```

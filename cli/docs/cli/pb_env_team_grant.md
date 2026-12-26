@@ -4,11 +4,11 @@ Give a member the team's key, so they can use its variables
 
 ### Synopsis
 
-Give a member the team's key, so they can use its variables
-
 The member also needs permission to read the team's variables (Environment, Settings in the console). They get the key the next time they unlock.
 
 A team's variables are encrypted with a key that only the members you give it to hold.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env team grant <team> <account> [flags]

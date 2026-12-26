@@ -4,9 +4,9 @@ Remove the current Paperboat setup before fresh enrollment
 
 ### Synopsis
 
-Remove the current Paperboat setup before fresh enrollment
-
 Remove the current local Paperboat setup. It asks once in a terminal; --yes skips the question (required without a terminal). With --enrollment-token-file the computer is added again afterwards. Use uninstall for a complete local removal.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb reset [flags]

@@ -132,13 +132,31 @@ func useOwnEnvironment() {
 			shellProxy = value
 		}
 	}
-	noTelemetry = slices.Contains(os.Args[1:], noTelemetryFlag)
+	noTelemetry = argNoTelemetry(os.Args[1:])
 	env := append(ownEnvironment(os.Getenv, file), reportSwitch(file, err, defaultState)...)
 	os.Clearenv()
 	for _, line := range env {
 		name, value, _ := strings.Cut(line, "=")
 		_ = os.Setenv(name, value)
 	}
+}
+
+// argNoTelemetry reports whether the command line turns telemetry off, in
+// any spelling the flag parser accepts (--no-telemetry, -no-telemetry, with
+// =true; =false does not), before a "--".
+func argNoTelemetry(args []string) bool {
+	off := false
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		name, value, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "--"), "-"), "=")
+		if name != "no-telemetry" {
+			continue
+		}
+		off = value != "false"
+	}
+	return off
 }
 
 // lineProxy is the proxy of an install line, "" without one. The installer hands it over in a file: it may hold a password, and

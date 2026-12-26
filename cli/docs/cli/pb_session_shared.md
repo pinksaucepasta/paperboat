@@ -4,9 +4,9 @@ List owned and explicitly shared terminal sessions
 
 ### Synopsis
 
-List owned and explicitly shared terminal sessions
-
 List sessions you own and sessions explicitly shared with you. This inventory shows access, not a blanket right to all sessions on a team machine.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb session shared [flags]

@@ -11,6 +11,8 @@ is removed unless a rule uses it. A change that gives or takes anyone's access
 (rules on the tag) is printed and must be confirmed; --yes confirms it. Members
 may tag only machines they shared.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb machine tag <machine> [add|remove|set] [tag...] [flags]
 ```

@@ -7,6 +7,8 @@ Set the default transfer destination
 Save a machine, by name or ID, as the default destination for pb send: account-wide, or for
 one terminal session with --session. The machine is looked up first, so a wrong name is refused.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb send destination set <machine> [flags]
 ```

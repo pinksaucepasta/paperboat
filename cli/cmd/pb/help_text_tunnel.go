@@ -60,7 +60,7 @@ port). Plan limits apply only on a server with plans.
 		Example: `
   pb tunnel create web 8080
   pb tunnel create api http://127.0.0.1:9000 --private
-  pb tunnel create docs 3000 --domain docs.example.test --wait
+  pb tunnel create docs 3000 --domain docs.example.com --wait
   pb tunnel create temp 8080 --ttl 24h
   pb tunnel create shop 3000 --subdomain my-shop
   pb tunnel create minecraft --tcp 25565 --udp 25565
@@ -205,7 +205,7 @@ at your own provider are not touched, and audit history stays.
 Each change may return an operation that is still connecting; see pb tunnel status.`,
 		Example: `
   pb tunnel route list web
-  pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.test`},
+  pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com`},
 	"pb tunnel route add": {
 		Long: `Add a route to a tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
 the hostname an http or tls route answers at (an exact name, or for http a one-label wildcard) and --path an optional HTTP path
@@ -222,10 +222,10 @@ to 4).
 
 ` + waitNote,
 		Example: `
-  pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.test
+  pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com
   pb tunnel route add web --name db --protocol tcp --to tcp://127.0.0.1:5432
   pb tunnel route add game --name voice --to udp://127.0.0.1:9987
-  pb tunnel route add web --name docs --to http://127.0.0.1:3000 --domain app.example.test --path /docs --wait`},
+  pb tunnel route add web --name docs --to http://127.0.0.1:3000 --domain app.example.com --path /docs --wait`},
 	"pb tunnel route list": {
 		Long: `List a tunnel's routes: ID, name, protocol, match, origin and state. Use the route ID
 with route update, route remove, domain add and inspect. Page with --cursor and --limit.`,
@@ -252,14 +252,14 @@ off. Unlike add, update accepts only http and tcp_private for --protocol.
   pb tunnel route update web route_xyz --clear-host-header --wait`},
 	"pb tunnel domain add": {
 		Long: `Serve one route of a tunnel at a hostname under a verified workspace domain: for example
-app.example.test when example.test is added and verified with pb domain add and pb domain verify.
+app.example.com when example.com is added and verified with pb domain add and pb domain verify.
 The domain's verification and certificate cover the hostname, so there is no DNS step of its
 own. --route picks the route the hostname serves.
 
 ` + waitNote,
 		Example: `
-  pb tunnel domain add web app.example.test --route route_xyz
-  pb tunnel domain add web app.example.test --route route_xyz --wait`},
+  pb tunnel domain add web app.example.com --route route_xyz
+  pb tunnel domain add web app.example.com --route route_xyz --wait`},
 	"pb tunnel domain list": {
 		Long: `List the hostnames a tunnel is served at, with the certificate state of each. Add
 hostnames with pb tunnel domain add and withdraw them with pb tunnel domain remove.`,
@@ -271,8 +271,8 @@ hostnames with pb tunnel domain add and withdraw them with pb tunnel domain remo
 
 ` + confirmNote,
 		Example: `
-  pb tunnel domain remove web app.example.test
-  pb tunnel domain remove web app.example.test --yes`},
+  pb tunnel domain remove web app.example.com
+  pb tunnel domain remove web app.example.com --yes`},
 	"pb tunnel policy": {
 		Long: `Manage permission to open a private port on a machine when someone asks for it, without
 making a tunnel first. A policy authorizes one exact machine port for private or team access. It
@@ -322,8 +322,8 @@ email. On a private tunnel they are the only ones who get in besides you. On a p
 to you and them. The list holds for every hostname and path of the tunnel.`,
 		Example: `
   pb tunnel access web
-  pb tunnel access web private --allow ana@example.test
-  pb tunnel access web --allow '*@example.test' --remove ana@example.test
+  pb tunnel access web private --allow ana@example.com
+  pb tunnel access web --allow '*@example.com' --remove ana@example.com
   pb tunnel access web public`},
 	"pb tunnel key": {
 		Long: `An access key lets a script, app or webhook sender use this tunnel without signing in, when it is

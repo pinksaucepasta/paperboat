@@ -7,6 +7,8 @@ Delete a vault and its variables
 Delete a vault and its variables. A vault a recipe still reads cannot be deleted:
 remove it from the recipe's env.vaults and run pb recipe update first.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb env vault delete <vault> [flags]
 ```

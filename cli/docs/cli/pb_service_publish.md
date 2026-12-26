@@ -18,6 +18,8 @@ browsers (https) and ssh.
 Only you can reach a new service until an access rule allows others. pb discover lists the hosts
 a machine sees.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb service publish <machine> <port|ip|host|subnet> [flags]
 ```

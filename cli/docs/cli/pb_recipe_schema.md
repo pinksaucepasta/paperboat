@@ -9,6 +9,8 @@ The schema is built into pb, so this command works offline and needs no sign-in.
 Its $id names this release; each release also publishes it as recipe.schema.json,
 which a file's "$schema" key can point at.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb recipe schema [flags]
 ```

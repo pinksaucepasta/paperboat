@@ -20,6 +20,8 @@ after 24 hours, or sooner with --ttl. Plan limits apply only on a server with pl
 A link is a tunnel: pb tunnel list shows yours, pb tunnel delete stops one, and pb tunnel access
 changes who can open it. The files stay in the Inbox when the link ends.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb share <path...> [--on <machine>] [flags]
 ```
@@ -29,7 +31,7 @@ pb share <path...> [--on <machine>] [flags]
 ```
   pb share report.pdf
   pb share ./photos --on homelab
-  pb share report.pdf --allow ana@example.test --ttl 2h
+  pb share report.pdf --allow ana@example.com --ttl 2h
   pb share report.pdf data.csv ./photos --private --json
   pb tunnel list
   pb tunnel delete tunnel_abc123

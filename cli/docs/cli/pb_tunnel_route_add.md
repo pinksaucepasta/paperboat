@@ -21,6 +21,8 @@ A change returns once the request is accepted, and the tunnel may still be conne
 --wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
 status.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb tunnel route add <tunnel> [flags]
 ```
@@ -28,10 +30,10 @@ pb tunnel route add <tunnel> [flags]
 ### Examples
 
 ```
-  pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.test
+  pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com
   pb tunnel route add web --name db --protocol tcp --to tcp://127.0.0.1:5432
   pb tunnel route add game --name voice --to udp://127.0.0.1:9987
-  pb tunnel route add web --name docs --to http://127.0.0.1:3000 --domain app.example.test --path /docs --wait
+  pb tunnel route add web --name docs --to http://127.0.0.1:3000 --domain app.example.com --path /docs --wait
 ```
 
 ### Options

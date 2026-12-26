@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/spf13/cobra"
 )
@@ -76,7 +77,7 @@ refused. The new server checks the file before anything changes; then it starts 
 Needs root (it re-runs itself with sudo).`,
 		Example: `  pbh apply --check
   pbh apply
-  pbh apply --server-image registry.example.test/paperboat/server@sha256:<digest> --hold 10m`,
+  pbh apply --server-image registry.example.com/paperboat/server@sha256:<digest> --hold 10m`,
 		Args: noArgsUsage("unexpected apply arguments"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return applyCommand(cmd.Context(), applyOptions{src: cmdFlags{cmd}}, cmd.OutOrStdout())
@@ -210,8 +211,18 @@ func applyCommand(ctx context.Context, o applyOptions, out io.Writer) error {
 		}
 	}
 	api := "https://" + c.APIHost()
-	if _, err := joinedMachine(dir, api, here); err != nil {
+	joined, err := joinedMachine(dir, api, here)
+	if err != nil {
 		return err
+	}
+	// Taking the node out of PAPERBOAT_PARTS removes it from this machine
+	// (see nodeRemoval); the line is printed before anything happens.
+	removeNode, nodeStays, line := nodeRemoval(joined, here, unattended, check, nodeInstalled(dir), dir)
+	if line != "" {
+		fmt.Fprintln(out, line)
+	}
+	if nodeStays {
+		c.BehindEdge = true // the node stays in front of the server
 	}
 	if err := checkProxy(ctx, file, out); err != nil {
 		return err
@@ -300,7 +311,7 @@ func applyCommand(ctx context.Context, o applyOptions, out io.Writer) error {
 				return withMessage("the file storage did not start: "+err.Error()+" (pbh logs storage)", err)
 			}
 		}
-		machine := machineInstall{dir: dir, server: api, address: address, parts: here, images: node}
+		machine := machineInstall{dir: dir, server: api, address: address, parts: here, images: node, removeNode: removeNode}
 		if c.TLS == containers.TLSInternal {
 			machine.controlCA = containers.ProxyCAFile(dir)
 		}
@@ -379,7 +390,17 @@ func applyNode(ctx context.Context, o applyOptions, dir string, file *settings.F
 		fmt.Fprintln(out, "The settings are good.")
 		return nil
 	}
-	return install(ctx, installOptions{src: o.src, dir: dir, noService: noService, images: images}, out)
+	// install's own defaults for the flags apply does not have (claim-listen
+	// above all), with apply's allowed flags over them.
+	src := valuesFlags{
+		"claim-listen": fmt.Sprintf("[::]:%d", edgeports.Claim),
+		"state-dir":    dir,
+		"no-service":   fmt.Sprintf("%t", noService),
+		"relay-image":  images.Relay,
+		"edge-image":   images.Edge,
+	}
+	o.src.visitChanged(func(name, value string) { src[name] = value })
+	return install(ctx, installOptions{src: src, dir: dir, noService: noService, images: images}, out)
 }
 
 // consoleKey is what the server gets for the console and the admin panel, here or on another machine: the key it trusts for the visitors'

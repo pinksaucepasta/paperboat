@@ -37,7 +37,7 @@ locked out. It works once, for one hour. Run it on the machine of the server. Ne
 			return adminLink(cmd.Context(), adminLinkOptions{email: email, resetSecondFactor: reset, dir: dir}, cmd.OutOrStdout())
 		},
 	}
-	link.Flags().String("email", "", "the admin's address (default: PAPERBOAT_OPERATOR_EMAIL)")
+	link.Flags().String("email", "", "the admin's address, such as you@example.test (default: PAPERBOAT_OPERATOR_EMAIL)")
 	link.Flags().Bool("reset-second-factor", false, "also remove the admin's second factor; they set up a new one")
 	link.Flags().String("state-dir", defaultState, "installation state directory")
 
@@ -78,7 +78,7 @@ type adminLinkOptions struct {
 // adminLink is `pbh admin link`: who can run it owns the server's machine, so it asks for nothing else.
 func adminLink(ctx context.Context, o adminLinkOptions, out io.Writer) error {
 	if o.email != "" && !containers.ValidEmail(o.email) {
-		return usage("--email must be a plain address such as you@example.com")
+		return usage("--email must be a plain address such as you@example.test")
 	}
 	if os.Geteuid() != 0 && o.dir == defaultState {
 		return elevatedHere(ctx, out)

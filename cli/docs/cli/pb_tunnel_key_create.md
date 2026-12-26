@@ -7,6 +7,8 @@ Create an access key and show it once
 Create an access key for this tunnel and print it once, with a ready curl line and a webhook link that
 carries the key. Copy it now: only a hash is stored. The key works until you delete it.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb tunnel key create <tunnel> <name> [flags]
 ```

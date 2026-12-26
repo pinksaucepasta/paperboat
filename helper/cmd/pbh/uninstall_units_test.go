@@ -213,9 +213,10 @@ func TestUninstallAsksOnAServerMachine(t *testing.T) {
 	root := t.TempDir()
 	removed := 0
 	f := newFakeHost(t, "60000 65535")
-	defer func(r func() bool, e func() uninstallEnv, c func() io.Reader, s func() bool) {
-		isRoot, uninstallEnvFor, confirmInput, serverHere = r, e, c, s
-	}(isRoot, uninstallEnvFor, confirmInput, serverHere)
+	defer func(r func() bool, e func() uninstallEnv, c func() io.Reader, s, si func() bool) {
+		isRoot, uninstallEnvFor, confirmInput, serverHere, serverInstalledHere = r, e, c, s, si
+	}(isRoot, uninstallEnvFor, confirmInput, serverHere, serverInstalledHere)
+	serverInstalledHere = func() bool { return true }
 	isRoot = func() bool { return true }
 	uninstallEnvFor = func() uninstallEnv {
 		return uninstallEnv{
@@ -227,7 +228,7 @@ func TestUninstallAsksOnAServerMachine(t *testing.T) {
 		}
 	}
 	const question = "This machine runs your Paperboat server, not only a node. Uninstalling stops it for everyone. Continue?"
-	const way = "take edge and relay out of PAPERBOAT_PARTS in /etc/paperboat/paperboat.env and run pbh apply"
+	const way = "take node out of PAPERBOAT_PARTS in /etc/paperboat/paperboat.env and run pbh apply"
 
 	// Told no on a terminal: the question and the way out are printed, nothing is removed.
 	serverHere = func() bool { return true }

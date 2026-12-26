@@ -13,6 +13,8 @@ The setting is saved first. The command then waits up to 5 seconds for the machi
 that it applied it and says either "applied" or "saved; application is pending" (for example
 while the machine is offline).
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb machine availability <machine> [flags]
 ```

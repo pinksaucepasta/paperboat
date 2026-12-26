@@ -9,6 +9,8 @@ was created or last updated (comments kept), and every machine paired from it wi
 whether it is online, which revision it applied and any section that failed to
 apply.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb recipe show <name> [flags]
 ```

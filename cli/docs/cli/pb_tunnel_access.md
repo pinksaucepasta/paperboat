@@ -12,6 +12,8 @@ on the list of people loses access at once.
 email. On a private tunnel they are the only ones who get in besides you. On a public one the list limits it
 to you and them. The list holds for every hostname and path of the tunnel.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb tunnel access <tunnel> [public|private|team] [flags]
 ```
@@ -20,8 +22,8 @@ pb tunnel access <tunnel> [public|private|team] [flags]
 
 ```
   pb tunnel access web
-  pb tunnel access web private --allow ana@example.test
-  pb tunnel access web --allow '*@example.test' --remove ana@example.test
+  pb tunnel access web private --allow ana@example.com
+  pb tunnel access web --allow '*@example.com' --remove ana@example.com
   pb tunnel access web public
 ```
 

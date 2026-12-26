@@ -7,6 +7,8 @@ Decline a machine a member asked to add to the team
 Decline a machine a member asked to add to the team. Only owners and admins can.
 --generation is optional: without it the command uses the team's current generation.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb team machine decline <team> <machine-id> [flags]
 ```

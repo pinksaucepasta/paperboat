@@ -6,6 +6,8 @@ Manage your Paperboat account
 
 Commands for your Paperboat account itself, as opposed to its machines, teams or sessions. Deleting the account removes everything it owns and is done only in the Paperboat console, where you confirm it with your email; `pb account delete` prints the link.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb account [flags]
 ```

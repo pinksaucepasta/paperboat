@@ -9,6 +9,8 @@ found on the host when it was published, and the ones it announced. Add the port
 pb service ports add; remove one with pb service ports remove. Access rules decide who may connect.
 <service> is <name>.<machine> or its id.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb service ports [flags]
 ```

@@ -10,6 +10,8 @@ the ports this node listens on (carrier, relay, claim, TCP and UDP 443) and the 
 test port from the control plane. Each failed check names the fix. Installations without a tunnel
 need no host setup and report so. Fails when nothing is installed in --state-dir.
 
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
+
 ```
 pbh doctor [flags]
 ```

@@ -6,6 +6,8 @@ Take Paperboat out of AI agents
 
 Remove the entry pb mcp install added from the settings of one or more AI agents: claude-code, claude-desktop, codex, cursor, vscode, copilot-cli, antigravity, gemini-cli, devin-desktop, zed, opencode, kilo, cline, kiro, junie, goose, amp, warp, droid, grok, qwen-code, kimi-code, auggie, lm-studio, visual-studio. Everything else in the file stays as it is.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb mcp uninstall <agent...> [flags]
 ```

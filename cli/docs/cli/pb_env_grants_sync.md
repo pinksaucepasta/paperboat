@@ -4,9 +4,9 @@ Accept team keys now (pb env unlock does it too)
 
 ### Synopsis
 
-Accept team keys now (pb env unlock does it too)
+Takes the team keys waiting for this account, so the team's variables reach your machines. Your variables must be unlocked on this machine; run pb env unlock first when they are locked here.
 
-Takes the team keys waiting for this account, so the team's variables reach your machines. Your variables must be unlocked on this machine.
+Global options () apply to this command too; see pb(1).
 
 ```
 pb env grants sync [flags]

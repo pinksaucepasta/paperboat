@@ -9,6 +9,8 @@ workspace, until it expires or is revoked. A scope narrows what it may do using
 the policy's names; a scope never gives more access than you have. The secret
 is shown once, when the token is created.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb api-token [flags]
 ```

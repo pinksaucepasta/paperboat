@@ -12,6 +12,8 @@ On Windows, pb install sets up Git (core.sshCommand) so that clone, pull and pus
 
 On Windows, `pb ssh <machine> -- <ssh options> ...` run from a PowerShell pipeline or background job can hang after the command finishes (a Win32-OpenSSH issue: ssh.exe waits on an open input pipe). Run it from cmd with `<NUL`, or from an interactive console.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb ssh [user@]<machine> [-- <OpenSSH arguments...>] [flags]
 ```

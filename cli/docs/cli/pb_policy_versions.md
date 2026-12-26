@@ -10,6 +10,8 @@ saved it, when, how (saved, restored, rewritten or migrated), how many access
 grants it added and removed, and its message. Print one with pb policy get
 --version N and go back to one with pb policy restore N.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb policy versions [flags]
 ```

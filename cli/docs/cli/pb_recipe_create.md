@@ -9,6 +9,8 @@ makes ci). The file is checked on this computer first, with file:line:col errors
 The token is made here and printed once: save it as the secret PB_RECIPE. Paperboat
 stores only a hash of it, and holds no key to the ENV vaults the recipe reads.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb recipe create -f <file> [flags]
 ```

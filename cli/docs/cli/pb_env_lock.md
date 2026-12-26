@@ -4,9 +4,9 @@ Lock your variables on this machine
 
 ### Synopsis
 
-Lock your variables on this machine
+Removes the unlocked keys from this machine's memory or keychain. Machines keep the values they already have; pb env unlock opens your variables again when you need them on this computer.
 
-Removes the unlocked keys from this machine's memory or keychain. Machines keep the values they already have; pb env unlock opens your variables again.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env lock [flags]

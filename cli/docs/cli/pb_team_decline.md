@@ -7,6 +7,8 @@ Decline an invitation bound to this account
 Decline an invitation addressed to this account, so you do not join the team. The invitation
 ID comes from pb team invitations. Invitations addressed to other accounts cannot be declined.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb team decline <invitation> [flags]
 ```

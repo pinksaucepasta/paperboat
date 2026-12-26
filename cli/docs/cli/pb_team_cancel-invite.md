@@ -9,6 +9,8 @@ administrators can cancel invitations of their team; find the ID with pb team in
 Pass --generation with the number from pb team get to refuse the change if the team has
 changed since.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb team cancel-invite <team> <invitation> [flags]
 ```

@@ -8,6 +8,8 @@ Ask what this machine becomes: your own Paperboat, one restored from a backup, o
 /etc/paperboat/paperboat.env. Run it again to go on where you stopped, or to change a line. Needs a terminal and root (it
 re-runs itself with sudo).
 
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
+
 ```
 pbh setup [flags]
 ```

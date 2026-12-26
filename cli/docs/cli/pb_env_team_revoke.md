@@ -4,11 +4,11 @@ Replace the team's key and leave some members out
 
 ### Synopsis
 
-Replace the team's key and leave some members out
-
 Removing someone from the team already ends their access; use this to also lock out a copy of the key they may have kept. --total-loss deletes the variables instead of keeping them.
 
 A team's variables are encrypted with a key that only the members you give it to hold.
+
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env team revoke <team> [flags]

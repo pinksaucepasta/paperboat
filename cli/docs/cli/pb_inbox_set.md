@@ -9,6 +9,8 @@ the way this computer writes paths; ~ at the start means your home directory. A 
 refused. The directory is created if it does not exist and must be writable only by you.
 Files already delivered stay where they are.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb inbox set <directory> [flags]
 ```

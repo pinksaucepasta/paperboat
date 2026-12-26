@@ -6,6 +6,8 @@ Make a published service open these ports
 
 Make a published service open these ports. Ports are numbers from 1 to 65535, with /udp for a UDP port; the service keeps its other ports. <service> is <name>.<machine> or its id, and it must be a LAN host or network service.
 
+Global options () apply to this command too; see pb(1).
+
 ```
 pb service ports add <service> <port>... [flags]
 ```

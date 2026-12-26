@@ -4,9 +4,9 @@ Rename a terminal session
 
 ### Synopsis
 
-Rename a terminal session
+Change the display name of one durable session. This is an identity label, not a bulk rename; the default session cannot be renamed. Use pb session list --wide to find the session ID of an exact session.
 
-Change the display name of one durable session. This is an identity label, not a bulk rename; the default session cannot be renamed.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb session rename <machine> <session> <new-name> [flags]

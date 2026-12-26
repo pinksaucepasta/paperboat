@@ -4,9 +4,11 @@ Print the install command for the machine of the console, admin panel or watcher
 
 ### Synopsis
 
-Print the command that adds another machine for the console, the admin panel or the watcher, as "Add a machine" in the
+Print the command that adds another machine for the console, the admin panel or the watcher, as "Add server" in the
 admin panel does: for when the admin panel itself goes there. It works once, for one hour. Run it on the machine of the server.
 Needs root (it re-runs itself with sudo).
+
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
 
 ```
 pbh admin machine <parts> [flags]

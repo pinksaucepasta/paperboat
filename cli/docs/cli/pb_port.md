@@ -8,6 +8,8 @@ Choose where unnamed addresses of a machine go: its front desk, usually a revers
 Names for single ports are published as Services with pb service publish <machine> <port> --name <name>;
 this group only holds the front-desk setting.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb port [flags]
 ```

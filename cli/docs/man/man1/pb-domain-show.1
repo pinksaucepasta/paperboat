@@ -14,6 +14,9 @@ Show one domain: its DNS records, verification state, certificate state and expi
 for a failed check, and the tunnels that use it. Name it by hostname or ID; case
 and a trailing dot are ignored.
 
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 
 .SH OPTIONS
 \fB-h\fP, \fB--help\fP
@@ -26,8 +29,8 @@ and a trailing dot are ignored.
 
 .SH EXAMPLE
 .EX
-  pb domain show dev.example.test
-  pb domain show dev.example.test --json
+  pb domain show dev.example.com
+  pb domain show dev.example.com --json
 .EE
 
 

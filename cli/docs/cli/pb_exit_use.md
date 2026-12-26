@@ -11,6 +11,8 @@ it. The choice is kept for this OS user until pb exit off or pb logout; the loca
 picks it up within a few seconds. A proxy setting you or your company already made is left in
 place, and web browsing then does not go through the machine.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb exit use <machine> [flags]
 ```

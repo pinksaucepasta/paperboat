@@ -7,6 +7,8 @@ List machines waiting for a team owner or admin
 List machines waiting for an owner or admin to accept them, one line each with machine ID,
 name, state and who asked. Prints "No machines are waiting." when there are none.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb team machine requests <team> [flags]
 ```

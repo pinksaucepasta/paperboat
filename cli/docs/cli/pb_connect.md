@@ -21,6 +21,8 @@ line, Enter ~ r reconnects now, Enter ~ . disconnects, and ~~ sends a literal ~.
 Everyone attached sees REC. The first recording sets up its encryption key and asks for a vault
 password if you have none. pb prints how to play it when you leave.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb connect <machine> [new] [flags]
 ```

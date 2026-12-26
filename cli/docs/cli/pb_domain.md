@@ -11,6 +11,8 @@ tunnels with --domain, with HTTPS from one shared certificate. A domain added wi
 
 Add domains you control to the active workspace once, then use any name one level under a verified domain for tunnels (--domain), or one domain for your machines (--for private). Team domains are added and removed by owners and admins.
 
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
+
 ```
 pb domain [flags]
 ```
