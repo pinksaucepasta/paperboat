@@ -1,6 +1,8 @@
 package dnsrecords
 
 import (
+	"cmp"
+
 	"github.com/libdns/alidns"
 	allinkl "github.com/libdns/all-inkl"
 	"github.com/libdns/arvancloud"
@@ -285,7 +287,8 @@ var openers = map[string]func(map[string]string) provider{
 		return &rfc2136.Provider{Server: v["server"], KeyName: v["key_name"], KeyAlg: v["key_alg"], Key: v["key"]}
 	},
 	"route53": func(v map[string]string) provider {
-		return &route53.Provider{AccessKeyId: v["access_key_id"], SecretAccessKey: v["secret_access_key"], Region: v["region"], HostedZoneID: v["hosted_zone_id"]}
+		region := cmp.Or(v["region"], "us-east-1") // Route 53 has one endpoint for every region, and AWS's kit refuses none
+		return &route53.Provider{AccessKeyId: v["access_key_id"], SecretAccessKey: v["secret_access_key"], Region: region, HostedZoneID: v["hosted_zone_id"]}
 	},
 	"scaleway": func(v map[string]string) provider {
 		return &scaleway.Provider{SecretKey: v["secret_key"], OrganizationID: v["organization_id"]}
@@ -312,7 +315,7 @@ var openers = map[string]func(map[string]string) provider{
 		return &thelittlehost.Provider{APIToken: v["api_token"]}
 	},
 	"timeweb": func(v map[string]string) provider {
-		return &timeweb.Provider{ApiURL: v["api_url"], ApiToken: v["api_token"]}
+		return &timeweb.Provider{ApiURL: "https://api.timeweb.cloud", ApiToken: v["api_token"]}
 	},
 	"transip": func(v map[string]string) provider {
 		return &transip.Provider{AuthLogin: v["login"], PrivateKey: v["private_key"], TokenStorage: "memory"}

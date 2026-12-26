@@ -3,6 +3,7 @@ package dnsrecords
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"log/slog"
@@ -10,6 +11,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/libdns/route53"
+	"github.com/libdns/timeweb"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
 )
 
 // fakeGoDaddy answers like GoDaddy: PUT replaces the records of a name and type, PATCH adds, DELETE deletes all of them.
@@ -93,5 +98,18 @@ func TestModulesStayOutOfOurLog(t *testing.T) {
 	log.Print("our own line")
 	if !strings.Contains(written.String(), "our own line") {
 		t.Errorf("our own line is lost: %q", written.String())
+	}
+}
+
+// Only the required settings are given: the module must have what it needs for its first question.
+func TestTheRequiredSettingsAreEnough(t *testing.T) {
+	if p := openers["route53"](map[string]string{"access_key_id": "1", "secret_access_key": "1"}).(*route53.Provider); p.Region == "" {
+		t.Error("Route 53 has no region, which AWS's kit refuses")
+	}
+	if p := openers["timeweb"](map[string]string{"api_token": "1"}).(*timeweb.Provider); p.ApiURL == "" {
+		t.Error("Timeweb has no address")
+	}
+	if _, err := Open("enum", map[string]string{"api_key": "1"}, nil); !errors.Is(err, companies.ErrSettings) {
+		t.Errorf("enum without its project: %v", err)
 	}
 }

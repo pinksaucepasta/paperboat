@@ -114,7 +114,7 @@ var all = []Company{
 	}},
 	{Name: "enum", Label: "enum", MinTTL: 300, Fields: []Field{
 		{Name: "api_key", Label: "API key", Secret: true, Required: true},
-		{Name: "project_id", Label: "Project ID"},
+		{Name: "project_id", Label: "Project ID", Required: true},
 	}},
 	{Name: "gandi", Label: "Gandi", MinTTL: 300, NameServers: []string{"gandi.net"}, Fields: []Field{
 		{Name: "bearer_token", Label: "Personal access token", Secret: true, Required: true},
@@ -313,7 +313,6 @@ var all = []Company{
 		{Name: "api_token", Label: "API token", Secret: true, Required: true},
 	}},
 	{Name: "timeweb", Label: "Timeweb Cloud", MinTTL: 600, NameServers: []string{"timeweb.ru", "timeweb.org"}, Fields: []Field{
-		{Name: "api_url", Label: "API address"},
 		{Name: "api_token", Label: "API token", Secret: true, Required: true},
 	}},
 	{Name: "transip", Label: "TransIP", NameServers: []string{"transip.net", "transip.nl", "transip.eu"}, Fields: []Field{
