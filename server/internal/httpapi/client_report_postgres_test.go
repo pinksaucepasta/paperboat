@@ -119,7 +119,8 @@ func TestClientReportsAreLimitedPerSignInAndAccount(t *testing.T) {
 		status, _, _ := f.do(t, http.MethodPost, clientreport.Path, session, reportJSON(t, aClientReport()))
 		return status
 	}
-	first, second := f.credentials(t, workspace.Scope{ID: "personal"})["pb session"], f.credentials(t, workspace.Scope{ID: "personal"})["pb session"]
+	credentials := f.credentials(t, workspace.Scope{ID: "personal"})
+	first, second := credentials["pb session"], f.session(t, credentials["token"])
 	for i, step := range []struct {
 		session string
 		want    int
