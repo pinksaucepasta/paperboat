@@ -1120,7 +1120,10 @@ void main() {
       await tab(tester, 'Tunnels');
       expect(find.text('localhost:3000'), findsOneWidget);
       expect(find.text('Files shared from nas'), findsOneWidget);
-      expect(dotSaying('Live'), findsNWidgets(3)); // the web and UDP tunnels, and the shared file
+      expect(
+        dotSaying('Live'),
+        findsNWidgets(3),
+      ); // the web and UDP tunnels, and the shared file
       expect(find.text('Only me'), findsOneWidget);
       expect(
         find.textContaining('Its owner, and whoever an access rule allows'),
@@ -1504,14 +1507,10 @@ void main() {
     }
     expect(core.calls.where((c) => c == 'terminal.open new'), hasLength(2));
     expect(find.text('2 terminals open'), findsOneWidget);
-    core.emit(
-      const TerminalEvent(handle: 'h1', phase: TerminalPhase.ended),
-    );
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.ended));
     await settle(tester);
     expect(find.text('1 terminal open'), findsOneWidget);
-    core.emit(
-      const TerminalEvent(handle: 'h2', phase: TerminalPhase.ended),
-    );
+    core.emit(const TerminalEvent(handle: 'h2', phase: TerminalPhase.ended));
     await settle(tester);
     expect(find.textContaining('terminals open'), findsNothing);
     expect(find.textContaining('terminal open'), findsNothing);

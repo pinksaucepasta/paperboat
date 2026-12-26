@@ -61,8 +61,9 @@ void main() {
     await menu(tester, 'nas', 'Open in browser');
     Finder inCard(Finder finder) =>
         find.descendant(of: find.byType(VpnOffCard), matching: finder);
-    VoidCallback? turnOn() =>
-        tester.widget<FilledButton>(inCard(find.byType(FilledButton))).onPressed;
+    VoidCallback? turnOn() => tester
+        .widget<FilledButton>(inCard(find.byType(FilledButton)))
+        .onPressed;
     for (final (state, title, enabled) in const [
       (VpnState(VpnPhase.off), 'The VPN is off', true),
       (VpnState(VpnPhase.starting), 'Turning on', false),

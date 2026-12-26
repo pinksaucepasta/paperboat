@@ -95,12 +95,7 @@ class _BrowserSheet extends StatelessWidget {
               ),
               if (!vpnOn)
                 const Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    Space.x4,
-                    0,
-                    Space.x4,
-                    Space.x3,
-                  ),
+                  padding: EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x3),
                   child: VpnOffCard(),
                 ),
               if (machine.services.isEmpty)
