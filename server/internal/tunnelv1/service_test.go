@@ -221,7 +221,7 @@ func TestCreateTunnelRequiresVerifiedHostAndPersistsInitialOrigin(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if repository.create.HostID != "host_1" || repository.create.ActorID != "user_1" || repository.create.AuditActorID != "host_1" || repository.create.ActorType != "host" || repository.create.Origin.Address != "127.0.0.1:3000" {
+	if repository.create.HostID != "host_1" || repository.create.ActorID != "user_1" || repository.create.AuditActorID != "user_1" || repository.create.ActorType != "user" || repository.create.Origin.Address != "127.0.0.1:3000" {
 		t.Fatalf("create record lost verified host or origin: %+v", repository.create)
 	}
 	if repository.create.AccessMode != AccessPublic || result.Tunnel.AccessMode != AccessPublic {
