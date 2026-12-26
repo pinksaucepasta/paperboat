@@ -50,7 +50,7 @@ func TestTunnelCreateUDP(t *testing.T) {
 		if sent.Origin.Scheme != "udp" || sent.Origin.Address != "127.0.0.1:19132" || sent.AccessMode != "public" || sent.Origin.AcknowledgeAbuseRisk {
 			t.Fatalf("%v sent %+v", args, sent)
 		}
-		if want := "123e4567-e89b-42d3-a456-426614174000.tunnels.example.test:24567 (UDP) -> udp://127.0.0.1:19132"; !strings.Contains(out.String(), want) {
+		if want := "123e4567-e89b-42d3-a456-426614174000.tunnels.example.test:24567 (UDP) to udp://127.0.0.1:19132"; !strings.Contains(out.String(), want) {
 			t.Fatalf("%v printed %q", args, out)
 		}
 		if !strings.Contains(notes.String(), "open to everyone") {
@@ -97,7 +97,7 @@ func TestTunnelCreateTCPAndUDP(t *testing.T) {
 	if sent.Origin.Scheme != "tcp" || sent.UDPOrigin == nil || sent.UDPOrigin.Address != "127.0.0.1:25565" || sent.AccessMode != "public" {
 		t.Fatalf("sent %+v", sent)
 	}
-	if want := udpAddress + " (TCP and UDP) -> tcp://127.0.0.1:25565"; strings.Count(out.String(), want) != 1 {
+	if want := udpAddress + " (TCP and UDP) to tcp://127.0.0.1:25565"; strings.Count(out.String(), want) != 1 {
 		t.Errorf("%q is not there once in:\n%s", want, out)
 	}
 }
