@@ -100,6 +100,9 @@ func authLogout(c *command.Context) error {
 		return fmt.Errorf("recover interrupted Paperboat sign-in: %w", err)
 	}
 	return store.WithBrowserLogin(cfg.ServerURL, func(state *config.BrowserLoginState, save func() error) error {
+		if err := lockVaultAtSignOut(c.Context, cfg.ServerURL, store); err != nil {
+			fmt.Fprintf(c.ErrWriter, "Your variables could not be locked on this computer: %v\n", err)
+		}
 		cancellationErr := cancelBrowserLogin(c.Context, cfg.ServerURL, state, save)
 		return authLogoutSessions(c, cfg, store, cancellationErr)
 	})
