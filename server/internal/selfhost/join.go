@@ -162,24 +162,9 @@ func (s *Service) GetJoin(ctx context.Context, actor, id string, operator bool) 
 	seen := map[string]string{}
 	if err = json.Unmarshal(ports, &seen); err == nil && len(seen) > 0 {
 		list := serverPorts(true, true, seen, "")
-		for i, use := range s.NewServerPorts(operator) {
-			list.Rules[i].PortUse = use
-		}
 		out.Ports = &list
 	}
 	return out, err
-}
-
-// NewServerPorts is what the firewall of a server must let in before it is added. A node for everyone that gets a DNS name is added once
-// every single port answers (checkNodePorts), so of those only the plain HTTP one is optional.
-func (s *Service) NewServerPorts(operator bool) []edgeports.PortUse {
-	uses := edgeports.ServerPorts(true, true)
-	for i := range uses {
-		if operator && s.Names != nil && uses[i].Ports != edgeports.HTTPRedirect && !strings.Contains(uses[i].Ports, "-") {
-			uses[i].Optional = false
-		}
-	}
-	return uses
 }
 
 // joining is a token that may still be used, with what the server it is for gets.

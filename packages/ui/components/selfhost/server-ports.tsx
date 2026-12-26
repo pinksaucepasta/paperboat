@@ -2,14 +2,13 @@
 
 import { CheckIcon, CircleNotchIcon } from "@phosphor-icons/react"
 import { useMutation } from "@tanstack/react-query"
-import { closedPorts, ufwLine, type Selfhost, type Server, type ServerPort, type ServerPorts } from "@/lib/selfhost"
+import { ufwLine, type Selfhost, type Server, type ServerPort, type ServerPorts } from "@/lib/selfhost"
 import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
 import { PanelSection } from "@/components/panel-section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { ListTable } from "@/components/list-table"
-import { cn } from "@/lib/utils"
 
 const uses: Record<ServerPort["use"], string> = {
   pairing: "Paperboat reaches the node",
@@ -46,39 +45,32 @@ export function PortTable({
       <colgroup>
         <col />
         <col className="hidden sm:table-column" />
-        <col className={checked ? "w-28 sm:w-auto" : "w-20 sm:w-auto"} />
+        {checked && <col className="w-28 sm:w-auto" />}
       </colgroup>
       <thead className="border-b border-divider text-left text-xs text-muted-foreground">
         <tr className="[&>th]:h-8 [&>th]:pr-3 [&>th]:font-normal">
           <th>Port</th>
           <th className="hidden sm:table-cell">For</th>
-          <th>{checked ? "From outside" : "Needed"}</th>
+          {checked && <th>From outside</th>}
         </tr>
       </thead>
       <tbody className="divide-y divide-divider border-b border-divider">
-        {ports.map((port) => {
-          // "optional" is said only where it matters: a port that is not open.
-          const what = uses[port.use]
-          const use = `${what}${checked && port.optional && port.state !== "open" ? ", optional" : ""}`
-          return (
-            <tr key={portName(port)} className="[&>td]:py-1 [&>td]:pr-3 [&>td]:align-top" data-port={portName(port)}>
+        {ports.map((port) => (
+          <tr key={portName(port)} className="[&>td]:py-1 [&>td]:pr-3 [&>td]:align-top" data-port={portName(port)}>
+            <td>
+              <span className="font-mono text-code whitespace-nowrap">{portName(port)}</span>
+              <span className="block text-xs text-muted-foreground sm:hidden">{uses[port.use]}</span>
+            </td>
+            <td className="hidden text-muted-foreground sm:table-cell">{uses[port.use]}</td>
+            {checked && (
               <td>
-                <span className="font-mono text-code whitespace-nowrap">{portName(port)}</span>
-                <span className="block text-xs text-muted-foreground sm:hidden">{use}</span>
-              </td>
-              <td className="hidden text-muted-foreground sm:table-cell">{use}</td>
-              <td>
-                {!checked ? (
-                  <span className="text-muted-foreground">{port.optional ? "Optional" : "Yes"}</span>
-                ) : port.state === "open" ? (
+                {port.state === "open" ? (
                   <span className="flex items-center gap-1.5">
                     <CheckIcon weight="bold" className="size-3.5 text-success" />
                     Open
                   </span>
                 ) : port.state === "closed" ? (
-                  <span
-                    className={cn("sm:whitespace-nowrap", port.optional ? "text-muted-foreground" : "text-destructive")}
-                  >
+                  <span className="text-destructive sm:whitespace-nowrap">
                     Closed: open <span className="whitespace-nowrap">{portName(port)}</span>
                   </span>
                 ) : checking ? (
@@ -90,9 +82,9 @@ export function PortTable({
                   <span className="text-muted-foreground">Not checked</span>
                 )}
               </td>
-            </tr>
-          )
-        })}
+            )}
+          </tr>
+        ))}
       </tbody>
     </ListTable>
   )
@@ -113,9 +105,6 @@ export function ClosedPorts({ ports }: { ports: ServerPorts }) {
           : `This node lets ${names} in, so your cloud provider’s firewall blocks ${them}. Allow ${them} there from any address (security group or firewall rules).`}
       </p>
       {firewall && <CommandBlock command={firewall === "ufw" ? ufwLine(closed) : "pbh install"} />}
-      {closedPorts(rules).length === 0 && (
-        <p className="text-muted-foreground">Optional: the node works without {them}.</p>
-      )}
     </div>
   )
 }

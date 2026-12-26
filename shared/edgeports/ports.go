@@ -128,11 +128,10 @@ func InboundRules(role string, claim int) []Rule {
 // HTTPRedirect is the edge's plain HTTP port. Nothing needs it, so nothing that checks a node requires it.
 const HTTPRedirect = "80"
 
-// PortUse is one rule of a workspace's own server with what it is for (a key the console words) and whether the server serves without it.
+// PortUse is one rule of a workspace's own server with what it is for (a key the console words).
 type PortUse struct {
 	Rule
-	Use      string `json:"use"`
-	Optional bool   `json:"optional"`
+	Use string `json:"use"`
 }
 
 // ServerPorts is what the firewall of a workspace's own server must let in for what it runs.
@@ -140,15 +139,15 @@ func ServerPorts(tunnels, relay bool) []PortUse {
 	uses := []PortUse{{Rule{"tcp", strconv.Itoa(Claim)}, "pairing", false}}
 	public := fmt.Sprintf("%d-%d", PublicTCPMin, PublicTCPMax)
 	if tunnels {
-		uses = append(uses, PortUse{Rule{"tcp", "443"}, "https", false}, PortUse{Rule{"udp", "443"}, "http3", true}, PortUse{Rule{"tcp", HTTPRedirect}, "http", true},
-			PortUse{Rule{"tcp", strconv.Itoa(CarrierTCP)}, "carrier", false}, PortUse{Rule{"udp", strconv.Itoa(CarrierQUIC)}, "carrier", false},
-			PortUse{Rule{"tcp", public}, "tcp_tunnels", true}, PortUse{Rule{"udp", public}, "udp_tunnels", true})
+		uses = append(uses, PortUse{Rule{"tcp", "443"}, "https"}, PortUse{Rule{"udp", "443"}, "http3"}, PortUse{Rule{"tcp", HTTPRedirect}, "http"},
+			PortUse{Rule{"tcp", strconv.Itoa(CarrierTCP)}, "carrier"}, PortUse{Rule{"udp", strconv.Itoa(CarrierQUIC)}, "carrier"},
+			PortUse{Rule{"tcp", public}, "tcp_tunnels"}, PortUse{Rule{"udp", public}, "udp_tunnels"})
 	}
 	if relay {
-		uses = append(uses, PortUse{Rule{"tcp", strconv.Itoa(RelayWSS)}, "relay", false}, PortUse{Rule{"udp", strconv.Itoa(RelayWSS)}, "relay_address", false},
-			PortUse{Rule{"udp", strconv.Itoa(RelayQUIC)}, "relay", false})
+		uses = append(uses, PortUse{Rule{"tcp", strconv.Itoa(RelayWSS)}, "relay"}, PortUse{Rule{"udp", strconv.Itoa(RelayWSS)}, "relay_address"},
+			PortUse{Rule{"udp", strconv.Itoa(RelayQUIC)}, "relay"})
 		if !tunnels { // with tunnels the edge has it, and passes a relay's connections on
-			uses = append(uses, PortUse{Rule{"tcp", "443"}, "relay_web", true})
+			uses = append(uses, PortUse{Rule{"tcp", "443"}, "relay_web"})
 		}
 	}
 	return uses

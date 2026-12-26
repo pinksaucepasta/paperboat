@@ -24789,10 +24789,6 @@
               "relay_web"
             ]
           },
-          "optional": {
-            "type": "boolean",
-            "description": "The server works without it."
-          },
           "state": {
             "type": "string",
             "enum": [

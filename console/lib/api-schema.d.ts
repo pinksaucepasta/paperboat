@@ -18153,8 +18153,6 @@ export interface components {
             ports: string;
             /** @enum {string} */
             use: "pairing" | "https" | "http3" | "http" | "carrier" | "tcp_tunnels" | "udp_tunnels" | "relay" | "relay_address" | "relay_web";
-            /** @description The server works without it. */
-            optional?: boolean;
             /**
              * @description What the last check from outside saw; absent while nobody looked.
              * @enum {string}

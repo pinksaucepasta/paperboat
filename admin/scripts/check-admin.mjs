@@ -7,7 +7,7 @@
 import { spawn } from "node:child_process"
 import { limit, measure } from "../../console/scripts/text-centering.mjs"
 import { selfhostReads } from "./selfhost-fixture.mjs"
-import { emergencyRun, joinRules, portRules, reference, selfhostServer, startFixture } from "./fixture.mts"
+import { emergencyRun, portRules, reference, selfhostServer, startFixture } from "./fixture.mts"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const APP_PORT = Number(process.env.APP_PORT ?? 3199)
@@ -585,10 +585,6 @@ try {
       await button("Add node")
       await dialog().locator("[data-port]").first().waitFor()
       expect((await dialog().locator("[data-port]").count()) === 11, "not every port")
-      expect(
-        (await dialog().locator('[data-port="UDP 443"] td').last().textContent()) === "Yes",
-        "UDP 443 is offered as optional",
-      )
       await dialog().getByLabel("Name").fill("Oslo")
       await dialog().getByLabel("Node ID").fill("osl-1")
       await shot("add-1-form")
@@ -606,7 +602,7 @@ try {
       w.join = {
         ...w.join,
         failure: "TCP 7272 on 203.0.113.7 does not answer. Open it in the node’s firewall and at your cloud provider.",
-        ports: { rules: joinRules(["tcp 7272"]), checked_at: new Date().toISOString(), checking: false },
+        ports: { rules: portRules(true, true, ["tcp 7272"]), checked_at: new Date().toISOString(), checking: false },
       }
       await dialog()
         .getByText(/TCP 7272 on 203.0.113.7 does not answer/)

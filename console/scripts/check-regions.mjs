@@ -38,12 +38,12 @@ const rules = (tunnels, relay, closed = []) =>
     ...(tunnels
       ? [
           ["tcp", "443", "https"],
-          ["udp", "443", "http3", true],
-          ["tcp", "80", "http", true],
+          ["udp", "443", "http3"],
+          ["tcp", "80", "http"],
           ["tcp", "7272", "carrier"],
           ["udp", "7273", "carrier"],
-          ["tcp", "10000-59999", "tcp_tunnels", true],
-          ["udp", "10000-59999", "udp_tunnels", true],
+          ["tcp", "10000-59999", "tcp_tunnels"],
+          ["udp", "10000-59999", "udp_tunnels"],
         ]
       : []),
     ...(relay
@@ -54,11 +54,10 @@ const rules = (tunnels, relay, closed = []) =>
         ]
       : []),
     ...(relay && !tunnels ? [["tcp", "443", "relay_web", true]] : []),
-  ].map(([protocol, ports, use, optional = false]) => ({
+  ].map(([protocol, ports, use]) => ({
     protocol,
     ports,
     use,
-    optional,
     state: closed.includes(`${protocol} ${ports}`) ? "closed" : "open",
   }))
 const role = (on = true, over = {}) => ({ on, ready: on, ...over })
@@ -417,13 +416,11 @@ try {
   await card.getByRole("button", { name: "Add node" }).click()
   await dialog.getByRole("heading", { name: "Add node to Home lab" }).waitFor()
   await dialog.locator("[data-port]").first().waitFor(slow)
-  const ports = await dialog
-    .locator("[data-port]")
-    .evaluateAll((rows) => rows.map((row) => `${row.dataset.port} ${row.lastElementChild.textContent.trim()}`))
+  const ports = await dialog.locator("[data-port]").evaluateAll((rows) => rows.map((row) => row.dataset.port))
   check(
-    "add server: every port with needed or optional",
+    "add server: every port",
     ports.join() ===
-      "TCP 7277 Yes,TCP 443 Yes,UDP 443 Optional,TCP 80 Optional,TCP 7272 Yes,UDP 7273 Yes,TCP 10000-59999 Optional,UDP 10000-59999 Optional,TCP 7274 Yes,UDP 7274 Yes,UDP 7275 Yes",
+      "TCP 7277,TCP 443,UDP 443,TCP 80,TCP 7272,UDP 7273,TCP 10000-59999,UDP 10000-59999,TCP 7274,UDP 7274,UDP 7275",
     ports.join(),
   )
   check("add server: no command before there is a node", (await dialog.locator("code").count()) === 0)

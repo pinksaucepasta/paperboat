@@ -21,7 +21,6 @@ export type ServerPort = {
     | "relay"
     | "relay_address"
     | "relay_web"
-  optional?: boolean
   state?: "open" | "closed"
 }
 
@@ -83,7 +82,7 @@ export const settling = (server: Server) =>
   updating(server) || server.ports.checking || Boolean(server.tunnels.until ?? server.relay.until)
 
 /** The ports that must be open and are not. */
-export const closedPorts = (ports: ServerPort[]) => ports.filter((port) => port.state === "closed" && !port.optional)
+export const closedPorts = (ports: ServerPort[]) => ports.filter((port) => port.state === "closed")
 
 /** The command that lets a server's ports in with ufw. */
 export function ufwLine(ports: ServerPort[]) {
