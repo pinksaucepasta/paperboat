@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -100,6 +101,28 @@ func TestSizeLearnsOnlyTheSize(t *testing.T) {
 		if _, err := dispatcher.Size(t.Context(), request()); !errors.Is(err, want) {
 			t.Errorf("%d: err=%v want %v", status, err, want)
 		}
+	}
+}
+
+type countingTransport struct {
+	next  http.RoundTripper
+	calls atomic.Int32
+}
+
+func (c *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.calls.Add(1)
+	return c.next.RoundTrip(r)
+}
+
+// The server's client wraps its transport, which dials the edge that serves the machine: every request goes through it.
+func TestRequestsUseTheClientsOwnTransport(t *testing.T) {
+	dispatcher, _ := dispatcherFor(t, &fakeMachine{handler: func(w http.ResponseWriter, _ *http.Request, _ mint.CredentialClaims) {
+		w.Header().Set("Content-Length", "11")
+	}})
+	transport := &countingTransport{next: dispatcher.client.Transport}
+	dispatcher.client.Transport = transport
+	if _, err := dispatcher.Size(t.Context(), request()); err != nil || transport.calls.Load() != 1 {
+		t.Fatalf("err=%v, requests through the client's transport = %d, want 1", err, transport.calls.Load())
 	}
 }
 
