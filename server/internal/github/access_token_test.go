@@ -29,7 +29,7 @@ func tokenConfig() config.Config {
 func TestTokenPageComesFromTheConfiguredHost(t *testing.T) {
 	cfg := tokenConfig()
 	page := NewService(nil, nil, nil, cfg).tokenURL()
-	if !strings.HasPrefix(page, "https://github.example.test/settings/personal-access-tokens/new?") || !strings.Contains(page, "contents=write") || !strings.Contains(page, "expires_in=366") {
+	if !strings.HasPrefix(page, "https://github.example.test/settings/personal-access-tokens/new?") || !strings.Contains(page, "contents=write") || !strings.Contains(page, "expires_in=none") {
 		t.Fatalf("token page = %q", page)
 	}
 	cfg.GitHub.AppID = "1"

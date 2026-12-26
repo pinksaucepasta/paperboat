@@ -49,7 +49,7 @@ func (s *Service) tokenPage(name, description, contents string) string {
 		return ""
 	}
 	return host + "/settings/personal-access-tokens/new?" + url.Values{
-		"name": {name}, "description": {description}, "contents": {contents}, "expires_in": {"366"},
+		"name": {name}, "description": {description}, "contents": {contents}, "expires_in": {"none"}, // a company that forbids this has its maker choose an end there
 	}.Encode()
 }
 
