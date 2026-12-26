@@ -157,7 +157,7 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 		{"What is the S3", "s3.example.com"}, {"Which region", "eu"}, {"What is the bucket", "boat"}, {"What is the access", "hidden-id"}, {"What is the secret", "hidden-secret"}, {"Does your storage", "ENTER"},
 		{"What is your database", "nonsense"}, {"What is your database", "postgres://u:hidden-pw@db.example.com/paperboat"},
 		{"Do you want to add", "no"}, {"Which email address should", "help@example.com"},
-		{"Ready to install", "parts"}, {"What should run", "all"}, // the database comes here too, so its backups are asked
+		{"Ready to install", "parts"}, {"What should run", "all"}, {"What is this region called", "Mumbai"}, {"What is the region's ID", "ENTER"}, {"What is this node's ID", "ENTER"}, // database and node join, so backups and region/node are asked
 		{"How often", "ENTER"}, {"Also save", "yes"}, {"How many days", "ENTER"}, {"Where should backups", "disk"}, {"Which folder", "/mnt/nas"}, {"Which subfolder", ""},
 		{"Ready to install", "email"}, {"What is your email", "ESC"}, // back to the summary
 		{"Ready to install", "ENTER"},
@@ -169,7 +169,7 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 	if len(a.given) != 0 || a.tested != 2 || a.company != "cloudflare example.com boat.example.com" {
 		t.Errorf("left %v, tried %d keys, last at %q", a.given, a.tested, a.company)
 	}
-	for name, want := range map[string]string{"PAPERBOAT_DOMAIN": "boat.example.com", "PAPERBOAT_DNS_PROVIDER": "cloudflare", "PAPERBOAT_OPERATOR_EMAIL": "you@example.com", "PAPERBOAT_SUPPORT_EMAIL": "help@example.com",
+	for name, want := range map[string]string{"PAPERBOAT_DOMAIN": "boat.example.com", "PAPERBOAT_REGION_NAME": "Mumbai", "PAPERBOAT_REGION_ID": "mumbai", "PAPERBOAT_NODE_ID": "mumbai-1", "PAPERBOAT_DNS_PROVIDER": "cloudflare", "PAPERBOAT_OPERATOR_EMAIL": "you@example.com", "PAPERBOAT_SUPPORT_EMAIL": "help@example.com",
 		"PAPERBOAT_PARTS": "database,storage,server,console,admin,node,watcher", "PAPERBOAT_STORAGE_ENDPOINT": "", "PAPERBOAT_DATABASE_DSN": "", "PAPERBOAT_SMTP_HOST": "",
 		"PAPERBOAT_BACKUP_SCHEDULE": "daily", "PAPERBOAT_BACKUP_ANY_SECOND": "true", "PAPERBOAT_BACKUP_KEEP_DAYS": "28", "PAPERBOAT_BACKUP_TO_DIR": "/mnt/nas"} {
 		if got := file.Get(name); got != want {
@@ -250,7 +250,7 @@ func TestSetupTakesTheProxyOfTheShell(t *testing.T) {
 	before := shellProxy
 	t.Cleanup(func() { shellProxy = before })
 	shellProxy = proxy
-	first := [][2]string{{"What should run", "all"}, {"Which domain", "boat.example.com"}, {"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"},
+	first := [][2]string{{"What should run", "all"}, {"Which domain", "boat.example.com"}, {"What is this region called", "Mumbai"}, {"What is the region's ID", "ENTER"}, {"What is this node's ID", "ENTER"}, {"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"},
 		{"What is your email", "you@example.com"}, {"How often", "none"}, {"Do you want to add", "no"}, {"Which email address should", ""}}
 	file, _ := newSettings(false)
 	a := &answers{t: t, given: append(slices.Clone(first), [2]string{"Ready to install", "save"})}
@@ -333,5 +333,76 @@ func TestSetupTriesTheMailServer(t *testing.T) {
 	a = &answers{t: t, given: [][2]string{{"What about your mail server", "no"}}}
 	if err := a.asker().mail(t.Context(), file); err != nil || strings.Contains(file.Text(), "SMTP") {
 		t.Fatalf("%v, file %q", err, file.Text())
+	}
+}
+
+func TestSetupAsksRegionAndNodeIDOnlyOnServerWithNode(t *testing.T) {
+	// Server without node: not asked.
+	noNode, _ := settings.Parse("PAPERBOAT_PARTS=server,database,storage\nPAPERBOAT_DOMAIN=boat.example.com\nPAPERBOAT_DNS_PROVIDER=cloudflare\nPAPERBOAT_DNS_API_TOKEN=k\nPAPERBOAT_OPERATOR_EMAIL=you@example.com\nPAPERBOAT_BACKUP_SCHEDULE=none\n")
+	a := &answers{t: t, given: [][2]string{{"Ready to install", "save"}}}
+	if _, err := a.asker().setup(t.Context(), noNode); err != nil || noNode.Get("PAPERBOAT_REGION_ID")+noNode.Get("PAPERBOAT_NODE_ID") != "" {
+		t.Fatalf("without node: %v, file=%q", err, noNode.Text())
+	}
+
+	// Further node machine without server: not asked (comes from the panel's command).
+	nodeOnly, _ := settings.Parse("PAPERBOAT_PARTS=node\nPAPERBOAT_SERVER_URL=https://api.boat.example.com\n")
+	a = &answers{t: t, given: [][2]string{{"Ready to install", "save"}}}
+	if _, err := a.asker().setup(t.Context(), nodeOnly); err != nil || nodeOnly.Get("PAPERBOAT_REGION_ID")+nodeOnly.Get("PAPERBOAT_NODE_ID") != "" {
+		t.Fatalf("node without server: %v, file=%q", err, nodeOnly.Text())
+	}
+
+	// Server with node: asks region name, region ID (slug suggestion + tunnel address), node ID (region-1 suggestion + node address).
+	file, _ := settings.Parse("PAPERBOAT_PARTS=server,database,storage,node\nPAPERBOAT_DOMAIN=boat.example.com\nPAPERBOAT_TUNNEL_BASE_DOMAIN=tun.example.net\nPAPERBOAT_DNS_PROVIDER=cloudflare\nPAPERBOAT_DNS_API_TOKEN=k\nPAPERBOAT_OPERATOR_EMAIL=you@example.com\nPAPERBOAT_BACKUP_SCHEDULE=none\n")
+	var asked []string
+	var regionHint, nodeHint, nodeInit, regionInit string
+	ask := (&answers{t: t, given: [][2]string{{"Ready to install", "save"}}}).asker()
+	ask.text = func(title, about, initial string, good func(string) error) (string, error) {
+		asked = append(asked, title)
+		switch title {
+		case "What is this region called?":
+			if err := good("   "); err == nil {
+				t.Errorf("blank region name accepted")
+			}
+			if err := good("Mumbai"); err != nil {
+				t.Errorf("valid region name rejected: %v", err)
+			}
+			return "Mumbai", nil
+		case "What is the region's ID?":
+			regionHint, regionInit = about, initial
+			if err := good("Mumbai"); err == nil {
+				t.Errorf("uppercase region ID accepted")
+			}
+			if err := good(initial); err != nil {
+				t.Errorf("suggested region ID rejected: %v", err)
+			}
+			return initial, nil
+		case "What is this node's ID?":
+			nodeHint, nodeInit = about, initial
+			if err := good("1"); err == nil {
+				t.Errorf("suffix without region prefix accepted")
+			}
+			if err := good("mumbai-Bad"); err == nil {
+				t.Errorf("uppercase node ID accepted")
+			}
+			if err := good("mumbai-2"); err != nil {
+				t.Errorf("valid node ID rejected: %v", err)
+			}
+			return initial, nil
+		default:
+			t.Fatalf("unexpected question %q", title)
+			return "", nil
+		}
+	}
+	if _, err := ask.setup(t.Context(), file); err != nil {
+		t.Fatal(err)
+	}
+	wantAsked := []string{"What is this region called?", "What is the region's ID?", "What is this node's ID?"}
+	if !slices.Equal(asked, wantAsked) || regionInit != "mumbai" || nodeInit != "mumbai-1" ||
+		!strings.Contains(regionHint, "TCP and UDP tunnels: mumbai.tun.example.net") ||
+		nodeHint != "This node: mumbai-1.boat.example.com" {
+		t.Fatalf("asked=%v regionInit=%q regionHint=%q nodeInit=%q nodeHint=%q", asked, regionInit, regionHint, nodeInit, nodeHint)
+	}
+	if file.Get("PAPERBOAT_REGION_NAME") != "Mumbai" || file.Get("PAPERBOAT_REGION_ID") != "mumbai" || file.Get("PAPERBOAT_NODE_ID") != "mumbai-1" {
+		t.Fatalf("stored: %s", file.Text())
 	}
 }

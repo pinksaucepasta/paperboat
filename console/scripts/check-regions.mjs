@@ -581,14 +581,18 @@ try {
     JSON.stringify(state.posts.change),
   )
 
-  // 10. Name and ID, any time.
+  // 10. Name can change; ID is fixed.
+  check(
+    "name and ID: ID is shown as plain text, not editable",
+    (await dialog.getByLabel("ID", { exact: true }).count()) === 0 && (await text(dialog)).includes("fra-1"),
+    await text(dialog),
+  )
   await dialog.getByLabel("Name").fill("Frankfurt main")
-  await dialog.getByLabel("ID", { exact: true }).fill("fra-main")
   await dialog.getByRole("button", { name: "Save", exact: true }).click()
   await dialog.getByRole("heading", { name: "Frankfurt main" }).waitFor(slow)
   check(
-    "name and ID: both are sent",
-    JSON.stringify(state.posts.change.at(-1)) === JSON.stringify({ name: "Frankfurt main", id: "fra-main" }),
+    "name and ID: only the name is sent",
+    JSON.stringify(state.posts.change.at(-1)) === JSON.stringify({ name: "Frankfurt main" }),
     JSON.stringify(state.posts.change.at(-1)),
   )
 
@@ -603,7 +607,7 @@ try {
   await removed.getByText("pbh uninstall --remove-data", { exact: true }).waitFor(slow)
   check(
     "remove server: sent, and the uninstall command stays on screen",
-    state.posts.remove.join() === "fra-main",
+    state.posts.remove.join() === "fra-1",
     state.posts.remove.join(),
   )
   await screen("13-removed")

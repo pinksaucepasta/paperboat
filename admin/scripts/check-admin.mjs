@@ -1166,7 +1166,7 @@ try {
     expect(
       (await p.getByRole("tab").count()) === 0 &&
         (await main()
-          .getByText(/Traffic this month|Service|Current release/)
+          .getByText(/Direct traffic|Relay traffic|Edge traffic|Service|Current release/)
           .count()) === 0,
       "the overview shows what they can't open",
     )

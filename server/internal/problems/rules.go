@@ -55,6 +55,7 @@ var Rules = map[string]Rule{
 	"certificate_expired":  {Now, 0},
 	"storage_down":         {Now, 3 * time.Minute},
 	"storage_high":         {Today, 3 * time.Minute},
+	"update_available":     {Later, 0},
 }
 
 // Percent full, and the points it must fall below its line before the problem is over.
@@ -140,13 +141,19 @@ type Update struct {
 	At         time.Time
 }
 
+// AvailableUpdate is a newer release reported by pbh when automatic updates are off.
+type AvailableUpdate struct {
+	Version string
+}
+
 // World is everything the rules look at.
 type World struct {
-	Now      time.Time
-	Machines []Machine
-	Nodes    []Node
-	Counts   map[string]int64 // stuck work, and "ports:<region>" in percent
-	Updates  []Update
+	Now             time.Time
+	Machines        []Machine
+	Nodes           []Node
+	Counts          map[string]int64 // stuck work, and "ports:<region>" in percent
+	Updates         []Update
+	AvailableUpdate *AvailableUpdate
 	// Storage is nil when this server has no file storage to check.
 	Storage *bool // answers
 	// Errors is what the error tracker said; nil when this server has none.
@@ -426,6 +433,11 @@ func Findings(w World) []Finding {
 	}
 	if w.Storage != nil && !*w.Storage {
 		out = append(out, finding("storage_down", "storage", "storage", "File storage does not answer", "Storage. The server cannot reach it.", time.Time{}))
+	}
+	if w.AvailableUpdate != nil && w.AvailableUpdate.Version != "" {
+		out = append(out, finding("update_available", "update:available", "updates",
+			"Version "+w.AvailableUpdate.Version+" is available",
+			"Updates. Automatic updates are off. Open Settings, Updates to install it.", time.Time{}))
 	}
 	return append(out, errorFindings(w)...)
 }

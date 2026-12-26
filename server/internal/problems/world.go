@@ -3,6 +3,7 @@ package problems
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -15,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 )
 
 const (
@@ -186,6 +188,34 @@ func (s *Service) updates(ctx context.Context) ([]Update, error) {
 	return out, nil
 }
 
+// availableUpdate returns the newer release pbh last reported when automatic updates are off.
+func (s *Service) availableUpdate(ctx context.Context) (*AvailableUpdate, error) {
+	if s.Version == "" {
+		return nil, nil
+	}
+	var automatic bool
+	err := s.Store.Pool().QueryRow(ctx, `SELECT coalesce((value->>'automatic')::boolean,false) FROM paperboat.installation_settings WHERE name='updates'`).Scan(&automatic)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("read update settings: %w", err)
+	}
+	if automatic {
+		return nil, nil
+	}
+	var available string
+	err = s.Store.Pool().QueryRow(ctx, `SELECT coalesce(r.server->>'available','') FROM paperboat.installation_machines m
+ LEFT JOIN paperboat.installation_update_reports r USING (machine_id) WHERE 'server'=ANY(m.parts) ORDER BY m.joined_at,m.machine_id LIMIT 1`).Scan(&available)
+	if errors.Is(err, pgx.ErrNoRows) || err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read available update: %w", err)
+	}
+	if !releaseindex.Newer(available, s.Version) {
+		return nil, nil
+	}
+	return &AvailableUpdate{Version: available}, nil
+}
+
 // answers reports whether anything at all replies at url: any HTTP answer counts, a 403 of a storage too.
 func (s *Service) answers(ctx context.Context, url string) bool {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
@@ -269,6 +299,9 @@ func (s *Service) world(ctx context.Context, now time.Time) (World, []Elsewhere,
 		return w, nil, err
 	}
 	if w.Updates, err = s.updates(ctx); err != nil {
+		return w, nil, err
+	}
+	if w.AvailableUpdate, err = s.availableUpdate(ctx); err != nil {
 		return w, nil, err
 	}
 	if s.Counts != nil {

@@ -176,6 +176,14 @@ export const pages = [
   // A server with its own accounts (scripts/selfhost-fixture.mts).
   ...[
     ["selfhost-overview", "/overview"],
+    [
+      "selfhost-bell",
+      "/overview",
+      async (p) => {
+        await p.getByRole("button", { name: /^Problems/ }).click()
+        await p.getByText("Version 2027.01.06 is available").waitFor()
+      },
+    ],
     ["selfhost-users", "/users"],
     ["selfhost-invite", "/users", press("Invite person")],
     [

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // An owner adds a server to a region of theirs, and an admin a node for everyone (scope global), with one install line. The line carries a join token: pbh sends it with its address and its own claim code, and
@@ -75,18 +75,12 @@ type Join struct {
 	Ports *ServerPorts `json:"ports,omitempty"`
 }
 
-var nodePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
-
 // fullNodeID is the region part of the address (NodePrefix), "-" and the node ID that was typed.
 func fullNodeID(prefix, node string) (string, error) {
-	id := prefix + "-" + node
-	switch {
-	case !nodePattern.MatchString(node):
-		return "", invalidRegion("The node ID takes lowercase letters, digits and dashes, and does not begin or end with a dash.")
-	case node == prefix || strings.HasPrefix(node, prefix+"-"):
-		return "", invalidRegion("The address begins with %q already. Type only the node ID, without the region.", prefix+"-")
-	case len(id) > regionSlugMax:
-		return "", invalidRegion("%q is longer than %d characters. Choose a shorter node ID.", id, regionSlugMax)
+	id, err := installation.FullNodeID(prefix, node)
+	if err != nil {
+		text := err.Error()
+		return "", invalidRegion("%s", strings.ToUpper(text[:1])+text[1:]+".")
 	}
 	return id, nil
 }
@@ -303,6 +297,13 @@ func (s *Service) nodeNameFree(ctx context.Context, tx *sql.Tx, scope Scope, id 
 		return err
 	}
 	err := s.hostFree(ctx, tx, s.Names.NodeName(id), []byte{})
+	if err == nil {
+		var taken bool
+		taken, err = s.machineSlugTaken(ctx, tx, id)
+		if err == nil && taken {
+			err = errMachineName
+		}
+	}
 	if errors.Is(err, errMachineName) {
 		err = &regionError{message: fmt.Sprintf("Another node still has the address %s. Choose another node ID.", s.Names.NodeName(id)), base: ErrServerExists}
 	}

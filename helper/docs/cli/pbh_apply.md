@@ -5,7 +5,7 @@ Make this machine what /etc/paperboat/paperboat.env says (--check only checks)
 ### Synopsis
 
 Make this machine what the settings file /etc/paperboat/paperboat.env says: the parts named in
-PAPERBOAT_PARTS, with the settings of the server and of pbh in one file. KEY=VALUE lines with # comments, owner root,
+PAPERBOAT_PARTS, with the settings of the server and of pbh in one file (PAPERBOAT_REGION_NAME, PAPERBOAT_REGION_ID and PAPERBOAT_NODE_ID set the first region and node ID; the IDs are fixed once created). KEY=VALUE lines with # comments, owner root,
 mode 0600; a secret is NAME=value or NAME_FILE=<path>, and containers get only its path. A name nobody knows is
 refused. The new server checks the file before anything changes; then it starts beside the serving one (see pbh update
 --help). --server-image REF rolls out a server build that is not a signed release. --check says whether the settings are good and what would change, and changes nothing.

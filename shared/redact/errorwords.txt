@@ -1950,6 +1950,7 @@ digits
 dimensions
 dir
 direct
+direct_bytes
 direct_dsn
 direct_http
 direct_max_conns
@@ -2149,6 +2150,7 @@ edge
 edge_activate_failed
 edge_admission_unavailable
 edge_binding
+edge_bytes
 edge_canary
 edge_candidates
 edge_carrier_server_certificate_chain_pem
@@ -6330,6 +6332,7 @@ relay_admission
 relay_admission_denied
 relay_admission_restored
 relay_byte_limit
+relay_bytes
 relay_carriers
 relay_closed
 relay_connect_failed

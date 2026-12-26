@@ -29,9 +29,12 @@ const SettingsFile = "/etc/paperboat/paperboat.env"
 
 // The settings pbh reads.
 const (
-	PartsHere     = "PAPERBOAT_PARTS"      // the parts on this machine, separated by commas
-	ServerAddress = "PAPERBOAT_SERVER_URL" // the installation's server, on a machine that does not run it
-	Address       = "PAPERBOAT_ADDRESS"    // where others reach this machine: its public address when missing, or one inside a private network
+	PartsHere     = "PAPERBOAT_PARTS"       // the parts on this machine, separated by commas
+	ServerAddress = "PAPERBOAT_SERVER_URL"  // the installation's server, on a machine that does not run it
+	Address       = "PAPERBOAT_ADDRESS"     // where others reach this machine: its public address when missing, or one inside a private network
+	RegionName    = "PAPERBOAT_REGION_NAME" // display name of the first region (for example Mumbai)
+	RegionID      = "PAPERBOAT_REGION_ID"   // ID of the first region in addresses (for example mumbai), fixed once created
+	NodeID        = "PAPERBOAT_NODE_ID"     // full ID of this machine's node (for example mumbai-1), fixed once created
 
 	DNSProvider = "PAPERBOAT_DNS_PROVIDER" // the libdns module's name; its fields follow DNSPrefix
 
@@ -78,7 +81,7 @@ const (
 )
 
 var settings = map[string]bool{
-	PartsHere: true, ServerAddress: true, Address: true, DNSProvider: true,
+	PartsHere: true, ServerAddress: true, Address: true, RegionName: true, RegionID: true, NodeID: true, DNSProvider: true,
 	ServerImage: true, RegistryUser: true, RegistryToken: true, ReleaseChannel: true,
 	BackupSchedule: true, BackupAnySecond: true, BackupKeepDays: true, DatabaseClients: true,
 	HTTPProxy: true, HTTPSProxy: true, NoProxy: true,

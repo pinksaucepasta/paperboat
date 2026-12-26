@@ -235,7 +235,7 @@ func (f *sharedFixture) manages(account string, has bool) {
 	ctx, off, on := f.t.Context(), false, true
 	f.service.PortProbeDial = func(context.Context, string, string) (net.Conn, error) { return nil, syscall.ECONNREFUSED }
 	f.exec(`DELETE FROM paperboat.selfhost_update_requests WHERE node_id IN ($1,$2)`, f.edge, f.relay)
-	name, id := "Called by "+f.one(`SELECT display_name FROM paperboat.users WHERE id=$1`, account), "eu-7"
+	name := "Called by " + f.one(`SELECT display_name FROM paperboat.users WHERE id=$1`, account)
 	was, slug := "", ""
 	if has {
 		was = f.one(`SELECT name FROM paperboat.selfhost_server_scopes WHERE server_id=$1 AND scope_id=$2`, f.server, account)
@@ -249,8 +249,8 @@ func (f *sharedFixture) manages(account string, has bool) {
 	}{
 		{"read", func() (Server, error) { return f.service.GetServer(ctx, account, Scope{}, f.server, false) }, func(v Server) bool { return v.ServerID == f.server && len(v.Ports.Rules) > 0 }},
 		{"rename", func() (Server, error) {
-			return f.service.ChangeServer(ctx, account, Scope{}, f.server, ServerChange{ID: &id, Name: &name}, false)
-		}, func(v Server) bool { return v.ID == id && v.Name == name }},
+			return f.service.ChangeServer(ctx, account, Scope{}, f.server, ServerChange{Name: &name}, false)
+		}, func(v Server) bool { return v.ID == slug && v.Name == name }},
 		{"turn relay off", func() (Server, error) {
 			return f.service.ChangeServer(ctx, account, Scope{}, f.server, ServerChange{Relay: &off}, false)
 		}, func(v Server) bool { return !v.Relay.On && v.Tunnels.On }},
@@ -371,12 +371,15 @@ func TestEveryAccountOfANodeMayDoTheSame(t *testing.T) {
 			}
 		}
 	}
-	// An ID that only another account uses elsewhere is not taken, and nobody learns that it exists.
-	f.add("eu-2", "93.184.216.37")
-	id := "eu-2"
-	if _, err := f.service.ChangeServer(ctx, f.lisa, Scope{}, f.server, ServerChange{ID: &id}, false); err != nil {
-		t.Errorf("Lisa is told about Bob's other node: %v", err)
+	// Her name for the region is hers alone.
+	if _, err := f.service.RenameRegion(ctx, f.lisa, Scope{}, "eu", "Holiday"); err != nil {
+		t.Fatal(err)
 	}
+	if list, err := f.service.ListRegions(ctx, f.bob, Scope{}); err != nil || len(list) != 1 || list[0].Name != "Bobs secret lair" {
+		t.Fatalf("Bob's regions: %+v %v", list, err)
+	}
+	// Another account's node elsewhere keeps its own ID without revealing it.
+	f.add("eu-2", "93.184.216.37")
 	// A new version is told to everyone who has the node; how an update went only to whoever asked for it.
 	f.exec(`INSERT INTO paperboat.node_capacity(node_id,role,process_epoch,version,reported_at) VALUES($1,'edge','epoch','2026.12.24.1',now())`, f.edge)
 	if err := f.service.NotifyNodeUpdates(ctx, func(context.Context, string, string) (string, string) { return "2026.12.24.9", "" }); err != nil {

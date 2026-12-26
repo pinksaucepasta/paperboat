@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,6 +27,9 @@ type machineInstall struct {
 	dir, server string // server is the API's address
 	controlCA   string // the server's own CA, when its certificates come from one
 	address     string // PAPERBOAT_ADDRESS
+	regionName  string // PAPERBOAT_REGION_NAME
+	regionID    string // PAPERBOAT_REGION_ID
+	nodeID      string // PAPERBOAT_NODE_ID
 	code        string // of the install command; the server's own machine makes one itself
 	parts       []installation.Part
 	images      containers.Images
@@ -219,8 +223,8 @@ func joinMachine(ctx context.Context, in *machineInstall, out io.Writer) (m cont
 	}
 	runsNode := slices.Contains(in.parts, installation.Node)
 	missing := m.Missing(in.parts)
-	if known != nil && runsNode && !ready && in.address != "" && in.address != m.Address {
-		missing = in.parts // the server claims the node where the machine said it is: say it again
+	if known != nil && runsNode && !ready && (in.address != "" && in.address != m.Address || in.regionID != "" && m.Node != nil && in.regionID != m.Node.Region || in.nodeID != "" && in.nodeID != nodeHostLabel(m.Node)) {
+		missing = in.parts // the server claims the node where, in which region and under the ID the machine said: say it again
 	}
 	if in.address == "" && len(missing) == 0 {
 		in.address = m.Address
@@ -243,7 +247,7 @@ func joinMachine(ctx context.Context, in *machineInstall, out io.Writer) (m cont
 		if err != nil {
 			return m, ready, err
 		}
-		if m, err = containers.JoinInstallation(ctx, in.dir, m, in.code, name, in.address, version); err != nil {
+		if m, err = containers.JoinInstallation(ctx, in.dir, m, in.code, name, in.address, version, in.regionName, in.regionID, in.nodeID); err != nil {
 			return m, ready, joinError(err)
 		}
 		if missing := m.Missing(in.parts); len(missing) > 0 {
@@ -542,11 +546,20 @@ func applyOtherMachine(ctx context.Context, dir string, file *settings.File, par
 			return err
 		}
 	}
+	regionName := strings.TrimSpace(file.Get(installation.RegionName))
+	regionID := strings.TrimSpace(file.Get(installation.RegionID))
+	nodeID := strings.TrimSpace(file.Get(installation.NodeID))
+	if err := validateNodePlaceSettings(file, false); err != nil {
+		return err
+	}
 	// Taking the node out of PAPERBOAT_PARTS removes it from this machine
 	// (see nodeRemoval), as in applyCommand.
 	removeNode, nodeStays, line := nodeRemoval(m, parts, unattended, check, nodeInstalled(dir), dir)
 	if line != "" {
 		fmt.Fprintln(out, line)
+	}
+	if notice := nodePlaceFixedNotice(dir, m, regionID, nodeID); notice != "" {
+		fmt.Fprintln(out, notice)
 	}
 	pageParts := parts
 	if nodeStays {
@@ -559,7 +572,7 @@ func applyOtherMachine(ctx context.Context, dir string, file *settings.File, par
 			return err
 		}
 	}
-	in := machineInstall{dir: dir, server: server, address: file.Get(installation.Address), parts: parts, images: images, file: file, removeNode: removeNode}
+	in := machineInstall{dir: dir, server: server, address: file.Get(installation.Address), regionName: regionName, regionID: regionID, nodeID: nodeID, parts: parts, images: images, file: file, removeNode: removeNode}
 	if m != nil {
 		in.controlCA, in.server = m.ControlCA, m.ServerURL
 	}
@@ -591,6 +604,90 @@ func applyOtherMachine(ctx context.Context, dir string, file *settings.File, par
 		}
 		return applyMachine(ctx, in, out)
 	})
+}
+
+// validateNodePlaceSettings checks PAPERBOAT_REGION_NAME, PAPERBOAT_REGION_ID and PAPERBOAT_NODE_ID.
+// When require is true (a new node on the server's machine), any missing setting is refused by name.
+func validateNodePlaceSettings(file *settings.File, require bool) error {
+	regionName := strings.TrimSpace(file.Get(installation.RegionName))
+	regionID := strings.TrimSpace(file.Get(installation.RegionID))
+	nodeID := strings.TrimSpace(file.Get(installation.NodeID))
+	if require {
+		for _, pair := range [][2]string{{installation.RegionName, regionName}, {installation.RegionID, regionID}, {installation.NodeID, nodeID}} {
+			if pair[1] == "" {
+				return commandError(fmt.Sprintf("%s is missing: set it in %s before running pbh apply", pair[0], settingsPath))
+			}
+		}
+	}
+	if regionName != "" {
+		if _, err := installation.ValidRegionName(regionName); err != nil {
+			return commandError(fmt.Sprintf("%s: %s: %s", settingsPath, installation.RegionName, err.Error()))
+		}
+	}
+	if regionID != "" && (!installation.ValidNodeID(regionID) || len(regionID) > installation.NodeIDMax-2) {
+		return commandError(fmt.Sprintf("%s: %s must use lowercase letters, digits and dashes, start with a letter, and be at most %d characters", settingsPath, installation.RegionID, installation.NodeIDMax-2))
+	}
+	if nodeID != "" {
+		if regionID != "" {
+			if err := installation.ValidateFullNodeID(regionID, nodeID); err != nil {
+				return commandError(fmt.Sprintf("%s: %s: %s", settingsPath, installation.NodeID, err.Error()))
+			}
+		} else if !installation.ValidNodeID(nodeID) {
+			return commandError(fmt.Sprintf("%s: %s must use lowercase letters, digits and dashes, start with a letter, and be at most %d characters", settingsPath, installation.NodeID, installation.NodeIDMax))
+		}
+	}
+	return nil
+}
+
+func nodeHostLabel(n *containers.NodeSetup) string {
+	if n == nil {
+		return ""
+	}
+	return dnsHostLabel(n.EndpointHost)
+}
+
+func dnsHostLabel(host string) string {
+	if host == "" {
+		return ""
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return ""
+	}
+	id, _, hasDot := strings.Cut(host, ".")
+	if !hasDot {
+		return ""
+	}
+	return id
+}
+
+// nodePlaceFixedNotice returns a single sentence when PAPERBOAT_REGION_ID or PAPERBOAT_NODE_ID differs from the node that already exists here.
+func nodePlaceFixedNotice(dir string, m *containers.Machine, wantRegion, wantNode string) string {
+	if wantRegion == "" && wantNode == "" {
+		return ""
+	}
+	if ready, err := selfhost.RuntimeReady(dir); err != nil || !ready {
+		return ""
+	}
+	existingNode, existingRegion := "", ""
+	if c, err := selfhost.ReadConfig(dir); err == nil {
+		existingNode = dnsHostLabel(c.EndpointHost)
+		if len(c.Components) > 0 {
+			existingRegion = c.Components[0].Region
+		}
+	}
+	if existingNode == "" && m != nil {
+		existingNode = nodeHostLabel(m.Node)
+	}
+	if existingRegion == "" && m != nil && m.Node != nil {
+		existingRegion = m.Node.Region
+	}
+	if wantRegion != "" && existingRegion != "" && wantRegion != existingRegion {
+		return fmt.Sprintf("The region ID and node ID are fixed once the node exists (region %s, node %s); changing them takes removing and adding the node.", existingRegion, existingNode)
+	}
+	if wantNode != "" && existingNode != "" && wantNode != existingNode {
+		return fmt.Sprintf("The node ID is fixed once the node exists (it is %s); changing it takes removing and adding the node.", existingNode)
+	}
+	return ""
 }
 
 // runnable refuses parts that only run on the server's machine.

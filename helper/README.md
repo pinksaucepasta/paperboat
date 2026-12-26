@@ -70,6 +70,10 @@ PAPERBOAT_DNS_API_TOKEN_FILE=/root/secrets/cloudflare-token
 - `PAPERBOAT_DOMAIN` is kept for good: the API answers on `api.<domain>`, and
   the certificates are made with that email. The server makes the DNS records and proves the names over DNS, so
   `PAPERBOAT_DNS_PROVIDER` and its key are required.
+- `PAPERBOAT_REGION_NAME`, `PAPERBOAT_REGION_ID` and `PAPERBOAT_NODE_ID` set the first region and node ID on the
+  server's machine (for example `Mumbai`, `mumbai`, `mumbai-1`, making the address `mumbai-1.<domain>`). `pbh apply`
+  refuses a missing one when adding a node. The region ID and node ID are fixed once the node exists: changing them
+  takes removing and adding the node.
 - To change a setting, edit the file and run `pbh apply`. Secrets the file no longer names are deleted before the new
   server starts (a failed upgrade puts them back). pbh itself keeps your comments when it writes a setting.
 - **The first admin** (`PAPERBOAT_OPERATOR_EMAIL`) opens the link setup ends with. `pbh admin link` prints a new one, also

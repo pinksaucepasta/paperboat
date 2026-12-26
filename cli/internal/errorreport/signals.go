@@ -463,7 +463,7 @@ func cleanAttributes(in map[string]attribute.Value, metric bool) map[string]attr
 				out[k] = v
 			}
 		case "source_file":
-			if !metric && validSourceFile(s) {
+			if !metric && reporting.ValidSourceFile(s) {
 				out[k] = v
 			}
 		case "source_function":

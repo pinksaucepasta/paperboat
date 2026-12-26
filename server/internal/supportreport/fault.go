@@ -8,7 +8,6 @@ import (
 	"regexp"
 
 	"net"
-	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -324,23 +323,7 @@ func sourceCaller(skip int) (string, string, int) {
 	if function := runtime.FuncForPC(pc); function != nil {
 		name = function.Name()
 	}
-	return safeSourceFile(filepath.Base(file)), reporting.SafeSourceFunction(name), line
-}
-
-func safeSourceFile(value string) string {
-	if value == "" {
-		return ""
-	}
-	var out strings.Builder
-	for _, r := range value {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '.' {
-			out.WriteRune(r)
-		}
-		if out.Len() >= 128 {
-			break
-		}
-	}
-	return out.String()
+	return reporting.SafeSourceFile(file), reporting.SafeSourceFunction(name), line
 }
 
 func boundedHTTPStatus(status int) int {
