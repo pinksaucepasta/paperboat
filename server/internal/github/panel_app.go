@@ -39,9 +39,8 @@ var (
 const appSetupLifetime = time.Hour
 
 var (
-	organizationName = regexp.MustCompile(`^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$`)
-	appCode          = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)
-	appSlug          = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,98}$`)
+	appCode = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)
+	appSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,98}$`)
 )
 
 // UseStoredApp makes the app an admin made in the panel this server's app, unless its settings name one.
@@ -120,20 +119,14 @@ type AppSetup struct {
 	Manifest string `json:"manifest"`
 }
 
-// StartApp begins making the app, on the admin's own GitHub account or an organization. session is the operator's session,
-// which alone can finish it. everyone lets other GitHub accounts install the app; else only the account that owns it can.
-func (s *Service) StartApp(ctx context.Context, session, organization string, everyone bool) (AppSetup, error) {
+// StartApp begins making the app under the signed-in person's GitHub account, installable on any
+// account or organization so they choose where it goes on GitHub. session is the operator's session,
+// which alone can finish it.
+func (s *Service) StartApp(ctx context.Context, session string) (AppSetup, error) {
 	if !s.storedApp {
 		return AppSetup{}, ErrAppFromFile
 	}
 	host, panel := s.webOrigin(), strings.TrimRight(s.cfg.HTTP.AdminOrigin, "/")
-	page := "/settings/apps/new"
-	if organization != "" {
-		if !organizationName.MatchString(organization) {
-			return AppSetup{}, ErrAppInput
-		}
-		page = "/organizations/" + organization + page
-	}
 	if host == "" || panel == "" || session == "" {
 		return AppSetup{}, ErrClientNotConfigured
 	}
@@ -151,7 +144,7 @@ func (s *Service) StartApp(ctx context.Context, session, organization string, ev
 		"name": name[:min(len(name), 34)], // GitHub's limit; the admin can change it there
 		"url":  s.ConsoleOrigin(), "redirect_url": panel + "/settings/github", "callback_urls": []string{s.DefaultCallbackURL()},
 		// GitHub installs and signs in in one step (ConnectURL), and then uses the callback address instead of a setup address.
-		"request_oauth_on_install": true, "public": everyone,
+		"request_oauth_on_install": true, "public": true,
 		"hook_attributes": map[string]any{"url": s.cfg.HTTP.PublicBaseURL, "active": false},
 		// Administration makes a person's config repository (ProvisionConfigRepo).
 		"default_permissions": map[string]string{"contents": "write", "administration": "write", "metadata": "read"},
@@ -167,7 +160,7 @@ func (s *Service) StartApp(ctx context.Context, session, organization string, ev
 		credentials.Hash(state), credentials.Hash(session), s.now().Add(appSetupLifetime)); err != nil {
 		return AppSetup{}, err
 	}
-	return AppSetup{URL: host + page + "?" + url.Values{"state": {state}}.Encode(), Manifest: string(manifest)}, nil
+	return AppSetup{URL: host + "/settings/apps/new?" + url.Values{"state": {state}}.Encode(), Manifest: string(manifest)}, nil
 }
 
 // FinishApp uses the state up, whatever comes after it, and stores the app GitHub made. No error holds the code or a secret.

@@ -71841,29 +71841,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [],
-                "properties": {
-                  "organization": {
-                    "type": "string",
-                    "maxLength": 39,
-                    "description": "The organization that owns the app; empty for the admin's own GitHub account."
-                  },
-                  "everyone": {
-                    "type": "boolean",
-                    "description": "Other GitHub accounts can install it too. Otherwise only the account that owns it can."
-                  }
-                }
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Result in a data envelope.",
