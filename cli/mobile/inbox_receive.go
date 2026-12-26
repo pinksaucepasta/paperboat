@@ -24,7 +24,7 @@ import (
 // Receiving files on the device. A device never listens: a send to it is held on the sender's machine, and while a
 // session is open the device asks the server what waits for it and collects each delivery from the holding machine
 // with the laptop Inbox's own downloader (inbox.Run: resumable, digest-checked, written to a temp file in the Inbox and
-// renamed into place, a folder unpacked and renamed into place whole, names cleaned as on the laptop). Listing every 20 s also keeps the device "online" for senders.
+// renamed into place, a folder unpacked and renamed into place whole, names cleaned as on the laptop). A nudge lists at once (accountEvents).
 
 const (
 	deliveryPoll          = 20 * time.Second
@@ -49,11 +49,12 @@ type receiver struct {
 	done   chan struct{}
 	active atomic.Int32
 	look   chan chan struct{} // push.wake: list now, and close this once what waits is being collected
+	now    chan struct{}      // one token (nudge): list now
 }
 
 func (c *Core) startReceiving(s *session) *receiver {
 	ctx, cancel := context.WithCancel(c.lifetime)
-	r := &receiver{cancel: cancel, done: make(chan struct{}), look: make(chan chan struct{})}
+	r := &receiver{cancel: cancel, done: make(chan struct{}), look: make(chan chan struct{}), now: make(chan struct{}, 1)}
 	go func() {
 		defer close(r.done)
 		c.receiveLoop(ctx, r, func(ctx context.Context) ([]api.AppDelivery, error) { return c.listDeliveries(ctx, s) },
@@ -71,6 +72,17 @@ func (r *receiver) stop() {
 	select {
 	case <-r.done:
 	case <-time.After(receiveStopBudget):
+	}
+}
+
+// nudge lists what waits now: the account wait said something moved, or the app's presence changed. A nil r is fine.
+func (r *receiver) nudge() {
+	if r == nil {
+		return
+	}
+	select {
+	case r.now <- struct{}{}:
+	default:
 	}
 }
 
@@ -206,13 +218,19 @@ func (c *Core) receiveLoop(ctx context.Context, r *receiver, list func(context.C
 		if len(waiting) > 0 {
 			next = ended
 		}
+		pause := wait
+		// Off screen with the VPN on the account wait says when a file waits: listing is only the safety net then.
+		if shown, online := c.presence(); err == nil && len(deliveries) == 0 && !shown && online {
+			pause = deliveryPollMax
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-next:
+		case <-r.now:
 		case done := <-r.look:
 			looked, wait = append(looked, done), wakeRetry // a phone just woken may need a moment to reach the server
-		case <-time.After(wait):
+		case <-time.After(pause):
 		}
 	}
 }

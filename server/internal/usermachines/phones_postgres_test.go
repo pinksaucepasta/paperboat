@@ -33,6 +33,9 @@ func TestPhonesAreInTheMachineListPostgres(t *testing.T) {
 		label, seen, _ := strings.Cut(set, "|")
 		exec(`UPDATE paperboat.phones SET name=`+label+` WHERE id=$1`, id(name))
 		exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=`+seen+` WHERE id=$1`, "app_pg_"+name+"_"+f.suffix)
+		if name == "open" { // it holds the account wait; the others were last used and then closed
+			exec(`UPDATE paperboat.phones SET seen_at=now() WHERE id=$1`, id(name))
+		}
 	}
 	walk := func(opts InventoryOptions) (ids []string, total int) {
 		t.Helper()

@@ -50,6 +50,8 @@ type PhoneDevice struct {
 	AppVersion string `json:"app_version,omitempty"`
 	// PushAddress is where the server wakes the closed app (phonewake); only reported, never shown.
 	PushAddress string `json:"push_address,omitempty"`
+	// Offline is the app's goodbye (PhoneGoodbye): it carries nothing else.
+	Offline bool `json:"offline,omitempty"`
 }
 
 // signedInPhone joins a phone p to its current sign-in s. The phone's machine id names it; only s gives it access.
@@ -83,23 +85,27 @@ func (s *Service) phoneField(ctx context.Context, query string, args ...any) (st
 	return value, err
 }
 
-// phoneSeen is the last use after which a phone counts as online.
-func (s *Service) phoneSeen() time.Time { return s.now().UTC().Add(-appOnlineWindow) }
+// phoneOnline: a phone is online as a computer is (migration 796): a server process holds its account wait, or did a
+// moment ago, until the offline sweep. The open app holds that wait, and so does the app off screen while its VPN is on.
+const phoneOnline = `(p.presence_server IS NOT NULL OR p.seen_at IS NOT NULL)`
 
-// phones reads the user's signed-in phones among ids as machines; seen decides which are online (phoneSeen, so
-// seen+appOnlineWindow is now).
-func phones(ctx context.Context, tx *db.Tx, userID string, ids []string, seen time.Time) ([]UserMachine, error) {
+// phoneGoodbyeGrace is how long a phone that said goodbye still reads as online: a short switch to another app comes
+// back within it and changes nothing.
+const phoneGoodbyeGrace = 5 * time.Second
+
+// phones reads the user's signed-in phones among ids as machines; late is collectWithin ago.
+func phones(ctx context.Context, tx *db.Tx, userID string, ids []string, late time.Time) ([]UserMachine, error) {
 	if auth.ScopedToken(ctx).Valid {
 		return nil, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT p.id,p.name,p.os,coalesce(s.last_used_at>$3,false),s.last_used_at,s.approved_at,
+	rows, err := tx.Query(ctx, `SELECT p.id,p.name,p.os,`+phoneOnline+`,s.last_used_at,s.approved_at,
  coalesce(p.model,''),coalesce(p.os_version,''),coalesce(p.app_version,''),coalesce(w.files,0),coalesce(w.bytes,0),coalesce(w.machines,''),coalesce(w.waiting,'[]'),
  coalesce((SELECT json_agg(t.tag ORDER BY t.tag) FROM workspace_policy_tags t JOIN workspace_policies o ON o.id=t.policy_id WHERE o.owner_account=p.user_id AND t.machine_id=p.id),'[]'),p.device_type_override FROM`+signedInPhone+`
  LEFT JOIN LATERAL (SELECT sum(d.file_count)::bigint AS files,sum(d.total_bytes)::bigint AS bytes,string_agg(DISTINCT m.alias,',') AS machines,
    json_agg(json_build_object('id',d.id,'machine_id',m.id,'machine_name',m.alias,'file_count',d.file_count,'total_bytes',d.total_bytes,'expires_at',d.expires_at,'machine_online',m.online,
-    'overdue',coalesce(d.kept_at<$4 AND (d.collected_at IS NULL OR NOT coalesce(s.last_used_at>$3,false)),false)) ORDER BY d.created_at,d.id) AS waiting
+    'overdue',coalesce(d.kept_at<$3 AND (d.collected_at IS NULL OR NOT `+phoneOnline+`),false)) ORDER BY d.created_at,d.id) AS waiting
   FROM phone_deliveries d JOIN user_machines m ON m.id=d.source_machine_id WHERE d.phone_id=p.id AND d.expires_at>now() AND `+appDeliveryAllowed+`) w ON true
- WHERE p.user_id=$1 AND p.id=ANY($2::text[])`, userID, ids, seen, seen.Add(appOnlineWindow-collectWithin))
+ WHERE p.user_id=$1 AND p.id=ANY($2::text[])`, userID, ids, late)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +154,7 @@ func phones(ctx context.Context, tx *db.Tx, userID string, ids []string, seen ti
 func (s *Service) Phone(ctx context.Context, userID, machineID string) (UserMachine, error) {
 	var found []UserMachine
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
-		found, err = phones(ctx, tx, userID, []string{machineID}, s.phoneSeen())
+		found, err = phones(ctx, tx, userID, []string{machineID}, s.now().UTC().Add(-collectWithin))
 		return err
 	})
 	if err != nil {
@@ -172,6 +178,12 @@ var (
 // it; nothing is decided by it. A report without a push address keeps the one before: the app reports as it starts, and
 // learns its address later.
 func (s *Service) SetPhoneDevice(ctx context.Context, userID, session, machineID string, device PhoneDevice) error {
+	if device.Offline {
+		if device != (PhoneDevice{Offline: true}) {
+			return ErrInvalidPhoneDevice
+		}
+		return s.phoneGoodbye(ctx, userID, session, machineID)
+	}
 	for _, field := range []*string{&device.Model, &device.OSVersion, &device.AppVersion} {
 		*field = strings.TrimSpace(*field)
 		if len(*field) > maxPhoneDeviceField || !utf8.ValidString(*field) || strings.IndexFunc(*field, unicode.IsControl) >= 0 {
@@ -183,6 +195,13 @@ func (s *Service) SetPhoneDevice(ctx context.Context, userID, session, machineID
 	}
 	return s.updatePhone(ctx, `UPDATE phones SET model=nullif($3,''),os_version=nullif($4,''),app_version=nullif($5,''),push_address=coalesce(nullif($7,''),push_address)
  WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2 AND s.id=$6)`, machineID, userID, device.Model, device.OSVersion, device.AppVersion, session, device.PushAddress)
+}
+
+// phoneGoodbye: the app left the screen with its VPN off. The offline sweep takes the phone phoneGoodbyeGrace from now,
+// unless its wait comes back first.
+func (s *Service) phoneGoodbye(ctx context.Context, userID, session, machineID string) error {
+	return s.updatePhone(ctx, `UPDATE phones SET presence_server=NULL,seen_at=CASE WHEN presence_server IS NULL AND seen_at IS NULL THEN NULL ELSE $4::timestamptz END
+ WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2 AND s.id=$3)`, machineID, userID, session, s.now().UTC().Add(phoneGoodbyeGrace-s.policy.OfflineAfter))
 }
 
 func (s *Service) RenamePhone(ctx context.Context, userID, machineID, name string, maxBytes int) (UserMachine, error) {

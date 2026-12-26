@@ -31,7 +31,7 @@ func (s *Service) Summary(ctx context.Context, account string) (MachineSummary, 
 	rows, err := s.db.SQL().QueryContext(ctx, with+`SELECT
  m.state,
  CASE WHEN NOT machine_details_visible($1,m.id) THEN '' WHEN m.platform='darwin' THEN 'macos' ELSE m.platform END,count(*)`+predicate+` GROUP BY 1,2
- UNION ALL SELECT CASE WHEN s.last_used_at>$11 THEN 'online' ELSE 'offline' END,p.os,count(*)`+phoneFilter("$11")+` GROUP BY 1,2`, append(args, s.phoneSeen())...)
+ UNION ALL SELECT CASE WHEN `+phoneOnline+` THEN 'online' ELSE 'offline' END,p.os,count(*)`+phoneFilter+` GROUP BY 1,2`, args...)
 	if err != nil {
 		return MachineSummary{}, err
 	}

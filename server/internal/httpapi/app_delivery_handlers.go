@@ -21,7 +21,7 @@ func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 		return requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, h)))
 	}
 	// An app says what it runs on; only for itself.
-	mux.Handle("PUT /v1/apps/{app_id}/device", connect(appSetDevice(opts.Machines)))
+	mux.Handle("PUT /v1/apps/{app_id}/device", connect(appSetDevice(opts.Machines, presenceOf(opts))))
 	mux.Handle("POST /v1/apps/{app_id}/file-transfer-descriptor", connect(appSendDescriptor(opts.Machines)))
 	// The console sends to an app through its own terminal connection: only a browser sign-in may hold one.
 	mux.Handle("POST /v1/apps/{app_id}/deliveries", requireAuth(opts.Auth, requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, appBrowserDelivery(opts.Machines)))))
@@ -43,7 +43,15 @@ func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 	}
 }
 
-func appSetDevice(service *usermachines.Service) http.HandlerFunc {
+// presenceOf is nil, not a nil pointer in an interface, on a server without the runtime repository.
+func presenceOf(opts Options) accountPresence {
+	if opts.MeteringRepo == nil {
+		return nil
+	}
+	return opts.MeteringRepo
+}
+
+func appSetDevice(service *usermachines.Service, presence accountPresence) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
 		if !ok || p.Client == nil {
@@ -54,6 +62,9 @@ func appSetDevice(service *usermachines.Service) http.HandlerFunc {
 		var body usermachines.PhoneDevice
 		if !decodeStrictJSON(w, r, &body) {
 			return
+		}
+		if body.Offline && presence != nil {
+			presence.ForgetPresence(p.Client.SessionID)
 		}
 		switch err := service.SetPhoneDevice(r.Context(), p.User.ID, p.Client.SessionID, r.PathValue("app_id"), body); {
 		case err == nil:
