@@ -223,6 +223,7 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
               <span key="m" className="wrap-anywhere text-destructive">
                 {m.backup.message}
               </span>,
+              true,
             ],
             m.storage_folder !== undefined && [
               "Folder to back up files",

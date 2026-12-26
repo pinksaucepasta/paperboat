@@ -62,11 +62,12 @@ export function RecordHeader({
             <Skeleton className="my-0.5 h-4 w-72 max-w-full" />
           ) : (
             shown.map((fact, index) => (
-              // The dot is part of the fact's text, so on a wrapped fact it follows the last word.
-              <span key={index} className="min-w-0 wrap-anywhere">
-                {fact}
+              <span key={index} className="flex min-w-0 max-w-full items-center">
+                <span className="min-w-0 truncate" title={typeof fact === "string" ? fact : undefined}>
+                  {fact}
+                </span>
                 {index < shown.length - 1 && (
-                  <span aria-hidden className="ml-2">
+                  <span aria-hidden className="ml-2 shrink-0">
                     ·
                   </span>
                 )}
@@ -162,21 +163,16 @@ export const Copied = ({ value }: { value: string }) => (
   <CopyText value={value} title={value} className={`font-mono text-code ${copyShown}`} />
 )
 
-export type Fact = [label: string, value: React.ReactNode] | false | undefined | null
+export type Fact = [label: string, value: React.ReactNode, sentence?: boolean] | false | undefined | null
 
 /** Label and value rows of one record, two columns on a wide screen unless they stand in a dialog (`single`). */
 export function Facts({ rows, single }: { rows: Fact[]; single?: boolean }) {
   return (
-    <dl
-      className={cn(
-        "grid border-t border-divider max-sm:[&_time]:whitespace-normal",
-        !single && "sm:grid-cols-2 sm:gap-x-10",
-      )}
-    >
+    <dl className={cn("grid border-t border-divider", !single && "sm:grid-cols-2 sm:gap-x-10")}>
       {rows.map(
         (row) =>
           row && (
-            <Detail key={row[0]} label={row[0]}>
+            <Detail key={row[0]} label={row[0]} sentence={row[2]}>
               {row[1]}
             </Detail>
           ),

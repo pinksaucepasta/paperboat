@@ -170,7 +170,9 @@ function ReportDialog({ report: r, close }: { report: Report; close: () => void 
     <Dialog open onOpenChange={(next) => !next && close()}>
       <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-lg" data-report={r.id}>
         <DialogHeader>
-          <DialogTitle className="wrap-anywhere">{r.hostname}</DialogTitle>
+          <DialogTitle className="truncate" title={r.hostname}>
+            {r.hostname}
+          </DialogTitle>
         </DialogHeader>
         {r.details && <p className="text-sm wrap-anywhere whitespace-pre-wrap">{r.details}</p>}
         <Facts
@@ -186,9 +188,10 @@ function ReportDialog({ report: r, close }: { report: Report; close: () => void 
             Boolean(r.triaged_at) && ["Decided", <Time key="d" iso={r.triaged_at!} />],
             Boolean(r.triage_note) && [
               "Note",
-              <span key="n" className="wrap-anywhere whitespace-normal">
+              <span key="n" className="wrap-anywhere">
                 {r.triage_note}
               </span>,
+              true,
             ],
           ]}
         />

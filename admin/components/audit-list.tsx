@@ -140,17 +140,19 @@ function EventDialog({ event: e, close }: { event: AuditEvent; close: () => void
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-lg" data-audit-event={e.id}>
         <DialogHeader>
-          <DialogTitle className="wrap-anywhere">{sentence(e)}</DialogTitle>
+          <DialogTitle className="truncate" title={sentence(e)}>
+            {sentence(e)}
+          </DialogTitle>
         </DialogHeader>
         <Facts
           single
           rows={[
             ["Who", <ActorLabel key="w" event={e} withEmail />],
             ["When", <Time key="t" iso={e.occurred_at} />],
-            e.result === "denied" && ["Result", "Refused, nothing changed"],
-            e.result === "failed" && ["Result", "Failed. Check whether it changed."],
-            why(e) !== "" && ["Reason", why(e)],
-            Boolean(e.note) && ["Internal note", e.note],
+            e.result === "denied" && ["Result", "Refused, nothing changed", true],
+            e.result === "failed" && ["Result", "Failed. Check whether it changed.", true],
+            why(e) !== "" && ["Reason", why(e), true],
+            Boolean(e.note) && ["Internal note", e.note, true],
             Boolean(e.target.id) && ["About", <TargetName key="a" target={e.target} />],
             ...(e.targets ?? []).map((target): [string, React.ReactNode] => [
               fieldName(target.kind),
@@ -177,14 +179,21 @@ function EventDialog({ event: e, close }: { event: AuditEvent; close: () => void
                 <th>After</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-divider [&_td]:py-2 [&_td]:pr-3 [&_td]:align-top [&_td]:wrap-anywhere">
-              {e.changes?.map((change) => (
-                <tr key={change.field}>
-                  <td>{fieldName(change.field)}</td>
-                  <td className="text-muted-foreground">{value(change.before)}</td>
-                  <td>{value(change.after)}</td>
-                </tr>
-              ))}
+            <tbody className="divide-y divide-divider [&_td]:truncate [&_td]:py-2 [&_td]:pr-3 [&_td]:align-top">
+              {e.changes?.map((change) => {
+                const field = fieldName(change.field)
+                const before = value(change.before)
+                const after = value(change.after)
+                return (
+                  <tr key={change.field}>
+                    <td title={field}>{field}</td>
+                    <td className="text-muted-foreground" title={before}>
+                      {before}
+                    </td>
+                    <td title={after}>{after}</td>
+                  </tr>
+                )
+              })}
             </tbody>
           </ListTable>
         )}
