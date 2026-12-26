@@ -157,7 +157,6 @@ function ElsewhereList({ items }: { items: Elsewhere[] }) {
               each.version,
               each.size_bytes !== undefined && formatBytes(each.size_bytes),
               each.connections !== undefined && `${each.connections} connections`,
-              "looked after by whoever runs it",
             ]
               .filter(Boolean)
               .join(", ")}

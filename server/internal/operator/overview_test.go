@@ -28,6 +28,7 @@ func TestOverviewCountsWhatTheListsShowOnPostgres(t *testing.T) {
  VALUES('relay_'||$1::text,(now() AT TIME ZONE 'UTC')::date,30,12),('relay_'||$1::text,(now() AT TIME ZONE 'UTC')::date-40,1000,1000),
        ('edge_'||$1::text,(now() AT TIME ZONE 'UTC')::date,20,5),('own_'||$1::text,(now() AT TIME ZONE 'UTC')::date,500,500)`, x)
 		// Migration 1090 triggers count direct bandwidth growth into traffic_hourly, skipping relay rows and unpacking.
+		exec(`SET LOCAL session_replication_role = origin`) // the fixtures above run without triggers
 		hourStart := time.Now().UTC().Truncate(time.Hour)
 		exec(`SELECT paperboat.record_bandwidth('direct:'||$1::text,'personal:usr_1'||$1::text,'ssh','r1','r1','','m1','m1','direct','none','','',100,40,$2,$3,'')`, x, hourStart, hourStart.Add(time.Minute))
 		exec(`SELECT paperboat.record_bandwidth('direct:'||$1::text,'personal:usr_1'||$1::text,'ssh','r1','r1','','m1','m1','direct','none','','',160,60,$2,$3,'')`, x, hourStart, hourStart.Add(2*time.Minute))
