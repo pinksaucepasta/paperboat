@@ -454,7 +454,7 @@ func (c *collection) idle() bool {
 
 // event reports one incoming file in the transfer event's shape; incoming marks it as received, not sent.
 func (c *collection) event(m filetransfer.Manifest, state string, sent int64, message string) {
-	fields := map[string]any{"transferId": m.TransferID, "machineId": c.machineID, "name": m.Basename, "sent": min(sent, m.Size), "size": m.Size, "state": state, "incoming": true}
+	fields := map[string]any{"transferId": m.TransferID, "machineId": c.machineID, "name": m.Basename, "sent": min(sent, m.Size), "size": m.Size, "state": state, "incoming": true, "received": true}
 	if message != "" {
 		fields["message"] = message
 	}

@@ -395,9 +395,14 @@ class FakeCore implements Core {
   /// What the console's Services list holds, for every machine.
   List<PublishedService> services = const [];
 
+  /// Thrown by `services.list` while set.
+  Object? servicesError;
+
   @override
   Future<List<PublishedService>> servicesList(String machineId) async {
     calls.add('services.list $machineId');
+    final error = servicesError;
+    if (error != null) throw error;
     return services;
   }
 
@@ -919,8 +924,13 @@ class FakeCore implements Core {
   @override
   Future<List<FileRequest>> teamRequests() async {
     calls.add('teamInbox.requests');
-    return requests;
+    final answer = requests; // as read now, however late it is given
+    await requestsGate?.future;
+    return answer;
   }
+
+  /// While set, request lists wait for it.
+  Completer<void>? requestsGate;
 
   @override
   Future<void> teamDecide(

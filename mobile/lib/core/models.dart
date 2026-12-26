@@ -1102,6 +1102,7 @@ class Transfer {
     this.phase = TransferPhase.preparing,
     this.message,
     this.incoming = false,
+    this.received = false,
     this.path,
     this.inboxId,
     this.share = false,
@@ -1119,6 +1120,7 @@ class Transfer {
     phase: _named(TransferPhase.values, j['state'], TransferPhase.preparing),
     message: asText(j['message']),
     incoming: j['incoming'] == true,
+    received: j['received'] == true,
     path: ConnectionPath.parse(j['path']),
     inboxId: asText(j['inboxId']),
     share: j['share'] == true,
@@ -1137,8 +1139,11 @@ class Transfer {
   final TransferPhase phase;
   final String? message;
 
-  /// A file this device is receiving from a machine (shown as the Inbox's "Receiving"), not a send.
+  /// Comes to this device, not from it.
   final bool incoming;
+
+  /// A file collected in the background (shown as the Inbox's "Receiving"), not a download the person started.
+  final bool received;
 
   /// How a send is travelling; set on `sending` and `done`.
   final ConnectionPath? path;
