@@ -286,7 +286,8 @@ try {
   })
   await step("Overview: the parts of the service, and numbers that open their lists", async () => {
     await open("/overview")
-    await has("3 open problems")
+    await p.getByRole("button", { name: "Problems, 3 open" }).waitFor()
+    expect((await main().locator("[data-open-problems]").count()) === 0, "overview still has a Problems section")
     await main().locator("[data-regions] li").filter({ hasText: "Europe" }).getByText("1 of 3 not answering").waitFor()
     for (const [figure, value, path] of [
       ["Users", "120", "/users"],
@@ -364,7 +365,8 @@ try {
     p = await signedIn("admin-selfhost")
     try {
       await open("/overview")
-      await has("2 open problems")
+      await p.getByRole("button", { name: "Problems, 2 open" }).waitFor()
+      expect((await main().locator("[data-open-problems]").count()) === 0, "overview still has a Problems section")
       expect((await p.getByRole("tab", { name: "Status page" }).count()) === 0, "a status page")
       expect(
         (await main()

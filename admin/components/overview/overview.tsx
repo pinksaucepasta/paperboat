@@ -6,14 +6,11 @@ import { RecordLink, regionHref } from "@/components/links"
 import { Panel } from "@/components/page"
 import { HoverTip } from "@/components/hover-tip"
 import { StatusDot } from "@/components/status-dot"
-import { LevelDot } from "@/components/problems/level-dot"
-import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ApiError, useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
+import { useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { count, formatBytes, formatCount } from "@/lib/format"
 import { useAllPages } from "@/lib/paging"
 import { serviceParts, type ServicePart } from "@/lib/main-servers"
-import { useOpenProblems } from "@/lib/problems"
 import { cn } from "@/lib/utils"
 
 /** The first page: whether the service works now, and how many there are of everything. Each line opens its page. */
@@ -22,7 +19,6 @@ export function Overview() {
   return (
     <>
       <Numbers />
-      {operate && <NewestProblems />}
       {operate && <Service />}
       {operate && <Regions />}
     </>
@@ -33,57 +29,7 @@ const row = "relative flex min-h-12 items-center gap-3 border-b border-divider p
 /** A link that opens from anywhere on its row. */
 const whole =
   "min-w-0 rounded-sm font-medium outline-none after:absolute after:inset-0 hover:underline focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
-const wholeSentence = `${whole} wrap-anywhere`
 const wholeLine = `${whole} truncate`
-
-const shownProblems = 3
-
-function NewestProblems() {
-  const { open, query } = useOpenProblems()
-  // A server that does not look at its own installation has no list to show.
-  if (query.error instanceof ApiError && query.error.code === "not_on_this_server") return null
-  if (query.isError && !query.data)
-    return <ErrorBlock what="the problems" error={query.error} retry={() => query.refetch()} />
-  return (
-    <Panel title={open?.length ? count(open.length, "open problem", "open problems") : "Problems"}>
-      <ul className="border-t border-divider" data-open-problems={open?.length}>
-        {!open && (
-          <li className={row}>
-            <Skeleton className="h-4 w-72 max-w-full" />
-          </li>
-        )}
-        {open?.slice(0, shownProblems).map((p) => (
-          <li key={p.key} className={row}>
-            <LevelDot tone={p.level} />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <Link href={p.link || "/overview?tab=problems"} className={wholeSentence}>
-                {p.title}
-              </Link>
-              <span className="text-xs wrap-anywhere text-muted-foreground">{p.detail}</span>
-            </span>
-            <span className="shrink-0 text-xs text-muted-foreground max-sm:hidden">
-              <Time iso={new Date(p.since).toISOString()} relative />
-            </span>
-          </li>
-        ))}
-        {open?.length === 0 && (
-          <li className={row}>
-            <StatusDot online />
-            <span className="text-muted-foreground">Nothing is wrong right now.</span>
-          </li>
-        )}
-      </ul>
-      {open && open.length > shownProblems && (
-        <Link
-          href="/overview?tab=problems"
-          className="w-fit rounded-sm text-sm text-muted-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
-        >
-          {open.length - shownProblems} more
-        </Link>
-      )}
-    </Panel>
-  )
-}
 
 type Part = ServicePart
 
