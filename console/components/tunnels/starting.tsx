@@ -3,7 +3,7 @@
 import { CircleNotchIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import { isRouting, isTemporary, tunnelPoll, tunnelQuery } from "@/lib/tunnels"
+import { ended, isRouting, isTemporary, tunnelPoll, tunnelQuery } from "@/lib/tunnels"
 import { useNow } from "@/lib/use-now"
 import { LinkLive } from "@/components/tunnels/link-live"
 import { Button } from "@/components/button"
@@ -34,26 +34,10 @@ export function Starting({
   const now = useNow(1_000)
   const query = useQuery({ ...tunnelQuery(id), refetchInterval: tunnelPoll(1_000, true) })
   const data = query.data && isTemporary(query.data) ? query.data : undefined
-  const failed = data && ["expired", "stopped"].includes(data.lease.state)
+  // A ready tunnel stops polling, so judge its deadline against when it was last read rather than a ticking clock.
+  const failed = data && ended(data, data.lease.state === "ready" ? query.dataUpdatedAt : now)
 
-  if (data && isRouting(data)) {
-    return (
-      <LinkLive
-        title={`${label} is live`}
-        endpoint={data.stable_endpoint}
-        who={whoCanOpen(data)}
-        note={note}
-        waiting={
-          port !== undefined && data.lease.state === "origin_unavailable"
-            ? `Nothing answers on port ${port} on ${machineName} yet. Start your app and reload.`
-            : undefined
-        }
-        onDone={onDone}
-      />
-    )
-  }
-
-  if (failed || query.isError) {
+  if (failed || (query.isError && !(data && isRouting(data)))) {
     return (
       <div className="flex flex-col items-center gap-3 py-4 text-center">
         <WarningCircleIcon weight="fill" className="size-10 text-destructive" />
@@ -69,6 +53,23 @@ export function Starting({
           Close
         </Button>
       </div>
+    )
+  }
+
+  if (data && isRouting(data)) {
+    return (
+      <LinkLive
+        title={`${label} is live`}
+        endpoint={data.stable_endpoint}
+        who={whoCanOpen(data)}
+        note={note}
+        waiting={
+          port !== undefined && data.lease.state === "origin_unavailable"
+            ? `Nothing answers on port ${port} on ${machineName} yet. Start your app.`
+            : undefined
+        }
+        onDone={onDone}
+      />
     )
   }
 

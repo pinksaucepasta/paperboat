@@ -1,17 +1,9 @@
 "use client"
 
 import { HoverTip } from "@/components/hover-tip"
-import { isTemporary, type TemporaryTunnel, type Tunnel } from "@/lib/tunnels"
+import { ended, isTemporary, type TemporaryTunnel, type Tunnel } from "@/lib/tunnels"
 import { formatRelative } from "@/lib/format"
 import { StatusDot } from "@/components/status-dot"
-
-/** Stopped, expired, owner lost (`owner_disconnected` is terminal), past its deadline, or the server says its lease ended. */
-export const ended = ({ lease, expires_at }: TemporaryTunnel, now: number) =>
-  lease.endpoint_state === "ended" ||
-  lease.state === "expired" ||
-  lease.state === "stopped" ||
-  lease.state === "owner_disconnected" ||
-  Date.parse(expires_at ?? lease.deadline) < now
 
 /** Whether a tunnel ended by itself, or a temporary one was stopped. */
 export const isOver = (tunnel: Tunnel, now: number) =>
