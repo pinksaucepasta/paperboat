@@ -226,6 +226,16 @@ func (c pagingClient) ListReposPage(ctx context.Context, token string, _, _ int,
 	return repositories, 0, err
 }
 
+func (c pagingClient) GetRepoByID(ctx context.Context, token, id string) (Repo, error) {
+	repositories, err := c.ListRepos(ctx, token)
+	for _, repository := range repositories {
+		if repository.ID == id {
+			return repository, nil
+		}
+	}
+	return Repo{}, errors.Join(err, ErrRepoNotFound)
+}
+
 // The server gets its GitHub App, and loses it again: whoever connected before is told, sees why nothing syncs, and connects
 // the same account the new way. The stored credential is replaced, and repositories and assignments stay as they were.
 func TestConnectionsFollowTheServersWayToGitHub(t *testing.T) {
@@ -268,6 +278,7 @@ func TestConnectionsFollowTheServersWayToGitHub(t *testing.T) {
 	client := &FakeClient{User: GitHubUser{ID: number, Login: "ana"}, Repos: map[string]Repo{
 		"ana/dotfiles": {ID: "101", Owner: "ana", Name: "dotfiles", Private: true, DefaultBranch: "main", CloneURL: "https://git.example.test/ana/dotfiles.git"}}}
 	service := NewService(store, audit.NewWriter(store), pagingClient{client}, cfg)
+	service.scoper = &fixedScoper{token: "scoped"}
 	service.UseStoredApp(gitHub.Client())
 
 	accessToken := accessTokenPrefix + strings.Repeat("x", 60)
@@ -304,7 +315,7 @@ func TestConnectionsFollowTheServersWayToGitHub(t *testing.T) {
 		if err != nil || len(status.Accounts) != 1 || status.Accounts[0].SignInChanged != want || status.Accounts[0].ReconnectRequired != want {
 			t.Fatalf("%s: %+v %v", when, status.Accounts, err)
 		}
-		if _, err := service.IssueUserRepositoryAccess(ctx, person, accountText(number), "101", "read"); want && !errors.Is(err, ErrRepositoryUnreachable) {
+		if _, err := service.IssueUserRepositoryAccess(ctx, person, accountText(number), "101", "read"); want && !errors.Is(err, ErrRepositoryUnreachable) || !want && err != nil {
 			t.Fatalf("%s: a machine got %v", when, err)
 		}
 	}
