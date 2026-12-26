@@ -62,8 +62,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
-import { Input } from "@/components/input"
-import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
+import { TitleInPlace } from "@/components/in-place"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ListSkeleton } from "@/components/skeletons"
 import {
@@ -265,63 +264,20 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   )
 }
 
-/** The team's name; an owner or admin edits it in place, like a machine's (machine-identity.tsx). */
+/** The team's name; an owner or admin edits it in place. */
 function TeamTitle({ team, canRename }: { team: Team; canRename: boolean }) {
-  const [editing, setEditing] = useShellState<boolean>("team/team-members.tsx:editing")
-  if (editing && canRename) return <TeamTitleEditor team={team} onDone={() => setEditing(false)} />
-  return (
-    <div className="group/title flex min-w-0 items-center gap-1">
-      <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">
-        {team.display_name || team.team_id}
-      </h1>
-      {canRename && <EditPencil label="Edit name" returned={editing === false} onClick={() => setEditing(true)} />}
-    </div>
-  )
-}
-
-function TeamTitleEditor({ team, onDone }: { team: Team; onDone: () => void }) {
   const refresh = useRefreshTeam(team.team_id)
   const queryClient = useQueryClient()
-  const current = team.display_name || team.team_id
-  const [name, setName] = useShellState("team/team-members.tsx:name", current)
-  const next = name.trim()
-  const rename = useMutation({
-    mutationFn: () => teamAction(team, "rename", { name: next }),
-    onSuccess: async () => {
-      await refresh()
-      await queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
-      onDone()
-    },
-  })
   return (
-    <form
-      className="flex min-w-0 flex-col gap-1"
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (next === current) onDone()
-        else if (next) rename.mutate()
+    <TitleInPlace
+      name={team.display_name || team.team_id}
+      canEdit={canRename}
+      save={async (name) => {
+        await teamAction(team, "rename", { name })
+        await refresh()
+        await queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
       }}
-      onKeyDown={(event) => event.key === "Escape" && !rename.isPending && onDone()}
-    >
-      <div className="flex min-w-0 items-center gap-1">
-        <Input
-          autoFocus
-          aria-label="Team name"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          size={Math.max(name.length, 4)}
-          className={`${inPlaceInput} font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <InPlaceButtons pending={rename.isPending} invalid={!next} onCancel={onDone} />
-      </div>
-      {rename.isError && (
-        <p className="text-xs text-destructive">
-          <ErrorMessage error={rename.error} />
-        </p>
-      )}
-    </form>
+    />
   )
 }
 

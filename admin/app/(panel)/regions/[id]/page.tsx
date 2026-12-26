@@ -8,7 +8,7 @@ import { useState } from "react"
 import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { NeedsAttention, Page, Panel, RecordHeader } from "@/components/page"
-import { regionActions, type Region } from "@/components/regions/dialogs"
+import { RegionTitle, regionActions, type Region } from "@/components/regions/dialogs"
 import { NodeLoad } from "@/components/regions/node-load"
 import { useSelfhost, useSelfhostServers } from "@/components/regions/selfhost"
 import { RemoveDialog, serverActions } from "@/components/regions/server-actions"
@@ -64,10 +64,13 @@ export default function RegionPage() {
       ) : (
         <>
           <RecordHeader
-            title={region?.display_name}
+            title={region && <RegionTitle region={region} />}
             facts={
               region
                 ? [
+                    <>
+                      Region ID <span className="font-mono">{region.id}</span>
+                    </>,
                     count(region.servers, "node", "nodes"),
                     count(region.machines, "machine", "machines"),
                     `${formatBytes(region.bytes_month)} this month`,

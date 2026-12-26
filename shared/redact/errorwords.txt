@@ -3927,6 +3927,7 @@ login_key
 login_lifetime
 login_not_allowed
 login_origin
+login_refused
 login_rotate_before
 login_user
 logon
@@ -5008,6 +5009,7 @@ overwrite
 own
 own_accounts
 own_domain
+own_keys
 own_machines
 own_nodes_behind
 owned
@@ -6689,7 +6691,6 @@ revert
 review
 review_required
 review_revision
-reviewed
 revision
 revision_conflict
 revocable

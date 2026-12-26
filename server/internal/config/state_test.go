@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func loadState(t *testing.T, env map[string]string) (Config, error) {
@@ -196,5 +197,45 @@ func TestStateDirectoryKeyRingsAndMintKeyID(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(empty, "mint_signing_keys")); !os.IsNotExist(err) {
 		t.Fatal("a broken mint key file was written")
+	}
+}
+
+// An emergency run needs new keys beside the old ones; the server that made its keys makes those too.
+func TestServerReplacesTheKeysItMade(t *testing.T) {
+	dir := stateDir(t)
+	env := map[string]string{"PAPERBOAT_STATE_DIRECTORY": dir}
+	load := func() Config {
+		t.Helper()
+		cfg, err := loadState(t, env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	before := load()
+	for range 2 { // a second try changes nothing more
+		if err := before.AddKeys(time.Date(2026, 12, 26, 8, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	both := load()
+	ring := strings.Split(both.Secrets.EncryptionKey, ",")
+	if len(both.Secrets.SessionKeys) != 2 || both.Secrets.SessionKeys[1] != before.Secrets.SessionKeys[0] || len(ring) != 2 || ring[1] != before.Secrets.EncryptionKey ||
+		len(both.Secrets.MintSigningKeys) != 2 || both.Secrets.MintSigningKeys[1] != before.Secrets.MintSigningKeys[0] || both.CLIAuth.MintActiveKeyID != "key-20261226-080000" {
+		t.Fatal("the new keys are not in use beside the old ones")
+	}
+	if err := both.DropOldKeys(); err != nil {
+		t.Fatal(err)
+	}
+	after := load()
+	if after.Secrets.EncryptionKey != ring[0] || !reflect.DeepEqual(after.Secrets.SessionKeys, both.Secrets.SessionKeys[:1]) || !reflect.DeepEqual(after.Secrets.MintSigningKeys, both.Secrets.MintSigningKeys[:1]) {
+		t.Fatal("an old key stayed, or a new one went")
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".new-*")); len(left) != 0 {
+		t.Fatalf("temporary files left: %v", left)
+	}
+	env["PAPERBOAT_SESSION_KEYS"] = "given-session-key"
+	if given := load(); given.ReplaceableKeys() || given.AddKeys(time.Now()) == nil {
+		t.Fatal("a server that was given a key replaced its keys")
 	}
 }

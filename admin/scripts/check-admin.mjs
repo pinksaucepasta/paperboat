@@ -869,6 +869,25 @@ try {
     await open("/settings?tab=emergency")
     await has("Tell customers")
   })
+  await step("emergency: a server that made its keys makes the new ones, and takes the old ones away", async () => {
+    const emergency = fixture.world("admin").emergency
+    Object.assign(emergency, { ready: false, own: true, run: undefined })
+    await open("/settings?tab=emergency")
+    await button("Make new keys")
+    await dialog().getByLabel("6-digit code").fill("123456")
+    await shot("admin-emergency-make-keys")
+    await dialog().getByRole("button", { name: "Make new keys" }).click()
+    await gone()
+    const made = sentLast()
+    expect(made.path === "/v1/admin/breakglass/keys" && made.body.totp_code === "123456", JSON.stringify(made))
+    emergency.run = emergencyRun("done", true)
+    await open("/settings?tab=emergency")
+    await button("Remove")
+    await dialog().getByRole("button", { name: "Remove" }).click()
+    await gone()
+    expect(sentLast().path === "/v1/admin/breakglass/keys/drop-old", JSON.stringify(sentLast()))
+    Object.assign(emergency, { ready: false, own: false, run: undefined })
+  })
 
   await step(
     "three plans and their extras, one row each; each opens, and what it includes and costs can change; nothing of it on a server that sells nothing",

@@ -52,6 +52,7 @@ func (c *Config) loadGeneratedSecrets() error {
 	}
 	def := Default()
 	cert := &c.Certificates
+	made := map[string]bool{}
 	if err := checkMasterKeySwitch(dir, *cert); err != nil {
 		return err
 	}
@@ -68,7 +69,12 @@ func (c *Config) loadGeneratedSecrets() error {
 				k, err := randomKey()
 				return c.CLIAuth.MintActiveKeyID + ":" + k, err
 			},
-			func(v string) { c.Secrets.MintSigningKeys = splitCSV(strings.ReplaceAll(v, "\n", ",")) }},
+			func(v string) {
+				c.Secrets.MintSigningKeys = splitCSV(strings.ReplaceAll(v, "\n", ","))
+				if c.CLIAuth.MintActiveKeyID == def.CLIAuth.MintActiveKeyID { // no key was named: the first one signs
+					c.CLIAuth.MintActiveKeyID, _, _ = strings.Cut(c.Secrets.MintSigningKeys[0], ":")
+				}
+			}},
 		{"edge_control_credential", c.Secrets.EdgeControlCredential == "", randomKey,
 			func(v string) { c.Secrets.EdgeControlCredential = v }},
 		{"acme_account_key", cert.Enabled && cert.AccountKeyReference == "", acmeAccountKey,
@@ -86,7 +92,9 @@ func (c *Config) loadGeneratedSecrets() error {
 			return err
 		}
 		s.assign(v)
+		made[s.file] = true
 	}
+	c.replaceableKeys = made["session_keys"] && made["encryption_key"] && made["mint_signing_keys"]
 	// A key another process just linked may not be durable yet; sealed data must never depend on a lost entry.
 	return syncDir(dir)
 }

@@ -707,6 +707,10 @@ func TestVaultUnlockWithTheWrongPasswordSaysSo(t *testing.T) {
 	if !errors.Is(got, environmente2ee.ErrVaultUnlock) || !strings.Contains(got.Error(), "pb env recover") {
 		t.Fatalf("wrong password = %v, want password guidance", got)
 	}
+	// A wrong password is the person's to mend: not a bug of pb, and nothing changed.
+	if kind := classifyCommandFailure(got).kind; kind != commandRejected {
+		t.Fatalf("wrong password classified as %v", kind)
+	}
 	mixed := errors.Join(environmente2ee.ErrVaultUnlock, syscall.EIO)
 	if vaultCredentialCommandError(mixed) != mixed {
 		t.Fatal("an I/O failure was reported as a wrong password")

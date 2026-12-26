@@ -199,7 +199,13 @@ func (c *Client) AcceptConfigConsent(ctx context.Context, machineID, warningRevi
 // details when rendering its local status line.
 type ConfigSyncStatus struct {
 	State        string                       `json:"state"`
+	Policy       ConfigSyncPolicy             `json:"policy"`
 	Environments []ConfigSyncEnvironmentState `json:"environments"`
+}
+
+// ConfigSyncPolicy is what the server's operator allows: "disabled" is off for everyone on it.
+type ConfigSyncPolicy struct {
+	Mode string `json:"mode"`
 }
 
 type ConfigSyncEnvironmentState struct {
@@ -255,7 +261,7 @@ func (c *Client) ConfigSyncStatus(ctx context.Context) (ConfigSyncStatus, error)
 			return ConfigSyncStatus{}, err
 		}
 		if page == 0 {
-			out.State = current.State
+			out.State, out.Policy = current.State, current.Policy
 		}
 		out.Environments = append(out.Environments, current.Environments...)
 		if current.Pagination == nil || current.Pagination.NextOffset == nil {

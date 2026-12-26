@@ -8523,6 +8523,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/breakglass/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the next keys
+         * @description A server that made its keys itself puts a new one beside each old one and starts again with them. Refused (409) on a server that was given its keys, and while servers are updated or a run is running.
+         */
+        post: operations["post_v1_admin_breakglass_keys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/breakglass/keys/drop-old": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the old keys
+         * @description Removes the keys a finished run replaced and starts the server again without them. Refused (409) until such a run is done and no stored secret needs an old key.
+         */
+        post: operations["post_v1_admin_breakglass_keys_drop_old"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/breakglass/runs": {
         parameters: {
             query?: never;
@@ -14314,6 +14354,8 @@ export interface components {
             client_update_floor_now: string;
             checks: components["schemas"]["BreakGlassCheck"][];
             third_party_checklist: components["schemas"]["BreakGlassProvider"][];
+            /** @description The server makes the next keys itself (POST /v1/admin/breakglass/keys). */
+            own_keys: boolean;
         };
         BreakGlassStage: {
             /** @enum {string} */
@@ -38531,6 +38573,104 @@ export interface operations {
             };
             /** @description Operator session or capability required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Break-glass unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    post_v1_admin_breakglass_keys: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                "Operator-Target": string;
+                /** @description Opaque incident, ticket, or change reference; do not send prose or secrets. */
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description A current six-digit authenticator code; spent by this request. */
+                    totp_code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Made; the server starts again with them. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The authenticator code is wrong */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The server was given its keys, servers are being updated, or a run is running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Break-glass unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    post_v1_admin_breakglass_keys_drop_old: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                "Operator-Target": string;
+                /** @description Opaque incident, ticket, or change reference; do not send prose or secrets. */
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed; the server starts again without them. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The old keys are still needed, servers are being updated, or a run is running */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

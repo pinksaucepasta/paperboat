@@ -1,6 +1,5 @@
 "use client"
 
-import { CheckIcon, CircleNotchIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
 import { useOwnerName } from "@/lib/api"
 import { addressTips, phoneAddress } from "@/lib/machine-addresses"
@@ -15,9 +14,7 @@ import { InfoTip } from "@/components/info-tip"
 import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
-import { Input } from "@/components/input"
-import { ErrorMessage } from "@/components/error-reference"
-import { PageTitle } from "@/components/page-main"
+import { TitleInPlace } from "@/components/in-place"
 
 function Details({ children }: { children: React.ReactNode }) {
   return (
@@ -104,82 +101,22 @@ export function PhonePage({ phone }: { phone: PhoneMachine }) {
   )
 }
 
-const inPlace =
-  "h-auto rounded-none border-0 border-b border-dashed border-border bg-transparent px-0 shadow-none focus-visible:border-ring focus-visible:ring-0 dark:bg-transparent"
-
 /** The icon, the name (a pencil on hover renames it in place) and the status dot. */
 function PhoneTitle({ phone }: { phone: PhoneMachine }) {
-  const [editing, setEditing] = useShellState("phone-page.tsx:editing", false)
-  const [name, setName] = useShellState("phone-page.tsx:name", phone.alias)
-  const final = name.trim()
-  const save = useRenamePhone(phone, () => setEditing(false))
-  const submit = () => (final === phone.alias ? setEditing(false) : final && save.mutate(final))
-  if (!editing)
-    return (
-      <div className="group/title flex min-w-0 items-center gap-1">
-        <DeviceIcon type={phone.device_type} className="mr-1 size-6" />
-        <PageTitle>{phone.alias}</PageTitle>
+  const save = useRenamePhone(phone)
+  return (
+    <TitleInPlace
+      name={phone.alias}
+      icon={<DeviceIcon type={phone.device_type} className="mr-1 size-6" />}
+      after={
         <PhoneDot
           phone={phone}
           letters={/^[a-z]/.test(phone.alias) ? "small" : undefined}
           className="ml-1.5 text-2xl"
         />
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-label="Rename"
-          onClick={() => {
-            setName(phone.alias)
-            setEditing(true)
-          }}
-          className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-        >
-          <PencilSimpleIcon className="size-4" />
-        </Button>
-      </div>
-    )
-  return (
-    <form
-      className="flex min-w-0 flex-col gap-1"
-      onSubmit={(event) => {
-        event.preventDefault()
-        submit()
-      }}
-      onKeyDown={(event) => event.key === "Escape" && !save.isPending && setEditing(false)}
-    >
-      <div className="flex min-w-0 items-center gap-1">
-        <DeviceIcon type={phone.device_type} className="mr-1 size-6" />
-        <Input
-          autoFocus
-          aria-label="Name"
-          value={name}
-          maxLength={120}
-          onChange={(event) => setName(event.target.value)}
-          aria-invalid={!final}
-          size={Math.max(name.length, 4)}
-          className={`${inPlace} w-auto max-w-full min-w-0 py-0 font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <Button type="submit" variant="ghost" size="icon-lg" aria-label="Save" disabled={!final || save.isPending}>
-          {save.isPending ? <CircleNotchIcon className="size-4 animate-spin" /> : <CheckIcon className="size-4" />}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-lg"
-          aria-label="Cancel"
-          onClick={() => setEditing(false)}
-          disabled={save.isPending}
-        >
-          <XIcon className="size-4" />
-        </Button>
-      </div>
-      {save.isError && (
-        <p className="text-xs text-destructive">
-          <ErrorMessage error={save.error} />
-        </p>
-      )}
-    </form>
+      }
+      maxLength={120}
+      save={(name) => save.mutateAsync(name)}
+    />
   )
 }

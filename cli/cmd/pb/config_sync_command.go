@@ -501,6 +501,12 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 				}
 			}
 		} else {
+			// Refused before anything is stored: the machine would wait for a sync that never starts.
+			if status, err := client.ConfigSyncStatus(cmd.Context()); err != nil {
+				return friendlyCommandError(err)
+			} else if status.Policy.Mode == configSyncOff {
+				return configSyncRefusal(configSyncOffMessage)
+			}
 			assignment, err := client.ConfigureConfigProjection(cmd.Context(), registration.MachineID, projection.PullRepositoryID, projection.PushRepositoryID, projection.Mode, projection.AutomaticUpdates, current.Version, projection.PathRules, projection.RepositoryBindings, projection.Revision, projection.Source)
 			if err != nil {
 				return friendlyCommandError(err)

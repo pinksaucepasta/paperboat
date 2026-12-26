@@ -339,7 +339,7 @@ func TestTunnelSaysItsTeamAndWhoMayOpenItOnPostgres(t *testing.T) {
 	reads("a team's tunnel on the team's machine", owner, ids[0], team, "private people team")
 	reads("a manager who did not make it", member, ids[0], team, "private people team")
 	reads("a personal tunnel left on the team's machine", owner, ids[1], "", "private people")
-	refused("a personal tunnel to the team", open(owner, ids[1], AccessTeam, "personal-team"), ErrMachinePublicationDenied)
+	refused("a personal tunnel to the team", open(owner, ids[1], AccessTeam, "personal-team"), ErrTeamAccessWithoutTeam)
 	refused("the team's tunnel to anyone", open(owner, ids[0], AccessPublic, "team-public"), ErrMachinePublicationDenied)
 
 	person := ctx

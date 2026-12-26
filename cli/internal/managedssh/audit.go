@@ -52,6 +52,7 @@ const (
 	RefusedServerUnreachable = "server_unreachable"
 	RefusedServerClosed      = "server_closed"
 	RefusedInterrupted       = "interrupted"
+	RefusedLogin             = "login_refused" // sshd itself, after it proved its key
 
 	// How a session ended.
 	EndedClosed  = "closed"

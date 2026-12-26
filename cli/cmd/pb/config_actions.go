@@ -144,11 +144,11 @@ func configApproveRevision(c *command.Context) error {
 	}
 	items, err := selectConfigEnvironments(status.Environments, target.id)
 	if err != nil || len(items) != 1 {
-		return errors.Join(errors.New("configuration revision is unavailable"), err)
+		return errors.Join(configSyncRefusal(target.name+" does not sync configuration. Run `pb config sync apply` on it first."), err)
 	}
 	item := items[0]
 	if item.RemoteRevision == "" || item.AssignmentVersion < 1 {
-		return errors.New("no reviewed configuration revision is pending")
+		return configSyncRefusal("No configuration revision of " + target.name + " is waiting for approval.")
 	}
 	if len(item.Review) > 0 && !c.Bool("json") {
 		fmt.Fprintf(c.Writer, "Revision %s changes:\n", item.RemoteRevision)
@@ -213,6 +213,11 @@ func changeConfigService(ctx context.Context, machineID string, install bool) er
 	return requireInstalled()
 }
 
+const (
+	configSyncOff        = "disabled"
+	configSyncOffMessage = "Config sync is turned off on this Paperboat server, so no files are synced. Its admin can turn it on."
+)
+
 func configStatus(c *command.Context) error {
 	client, err := backendClient(c)
 	if err != nil {
@@ -227,7 +232,10 @@ func configStatus(c *command.Context) error {
 		return err
 	}
 	if c.Bool("json") {
-		return json.NewEncoder(c.Writer).Encode(map[string]any{"version": "1", "state": status.State, "environments": items})
+		return json.NewEncoder(c.Writer).Encode(map[string]any{"version": "1", "state": status.State, "policy": status.Policy, "environments": items})
+	}
+	if status.Policy.Mode == configSyncOff {
+		fmt.Fprintln(c.Writer, configSyncOffMessage)
 	}
 	if len(items) == 0 {
 		fmt.Fprintln(c.Writer, "No configuration assignments are reporting status.")

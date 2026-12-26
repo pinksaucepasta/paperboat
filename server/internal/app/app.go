@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -839,8 +840,16 @@ func New(opts Options) (*App, error) {
 		apiTokens.UseOwnAccounts()
 		parts.Features = append(parts.Features, serverfeature.OwnAccounts)
 	}
+	restart := make(chan struct{})
+	var ownKeys *breakglass.OwnKeys
+	if opts.Config.ReplaceableKeys() {
+		var once sync.Once
+		ownKeys = &breakglass.OwnKeys{Add: func() error { return opts.Config.AddKeys(time.Now()) }, DropOld: opts.Config.DropOldKeys,
+			Restart: func() { once.Do(func() { close(restart) }) }}
+	}
 	breakGlass, err := breakglass.New(breakglass.Config{
-		Store: store, SSH: managedSSHService, Mint: mintKeys, Floor: clientUpdatePolicy, TOTP: operatorAuthService,
+		OwnKeys: ownKeys,
+		Store:   store, SSH: managedSSHService, Mint: mintKeys, Floor: clientUpdatePolicy, TOTP: operatorAuthService,
 		EncryptionKey: opts.Config.Secrets.EncryptionKey, SessionKeys: opts.Config.Secrets.SessionKeys,
 		PickupThreshold: opts.Config.BreakGlass.PickupThreshold, PickupTimeout: opts.Config.BreakGlass.PickupTimeout,
 		OnlineWindow: opts.Config.BreakGlass.OnlineWindow, MintDrain: opts.Config.BreakGlass.MintDrain, Batch: opts.Config.BreakGlass.Batch,
@@ -1230,6 +1239,7 @@ func New(opts Options) (*App, error) {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_platform_certificates", certificateRuntime.PlatformWorker.Worker(opts.Config.TerminalSessions.WorkerInterval, 3), progress))
 	}
 	application := &App{
+		restart:              restart,
 		draining:             draining,
 		maintenance:          maintenanceMode,
 		updatePolicy:         clientUpdatePolicy,

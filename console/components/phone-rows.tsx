@@ -92,14 +92,14 @@ export function PhoneDot({
 }
 
 /** Names the phone as typed (the server trims it) and refreshes its page and every list of machines. */
-export function useRenamePhone(phone: PhoneMachine, onDone: () => void) {
+export function useRenamePhone(phone: PhoneMachine, onDone?: () => void) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (alias: string) => updateMachine(phone.id, { alias }),
     onSuccess: async (renamed) => {
       queryClient.setQueryData(machineQuery(phone.id).queryKey, renamed)
       await queryClient.invalidateQueries({ queryKey: ["machines"] })
-      onDone()
+      onDone?.()
     },
   })
 }

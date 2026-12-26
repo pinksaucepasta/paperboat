@@ -48,8 +48,8 @@ const titles = {
   emergency: "Emergency",
 }
 
-/** A self-hosted server has admins only, and no keys to replace by hand. */
-const ownTitles: Partial<Record<keyof typeof titles, string>> = { operators: "Admins", emergency: "Maintenance" }
+/** A self-hosted server has admins only. */
+const ownTitles: Partial<Record<keyof typeof titles, string>> = { operators: "Admins" }
 
 export default function SettingsPage() {
   const admin = useCan("admin")
@@ -95,8 +95,7 @@ export default function SettingsPage() {
         ) : (
           <>
             <Maintenance />
-            {/* It replaces keys an operator put on the server by hand; pbh's server makes its own. */}
-            {!own && <Emergency />}
+            <Emergency />
           </>
         )}
       </Tabbed>

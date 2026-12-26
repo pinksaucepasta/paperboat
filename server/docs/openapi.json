@@ -11761,7 +11761,8 @@
           "session_key_ids",
           "client_update_floor_now",
           "checks",
-          "third_party_checklist"
+          "third_party_checklist",
+          "own_keys"
         ],
         "properties": {
           "accounts_with_ssh_ca": {
@@ -11841,6 +11842,10 @@
             "items": {
               "$ref": "#/components/schemas/BreakGlassProvider"
             }
+          },
+          "own_keys": {
+            "type": "boolean",
+            "description": "The server makes the next keys itself (POST /v1/admin/breakglass/keys)."
           }
         }
       },
@@ -65411,6 +65416,170 @@
           },
           "403": {
             "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Break-glass unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/breakglass/keys": {
+      "post": {
+        "summary": "Make the next keys",
+        "description": "A server that made its keys itself puts a new one beside each old one and starts again with them. Refused (409) on a server that was given its keys, and while servers are updated or a run is running.",
+        "operationId": "post_v1_admin_breakglass_keys",
+        "security": [
+          {
+            "csrfHeader": [],
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "description": "Opaque incident, ticket, or change reference; do not send prose or secrets.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Made; the server starts again with them."
+          },
+          "409": {
+            "description": "The server was given its keys, servers are being updated, or a run is running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Break-glass unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The authenticator code is wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "totp_code"
+                ],
+                "properties": {
+                  "totp_code": {
+                    "type": "string",
+                    "description": "A current six-digit authenticator code; spent by this request."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/breakglass/keys/drop-old": {
+      "post": {
+        "summary": "Remove the old keys",
+        "description": "Removes the keys a finished run replaced and starts the server again without them. Refused (409) until such a run is done and no stored secret needs an old key.",
+        "operationId": "post_v1_admin_breakglass_keys_drop_old",
+        "security": [
+          {
+            "csrfHeader": [],
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "description": "Opaque incident, ticket, or change reference; do not send prose or secrets.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed; the server starts again without them."
+          },
+          "409": {
+            "description": "The old keys are still needed, servers are being updated, or a run is running",
             "content": {
               "application/json": {
                 "schema": {

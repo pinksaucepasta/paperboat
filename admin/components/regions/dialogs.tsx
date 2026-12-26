@@ -1,10 +1,12 @@
 "use client"
 
+import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { TextField } from "@/components/fields"
+import { TitleInPlace } from "@/components/in-place"
 import type { DialogControl, RowAction } from "@/components/row-menu"
-import { operatorAction, type Schemas } from "@/lib/api"
+import { act, operatorAction, useCan, type Schemas } from "@/lib/api"
 import { slug } from "@/lib/format"
 
 export type Region = Schemas["OperatorRegion"]
@@ -53,21 +55,19 @@ export function AddRegionDialog({ onDone, ...control }: DialogControl & { onDone
   )
 }
 
-function RenameDialog({ region, ...control }: { region: Region } & DialogControl) {
-  const [name, setName] = useState(region.display_name)
+/** The region's name, which is what people see; its ID is part of addresses and stays. */
+export function RegionTitle({ region }: { region: Region }) {
+  const queryClient = useQueryClient()
   return (
-    <ActionDialog
-      {...control}
-      title={`Rename ${region.display_name}`}
-      target={region.id}
-      submitLabel="Save"
-      valid={name.trim() !== ""}
-      run={(h) =>
-        operatorAction("POST", path(region, "update"), h, { revision: region.revision, display_name: name.trim() })
-      }
-    >
-      <TextField label="Name" value={name} onChange={setName} maxLength={80} hint="What users see." />
-    </ActionDialog>
+    <TitleInPlace
+      name={region.display_name}
+      canEdit={useCan("admin")}
+      maxLength={80}
+      save={async (display_name) => {
+        await act("POST", path(region, "update"), region.id, { revision: region.revision, display_name })
+        await queryClient.invalidateQueries()
+      }}
+    />
   )
 }
 
@@ -75,7 +75,6 @@ function RenameDialog({ region, ...control }: { region: Region } & DialogControl
 export function regionActions(region: Region, removed: () => void): RowAction[] {
   const body = { revision: region.revision }
   return [
-    { key: "rename", label: "Rename", dialog: (c) => <RenameDialog {...c} region={region} /> },
     ...(region.enabled
       ? []
       : ([

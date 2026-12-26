@@ -52,7 +52,11 @@ export function RecordHeader({
   return (
     <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
       <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
-        <PageTitle>{title ?? <Skeleton className="my-1 h-6 w-48" />}</PageTitle>
+        {typeof title === "string" || !title ? (
+          <PageTitle>{title ?? <Skeleton className="my-1 h-6 w-48" />}</PageTitle>
+        ) : (
+          title
+        )}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
           {title === undefined ? (
             <Skeleton className="my-0.5 h-4 w-72 max-w-full" />

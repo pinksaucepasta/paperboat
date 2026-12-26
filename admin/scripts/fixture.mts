@@ -717,7 +717,7 @@ function worldOf(size: "many" | "one" | "none") {
           created_at: ago(40 * minute),
         }))
       : []) as Record<string, unknown>[],
-    emergency: { ready: false, run: undefined as S["BreakGlassRun"] | undefined },
+    emergency: { ready: false, own: false, run: undefined as S["BreakGlassRun"] | undefined },
     maintenance: { on: false, text: "", servers: 3, servers_on: 0, servers_on_by_file: [] } as S["MaintenanceStatus"],
     problems: has
       ? [
@@ -864,7 +864,7 @@ const checks = (ready: boolean): S["BreakGlassCheck"][] => [
   { name: "session keys", ok: true, detail: "2 keys configured" },
   { name: "encryption key ring", ok: ready, detail: "1 key in the ring" },
 ]
-const preview = (ready: boolean): S["BreakGlassPreview"] => ({
+const preview = (ready: boolean, own = false): S["BreakGlassPreview"] => ({
   accounts_with_ssh_ca: 900,
   ssh_cas: 900,
   accounts_mid_rotation: 0,
@@ -881,6 +881,7 @@ const preview = (ready: boolean): S["BreakGlassPreview"] => ({
   session_key_ids: ["b", "c"],
   client_update_floor_now: "",
   checks: checks(ready),
+  own_keys: own,
   third_party_checklist: [
     {
       name: "Stripe",
@@ -893,12 +894,12 @@ const preview = (ready: boolean): S["BreakGlassPreview"] => ({
 })
 const stageNames = ["publish", "pickup", "switch", "revoke", "reseal", "floor", "retire"] as const
 /** An emergency run standing at a step, or finished. */
-export const emergencyRun = (at: (typeof stageNames)[number] | "done"): S["BreakGlassRun"] => ({
+export const emergencyRun = (at: (typeof stageNames)[number] | "done", own = false): S["BreakGlassRun"] => ({
   id: "bg_1",
   state: at === "done" ? "done" : "running",
   operator_id: "operator_root",
   reason: "A laptop with the deploy key was stolen",
-  preview: preview(true),
+  preview: preview(true, own),
   stages: stageNames.map((name, i) => ({
     name,
     state:
@@ -1688,7 +1689,7 @@ function read(w: World, url: URL, session: string): unknown {
     case "maintenance":
       return w.maintenance
     case "breakglass":
-      if (id === "preview") return preview(w.emergency.ready)
+      if (id === "preview") return preview(w.emergency.ready, w.emergency.own)
       return w.emergency.run ?? missing
     case "search": {
       const typed = q("q")
@@ -1969,6 +1970,7 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
       w.operators.find((o) => o.id === id),
       { status: action === "disable" ? "disabled" : "active", ...(action === "disable" && { live_sessions: 0 }) },
     )
+  if (area === "breakglass" && id === "keys") w.emergency.ready = true
   if (area === "breakglass" && id === "runs") w.emergency.run = action ? undefined : emergencyRun("pickup")
   if (area === "plans") {
     const plan = w.plans.find((x) => x.plan === id)

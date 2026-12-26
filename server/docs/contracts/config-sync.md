@@ -10,7 +10,7 @@ mutates managed home paths and Git worktrees.
 - `disabled`: no helper config runtime or repository access.
 - `read_only`: current eligible machines may restore, poll, report, and preserve
   conflicts. Writer lease acquisition returns `config_writes_disabled`.
-- `leased_writes`: current eligible helpers may acquire fenced writer leases.
+- `leased_writes` (the default): current eligible helpers may acquire fenced writer leases.
 - Every machine requires the current plaintext-storage warning
   consent before credentials, repository access, or synchronization can proceed.
 - Missing or unknown runtime mode, policy format, policy revision, machine generation,

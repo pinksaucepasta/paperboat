@@ -214,7 +214,7 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 	xdg.ConfigHome = filepath.Join(root, "xdg")
 	t.Cleanup(func() { xdg.ConfigHome = previous })
 	bare := configSyncSourceBare(t, `{"version": 1, "paths": {"editor": {"local_path": "~/editor.json", "kind": "file"}}}`)
-	mutations, consents, started := 0, 0, 0
+	mutations, consents, started, mode := 0, 0, 0, "disabled"
 	version := int64(0)
 	var submitted map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -230,6 +230,8 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 			writeAPIData(t, w, configsync.RepositoryReadAccess{RepositoryID: "repo", CloneURL: bare, Branch: "main", Transport: "local", Capability: "repository_contents_read", ExpiresAt: time.Now().Add(5 * time.Minute)})
 		case "GET /v1/machines/machine/config-rule":
 			writeAPIData(t, w, map[string]any{"matched": false, "state": "none", "allow_other_repository": true})
+		case "GET /v1/config-sync/status":
+			writeAPIData(t, w, map[string]any{"state": "healthy", "policy": map[string]any{"mode": mode}, "environments": []any{}})
 		case "GET /v1/machines/machine/config-assignment":
 			writeAPIData(t, w, map[string]any{"version": version})
 		case "PUT /v1/machines/machine/config-assignment":
@@ -309,6 +311,10 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 	if !strings.Contains(output, `"code":"confirmation_required"`) || strings.Contains(output, "confirmation_token") || strings.Contains(output, `"data"`) {
 		t.Fatalf("apply without --yes did not report one confirmation error: %s", output)
 	}
+	if output, err = execute("apply", "--yes"); err == nil || mutations != 0 || !strings.Contains(userFacingError(err), "turned off on this Paperboat server") {
+		t.Fatalf("apply on a server without config sync: %v %s", err, output)
+	}
+	mode = "leased_writes"
 	if output, err = execute("apply", "--yes", "--json"); err != nil {
 		t.Fatalf("apply failed %v %s", err, output)
 	}
