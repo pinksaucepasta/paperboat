@@ -9038,7 +9038,6 @@ zero
 zip
 zipfolder
 zone
-zone_token
 zsh
 zstd
 zstd_frames

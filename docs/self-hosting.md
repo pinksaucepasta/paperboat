@@ -87,9 +87,8 @@ PAPERBOAT_BACKUP_SCHEDULE=none
 EOF
 ```
 
-The token needs **Zone / DNS / Edit** and **Zone / Zone / Read**. If the first token cannot read the zones, a second one
-with **Zone / Zone / Read** goes into `PAPERBOAT_DNS_ZONE_TOKEN`; it is optional. The machine's public address is found by
-itself; to give another one, add `PAPERBOAT_ADDRESS`.
+The token needs **Zone / DNS / Edit** and **Zone / Zone / Read**. The machine's public address is found by itself; to give
+another one, add `PAPERBOAT_ADDRESS`.
 
 **3.** Check the file. This downloads the images and reads your DNS records, but sets nothing up:
 

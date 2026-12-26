@@ -111,7 +111,7 @@ var openers = map[string]func(map[string]string) provider{
 		return &bunny.Provider{AccessKey: v["access_key"]}
 	},
 	"cloudflare": func(v map[string]string) provider {
-		return &cloudflare.Provider{APIToken: v["api_token"], ZoneToken: v["zone_token"]}
+		return &cloudflare.Provider{APIToken: v["api_token"]}
 	},
 	"cloudns": func(v map[string]string) provider {
 		return &cloudns.Provider{AuthId: v["auth_id"], SubAuthId: v["sub_auth_id"], AuthPassword: v["auth_password"]}

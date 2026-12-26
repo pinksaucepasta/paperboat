@@ -45,7 +45,6 @@ var all = []Company{
 	}},
 	{Name: "cloudflare", Label: "Cloudflare", ExactDelete: true, NameServers: []string{"cloudflare.com"}, Fields: []Field{
 		{Name: "api_token", Label: "API token (Zone / DNS / Edit and Zone / Zone / Read)", Secret: true, Required: true},
-		{Name: "zone_token", Label: "Second token that may read the zones, when the first may not", Secret: true},
 	}},
 	{Name: "cloudns", Label: "ClouDNS", NameServers: []string{"cloudns.net", "cloudns.uk"}, Fields: []Field{
 		{Name: "auth_id", Label: "API user ID"},
