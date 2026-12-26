@@ -3,10 +3,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { refreshNetwork, type scopeOf } from "@/lib/network"
-import { acceptShareCode, createShareCode, inspectShareCode, type ShareOffer } from "@/lib/node-sharing"
+import { acceptShareCode, createShareCode, inspectShareCode } from "@/lib/node-sharing"
+import { validNodeId, type Server } from "@/lib/selfhost"
 import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
 import { PanelSection } from "@/components/panel-section"
+import { nextNumber } from "@/components/selfhost/add-dialog"
+import { ServerLabelFields } from "@/components/selfhost/server-panel"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
@@ -60,6 +63,8 @@ export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>
 export function UseSharedNode({
   scope,
   title,
+  region,
+  servers = [],
   into,
   ready = true,
   close,
@@ -67,7 +72,10 @@ export function UseSharedNode({
 }: {
   scope: ReturnType<typeof scopeOf>
   title: string
-  /** Called once the person said yes to the node: uses the code with the ID of the region it goes into. */
+  /** This account's region the node goes into, which the name and node ID are suggested from. */
+  region: { name: string; node_prefix: string }
+  servers?: Server[]
+  /** Called once the code is known to work: uses it with the ID of the region the node goes into. */
   into: (accept: (region: string) => Promise<unknown>) => Promise<unknown>
   ready?: boolean
   close: () => void
@@ -76,60 +84,64 @@ export function UseSharedNode({
 }) {
   const queryClient = useQueryClient()
   const [code, setCode] = useState("")
-  const [offer, setOffer] = useState<ShareOffer>()
-  const look = useMutation({ mutationFn: () => inspectShareCode(scope, code.trim()), onSuccess: setOffer })
+  // Suggested until typed, as in Add node.
+  const [typedName, setName] = useState<string>()
+  const [typedId, setId] = useState<string>()
+  const suggested = nextNumber(region.node_prefix, servers)
+  const name = typedName ?? (region.name && `${region.name} ${suggested}`)
+  const id = typedId ?? String(suggested)
+  const named = Boolean(name.trim()) && validNodeId(region.node_prefix, id)
   const use = useMutation({
-    mutationFn: () => into((region) => acceptShareCode(scope, code.trim(), region)),
+    mutationFn: async () => {
+      await inspectShareCode(scope, code.trim()) // first, so a code that does not work makes no region
+      return into((region) => acceptShareCode(scope, code.trim(), { region, node_id: id, name: name.trim() }))
+    },
     onSuccess: close,
-    onError: () => setOffer(undefined), // back to the fields, where it can be put right
     onSettled: () => refreshNetwork(queryClient),
   })
-  const busy = look.isPending || use.isPending
+  const busy = use.isPending
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && close()}>
       <DialogContent className="gap-4 text-sm sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{offer ? `Use ${offer.node_name}?` : title}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
-            if (offer) return use.mutate()
-            use.reset()
-            look.mutate()
+            use.mutate()
           }}
         >
-          {offer ? (
-            <p>Anyone who can sign in to this node’s machine can read the web traffic of your tunnels on it.</p>
-          ) : (
-            <>
-              {children}
-              <Field className="gap-1.5">
-                <FieldLabel htmlFor="share-code">Code</FieldLabel>
-                <Input
-                  id="share-code"
-                  autoFocus={!children}
-                  autoComplete="off"
-                  spellCheck={false}
-                  maxLength={64}
-                  value={code}
-                  onChange={(event) => setCode(event.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Any account that has the node can make a code for it, on the node’s page. The code says which node it
-                  is: there is nothing to install and no address to enter.
-                </p>
-              </Field>
-            </>
-          )}
-          <Failed error={look.error ?? use.error} />
+          {children}
+          <Field className="gap-1.5">
+            <FieldLabel htmlFor="share-code">Code</FieldLabel>
+            <Input
+              id="share-code"
+              autoFocus={!children}
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={64}
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">Get it on the node’s page, in an account that has the node.</p>
+          </Field>
+          <ServerLabelFields
+            nameLabel={children ? "Node name" : undefined}
+            name={name}
+            id={id}
+            prefix={region.node_prefix}
+            onName={setName}
+            onId={setId}
+          />
+          <Failed error={use.error} />
           <DialogFooter>
             <Button type="button" size="lg" variant="outline" disabled={busy} onClick={close}>
               Cancel
             </Button>
-            <Button type="submit" size="lg" disabled={!code.trim() || !ready || busy}>
-              {busy ? (offer ? "Using it…" : "Continuing…") : offer ? "Use it" : "Continue"}
+            <Button type="submit" size="lg" disabled={!code.trim() || !named || !ready || busy}>
+              {busy ? "Adding…" : "Add node"}
             </Button>
           </DialogFooter>
         </form>

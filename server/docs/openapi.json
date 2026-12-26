@@ -73929,8 +73929,8 @@
     "/v1/selfhost/share-codes/inspect": {
       "post": {
         "operationId": "post_v1_selfhost_share_codes_inspect",
-        "summary": "What a share code gives",
-        "description": "Error codes: share_code_invalid, already_shared.",
+        "summary": "Check a share code",
+        "description": "Whether the workspace can use the code, which stays unused. Nothing is said about the node. Error codes: share_code_invalid, already_shared.",
         "security": [
           {
             "cookieSession": [],
@@ -73970,16 +73970,7 @@
                   "properties": {
                     "data": {
                       "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "node_name"
-                      ],
-                      "properties": {
-                        "node_name": {
-                          "type": "string",
-                          "maxLength": 80
-                        }
-                      }
+                      "additionalProperties": false
                     }
                   }
                 }
@@ -74037,7 +74028,7 @@
       "post": {
         "operationId": "post_v1_selfhost_shared_servers",
         "summary": "Add a server with a code",
-        "description": "The workspace has the server from now on, like everyone else who has it, in a region of its own and under a node ID of its own there. Error codes: share_code_invalid, already_shared, region_not_found.",
+        "description": "The workspace has the server from now on, like everyone else who has it, under a name of its own, in a region of its own and under a node ID of its own there. Error codes: share_code_invalid, already_shared, region_not_found, server_exists, invalid_request.",
         "security": [
           {
             "cookieSession": [],
@@ -74053,7 +74044,9 @@
                 "additionalProperties": false,
                 "required": [
                   "code",
-                  "region"
+                  "region",
+                  "node_id",
+                  "name"
                 ],
                 "properties": {
                   "code": {
@@ -74064,6 +74057,19 @@
                     "type": "string",
                     "maxLength": 63,
                     "description": "The ID of the workspace's own region the server goes into. Whoever made the code has it in a region of theirs."
+                  },
+                  "node_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 38,
+                    "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                    "description": "The node ID as the person types it, without the region, as for a join."
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "description": "What the workspace calls the node. Others who have it see their own name."
                   }
                 }
               }

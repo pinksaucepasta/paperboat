@@ -762,9 +762,10 @@ region is renamed. The command's token is stored as a hash, is for one server an
 checked again. All but the last need a browser session.
 
 One server can serve several accounts and teams. `POST /v1/selfhost/servers/{serverID}/share-code` makes a code that works once,
-`POST /v1/selfhost/share-codes/inspect` says which server it is for, and `POST /v1/selfhost/shared-servers` with `code` and `region`
-gives the workspace that server in `region`, one of its own regions. Region, ID, `tunnels`, `relay` and removing it are each
-workspace's own, and none learns the others'; name, address, ports and version are the server's.
+`POST /v1/selfhost/share-codes/inspect` says whether a workspace can use it, and `POST /v1/selfhost/shared-servers` with `code`,
+`region`, `node_id` and `name` gives the workspace that server in `region`, one of its own regions. Name, region, ID,
+`created_at` (when the workspace added it), `tunnels`, `relay` and removing it are each workspace's own, and none learns the
+others'; address, ports, version, updates and whether it is online are the server's.
 
 The nodes for everyone work the same way for operators, under `/v1/admin/selfhost/servers`, `/joins` and `/ports`: reads need
 `operations`, changes `admin`, with `Operator-Target` (the region of a new node, otherwise the server ID). `node_ids` names

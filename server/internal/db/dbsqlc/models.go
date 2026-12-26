@@ -2990,6 +2990,8 @@ type SelfhostNodeScope struct {
 	Owner          bool
 	Uses           sql.NullBool
 	Region         string
+	Name           string
+	CreatedAt      time.Time
 }
 
 type SelfhostPlacement struct {
@@ -3050,6 +3052,7 @@ type SelfhostServerAccount struct {
 	CreatedAt   time.Time
 	Region      string
 	Slug        string
+	Name        string
 }
 
 type SelfhostServerScope struct {
@@ -3060,6 +3063,8 @@ type SelfhostServerScope struct {
 	RunsRelay   bool
 	Region      string
 	Slug        string
+	Name        string
+	CreatedAt   time.Time
 }
 
 type SelfhostShareCode struct {

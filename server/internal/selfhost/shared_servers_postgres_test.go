@@ -2,6 +2,7 @@ package selfhost
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net"
@@ -115,9 +116,20 @@ func (f *sharedFixture) code() string {
 	return made.Code
 }
 
+// use uses a code as account does in the console: into region under the next number there, called as the console suggests.
+func (f *sharedFixture) use(account string, scope Scope, code, region string) (Server, error) {
+	f.t.Helper()
+	kind, id, n := "account", account, "1"
+	if scope.Kind != "" {
+		kind, id = scope.Kind, scope.ID
+	}
+	n = f.one(`SELECT min(n)::text FROM generate_series(1,20) n WHERE NOT EXISTS(SELECT 1 FROM paperboat.selfhost_server_scopes WHERE scope_kind=$1 AND scope_id=$2 AND slug=$3::text||'-'||n)`, kind, id, region)
+	return f.service.AddSharedServer(f.t.Context(), account, scope, code, region, n, "The "+region+" "+n)
+}
+
 func (f *sharedFixture) share(account string) Server {
 	f.t.Helper()
-	out, err := f.service.AddSharedServer(f.t.Context(), account, Scope{}, f.code(), f.regionOf(account))
+	out, err := f.use(account, Scope{}, f.code(), f.regionOf(account))
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -164,45 +176,45 @@ func TestAShareCodeWorksOnce(t *testing.T) {
 	f := newSharedFixture(t)
 	ctx := t.Context()
 	code := f.code()
-	offer, err := f.service.InspectShareCode(ctx, f.lisa, Scope{}, " "+strings.ToLower(code)+" ")
-	if err != nil || offer != (ShareOffer{NodeName: "Frankfurt eu-1"}) {
-		t.Fatalf("what the code gives: %+v %v", offer, err)
+	err := f.service.InspectShareCode(ctx, f.lisa, Scope{}, " "+strings.ToLower(code)+" ")
+	if err != nil {
+		t.Fatalf("the code: %v", err)
 	}
-	if _, err = f.service.InspectShareCode(ctx, f.bob, Scope{}, code); !errors.Is(err, ErrAlreadyShared) {
+	if err = f.service.InspectShareCode(ctx, f.bob, Scope{}, code); !errors.Is(err, ErrAlreadyShared) {
 		t.Fatalf("an account that has it asked what the code gives: %v", err)
 	}
-	if _, err = f.service.AddSharedServer(ctx, f.bob, Scope{}, code, f.regionOf(f.bob)); !errors.Is(err, ErrAlreadyShared) {
+	if _, err = f.use(f.bob, Scope{}, code, f.regionOf(f.bob)); !errors.Is(err, ErrAlreadyShared) {
 		t.Fatalf("an account that has it used the code: %v", err)
 	}
 	// The node goes into a region of hers: Bob's is not known to her, by any answer.
 	for _, region := range []string{"eu", "asia", ""} {
-		if _, err = f.service.AddSharedServer(ctx, f.lisa, Scope{}, code, region); !errors.Is(err, ErrRegionNotFound) {
+		if _, err = f.use(f.lisa, Scope{}, code, region); !errors.Is(err, ErrRegionNotFound) {
 			t.Fatalf("into region %q: %v", region, err)
 		}
 	}
-	added, err := f.service.AddSharedServer(ctx, f.lisa, Scope{}, code, f.regionOf(f.lisa))
-	if err != nil || added.Name != "Frankfurt eu-1" || added.Region != "cabin" || added.Address != "93.184.216.35" || !added.Tunnels.Ready || !added.Relay.Ready || !added.Tunnels.On || !added.Relay.On || added.ServerID != f.server || added.ID != "cabin-1" {
+	added, err := f.use(f.lisa, Scope{}, code, f.regionOf(f.lisa))
+	if err != nil || added.Name != "The cabin 1" || added.Region != "cabin" || added.Address != "93.184.216.35" || !added.Tunnels.Ready || !added.Relay.Ready || !added.Tunnels.On || !added.Relay.On || added.ServerID != f.server || added.ID != "cabin-1" {
 		t.Fatalf("added: %+v %v", added, err)
 	}
-	if _, err = f.service.AddSharedServer(ctx, f.carol, Scope{}, code, f.regionOf(f.carol)); !errors.Is(err, ErrShareCode) {
+	if _, err = f.use(f.carol, Scope{}, code, f.regionOf(f.carol)); !errors.Is(err, ErrShareCode) {
 		t.Fatalf("the code worked twice: %v", err)
 	}
 	second := f.code()
-	if _, err = f.service.AddSharedServer(ctx, f.lisa, Scope{}, second, f.regionOf(f.lisa)); !errors.Is(err, ErrAlreadyShared) {
+	if _, err = f.use(f.lisa, Scope{}, second, f.regionOf(f.lisa)); !errors.Is(err, ErrAlreadyShared) {
 		t.Fatalf("added twice: %v", err)
 	}
 	// That refusal left the code for Carol.
-	if _, err = f.service.InspectShareCode(ctx, f.carol, Scope{}, second); err != nil {
+	if err = f.service.InspectShareCode(ctx, f.carol, Scope{}, second); err != nil {
 		t.Fatalf("a refusal used the code up: %v", err)
 	}
 	f.exec(`UPDATE paperboat.selfhost_share_codes SET expires_at=now()-interval '1 second' WHERE server_id=$1`, f.server)
-	if _, err = f.service.AddSharedServer(ctx, f.carol, Scope{}, second, f.regionOf(f.carol)); !errors.Is(err, ErrShareCode) {
+	if _, err = f.use(f.carol, Scope{}, second, f.regionOf(f.carol)); !errors.Is(err, ErrShareCode) {
 		t.Fatalf("an expired code worked: %v", err)
 	}
 	// Whoever made it lost their account in the meantime.
 	third := f.code()
 	f.exec(`UPDATE paperboat.users SET status='disabled' WHERE id=$1`, f.bob)
-	if _, err = f.service.AddSharedServer(ctx, f.carol, Scope{}, third, f.regionOf(f.carol)); !errors.Is(err, ErrShareCode) {
+	if _, err = f.use(f.carol, Scope{}, third, f.regionOf(f.carol)); !errors.Is(err, ErrShareCode) {
 		t.Fatalf("a banned account's code worked: %v", err)
 	}
 	f.exec(`UPDATE paperboat.users SET status='active' WHERE id=$1`, f.bob)
@@ -210,7 +222,7 @@ func TestAShareCodeWorksOnce(t *testing.T) {
 		t.Fatal("the code itself is stored")
 	}
 	for _, typed := range []string{"", "x", strings.Repeat("A", 4096), "0000-0000-0000-0000"} {
-		if _, err = f.service.InspectShareCode(ctx, f.carol, Scope{}, typed); !errors.Is(err, ErrShareCode) {
+		if err = f.service.InspectShareCode(ctx, f.carol, Scope{}, typed); !errors.Is(err, ErrShareCode) {
 			t.Fatalf("code %.20q: %v", typed, err)
 		}
 	}
@@ -224,8 +236,9 @@ func (f *sharedFixture) manages(account string, has bool) {
 	f.service.PortProbeDial = func(context.Context, string, string) (net.Conn, error) { return nil, syscall.ECONNREFUSED }
 	f.exec(`DELETE FROM paperboat.selfhost_update_requests WHERE node_id IN ($1,$2)`, f.edge, f.relay)
 	name, id := "Called by "+f.one(`SELECT display_name FROM paperboat.users WHERE id=$1`, account), "eu-7"
-	was, slug := f.one(`SELECT name FROM paperboat.selfhost_servers WHERE server_id=$1`, f.server), ""
+	was, slug := "", ""
 	if has {
+		was = f.one(`SELECT name FROM paperboat.selfhost_server_scopes WHERE server_id=$1 AND scope_id=$2`, f.server, account)
 		slug = f.one(`SELECT slug FROM paperboat.selfhost_server_scopes WHERE server_id=$1 AND scope_id=$2`, f.server, account)
 	}
 	installation := f.one(`SELECT id FROM paperboat.selfhost_installations WHERE server_id=$1 AND capability='tunnel'`, f.server)
@@ -269,9 +282,8 @@ func (f *sharedFixture) manages(account string, has bool) {
 	}
 	f.exec(`DELETE FROM paperboat.selfhost_update_requests WHERE node_id IN ($1,$2)`, f.edge, f.relay)
 	if has {
-		f.exec(`UPDATE paperboat.selfhost_servers SET name=$2 WHERE server_id=$1`, f.server, was)
 		for _, table := range []string{"selfhost_servers", "selfhost_server_accounts"} {
-			f.exec(`UPDATE paperboat.`+table+` SET slug=$2 WHERE server_id=$1 AND scope_id=$3`, f.server, slug, account)
+			f.exec(`UPDATE paperboat.`+table+` SET slug=$2,name=$4 WHERE server_id=$1 AND scope_id=$3`, f.server, slug, account, was)
 		}
 		f.serves(f.server, "93.184.216.35")
 	}
@@ -312,7 +324,7 @@ func TestEveryAccountOfANodeMayDoTheSame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.service.AddSharedServer(ctx, f.carol, Scope{}, made.Code, f.regionOf(f.carol)); err != nil {
+	if _, err = f.use(f.carol, Scope{}, made.Code, f.regionOf(f.carol)); err != nil {
 		t.Fatalf("Lisa's code: %v", err)
 	}
 	if err = f.service.RemoveServer(ctx, f.carol, Scope{}, f.server, false); err != nil {
@@ -324,7 +336,7 @@ func TestEveryAccountOfANodeMayDoTheSame(t *testing.T) {
 	if err = f.service.RemoveServer(ctx, f.lisa, Scope{}, f.server, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.service.AddSharedServer(ctx, f.carol, Scope{}, made.Code, f.regionOf(f.carol)); !errors.Is(err, ErrShareCode) {
+	if _, err = f.use(f.carol, Scope{}, made.Code, f.regionOf(f.carol)); !errors.Is(err, ErrShareCode) {
 		t.Fatalf("a code of an account that left: %v", err)
 	}
 	f.share(f.lisa)
@@ -382,6 +394,106 @@ func TestEveryAccountOfANodeMayDoTheSame(t *testing.T) {
 			t.Errorf("notices of %s: %s, want %s", account, got, want)
 		}
 	}
+	f.exec(`DELETE FROM paperboat.selfhost_update_requests WHERE node_id=$1`, f.edge)
+}
+
+// Each account calls the node what it likes and has it since it added it: nothing it reads says what Bob calls it, where he has it or
+// when he added it. That stays so when Bob leaves and it takes his place.
+func TestEachAccountCallsTheNodeWhatItLikes(t *testing.T) {
+	f := newSharedFixture(t)
+	ctx := t.Context()
+	const bobsDay = "2020-01-02"
+	f.exec(`UPDATE paperboat.selfhost_servers SET created_at=$2::timestamptz WHERE server_id=$1`, f.server, bobsDay)
+	f.exec(`UPDATE paperboat.selfhost_installations SET created_at=$2::timestamptz WHERE server_id=$1`, f.server, bobsDay)
+	if _, err := f.service.AddSharedServer(ctx, f.lisa, Scope{}, f.code(), "cabin", "1", "  "); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("no name: %v", err)
+	}
+	added, err := f.service.AddSharedServer(ctx, f.lisa, Scope{}, f.code(), "cabin", "attic", "Lisas box")
+	if err != nil || added.Name != "Lisas box" || added.ID != "cabin-attic" {
+		t.Fatalf("added: %+v %v", added, err)
+	}
+	f.useOwnRegion(f.lisa)
+	f.exec(`INSERT INTO paperboat.node_capacity(node_id,role,process_epoch,version,reported_at) VALUES($1,'edge','epoch','2026.12.24.1',now())`, f.edge)
+	if err := f.service.NotifyNodeUpdates(ctx, func(context.Context, string, string) (string, string) { return "2026.12.24.9", "" }); err != nil {
+		t.Fatal(err)
+	}
+	v, err := f.service.UpdateServer(ctx, f.lisa, Scope{}, f.server, "2026.12.24.9", false)
+	if err != nil || v.Update == nil {
+		t.Fatalf("Lisa's update: %+v %v", v, err)
+	}
+	if err = f.service.UpdateReport(ctx, f.credentialOfNodes, v.Update.ID, "succeeded", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	// reads is everything the service tells account about the node.
+	reads := func(account string) string {
+		t.Helper()
+		servers, err := f.service.ListServers(ctx, account, Scope{}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed, err := f.service.ListScoped(ctx, account, Scope{Kind: "account", ID: account}, false)
+		if err != nil || len(listed) != 2 {
+			t.Fatalf("installations of %s: %+v %v", account, listed, err)
+		}
+		one, err := f.service.GetInstallation(ctx, account, listed[0].InstallationID, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		newest, err := f.service.ListScopedInventory(ctx, account, Scope{Kind: "account", ID: account}, false, InventoryOptions{Newest: true, Limit: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cursor, err := base64.RawURLEncoding.DecodeString(newest.Pagination.NextCursor)
+		if err != nil || len(cursor) == 0 {
+			t.Fatalf("cursor %q: %v", cursor, err)
+		}
+		pool, err := f.service.PoolScoped(ctx, account, "tunnel", Scope{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal([]any{servers, listed, one, newest.Installations, pool})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw) + string(cursor) +
+			f.one(`SELECT coalesce(string_agg(title||' '||body,' '),'') FROM paperboat.announcements WHERE audience_value=$1`, account) +
+			f.one(`SELECT coalesce(string_agg(to_jsonb(e)::text,' '),'') FROM paperboat.audit_events e WHERE activity_workspace_id='personal:'||$1 AND resource_type='selfhost_installation'`, account) +
+			f.one(`SELECT coalesce(paperboat.node_name_v1($1,'account',$2),'')`, f.edge, account)
+	}
+	bobs := []string{"Frankfurt", "eu-1", `"eu"`, "secret lair", bobsDay, f.bob}
+	check := func(when string) {
+		t.Helper()
+		seen := reads(f.lisa)
+		for _, secret := range bobs {
+			if strings.Contains(seen, secret) {
+				t.Errorf("%s Lisa reads %q: %s", when, secret, seen)
+			}
+		}
+		for _, hers := range []string{"Lisas box", "Updated: Lisas box", "Update available: Lisas box"} {
+			if !strings.Contains(seen, hers) {
+				t.Errorf("%s Lisa does not read %q: %s", when, hers, seen)
+			}
+		}
+	}
+	check("with Bob")
+	if seen := reads(f.bob); strings.Contains(seen, "Lisas box") || strings.Contains(seen, "attic") || !strings.Contains(seen, "Update available: Frankfurt eu-1") {
+		t.Errorf("Bob reads %s", seen)
+	}
+	renamed := "Lisas other name"
+	if _, err = f.service.ChangeServer(ctx, f.lisa, Scope{}, f.server, ServerChange{Name: &renamed}, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.service.GetServer(ctx, f.bob, Scope{}, f.server, false); err != nil || got.Name != "Frankfurt eu-1" {
+		t.Errorf("after Lisa renamed hers, Bob's is %q %v", got.Name, err)
+	}
+	renamed = "Lisas box"
+	if _, err = f.service.ChangeServer(ctx, f.lisa, Scope{}, f.server, ServerChange{Name: &renamed}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.service.RemoveServer(ctx, f.bob, Scope{}, f.server, false); err != nil {
+		t.Fatal(err)
+	}
+	check("after Bob left")
 	f.exec(`DELETE FROM paperboat.selfhost_update_requests WHERE node_id=$1`, f.edge)
 }
 
@@ -615,10 +727,10 @@ func TestRemovingANodeEndsItsCodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.share(f.lisa)
-	if _, err := f.service.AddSharedServer(ctx, f.carol, Scope{}, made.Code, f.regionOf(f.carol)); !errors.Is(err, ErrShareCode) {
+	if _, err := f.use(f.carol, Scope{}, made.Code, f.regionOf(f.carol)); !errors.Is(err, ErrShareCode) {
 		t.Errorf("Lisa's old code: %v", err)
 	}
-	if _, err := f.service.AddSharedServer(ctx, f.carol, Scope{}, other, f.regionOf(f.carol)); err != nil {
+	if _, err := f.use(f.carol, Scope{}, other, f.regionOf(f.carol)); err != nil {
 		t.Errorf("Bob's code: %v", err)
 	}
 }
@@ -766,10 +878,10 @@ func TestATeamUsesASharedNode(t *testing.T) {
 	ctx := t.Context()
 	scope, member := f.lisasTeam("member")
 	team, code := scope.ID, f.code()
-	if _, err := f.service.AddSharedServer(ctx, member, scope, code, "lab"); !errors.Is(err, ErrUnauthorized) {
+	if _, err := f.use(member, scope, code, "lab"); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("a member added a node for the team: %v", err)
 	}
-	if _, err := f.service.AddSharedServer(ctx, f.lisa, scope, code, "lab"); err != nil {
+	if _, err := f.use(f.lisa, scope, code, "lab"); err != nil {
 		t.Fatal(err)
 	}
 	if !f.mayUse(member, "relay") || f.mayUse(f.carol, "relay") {
@@ -813,7 +925,7 @@ func TestSharingNeverPutsOneNumberOnANodeTwice(t *testing.T) {
 	}
 	code := f.code()
 	var taken *InvalidPairError
-	if _, err := f.service.AddSharedServer(ctx, f.lisa, Scope{}, code, f.regionOf(f.lisa)); !errors.As(err, &taken) || strings.Contains(err.Error(), "bobs") {
+	if _, err := f.use(f.lisa, Scope{}, code, f.regionOf(f.lisa)); !errors.As(err, &taken) || strings.Contains(err.Error(), "bobs") {
 		t.Fatalf("both tunnels on one node: %v", err)
 	}
 	if f.mayUse(f.lisa, "tunnel") {
@@ -823,7 +935,7 @@ func TestSharingNeverPutsOneNumberOnANodeTwice(t *testing.T) {
 	if err := f.tunnel(f.lisa, "lisas-new", 21002); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.AddSharedServer(ctx, f.lisa, Scope{}, code, f.regionOf(f.lisa)); err != nil {
+	if _, err := f.use(f.lisa, Scope{}, code, f.regionOf(f.lisa)); err != nil {
 		t.Fatalf("the code after the refusal: %v", err)
 	}
 	if err := f.service.RemoveServer(ctx, f.lisa, Scope{}, f.server, false); err != nil {
@@ -834,7 +946,7 @@ func TestSharingNeverPutsOneNumberOnANodeTwice(t *testing.T) {
 	if err := f.tunnel(f.bob, "bobs-new", 21002); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.AddSharedServer(ctx, f.lisa, Scope{}, f.code(), f.regionOf(f.lisa)); !errors.As(err, &taken) {
+	if _, err := f.use(f.lisa, Scope{}, f.code(), f.regionOf(f.lisa)); !errors.As(err, &taken) {
 		t.Fatalf("back on a node where her number is taken: %v", err)
 	}
 }
@@ -981,7 +1093,7 @@ func TestATeamOfOthersClaimsNothingForAPerson(t *testing.T) {
 	ctx := t.Context()
 	team, _ := f.lisasTeam("member")
 	f.regionFor(f.lisa, team, "cabin")
-	if _, err := f.service.AddSharedServer(ctx, f.lisa, team, f.code(), "cabin"); err != nil {
+	if _, err := f.use(f.lisa, team, f.code(), "cabin"); err != nil {
 		t.Fatal(err)
 	}
 	// Carol has the node in region office, and one of her own in region cabin.
@@ -1015,7 +1127,7 @@ func TestANodeStaysThroughATeam(t *testing.T) {
 	ctx := t.Context()
 	team, _ := f.lisasTeam("member")
 	f.share(f.lisa)
-	if _, err := f.service.AddSharedServer(ctx, f.lisa, team, f.code(), "lab"); err != nil {
+	if _, err := f.use(f.lisa, team, f.code(), "lab"); err != nil {
 		t.Fatal(err)
 	}
 	f.useOwnRegion(f.lisa)
@@ -1048,7 +1160,7 @@ func TestACodeWorksOnlyWhileItsMakerMayGiveIt(t *testing.T) {
 	f := newSharedFixture(t)
 	ctx := t.Context()
 	team, admin := f.lisasTeam("admin")
-	if _, err := f.service.AddSharedServer(ctx, f.lisa, team, f.code(), "lab"); err != nil {
+	if _, err := f.use(f.lisa, team, f.code(), "lab"); err != nil {
 		t.Fatal(err)
 	}
 	for what, change := range map[string][3]string{
@@ -1070,7 +1182,7 @@ func TestACodeWorksOnlyWhileItsMakerMayGiveIt(t *testing.T) {
 		}
 		done := make(chan error, 1)
 		go func() {
-			_, err := f.service.AddSharedServer(ctx, f.carol, Scope{}, made.Code, "office")
+			_, err := f.use(f.carol, Scope{}, made.Code, "office")
 			done <- err
 		}()
 		select { // it waits for the change

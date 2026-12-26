@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -918,6 +919,14 @@ func (e *e2eCore) api(method, path, body string) (int, map[string]any, error) {
 
 // apiAs calls the server as the console session a.
 func (e *e2eCore) apiAs(a *mxAuth, method, path, body string) (int, map[string]any, error) {
+	status, raw, err := e.rawAs(a, method, path, body)
+	var out struct{ Data map[string]any }
+	_ = json.Unmarshal(raw, &out)
+	return status, out.Data, err
+}
+
+// rawAs is apiAs with the whole answer, whatever shape its data has.
+func (e *e2eCore) rawAs(a *mxAuth, method, path, body string) (int, []byte, error) {
 	key := make([]byte, 16)
 	if _, err := rand.Read(key); err != nil {
 		return 0, nil, err
@@ -951,9 +960,8 @@ func (e *e2eCore) apiAs(a *mxAuth, method, path, body string) (int, map[string]a
 			a.csrf = c.Value
 		}
 	}
-	var out struct{ Data map[string]any }
-	_ = json.NewDecoder(response.Body).Decode(&out)
-	return response.StatusCode, out.Data, nil
+	raw, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	return response.StatusCode, raw, err
 }
 
 func (m *mx) mintToken() (string, error) { return m.e2eCore.mintToken(m.matrixAuth) }

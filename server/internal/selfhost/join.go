@@ -430,10 +430,9 @@ func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server st
 	if err != nil {
 		return err
 	}
-	var name string
 	var nobodys bool
-	if err = tx.QueryRow(ctx, `SELECT name,scope_id=server_id AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_server_accounts a WHERE a.server_id=v.server_id)
- FROM paperboat.selfhost_servers v WHERE server_id=$1 FOR UPDATE`, server).Scan(&name, &nobodys); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT scope_id=server_id AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_server_accounts a WHERE a.server_id=v.server_id)
+ FROM paperboat.selfhost_servers v WHERE server_id=$1 FOR UPDATE`, server).Scan(&nobodys); err != nil {
 		return err
 	}
 	used, err := tx.Exec(ctx, `UPDATE paperboat.selfhost_join_tokens SET used_at=$2,server_id=$3 WHERE id=$1 AND used_at IS NULL AND expires_at>$2 AND installation_public_key IS NULL`, j.id, s.now().UTC(), server)
@@ -444,7 +443,7 @@ func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server st
 		return errJoinUsed
 	}
 	if !nobodys {
-		err = s.useServer(ctx, tx, j.maker, j.scope, server, name, j.region, j.slug)
+		err = s.useServer(ctx, tx, j.maker, j.scope, server, j.name, j.region, j.slug)
 		switch {
 		case errors.Is(err, ErrAlreadyShared):
 			return nil
@@ -456,7 +455,7 @@ func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server st
 	if err = mayTakeOver(ctx, tx, j); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_servers SET scope_kind=$2,scope_id=$3,slug=$4,name=$5,region=$6,runs_tunnels=true,runs_relay=true,ports_requested_at=now() WHERE server_id=$1`,
+	if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_servers SET scope_kind=$2,scope_id=$3,slug=$4,name=$5,region=$6,runs_tunnels=true,runs_relay=true,ports_requested_at=now(),created_at=now() WHERE server_id=$1`,
 		server, j.scope.Kind, j.scope.ID, j.slug, j.name, j.region); err != nil {
 		return err
 	}

@@ -19,7 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 const pinned = "sticky -bottom-4 z-10 -mx-4 -mb-4 border-t border-divider bg-popover p-4"
 
 /** The first number that is free as a node ID behind the region part of the address. */
-function nextNumber(prefix: string, servers: Server[]) {
+export function nextNumber(prefix: string, servers: Server[]) {
   const taken = new Set(servers.map((server) => server.id))
   let n = 1
   while (taken.has(`${prefix}-${n}`)) n++

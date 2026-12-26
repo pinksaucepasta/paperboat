@@ -151,12 +151,14 @@ export function ServerLabelFields({
   name,
   id,
   prefix,
+  nameLabel = "Name",
   onName,
   onId,
 }: {
   name: string
   id: string
   prefix?: string
+  nameLabel?: string
   onName: (value: string) => void
   onId: (value: string) => void
 }) {
@@ -176,7 +178,7 @@ export function ServerLabelFields({
     <div className="flex flex-col gap-1.5">
       <div className="grid grid-cols-2 gap-3">
         <Field className="gap-1.5">
-          <FieldLabel htmlFor="server-name">Name</FieldLabel>
+          <FieldLabel htmlFor="server-name">{nameLabel}</FieldLabel>
           <Input
             id="server-name"
             placeholder="Frankfurt"
