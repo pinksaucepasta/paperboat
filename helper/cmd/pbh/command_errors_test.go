@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -105,10 +108,22 @@ func TestRefusalPrintsOnlyItsMessage(t *testing.T) {
 	}
 }
 
+// A step's message and the reason pbh wrote inside it are both said, each once.
+func TestOwnWordsOfAFailure(t *testing.T) {
+	inner := commandError("port 443 is in use")
+	err := errors.Join(withMessage("the server did not start", fmt.Errorf("wrapped: %w", inner)), withMessage("nothing changed: port 443 is in use", inner), errors.New("private"))
+	if got := ownWords(err, nil); !slices.Equal(got, []string{"the server did not start", "port 443 is in use", "nothing changed: port 443 is in use"}) {
+		t.Fatalf("%q", got)
+	}
+	if got := ownWords(withMessage("nothing changed: port 443 is in use", inner), nil); len(got) != 1 {
+		t.Fatalf("%q", got)
+	}
+}
+
 func TestFailureOnATerminalPrintsNoStructuredRecord(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
 	code, seen := terminal(t, "logs", "--state-dir", missing)
-	if code != 1 || !strings.HasPrefix(seen, "pbh: ") || !strings.Contains(seen, "support reference ") || strings.Count(seen, "\n") != 1 || strings.Contains(seen, `"schema"`) {
+	if code != 1 || !strings.HasPrefix(seen, "pbh: ") || strings.Contains(seen, "support reference ") || strings.Count(seen, "\n") != 1 || strings.Contains(seen, `"schema"`) {
 		t.Fatalf("exit %d, stderr %q", code, seen)
 	}
 	if _, seen = terminal(t, "--debug", "logs", "--state-dir", missing); !strings.Contains(seen, `"schema":"paperboat.edge_event.v1"`) {

@@ -280,7 +280,11 @@ it is ready; run pbh doctor to check this host, and open Network in the console 
 			command := exec.CommandContext(cmd.Context(), "systemctl", "status", "--no-pager", "paperboat-selfhost.service")
 			command.Stdout = cmd.OutOrStdout()
 			command.Stderr = cmd.OutOrStdout()
-			return command.Run()
+			err := command.Run()
+			if stopped := (*exec.ExitError)(nil); errors.As(err, &stopped) {
+				return elevatedExit(stopped.ExitCode()) // systemctl said it; its status is the answer
+			}
+			return err
 		},
 	}
 }

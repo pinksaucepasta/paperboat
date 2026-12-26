@@ -125,28 +125,53 @@ func execute(ctx context.Context, reporter *reporting.Reporter, args []string, o
 			fmt.Fprintf(diagnostic, "pbh: %s\n", mistyped.Error())
 			return usageExitCode
 		}
-		fault := reporter.CaptureFailure(withServerReference(ctx, err), "selfhost_command", err)
 		code := 1
 		if errors.As(err, new(servedError)) {
 			code = servedExitCode
 		} else if errors.As(err, new(skewRefusal)) {
 			code = skewRefusedExitCode
 		}
-		// A refusal carries no underlying error: its message is everything there is to say.
+		// A refusal carries no underlying error: its message is everything there is to say, to us too.
 		switch err.(type) {
 		case commandError, skewRefusal:
 			fmt.Fprintf(diagnostic, "pbh: %s\n", err.Error())
 			return code
 		}
-		message := "operation failed; state retained for retry"
-		var owned commandError
-		if errors.As(err, &owned) {
-			message = owned.Error()
+		fault := reporter.CaptureFailure(withServerReference(ctx, err), "selfhost_command", err)
+		said := ownWords(err, nil)
+		if len(said) == 0 {
+			said = []string{"the command did not finish. Try it again; pbh doctor checks this machine"}
 		}
-		fmt.Fprintf(diagnostic, "pbh: %s (%s); support reference %s\n", message, fault.Cause, fault.SupportReference)
+		for i, words := range said {
+			if i == len(said)-1 && (debug || !errors.As(err, new(commandError))) {
+				words += fmt.Sprintf(" (%s); support reference %s", fault.Cause, fault.SupportReference)
+			}
+			fmt.Fprintln(diagnostic, "pbh:", words)
+		}
 		return code
 	}
 	return 0
+}
+
+// ownWords are the messages in err that pbh wrote for people, the outer ones first, without one that another already holds.
+func ownWords(err error, said []string) []string {
+	if words, ok := err.(commandError); ok {
+		if !slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, string(words)) }) {
+			said = append(said, string(words))
+		}
+		return said
+	}
+	switch wrapper := err.(type) {
+	case interface{ Unwrap() error }:
+		if inner := wrapper.Unwrap(); inner != nil {
+			said = ownWords(inner, said)
+		}
+	case interface{ Unwrap() []error }:
+		for _, inner := range wrapper.Unwrap() {
+			said = ownWords(inner, said)
+		}
+	}
+	return said
 }
 
 // withServerReference makes the reference the server answered a failed request under the one this failure is

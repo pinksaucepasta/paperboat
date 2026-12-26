@@ -70,7 +70,7 @@ func serviceCommand(args []string) bool {
 	return len(args) > 0 && (args[0] == "serve" || args[0] == "update-apply" || args[0] == "update-settle")
 }
 
-// elevatedExit is the exit status of pbh re-run with sudo. That process (or sudo) already said what happened.
+// elevatedExit is the exit status of a program that already said what happened: pbh re-run with sudo, or systemctl status.
 type elevatedExit int
 
 func (e elevatedExit) Error() string {

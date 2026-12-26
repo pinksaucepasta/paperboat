@@ -306,7 +306,7 @@ func temporaryConsoleFault(ctx context.Context, stage, code string, err error) (
 }
 
 func temporaryConsoleFailureText(message string, fault errorreport.Fault, observed bool) string {
-	if observed && supportref.Valid(fault.SupportReference) {
+	if observed && !fault.ExpectedOnly && supportref.Valid(fault.SupportReference) {
 		return message + " Support reference: " + fault.SupportReference + "."
 	}
 	return message
