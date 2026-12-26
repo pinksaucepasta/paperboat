@@ -4,7 +4,6 @@ import { PlugsIcon, PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useDeferredValue } from "react"
 import { meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
-import { formatCount } from "@/lib/format"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import {
   endedTunnelsQuery,
@@ -28,6 +27,7 @@ import { ListToolbar, UrlScope, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { RememberedEmpty } from "@/components/remembered-empty"
+import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { RowMenus } from "@/components/row-menus"
 import { linkAudience, whoOpens } from "@/components/tunnels/free-browser-gate"
 import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
@@ -52,8 +52,8 @@ export function MachineTunnels() {
 }
 
 /**
- * Every address that leads to a machine of the workspace, in one list, temporary or lasting. What runs comes first; the
- * ended ones are shown only when filtered for.
+ * Every address that leads to a machine of the workspace, split into Live, Paused and Ended tabs with each count.
+ * Opens on Live; the big empty state shows only when all three are 0.
  */
 export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
   const { machine } = useListScope(tabMachine)
@@ -76,8 +76,8 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
   const me = useApiQuery(meQuery).data
   const who = (tunnel: Tunnel) => whoOpens(tunnel, me !== undefined && me.id !== tunnel.account_id).label
   const [search, setSearch] = useUrlFilter("q", "")
-  const [wantedState, setState] = useUrlFilter("state", "")
-  const state = wantedState in states ? (wantedState as State) : ""
+  const [wantedState, setState] = useUrlFilter("state", "live")
+  const state: State = wantedState in states ? (wantedState as State) : "live"
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${q}|${state}|${scope ?? ""}`)
   const query = useApiQuery({
@@ -95,10 +95,23 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
     enabled: Boolean(workspace),
   })
   const shown = query.data?.items ?? []
-  const counts: Partial<Record<State, number>> = { ...query.data?.counts, ended }
-  const filtered = Boolean(q || state)
+  const filtered = Boolean(q)
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
+  const lastLive = useLastCount(
+    `tunnels-count:${workspaceId}:${scope ?? ""}:live`,
+    q ? undefined : query.data?.counts.live,
+  )
+  const lastPaused = useLastCount(
+    `tunnels-count:${workspaceId}:${scope ?? ""}:paused`,
+    q ? undefined : query.data?.counts.paused,
+  )
+  const lastEnded = useLastCount(`tunnels-count:${workspaceId}:${scope ?? ""}:ended`, q ? undefined : ended)
+  const counts: Record<State, number | undefined> = {
+    live: query.data?.counts.live ?? (q ? undefined : lastLive),
+    paused: query.data?.counts.paused ?? (q ? undefined : lastPaused),
+    ended: ended ?? (q ? undefined : lastEnded),
+  }
   const lastRows = useLastCount(
     `tunnels:${workspaceId}:${scope ?? ""}:${state}`,
     query.data && !q ? shown.length : undefined,
@@ -136,125 +149,122 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
     return empty
 
   const list = (
-    <section className="flex flex-col gap-3">
-      <ListToolbar
-        search={{ value: search, onChange: setSearch, placeholder: "Search tunnels" }}
-        filters={[
-          {
-            key: "state",
-            label: "Status",
-            value: state || undefined,
-            options: Object.fromEntries(
-              Object.entries(states).map(([id, title]) => [
-                id,
-                counts[id as State] === undefined ? title : `${title} ${formatCount(counts[id as State]!)}`,
-              ]),
-            ),
-            onChange: (next) => setState(next ?? ""),
-          },
-        ]}
-      >
-        {newButton}
-      </ListToolbar>
-      <div>
-        <Table
-          lastLine
-          items={query.isPending || undecided ? undefined : shown}
-          rowKey={(tunnel) => tunnel.id}
-          rowProps={(tunnel) => ({ "data-type": typeOf(tunnel) })}
-          menu={(tunnel, draw) => <TunnelMenu tunnel={tunnel} row={draw} />}
-          menuClassName="w-14"
-          placeholders={lastRows ?? 5}
-          countKey="tunnels:{workspace}:{machine}:"
-          columns={[
-            {
-              header: "Tunnel",
-              cellClassName: "py-2",
-              bar: "w-36",
-              cell: (tunnel) => <TunnelName tunnel={tunnel} who={who(tunnel)} />,
-            },
-            {
-              header: "Address",
-              className: "hidden w-[24%] lg:table-cell",
-              bar: "w-48",
-              cell: (tunnel) => {
-                const address = shownAddress(tunnel, now)
-                return (
-                  address && (
-                    <CopyText
-                      value={hostOf(address)}
-                      title={hostOf(address)}
-                      className="font-mono text-xs text-muted-foreground"
-                    />
-                  )
-                )
+    <section className="flex flex-col gap-6">
+      <PageTabs
+        id="tunnels"
+        label="Tunnels"
+        value={state}
+        onChange={setState}
+        tabs={(Object.entries(states) as [State, string][]).map(([id, title]) => ({
+          id,
+          title,
+          count: counts[id],
+        }))}
+      />
+      <div {...tabPanelProps(state, "tunnels")} className="flex flex-col gap-3">
+        <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search tunnels" }}>
+          {newButton}
+        </ListToolbar>
+        <div>
+          <Table
+            lastLine
+            items={query.isPending || undecided ? undefined : shown}
+            rowKey={(tunnel) => tunnel.id}
+            rowProps={(tunnel) => ({ "data-type": typeOf(tunnel) })}
+            menu={(tunnel, draw) => <TunnelMenu tunnel={tunnel} row={draw} />}
+            menuClassName="w-14"
+            placeholders={lastRows ?? 5}
+            countKey="tunnels:{workspace}:{machine}:"
+            columns={[
+              {
+                header: "Tunnel",
+                cellClassName: "py-2",
+                bar: "w-36",
+                cell: (tunnel) => <TunnelName tunnel={tunnel} who={who(tunnel)} />,
               },
-            },
-            {
-              header: "Type",
-              className: "hidden w-24 xl:table-cell",
-              cellClassName: "whitespace-nowrap text-foreground",
-              bar: "w-8",
-              cell: typeOf,
-            },
-            scope
-              ? {
-                  header: "Forwards to",
-                  className: "hidden w-28 xl:table-cell xl:w-[12%]",
-                  bar: "w-20",
-                  cell: (tunnel) => (
-                    <span className="block truncate font-mono text-xs" title={forwardsTo(tunnel)}>
-                      {forwardsTo(tunnel)}
+              {
+                header: "Address",
+                className: "hidden w-[24%] lg:table-cell",
+                bar: "w-48",
+                cell: (tunnel) => {
+                  const address = shownAddress(tunnel, now)
+                  return (
+                    address && (
+                      <CopyText
+                        value={hostOf(address)}
+                        title={hostOf(address)}
+                        className="font-mono text-xs text-muted-foreground"
+                      />
+                    )
+                  )
+                },
+              },
+              {
+                header: "Type",
+                className: "hidden w-24 xl:table-cell",
+                cellClassName: "whitespace-nowrap text-foreground",
+                bar: "w-8",
+                cell: typeOf,
+              },
+              scope
+                ? {
+                    header: "Forwards to",
+                    className: "hidden w-28 xl:table-cell xl:w-[12%]",
+                    bar: "w-20",
+                    cell: (tunnel) => (
+                      <span className="block truncate font-mono text-xs" title={forwardsTo(tunnel)}>
+                        {forwardsTo(tunnel)}
+                      </span>
+                    ),
+                  }
+                : {
+                    header: "Machine",
+                    className: "hidden w-28 xl:table-cell xl:w-[12%]",
+                    cellClassName: "text-foreground",
+                    bar: "w-20",
+                    cell: (tunnel) => aliasOf(tunnel.created_by_host_id),
+                  },
+              {
+                header: "Who can open it",
+                className: "hidden w-52 min-[1400px]:table-cell xl:w-[21%]",
+                cellClassName: "py-2",
+                bar: "w-32",
+                // Nobody can open what has ended.
+                cell: (tunnel) =>
+                  (isOpen(tunnel, now) || shownAddress(tunnel, now)) && (
+                    <span className="block truncate" title={who(tunnel)}>
+                      {who(tunnel)}
                     </span>
                   ),
-                }
-              : {
-                  header: "Machine",
-                  className: "hidden w-28 xl:table-cell xl:w-[12%]",
-                  cellClassName: "text-foreground",
-                  bar: "w-20",
-                  cell: (tunnel) => aliasOf(tunnel.created_by_host_id),
-                },
-            {
-              header: "Who can open it",
-              className: "hidden w-52 min-[1400px]:table-cell xl:w-[21%]",
-              cellClassName: "py-2",
-              bar: "w-32",
-              // Nobody can open what has ended.
-              cell: (tunnel) =>
-                (isOpen(tunnel, now) || shownAddress(tunnel, now)) && (
-                  <span className="block truncate" title={who(tunnel)}>
-                    {who(tunnel)}
-                  </span>
-                ),
-            },
-            {
-              header: "Status",
-              className: "hidden w-56 sm:table-cell xl:w-[23%]",
-              bar: "w-16",
-              cell: (tunnel) => {
-                const words = tunnelWords(tunnel, isOver(tunnel, now))
-                const ends = endsLabel(tunnel, now)
-                return (
-                  <span className="block truncate" title={words && ends ? `${words} · ${ends}` : (words ?? ends)}>
-                    {words ?? ends}
-                  </span>
-                )
               },
-            },
-          ]}
-        />
-        {query.data && (
-          <ListPager page={query.data.page} size={cursorPageSize} total={query.data.total} go={pages.go} />
-        )}
-        {query.isError && <LoadError what="tunnels" error={query.error} retry={() => query.refetch()} />}
-        {query.isSuccess && !undecided && shown.length === 0 && (
-          <NoRows q={q} state={state} ended={ended} showEnded={() => setState("ended")} />
-        )}
+              {
+                header: "Status",
+                className: "hidden w-56 sm:table-cell xl:w-[23%]",
+                bar: "w-16",
+                cell: (tunnel) => {
+                  const words = tunnelWords(tunnel, isOver(tunnel, now))
+                  const ends = endsLabel(tunnel, now)
+                  return (
+                    <span className="block truncate" title={words && ends ? `${words} · ${ends}` : (words ?? ends)}>
+                      {words ?? ends}
+                    </span>
+                  )
+                },
+              },
+            ]}
+          />
+          {query.data && (
+            <ListPager page={query.data.page} size={cursorPageSize} total={query.data.total} go={pages.go} />
+          )}
+          {query.isError && <LoadError what="tunnels" error={query.error} retry={() => query.refetch()} />}
+          {query.isSuccess && !undecided && shown.length === 0 && (
+            <NoRows q={q} state={state} action={!q && state === "live" ? newButton : undefined} />
+          )}
+        </div>
       </div>
     </section>
   )
-  return lastEmpty === undefined && query.isPending && !filtered ? (
+  return lastEmpty === undefined && query.isPending && !filtered && state === "live" ? (
     <RememberedEmpty name="tunnels-empty" empty={empty}>
       {list}
     </RememberedEmpty>
@@ -263,27 +273,12 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
   )
 }
 
-/** Why there is no row, and the ended ones that are left out unless asked for. */
-function NoRows({
-  q,
-  state,
-  ended,
-  showEnded,
-}: {
-  q: string
-  state: State | ""
-  /** Unknown until its own request answers, or when that failed. */
-  ended?: number
-  showEnded: () => void
-}) {
+/** Why there is no row in the current tab. */
+function NoRows({ q, state, action }: { q: string; state: State; action?: React.ReactNode }) {
   return (
     <div className="flex flex-col items-center gap-3 py-12 text-center text-sm text-muted-foreground">
-      <p>{q ? `No tunnels match “${q}”` : state ? `No ${state} tunnels` : "No tunnels running"}</p>
-      {!state && ended !== 0 && (
-        <Button variant="secondary" onClick={showEnded}>
-          Show {ended === undefined ? "" : `${formatCount(ended)} `}ended
-        </Button>
-      )}
+      <p>{q ? `No tunnels match “${q}”` : `No ${state} tunnels`}</p>
+      {action}
     </div>
   )
 }
