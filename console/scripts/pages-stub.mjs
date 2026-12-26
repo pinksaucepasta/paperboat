@@ -124,6 +124,7 @@ const phone = machine("m5", "Pixel 9", "android", true, {
   device_type: "phone",
   device_type_detected: "phone",
   assigned_ip: undefined,
+  tags: ["tag:prod"],
   app: {
     model: "Google Pixel 9",
     os_version: "16",
@@ -1416,6 +1417,8 @@ function answer(path, url, scenario, wrote) {
           synced_at: ago(hour),
         },
       })
+    case "workspaces/personal/tags":
+      return { tags: [{ name: "tag:prod", machines: [phone.id] }], can_edit: "all", policy_version: 3 }
     case "workspaces/acme/policy":
     case "workspaces/personal/policy":
       {
