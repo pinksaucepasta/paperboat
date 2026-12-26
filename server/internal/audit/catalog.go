@@ -61,17 +61,12 @@ func init() {
 			"user.session_ended":           "ended one sign-in of",
 		},
 		// "agents" is the person's AI agents (hosted MCP clients and `pb mcp`): connecting, what they may change,
-		// the approvals they ask for, and every tool call they make. Tool calls would drown the account events.
+		// and every tool call they make. Tool calls would drown the account events.
 		"agents": {
 			"agent.connected":           "connected an AI agent",
 			"agent.sign_in_expired":     "an AI agent's sign-in expired",
 			"agent.disconnected":        "disconnected an AI agent",
 			"agent.permissions_changed": "changed what an AI agent may do",
-			"agent_approval.requested":  "an AI agent asked for approval of a call",
-			"agent_approval.approved":   "approved an AI agent's call",
-			"agent_approval.denied":     "denied an AI agent's call",
-			"agent_approval.used":       "an AI agent ran an approved call",
-			"agent_approval.expired":    "an approval for an AI agent's call expired",
 			"agent.tool_called":         "an AI agent called a tool",
 		},
 		"machines": {

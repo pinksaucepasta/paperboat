@@ -75,6 +75,22 @@ const answerFor = (path) => {
   return body && "data" in body ? body.data : body
 }
 
+const agent = (n, client_name, write_toolsets, used) => ({
+  id: `agent_${n}`,
+  client_id: `client_01HXYZ${n}`,
+  client_name,
+  connected_at: ago(n * day),
+  last_used_at: used ? ago(used) : null,
+  write_toolsets,
+})
+/** Named as the apps name themselves. */
+export const agents = [
+  agent(1, "claude-code", ["machines", "tunnels"], 35 * minute),
+  agent(2, "opencode", [], 5 * hour),
+  agent(3, "Claude", ["machines", "tunnels", "network", "team", "account"], 3 * day),
+  agent(4, "An agent with a rather long name that somebody wrote", ["account"]),
+]
+
 const me = {
   id: "acc_0",
   email: "ana@example.test",
@@ -1075,6 +1091,8 @@ function answer(path, url, scenario, wrote) {
             : []),
         ],
       }
+    case "mcp-clients":
+      return { clients: empty ? [] : agents }
     case "announcements":
       return { banner: null, notices: [], unread: 0 }
     case "client-configuration":

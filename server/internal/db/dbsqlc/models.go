@@ -124,6 +124,7 @@ type AgentConsent struct {
 	CodeHash      []byte
 	UsedAt        sql.NullTime
 	ExpiresAt     time.Time
+	WriteToolsets []string
 }
 
 type AgentToken struct {
@@ -2267,21 +2268,6 @@ type ManagedSshUserCa struct {
 	PrivateKeyCiphertext []byte
 	CreatedAt            time.Time
 	StateChangedAt       time.Time
-}
-
-type McpApproval struct {
-	ID            string
-	ConsentID     string
-	UserID        string
-	Tool          string
-	Arguments     []byte
-	ArgumentsHash string
-	State         string
-	CreatedAt     time.Time
-	ExpiresAt     time.Time
-	DecidedAt     sql.NullTime
-	UsedAt        sql.NullTime
-	Question      string
 }
 
 type McpAuthorization struct {

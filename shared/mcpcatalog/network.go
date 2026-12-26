@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -28,7 +27,7 @@ type servicePublishInput struct {
 func networkTools() []Tool {
 	return []Tool{
 		New(Tool{Name: "service_list", Title: "List services", Toolset: "network",
-			Description: "List the named services machines publish privately: their own ports, and hosts on their local networks."}, nil, nil,
+			Description: "List the named services machines publish privately: their own ports, and hosts on their local networks."}, nil,
 			func(ctx context.Context, c *Caller, in struct {
 				Workspace
 				List
@@ -43,14 +42,7 @@ func networkTools() []Tool {
 				return page.each(serviceRow), err
 			}),
 		New(Tool{Name: "service_publish", Title: "Publish a service", Toolset: "network", Kind: Change, OpenWorld: true, Scope: connectScope,
-			Description: "Give a machine's port, or a host on its local network, a private name. The people the policy allows can reach it. Needs the person's approval."}, nil,
-			func(in servicePublishInput, names Names) string {
-				ports := ""
-				if in.Ports != "" {
-					ports = " (ports " + strconv.Quote(in.Ports) + ")"
-				}
-				return fmt.Sprintf("Publish %q%s on %s as the service %q: you, and people your policy allows, can then reach it.", in.Target, ports, names.Machine(in.Machine), in.Name)
-			},
+			Description: "Give a machine's port, or a host on its local network, a private name. The people the policy allows can reach it."}, nil,
 			func(ctx context.Context, c *Caller, in servicePublishInput) (any, error) {
 				kind, port, target, err := machineservices.ParseTarget(in.Target)
 				if err != nil {
@@ -77,7 +69,7 @@ func networkTools() []Tool {
 				return serviceRow(service), nil
 			}),
 		New(Tool{Name: "service_unpublish", Title: "Unpublish a service", Toolset: "network", Kind: Destroy, Idempotent: true, Scope: connectScope,
-			Description: "Take a service's private name away. What runs behind it keeps running."}, nil, nil,
+			Description: "Take a service's private name away. What runs behind it keeps running."}, nil,
 			func(ctx context.Context, c *Caller, in serviceInput) (any, error) {
 				service, err := c.service(ctx, in.Service)
 				if err != nil {
@@ -87,7 +79,7 @@ func networkTools() []Tool {
 				return row{"id": text(service, "id"), "name": text(service, "fqdn"), "state": "unpublished"}, err
 			}),
 		New(Tool{Name: "service_wake", Title: "Wake a device", Toolset: "network", Kind: Change, Idempotent: true, Scope: connectScope,
-			Description: "Wake a sleeping device published as a host service: its machine sends a Wake-on-LAN packet. It can take a minute to answer."}, nil, nil,
+			Description: "Wake a sleeping device published as a host service: its machine sends a Wake-on-LAN packet. It can take a minute to answer."}, nil,
 			func(ctx context.Context, c *Caller, in serviceInput) (any, error) {
 				service, err := c.service(ctx, in.Service)
 				if err != nil {
@@ -97,7 +89,7 @@ func networkTools() []Tool {
 				return row{"id": text(service, "id"), "name": text(service, "fqdn"), "state": "wake packet requested"}, err
 			}),
 		New(Tool{Name: "lan_discover", Title: "Find local devices", Toolset: "network", Kind: Change, Idempotent: true, Scope: connectScope, Timeout: 90 * time.Second,
-			Description: "Ask a machine which devices it sees on its local network, with their addresses, names and makers. It never scans ports."}, nil, nil, discover),
+			Description: "Ask a machine which devices it sees on its local network, with their addresses, names and makers. It never scans ports."}, nil, discover),
 	}
 }
 

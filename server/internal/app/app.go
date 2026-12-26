@@ -912,13 +912,11 @@ func New(opts Options) (*App, error) {
 		// This server gives out the tokens itself, so it is its own authorization server.
 		opts.Config.MCP.AuthorizationServer = config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL)
 		agentTokens = &agenttokens.Service{DB: store, Issuer: opts.Config.MCP.AuthorizationServer, ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, Resource: httpapi.MCPResource(opts.Config)}
-		authorizer := &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: agentTokens, MaxAge: opts.Config.MCP.MaxAuthorizationAge,
-			ApprovalTTL: opts.Config.MCP.ApprovalTTL, MaxPendingApprovals: opts.Config.MCP.MaxPendingApprovals}
+		authorizer := &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: agentTokens, MaxAge: opts.Config.MCP.MaxAuthorizationAge}
 		mcpVerifier, mcpAuthorizer, mcpAgents = agentTokens, authorizer, authorizer
 	} else if strings.TrimSpace(opts.Config.MCP.AuthorizationServer) != "" {
 		mcpVerifier = mcpauth.NewVerifier(opts.Config.MCP.AuthorizationServer, httpapi.MCPResource(opts.Config), parts.SignInClient)
-		authorizer := &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: parts.SignIn, MaxAge: opts.Config.MCP.MaxAuthorizationAge,
-			ApprovalTTL: opts.Config.MCP.ApprovalTTL, MaxPendingApprovals: opts.Config.MCP.MaxPendingApprovals}
+		authorizer := &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: parts.SignIn, MaxAge: opts.Config.MCP.MaxAuthorizationAge}
 		mcpAuthorizer, mcpAgents = authorizer, authorizer
 	}
 	installationMachines := &installation.Machines{Store: store, Nodes: selfhostService, Now: time.Now,

@@ -16,7 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
 )
 
-// ErrNotFound means the authorization or approval does not exist for this account, or has ended.
+// ErrNotFound means the authorization does not exist for this account, or has ended.
 var ErrNotFound = errors.New("not found")
 
 // maxListedClients bounds one account's list of connected agents.
@@ -175,9 +175,6 @@ func (a *Authorizer) Disconnect(ctx context.Context, userID, id string) (Client,
 				reason = "same_client"
 			}
 			ec := Client{ID: e.id, ClientID: c.ClientID, ClientName: e.name}
-			if _, err := tx.Exec(ctx, `UPDATE paperboat.mcp_approvals SET state='expired' WHERE consent_id=$1 AND state IN ('pending','approved')`, e.id); err != nil {
-				return fmt.Errorf("end the approvals of the MCP authorization: %w", err)
-			}
 			if err := a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "agent.disconnected",
 				ResourceType: "user", ResourceID: userID, IdempotencyKey: "agent.disconnected:" + e.id,
 				Metadata: clientDetails(ec, map[string]any{"reason": reason})}); err != nil {
@@ -191,20 +188,6 @@ func (a *Authorizer) Disconnect(ctx context.Context, userID, id string) (Client,
 	}
 	a.revokeAtProvider(ctx, subject, out.ClientID)
 	return out, nil
-}
-
-// RecordClientName stores the first name the client gives, shown to the person in the console and the activity log. It
-// stays for the whole authorization: a client cannot take another agent's name after the person allowed it something. The client chooses it, so it is cleaned: printable, one line, at most 128 characters.
-func (a *Authorizer) RecordClientName(ctx context.Context, consentID, name string) error {
-	name = CleanClientName(name)
-	if name == "" {
-		return nil
-	}
-	_, err := a.DB.SQL().ExecContext(ctx, `UPDATE paperboat.mcp_authorizations SET client_name=$2 WHERE consent_id=$1 AND revoked_at IS NULL AND client_name IS NULL`, consentID, name)
-	if err != nil {
-		return fmt.Errorf("store the MCP client name: %w", err)
-	}
-	return nil
 }
 
 // CleanClientName is the name a client chose, printable, on one line and bounded.

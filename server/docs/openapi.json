@@ -117,7 +117,7 @@
               "type": "string",
               "maxLength": 64
             },
-            "description": "Toolsets (shared MCP catalog areas such as machines, tunnels, sessions, teams, domains) whose write tools this agent may call. Empty when connected: read only."
+            "description": "What this agent may change, by area: machines (with their terminal sessions), tunnels (with who can open them), network, team; account lets it read activity and recipes. Empty: it only reads."
           },
           "write_updated_at": {
             "type": [
@@ -132,71 +132,6 @@
               "null"
             ],
             "description": "The name the client gave (MCP clientInfo), when known."
-          }
-        }
-      },
-      "McpApproval": {
-        "type": "object",
-        "additionalProperties": false,
-        "description": "One risky hosted MCP tool call waiting for, or carrying, the person's approval. One use; expires.",
-        "required": [
-          "id",
-          "mcp_client_id",
-          "client_id",
-          "tool",
-          "question",
-          "arguments",
-          "created_at",
-          "expires_at",
-          "state"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "mcp_client_id": {
-            "type": "string"
-          },
-          "client_id": {
-            "type": "string"
-          },
-          "tool": {
-            "type": "string",
-            "description": "The MCP tool name (shared catalog)."
-          },
-          "question": {
-            "type": "string",
-            "description": "What the person decides, in words. Empty when the tool no longer exists."
-          },
-          "arguments": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "The exact tool arguments the approval is for."
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "decided_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "approved",
-              "denied",
-              "expired",
-              "used"
-            ]
           }
         }
       },
@@ -25524,7 +25459,7 @@
     "/v1/mcp-clients/{id}": {
       "patch": {
         "operationId": "patch_v1_mcp_client",
-        "summary": "Choose which toolsets a connected AI agent may change",
+        "summary": "Choose what a connected AI agent may change",
         "description": "Browser session only (never a CLI or API token, so an agent cannot grant itself writes).",
         "security": [
           {
@@ -25679,207 +25614,6 @@
         }
       }
     },
-    "/v1/mcp-approvals/{id}": {
-      "get": {
-        "operationId": "get_v1_mcp_approval",
-        "summary": "Show an AI agent's call waiting for approval",
-        "description": "Browser session only.",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 200
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "approval": {
-                          "$ref": "#/components/schemas/McpApproval"
-                        }
-                      },
-                      "required": [
-                        "approval"
-                      ]
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/mcp-approvals/{id}/approve": {
-      "post": {
-        "operationId": "post_v1_mcp_approval_approve",
-        "summary": "Approve an AI agent's call",
-        "description": "Browser session only; a pending, unexpired approval of the signed-in person.",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 200
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "approval": {
-                          "$ref": "#/components/schemas/McpApproval"
-                        }
-                      },
-                      "required": [
-                        "approval"
-                      ]
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/mcp-approvals/{id}/deny": {
-      "post": {
-        "operationId": "post_v1_mcp_approval_deny",
-        "summary": "Deny an AI agent's call",
-        "description": "Browser session only; a pending, unexpired approval of the signed-in person.",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 200
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "approval": {
-                          "$ref": "#/components/schemas/McpApproval"
-                        }
-                      },
-                      "required": [
-                        "approval"
-                      ]
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/mcp-tool-calls": {
       "post": {
         "operationId": "post_v1_mcp_tool_call",
@@ -25919,7 +25653,6 @@
                     "enum": [
                       "ok",
                       "error",
-                      "denied",
                       "timeout"
                     ]
                   },
@@ -77917,6 +77650,31 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "write_toolsets"
+                ],
+                "properties": {
+                  "write_toolsets": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "description": "What the agent may change from its first call on (McpClient.write_toolsets). Empty: it only reads."
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Result in a data envelope.",
@@ -77945,6 +77703,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
           },
           "401": {
             "$ref": "#/components/responses/Error"

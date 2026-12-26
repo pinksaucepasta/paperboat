@@ -2,11 +2,11 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -15,22 +15,16 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
 )
 
-// The person's side of the hosted MCP endpoint: which AI agents are connected, what each may change, and the
-// approvals of its risky calls. Reading and disconnecting are open to the person's CLI and API tokens (they only
-// reduce access); every route that GIVES an agent more (write toolsets, approving a call) is the person's own browser
-// session with CSRF, so nothing an agent holds (MCP token, CLI login, API token) can turn writes on or approve a call.
-// Prior art: Fly's per-area scopes and its mcp-clients revoke page; Tailscale Aperture's approval link; NetBird's
-// consent (netbird management/internals/modules/mcpapi/broker.go).
+// The person's side of the hosted MCP endpoint: which AI agents are connected and what each may change. Reading and
+// disconnecting are open to the person's CLI and API tokens (they only reduce access); the route that GIVES an agent more
+// (write toolsets) is the person's own browser session with CSRF, so nothing an agent holds (MCP token, CLI login, API
+// token) can turn writes on. Prior art: Fly's per-area scopes and its mcp-clients revoke page.
 
 // MCPAgents is the account's AI agents (mcpauth.Authorizer).
 type MCPAgents interface {
 	List(ctx context.Context, userID string) ([]mcpauth.Client, error)
 	SetWriteToolsets(ctx context.Context, userID, id string, toolsets []string) (mcpauth.Client, error)
 	Disconnect(ctx context.Context, userID, id string) (mcpauth.Client, error)
-	Approval(ctx context.Context, userID, id string) (mcpauth.Approval, error)
-	Decide(ctx context.Context, userID, id string, approve bool) (mcpauth.Approval, error)
-	Gate(ctx context.Context, g mcpauth.Grant, tool, question string, arguments json.RawMessage) (mcpauth.GateStatus, string, error)
-	RecordClientName(ctx context.Context, consentID, name string) error
 	RecordToolCall(ctx context.Context, userID string, c mcpauth.ToolCall) error
 }
 
@@ -38,15 +32,9 @@ func registerMCPAgentRoutes(mux *http.ServeMux, opts Options, agents MCPAgents) 
 	anyAuth := func(scope string, next http.Handler) http.Handler {
 		return requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope(scope, next))
 	}
-	browser := func(next http.Handler) http.Handler { return requireBrowserSession(opts.Auth, mcpBrowserOnly(next)) }
-	browserWrite := func(next http.Handler) http.Handler { return browser(requireCSRF(opts.Auth, next)) }
-	toolsets := hostedToolsets()
 	mux.Handle("GET /v1/mcp-clients", anyAuth("account:read", mcpClientsList(agents)))
 	mux.Handle("DELETE /v1/mcp-clients/{id}", anyAuth("account:read", requireCSRF(opts.Auth, mcpNotAgent(mcpClientDisconnect(agents)))))
-	mux.Handle("PATCH /v1/mcp-clients/{id}", browserWrite(mcpClientPatch(agents, toolsets)))
-	mux.Handle("GET /v1/mcp-approvals/{id}", browser(mcpApprovalGet(agents)))
-	mux.Handle("POST /v1/mcp-approvals/{id}/approve", browserWrite(mcpApprovalDecide(agents, true)))
-	mux.Handle("POST /v1/mcp-approvals/{id}/deny", browserWrite(mcpApprovalDecide(agents, false)))
+	mux.Handle("PATCH /v1/mcp-clients/{id}", requireBrowserSession(opts.Auth, mcpBrowserOnly(requireCSRF(opts.Auth, mcpClientPatch(agents)))))
 	limits := opts.Config.RateLimits
 	mux.Handle("POST /v1/mcp-tool-calls", anyAuth("account:read", mcpNotAgent(mcpToolCallReport(agents, ratelimit.New(limits.MCPCallsPerMinute, limits.MCPCallsBurst, limits.MaxClients)))))
 }
@@ -93,11 +81,6 @@ func mcpClientView(c mcpauth.Client) map[string]any {
 		"last_used_at": c.LastUsedAt, "write_toolsets": c.WriteToolsets, "write_updated_at": c.WriteUpdatedAt}
 }
 
-func mcpApprovalView(a mcpauth.Approval) map[string]any {
-	return map[string]any{"question": a.Question, "id": a.ID, "mcp_client_id": a.ConsentID, "client_id": a.ClientID, "tool": a.Tool, "arguments": a.Arguments,
-		"created_at": a.CreatedAt, "expires_at": a.ExpiresAt, "decided_at": a.DecidedAt, "state": a.State}
-}
-
 func mcpAgentUser(w http.ResponseWriter, r *http.Request) (auth.User, bool) {
 	p, ok := principalFromContext(r.Context())
 	if !ok {
@@ -110,9 +93,7 @@ func mcpAgentUser(w http.ResponseWriter, r *http.Request) (auth.User, bool) {
 func writeMCPAgentError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, mcpauth.ErrNotFound):
-		writeError(w, r, http.StatusNotFound, "not_found", "No such AI agent or approval, or it has ended.")
-	case errors.Is(err, mcpauth.ErrApprovalState):
-		writeError(w, r, http.StatusConflict, "approval_not_pending", "This approval was already decided, used or has expired.")
+		writeError(w, r, http.StatusNotFound, "not_found", "This AI agent is not connected any more.")
 	default:
 		writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Could not reach the agent records. Retry in a minute.", err)
 	}
@@ -152,78 +133,47 @@ func mcpClientDisconnect(agents MCPAgents) http.HandlerFunc {
 	}
 }
 
-// mcpClientPatch stores the toolsets the person chose. Names are checked against the catalog's hosted write
-// toolsets, so a typo or a local-only toolset is refused, never stored.
-func mcpClientPatch(agents MCPAgents, valid []string) http.HandlerFunc {
+// readWriteToolsets reads what the person ticked for an agent, here and when they sign it in. Names are checked against
+// the catalog's hosted write toolsets, so a typo or a local-only toolset is refused, never stored.
+func readWriteToolsets(w http.ResponseWriter, r *http.Request) ([]string, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	var in struct {
+		WriteToolsets *[]string `json:"write_toolsets"`
+	}
+	if !decodeStrictJSON(w, r, &in) {
+		return nil, false
+	}
+	valid := hostedToolsets()
+	if in.WriteToolsets == nil || len(*in.WriteToolsets) > len(valid) {
+		writeError(w, r, http.StatusBadRequest, "validation_failed", "write_toolsets must list toolsets: "+strings.Join(valid, ", ")+".")
+		return nil, false
+	}
+	for _, name := range *in.WriteToolsets {
+		if !slices.Contains(valid, name) {
+			writeError(w, r, http.StatusBadRequest, "unknown_toolset", "Unknown toolset. An AI agent can be allowed to change: "+strings.Join(valid, ", ")+".")
+			return nil, false
+		}
+	}
+	return *in.WriteToolsets, true
+}
+
+// mcpClientPatch stores the toolsets the person chose.
+func mcpClientPatch(agents MCPAgents) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := mcpAgentUser(w, r)
 		if !ok {
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
-		var in struct {
-			WriteToolsets *[]string `json:"write_toolsets"`
-		}
-		if !decodeStrictJSON(w, r, &in) {
+		toolsets, ok := readWriteToolsets(w, r)
+		if !ok {
 			return
 		}
-		if in.WriteToolsets == nil || len(*in.WriteToolsets) > len(valid) {
-			writeError(w, r, http.StatusBadRequest, "validation_failed", "write_toolsets must list toolsets: "+joinNames(valid)+".")
-			return
-		}
-		for _, name := range *in.WriteToolsets {
-			if !slices.Contains(valid, name) {
-				writeError(w, r, http.StatusBadRequest, "unknown_toolset", "Unknown toolset. An AI agent can be allowed to change: "+joinNames(valid)+".")
-				return
-			}
-		}
-		c, err := agents.SetWriteToolsets(r.Context(), user.ID, r.PathValue("id"), *in.WriteToolsets)
+		c, err := agents.SetWriteToolsets(r.Context(), user.ID, r.PathValue("id"), toolsets)
 		if err != nil {
 			writeMCPAgentError(w, r, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"client": mcpClientView(c)}})
-	}
-}
-
-func joinNames(names []string) string {
-	out := ""
-	for i, n := range names {
-		if i > 0 {
-			out += ", "
-		}
-		out += n
-	}
-	return out
-}
-
-func mcpApprovalGet(agents MCPAgents) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		user, ok := mcpAgentUser(w, r)
-		if !ok {
-			return
-		}
-		a, err := agents.Approval(r.Context(), user.ID, r.PathValue("id"))
-		if err != nil {
-			writeMCPAgentError(w, r, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"approval": mcpApprovalView(a)}})
-	}
-}
-
-func mcpApprovalDecide(agents MCPAgents, approve bool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		user, ok := mcpAgentUser(w, r)
-		if !ok {
-			return
-		}
-		a, err := agents.Decide(r.Context(), user.ID, r.PathValue("id"), approve)
-		if err != nil {
-			writeMCPAgentError(w, r, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"approval": mcpApprovalView(a)}})
 	}
 }
 
@@ -257,17 +207,14 @@ func mcpToolCallReport(agents MCPAgents, limiter *ratelimit.Limiter) http.Handle
 		if !decodeStrictJSON(w, r, &in) {
 			return
 		}
-		if !mcpToolName.MatchString(in.Tool) || len(in.ClientName) > 128 || !slices.Contains([]string{"ok", "error", "denied", "timeout"}, in.Outcome) ||
+		if !mcpToolName.MatchString(in.Tool) || len(in.ClientName) > 128 || !slices.Contains([]string{"ok", "error", "timeout"}, in.Outcome) ||
 			in.DurationMS == nil || *in.DurationMS < 0 || *in.DurationMS > int64(24*time.Hour/time.Millisecond) ||
 			!mcpRecordID.MatchString(in.MachineID) || !mcpRecordID.MatchString(in.TerminalSessionID) {
-			writeError(w, r, http.StatusBadRequest, "validation_failed", "Report a tool name, an outcome of ok, error, denied or timeout, a duration up to 24 hours, and IDs as Paperboat gave them.")
+			writeError(w, r, http.StatusBadRequest, "validation_failed", "Report a tool name, an outcome of ok, error or timeout, a duration up to 24 hours, and IDs as Paperboat gave them.")
 			return
 		}
 		call := mcpauth.ToolCall{ClientName: in.ClientName, Tool: in.Tool, Source: "local", Outcome: in.Outcome, DurationMS: *in.DurationMS,
 			MachineID: in.MachineID, TerminalSessionID: in.TerminalSessionID}
-		if in.Outcome == "denied" {
-			call.Reason = "declined_by_person"
-		}
 		if err := agents.RecordToolCall(r.Context(), user.ID, call); err != nil {
 			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "The activity log could not be written. Retry in a minute.", err)
 			return

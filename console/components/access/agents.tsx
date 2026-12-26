@@ -1,281 +1,163 @@
 "use client"
 
-import { PlusIcon, RobotIcon } from "@phosphor-icons/react"
+import { PlusIcon, RobotIcon, SlidersHorizontalIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useApiQuery } from "@/lib/api"
 import {
   accessText,
   agentName,
-  agentWithHost,
   disconnectMcpClient,
   mcpClientsQuery,
-  newlyGranted,
   setMcpClientToolsets,
-  toolsetsFor,
+  writeToolsets,
   type McpClient,
 } from "@/lib/mcp-agents"
 import { queryKeys } from "@/lib/query-keys"
-import { ConnectAgent, ConnectTiles } from "@/components/access/agent-connect"
-import { CopyText } from "@/components/copy-button"
-import { ErrorMessage } from "@/components/error-reference"
-import { LoadError } from "@/components/load-error"
-import { SectionHeading } from "@/components/section"
-import { ListSkeleton } from "@/components/skeletons"
-import { Time } from "@/components/time"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/alert-dialog"
+import { ConnectAgent } from "@/components/access/agent-connect"
+import { AgentPermissions } from "@/components/agents/agent-permissions"
 import { Button } from "@/components/button"
-import { Checkbox } from "@/components/ui/checkbox"
+import { Name, Table } from "@/components/data-table"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Label } from "@/components/label"
+import { ErrorMessage } from "@/components/error-reference"
+import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
+import { LoadError } from "@/components/load-error"
+import { Time } from "@/components/time"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 
 /** Settings → AI agents: the agents connected to your account, what each may change, and how to connect another. */
 export function Agents() {
+  const queryClient = useQueryClient()
   const clients = useApiQuery(mcpClientsQuery)
-  // `connect` is open when set; its value is the client the dialog starts on, "" for the list of clients.
-  const [connect, setConnect] = useState<string>()
-  const [editing, setEditing] = useState<McpClient | null>(null)
-  const [disconnecting, setDisconnecting] = useState<McpClient | null>(null)
-  const list = clients.data?.clients ?? []
-  const connectButton = (
-    <Button size="lg" onClick={() => setConnect("")}>
+  const [connecting, setConnecting] = useState(false)
+  const [editing, setEditing] = useState<McpClient>()
+  const agents = clients.data?.clients
+  const connect = (
+    <Button size="lg" onClick={() => setConnecting(true)}>
       <PlusIcon data-icon="inline-start" />
-      Connect an agent
+      Connect agent
     </Button>
   )
+  const lastUsed = (agent: McpClient) =>
+    agent.last_used_at ? <Time iso={agent.last_used_at} relative /> : "Never used"
   return (
-    <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-3">
-        <SectionHeading
-          title="Connected agents"
-          action={!clients.isError && list.length > 0 ? connectButton : undefined}
+    <>
+      {clients.isError ? (
+        <LoadError what="your agents" error={clients.error} retry={() => clients.refetch()} />
+      ) : agents?.length === 0 ? (
+        <Empty className="py-16">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <RobotIcon />
+            </EmptyMedia>
+            <EmptyTitle>No agents connected</EmptyTitle>
+            <EmptyDescription>An agent sees your account and changes only what you allow.</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>{connect}</EmptyContent>
+        </Empty>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <ListToolbar>{connect}</ListToolbar>
+          <Table
+            lastLine
+            items={agents}
+            rowKey={(agent) => agent.id}
+            rowProps={(agent) => ({ "data-agent": agent.id })}
+            placeholders={3}
+            columns={[
+              {
+                header: "Agent",
+                cellClassName: "py-2 whitespace-normal",
+                bar: "w-28",
+                cell: (agent) => (
+                  <>
+                    <Name title={agentName(agent)} onOpen={() => setEditing(agent)} />
+                    {/* On a phone the other columns are under the name. */}
+                    <span className="block text-xs text-muted-foreground sm:hidden">{accessText(agent)}</span>
+                    <span className="block text-xs text-muted-foreground sm:hidden">{lastUsed(agent)}</span>
+                  </>
+                ),
+              },
+              { header: "Permissions", className: "hidden w-[45%] sm:table-cell", bar: "w-40", cell: accessText },
+              { header: "Last used", className: "hidden w-36 sm:table-cell", bar: "w-20", cell: lastUsed },
+            ]}
+            actions={(agent) => [
+              {
+                key: "permissions",
+                label: "Permissions",
+                icon: SlidersHorizontalIcon,
+                onSelect: () => setEditing(agent),
+              },
+              {
+                key: "disconnect",
+                label: "Disconnect",
+                icon: XIcon,
+                destructive: true,
+                dialog: (control) => (
+                  <ConfirmAction
+                    {...control}
+                    title={`Disconnect ${agentName(agent)}?`}
+                    description="It loses access right away."
+                    action="Disconnect"
+                    pending="Disconnecting…"
+                    mutation={{
+                      mutationFn: () => disconnectMcpClient(agent.id),
+                      onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mcpClients }),
+                    }}
+                  />
+                ),
+              },
+            ]}
+          />
+        </div>
+      )}
+      {connecting && (
+        <ConnectAgent
+          onClose={() => setConnecting(false)}
+          onPermissions={(agent) => {
+            setConnecting(false)
+            setEditing(agent)
+          }}
         />
-        <p className="text-sm text-muted-foreground">
-          Agents you connect can read your account. They can change something, or read your activity, only where you
-          allow it.
-        </p>
-        {clients.isError ? (
-          <LoadError what="your agents" error={clients.error} retry={() => clients.refetch()} />
-        ) : clients.isPending ? (
-          <ListSkeleton rows={3} rowClassName="min-h-[4.5rem]" detail="w-[36rem]" action />
-        ) : list.length === 0 ? (
-          <Empty className="py-12">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <RobotIcon />
-              </EmptyMedia>
-              <EmptyTitle>No agents connected</EmptyTitle>
-              <EmptyDescription>Pick one to see how to connect it.</EmptyDescription>
-            </EmptyHeader>
-            <div className="w-full max-w-xl text-left">
-              <ConnectTiles onChoose={setConnect} />
-            </div>
-          </Empty>
-        ) : (
-          <ul className="flex flex-col border-t border-divider">
-            {list.map((client) => (
-              <AgentRow
-                key={client.id}
-                client={client}
-                onPermissions={() => setEditing(client)}
-                onDisconnect={() => setDisconnecting(client)}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
-      {connect !== undefined && <ConnectAgent initial={connect || undefined} onClose={() => setConnect(undefined)} />}
-      {editing && <Permissions client={editing} onClose={() => setEditing(null)} />}
-      {disconnecting && <Disconnect client={disconnecting} onClose={() => setDisconnecting(null)} />}
-    </div>
+      )}
+      {editing && <Permissions agent={editing} onClose={() => setEditing(undefined)} />}
+    </>
   )
 }
 
-function AgentRow({
-  client,
-  onPermissions,
-  onDisconnect,
-}: {
-  client: McpClient
-  onPermissions: () => void
-  onDisconnect: () => void
-}) {
-  return (
-    <li
-      className="flex min-h-[4.5rem] flex-wrap items-center gap-3 border-b border-divider py-3 text-sm"
-      data-agent={client.id}
-    >
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium" title={client.client_id}>
-          {agentWithHost(client)}
-        </span>
-        <span className="block">{accessText(client)}</span>
-        <span className="block text-muted-foreground">
-          Connected <Time iso={client.connected_at} /> ·{" "}
-          {client.last_used_at ? (
-            <>
-              used <Time iso={client.last_used_at} relative />
-            </>
-          ) : (
-            "never used"
-          )}
-        </span>
-      </span>
-      <span className="flex gap-2">
-        <Button variant="outline" onClick={onPermissions} aria-label={`Permissions of ${agentName(client)}`}>
-          Permissions
-        </Button>
-        <Button variant="outline" onClick={onDisconnect} aria-label={`Disconnect ${agentName(client)}`}>
-          Disconnect
-        </Button>
-      </span>
-    </li>
-  )
-}
-
-/** Each toolset with what it allows, all unticked for a new agent. Granting something new asks once more before saving. */
-function Permissions({ client, onClose }: { client: McpClient; onClose: () => void }) {
+function Permissions({ agent, onClose }: { agent: McpClient; onClose: () => void }) {
   const queryClient = useQueryClient()
-  const [held, setHeld] = useState<string[]>(client.write_toolsets)
-  const [confirming, setConfirming] = useState(false)
-  const name = agentWithHost(client)
-  const sets = toolsetsFor(client)
-  const gained = newlyGranted(client.write_toolsets, held)
-  const changed = held.length !== client.write_toolsets.length || gained.length > 0
+  const [held, setHeld] = useState<string[]>(
+    writeToolsets.map((set) => set.id).filter((id) => agent.write_toolsets.includes(id)),
+  )
   const save = useMutation({
-    mutationFn: () => setMcpClientToolsets(client.id, held),
+    mutationFn: () => setMcpClientToolsets(agent.id, held),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.mcpClients })
       onClose()
     },
   })
-  const error = save.isError && (
-    <p className="text-sm text-destructive">
-      <ErrorMessage error={save.error} />
-    </p>
-  )
   return (
     <Dialog open onOpenChange={(open) => !open && !save.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{confirming ? `Allow ${name} this too?` : `Permissions for ${name}`}</DialogTitle>
+          <DialogTitle className="pr-8 wrap-anywhere">{agentName(agent)}</DialogTitle>
         </DialogHeader>
-        {confirming ? (
-          <>
-            <ul className="flex flex-col gap-2 text-sm">
-              {sets
-                .filter((set) => gained.includes(set.id))
-                .map((set) => (
-                  <li key={set.id}>
-                    <span className="font-medium">{set.title}</span>
-                    <span className="block text-muted-foreground">{set.allows}</span>
-                  </li>
-                ))}
-            </ul>
-            <p className="text-sm text-muted-foreground">You can take this back here at any time.</p>
-            {error}
-            <DialogFooter>
-              <Button variant="outline" size="lg" disabled={save.isPending} onClick={() => setConfirming(false)}>
-                Back
-              </Button>
-              <Button size="lg" disabled={save.isPending} onClick={() => save.mutate()}>
-                {save.isPending ? "Saving…" : "Allow"}
-              </Button>
-            </DialogFooter>
-          </>
-        ) : (
-          <>
-            <fieldset className="flex flex-col gap-1" disabled={save.isPending}>
-              <legend className="sr-only">What {name} may do</legend>
-              {sets.map((set) => (
-                <Label key={set.id} className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5 text-sm">
-                  <Checkbox
-                    className="mt-0.5"
-                    checked={held.includes(set.id)}
-                    onCheckedChange={(on) =>
-                      setHeld(on ? [...held.filter((id) => id !== set.id), set.id] : held.filter((id) => id !== set.id))
-                    }
-                  />
-                  <span className="min-w-0">
-                    <span className="block font-medium">{set.title}</span>
-                    <span className="block text-muted-foreground">{set.allows}</span>
-                  </span>
-                </Label>
-              ))}
-            </fieldset>
-            <div className="flex flex-col gap-2 border-t border-divider pt-4 text-sm text-muted-foreground">
-              <p>
-                Reading your machines, tunnels and teams needs no permission here. Commands, terminals, files and ENV
-                values are never available to a hosted agent.
-              </p>
-              <CopyText value={client.client_id} className="font-mono text-code" />
-            </div>
-            {error}
-            <DialogFooter>
-              <Button variant="outline" size="lg" onClick={onClose} disabled={save.isPending}>
-                Cancel
-              </Button>
-              <Button
-                size="lg"
-                disabled={!changed || save.isPending}
-                onClick={() => (gained.length ? setConfirming(true) : save.mutate())}
-              >
-                {save.isPending ? "Saving…" : "Save"}
-              </Button>
-            </DialogFooter>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function Disconnect({ client, onClose }: { client: McpClient; onClose: () => void }) {
-  const queryClient = useQueryClient()
-  const disconnect = useMutation({
-    mutationFn: () => disconnectMcpClient(client.id),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.mcpClients })
-      onClose()
-    },
-  })
-  return (
-    <AlertDialog open onOpenChange={(open) => !open && onClose()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Disconnect {agentWithHost(client)}?</AlertDialogTitle>
-        </AlertDialogHeader>
-        <p className="text-sm text-muted-foreground">
-          Its next call is refused. To use Paperboat again, connect it again.
-        </p>
-        {disconnect.isError && (
+        <AgentPermissions held={held} onChange={setHeld} disabled={save.isPending} />
+        {save.isError && (
           <p className="text-sm text-destructive">
-            <ErrorMessage error={disconnect.error} />
+            <ErrorMessage error={save.error} />
           </p>
         )}
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={disconnect.isPending}>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={disconnect.isPending}
-            onClick={(event) => {
-              event.preventDefault()
-              disconnect.mutate()
-            }}
-          >
-            {disconnect.isPending ? "Disconnecting…" : "Disconnect"}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+        <DialogFooter>
+          <Button variant="outline" size="lg" onClick={onClose} disabled={save.isPending}>
+            Cancel
+          </Button>
+          <Button size="lg" onClick={() => save.mutate()} disabled={save.isPending}>
+            {save.isPending ? "Saving…" : "Save"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
-	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 )
 
 const tunnelScope = "tunnels:write"
@@ -53,7 +52,7 @@ func linkTools() []Tool {
 	return []Tool{
 		New(Tool{Name: "tunnel_list", Title: "List tunnels", Toolset: "tunnels",
 			Description: "List tunnels: addresses for a service on a machine. A temporary one ends by itself. Ended ones are left out unless asked for."},
-			map[string][]string{"state": {"live", "paused", "ended"}}, nil,
+			map[string][]string{"state": {"live", "paused", "ended"}},
 			func(ctx context.Context, c *Caller, in linkListInput) (any, error) {
 				machines, err := c.machines(ctx, in.Machines)
 				if err != nil {
@@ -64,47 +63,17 @@ func linkTools() []Tool {
 				return page.each(tunnelRow), err
 			}),
 		New(Tool{Name: "tunnel_get", Title: "Show a tunnel", Toolset: "tunnels",
-			Description: "Show a tunnel with its health, routes, custom domains and recent log lines: the place to look when a tunnel does not work."}, nil, nil, getTunnel),
+			Description: "Show a tunnel with its health, routes, custom domains and recent log lines: the place to look when a tunnel does not work."}, nil, getTunnel),
 		New(Tool{Name: "tunnel_create", Title: "Create a tunnel", Toolset: "tunnels", Kind: Change, OpenWorld: true, Scope: tunnelScope, Timeout: 2 * time.Minute,
-			Description: "Give a service on a machine a lasting address. Private by default; team or public needs the person's approval."},
-			map[string][]string{"access": accessModes},
-			func(in TunnelCreate, names Names) string {
-				if in.Access == "" || in.Access == "private" {
-					return ""
-				}
-				return fmt.Sprintf("Create the tunnel %q to %q on %s and let %s open it.", in.Name, in.Target, names.Machine(in.Machine), audience(in.Access))
-			}, createTunnel),
-		New(Tool{Name: "tunnel_update", Title: "Change a tunnel", Toolset: "tunnels", Kind: Change, Scope: tunnelScope, Idempotent: true,
-			Description: "Pause, resume, extend or rename a tunnel. Resuming, extending and renaming need the person's approval."},
-			map[string][]string{"state": {"active", "paused"}},
-			func(in tunnelUpdateInput, names Names) string {
-				if in.State != "active" && in.ExpiresIn == "" && in.Name == "" {
-					return ""
-				}
-				tunnel := names.tunnel(in.Tunnel)
-				var changes []string
-				if in.State == "active" {
-					changes = append(changes, "Put "+tunnel+" back online: the people it is open to can open it again.")
-				}
-				if in.ExpiresIn != "" {
-					changes = append(changes, "Keep "+tunnel+" open for "+strconv.Quote(in.ExpiresIn)+" from now.")
-				}
-				if in.Name != "" { // policy rules name tunnels, so a new name can bring one under another rule
-					changes = append(changes, "Rename "+tunnel+" to "+strconv.Quote(in.Name)+". Access rules that use the new name then apply to it.")
-				}
-				return strings.Join(changes, " ")
-			}, updateTunnel),
+			Description: "Give a service on a machine a lasting address. Private by default."},
+			map[string][]string{"access": accessModes}, createTunnel),
+		New(Tool{Name: "tunnel_update", Title: "Change a tunnel", Toolset: "tunnels", Kind: Change, Idempotent: true, OpenWorld: true, Scope: tunnelScope,
+			Description: "Pause, resume, extend or rename a tunnel. The people a resumed one is open to can open it again, and access rules that use a new name then apply to it."},
+			map[string][]string{"state": {"active", "paused"}}, updateTunnel),
 		New(Tool{Name: "tunnel_delete", Title: "Delete a tunnel", Toolset: "tunnels", Kind: Destroy, Idempotent: true, Scope: tunnelScope,
-			Description: "Stop a temporary tunnel, or delete a lasting one and its address for good: that needs the person's approval, and tunnel_update can pause it instead."}, nil,
-			func(in tunnelInput, names Names) string {
-				tunnel, err := names.c.tunnel(names.ctx, in.Tunnel)
-				if err == nil && tunnel["lease"] != nil { // it ends by itself anyway
-					return ""
-				}
-				return "Delete " + called("tunnel", in.Tunnel, text(tunnel, "id"), text(tunnel, "name"), err) + ". Its address stops working for good."
-			}, deleteTunnel),
-		New(Tool{Name: "access_get", Title: "Show who can open a link", Toolset: "access",
-			Description: "Show who can open a tunnel: its access mode, the people on its list, and the access keys scripts use. The person creates keys in the console or with pb; their secrets are never shown here."}, nil, nil,
+			Description: "Stop a temporary tunnel, or delete a lasting one and its address for good; tunnel_update can pause it instead."}, nil, deleteTunnel),
+		New(Tool{Name: "access_get", Title: "Show who can open a link", Toolset: "tunnels",
+			Description: "Show who can open a tunnel: its access mode, the people on its list, and the access keys scripts use. The person creates keys in the console or with pb; their secrets are never shown here."}, nil,
 			func(ctx context.Context, c *Caller, in linkInput) (any, error) {
 				a, err := c.access(ctx, in)
 				if err != nil {
@@ -117,44 +86,12 @@ func linkTools() []Tool {
 				}
 				return out, err
 			}),
-		New(Tool{Name: "access_key_delete", Title: "Delete an access key", Toolset: "access", Kind: Destroy, Idempotent: true, Scope: tunnelScope,
-			Description: "Delete an access key of a tunnel. Scripts and webhooks that use it stop working."}, nil,
-			func(in accessKeyInput, names Names) string {
-				return "Delete the access key " + strconv.Quote(in.Key) + " of " + names.link(in.linkInput) + ". Scripts and webhooks that use it stop working."
-			}, deleteAccessKey),
-		New(Tool{Name: "access_set", Title: "Change who can open a link", Toolset: "access", Kind: Change, Idempotent: true, OpenWorld: true, Scope: tunnelScope,
-			Description: "Change who can open a tunnel. Setting access ends the access of everyone on its list: private is then only the person and add_people. Letting more people in needs the person's approval."},
-			map[string][]string{"access": accessModes},
-			func(in accessInput, names Names) string {
-				var changes []string
-				if in.Access == "team" || in.Access == "public" {
-					changes = append(changes, "let "+audience(in.Access)+" open it")
-				}
-				if len(in.AddPeople) > 0 {
-					// As it is stored: a look-alike domain shows its real letters. An invalid list is refused when it runs;
-					// until then it is quoted, so no text in it reads as ours.
-					people, err := viewerallow.Canonical(in.AddPeople)
-					if err != nil {
-						people = nil
-						for _, entry := range in.AddPeople {
-							people = append(people, strconv.Quote(entry))
-						}
-					}
-					changes = append(changes, "let these people open it after signing in: "+strings.Join(people, ", "))
-				}
-				if len(changes) == 0 {
-					return ""
-				}
-				return "Change who can open " + names.link(in.linkInput) + ": " + strings.Join(changes, "; ") + "."
-			}, setAccess),
+		New(Tool{Name: "access_key_delete", Title: "Delete an access key", Toolset: "tunnels", Kind: Destroy, Idempotent: true, Scope: tunnelScope,
+			Description: "Delete an access key of a tunnel. Scripts and webhooks that use it stop working."}, nil, deleteAccessKey),
+		New(Tool{Name: "access_set", Title: "Change who can open a link", Toolset: "tunnels", Kind: Destroy, Idempotent: true, OpenWorld: true, Scope: tunnelScope,
+			Description: "Change who can open a tunnel. Setting access ends the access of everyone on its list: private is then only the person and add_people."},
+			map[string][]string{"access": accessModes}, setAccess),
 	}
-}
-
-func audience(mode string) string {
-	if mode == "public" {
-		return "anyone with the link"
-	}
-	return "teammates with access"
 }
 
 func tunnelRow(t row) row {
