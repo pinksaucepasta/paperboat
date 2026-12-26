@@ -124,6 +124,7 @@ func (c *Core) StartVPN(fd int) error {
 	c.mu.Unlock()
 	c.succeeded("vpn")
 	c.emit("vpn", c.vpnState())
+	c.presenceChanged()
 	return nil
 }
 
@@ -140,6 +141,7 @@ func (c *Core) StopVPN() {
 	}
 	v.close()
 	c.emit("vpn", c.vpnState())
+	c.presenceChanged()
 }
 
 // restartVPN rebuilds the running VPN's stack on the same TUN for a newly selected workspace: every flow (reset), the
@@ -176,6 +178,7 @@ func (c *Core) restartVPN(s *session) {
 		_ = syscall.Close(v.fd)
 		c.report("vpn", err)
 		c.emit("vpn", c.vpnState())
+		c.presenceChanged()
 	}
 }
 

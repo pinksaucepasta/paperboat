@@ -158,9 +158,11 @@ func (c *Client) HoldAppDelivery(ctx context.Context, appID, deliveryID string) 
 
 // AppDevice is what an app says it runs on.
 type AppDevice struct {
-	Model      string `json:"model"`
-	OSVersion  string `json:"os_version"`
-	AppVersion string `json:"app_version"`
+	Model      string `json:"model,omitempty"`
+	OSVersion  string `json:"os_version,omitempty"`
+	AppVersion string `json:"app_version,omitempty"`
+	// Offline is the app's goodbye, sent alone.
+	Offline bool `json:"offline,omitempty"`
 	// PushAddress is where the server wakes the closed app; left out while the app does not know it.
 	PushAddress string `json:"push_address,omitempty"`
 }

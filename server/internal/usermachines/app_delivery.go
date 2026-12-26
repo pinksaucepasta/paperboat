@@ -33,9 +33,6 @@ var (
 )
 
 const (
-	// appOnlineWindow: the open app lists its deliveries every 20 s and the server touches a session's last use at
-	// most once a minute (config CLIAuth.ClientSessionTouchInterval), so three minutes of silence means it is closed.
-	appOnlineWindow     = 3 * time.Minute
 	appDeliveryLifetime = 30 * time.Minute // while it uploads; renewed with every descriptor. Complete, it lasts as long as machines keep transfers.
 	maxAppDeliveries    = 50               // waiting for one app
 	maxAppBatchIDBytes  = 128
@@ -220,9 +217,14 @@ func (s *Service) KeepAppDelivery(ctx context.Context, userID, appID, deliveryID
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
-	if err == nil && address != "" && s.wakePhone != nil {
+	if err != nil {
+		return err
+	}
+	if address != "" && s.wakePhone != nil {
 		go s.wake(context.WithoutCancel(ctx), appID, address)
 	}
+	// An app holding its account wait hears of the file there and collects it at once.
+	_, err = s.db.SQL().ExecContext(ctx, `SELECT paperboat.publish_account_topic(ARRAY[$1::text],'inventory')`, userID)
 	return err
 }
 

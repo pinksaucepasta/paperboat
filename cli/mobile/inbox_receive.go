@@ -24,7 +24,7 @@ import (
 // Receiving files on the device. A device never listens: a send to it is held on the sender's machine, and while a
 // session is open the device asks the server what waits for it and collects each delivery from the holding machine
 // with the laptop Inbox's own downloader (inbox.Run: resumable, digest-checked, written to a temp file in the Inbox and
-// renamed into place, a folder unpacked and renamed into place whole, names cleaned as on the laptop). Listing every 20 s also keeps the device "online" for senders.
+// renamed into place, a folder unpacked and renamed into place whole, names cleaned as on the laptop). A nudge lists at once (accountEvents).
 
 const (
 	deliveryPoll          = 20 * time.Second
@@ -49,15 +49,19 @@ type receiver struct {
 	done   chan struct{}
 	active atomic.Int32
 	look   chan chan struct{} // push.wake: list now, and close this once what waits is being collected
+	now    chan struct{}      // one token (nudge): list now
+	moving atomic.Int32       // collections the holding machine has answered (arriving)
 }
 
 func (c *Core) startReceiving(s *session) *receiver {
 	ctx, cancel := context.WithCancel(c.lifetime)
-	r := &receiver{cancel: cancel, done: make(chan struct{}), look: make(chan chan struct{})}
+	r := &receiver{cancel: cancel, done: make(chan struct{}), look: make(chan chan struct{}), now: make(chan struct{}, 1)}
 	go func() {
 		defer close(r.done)
 		c.receiveLoop(ctx, r, func(ctx context.Context) ([]api.AppDelivery, error) { return c.listDeliveries(ctx, s) },
-			func(ctx context.Context, d api.AppDelivery, p *deliveryProgress) bool { return c.collect(ctx, s, d, p) })
+			func(ctx context.Context, d api.AppDelivery, p *deliveryProgress) bool {
+				return c.collect(ctx, s, r, d, p)
+			})
 	}()
 	return r
 }
@@ -71,6 +75,33 @@ func (r *receiver) stop() {
 	select {
 	case <-r.done:
 	case <-time.After(receiveStopBudget):
+	}
+}
+
+// nudge lists what waits now: the account wait said something moved, or the app's presence changed. A nil r is fine.
+func (r *receiver) nudge() {
+	if r == nil {
+		return
+	}
+	select {
+	case r.now <- struct{}{}:
+	default:
+	}
+}
+
+// arriving is whether files are on their way in. A collection that cannot reach its machine does not count.
+func (r *receiver) arriving() bool { return r != nil && r.moving.Load() > 0 }
+
+// arrives counts a collection that began, until the returned func; the phone reads online meanwhile.
+func (c *Core) arrives(r *receiver) func() {
+	if r == nil {
+		return func() {}
+	}
+	r.moving.Add(1)
+	c.presenceChanged()
+	return func() {
+		r.moving.Add(-1)
+		c.presenceChanged()
 	}
 }
 
@@ -206,13 +237,19 @@ func (c *Core) receiveLoop(ctx context.Context, r *receiver, list func(context.C
 		if len(waiting) > 0 {
 			next = ended
 		}
+		pause := wait
+		// Off screen with the VPN on the account wait says when a file waits: listing is only the safety net then.
+		if shown, online := c.presence(); err == nil && len(deliveries) == 0 && !shown && online {
+			pause = deliveryPollMax
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-next:
+		case <-r.now:
 		case done := <-r.look:
 			looked, wait = append(looked, done), wakeRetry // a phone just woken may need a moment to reach the server
-		case <-time.After(wait):
+		case <-time.After(pause):
 		}
 	}
 }
@@ -230,7 +267,7 @@ func (c *Core) listDeliveries(ctx context.Context, s *session) ([]api.AppDeliver
 // collect downloads one delivery into the Inbox until every file of it has a receipt or it expires, then tells the
 // server it is done. Failures leave it listed, so the next poll tries again. It reports a delivery left idle (nothing
 // ready for collectionIdle), which rests before the next try.
-func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p *deliveryProgress) (idle bool) {
+func (c *Core) collect(parent context.Context, s *session, r *receiver, d api.AppDelivery, p *deliveryProgress) (idle bool) {
 	ctx, cancel := context.WithDeadline(parent, d.ExpiresAt)
 	defer cancel()
 	appID := s.profile.MachineID
@@ -271,6 +308,7 @@ func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p 
 		return false
 	}
 	c.receiveFailed(parent, nil)
+	defer c.arrives(r)()
 	native, err := filetransfer.NewRenewableNativeClient(initial, grantFor)
 	if err != nil {
 		_ = initial.Lease.Close()

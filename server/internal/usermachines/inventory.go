@@ -95,12 +95,10 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 	if opts.After != nil {
 		afterKey, afterID = opts.After.Key, opts.After.ID
 	}
-	n := len(args) + 1
-	seen := s.phoneSeen()
+	n := len(args)
 	// Phones are a branch of their own, only ever the account's own: the access rules above never see them.
-	rowsOf := `(SELECT m.id,CASE WHEN m.online THEN '0' ELSE '1' END||lower(m.alias) AS k,false AS phone` + predicate + fmt.Sprintf(`
- UNION ALL SELECT p.id,CASE WHEN s.last_used_at>$%d THEN '0' ELSE '1' END||lower(p.name),true`, n) + phoneFilter(fmt.Sprintf("$%d", n)) + `) i`
-	args = append(args, seen)
+	rowsOf := `(SELECT m.id,CASE WHEN m.online THEN '0' ELSE '1' END||lower(m.alias) AS k,false AS phone` + predicate + `
+ UNION ALL SELECT p.id,CASE WHEN ` + phoneOnline + ` THEN '0' ELSE '1' END||lower(p.name),true` + phoneFilter + `) i`
 	page := fmt.Sprintf(`) AS x WHERE $%d::text IS NULL OR (x.k,x.id) > ($%d::text,$%d::text) ORDER BY x.k,x.id LIMIT $%d OFFSET $%d`, n+1, n+1, n+2, n+3, n+4)
 	ids := []string{}
 	var loaded []dbsqlc.UserMachine
@@ -153,7 +151,7 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 		if loaded, err = tx.Queries().ListUserMachinesByIDs(ctx, ids); err != nil || len(phoneIDs) == 0 {
 			return err
 		}
-		found, err := phones(ctx, tx, account, phoneIDs, seen)
+		found, err := phones(ctx, tx, account, phoneIDs, s.now().UTC().Add(-collectWithin))
 		for _, phone := range found {
 			phonesByID[phone.ID] = phone
 		}
@@ -198,15 +196,13 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 }
 
 // phoneFilter is the machine list's filters ($1..$10, inventoryFilter) over the account's own signed-in phones: personal,
-// never in a team's list, for a scoped token ($10), and not from a recipe. seen is the parameter phoneSeen is in.
-func phoneFilter(seen string) string {
-	return ` FROM` + signedInPhone + `WHERE p.user_id=$1 AND $3::text IS NULL
+// never in a team's list, for a scoped token ($10), and not from a recipe.
+const phoneFilter = ` FROM` + signedInPhone + `WHERE p.user_id=$1 AND $3::text IS NULL
  AND ($4='' OR position(lower($4) in lower(p.name||' '||p.id))>0)
- AND ($5='' OR $5=CASE WHEN s.last_used_at>` + seen + ` THEN 'online' ELSE 'offline' END)
+ AND ($5='' OR $5=CASE WHEN ` + phoneOnline + ` THEN 'online' ELSE 'offline' END)
  AND $6 IN ('','mine',$1) AND ($7='' OR p.os=ANY(string_to_array($7,','))) AND $9<>'recipe' AND $10::text IS NULL
  AND ($8='' OR EXISTS(SELECT 1 FROM workspace_policy_tags tg JOIN workspace_policies o ON o.id=tg.policy_id
   WHERE o.owner_account=$1 AND tg.machine_id=p.id AND tg.tag='tag:'||$8))`
-}
 
 func (s *Service) ListTerminalSessionInventory(ctx context.Context, account, machineID string, opts InventoryOptions) ([]TerminalSession, int, error) {
 	if opts.Limit < 1 || opts.Limit > 200 || opts.Offset < 0 {

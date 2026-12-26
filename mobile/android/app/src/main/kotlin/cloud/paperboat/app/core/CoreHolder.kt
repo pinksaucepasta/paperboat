@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import cloud.paperboat.app.notify.Notices
 import cloud.paperboat.app.terminal.TerminalRegistry
 import cloud.paperboat.app.terminal.TerminalSink
 import cloud.paperboat.core.mobile.Core
@@ -52,7 +53,15 @@ object CoreHolder {
         core?.let { return it }
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val url = prefs.getString(SERVER_URL, null) ?: return null
-        return open(context, url, prefs.getString(REPORTING_DSN, null) ?: "", prefs.getString(RELEASE, null) ?: "")
+        val opened = open(context, url, prefs.getString(REPORTING_DSN, null) ?: "", prefs.getString(RELEASE, null) ?: "")
+        // Opened by the VPN or a push with no screen showing: the core must not count itself as on screen.
+        if (!Notices.appVisible) foreground(false)
+        return opened
+    }
+
+    /** Whether the app is on screen: the core holds the phone online by it (cli/mobile/account_events.go). */
+    fun foreground(shown: Boolean) {
+        runCatching { core?.call("app.foreground", JSONObject().put("foreground", shown).toString()) }
     }
 
     /**

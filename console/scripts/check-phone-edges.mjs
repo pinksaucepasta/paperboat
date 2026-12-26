@@ -447,6 +447,17 @@ try {
           phoneText,
         )
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-page-${tag}.png` })
+        phoneMachine.online = false
+        const away = await phonePage
+          .getByText("Waiting for Pixel 6a")
+          .waitFor({ timeout: 10_000 })
+          .then(
+            () => true,
+            () => false,
+          )
+        check(`${tag}: a send to a phone that is not connected reads as waiting for it`, away)
+        phoneMachine.online = true
+        await phonePage.getByText("Sending to Pixel 6a").waitFor({ timeout: 10_000 })
         const waiting = phoneMachine.app.waiting
         phoneMachine.app.waiting = []
         const collected = await phonePage

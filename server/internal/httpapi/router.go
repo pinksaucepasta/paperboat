@@ -701,7 +701,7 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("POST /v1/machines/{machine_id}/events/wait", userMachineAuth("machines:read", machineEventsWaitForUser(opts.Machines, opts.MachineEventWaiter, opts.MachineEventSigning)))
 			}
 			if opts.AccountEventWaiter != nil {
-				mux.Handle("POST "+AccountEventsPath, userMachineAuth("machines:read", accountEventsWait(opts.AccountEventWaiter)))
+				mux.Handle("POST "+AccountEventsPath, userMachineAuth("machines:read", accountEventsWait(opts.AccountEventWaiter, presenceOf(opts))))
 			}
 			if opts.InventoryEventWaiter != nil {
 				mux.Handle("GET "+MachineListEventsPath, requireBrowserSession(opts.Auth, machineListEvents(opts.InventoryEventWaiter, opts.Auth)))

@@ -128,7 +128,7 @@ function PhoneRow({ phone, send }: { phone: PhoneMachine; send: PhoneMachine["ap
           <span className="shrink-0 text-muted-foreground">to {phone.alias}</span>
         </div>
         <span className="text-xs text-muted-foreground">
-          {formatBytes(send.total_bytes)} · {phoneSendWords(phone.alias, send)}
+          {formatBytes(send.total_bytes)} · {phoneSendWords(phone, send)}
         </span>
       </div>
       <Cancel call={() => cancelPhoneSend(phone.id, send.id)} changed={["machines"]} to={phone.alias} />

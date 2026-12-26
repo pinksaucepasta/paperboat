@@ -3081,7 +3081,7 @@ export interface paths {
         get?: never;
         /**
          * Report the calling app's device and OS
-         * @description The Paperboat app sends this for its own machine each time it starts; machine lists and pages show it. 404 for any other session.
+         * @description The Paperboat app sends this for its own machine each time it starts, and its goodbye when it leaves the screen; machine lists and pages show it. 404 for any other session.
          */
         put: operations["set_app_device"];
         post?: never;
@@ -25320,6 +25320,8 @@ export interface operations {
                     app_version?: string;
                     /** @description Where the server wakes this app when files wait and it is closed: the Web Push address Google Play services gave the app for push_public_key (GET /v1/client-configuration). It starts with https://fcm.googleapis.com/fcm/send/. Left out, the one reported before stays. */
                     push_address?: string;
+                    /** @description The app's goodbye, sent alone: it left the screen with its VPN off. The machine reads offline a few seconds later unless its account events wait comes back. */
+                    offline?: boolean;
                 };
             };
         };

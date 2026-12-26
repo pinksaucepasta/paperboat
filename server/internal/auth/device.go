@@ -864,7 +864,7 @@ func (s *DeviceService) replaceInstallationSessionsTx(ctx context.Context, tx *d
 func signInPhoneTx(ctx context.Context, tx *db.Tx, userID, installationHash, sessionID, label, os string, now time.Time) (string, error) {
 	var id string
 	err := tx.QueryRow(ctx, `INSERT INTO phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)
- ON CONFLICT (user_id,installation_hash) DO UPDATE SET session_id=excluded.session_id,os=excluded.os,
+ ON CONFLICT (user_id,installation_hash) DO UPDATE SET session_id=excluded.session_id,os=excluded.os,presence_server=NULL,seen_at=NULL,
   name=CASE WHEN EXISTS(SELECT 1 FROM cli_client_sessions last WHERE last.id=phones.session_id AND last.client_label<>excluded.name) THEN excluded.name ELSE phones.name END
  RETURNING id`, newID("machine"), userID, installationHash, sessionID, label, os, now).Scan(&id)
 	if err != nil {
