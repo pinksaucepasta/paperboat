@@ -737,7 +737,7 @@ func TestTeamDeleteWithActiveSubscriptionSaysHowToProceed(t *testing.T) {
 	}
 }
 
-// F12-06: a change refused with team_suspended directs the user to support.
+// F12-06: a change refused with team_suspended names the team and directs the user to support.
 func TestSuspendedTeamRefusalContactsSupport(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if teamFixtureUpdatePolicy(w, r) {
@@ -760,7 +760,7 @@ func TestSuspendedTeamRefusalContactsSupport(t *testing.T) {
 			var output bytes.Buffer
 			code := run(t.Context(), append(args, "--server", server.URL, "--config", configPath), &output, &output)
 			text := strings.ReplaceAll(output.String(), `\"`, `"`)
-			if code == 0 || !strings.Contains(text, "This team is suspended. Contact support.") || strings.Contains(text, "restore billing") || strings.Contains(text, "Refresh it and try again") {
+			if code == 0 || !strings.Contains(text, `Team "team_1" is suspended. Contact support.`) || strings.Contains(text, "restore billing") || strings.Contains(text, "Refresh it and try again") {
 				t.Fatalf("exit=%d output=%q", code, text)
 			}
 		})

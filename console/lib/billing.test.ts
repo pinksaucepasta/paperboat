@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test"
+import type { Workspace } from "@/lib/api"
 import {
   currentPlanRows,
   productRows,
+  renewalPaymentStatus,
   seatsUsedLabel,
   yearlySaving,
   type BillingProduct,
@@ -80,4 +82,88 @@ test("the yearly saving comes from one plan's two verified prices", () => {
     yearlySaving([pro[0], price("personal_subscription", "year", 8000, false)], "personal_subscription"),
   ).toBeUndefined()
   expect(yearlySaving([pro[0], price("personal_subscription", "year", 9600)], "personal_subscription")).toBeUndefined()
+})
+
+test("renewalPaymentStatus waits for the clock and shares grace vs paused wording", () => {
+  const now = Date.parse("2027-01-10T12:00:00Z")
+  const future = "2027-01-17T12:00:00Z"
+  const past = "2027-01-09T12:00:00Z"
+  const fmt = (iso: string) => iso.slice(0, 10)
+  const personal = { kind: "personal" as const, name: "Personal", role: "owner" as const }
+  const team = (role: Workspace["role"]) => ({ kind: "team" as const, name: "Blue Team", role })
+
+  expect(renewalPaymentStatus(personal, { state: "active", can_manage: true }, now, fmt)).toEqual({ state: "ok" })
+  expect(renewalPaymentStatus(personal, { state: "suspended", can_manage: true }, now, fmt)).toEqual({ state: "ok" })
+  expect(
+    renewalPaymentStatus(personal, { state: "past_due", paid_benefits_until: future, can_manage: true }, 0, fmt),
+  ).toEqual({ state: "unknown" })
+  expect(
+    renewalPaymentStatus(team("owner"), { state: "unpaid", paid_benefits_until: past, can_manage: true }, 0, fmt),
+  ).toEqual({ state: "unknown" })
+
+  expect(
+    renewalPaymentStatus(personal, { state: "past_due", paid_benefits_until: future, can_manage: true }, now, fmt),
+  ).toEqual({
+    state: "grace",
+    message: "Payment failed. Pro stays until 2027-01-17, then this workspace is on Free until it is paid.",
+  })
+  expect(
+    renewalPaymentStatus(personal, { state: "past_due", paid_benefits_until: past, can_manage: true }, now, fmt),
+  ).toEqual({ state: "paused", message: "Payment failed. This workspace is on Free until it is paid." })
+  expect(renewalPaymentStatus(personal, { state: "past_due", can_manage: true }, now, fmt)).toEqual({
+    state: "paused",
+    message: "Payment failed. This workspace is on Free until it is paid.",
+  })
+  expect(
+    renewalPaymentStatus(
+      personal,
+      { state: "past_due", paid_benefits_until: "2027-01-10T12:00:00Z", can_manage: true },
+      now,
+      fmt,
+    ),
+  ).toEqual({ state: "paused", message: "Payment failed. This workspace is on Free until it is paid." })
+
+  expect(
+    renewalPaymentStatus(team("owner"), { state: "past_due", paid_benefits_until: future, can_manage: true }, now, fmt),
+  ).toEqual({
+    state: "grace",
+    message:
+      "Payment for Blue Team failed. If it isn't paid by 2027-01-17, the team pauses: nobody can reach its machines and tunnels until then.",
+  })
+  expect(
+    renewalPaymentStatus(
+      team("admin"),
+      { state: "past_due", paid_benefits_until: future, can_manage: false },
+      now,
+      fmt,
+    ),
+  ).toEqual({
+    state: "grace",
+    message:
+      "Payment for Blue Team failed. If it isn't paid by 2027-01-17, the team pauses: nobody can reach its machines and tunnels until then. Ask the owner or a billing admin to pay in Billing.",
+  })
+  expect(
+    renewalPaymentStatus(team("admin"), { state: "unpaid", paid_benefits_until: past, can_manage: false }, now, fmt),
+  ).toEqual({
+    state: "paused",
+    message:
+      "Blue Team is paused because its payment failed. Its machines and tunnels work again as soon as it is paid. Ask the owner or a billing admin to pay in Billing.",
+  })
+  expect(
+    renewalPaymentStatus(team("member"), { state: "past_due", paid_benefits_until: past, can_manage: false }, now, fmt),
+  ).toEqual({
+    state: "paused",
+    message: "This team is paused because a payment failed. Ask the owner or a billing admin.",
+  })
+  expect(
+    renewalPaymentStatus(
+      team("auditor"),
+      { state: "past_due", paid_benefits_until: past, can_manage: false },
+      now,
+      fmt,
+    ),
+  ).toEqual({
+    state: "paused",
+    message: "This team is paused because a payment failed. Ask the owner or a billing admin.",
+  })
 })

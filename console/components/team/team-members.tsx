@@ -169,6 +169,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   const actor = (team.data.members.find((m) => m.account_id === me.data!.id)?.role ?? "member") as TeamRole
   // Members and settings are managed by the owner and admins; billing admins and auditors only see them.
   const admin = actor === "owner" || actor === "admin"
+  const canManageBilling = billing.data?.can_manage ?? (actor === "owner" || actor === "billing")
   const query = search.trim().toLowerCase()
   const members = team.data.members
     .filter((m) => m.active)
@@ -225,9 +226,9 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
 
       <TeamTabs team={team.data.team_id} role={actor} tab={tab} />
       {shows("security") ? (
-        <TeamSecurity team={team.data} names={names} canManageBilling={Boolean(billing.data?.can_manage)} />
+        <TeamSecurity team={team.data} names={names} canManageBilling={canManageBilling} />
       ) : shows("storage") ? (
-        <TeamStorage team={team.data.team_id} admin={admin} canManageBilling={Boolean(billing.data?.can_manage)} />
+        <TeamStorage team={team.data.team_id} admin={admin} canManageBilling={canManageBilling} />
       ) : (
         <>
           <MachineRequests team={team.data} admin={admin} me={me.data} />

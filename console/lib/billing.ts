@@ -147,6 +147,45 @@ export function planEnded(billing: BillingWorkspace, now: number | undefined): b
   )
 }
 
+export type RenewalPaymentStatus =
+  { state: "ok" } | { state: "unknown" } | { state: "grace" | "paused"; message: string }
+
+/**
+ * Renewal payment failure state and sentence, shared by QuotaBanner and BillingPage.
+ * Until `now` is known (non-zero after hydration), returns `{ state: "unknown" }` so
+ * neither view guesses grace vs paused before comparing `paid_benefits_until`.
+ */
+export function renewalPaymentStatus(
+  workspace: Pick<Workspace, "kind" | "name" | "role">,
+  billing: Pick<BillingWorkspace, "state" | "paid_benefits_until" | "can_manage">,
+  now: number,
+  formatDate: (iso: string) => string,
+): RenewalPaymentStatus {
+  if (billing.state !== "past_due" && billing.state !== "unpaid") return { state: "ok" }
+  if (!now) return { state: "unknown" }
+  const team = workspace.kind === "team"
+  const benefits = billing.paid_benefits_until
+  const until = benefits ? Date.parse(benefits) : NaN
+  const paused = !Number.isFinite(until) || until <= now
+  if (team && paused && (workspace.role === "member" || workspace.role === "auditor")) {
+    return {
+      state: "paused",
+      message: "This team is paused because a payment failed. Ask the owner or a billing admin.",
+    }
+  }
+  let message = team
+    ? paused
+      ? `${workspace.name} is paused because its payment failed. Its machines and tunnels work again as soon as it is paid.`
+      : `Payment for ${workspace.name} failed. If it isn't paid by ${formatDate(benefits!)}, the team pauses: nobody can reach its machines and tunnels until then.`
+    : paused
+      ? "Payment failed. This workspace is on Free until it is paid."
+      : `Payment failed. Pro stays until ${formatDate(benefits!)}, then this workspace is on Free until it is paid.`
+  if (team && !billing.can_manage) {
+    message += " Ask the owner or a billing admin to pay in Billing."
+  }
+  return { state: paused ? "paused" : "grace", message }
+}
+
 export function allowanceWindow(billing: BillingWorkspace): { start?: string; end?: string } {
   if (billing.allowance_period_end) return { start: billing.allowance_period_start, end: billing.allowance_period_end }
   if (billing.product?.interval === "year") return {}

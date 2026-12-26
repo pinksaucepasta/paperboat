@@ -8,7 +8,9 @@ package billing
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
@@ -65,6 +68,78 @@ func workspaceAudience(workspaceID string) (kind, id string, ok bool) {
 	return announcements.AudienceUser, id, true
 }
 
+type workspaceNoticeRecipient struct {
+	account, email, name string
+	verified, canManage  bool
+}
+
+// workspaceNoticeRecipientsTx lists the active recipients of a workspace's billing notices:
+// the account owner for personal, or active team members with settings.manage or billing.manage.
+func workspaceNoticeRecipientsTx(ctx context.Context, tx *db.Tx, workspaceID, personalName string) ([]workspaceNoticeRecipient, bool, error) {
+	kind, id, ok := workspaceAudience(workspaceID)
+	if !ok {
+		return nil, false, nil
+	}
+	query := `SELECT u.id,u.primary_email,$2::text,u.email_verified,true
+FROM paperboat.users u WHERE u.id=$1 AND u.status='active'`
+	args := []any{id, personalName}
+	if kind == announcements.AudienceTeam {
+		query = `SELECT u.id,u.primary_email,coalesce(nullif(t.display_name,''),t.team_id),u.email_verified,
+ team_role_allows(CASE WHEN t.owner_account=u.id THEN 'owner' ELSE m.role END,'billing.manage')
+FROM paperboat.teams t
+JOIN (SELECT account_id FROM paperboat.team_member_ids_with_permission($1,'settings.manage')
+      UNION SELECT account_id FROM paperboat.team_member_ids_with_permission($1,'billing.manage')) recipients ON true
+JOIN paperboat.users u ON u.id=recipients.account_id AND u.status='active'
+LEFT JOIN paperboat.team_members m ON m.team_id=t.team_id AND m.account_id=u.id AND m.active
+WHERE t.team_id=$1 AND t.deleted_at IS NULL ORDER BY u.id`
+		args = []any{id}
+	}
+	rows, err := tx.Query(ctx, query, args...)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	var recipients []workspaceNoticeRecipient
+	for rows.Next() {
+		var r workspaceNoticeRecipient
+		if err := rows.Scan(&r.account, &r.email, &r.name, &r.verified, &r.canManage); err != nil {
+			return nil, false, err
+		}
+		recipients = append(recipients, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	return recipients, kind == announcements.AudienceTeam, nil
+}
+
+// tryNoticeTx isolates a notice write behind a savepoint so a notice failure is logged and reported
+// without rolling back the caller's billing state. Context cancellation and serialization conflicts
+// still propagate so the outer transaction retries or aborts cleanly.
+func tryNoticeTx(ctx context.Context, tx *db.Tx, workspaceID, kind string, fn func(context.Context, *db.Tx) error) error {
+	if _, err := tx.Exec(ctx, `SAVEPOINT billing_notice`); err != nil {
+		return err
+	}
+	err := fn(ctx, tx)
+	if err == nil {
+		_, err = tx.Exec(ctx, `RELEASE SAVEPOINT billing_notice`)
+		return err
+	}
+	if ctx.Err() != nil || db.IsSerializationFailure(err) {
+		return err
+	}
+	if _, rbErr := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT billing_notice`); rbErr != nil {
+		return errors.Join(err, rbErr)
+	}
+	if _, relErr := tx.Exec(ctx, `RELEASE SAVEPOINT billing_notice`); relErr != nil {
+		return errors.Join(err, relErr)
+	}
+	fault := supportreport.CaptureFromContext(ctx, "paperboat-server", "http_billing", "notice", "billing_notice_failed", err)
+	slog.WarnContext(fault.LogContext(ctx), "billing: notice could not be written; billing state kept",
+		"workspace_id", workspaceID, "notice", kind, "error_type", fmt.Sprintf("%T", err), "error", err.Error())
+	return nil
+}
+
 // noticeBandwidthWarningTx puts "80% of fair-use bandwidth used" in the workspace's bell, once per allowance period.
 func (s *WorkspaceService) noticeBandwidthWarningTx(ctx context.Context, tx *db.Tx, workspaceID string, window usageWindow, allowance int64) error {
 	mbit := planOf(workspaceID, window.paid).SlowMbit
@@ -73,10 +148,12 @@ func (s *WorkspaceService) noticeBandwidthWarningTx(ctx context.Context, tx *db.
 	if !ok || !window.end.After(time.Now()) {
 		return nil
 	}
-	return announcements.SystemNoticeTx(ctx, tx, audience, id, "bandwidth-80:"+workspaceID+":"+window.budget.UTC().Format(time.RFC3339),
-		"80% of included traffic used",
-		fmt.Sprintf("After %s a month through Paperboat's edges and relays, traffic is reduced to %s. Add bandwidth to keep full speed.", gigabytes(allowance), speed(mbit)),
-		"/billing", &window.end)
+	return tryNoticeTx(ctx, tx, workspaceID, "bandwidth_80", func(ctx context.Context, tx *db.Tx) error {
+		return announcements.SystemNoticeTx(ctx, tx, audience, id, "bandwidth-80:"+workspaceID+":"+window.budget.UTC().Format(time.RFC3339),
+			"80% of included traffic used",
+			fmt.Sprintf("After %s a month through Paperboat's edges and relays, traffic is reduced to %s. Add bandwidth to keep full speed.", gigabytes(allowance), speed(mbit)),
+			"/billing", &window.end)
+	})
 }
 
 // noticeBandwidthResetTx tells a workspace whose previous allowance period ended throttled that full speed is back. It runs
@@ -97,8 +174,10 @@ WHERE workspace_id=$1 AND coalesce(budget_start,period_start)<$2`, workspaceID, 
 		return err
 	}
 	ends := time.Now().AddDate(0, 0, 14)
-	return announcements.SystemNoticeTx(ctx, tx, audience, id, "bandwidth-reset:"+workspaceID+":"+window.budget.UTC().Format(time.RFC3339),
-		"Full speed is back", "A new billing period started. Traffic through Paperboat's edges and relays runs at full speed again.", "/billing", &ends)
+	return tryNoticeTx(ctx, tx, workspaceID, "bandwidth_reset", func(ctx context.Context, tx *db.Tx) error {
+		return announcements.SystemNoticeTx(ctx, tx, audience, id, "bandwidth-reset:"+workspaceID+":"+window.budget.UTC().Format(time.RFC3339),
+			"Full speed is back", "A new billing period started. Traffic through Paperboat's edges and relays runs at full speed again.", "/billing", &ends)
+	})
 }
 
 // noticeBandwidthThrottledTx tells a workspace's owner (personal) or owner and admins (team) that edge and relay traffic is slowed,
@@ -114,10 +193,12 @@ func (s *WorkspaceService) noticeBandwidthThrottledTx(ctx context.Context, tx *d
 	}
 	period := window.budget.UTC().Format(time.RFC3339)
 	audience, _, _ := workspaceAudience(workspaceID)
-	if err := announcements.SystemNoticeTx(ctx, tx, audience, id, "bandwidth-throttled:"+workspaceID+":"+period,
-		fmt.Sprintf("Traffic reduced to %s", speed(mbit)),
-		fmt.Sprintf("This workspace used its %s of included traffic (edges and relays together). Full speed returns on %s, or sooner if you add bandwidth. Nothing is cut off.", gigabytes(allowance), window.end.UTC().Format("2 Jan")),
-		"/billing", &window.end); err != nil {
+	if err := tryNoticeTx(ctx, tx, workspaceID, "bandwidth_throttled", func(ctx context.Context, tx *db.Tx) error {
+		return announcements.SystemNoticeTx(ctx, tx, audience, id, "bandwidth-throttled:"+workspaceID+":"+period,
+			fmt.Sprintf("Traffic reduced to %s", speed(mbit)),
+			fmt.Sprintf("This workspace used its %s of included traffic (edges and relays together). Full speed returns on %s, or sooner if you add bandwidth. Nothing is cut off.", gigabytes(allowance), window.end.UTC().Format("2 Jan")),
+			"/billing", &window.end)
+	}); err != nil {
 		return err
 	}
 	resource := "user"
@@ -134,46 +215,26 @@ func (s *WorkspaceService) noticeBandwidthThrottledTx(ctx context.Context, tx *d
 	if !s.mailEnabled {
 		return nil
 	}
-	query := `SELECT u.id,u.primary_email,'your personal workspace',true FROM users u WHERE u.id=$1 AND u.status='active' AND u.email_verified AND u.primary_email<>''`
-	if kind == "team" {
-		query = `SELECT u.id,u.primary_email,coalesce(nullif(t.display_name,''),t.team_id),
- team_role_allows(CASE WHEN t.owner_account=u.id THEN 'owner' ELSE m.role END,'billing.manage')
-FROM paperboat.teams t
-JOIN (SELECT account_id FROM paperboat.team_member_ids_with_permission($1,'settings.manage')
-      UNION SELECT account_id FROM paperboat.team_member_ids_with_permission($1,'billing.manage')) recipients ON true
-JOIN paperboat.users u ON u.id=recipients.account_id
-LEFT JOIN paperboat.team_members m ON m.team_id=t.team_id AND m.account_id=u.id AND m.active
-WHERE t.team_id=$1 AND t.deleted_at IS NULL AND u.email_verified AND u.primary_email<>'' ORDER BY u.id`
-	}
-	rows, err := tx.Query(ctx, query, id)
-	if err != nil {
-		return err
-	}
-	type recipient struct {
-		account, address, name string
-		canManageBilling       bool
-	}
-	var recipients []recipient
-	for rows.Next() {
-		var r recipient
-		if err := rows.Scan(&r.account, &r.address, &r.name, &r.canManageBilling); err != nil {
-			rows.Close()
+	return tryNoticeTx(ctx, tx, workspaceID, "bandwidth_throttled_mail", func(ctx context.Context, tx *db.Tx) error {
+		recipients, _, err := workspaceNoticeRecipientsTx(ctx, tx, workspaceID, "your personal workspace")
+		if err != nil {
 			return err
 		}
-		recipients = append(recipients, r)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	billing := strings.TrimRight(s.mail.ConsoleOrigin, "/") + "/billing"
-	for _, r := range recipients {
-		message := throttledMessage(s.mail, r.address, r.name, speed(mbit), window.end, billing, r.canManageBilling)
-		if _, err := transactionalmail.EnqueueOnceTx(ctx, tx, "bandwidth-throttled:"+workspaceID+":"+period+":"+r.account, message); err != nil {
-			return err
+		billing := strings.TrimRight(s.mail.ConsoleOrigin, "/") + "/billing"
+		for _, r := range recipients {
+			if !r.verified || r.email == "" {
+				continue
+			}
+			if err := tryNoticeTx(ctx, tx, workspaceID, "bandwidth_throttled_mail", func(ctx context.Context, tx *db.Tx) error {
+				message := throttledMessage(s.mail, r.email, r.name, speed(mbit), window.end, billing, r.canManage)
+				_, err := transactionalmail.EnqueueOnceTx(ctx, tx, "bandwidth-throttled:"+workspaceID+":"+period+":"+r.account, message)
+				return err
+			}); err != nil {
+				return err
+			}
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 func throttledMessage(policy config.TransactionalMail, address, name, reduced string, fullSpeed time.Time, billingURL string, canManageBilling bool) transactionalmail.Message {

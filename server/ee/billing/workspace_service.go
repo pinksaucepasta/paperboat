@@ -685,10 +685,10 @@ func (s *WorkspaceService) reconcileSubscriptionWith(ctx context.Context, known 
 		if catalog != expected {
 			return errors.New("stripe product does not match workspace scope")
 		}
-		var previousProduct, previousState string
+		var previousProduct, previousState, previousExpiredInvoice string
 		var previousGraceInvoice sql.NullString
-		var wasCancelling bool
-		if err = tx.QueryRow(ctx, `SELECT coalesce(product_code,''),state,cancel_at_period_end,renewal_grace_invoice_id FROM billing_workspaces WHERE id=$1`, workspaceID).Scan(&previousProduct, &previousState, &wasCancelling, &previousGraceInvoice); err != nil {
+		var wasCancelling, previousGraceEnded bool
+		if err = tx.QueryRow(ctx, `SELECT coalesce(product_code,''),state,cancel_at_period_end,renewal_grace_invoice_id,renewal_grace_expired_invoice_id,coalesce(renewal_grace_until<=now(),false) FROM billing_workspaces WHERE id=$1`, workspaceID).Scan(&previousProduct, &previousState, &wasCancelling, &previousGraceInvoice, &previousExpiredInvoice, &previousGraceEnded); err != nil {
 			return err
 		}
 		if err = updateRenewalGraceTx(ctx, tx, workspaceID, current, event); err != nil {
@@ -717,16 +717,24 @@ func (s *WorkspaceService) reconcileSubscriptionWith(ctx context.Context, known 
 		}
 		if (current.Status == "past_due" || current.Status == "unpaid") && current.RenewalInvoiceID != "" {
 			var deadline sql.NullTime
-			if err = tx.QueryRow(ctx, `SELECT renewal_grace_until FROM billing_workspaces WHERE id=$1`, workspaceID).Scan(&deadline); err != nil {
+			var inGrace bool
+			if err = tx.QueryRow(ctx, `SELECT renewal_grace_until,coalesce(renewal_grace_until>now(),false) AND renewal_grace_expired_invoice_id='' FROM billing_workspaces WHERE id=$1`, workspaceID).Scan(&deadline, &inGrace); err != nil {
 				return err
 			}
-			if err = s.noticeRenewalFailureTx(ctx, tx, workspaceID, current.RenewalInvoiceID, deadline); err != nil {
-				return err
+			if inGrace {
+				if err = tryNoticeTx(ctx, tx, workspaceID, "renewal_failed", func(ctx context.Context, tx *db.Tx) error {
+					return s.noticeRenewalFailureTx(ctx, tx, workspaceID, current.RenewalInvoiceID, deadline)
+				}); err != nil {
+					return err
+				}
 			}
 		}
 		if current.Status == "active" && !newSubscription && previousGraceInvoice.Valid &&
 			(previousState == "past_due" || previousState == "unpaid") {
-			if err = s.noticeRenewalPaidTx(ctx, tx, workspaceID, previousGraceInvoice.String); err != nil {
+			wasPaused := previousExpiredInvoice != "" || previousGraceEnded
+			if err = tryNoticeTx(ctx, tx, workspaceID, "renewal_paid", func(ctx context.Context, tx *db.Tx) error {
+				return s.noticeRenewalPaidTx(ctx, tx, workspaceID, previousGraceInvoice.String, wasPaused)
+			}); err != nil {
 				return err
 			}
 		}

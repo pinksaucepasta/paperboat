@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
@@ -344,7 +345,7 @@ func (s *Service) joinEnded(ctx context.Context, j *joining, tried error, addres
 	ports, _ := json.Marshal(seen)
 	store, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	_, storeErr := s.database.SQL().ExecContext(store, `UPDATE paperboat.selfhost_join_tokens SET failure=$2,ports=$3::jsonb WHERE id=$1 AND (failure<>$2 OR ports<>$3::jsonb) AND used_at IS NULL`, j.id, clip(failure, 400), string(ports))
+	_, storeErr := s.database.SQL().ExecContext(store, `UPDATE paperboat.selfhost_join_tokens SET failure=$2,ports=$3::jsonb WHERE id=$1 AND (failure<>$2 OR ports<>$3::jsonb) AND used_at IS NULL`, j.id, announcements.Clip(failure, 400), string(ports))
 	return errors.Join(err, storeErr)
 }
 

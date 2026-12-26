@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
@@ -15,85 +16,69 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
-type renewalRecipient struct {
-	account, email, name string
-	verified, canManage  bool
-}
-
 type renewalCopy struct {
 	title, body, subject, heading string
 }
 
+// fitNoticeName clips name on a rune boundary so the surrounding sentence (date, instructions) stays whole within MaxBody.
+func fitNoticeName(name string, build func(string) string) string {
+	return build(announcements.Clip(name, announcements.MaxBody-utf8.RuneCountInString(build(""))))
+}
+
 func failedRenewalCopy(name string, team, canManage bool, deadline time.Time) renewalCopy {
-	out := renewalCopy{
-		title: "Pro payment failed", subject: "Paperboat: Pro payment failed", heading: "Payment failed",
-		body: fmt.Sprintf("Payment failed. Pro stays until %s, then this workspace is on Free until it is paid.", transactionalmail.Day(deadline.UTC())),
-	}
-	if team {
-		out = renewalCopy{
-			title: "Payment failed", subject: "Paperboat: payment failed for " + name, heading: "Team payment failed",
-			body: fmt.Sprintf("Payment for %s failed. If it isn't paid by %s, the team pauses: nobody can reach its machines and tunnels until then.", name, transactionalmail.Day(deadline.UTC())),
-		}
-		if !canManage {
-			out.body += " Ask the owner or a billing admin to pay in Billing."
+	if !team {
+		return renewalCopy{
+			title: "Pro payment failed", subject: "Paperboat: Pro payment failed", heading: "Payment failed",
+			body: fmt.Sprintf("Payment failed. Pro stays until %s, then this workspace is on Free until it is paid.", transactionalmail.Day(deadline.UTC())),
 		}
 	}
-	return out
+	suffix := ""
+	if !canManage {
+		suffix = " Ask the owner or a billing admin to pay in Billing."
+	}
+	day := transactionalmail.Day(deadline.UTC())
+	return renewalCopy{
+		title: "Payment failed", subject: "Paperboat: payment failed for " + name, heading: "Team payment failed",
+		body: fitNoticeName(name, func(n string) string {
+			return fmt.Sprintf("Payment for %s failed. If it isn't paid by %s, the team pauses: nobody can reach its machines and tunnels until then.%s", n, day, suffix)
+		}),
+	}
 }
 
 func expiredRenewalCopy(name string, team, canManage bool) renewalCopy {
-	out := renewalCopy{
-		title: "Pro payment failed", subject: "Paperboat: Pro payment failed", heading: "Your Pro workspace is on Free",
-		body: "Payment failed. This workspace is on Free until it is paid.",
-	}
-	if team {
-		out = renewalCopy{
-			title: "Team payment failed", subject: "Paperboat: team paused for failed payment", heading: "Team paused",
-			body: fmt.Sprintf("%s is paused because its payment failed. Its machines and tunnels work again as soon as it is paid.", name),
-		}
-		if !canManage {
-			out.body += " Ask the owner or a billing admin to pay in Billing."
+	if !team {
+		return renewalCopy{
+			title: "Pro payment failed", subject: "Paperboat: Pro payment failed", heading: "Your Pro workspace is on Free",
+			body: "Payment failed. This workspace is on Free until it is paid.",
 		}
 	}
-	return out
+	suffix := ""
+	if !canManage {
+		suffix = " Ask the owner or a billing admin to pay in Billing."
+	}
+	return renewalCopy{
+		title: "Team payment failed", subject: "Paperboat: team paused for failed payment", heading: "Team paused",
+		body: fitNoticeName(name, func(n string) string {
+			return fmt.Sprintf("%s is paused because its payment failed. Its machines and tunnels work again as soon as it is paid.%s", n, suffix)
+		}),
+	}
 }
 
-func renewalRecipientsTx(ctx context.Context, tx *db.Tx, workspaceID string) ([]renewalRecipient, bool, error) {
-	kind, id, ok := workspaceAudience(workspaceID)
-	if !ok {
-		return nil, false, nil
-	}
-	query := `SELECT u.id,u.primary_email,'your Pro workspace',u.email_verified,true
-FROM paperboat.users u WHERE u.id=$1 AND u.status='active'`
-	if kind == announcements.AudienceTeam {
-		query = `SELECT u.id,u.primary_email,coalesce(nullif(t.display_name,''),t.team_id),u.email_verified,
- team_role_allows(CASE WHEN t.owner_account=u.id THEN 'owner' ELSE m.role END,'billing.manage')
-FROM paperboat.teams t
-JOIN (SELECT account_id FROM paperboat.team_member_ids_with_permission($1,'settings.manage')
-      UNION SELECT account_id FROM paperboat.team_member_ids_with_permission($1,'billing.manage')) recipients ON true
-JOIN paperboat.users u ON u.id=recipients.account_id AND u.status='active'
-LEFT JOIN paperboat.team_members m ON m.team_id=t.team_id AND m.account_id=u.id AND m.active
-WHERE t.team_id=$1 AND t.deleted_at IS NULL ORDER BY u.id`
-	}
-	rows, err := tx.Query(ctx, query, id)
-	if err != nil {
-		return nil, false, err
-	}
-	var recipients []renewalRecipient
-	for rows.Next() {
-		var r renewalRecipient
-		if err := rows.Scan(&r.account, &r.email, &r.name, &r.verified, &r.canManage); err != nil {
-			rows.Close()
-			return nil, false, err
+func paidRenewalCopy(name string, team, paused bool) (title, body string) {
+	if !team {
+		if paused {
+			return "Payment received", "Payment succeeded. Pro is active again."
 		}
-		recipients = append(recipients, r)
+		return "Payment received", "Your payment went through. Pro stays active."
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, false, err
+	if paused {
+		return "Team payment received", fitNoticeName(name, func(n string) string {
+			return fmt.Sprintf("Payment for %s succeeded. Its machines and tunnels work again.", n)
+		})
 	}
-	rows.Close()
-	return recipients, kind == announcements.AudienceTeam, nil
+	return "Team payment received", fitNoticeName(name, func(n string) string {
+		return fmt.Sprintf("The payment for %s went through. Nothing was interrupted.", n)
+	})
 }
 
 func renewalNoticeKey(workspaceID, invoiceID, step, account string) string {
@@ -129,40 +114,39 @@ func (s *WorkspaceService) noticeRenewalFailureTx(ctx context.Context, tx *db.Tx
 	if invoiceID == "" || !deadline.Valid {
 		return nil
 	}
-	recipients, team, err := renewalRecipientsTx(ctx, tx, workspaceID)
+	recipients, team, err := workspaceNoticeRecipientsTx(ctx, tx, workspaceID, "your Pro workspace")
 	if err != nil {
 		return err
 	}
 	for _, r := range recipients {
 		copy := failedRenewalCopy(r.name, team, r.canManage, deadline.Time)
-		link := "/billing"
 		mailTo := r.email
 		if !r.verified {
 			mailTo = ""
 		}
-		if err := s.sendRenewalNoticeTx(ctx, tx, workspaceID, invoiceID, "failed", r.account, copy.title, copy.body, link,
-			mailTo, copy.subject, copy.heading, r.canManage); err != nil {
+		if err := tryNoticeTx(ctx, tx, workspaceID, "renewal_failed", func(ctx context.Context, tx *db.Tx) error {
+			return s.sendRenewalNoticeTx(ctx, tx, workspaceID, invoiceID, "failed", r.account, copy.title, copy.body, "/billing",
+				mailTo, copy.subject, copy.heading, r.canManage)
+		}); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *WorkspaceService) noticeRenewalPaidTx(ctx context.Context, tx *db.Tx, workspaceID, invoiceID string) error {
+func (s *WorkspaceService) noticeRenewalPaidTx(ctx context.Context, tx *db.Tx, workspaceID, invoiceID string, paused bool) error {
 	if invoiceID == "" {
 		return nil
 	}
-	recipients, team, err := renewalRecipientsTx(ctx, tx, workspaceID)
+	recipients, team, err := workspaceNoticeRecipientsTx(ctx, tx, workspaceID, "your Pro workspace")
 	if err != nil {
 		return err
 	}
 	for _, r := range recipients {
-		title, body := "Payment received", "Payment succeeded. Pro is active again."
-		if team {
-			title = "Team payment received"
-			body = fmt.Sprintf("Payment for %s succeeded. Its machines and tunnels work again.", r.name)
-		}
-		if err := s.sendRenewalNoticeTx(ctx, tx, workspaceID, invoiceID, "paid", r.account, title, body, "", "", "", r.canManage); err != nil {
+		title, body := paidRenewalCopy(r.name, team, paused)
+		if err := tryNoticeTx(ctx, tx, workspaceID, "renewal_paid", func(ctx context.Context, tx *db.Tx) error {
+			return s.sendRenewalNoticeTx(ctx, tx, workspaceID, invoiceID, "paid", r.account, title, body, "", "", "", r.canManage)
+		}); err != nil {
 			return err
 		}
 	}
@@ -174,27 +158,34 @@ func (s *WorkspaceService) noticeExpiredRenewal(ctx context.Context, workspaceID
 		var invoiceID string
 		err := tx.QueryRow(ctx, `SELECT renewal_grace_invoice_id FROM paperboat.billing_workspaces
 WHERE id=$1 AND state IN ('past_due','unpaid') AND renewal_grace_until<=now() AND renewal_grace_invoice_id<>''
- AND renewal_grace_expired_invoice_id<>renewal_grace_invoice_id FOR UPDATE`, workspaceID).Scan(&invoiceID)
+ AND renewal_grace_expired_invoice_id='' FOR UPDATE`, workspaceID).Scan(&invoiceID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		recipients, team, err := renewalRecipientsTx(ctx, tx, workspaceID)
-		if err != nil {
-			return err
-		}
-		for _, r := range recipients {
-			copy := expiredRenewalCopy(r.name, team, r.canManage)
-			mailTo := r.email
-			if !r.verified {
-				mailTo = ""
-			}
-			if err := s.sendRenewalNoticeTx(ctx, tx, workspaceID, invoiceID, "paused", r.account, copy.title, copy.body, "/billing",
-				mailTo, copy.subject, copy.heading, r.canManage); err != nil {
+		if err := tryNoticeTx(ctx, tx, workspaceID, "renewal_paused", func(ctx context.Context, tx *db.Tx) error {
+			recipients, team, err := workspaceNoticeRecipientsTx(ctx, tx, workspaceID, "your Pro workspace")
+			if err != nil {
 				return err
 			}
+			for _, r := range recipients {
+				copy := expiredRenewalCopy(r.name, team, r.canManage)
+				mailTo := r.email
+				if !r.verified {
+					mailTo = ""
+				}
+				if err := tryNoticeTx(ctx, tx, workspaceID, "renewal_paused", func(ctx context.Context, tx *db.Tx) error {
+					return s.sendRenewalNoticeTx(ctx, tx, workspaceID, invoiceID, "paused", r.account, copy.title, copy.body, "/billing",
+						mailTo, copy.subject, copy.heading, r.canManage)
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE paperboat.billing_workspaces SET renewal_grace_expired_invoice_id=$2 WHERE id=$1`, workspaceID, invoiceID)
 		return err
@@ -212,7 +203,7 @@ func (s *WorkspaceService) ReconcileExpiredRenewals(ctx context.Context, limit i
 	}
 	rows, err := s.store.SQL().QueryContext(ctx, `SELECT provider_subscription_id,id FROM paperboat.billing_workspaces
 WHERE state IN ('past_due','unpaid') AND provider_subscription_id IS NOT NULL AND renewal_grace_until<=now()
- AND renewal_grace_invoice_id<>'' AND renewal_grace_expired_invoice_id<>renewal_grace_invoice_id
+ AND renewal_grace_invoice_id<>'' AND renewal_grace_expired_invoice_id=''
 ORDER BY renewal_grace_until LIMIT $1`, limit)
 	if err != nil {
 		return err

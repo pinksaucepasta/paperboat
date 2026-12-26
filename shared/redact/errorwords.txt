@@ -639,13 +639,16 @@ bad
 bad_refresh_token
 bad_request
 bandwidth
+bandwidth_80
 bandwidth_events
 bandwidth_hourly
 bandwidth_pack
 bandwidth_packed
 bandwidth_paths
 bandwidth_quota_exhausted
+bandwidth_reset
 bandwidth_throttled
+bandwidth_throttled_mail
 bandwidthgate
 banned
 banner
@@ -701,6 +704,7 @@ billable
 billing
 billing_address_collection
 billing_checkout_uncertain_depth
+billing_notice_failed
 billing_operation_failed
 billing_operations
 billing_pending
@@ -6436,7 +6440,10 @@ renew_usage_key
 renewable
 renewal
 renewal_at
+renewal_failed
 renewal_mail
+renewal_paid
+renewal_paused
 renewal_refusal_storm
 renewals
 renewed

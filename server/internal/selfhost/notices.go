@@ -4,7 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
-	"unicode/utf8"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
 )
 
 // ReleaseComponent is the release component an installation's capability runs: "edge" for a tunnel server, "relay" for a relay.
@@ -42,16 +43,8 @@ func (s *Service) notify(ctx context.Context, audience, node, key, severity, tit
 	_, err := s.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.announcements(id,kind,title,body,link_url,severity,dismissible,audience_kind,audience_value,starts_at,ends_at,created_by,idempotency_key)
 SELECT 'ann_'||gen_random_uuid(),'notice',$1,$2,'/network/regions',$3,true,'user',a.who,$4,$5,'system',$6||':'||a.who
 FROM (`+audience+`) a(who) WHERE a.who IS NOT NULL
-ON CONFLICT (created_by,idempotency_key) DO NOTHING`, clip(title, 80), clip(body, 280), severity, s.now().UTC(), s.now().UTC().Add(noticeLifetime), key, node)
+ON CONFLICT (created_by,idempotency_key) DO NOTHING`, announcements.Clip(title, announcements.MaxTitle), announcements.Clip(body, announcements.MaxBody), severity, s.now().UTC(), s.now().UTC().Add(noticeLifetime), key, node)
 	return err
-}
-
-// clip shortens text to at most n characters (announcements' limits), on a rune boundary.
-func clip(text string, n int) string {
-	if utf8.RuneCountInString(text) <= n {
-		return text
-	}
-	return string([]rune(text)[:n-1]) + "…"
 }
 
 // NodeUpdateState answers, for a component at version, the newer published release (available) and, below the
