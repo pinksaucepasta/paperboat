@@ -12,6 +12,26 @@ import (
 	"github.com/miekg/dns"
 )
 
+// A server set up under part of a domain (boat.example.com) finds the nameservers one level up; when nobody answers, the
+// refusal is about names, and one pbh tries again.
+func TestZoneServersOfPartOfADomain(t *testing.T) {
+	lookup := func(_ context.Context, name string) ([]*net.NS, error) {
+		if name == "example.test." {
+			return []*net.NS{{Host: "ns1.dns.test."}, {Host: "ns2.dns.test."}}, nil
+		}
+		return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
+	}
+	servers, err := zoneServers(t.Context(), lookup, "boat.example.test")
+	if err != nil || strings.Join(servers, " ") != "ns1.dns.test:53 ns2.dns.test:53" {
+		t.Fatalf("servers = %v, %v", servers, err)
+	}
+	_, err = zoneServers(t.Context(), lookup, "nobodys.test")
+	var refused *JoinError
+	if !errors.As(joinFailure(err, "192.0.2.7:7277"), &refused) || refused.Code != "join_unreachable" || !strings.Contains(refused.Message, "nameservers of nobodys.test") {
+		t.Fatalf("no nameservers = %v", err)
+	}
+}
+
 // A nameserver that answers the node's A only from its third query on: the claim waits for it; one that never does
 // times the claim out with the address it answered.
 func TestServedByWaitsForEveryNameserver(t *testing.T) {
