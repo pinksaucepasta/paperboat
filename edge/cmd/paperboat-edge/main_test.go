@@ -241,7 +241,7 @@ func TestPortEightyAnswersOriginACMEInsteadOfRedirecting(t *testing.T) {
 	handler := portEightyHandler()
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://app.example.test/.well-known/acme-challenge/token123", nil))
-	if recorder.Code != http.StatusNotFound || recorder.Header().Get("X-Paperboat-Error") != "acme_behind_tunnel" || recorder.Header().Get("Location") != "" || !strings.Contains(recorder.Body.String(), "Use HTTPS for this address") {
+	if recorder.Code != http.StatusNotFound || recorder.Header().Get("X-Paperboat-Error") != "acme_behind_tunnel" || recorder.Header().Get("Location") != "" || !strings.Contains(recorder.Body.String(), "needs none") {
 		t.Fatalf("ACME validation answer = %d %q location=%q", recorder.Code, recorder.Body.String(), recorder.Header().Get("Location"))
 	}
 	recorder = httptest.NewRecorder()
@@ -257,7 +257,7 @@ func TestPortEightyListenerExplainsOriginACMEBehindTheIssuedResponses(t *testing
 	handler := (&control.IngressAuthority{}).HTTP01Handler(portEightyHandler())
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://app.example.test/.well-known/acme-challenge/token123", nil))
-	if recorder.Code != http.StatusNotFound || recorder.Header().Get("X-Paperboat-Error") != "acme_behind_tunnel" || !strings.Contains(recorder.Body.String(), "Use HTTPS for this address") {
+	if recorder.Code != http.StatusNotFound || recorder.Header().Get("X-Paperboat-Error") != "acme_behind_tunnel" || !strings.Contains(recorder.Body.String(), "needs none") {
 		t.Fatalf("ACME validation answer = %d %q", recorder.Code, recorder.Body.String())
 	}
 }

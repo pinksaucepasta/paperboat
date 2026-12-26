@@ -1462,7 +1462,7 @@ func portEightyHandler() http.Handler {
 		}
 		if strings.HasPrefix(request.URL.Path, "/.well-known/acme-challenge/") {
 			writer.Header().Set("X-Paperboat-Error", "acme_behind_tunnel")
-			http.Error(writer, "Use HTTPS for this address. If you run this server, serve http:// behind Paperboat or configure a valid certificate.", http.StatusNotFound)
+			http.Error(writer, "Paperboat already has the certificate for this address, so the server behind it needs none. Let that server answer Paperboat over http://.", http.StatusNotFound)
 			return
 		}
 		http.Redirect(writer, request, "https://"+host+request.URL.RequestURI(), http.StatusPermanentRedirect)
