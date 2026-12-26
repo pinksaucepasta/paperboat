@@ -30,7 +30,7 @@ class StatusDot extends StatelessWidget {
 
   final bool on;
 
-  /// Overrides the online/offline colours, for other states.
+  /// Overrides the online/offline colors, for other states.
   final Color? color;
   final DotLetters letters;
 

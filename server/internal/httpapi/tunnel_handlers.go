@@ -64,7 +64,7 @@ func tunnelCreate(service tunnelv1.API, identities machineRequestVerifier, addre
 				writeTunnelAPIError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.", "unchanged", false, "authenticate")
 				return
 			}
-			writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_identity_required", "Create tunnels on the enrolled target with its local Paperboat runtime. Shared machine grants allow existing private/team tunnel management, not remote creation.", "unchanged", false, "run_on_authorized_host")
+			writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_identity_required", "Run `pb tunnel create` on the machine itself. Shared access lets you manage existing tunnels, not create new ones.", "unchanged", false, "run_on_authorized_host")
 			return
 		}
 		bound, _, _, bindErr := BindWorkspaceSelector(r, document.Workspace, document.Workspace != nil || r.URL.Query().Has("workspace"))
@@ -104,7 +104,7 @@ func tunnelMachineHeadersPresent(r *http.Request) bool {
 // manufacture a browser principal or use a CLI client-session ID as HostID.
 func tunnelMachineRequestContext(w http.ResponseWriter, r *http.Request, body []byte, idempotencyKey string, identities machineRequestVerifier) (tunnelapi.RequestContext, bool) {
 	if identities == nil {
-		writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_identity_required", "Create tunnels on the enrolled target with its local Paperboat runtime. Shared machine grants allow existing private/team tunnel management, not remote creation.", "unchanged", false, "run_on_authorized_host")
+		writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_identity_required", "Run `pb tunnel create` on the machine itself. Shared access lets you manage existing tunnels, not create new ones.", "unchanged", false, "run_on_authorized_host")
 		return tunnelapi.RequestContext{}, false
 	}
 	bearer, bearerOK := bearerToken(r)
@@ -552,7 +552,7 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	switch {
 	case expectedHTTPErrorOnly(err, tunnelstore.ErrTeamSubscriptionRequired):
-		writeTunnelAPIError(w, r, http.StatusForbidden, "team_subscription_required", "An active team subscription is required to publish in this workspace. Ask a team owner or admin to manage team billing, or select Personal and retry. No resource was created.", "unchanged", false, "manage_team_billing", err)
+		writeTunnelAPIError(w, r, http.StatusForbidden, "team_subscription_required", "This team needs an active Team plan to create tunnels. Ask an owner or admin to update Billing, or switch to Personal.", "unchanged", false, "manage_team_billing", err)
 	case expectedHTTPErrorOnly(err, tunnelstore.ErrSelfhostLeaseDomainRequired):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "tunnel_domain_required", "Self-hosted workspaces require a customer-owned tunnel domain. Configure a custom tunnel domain, or stop active publications and switch the workspace to managed edges.", "unchanged", false, "configure_tunnel_domain_or_pool", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrMachinePublicationDenied):
@@ -564,7 +564,7 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, tunnelapi.ErrIfMatchRequired):
 		writeTunnelAPIError(w, r, http.StatusPreconditionRequired, "if_match_required", "If-Match is required for this tunnel mutation.", "unchanged", false, "fetch_current_tunnel", err)
 	case expectedHTTPErrorOnly(err, tunnelapi.ErrInvalidETag):
-		writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_etag", "If-Match does not identify this tunnel.", "unchanged", false, "fetch_current_tunnel", err)
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_etag", "This tunnel changed before your save. Reload the page and try again.", "unchanged", false, "fetch_current_tunnel", err)
 	case expectedHTTPErrorOnly(err, tunnelapi.ErrInvalidCursor):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_cursor", "The tunnel cursor is invalid.", "unchanged", false, "restart_pagination", err)
 	case expectedHTTPErrorOnly(err, tunnelapi.ErrIdempotencyRequired):
@@ -582,7 +582,7 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrIdempotencyConflict):
 		writeTunnelAPIError(w, r, http.StatusConflict, "idempotency_conflict", "The idempotency key was already used for different tunnel input.", "unchanged", false, "retry_with_new_idempotency_key", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrHostnameModeConflict):
-		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_conflict", "This hostname already uses TLS pass-through on port 443. Remove the conflicting publication or choose another hostname.", "unchanged", false, "choose_different_hostname", err)
+		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_conflict", "This hostname already uses TLS pass-through on port 443. Remove that tunnel or choose another hostname.", "unchanged", false, "choose_different_hostname", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrConflict):
 		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_conflict", "The tunnel could not be changed because it conflicts with current state.", "unchanged", false, "refresh_and_retry", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrTemporary):
@@ -610,7 +610,7 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAddressChangePending):
 		writeTunnelAPIError(w, r, http.StatusConflict, "address_change_pending", "This tunnel is already moving to a new address. Wait for it to finish, then try again.", "unchanged", false, "retry_later", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAddressBlocked):
-		writeTunnelAPIError(w, r, http.StatusForbidden, "address_blocked", "This tunnel's address is blocked by Paperboat and cannot be changed.", "unchanged", false, "contact_support", err)
+		writeTunnelAPIError(w, r, http.StatusForbidden, "address_blocked", "This tunnel’s address is disabled and can’t be changed. If you think this is a mistake, contact support.", "unchanged", false, "contact_support", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
 		writeTunnelAPIError(w, r, http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrRegionChoice):

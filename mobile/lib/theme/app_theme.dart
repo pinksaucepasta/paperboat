@@ -24,7 +24,7 @@ abstract final class AppText {
   );
 }
 
-/// The default scheme, built from the brand's own colours (brand/styles/brand.css, and the console's neutral greys in
+/// The default scheme, built from the brand's own colors (brand/styles/brand.css, and the console's neutral greys in
 /// dark): neutral surfaces, the brand blue for primary actions only, and a pale blue wash for what is selected.
 /// ColorScheme.fromSeed turned the blue into loud periwinkle containers with dark-navy text on them everywhere.
 /// test/theme_contrast_test.dart holds every text/background pair of it to WCAG AA.

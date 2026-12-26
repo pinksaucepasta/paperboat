@@ -252,6 +252,6 @@ func reportMachineRevoked(command *cobra.Command, jsonOutput bool, id, alias, ou
 		fmt.Fprintf(command.OutOrStdout(), "Machine %s (%s) is already disconnected.\n", alias, id)
 		return nil
 	}
-	fmt.Fprintf(command.OutOrStdout(), "Disconnected machine %s (%s).\nIf this machine was lost or compromised, rotate ENV keys.\n", alias, id)
+	fmt.Fprintf(command.OutOrStdout(), "Disconnected machine %s (%s).\nIf this machine was lost or compromised, rotate your ENV keys with `pb env rotate`.\n", alias, id)
 	return nil
 }

@@ -49,13 +49,13 @@ export class PolicyError extends ApiError {
 export const notOnServer = "policy_unavailable"
 
 const sentences: Record<string, string> = {
-  [notOnServer]: "Access policy isn't available on this server yet.",
+  [notOnServer]: "Access policy isn’t available on this server yet.",
   policy_version_conflict: "Someone saved the policy after you opened it.",
   policy_edit_forbidden: "You can change access only for your own machines.",
   policy_read_forbidden: "Only owners, admins and auditors can see the policy.",
-  policy_explain_forbidden: "Only owners and admins can test someone else's access.",
+  policy_explain_forbidden: "Only owners and admins can test someone else’s access.",
   api_token_name_taken: "You already have a token with this name.",
-  forbidden: "You don't have permission to do this.",
+  forbidden: "You don’t have permission to do this.",
 }
 
 async function call<T>(step: string, path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
@@ -308,13 +308,13 @@ export const actionLabels: Record<string, string> = {
 }
 
 export const reasonLabels: Record<string, string> = {
-  owner: "The machine's owner always has access",
+  owner: "The machine’s owner always has access",
   rule: "Allowed by a rule",
   denied_by_rule: "Denied by a rule",
   no_rule: "No rule allows it",
   port_not_allowed: "The rule does not cover this port",
   private_access_off: "Private access is off for this team",
-  outside_token_scope: "Outside the API token's scope",
+  outside_token_scope: "Outside the API token’s scope",
   outside_recipe_reach: "Outside the recipe’s reach",
 }
 
@@ -322,7 +322,7 @@ export const guardrailLabels: Record<string, string> = {
   team_suspended: "The team is suspended",
   membership_inactive: "The member is not active in this workspace",
   machine_not_in_workspace: "The machine is not in this workspace",
-  team_not_entitled: "The team's plan does not include this",
+  team_not_entitled: "The team’s plan does not include this",
   machine_service_off: "The service is switched off on the machine",
 }
 

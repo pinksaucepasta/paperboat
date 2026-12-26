@@ -90,7 +90,7 @@ func githubOAuthCallback(authService *auth.Service, service *pbgithub.Service) h
 			return
 		}
 		if err := authService.ValidateOAuthState(r, body.State); err != nil {
-			writeError(w, r, http.StatusForbidden, "oauth_state_failed", "OAuth state validation failed.")
+			writeError(w, r, http.StatusForbidden, "oauth_state_failed", "This sign-in expired or didn’t start in this browser. Start signing in again.")
 			return
 		}
 		if body.RedirectURI == "" {

@@ -135,6 +135,6 @@ func writePolicyError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, teams.ErrForbidden), expectedHTTPErrorOnly(err, teams.ErrNotFound):
 		writeError(w, r, http.StatusForbidden, "workspace_unavailable", "This workspace is unavailable to the current account.")
 	default:
-		writeError(w, r, http.StatusInternalServerError, "internal_error", "The workspace policy is temporarily unavailable. Please retry.", err)
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "The workspace policy is unavailable right now. Try again in a moment.", err)
 	}
 }

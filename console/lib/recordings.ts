@@ -7,7 +7,7 @@ import { parsePolicy } from "@/lib/policy"
 import type { components } from "@/lib/api-schema"
 
 // Session recordings (contract: shared/recording). Recordings stay on their machine, encrypted to a recording key
-// (a team's, on the Teams plan, or the person's own in their personal workspace, on every plan); the server lists them
+// (a team's, on the Team plan, or the person's own in their personal workspace, on every plan); the server lists them
 // and hands each permitted viewer their sealed copy of that key.
 
 type Schemas = components["schemas"]
@@ -25,26 +25,26 @@ const json = { "content-type": "application/json" }
 
 /** Server refusals worded for what the person can do next. */
 export const recordingSentences: Record<string, string> = {
-  team_plan_required: "This team needs the Teams plan to record. Your personal recordings are free.",
-  recording_forbidden: "You can't replay recordings on this machine. In a team, ask an admin for replay access.",
+  team_plan_required: "This team needs the Team plan to record. Personal recordings are included on every plan.",
+  recording_forbidden: "You can’t replay recordings on this machine. In a team, ask an admin for replay access.",
   recording_key_unavailable: "There is no recording key yet. It is created when the first recording starts.",
   recording_key_pending:
     "You can replay here, but nobody has given you a copy of the recording key yet. Ask a team member who can replay to open Recordings.",
   recording_key_conflict: "Something changed while you were here. Reload and try again.",
-  recording_not_found: "This recording doesn't exist or isn't shared with you.",
+  recording_not_found: "This recording doesn’t exist or isn’t shared with you.",
   recording_deleted: "This recording was deleted from its machine.",
-  machine_unavailable: "The recording's machine is offline. Replay works again once it's back online.",
+  machine_unavailable: "The recording’s machine is offline. Replay works again once it’s back online.",
   recording_unavailable: "Paperboat on the machine cannot record right now. Run pb doctor there.",
   recording_storage_failed:
     "The machine could not write the recording to its disk. Free some space there, then try again.",
   recording_policy_pending:
     "The machine has not picked up its recording settings yet. Check that it is online, then try again in a minute.",
-  recording_off: "This machine's team is suspended, so it does not record. The team's owner can fix that.",
+  recording_off: "This machine’s team is suspended, so it does not record. The team’s owner can fix that.",
   recording_key_unverified:
     "The machine cannot verify the current recording key, so it does not record. If nobody replaced that key on purpose, treat it as a security problem.",
-  recording_owner_only: "Only this machine's owner can record it.",
+  recording_owner_only: "Only this machine’s owner can record it.",
   recording_active: "This terminal is already being recorded.",
-  recording_inactive: "This terminal isn't being recorded.",
+  recording_inactive: "This terminal isn’t being recorded.",
   credential_expired: "The replay link expired. Open the recording again.",
 }
 
@@ -276,7 +276,7 @@ export const recordingNeedsViewer =
 
 /** Making a team's first key needs a team owner or admin (security settings); a member's start cannot. */
 export const recordingNeedsAdmin =
-  "This machine's team has no recording key yet. A team owner or admin creates it by recording once."
+  "This machine’s team has no recording key yet. A team owner or admin creates it by recording once."
 
 /**
  * Generation 1 is made when the first recording needs it, never by a separate step. Two browsers at once: the server keeps one generation 1 and refuses the
@@ -449,7 +449,7 @@ export function parseCast(text: string): Cast {
     paperboat?: { kind?: unknown; argv?: unknown; run_as?: unknown }
   } | null
   if (!header || header.version !== 2 || !(Number(header.width) > 0) || !(Number(header.height) > 0))
-    throw new Error("The recording's header is invalid.")
+    throw new Error("The recording’s header is invalid.")
   const events: CastEvent[] = []
   for (const line of lines.slice(1)) {
     const [time, code, data] = JSON.parse(line) as [number, string, string]

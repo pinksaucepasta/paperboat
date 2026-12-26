@@ -252,7 +252,7 @@ func configStatus(c *command.Context) error {
 		case "repository_not_allowed":
 			fmt.Fprintln(c.Writer, "  The team's access policy does not let this machine use this repository. Run pb config sync apply on it.")
 		case "repository_unreachable":
-			fmt.Fprintln(c.Writer, "  The repository is gone, or GitHub no longer gives Paperboat access to it. Reconnect GitHub in the console, or choose another repository with pb config sync apply --repository.")
+			fmt.Fprintln(c.Writer, "  The repository is gone, or GitHub no longer gives Paperboat access to it. Reconnect GitHub in the console, or choose another repository with `pb config sync apply --repository <repository>`.")
 		}
 	}
 	return nil

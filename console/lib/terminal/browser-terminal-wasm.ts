@@ -271,7 +271,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
     // Include the transferred-but-not-yet-admitted input in the bound, rather
     // than letting the browser's worker mailbox become an unbounded queue.
     if (pending.size >= 32 || pendingBytes + bytes > (1 << 20) + 4096)
-      return Promise.reject(new Error("Terminal input is congested. Wait before sending more input."))
+      return Promise.reject(new Error("Too much input was sent at once. Wait a second before typing again."))
     const id = ++sequence
     return new Promise<T>((resolve, reject) => {
       let started = performance.now()
@@ -312,7 +312,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
       lastAnswered = `${request.method} at ${new Date().toISOString()}`
       pendingBytes -= request.bytes
       window.clearTimeout(request.timer)
-      if (data.error) request.reject(new Error("The terminal worker could not complete the request."))
+      if (data.error) request.reject(new Error("The terminal couldn’t finish that request. Reconnect and try again."))
       else request.resolve(data.value)
       return
     }

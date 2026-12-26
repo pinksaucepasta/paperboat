@@ -70,7 +70,7 @@ var privateDomainStates = map[string]string{
 	machineguard.PrivateDomainReady:    "works on this computer",
 	machineguard.PrivateDomainChecking: "being checked",
 	machineguard.PrivateDomainRefused:  "not used: its DNS records do not lead to this computer, or it is not verified",
-	machineguard.PrivateDomainBlocked:  "not used yet: this network blocks the DNS check, which needs https://1.1.1.1 and https://8.8.8.8",
+	machineguard.PrivateDomainBlocked:  "not used yet: this network blocks the public DNS check used to verify the name",
 }
 
 func writeLocalAccessShow(command *cobra.Command, cfg *config.Config) error {

@@ -145,7 +145,7 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 			case expectedHTTPErrorOnly(err, teams.ErrMachineOwnerLeft):
 				writeError(w, r, http.StatusConflict, "machine_owner_not_member", teams.ErrMachineOwnerLeft.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrAlreadyMember):
-				writeError(w, r, http.StatusConflict, "already_member", "Invite step: this person is already a member of the team. Nothing to do.")
+				writeError(w, r, http.StatusConflict, "already_member", "This person is already in the team.")
 			case expectedHTTPErrorOnly(err, teams.ErrConflict):
 				writeError(w, r, http.StatusConflict, "team_changed", "Team changed. Refresh its current state before retrying.")
 			case expectedHTTPErrorOnly(err, teams.ErrExpired):

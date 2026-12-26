@@ -256,7 +256,7 @@ func confirmAccessChanges(command *cobra.Command) error {
 		return confirmationFailure(command, err)
 	}
 	if !confirmed {
-		return errors.New("not saved: the access changes were not confirmed")
+		return errors.New("Not saved because the access changes were not confirmed. Re-run and confirm, or pass `--yes` in a script.")
 	}
 	return nil
 }

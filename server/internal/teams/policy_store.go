@@ -648,13 +648,13 @@ func changeCounts(changes []policy.Change, others map[string]int) (gained, lost 
 	return gained, lost
 }
 
-// recordingEntitlementTx refuses allow rules for session recordings in a team without the Teams plan (a system
+// recordingEntitlementTx refuses allow rules for session recordings in a team without the Team plan (a system
 // rewrite after a downgrade keeps them; machines then record nothing, shared/recording Policy.Enabled).
 func recordingEntitlementTx(ctx context.Context, tx *db.Tx, team string, next policy.Compiled) (policy.Errors, error) {
 	var errs policy.Errors
 	for _, r := range next.Store().Rows {
 		if !r.Deny && slices.Contains(policy.RecordingActions, r.Action) {
-			errs = append(errs, policy.Error{Path: fmt.Sprintf("/rules/%d", r.Rule), Code: "team_plan_required", Message: "session recordings (record, recording_view) are part of the Teams plan"})
+			errs = append(errs, policy.Error{Path: fmt.Sprintf("/rules/%d", r.Rule), Code: "team_plan_required", Message: "session recordings (record, recording_view) are part of the Team plan"})
 			break
 		}
 	}

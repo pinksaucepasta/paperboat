@@ -103,7 +103,7 @@ func TestRefusalPrintsOnlyItsMessage(t *testing.T) {
 	// pbh logs on an installation without the named component refuses with an authored message and no cause.
 	dir := installationState(t, "relay")
 	code, seen := terminal(t, "logs", "--state-dir", dir, "edge")
-	if want := "pbh: this installation does not run the edge; it runs relay\n"; code != 1 || seen != want {
+	if want := "pbh: this node does not run the edge; it runs the relay\n"; code != 1 || seen != want {
 		t.Fatalf("exit %d, stderr %q, want exit 1 and %q", code, seen, want)
 	}
 }

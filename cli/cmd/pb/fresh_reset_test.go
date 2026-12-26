@@ -137,8 +137,8 @@ func TestMachineReplacementErrorNamesTheServerRefusal(t *testing.T) {
 	}{
 		{"already replaced", &api.APIError{Status: 409, Code: "user_machine_already_replaced"}, "Another machine already replaced machine_old. This machine is paired and working; see `pb ls`.", "Check your connection"},
 		{"team mismatch", fmt.Errorf("replace: %w", &api.APIError{Status: 409, Code: "user_machine_replace_team_mismatch"}), "belongs to a different team or account, so it was left as it is", "Check your connection"},
-		{"other api error", &api.APIError{Status: 409, Code: "conflict"}, "could not be replaced (conflict). Remove the old machine in the dashboard.", "Check your connection"},
-		{"network error", errors.New("dial tcp: timeout"), "Check your connection, then remove the old machine in the dashboard.", "Another machine"},
+		{"other api error", &api.APIError{Status: 409, Code: "conflict"}, "could not be removed. Remove it under Machines in the console.", "Check your connection"},
+		{"network error", errors.New("dial tcp: timeout"), "Check your connection, then remove it under Machines in the console.", "Another machine"},
 	} {
 		got := classifyCLIJSONError(machineReplacementError{step: replaceStepCutover, retiredID: "machine_old", cause: test.cause}).Message
 		if !strings.Contains(got, test.want) || strings.Contains(got, test.not) {

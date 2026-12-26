@@ -124,7 +124,7 @@ func checkMasterKeySwitch(dir string, cert Certificates) error {
 		"to keep the generated key, or remove %s only after deleting every stored certificate", cert.MasterKeyReference, path, path)
 }
 
-// deriveCertificates fills what an operator need not give for managed certificates: Let's Encrypt production,
+// deriveCertificates fills what an operator need not give for managed certificates: Let’s Encrypt production,
 // Cloudflare as the DNS company, a public CAA resolver, and the edge control credential as the distribution credential.
 // A value set in the environment or the config file wins.
 func (c *Config) deriveCertificates() {

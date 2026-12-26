@@ -160,7 +160,7 @@ func writeRecipeSummary(out io.Writer, r recipe.Recipe, stored api.Recipe) {
 		if t.Port != 0 {
 			target = fmt.Sprintf("port %d", t.Port)
 		}
-		row("Tunnel", firstNonEmpty(t.Name, "named after the machine")+" -> "+target)
+		row("Tunnel", firstNonEmpty(t.Name, "named after the machine")+" to "+target)
 	}
 	machines := "no limit"
 	if r.MaxMachines > 0 {

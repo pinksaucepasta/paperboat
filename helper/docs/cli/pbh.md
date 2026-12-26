@@ -62,6 +62,6 @@ pbh [flags]
 * [pbh status](pbh_status.md)	 - Show the paperboat-selfhost service state
 * [pbh uninstall](pbh_uninstall.md)	 - Remove the service and containers
 * [pbh update](pbh_update.md)	 - Update pbh and what it runs here to the latest (or --to) signed release
-* [pbh update-apply](pbh_update-apply.md)	 - Run an update the dashboard requested (its Update button starts this)
+* [pbh update-apply](pbh_update-apply.md)	 - Run the update an Update button asked for (the service starts this)
 * [pbh version](pbh_version.md)	 - Print the pbh version
 

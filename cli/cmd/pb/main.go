@@ -765,7 +765,7 @@ func addSendManagementCommands(root *cobra.Command) {
 		if jsonOutput {
 			return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": manifest})
 		}
-		fmt.Fprintf(command.OutOrStdout(), "%s  %s  %s -> %s\n", manifest.TransferID, manifest.State, manifest.SourceMachineID, manifest.DestinationMachineID)
+		fmt.Fprintf(command.OutOrStdout(), "%s  %s  from %s to %s\n", manifest.TransferID, manifest.State, manifest.SourceMachineID, manifest.DestinationMachineID)
 		return nil
 	}}
 	cancelTransfer := &cobra.Command{Use: "cancel <id>", Short: "Take back a waiting send, or with --on cancel a file transfer batch", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
@@ -1066,7 +1066,7 @@ func internalCommand(command *cobra.Command) bool {
 // text) to the generic line of an install/sign-in/pairing failure. 2026.12.01.1's rerun said only "could not finish
 // the command", and neither the user nor support could tell which step had failed.
 func withGenericCause(message string, fault errorreport.Fault) string {
-	if fault.Operation == "" || !strings.HasPrefix(message, "Paperboat could not finish the command.") {
+	if fault.Operation == "" || !strings.HasPrefix(message, "The command did not finish.") {
 		return message
 	}
 	detail := "pb " + fault.Operation + " failed"
@@ -1076,5 +1076,5 @@ func withGenericCause(message string, fault errorreport.Fault) string {
 	if fault.Cause != "" && fault.Cause != "internal" {
 		detail += " (" + strings.ReplaceAll(fault.Cause, "_", " ") + ")"
 	}
-	return strings.Replace(message, "Paperboat could not finish the command.", "Paperboat could not finish the command: "+detail+".", 1)
+	return strings.Replace(message, "The command did not finish.", "The command did not finish: "+detail+".", 1)
 }

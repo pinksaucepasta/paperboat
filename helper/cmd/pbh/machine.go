@@ -227,7 +227,7 @@ func joinMachine(ctx context.Context, in *machineInstall, out io.Writer) (m cont
 	}
 	if in.address == "" && (len(missing) > 0 || runsNode && !ready) {
 		if in.address, err = publicAddress(ctx, "tcp"); err != nil {
-			return m, ready, fmt.Errorf("%w: %w", commandError("this machine's address could not be found out: set "+installation.Address+" in "+settingsPath+" and run pbh apply again"), err)
+			return m, ready, fmt.Errorf("%w: %w", commandError("could not detect this machine's IP address: set "+installation.Address+" in "+settingsPath+" and run pbh apply again"), err)
 		}
 	}
 	if len(missing) > 0 {

@@ -92,7 +92,7 @@ func writeSignInError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, auth.ErrUnauthenticated):
 		write(401, "unauthenticated", "Authentication is required.")
 	case errors.Is(err, auth.ErrCSRF):
-		write(403, "csrf_failed", "CSRF validation failed.")
+		write(403, "csrf_failed", "This page is out of date. Reload it and try again.")
 	case errors.Is(err, auth.ErrAccountBanned), errors.Is(err, auth.ErrIPBlocked), errors.Is(err, emailpolicy.ErrInvalid):
 		writeSignInFailure(w, r, err)
 	case errors.As(err, &known):
@@ -153,7 +153,7 @@ func registerOwnAccounts(mux *http.ServeMux, opts Options) {
 	open := func(pattern string, run func(w http.ResponseWriter, r *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if from := r.Header.Values("Origin"); unsafeMethod(r.Method) && (len(from) != 1 || !slices.Contains(origins, from[0])) {
-				writeError(w, r, http.StatusForbidden, "origin_failed", "Browser origin validation failed.")
+				writeError(w, r, http.StatusForbidden, "origin_failed", "This request didn’t come from Paperboat. Open the console and try again.")
 				return
 			}
 			if err := run(w, r); err != nil {

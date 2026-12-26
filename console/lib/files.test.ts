@@ -79,7 +79,7 @@ test("the Inbox file is found under the name the machine gave it, not the upload
 
 test("a file missing from the Inbox or a failed upload is a sentence, and nothing is shared", async () => {
   const missing = steps({ items: [item("other", "other.txt")] })
-  await expect(shareNewFiles(input, () => undefined, missing.steps).done).rejects.toThrow(/isn't in its Inbox yet/)
+  await expect(shareNewFiles(input, () => undefined, missing.steps).done).rejects.toThrow(/isn’t in its Inbox yet/)
   expect(missing.calls.shared).toEqual([])
   const failed = steps({ uploadFails: "The browser terminal limit is reached." })
   await expect(shareNewFiles(input, () => undefined, failed.steps).done).rejects.toThrow(/browser terminal limit/)
@@ -496,7 +496,7 @@ test("a waiting send says what it waits for", () => {
     "Waiting on nas for laptop. nas must be on when laptop comes back.",
   )
   expect(request({ waiting: "destination_starting" })).toBe("Waiting on nas until Paperboat has started on laptop.")
-  expect(request({ waiting: "holder_signed_out" })).toContain("Run pb login there.")
+  expect(request({ waiting: "holder_signed_out" })).toContain("Run `pb login` there.")
   expect(request({ stored: true })).toBe("Waiting in storage for laptop.")
   expect(request({ stored: true, status: "completed" })).toBeUndefined()
   expect(request({})).toBeUndefined()

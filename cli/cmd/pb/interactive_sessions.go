@@ -136,7 +136,7 @@ func chooseTerminalAudience(command *cobra.Command, client *api.Client) ([]strin
 		return workspace != "" && workspace != "personal" && workspace != team.TeamID
 	})
 	if len(teams) == 0 {
-		return nil, errors.New("you are not in a team yet, so there is nobody to share with; create one with `pb team create`")
+		return nil, errors.New("You are not in a team yet. Create one with `pb team create <team>`.")
 	}
 	teamID := teams[0].TeamID
 	if len(teams) > 1 {

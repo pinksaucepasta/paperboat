@@ -355,7 +355,10 @@ func send(ctx context.Context, o Options, report installation.Report) (installat
 	defer response.Body.Close()
 	decodeErr := json.NewDecoder(io.LimitReader(response.Body, answerLimit)).Decode(&answer)
 	if response.StatusCode != http.StatusOK {
-		return answer.Data, fmt.Errorf("the server answered %d. %s", response.StatusCode, answer.Error.Message)
+		if answer.Error.Message == "" {
+			return answer.Data, fmt.Errorf("the server answered HTTP %d", response.StatusCode)
+		}
+		return answer.Data, fmt.Errorf("the server answered HTTP %d: %s", response.StatusCode, answer.Error.Message)
 	}
 	if decodeErr != nil {
 		return answer.Data, fmt.Errorf("the server's answer is not readable: %w", decodeErr)

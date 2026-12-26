@@ -60,7 +60,7 @@ func maintenanceCommand(ctx context.Context, action string, o maintenanceOptions
 		command = append(command, "-until", o.until)
 	}
 	if err := containers.Maintenance(ctx, o.dir, command, out, os.Stderr); err != nil {
-		return withMessage("the server program did not do it; its reason stands above", err)
+		return withMessage("the server program did not do it; see its reason above", err)
 	}
 	return nil
 }

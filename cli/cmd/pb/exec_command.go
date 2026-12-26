@@ -662,7 +662,7 @@ func safeExecError(err error) string {
 		}
 		return "Paperboat could not open a connection to the machine, so the command did not run. Retry; run `pb doctor` if this continues."
 	}
-	return "Remote execution did not finish. Check the machine connection and retry; the remote outcome may be unknown."
+	return "The command on the machine did not finish, so it may or may not have run. Check the machine with `pb status` before trying again."
 }
 
 // execRecordingRefusal is the machine's refusal to record in err, a start of pb exec --record, or "".
