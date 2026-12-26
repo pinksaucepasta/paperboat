@@ -413,10 +413,17 @@ WHERE conrelid='paperboat.flow_events'::regclass AND contype='c' AND pg_get_cons
 func TestPostgresFlowPathNamesTheNode(t *testing.T) {
 	f := newReadFixture(t)
 	region, named, plain := "fl-r-"+f.suffix, "fl-named-"+f.suffix, "fl-plain-"+f.suffix
+	// Not f.exec: the test's context is over by the time it cleans up.
 	t.Cleanup(func() {
-		f.exec(`DELETE FROM selfhost_installations WHERE node_id=$1`, named)
-		f.exec(`DELETE FROM control_tunnel_nodes WHERE id IN ($1,$2)`, named, plain)
-		f.exec(`DELETE FROM operator_regions WHERE id=$1`, region)
+		for _, q := range [][]any{
+			{`DELETE FROM selfhost_installations WHERE node_id=$1`, named},
+			{`DELETE FROM control_tunnel_nodes WHERE id IN ($1,$2)`, named, plain},
+			{`DELETE FROM operator_regions WHERE id=$1`, region},
+		} {
+			if _, err := f.store.SQL().ExecContext(context.Background(), q[0].(string), q[1:]...); err != nil {
+				t.Error(err)
+			}
+		}
 	})
 	f.exec(`INSERT INTO operator_regions(id,display_name,enabled) VALUES($1,'Mumbai',true)`, region)
 	for _, node := range []string{named, plain} {
