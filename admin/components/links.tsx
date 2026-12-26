@@ -37,11 +37,10 @@ export const personName = (person: Person) => person.name || person.email || "De
 /** Whose something is: the team when it belongs to one, else the person. Plain text for a role that may not open customers. */
 export function Owner({ person, team }: { person: Person; team?: { id?: string; name?: string } }) {
   const people = useCan("people")
-  const name = team?.id ? team.name || "Unnamed team" : personName(person)
+  const name = team?.id ? team.name || team.id : personName(person)
   if (!people || (!team?.id && !person.id)) return name
   return <RecordLink href={team?.id ? teamHref(team.id) : userHref(person.id)}>{name}</RecordLink>
 }
 
-/** A team without a name of its own is known by its owner. */
-export const teamName = (team: Pick<Schemas["OperatorTeam"], "name" | "owner">) =>
-  team.name || `Team of ${personName(team.owner)}`
+/** A team without a name of its own is called by its ID, as in the console. */
+export const teamName = (team: Pick<Schemas["OperatorTeam"], "name" | "id">) => team.name || team.id

@@ -33,7 +33,7 @@ export function InstallationProblems() {
             !data.mail && {
               key: "mail",
               title: "You get no mail about problems",
-              detail: "No mail server is set, so they show only on this page. Add one with pbh setup.",
+              detail: "No mail server is set, so they show only in this panel. Add one with pbh setup.",
             },
         ]}
       />

@@ -244,7 +244,7 @@ function Teams({ teams }: { teams: User["teams"] }) {
         rowKey={(t) => t.id}
         empty=""
         columns={[
-          { header: "Team", cell: (t) => <Name href={teamHref(t.id)} title={t.name || "Unnamed team"} /> },
+          { header: "Team", cell: (t) => <Name href={teamHref(t.id)} title={t.name || t.id} /> },
           {
             header: "Role",
             className: "w-36",

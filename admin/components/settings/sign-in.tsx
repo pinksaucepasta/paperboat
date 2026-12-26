@@ -198,7 +198,7 @@ function Ways({ settings }: { settings: Settings }) {
           label="Sign in with a password"
           description={
             other
-              ? "Off, people sign in only with a sign-in provider below."
+              ? "When off, people sign in only with a sign-in provider below."
               : "The only way in until you add a sign-in provider below."
           }
           htmlFor="password"
@@ -213,7 +213,7 @@ function Ways({ settings }: { settings: Settings }) {
         </SettingRow>
         <SettingRow
           label="Second factor for everyone"
-          description="Off, people choose. Whoever opens this panel always needs one."
+          description="When off, everyone decides for themselves. Whoever opens this panel always needs one."
           htmlFor="second-factor"
         >
           <Switch

@@ -8,7 +8,6 @@ import { Button } from "@/components/button"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useApiQuery, useFeature, type Data, type Schemas } from "@/lib/api"
 import { planName } from "@/lib/customers"
-import { count } from "@/lib/format"
 
 export type Audience = { kind: string; value: string }
 
@@ -72,7 +71,7 @@ type Person = { id: string; name: string; below?: string }
 const ofTeam = (t: Schemas["OperatorTeam"]): Person => ({
   id: t.id,
   name: teamName(t),
-  below: `${count(t.members, "member", "members")}, owned by ${t.owner.email}`,
+  below: `owned by ${t.owner.email}`,
 })
 const ofUser = (a: Schemas["OperatorAccount"]): Person => ({
   id: a.id,
@@ -117,6 +116,7 @@ function PersonField({ kind, value, onChange }: { kind: string; value: string; o
   return (
     <div className="flex flex-col gap-1.5">
       <SearchField
+        wide
         value={typed}
         onChange={setTyped}
         placeholder={team ? "Search teams by name or owner" : "Search users by name or email"}

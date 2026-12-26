@@ -48,6 +48,9 @@ const titles = {
   emergency: "Emergency",
 }
 
+/** A self-hosted server has admins only, and no keys to replace by hand. */
+const ownTitles: Partial<Record<keyof typeof titles, string>> = { operators: "Admins", emergency: "Maintenance" }
+
 export default function SettingsPage() {
   const admin = useCan("admin")
   const operate = useCan("operate")
@@ -73,7 +76,7 @@ export default function SettingsPage() {
         value={tab}
         onChange={setTab}
         ahead={ahead}
-        tabs={tabs.map((id) => ({ id, title: id === "emergency" && own ? "Maintenance" : titles[id] }))}
+        tabs={tabs.map((id) => ({ id, title: (own && ownTitles[id]) || titles[id] }))}
       >
         {tab === "operators" ? (
           <Operators />

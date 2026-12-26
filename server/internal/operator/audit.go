@@ -55,7 +55,7 @@ func auditRead(ctx context.Context, tx *db.Tx, target string) (read audit.Read, 
 		}
 		read.Filter(`(actor_user_id=? OR actor_token_id=?)`, actor, func(e *audit.Head) bool { return e.ActorUserID == actor || e.ActorTokenID == actor }, audit.Term(audit.TermActor, actor))
 	}
-	// The search box takes a request's id, an event's exact name, or what the events are about.
+	// The search box takes a request's id, an event's exact name, what the events are about, or a word of what happened.
 	switch about := f["about"]; {
 	case about == "":
 	case strings.HasPrefix(about, "request_"):
@@ -71,9 +71,13 @@ func auditRead(ctx context.Context, tx *db.Tx, target string) (read audit.Read, 
 		for _, id := range ids {
 			terms = append(terms, audit.Term(audit.TermActor, id), audit.Term(audit.TermResource, id))
 		}
-		read.Filter(`(actor_user_id=ANY(?::text[]) OR resource_id=ANY(?::text[]) OR targets @> ANY(ARRAY(SELECT jsonb_build_array(jsonb_build_object('id',i)) FROM unnest(?::text[]) i)))`, ids,
+		// What happened, in the words the log shows; an event type is never anybody's id, so one argument holds both.
+		for _, t := range audit.TypesSaying(about) {
+			ids, terms = append(ids, t), append(terms, audit.Term(audit.TermType, t))
+		}
+		read.Filter(`(event_type=ANY(?::text[]) OR actor_user_id=ANY(?::text[]) OR resource_id=ANY(?::text[]) OR targets @> ANY(ARRAY(SELECT jsonb_build_array(jsonb_build_object('id',i)) FROM unnest(?::text[]) i)))`, ids,
 			func(e *audit.Head) bool {
-				return slices.Contains(ids, e.ActorUserID) || slices.ContainsFunc(ids, e.About)
+				return slices.Contains(ids, e.EventType) || slices.Contains(ids, e.ActorUserID) || slices.ContainsFunc(ids, e.About)
 			}, terms...)
 	}
 	if f["action"] != "" {

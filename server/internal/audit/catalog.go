@@ -408,6 +408,19 @@ func TypesUnder(action string) []string {
 	return out
 }
 
+// TypesSaying lists the event types whose name or phrase holds word, sorted: "access policy" finds what changed one.
+func TypesSaying(word string) []string {
+	var out []string
+	word = strings.ToLower(strings.TrimSpace(word))
+	for eventType, kind := range catalog {
+		if len(word) >= 3 && (strings.Contains(eventType, word) || strings.Contains(strings.ToLower(kind.Phrase), word)) {
+			out = append(out, eventType)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // TypesIn lists the event types filed under area, sorted; for "other", every type the catalog names (the reader
 // excludes them).
 func TypesIn(area string) []string {
