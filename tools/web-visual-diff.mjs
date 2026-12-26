@@ -468,6 +468,7 @@ const lists = [
   ["tunnels-team", "/tunnels", undefined, false, "acme"],
   ["tunnels-nothing-found", "/tunnels?q=zzz"],
   ["tunnel", "/tunnels/tunnel_t1"],
+  ["tunnel-paused-by-plan", "/tunnels/tunnel_t7"],
   ["tunnel-requests", "/tunnels/tunnel_t1/inspect"],
   [
     "tunnel-request",
