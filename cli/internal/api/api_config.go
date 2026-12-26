@@ -255,7 +255,7 @@ func (c *Client) ConfigSyncStatus(ctx context.Context) (ConfigSyncStatus, error)
 			return ConfigSyncStatus{}, err
 		}
 		if page == 0 {
-			out.State, out.Policy = current.State, current.Policy
+			out.State = current.State
 		}
 		out.Environments = append(out.Environments, current.Environments...)
 		if current.Pagination == nil || current.Pagination.NextOffset == nil {
