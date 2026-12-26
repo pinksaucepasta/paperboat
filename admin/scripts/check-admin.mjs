@@ -254,7 +254,7 @@ try {
   await step("the first page is the Overview, and the menu opens every page", async () => {
     await p.goto(ORIGIN)
     await p.waitForURL(`${ORIGIN}/overview`)
-    await has("Server in Frankfurt is not answering")
+    await p.getByRole("button", { name: "Problems, 3 open" }).waitFor()
     const titles = await p
       .locator("nav a, [data-sidebar] a")
       .evaluateAll((links) => [...new Set(links.map((a) => new URL(a.href).pathname))].filter((path) => path !== "/"))
