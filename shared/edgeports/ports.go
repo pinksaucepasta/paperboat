@@ -136,7 +136,7 @@ type PortUse struct {
 
 // ServerPorts is what the firewall of a workspace's own server must let in for what it runs.
 func ServerPorts(tunnels, relay bool) []PortUse {
-	uses := []PortUse{{Rule{"tcp", strconv.Itoa(Claim)}, "pairing", false}}
+	uses := []PortUse{{Rule{"tcp", strconv.Itoa(Claim)}, "pairing"}}
 	public := fmt.Sprintf("%d-%d", PublicTCPMin, PublicTCPMax)
 	if tunnels {
 		uses = append(uses, PortUse{Rule{"tcp", "443"}, "https"}, PortUse{Rule{"udp", "443"}, "http3"}, PortUse{Rule{"tcp", HTTPRedirect}, "http"},

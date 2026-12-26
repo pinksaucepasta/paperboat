@@ -132,7 +132,7 @@ test("a relayed or edge path names its node; a direct one does not", () => {
   expect(pathText({ mode: "relay", node_id: "node_1", node_name: "Mumbai 1" })).toBe("Relay via Mumbai 1")
   // Never the ID.
   expect(pathText({ mode: "relay", node_id: "node_1", node_name: "" })).toBe("Relay")
-  expect(pathText({ mode: "direct", node_id: "" })).toBe("Direct")
+  expect(pathText({ mode: "direct", node_id: "", node_name: "" })).toBe("Direct")
 })
 
 test("the protocol list is the server's flow consumer set", () => {
