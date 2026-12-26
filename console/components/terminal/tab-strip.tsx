@@ -107,7 +107,7 @@ export function TabChip({
         {...drag}
         {...over}
         className={cn(
-          "flex h-7 w-44 shrink-0 items-center rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground sm:w-56",
+          "flex h-7 w-44 shrink-0 items-center rounded-md text-sm text-muted-foreground transition-colors select-none hover:text-foreground sm:w-56",
           selected && "bg-accent text-foreground",
         )}
         // The middle button closes a tab, as in a browser.

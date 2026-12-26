@@ -7,6 +7,7 @@ import type { GhosttyCore } from "@wterm/ghostty"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
 import { keepPage } from "@/lib/keep-page"
+import { copyKeys } from "@/lib/terminal/copy-keys"
 import { loadGhosttyCores, resizeAsConpty } from "@/lib/terminal/ghostty-core"
 import { historyCoreOptions } from "@/lib/terminal/history"
 import { loadTerminalGlyphs } from "@/lib/terminal/glyphs"
@@ -678,6 +679,7 @@ export function useTerminalConnection({
       event.stopPropagation()
       sendInput(new TextEncoder().encode(sequence))
     }
+    const onCopyKeys = copyKeys(host, () => terminal, sendInput)
     const hasFiles = (transfer: DataTransfer | null) => !!transfer && Array.from(transfer.types ?? []).includes("Files")
     const onDragEnter = (event: DragEvent) => {
       if (!hasFiles(event.dataTransfer)) return
@@ -777,6 +779,7 @@ export function useTerminalConnection({
         // E2E hook (a function, never serialized or sent): scrollback + screen as plain text.
         Object.assign(host, { paperboatTerminalText: () => (coreRef.current ? terminalText(coreRef.current) : "") })
         window.addEventListener("focus", onActive)
+        window.addEventListener("keydown", onCopyKeys, true)
         window.addEventListener("offline", onOffline)
         window.addEventListener("online", onOnline)
         document.addEventListener("visibilitychange", onActive)
@@ -811,6 +814,7 @@ export function useTerminalConnection({
       probe.clear()
       probeRef.current = null
       window.removeEventListener("focus", onActive)
+      window.removeEventListener("keydown", onCopyKeys, true)
       window.removeEventListener("offline", onOffline)
       window.removeEventListener("online", onOnline)
       document.removeEventListener("visibilitychange", onActive)

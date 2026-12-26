@@ -566,7 +566,13 @@ export function TerminalRoom({
       <div className="relative flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
           {pane?.titled && pane.close && (
-            <PaneTitle name={name} watching={connection.role === "viewer"} theme={theme} pane={pane} />
+            <PaneTitle
+              name={name}
+              watching={connection.role === "viewer"}
+              theme={theme}
+              pane={pane}
+              onPress={connection.focus}
+            />
           )}
           <div className="relative flex min-h-0 flex-1 flex-col">
             {searching > 0 && !over && (
@@ -630,11 +636,14 @@ function PaneTitle({
   watching,
   theme,
   pane: { close, split, machine, blocked, toTab, drag },
+  onPress,
 }: {
   name: string
   watching: boolean
   theme: TerminalTheme
   pane: PaneControls
+  /** A press on the line takes the keyboard from the terminal; this gives it back. */
+  onPress: () => void
 }) {
   // What is chosen takes the keyboard; leaving the menu without a choice returns it.
   const chosen = useRef(false)
@@ -646,7 +655,11 @@ function PaneTitle({
     <ContextMenu>
       <ContextMenuTrigger
         {...drag}
-        className={cn("flex h-6 shrink-0 items-center gap-3 border-b pr-1 pl-3 text-xs", drag && "cursor-grab")}
+        onClick={onPress}
+        className={cn(
+          "flex h-6 shrink-0 items-center gap-3 border-b pr-1 pl-3 text-xs select-none",
+          drag && "cursor-grab",
+        )}
         style={{
           background: theme.background,
           color: `color-mix(in oklab, ${theme.foreground} 70%, transparent)`,
