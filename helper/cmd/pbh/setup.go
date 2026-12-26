@@ -148,6 +148,7 @@ func sentence(text string) string {
 	if text == "" {
 		return ""
 	}
+	text = strings.ReplaceAll(text, "\n", ". ") // errors.Join puts each on its line
 	return strings.ToUpper(text[:1]) + strings.TrimSuffix(text[1:], ".") + "."
 }
 
@@ -888,7 +889,7 @@ func (a asker) mailAnswers(answers map[string]string, password *string) error {
 		return err
 	}
 	// The two ports that encrypt the password; the server takes no other.
-	port, err := a.choose("Which port does it use?", "Both are encrypted.", cmp.Or(answers[mailSettings[1]], "587"), []selector.Item{{ID: "587", Title: "587", Description: "Most mail servers"}, {ID: "465", Title: "465"}})
+	port, err := a.choose("Which port does it use?", "Paperboat sends email only over these two, both are encrypted.", cmp.Or(answers[mailSettings[1]], "587"), []selector.Item{{ID: "587", Title: "587", Description: "Most mail servers"}, {ID: "465", Title: "465"}})
 	if err != nil {
 		return err
 	}

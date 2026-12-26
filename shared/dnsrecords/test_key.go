@@ -27,14 +27,19 @@ func (a *Account) TestKey(ctx context.Context, zone, domain string) (err error) 
 	second := first
 	second.Value = strings.Replace(first.Value, "test-1", "test-2", 1)
 
-	made := []Record{address, first, second}
+	var made []Record
 	defer func() {
 		after, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*callTimeout)
 		defer cancel()
 		err = errors.Join(err, a.endTest(after, zone, made))
 	}()
-	for _, record := range made {
+	for _, record := range []Record{address, first, second} {
+		made = append(made, record)
 		if err = a.Add(ctx, zone, record); err != nil {
+			var refused *Error
+			if errors.As(err, &refused) && !refused.Lost {
+				made = made[:len(made)-1] // a refused key cannot delete it either
+			}
 			return err
 		}
 	}
@@ -56,6 +61,9 @@ func (a *Account) TestKey(ctx context.Context, zone, domain string) (err error) 
 
 // endTest deletes what the test made.
 func (a *Account) endTest(ctx context.Context, zone string, made []Record) error {
+	if len(made) == 0 {
+		return nil
+	}
 	var failed []error
 	for i, record := range made {
 		if err := a.Delete(ctx, zone, record, made[i+1:]); err != nil {

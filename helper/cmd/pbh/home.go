@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
@@ -124,7 +126,7 @@ func (v *homeView) rows() []selector.Item {
 	defer v.lock.Unlock()
 	var rows []selector.Item
 	if v.unapplied {
-		rows = append(rows, selector.Item{ID: homeApply, Title: "Apply the settings", Description: "They changed since they were last applied", Action: true})
+		rows = append(rows, selector.Item{ID: homeApply, Title: "Apply the settings", Description: "Something in them is not in use yet", Action: true})
 	}
 	rows = append(rows,
 		selector.Item{ID: homeParts, Title: "What runs here", Description: v.partsLine(), Search: "status logs restart " + strings.Join(everyPart, " ")},
@@ -152,7 +154,7 @@ func loadHome(dir string) (*homeView, error) {
 		return nil, commandError(err.Error())
 	}
 	v.file, v.unapplied = file, settingsUnapplied(dir, file.Text())
-	v.backups = databaseIn(file) && !slices.Contains([]string{"", "off"}, file.Get(installation.BackupSchedule))
+	v.backups = databaseIn(file) && !slices.Contains([]string{"", "none", "off"}, file.Get(installation.BackupSchedule))
 	return v, nil
 }
 
@@ -173,6 +175,9 @@ func brand(place string) string { return selector.Brand("Paperboat", "Version "+
 // home runs until it is left with Esc.
 func home(ctx context.Context, dir string, out io.Writer) error {
 	ask, selected := terminalAsker(ctx, out), ""
+	ask.goesBack(true) // from everything this screen opens
+	running, _ := os.Executable()
+	started, _ := os.Stat(running)
 	checked := &homeView{}
 	latest := make(chan struct{})
 	go func() { checked.readLatest(ctx, dir); close(latest) }()
@@ -202,11 +207,13 @@ func home(ctx context.Context, dir string, out io.Writer) error {
 			return stopped(err)
 		}
 		selected = chosen.ID
-		if err := ask.homeAction(ctx, dir, v, chosen.ID); err != nil && !leftWithEsc(err) {
+		if err := ask.homeAction(ctx, dir, v, chosen.ID); errors.Is(err, errLeft) {
+			return nil
+		} else if err != nil && !leftWithEsc(err) {
 			return stopped(err)
 		}
-		if chosen.ID == homeUpdate {
-			return nil // the pbh that runs here is the old one now
+		if now, err := os.Stat(running); err != nil || !os.SameFile(started, now) {
+			return nil // an update replaced the pbh that runs here
 		}
 	}
 }
@@ -214,11 +221,14 @@ func home(ctx context.Context, dir string, out io.Writer) error {
 func (a asker) homeAction(ctx context.Context, dir string, v *homeView, action string) error {
 	switch action {
 	case homeApply:
-		return a.applyHere(ctx, "Apply the settings?")
+		return a.applyHere(ctx, "Apply the settings?", nil)
 	case homeParts:
 		return a.partsMenu(ctx, dir, v)
 	case homeUpdate:
-		return updateCommand(ctx, emptyFlags, a.out)
+		if err := updateCommand(ctx, emptyFlags, a.out); err != nil {
+			return err
+		}
+		return goOn(ctx, a.out)
 	case homeDoctor:
 		if err := doctor(ctx, dir, a.out); err != nil { // what it found, not a failure of pbh
 			fmt.Fprintln(a.out, sentence(err.Error()))
@@ -250,11 +260,20 @@ func (a asker) homeAction(ctx context.Context, dir string, v *homeView, action s
 	return errors.New("unknown home action")
 }
 
+// errLeft is Ctrl+C or a closed terminal where the screen waited for Enter: it ends the home screen, and nothing failed.
+var errLeft = errors.New("left")
+
 // goOn keeps what a command printed on the screen until Enter.
 func goOn(ctx context.Context, out io.Writer) error {
 	fmt.Fprint(out, "\n"+dim(out, "Press Enter to go back"))
-	_ = enter(ctx)
-	return ctx.Err()
+	return awaitEnter(ctx)
+}
+
+func awaitEnter(ctx context.Context) error {
+	if enter(ctx) != nil {
+		return errLeft
+	}
+	return nil
 }
 
 // enter waits for the Enter key. It fails when the terminal is gone.
@@ -272,6 +291,18 @@ func enter(ctx context.Context) error {
 	}
 }
 
+// followLogs shows new lines until Enter.
+func followLogs(ctx context.Context, part, dir string, out io.Writer) error {
+	fmt.Fprintln(out, dim(out, "Press Enter to stop"))
+	following, stop := context.WithCancel(ctx)
+	defer stop()
+	ended := make(chan error, 1)
+	go func() { ended <- logsCommand(following, part, logsOptions{dir: dir, lines: 200, follow: true}, out) }()
+	err := awaitEnter(ctx)
+	stop()
+	return errors.Join(err, <-ended)
+}
+
 func (a asker) partsMenu(ctx context.Context, dir string, v *homeView) error {
 	const all = "all"
 	for {
@@ -287,7 +318,7 @@ func (a asker) partsMenu(ctx context.Context, dir string, v *homeView) error {
 		if name == all {
 			part = ""
 		} else if action, err = a.choose(strings.ToUpper(name[:1])+name[1:], "", "", []selector.Item{{ID: "logs", Title: "Logs", Description: "The last 200 lines"},
-			{ID: "follow", Title: "Follow the logs", Description: "New lines as they come; Ctrl+C ends pbh"}, {ID: "restart", Title: "Restart"}}); leftWithEsc(err) {
+			{ID: "follow", Title: "Follow the logs", Description: "New lines as they come, until you press Enter"}, {ID: "restart", Title: "Restart"}}); leftWithEsc(err) {
 			continue
 		} else if err != nil {
 			return err
@@ -306,7 +337,12 @@ func (a asker) partsMenu(ctx context.Context, dir string, v *homeView) error {
 			if err != nil {
 				return err
 			}
-		} else if err := logsCommand(ctx, part, logsOptions{dir: dir, lines: 200, follow: action == "follow"}, a.out); err != nil {
+		} else if action == "follow" {
+			if err := followLogs(ctx, part, dir, a.out); err != nil {
+				return err
+			}
+			continue
+		} else if err := logsCommand(ctx, part, logsOptions{dir: dir, lines: 200}, a.out); err != nil {
 			return err
 		}
 		if err := goOn(ctx, a.out); err != nil {
@@ -319,7 +355,11 @@ func (a asker) partsMenu(ctx context.Context, dir string, v *homeView) error {
 // settingsMenu shows what most people set. Nothing is written before the owner applies or keeps the changes.
 func (a asker) settingsMenu(ctx context.Context, dir string, file *settings.File) error {
 	before := file.Text()
-	selected := ""
+	selected, changed := "", []string(nil)
+	about := "Rarer ones stand only in " + settingsPath + "."
+	if domain := file.Get("PAPERBOAT_DOMAIN"); domain != "" {
+		about = "The domain " + domain + " cannot change. " + about
+	}
 	for {
 		var rows []selector.Item
 		if file.Text() != before {
@@ -335,7 +375,7 @@ func (a asker) settingsMenu(ctx context.Context, dir string, file *settings.File
 		if len(others) > 0 {
 			rows = append(rows, selector.Item{ID: "others", Title: "Set by hand", Description: strings.Join(others, ", ")})
 		}
-		chosen, err := a.choose("Settings", "Rarer ones stand only in "+settingsPath, selected, rows)
+		chosen, err := a.choose("Settings", about, selected, rows)
 		if leftWithEsc(err) && file.Text() != before {
 			chosen, err = a.choose("What about your changes?", "", homeApply, []selector.Item{{ID: homeApply, Title: "Apply them now"},
 				{ID: saveOnly, Title: "Keep them for later", Description: "The home screen reminds you"}, {ID: "drop", Title: "Discard them"}})
@@ -355,7 +395,7 @@ func (a asker) settingsMenu(ctx context.Context, dir string, file *settings.File
 			if chosen == saveOnly {
 				return nil
 			}
-			return a.applyHere(ctx, "Apply the changes?")
+			return a.applyHere(ctx, "Apply the changes?", changed)
 		case "drop":
 			return nil
 		case "others":
@@ -365,24 +405,34 @@ func (a asker) settingsMenu(ctx context.Context, dir string, file *settings.File
 			}
 			continue
 		}
-		a.goesBack(true)
 		for _, q := range questions {
 			// Another answer to where the parts run may need more: whatever is still open is asked too.
 			if q.id == chosen || q.id != "domain" && (q.here == nil || q.here(file)) && q.answered != nil && !q.answered(file) {
+				was := file.Text()
 				if err := q.ask(a, ctx, file); err != nil && !leftWithEsc(err) {
 					return err
+				}
+				if file.Text() != was && !slices.Contains(changed, q.title) {
+					changed = append(changed, q.title)
 				}
 			}
 		}
 	}
 }
 
-func (a asker) applyHere(ctx context.Context, title string) error {
-	sure, err := a.choose(title, "It can take twenty minutes. The server keeps answering while its new version starts beside it.", "yes", yesOrNo("Apply", "Not now"))
+// applyHere names the changed settings; nil is not known.
+func (a asker) applyHere(ctx context.Context, title string, changed []string) error {
+	about := "It usually takes a few minutes. The server keeps answering."
+	if len(changed) > 0 {
+		about = "You changed: " + strings.Join(changed, ", ") + ". " + about
+	}
+	sure, err := a.choose(title, about, "yes", yesOrNo("Apply", "Not now"))
 	if err != nil || sure != "yes" {
 		return err
 	}
-	if err := applyOnScreen(ctx, a.out); err != nil {
+	err = applyOnScreen(ctx, a.out)
+	signal.Reset(syscall.SIGHUP) // apply ignores a closed terminal, this screen ends with it
+	if err != nil {
 		return err
 	}
 	return goOn(ctx, a.out)

@@ -1,6 +1,9 @@
 package main
 
 import (
+	"errors"
+	"io"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -63,6 +66,26 @@ func TestSettingsScreenAppliesOnlyAChange(t *testing.T) {
 	}
 	if err := ask.settingsMenu(t.Context(), t.TempDir(), file); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAClosedTerminalEndsTheHomeScreen(t *testing.T) {
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdin := os.Stdin
+	t.Cleanup(func() { os.Stdin = stdin; read.Close() })
+	os.Stdin = read
+	if _, err := write.WriteString("\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := goOn(t.Context(), io.Discard); err != nil {
+		t.Fatalf("Enter answered %v", err)
+	}
+	write.Close() // a closed terminal
+	if err := goOn(t.Context(), io.Discard); !errors.Is(err, errLeft) {
+		t.Fatalf("a closed terminal answered %v", err)
 	}
 }
 
