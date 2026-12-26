@@ -158,6 +158,8 @@
       // Next keeps visited pages mounted but hidden: their lines were judged on their own route.
       if (element.children.length > 0 || element.closest(hidden) || !element.getClientRects().length) continue
       const text = element.textContent.trim()
+      // An empty chart says so where its bars would be; it asks for nothing.
+      if (text === "No traffic in this period") continue
       if (text.length > 200 || !/^(No |Nothing |You (have|don’t have) no|Not set up|There (are|is) no)/i.test(text))
         continue
       let box = element

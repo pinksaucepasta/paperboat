@@ -25,7 +25,7 @@ func addEnvironmentNamesCommand(root *cobra.Command) {
 			"for the active workspace: your team's, your own and this machine's, merged the way they are delivered. " +
 			"Values, their length and their hash are never printed, so a person or an AI agent can see which secret to use " +
 			"(for example STRIPE_API_KEY) without seeing it. --json adds the layer each name comes from: team, personal " +
-			"or machine.\n\nA workspace owner or admin can turn this off (\"Commands on machines can list ENV names\" on the Environment page); " +
+			"or machine.\n\nThe workspace owner or an admin can turn this off (\"Commands on machines can list ENV names\" on the Environment page); " +
 			"then this command says so and prints nothing.\n\n" + envNamesAgentGuide,
 		Example: "  pb env names\n  pb env names --json\n  pb env names | grep -q '^STRIPE_API_KEY$' && pb env run -- ./charge.sh",
 		Args:    commandArgs(cobra.NoArgs),

@@ -294,7 +294,7 @@ func TestTeamSubscriptionRequiredHasActionableUnchangedOutput(t *testing.T) {
 	if got.Code != "team_subscription_required" || got.Category != "authorization_or_entitlement" || got.StateChanged != false || got.Retryable || got.OutcomeUncertain {
 		t.Fatalf("structured error=%+v", got)
 	}
-	if !strings.Contains(got.Recovery, "owner or admin") || !strings.Contains(got.Recovery, "--workspace personal") || !strings.Contains(got.Message, "No resource was created") {
+	if !strings.Contains(got.Recovery, "owner or a billing admin") || !strings.Contains(got.Recovery, "--workspace personal") || !strings.Contains(got.Message, "No resource was created") {
 		t.Fatalf("recovery/message=%+v", got)
 	}
 	ordinary := classifyCLIJSONError(&api.APIError{Status: 403, Code: "forbidden"})

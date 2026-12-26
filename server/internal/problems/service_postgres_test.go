@@ -237,6 +237,7 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 		t.Fatalf("a new error: %+v %v", list.Open, err)
 	}
 
+	execute(`UPDATE paperboat.installation_machines SET joined_at='2000-01-01' WHERE machine_id=$1`, machine) // the first server is the one asked
 	// A newer release reported by pbh appears as a neutral notice linking to Settings > Updates only when automatic updates are off.
 	t.Cleanup(func() {
 		execute(`DELETE FROM paperboat.installation_update_reports WHERE machine_id=$1`, machine)

@@ -99,6 +99,7 @@ export const POLLS = [
   poll("terminal-sessions/:id/sharing", 60, "lib/terminal/queries.ts", ["/terminals/[id]"]),
   poll("terminal-sessions/:id/browser-session", 60, "components/terminal/terminal-join.tsx", ["/terminal/[id]"]),
   poll("machine-enrollments/:id", 2, "lib/enrollment.ts", []), // the Add machine dialog
+  poll("mcp-clients", 3, "components/access/agent-connect.tsx", []), // the dialog that connects an agent, until it is there
   poll("billing/workspaces/personal", 2, "components/billing/billing-page.tsx", []), // /billing?checkout=done, 60 s
   poll("workspaces", 2, "components/team/team-page.tsx", []), // /team?created=, 60 s
   poll("inspector/credentials/:id/renew", 15, "lib/inspector/channel.ts", ["/tunnels/[id]/inspect"]),
