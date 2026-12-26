@@ -314,6 +314,8 @@ func (a *Account) failure(step string, status int, err error) *Error {
 func statusReason(status int) string {
 	words := "it answered with an error"
 	switch status {
+	case http.StatusBadRequest: // Cloudflare answers a mistyped token with it
+		words = "it did not accept the key; check that it is whole"
 	case http.StatusUnauthorized, http.StatusForbidden:
 		words = "the key was refused, or may not edit DNS records"
 	case http.StatusNotFound:
