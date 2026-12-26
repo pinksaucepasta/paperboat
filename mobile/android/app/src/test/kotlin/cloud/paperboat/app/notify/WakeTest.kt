@@ -59,18 +59,14 @@ class WakeTest {
 
     private fun asked() = shadowOf(context).broadcastIntents.mapNotNull { it.action?.substringAfter(".distributor.", "") }.filter { it.isNotEmpty() }
 
-    /** A fresh registration drops Play services' copy first and registers when the distributor says it did. */
+    /** An unregister first would leave the phone with an address the push service answers 410. */
     @Test
-    fun anAddressTheServerLostIsAskedForAnew() {
+    fun registeringNeverDropsTheRegistration() {
         val kept = Wake.key
         Wake.key = { "server-key" }
         try {
-            Wake.register(context, fresh = true)
-            assertEquals(listOf("UNREGISTER"), asked())
-            PushAddressReceiver().onReceive(context, Intent("org.unifiedpush.android.connector.UNREGISTERED").putExtra("token", "server-key"))
-            val deadline = System.currentTimeMillis() + 5_000
-            while (asked().size < 2 && System.currentTimeMillis() < deadline) Thread.sleep(20)
-            assertEquals(listOf("UNREGISTER", "REGISTER"), asked())
+            Wake.register(context)
+            assertEquals(listOf("REGISTER"), asked())
         } finally {
             Wake.key = kept
         }
