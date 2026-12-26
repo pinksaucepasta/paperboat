@@ -120,6 +120,9 @@ type Core struct {
 	// device is what the app runs on (SetDevice), reported to the server with each session opened.
 	device atomic.Pointer[api.AppDevice]
 	push   atomic.Pointer[api.AppDevice] // the last push address being reported (wake.go)
+	// pushAsked and pushAgain space out asking the app to register for push again (askForPushAddress); under mu.
+	pushAsked int
+	pushAgain time.Time
 	// background: the app is not on screen (app.foreground), so sessions hold no account long poll.
 	background atomic.Bool
 	// eventsAfter, when set, is the account events loop's clock for its delays; tests use it.

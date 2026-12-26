@@ -3,8 +3,7 @@
 import { CaretDownIcon, HardDrivesIcon } from "@phosphor-icons/react"
 import { useOwnerName, edgesQuery, machineLatencyQuery, useApiQuery, type Machine } from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
-import { MachineAddressDetail } from "@/components/machine-address"
-import { addressTips, phoneAddress } from "@/lib/machine-addresses"
+import { IpDetails, LastSeenDetail, MachineAddressDetail } from "@/components/machine-address"
 import { Time } from "@/components/time"
 import { useLastCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
@@ -31,7 +30,6 @@ import {
 export function MachineOverview() {
   const machine = useCurrentMachine()
   const owner = useOwnerName(machine)
-  const phone = phoneAddress(machine.assigned_ip)
   const version = machineVersion(machine)
   if (useMachineLoading()) return <OverviewSkeleton />
 
@@ -45,16 +43,7 @@ export function MachineOverview() {
           <Detail label="Address" control>
             <MachineAddressDetail machine={machine} />
           </Detail>
-          {machine.assigned_ip && (
-            <Detail label="Computer IP" tip={<IpTip name="Computer IP" />} mono copy={machine.assigned_ip}>
-              {machine.assigned_ip}
-            </Detail>
-          )}
-          {phone && (
-            <Detail label="App IP" tip={<IpTip name="App IP" />} mono copy={phone}>
-              {phone}
-            </Detail>
-          )}
+          <IpDetails machine={machine} />
           {machine.platform && (
             <Detail label="OS">
               {formatPlatform(machine.platform)} {machine.architecture}
@@ -89,11 +78,7 @@ export function MachineOverview() {
               <Time iso={machine.enrolled_at} />
             </Detail>
           )}
-          {(machine.online || machine.last_seen_at) && (
-            <Detail label="Last seen">
-              {machine.online ? "Connected" : <Time iso={machine.last_seen_at!} relative />}
-            </Detail>
-          )}
+          <LastSeenDetail machine={machine} />
           {machine.tags && machine.tags.length > 0 && <Detail label="Tags">{machine.tags.join(", ")}</Detail>}
           <Detail label="Machine ID" mono copy={machine.id}>
             {machine.id}
@@ -152,10 +137,6 @@ const detailLabels = [
   "Last seen",
   "Machine ID",
 ]
-
-const IpTip = ({ name }: { name: "Computer IP" | "App IP" }) => (
-  <InfoTip label={`About ${name}`}>{name === "App IP" ? addressTips.phone : addressTips.computer}</InfoTip>
-)
 
 /**
  * Only says something when an update was rolled back. Recovery is the panel above; "unknown" (the

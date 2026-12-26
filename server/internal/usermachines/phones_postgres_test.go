@@ -121,16 +121,16 @@ func TestPhoneReadRenameAndNoMorePostgres(t *testing.T) {
 	if err != nil || got.ID != phone || got.Alias != "Pixel" || got.Platform != "android" {
 		t.Fatalf("get = %+v, %v", got, err)
 	}
-	renamed, err := f.service.RenamePhone(ctx, f.account, phone, "  Anvit's Pixel 6a ", 120)
+	renamed, err := f.service.UpdatePhone(ctx, f.account, phone, new("  Anvit's Pixel 6a "), nil, 120)
 	if err != nil || renamed.Alias != "Anvit's Pixel 6a" {
 		t.Fatalf("rename = %+v, %v; want the trimmed name kept as typed", renamed, err)
 	}
 	for _, name := range []string{"", "   ", "two\nlines", strings.Repeat("x", 121)} {
-		if _, err := f.service.RenamePhone(ctx, f.account, phone, name, 120); !errors.Is(err, ErrInvalidPhoneName) {
+		if _, err := f.service.UpdatePhone(ctx, f.account, phone, &name, nil, 120); !errors.Is(err, ErrInvalidPhoneName) {
 			t.Fatalf("rename to %q = %v, want ErrInvalidPhoneName", name, err)
 		}
 	}
-	if _, err := f.service.RenamePhone(ctx, f.account, other, "mine now", 120); !errors.Is(err, ErrNotFound) {
+	if _, err := f.service.UpdatePhone(ctx, f.account, other, new("mine now"), nil, 120); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("renaming another account's phone = %v, want ErrNotFound", err)
 	}
 	if _, err := f.service.Phone(ctx, f.account, other); !errors.Is(err, ErrNotFound) {

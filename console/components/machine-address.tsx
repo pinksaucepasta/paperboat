@@ -2,8 +2,11 @@
 
 import type { Machine } from "@/lib/api"
 import { useMachineHostnames } from "@/lib/machine-domains"
-import { computerTitle } from "@/lib/machine-addresses"
+import { addressTips, computerTitle, phoneAddress } from "@/lib/machine-addresses"
 import { CopyRow, CopyText } from "@/components/copy-button"
+import { Detail } from "@/components/detail"
+import { InfoTip } from "@/components/info-tip"
+import { Time } from "@/components/time"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
 
@@ -58,5 +61,35 @@ export function MachineAddressDetail({ machine }: { machine: Machine }) {
         <AddressList hostnames={hostnames} />
       </PopoverContent>
     </Popover>
+  )
+}
+
+/** The Computer IP and App IP rows of a machine's details, a phone's too. */
+export function IpDetails({ machine }: { machine: Machine }) {
+  const app = phoneAddress(machine.assigned_ip)
+  return (
+    <>
+      {machine.assigned_ip && (
+        <Detail label="Computer IP" tip={<IpTip name="Computer IP" />} mono copy={machine.assigned_ip}>
+          {machine.assigned_ip}
+        </Detail>
+      )}
+      {app && (
+        <Detail label="App IP" tip={<IpTip name="App IP" />} mono copy={app}>
+          {app}
+        </Detail>
+      )}
+    </>
+  )
+}
+
+const IpTip = ({ name }: { name: "Computer IP" | "App IP" }) => (
+  <InfoTip label={`About ${name}`}>{name === "App IP" ? addressTips.phone : addressTips.computer}</InfoTip>
+)
+
+export function LastSeenDetail({ machine }: { machine: Machine }) {
+  if (!machine.online && !machine.last_seen_at) return null
+  return (
+    <Detail label="Last seen">{machine.online ? "Connected" : <Time iso={machine.last_seen_at!} relative />}</Detail>
   )
 }

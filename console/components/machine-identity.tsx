@@ -9,8 +9,6 @@ import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
 import { DeviceTypePicker } from "@/components/device-type-picker"
 import { useMachineEdit } from "@/components/machine-edit"
 import { MachineDot } from "@/components/machine-status"
-import { PhoneDot } from "@/components/phone-rows"
-import { isPhone } from "@/lib/phones"
 import { RemoveMachineDialog } from "@/components/machine-remove"
 import { DangerRow, DangerZone as DangerZonePanel } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
@@ -30,15 +28,7 @@ export function MachineTitle({ machine }: { machine: Machine }) {
         <DeviceIcon type={machine.device_type} className="mr-1 size-6" />
         <PageTitle>{machine.alias}</PageTitle>
         {/* The dot takes its place from the size of the text it is beside. */}
-        {isPhone(machine) ? (
-          <PhoneDot
-            phone={machine}
-            letters={/^[a-z]/.test(machine.alias) ? "small" : undefined}
-            className="ml-1.5 text-2xl"
-          />
-        ) : (
-          <MachineDot machine={machine} className="ml-1.5 text-2xl" />
-        )}
+        <MachineDot machine={machine} className="ml-1.5 text-2xl" />
         {machine.can_manage && (
           <EditPencil label="Edit name" returned={editing === false} onClick={() => setEditing(true)} />
         )}
@@ -110,8 +100,12 @@ export function DangerZone({ machine }: { machine: Machine }) {
     <DangerZonePanel>
       <DangerRow
         title="Remove machine"
-        description="It loses access right away and its open sessions end."
-        action="Remove"
+        description={
+          machine.app
+            ? "It is signed out right away. To use it again, sign in from the app."
+            : "It loses access right away and its open sessions end."
+        }
+        action={machine.app ? "Remove machine" : "Remove"}
         onAction={() => setConfirming(true)}
       />
       {confirming && (

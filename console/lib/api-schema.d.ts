@@ -25365,6 +25365,8 @@ export interface operations {
                                 /** Format: date-time */
                                 expires_at: string;
                             }[];
+                            /** @description The server wakes closed apps but has no address for this one: the app registers with the push service again, as a new address. */
+                            push_address_missing?: boolean;
                         };
                     };
                 };

@@ -389,6 +389,15 @@ try {
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-files-${tag}.png` })
         await page.keyboard.press("Escape")
         await send.waitFor({ state: "detached" })
+        // The row menu and its remove dialog, pictured.
+        await phone.getByRole("button", { name: "Actions for Pixel 6a" }).click()
+        await page.getByRole("menuitem", { name: "Remove machine" }).waitFor()
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-menu-${tag}.png` })
+        await page.getByRole("menuitem", { name: "Remove machine" }).click()
+        await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor()
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-menu-remove-${tag}.png` })
+        await page.keyboard.press("Escape")
+        await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor({ state: "detached" })
         // The app machine's icon is chosen with the computer's own Edit item and dialog.
         await phone.getByRole("button", { name: "Actions for Pixel 6a" }).click()
         await page.getByRole("menuitem", { name: "Edit" }).click()
@@ -440,24 +449,28 @@ try {
           /Model Google Pixel 6a/.test(phoneText) &&
             /OS Android 16/.test(phoneText) &&
             /Version 1\.4\.0/.test(phoneText) &&
-            /Transfers 2 files to Pixel 6a 3\.\d MB · Sending to Pixel 6a/.test(phoneText) &&
+            /Transfers 2 files to Pixel 6a 3\.\d MB · Waiting for Pixel 6a/.test(phoneText) &&
             /Machine ID mach_9/.test(phoneText) &&
             /Remove machine/.test(phoneText) &&
             !/Network|Terminals|Tunnels|Edge/.test(phoneText),
           phoneText,
         )
-        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-page-${tag}.png` })
-        phoneMachine.online = false
-        const away = await phonePage
-          .getByText("Waiting for Pixel 6a")
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-page-${tag}.png`, fullPage: true })
+        await phonePage.getByRole("button", { name: "Remove machine" }).click()
+        await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor()
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-page-remove-${tag}.png` })
+        await page.keyboard.press("Escape")
+        await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor({ state: "detached" })
+        // The app machine is not connected (the page check above read it waiting); once it is, the row says sending.
+        phoneMachine.online = true
+        const connected = await phonePage
+          .getByText("Sending to Pixel 6a")
           .waitFor({ timeout: 10_000 })
           .then(
             () => true,
             () => false,
           )
-        check(`${tag}: a send to a phone that is not connected reads as waiting for it`, away)
-        phoneMachine.online = true
-        await phonePage.getByText("Sending to Pixel 6a").waitFor({ timeout: 10_000 })
+        check(`${tag}: a send to a phone that connects reads as sending`, connected)
         const waiting = phoneMachine.app.waiting
         phoneMachine.app.waiting = []
         const collected = await phonePage
@@ -469,6 +482,7 @@ try {
           )
         check(`${tag}: the row of a collected send goes by itself within seconds`, collected)
         phoneMachine.app.waiting = waiting
+        phoneMachine.online = false
         await page.getByRole("button", { name: "Edit name" }).click()
         await page.getByLabel("Name").fill("  Kitchen phone ")
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-rename-${tag}.png` })
