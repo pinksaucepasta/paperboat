@@ -31,3 +31,9 @@ export const worthRetrying = (failures: number, error: unknown) =>
 
 /** A refusal retrying cannot fix, whose sentence the page shows instead of "Couldn't load": a 403. */
 export const isFinalRefusal = (error: unknown): error is ApiError => error instanceof ApiError && error.status === 403
+
+/** What a failed load says: the server's own words when it refused (they name the cause), and whether trying again can help. */
+export function loadFailure(error: Error | null): { sentence?: string; final: boolean } {
+  if (!(error instanceof ApiError) || error.status < 400 || error.status >= 500) return { final: false }
+  return { sentence: error.message, final: [400, 403, 404, 410, 422].includes(error.status) }
+}

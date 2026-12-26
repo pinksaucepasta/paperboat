@@ -390,11 +390,11 @@ func refTags(ref string) ([]string, error) {
 }
 
 func noMachineInGroup(tags []string, tagged int) error {
-	message := "No other machine in this workspace takes files from you. `pb machine list` shows them."
+	message := "No other machine in this workspace takes files from you. `pb ls` shows them."
 	if named := strings.Join(tags, " and "); len(tags) > 0 && tagged == 0 {
-		message = fmt.Sprintf("No machine in this workspace has %s. `pb machine list` shows the tags.", named)
+		message = fmt.Sprintf("No machine in this workspace has %s. `pb ls` shows the tags.", named)
 	} else if len(tags) > 0 {
-		message = fmt.Sprintf("No other machine with %s takes files from you. `pb machine list --wide` shows what you may do on each.", named)
+		message = fmt.Sprintf("No other machine with %s takes files from you. `pb ls --wide` shows what you may do on each.", named)
 	}
 	return usageError{err: errors.New(message), publicMessage: message, refusal: true}
 }

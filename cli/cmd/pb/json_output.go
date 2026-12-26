@@ -261,7 +261,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 	case destinationGoneError:
 		// The server says the destination no longer exists for this account; waiting would never help.
 		result.Code, result.Category, result.StateChanged, result.Retryable = "destination_removed", "conflict", false, false
-		result.Recovery = "Check `pb machine list`; send to a machine that is still on the account."
+		result.Recovery = "Check `pb ls`; send to a machine that is still on the account."
 	case destinationStorageFullError:
 		// Nothing was delivered; the partial upload is discarded by the receiver.
 		result.Code, result.Category, result.StateChanged, result.Retryable = "destination_storage_full", "conflict", false, false

@@ -239,9 +239,9 @@ func (e machineReplacementError) Error() string {
 	if errors.As(e.cause, &apiErr) {
 		switch apiErr.Code {
 		case "user_machine_already_replaced":
-			return "Another machine already replaced " + e.retiredID + ". This machine is paired and working; see `pb machine list`."
+			return "Another machine already replaced " + e.retiredID + ". This machine is paired and working; see `pb ls`."
 		case "user_machine_replace_team_mismatch":
-			return "This machine is paired and working. The old machine record " + e.retiredID + " belongs to a different team or account, so it was left as it is; see `pb machine list`."
+			return "This machine is paired and working. The old machine record " + e.retiredID + " belongs to a different team or account, so it was left as it is; see `pb ls`."
 		}
 	}
 	if apiErr != nil && apiErr.Code != "" { // the server answered: its code says why, and a connection check would not help

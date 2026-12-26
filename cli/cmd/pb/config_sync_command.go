@@ -161,7 +161,7 @@ func (n configSyncMachineNames) unknownSections(shared configsync.SourceConfig) 
 	var warnings []string
 	for name := range shared.Machine {
 		if !known[name] {
-			warnings = append(warnings, fmt.Sprintf("The shared configuration has a [machine.%s] section, but no machine of yours is named %q. Check the name with `pb machine list`.", name, name))
+			warnings = append(warnings, fmt.Sprintf("The shared configuration has a [machine.%s] section, but no machine of yours is named %q. Check the name with `pb ls`.", name, name))
 		}
 	}
 	sort.Strings(warnings)

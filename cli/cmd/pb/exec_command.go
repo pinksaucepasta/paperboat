@@ -612,7 +612,7 @@ func safeExecError(err error) string {
 		return unknownMachineMessage(err)
 	}
 	if errors.Is(err, resolver.ErrMachineAmbiguous) {
-		return "More than one machine has that name. Run `pb machine list` and retry with the machine ID."
+		return "More than one machine has that name. Run `pb ls` and retry with the machine ID."
 	}
 	if onlyEnvironmentFailureLeaves(err, noSignIn) {
 		// Not signed in: the refusal every other command gives, with its next step (G-54).

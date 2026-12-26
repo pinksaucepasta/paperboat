@@ -393,9 +393,9 @@ func unknownMachineMessage(err error) string {
 		if len(missing.similar) > 0 {
 			return "No machine is called " + missing.requested + ". Did you mean " + strings.Join(missing.similar, " or ") + "?"
 		}
-		return "No machine is called " + missing.requested + ". Run `pb machine list` to see your machines."
+		return "No machine is called " + missing.requested + ". Run `pb ls` to see your machines."
 	}
-	return "No machine has that name or ID. Run `pb machine list` to see your machines."
+	return "No machine has that name or ID. Run `pb ls` to see your machines."
 }
 
 // workspaceSnapshotMachines selects the daemon snapshot's machines that belong to the

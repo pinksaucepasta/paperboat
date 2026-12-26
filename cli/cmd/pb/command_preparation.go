@@ -72,7 +72,7 @@ func (e commandPreparationFailure) Error() string {
 	case prepareSSHAgent:
 		return "Paperboat's SSH agent on this computer does not answer. Run `pb doctor` (the daemon may be stopped or restarting) or `pb login` again, then retry `pb ssh doctor`."
 	case prepareSSHTransport:
-		return "Paperboat could not open an SSH stream to the machine. Check that it is online with `pb machine list`, then retry `pb ssh doctor`."
+		return "Paperboat could not open an SSH stream to the machine. Check that it is online with `pb ls`, then retry `pb ssh doctor`."
 	case prepareSSHCertificate:
 		return "Paperboat could not get an SSH certificate for the machine. Check `pb doctor` and your access to the machine, then retry `pb ssh doctor`."
 	case prepareSSHHostVerification:
