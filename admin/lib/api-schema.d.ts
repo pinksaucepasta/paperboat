@@ -18031,8 +18031,6 @@ export interface components {
         };
         UpdateSettings: {
             automatic: boolean;
-            /** @description 0 is Sunday. */
-            weekday?: number;
             /** @description UTC. */
             hour?: number;
             region_order: string[];

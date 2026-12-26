@@ -270,7 +270,14 @@ function Numbers() {
       ],
     },
     ...(d.traffic_month_bytes !== undefined
-      ? [{ title: "Traffic this month", href: "/regions", value: formatBytes(d.traffic_month_bytes), notes: [] }]
+      ? [
+          {
+            title: "Traffic this month",
+            href: "/regions",
+            value: formatBytes(d.traffic_month_bytes),
+            notes: ["Through your nodes. Direct traffic between machines is not counted."],
+          },
+        ]
       : []),
     ...(publishes && d.release
       ? [
