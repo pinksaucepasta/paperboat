@@ -110,8 +110,8 @@ test("each role sees only the pages the server lets it read", () => {
     "Releases",
     "Settings",
   ])
-  // A server that publishes no releases calls that page Updates.
-  expect(pagesFor("operations", []).map((page) => page.title)).toContain("Updates")
+  // A server that publishes no releases has its updates under Settings.
+  expect(pagesFor("operations", []).map((page) => page.title)).not.toContain("Releases")
   // Errors and Analytics read what the operator connected; a server with its own accounts has people, not customers.
   expect(pagesFor("admin", ["own_accounts"]).map((page) => page.title)).not.toContain("Errors")
   expect(pagesFor("admin", ["own_accounts"]).map((page) => page.title)).not.toContain("Analytics")
