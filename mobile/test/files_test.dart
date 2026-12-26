@@ -522,16 +522,15 @@ void main() {
           tags: tags,
         );
     final core = FakeCore()
-      ..onMachines = () async =>
-          MachineList([
-              machine('a', ['tag:ci']),
-              machine('b', ['tag:ci', 'tag:web']),
-              machine('c', ['tag:web']),
-              machine('d', ['tag:ci'], online: false),
-            ])
-            ..otherPhones = const [
-              Phone(id: 'p1', name: 'Pixel', online: true, tags: ['tag:web']),
-            ];
+      ..otherPhones = const [
+        Phone(id: 'p1', name: 'Pixel', online: true, tags: ['tag:web']),
+      ]
+      ..onMachines = () async => MachineList([
+        machine('a', ['tag:ci']),
+        machine('b', ['tag:ci', 'tag:web']),
+        machine('c', ['tag:web']),
+        machine('d', ['tag:ci'], online: false),
+      ]);
     await pumpApp(tester, core);
     await openFiles(tester);
     await tester.tap(find.text('Send files'));
