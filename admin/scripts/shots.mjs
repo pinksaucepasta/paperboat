@@ -228,14 +228,6 @@ export const pages = [
       },
     ],
     ["selfhost-github", "/settings?tab=github"],
-    [
-      "selfhost-github-make",
-      "/settings?tab=github",
-      async (p) => {
-        await press("Make GitHub App")(p)
-        await p.getByRole("dialog").getByText("3 people and 1 team connected GitHub already.").waitFor()
-      },
-    ],
     ["selfhost-github-app", "/settings?tab=github", withGitHubApp],
     [
       "selfhost-github-remove",

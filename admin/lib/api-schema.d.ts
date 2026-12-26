@@ -42302,16 +42302,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description The organization that owns the app; empty for the admin's own GitHub account. */
-                    organization?: string;
-                    /** @description Other GitHub accounts can install it too. Otherwise only the account that owns it can. */
-                    everyone?: boolean;
-                };
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Result in a data envelope. */
             200: {

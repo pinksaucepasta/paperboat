@@ -180,7 +180,7 @@ function ReportDialog({ report: r, close }: { report: Report; close: () => void 
             ["Page", <CopyText key="u" value={r.url} title={r.url} className={copyShown} />],
             ["Reported by", r.reporter_email || "Nobody, no email given"],
             ["Reported", <Time key="t" iso={r.created_at} />],
-            ["Owner", r.owner ? <Owner key="o" person={r.owner} /> : "Nobody serves it now"],
+            ["Owner", r.owner ? <Owner key="o" person={r.owner} withEmail /> : "Nobody serves it now"],
             r.status !== "open" && ["Decision", states[r.status]],
             Boolean(r.triaged_by) && ["Decided by", r.triaged_by],
             Boolean(r.triaged_at) && ["Decided", <Time key="d" iso={r.triaged_at!} />],
@@ -189,6 +189,7 @@ function ReportDialog({ report: r, close }: { report: Report; close: () => void 
               <span key="n" className="wrap-anywhere whitespace-normal" data-sentence>
                 {r.triage_note}
               </span>,
+              true,
             ],
           ]}
         />

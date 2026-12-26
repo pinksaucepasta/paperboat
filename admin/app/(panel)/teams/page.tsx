@@ -7,7 +7,7 @@ import { PlusIcon, ProhibitIcon } from "@phosphor-icons/react"
 import { BanDialog, UnbanDialog } from "@/components/customers/ban"
 import { CursorTable } from "@/components/cursor-table"
 import { Name } from "@/components/data-table"
-import { personName, teamHref, teamName } from "@/components/links"
+import { Owner, teamHref, teamName } from "@/components/links"
 import { ListToolbar } from "@/components/list-toolbar"
 import { Page } from "@/components/page"
 import { copyAction, type RowAction } from "@/components/row-menu"
@@ -93,7 +93,7 @@ export default function TeamsPage() {
             {
               header: "Owner",
               className: "hidden w-56 md:table-cell",
-              cell: (t) => (t.name ? personName(t.owner) : t.owner.email),
+              cell: (t) => <Owner person={t.owner} />,
             },
             ...(sells
               ? [

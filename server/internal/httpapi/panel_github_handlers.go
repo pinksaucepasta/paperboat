@@ -26,14 +26,7 @@ func registerPanelGitHub(mux *http.ServeMux, opts Options) {
 		return data(w, out)
 	})
 	admin("POST /v1/admin/settings/github/setups", func(w http.ResponseWriter, r *http.Request, _ principal) error {
-		var in struct {
-			Organization string `json:"organization"`
-			Everyone     bool   `json:"everyone"`
-		}
-		if !operatorSecretBody(w, r, 1024, &in) {
-			return pbgithub.ErrAppInput
-		}
-		out, err := s.StartApp(r.Context(), operatorCookie(r), in.Organization, in.Everyone)
+		out, err := s.StartApp(r.Context(), operatorCookie(r))
 		if err != nil {
 			return err
 		}
@@ -64,7 +57,7 @@ func writePanelGitHubError(w http.ResponseWriter, r *http.Request, err error) {
 	noStore(w)
 	switch {
 	case errors.Is(err, pbgithub.ErrAppInput):
-		writeError(w, r, http.StatusBadRequest, "invalid_request", "Check what you entered. An organization's name is the one in its GitHub address.")
+		writeError(w, r, http.StatusBadRequest, "invalid_request", "Check what you entered.")
 	case errors.Is(err, pbgithub.ErrAppExpired):
 		writeError(w, r, http.StatusConflict, "github_app_expired", "This took too long, was used already or was started in another browser. Start again.")
 	case errors.Is(err, pbgithub.ErrAppExists):

@@ -87,9 +87,9 @@ func TestTheGitHubAppMadeInThePanel(t *testing.T) {
 		return s
 	}
 	service, other := process(cfg), process(cfg)
-	start := func(session, organization string, everyone bool) (state string, manifest map[string]any, page *url.URL) {
+	start := func(session string) (state string, manifest map[string]any, page *url.URL) {
 		t.Helper()
-		setup, err := service.StartApp(ctx, session, organization, everyone)
+		setup, err := service.StartApp(ctx, session)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -101,22 +101,14 @@ func TestTheGitHubAppMadeInThePanel(t *testing.T) {
 		}
 		return page.Query().Get("state"), manifest, page
 	}
-	state, manifest, page := start("session-a", "", false)
+	state, manifest, page := start("session-a")
 	if page.Scheme+"://"+page.Host+page.Path != "https://github.example.test/settings/apps/new" || len(state) < 32 {
 		t.Fatalf("GitHub's page = %s", page)
 	}
 	got, _ := json.Marshal(manifest)
-	const want = `{"callback_urls":["https://api.example.test/v1/github/oauth/callback"],"default_permissions":{"administration":"write","contents":"write","metadata":"read"},"hook_attributes":{"active":false,"url":"https://api.example.test"},"name":"Paperboat app.example.test","public":false,"redirect_url":"https://admin.example.test/settings/github","request_oauth_on_install":true,"url":"https://app.example.test"}`
+	const want = `{"callback_urls":["https://api.example.test/v1/github/oauth/callback"],"default_permissions":{"administration":"write","contents":"write","metadata":"read"},"hook_attributes":{"active":false,"url":"https://api.example.test"},"name":"Paperboat app.example.test","public":true,"redirect_url":"https://admin.example.test/settings/github","request_oauth_on_install":true,"url":"https://app.example.test"}`
 	if string(got) != want {
 		t.Fatalf("manifest = %s", got)
-	}
-	if _, manifest, page := start("session-a", "acme-inc", true); page.Path != "/organizations/acme-inc/settings/apps/new" || manifest["public"] != true {
-		t.Fatalf("for an organization: %s %v", page, manifest["public"])
-	}
-	for _, name := range []string{"a/b", "../x", "-a", "a--b", strings.Repeat("a", 40)} {
-		if _, err := service.StartApp(ctx, "session-a", name, false); !errors.Is(err, ErrAppInput) {
-			t.Fatalf("organization %q: %v", name, err)
-		}
 	}
 	finish := func(session, state, code string, want error) {
 		t.Helper()
@@ -152,7 +144,7 @@ func TestTheGitHubAppMadeInThePanel(t *testing.T) {
 	} {
 		t.Log(name)
 		status, answer = tc.status, tc.body
-		state, _, _ := start("session-a", "", false)
+		state, _, _ := start("session-a")
 		finish("session-a", state, "code-1", tc.want)
 		finish("session-a", state, "code-1", ErrAppExpired) // used up
 	}
@@ -165,11 +157,11 @@ func TestTheGitHubAppMadeInThePanel(t *testing.T) {
 		}
 	}
 	section(service, PanelApp{Source: "none"})
-	state, _, _ = start("session-a", "", false)
-	late, _, _ := start("session-a", "", false)
+	state, _, _ = start("session-a")
+	late, _, _ := start("session-a")
 	finish("session-a", state, "code-1", nil)
 	finish("session-a", late, "code-1", ErrAppSecond)
-	if _, err := service.StartApp(ctx, "session-a", "", false); !errors.Is(err, ErrAppExists) {
+	if _, err := service.StartApp(ctx, "session-a"); !errors.Is(err, ErrAppExists) {
 		t.Fatalf("a second app: %v", err)
 	}
 	section(other, PanelApp{Source: "panel", Name: "Paperboat Acme", URL: "https://github.example.test/apps/paperboat-acme"})
@@ -312,7 +304,7 @@ func TestConnectionsFollowTheServersWayToGitHub(t *testing.T) {
 	}
 	addApp := func() {
 		t.Helper()
-		setup, err := service.StartApp(ctx, "session", "", false)
+		setup, err := service.StartApp(ctx, "session")
 		if err != nil {
 			t.Fatal(err)
 		}

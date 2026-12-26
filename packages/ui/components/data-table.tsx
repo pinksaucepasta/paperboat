@@ -81,19 +81,22 @@ export function Name({
 }) {
   const name = "min-w-0 truncate-x trim-cap text-left font-medium"
   const whole = "outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+  const hover = typeof title === "string" ? title : undefined
   return (
     <div className="min-w-0">
       <div className="flex h-5 min-w-0 items-center gap-2">
         {href ? (
-          <Link href={href} className={cn(name, whole)}>
+          <Link href={href} title={hover} className={cn(name, whole)}>
             {title}
           </Link>
         ) : onOpen ? (
-          <button type="button" onClick={onOpen} className={cn(name, whole)}>
+          <button type="button" title={hover} onClick={onOpen} className={cn(name, whole)}>
             {title}
           </button>
         ) : (
-          <span className={name}>{title}</span>
+          <span title={hover} className={name}>
+            {title}
+          </span>
         )}
         {state && (
           <HoverTip

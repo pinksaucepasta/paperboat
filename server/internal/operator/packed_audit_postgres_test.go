@@ -3,6 +3,7 @@ package operator
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"os"
 	"testing"
@@ -102,5 +103,125 @@ func TestOperatorAuditReadsReachPackedEvents(t *testing.T) {
 		if got[name] != want[name] {
 			t.Errorf("%s differs once packed:\n%.400s\nwant\n%.400s", name, got[name], want[name])
 		}
+	}
+}
+
+func TestOperatorAuditResolvesTargetNamesOnPostgres(t *testing.T) {
+	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated PostgreSQL")
+	}
+	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
+		t.Fatal(err)
+	}
+	store, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	ctx := t.Context()
+	if err := db.Migrate(ctx, store); err != nil {
+		t.Fatal(err)
+	}
+	x := fmt.Sprint(time.Now().UnixNano())
+	uid, teamID, machineID, regionID, opID, cliID, webID := "usr_an_"+x, "team_an_"+x, "host_an_"+x, "reg_an_"+x, "op_an_"+x, "session_cli_"+x, "session_web_"+x
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(context.Background(), q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() {
+		for _, q := range []string{
+			`DELETE FROM audit_events WHERE id LIKE 'aud_an_'||$1||'_%'`,
+			`DELETE FROM cli_client_sessions WHERE id=$1`,
+			`DELETE FROM sessions WHERE id=$1`,
+			`DELETE FROM user_machines WHERE id=$1`,
+			`DELETE FROM teams WHERE team_id=$1`,
+			`DELETE FROM operator_regions WHERE id=$1`,
+			`DELETE FROM operator_accounts WHERE id=$1`,
+			`DELETE FROM users WHERE id=$1`,
+		} {
+			arg := x
+			switch {
+			case q == `DELETE FROM cli_client_sessions WHERE id=$1`:
+				arg = cliID
+			case q == `DELETE FROM sessions WHERE id=$1`:
+				arg = webID
+			case q == `DELETE FROM user_machines WHERE id=$1`:
+				arg = machineID
+			case q == `DELETE FROM teams WHERE team_id=$1`:
+				arg = teamID
+			case q == `DELETE FROM operator_regions WHERE id=$1`:
+				arg = regionID
+			case q == `DELETE FROM operator_accounts WHERE id=$1`:
+				arg = opID
+			case q == `DELETE FROM users WHERE id=$1`:
+				arg = uid
+			}
+			_, _ = store.SQL().ExecContext(context.Background(), q, arg)
+		}
+	}()
+	exec(`INSERT INTO users(id,workos_subject,primary_email,display_name,status) VALUES($1,$1,$1||'@example.test','Selfhost Admin','active')`, uid)
+	exec(`INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Northwind Ops')`, teamID, uid)
+	exec(`INSERT INTO user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,alias,online,last_seen_at,reporter_version) VALUES($1,$2,$1,'linux','amd64','/w','online','occupied','prod-box-01',true,now(),'2026.12.26.1')`, machineID, uid)
+	exec(`INSERT INTO operator_regions(id,display_name) VALUES($1,'Frankfurt')`, regionID)
+	exec(`INSERT INTO operator_accounts(id,email,password_hash,status,role,display_name) VALUES($1,$1||'@example.test','unused','active','admin','Ops Lead')`, opID)
+	exec(`INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'pb','laptop','cli','linux','{}','active',now(),now())`, cliID, uid)
+	exec(`INSERT INTO sessions(id,user_id,session_hash,csrf_hash,expires_at) VALUES($1,$2,'h_'||$1,'c',now()+interval '1 day')`, webID, uid)
+	rows := []struct{ id, actor, actorType, event, resType, resID, targets string }{
+		{"cli", uid, "user", "cli.approved", "client_session", cliID, `[]`},
+		{"web", uid, "user", "cli.signed_out", "client_session", webID, `[]`},
+		{"team", opID, "admin", "team.banned", "team", teamID, `[{"type":"user_machine","id":"` + machineID + `"},{"type":"region","id":"` + regionID + `"},{"type":"operator","id":"` + opID + `"}]`},
+		{"ws", opID, "admin", "plan.changed", "billing_workspace", "team:" + teamID, `[]`},
+		{"missing", uid, "user", "cli.signed_out", "client_session", "session_gone_" + x, `[]`},
+	}
+	for i, r := range rows {
+		exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,targets,client_ip,created_at) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,'203.0.113.1',now()-$8*interval '1 second')`,
+			"aud_an_"+x+"_"+r.id, r.actor, r.actorType, r.event, r.resType, r.resID, r.targets, i)
+	}
+	if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		page, err := readAudit(ctx, tx, "since="+time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), "", 50)
+		if err != nil {
+			return err
+		}
+		seen := 0
+		for _, e := range page.Events {
+			switch e.ID {
+			case "aud_an_" + x + "_cli", "aud_an_" + x + "_web":
+				seen++
+				if e.Target.Kind != "user" || e.Target.ID != uid || e.Target.DisplayName != "Selfhost Admin" || e.Target.Name != uid+"@example.test" {
+					t.Errorf("%s session target = %+v", e.ID, e.Target)
+				}
+			case "aud_an_" + x + "_team":
+				seen++
+				if e.Actor.DisplayName != "Ops Lead" || e.Actor.Email != opID+"@example.test" {
+					t.Errorf("operator actor = %+v", e.Actor)
+				}
+				if e.Target.Name != "Northwind Ops" {
+					t.Errorf("team target = %+v", e.Target)
+				}
+				if len(e.Targets) != 3 || e.Targets[0].Kind != "machine" || e.Targets[0].Name != "prod-box-01" ||
+					e.Targets[1].Name != "Frankfurt" || e.Targets[2].DisplayName != "Ops Lead" || e.Targets[2].Name != opID+"@example.test" {
+					t.Errorf("extra targets = %+v", e.Targets)
+				}
+			case "aud_an_" + x + "_ws":
+				seen++
+				if e.Target.Name != "Northwind Ops" {
+					t.Errorf("billing_workspace team target = %+v", e.Target)
+				}
+			case "aud_an_" + x + "_missing":
+				seen++
+				if e.Target.ID != "session_gone_"+x || e.Target.Name != "" || e.Target.DisplayName != "" {
+					t.Errorf("unresolved session target = %+v", e.Target)
+				}
+			}
+		}
+		if seen != len(rows) {
+			t.Errorf("saw %d of %d audit rows", seen, len(rows))
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

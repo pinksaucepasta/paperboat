@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/getsentry/sentry-go"
+	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
@@ -515,6 +516,20 @@ func TestRuntimeStackRetainsSafeSourceFilename(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("real SDK runtime stack lost source filename")
+	}
+}
+
+func TestNewDefaultsReleaseToBuildVersion(t *testing.T) {
+	saved := buildinfo.Version
+	buildinfo.Version = "2026.12.26.1"
+	t.Cleanup(func() { buildinfo.Version = saved })
+	s, err := New(&memoryStore{}, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if s.release != "2026.12.26.1" {
+		t.Fatalf("release = %q, want 2026.12.26.1", s.release)
 	}
 }
 
