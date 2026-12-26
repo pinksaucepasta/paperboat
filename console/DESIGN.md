@@ -216,8 +216,7 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
   as children. Every list uses it, also when it only has a search.
 - **Filters** are a `ListFilter[]` (`packages/ui/components/filters.tsx`): label, value (undefined when off), options and
   `onChange` (undefined removes it). They open from one Filter button and show as chips under the toolbar only while
-  applied, so there is no "All …" option. What a list leaves out until it is filtered for (ended tunnels) is counted in its
-  toolbar. A setting that always has a value (a period) is a `FilterChip` with `required`.
+  applied, so there is no "All …" option. A setting that always has a value (a period) is a `FilterChip` with `required`.
 
 ```tsx
 <section className="flex flex-col gap-6">

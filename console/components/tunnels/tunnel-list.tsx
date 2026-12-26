@@ -154,16 +154,6 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
           },
         ]}
       >
-        {query.data && (
-          <span
-            data-tunnel-counts
-            className="min-w-52 text-xs whitespace-nowrap text-muted-foreground tabular-nums max-lg:hidden"
-          >
-            {formatCount(query.data.counts.live)} live
-            {query.data.counts.paused > 0 && ` · ${formatCount(query.data.counts.paused)} paused`}
-            {ended !== undefined && ` · ${formatCount(ended)} ended`}
-          </span>
-        )}
         {newButton}
       </ListToolbar>
       <div>
