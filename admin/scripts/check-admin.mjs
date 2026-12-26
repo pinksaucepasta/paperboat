@@ -287,7 +287,7 @@ try {
   await step("Overview: the parts of the service, and numbers that open their lists", async () => {
     await open("/overview")
     await has("3 open problems")
-    await main().locator("[data-service] li").filter({ hasText: "Europe" }).getByText("1 of 3 not answering").waitFor()
+    await main().locator("[data-regions] li").filter({ hasText: "Europe" }).getByText("1 of 3 not answering").waitFor()
     for (const [figure, value, path] of [
       ["Users", "120", "/users"],
       ["Machines", "120", "/machines"],

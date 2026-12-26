@@ -24,6 +24,16 @@ const serverRow = (over: Partial<ServicePart> = {}): ServicePart => ({
   ...over,
 })
 
+const mailRow = (over: Partial<ServicePart> = {}): ServicePart => ({
+  key: "mail",
+  name: "Mail",
+  note: "No mail server is set",
+  state: "Off",
+  tone: "later",
+  href: "/settings",
+  ...over,
+})
+
 test("a machine shows its fullest disk", () => {
   expect(
     fullestDisk([
@@ -48,21 +58,15 @@ test("one machine running every part yields one row per part in order", () => {
       elsewhere: [],
     },
     serverRow(),
+    mailRow(),
   )
   expect(rows).toEqual([
     { key: "server", name: "Server", note: "anvit", state: "Running", tone: "ok", href: "/servers?machine=m_1" },
+    { key: "database", name: "Database", note: "anvit", state: "Running", tone: "ok", href: "/servers?machine=m_1" },
     { key: "console", name: "Console", note: "anvit", state: "Running", tone: "ok", href: "/servers?machine=m_1" },
     { key: "admin", name: "Admin panel", note: "anvit", state: "Running", tone: "ok", href: "/servers?machine=m_1" },
-    { key: "database", name: "Database", note: "anvit", state: "Running", tone: "ok", href: "/servers?machine=m_1" },
     { key: "storage", name: "File storage", note: "anvit", state: "Running", tone: "ok", href: "/servers?machine=m_1" },
-    {
-      key: "node",
-      name: "Tunnels and relay",
-      note: "anvit",
-      state: "Running",
-      tone: "ok",
-      href: "/servers?machine=m_1",
-    },
+    mailRow(),
     { key: "watcher", name: "Watcher", note: "anvit", state: "Running", tone: "ok", href: "/servers?machine=m_1" },
   ])
 })
@@ -77,6 +81,7 @@ test("a silent machine makes all its parts Not answering, and a shared part is b
       elsewhere: [],
     },
     serverRow({ state: "Not ready", tone: "now" }),
+    mailRow({ note: undefined, state: "Running", tone: "ok" }),
   )
   expect(rows).toEqual([
     { key: "server", name: "Server", note: "alpha", state: "Not ready", tone: "now", href: "/servers?machine=m_ok" },
@@ -88,6 +93,7 @@ test("a silent machine makes all its parts Not answering, and a shared part is b
       tone: "now",
       href: "/servers?machine=m_bad",
     },
+    mailRow({ note: undefined, state: "Running", tone: "ok" }),
     {
       key: "watcher",
       name: "Watcher",
@@ -109,6 +115,7 @@ test("parts elsewhere show their address, problems warn, and unknown parts are o
       ],
     },
     serverRow(),
+    mailRow(),
   )
   expect(rows).toEqual([
     serverRow(),
@@ -128,5 +135,6 @@ test("parts elsewhere show their address, problems warn, and unknown parts are o
       tone: "now",
       href: "/servers",
     },
+    mailRow(),
   ])
 })

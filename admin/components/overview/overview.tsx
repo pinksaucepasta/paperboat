@@ -1,8 +1,6 @@
 "use client"
 
 import Link from "next/link"
-import { useState } from "react"
-import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { RecordLink, regionHref } from "@/components/links"
 import { Panel } from "@/components/page"
@@ -23,9 +21,10 @@ export function Overview() {
   const operate = useCan("operate")
   return (
     <>
+      <Numbers />
       {operate && <NewestProblems />}
       {operate && <Service />}
-      <Numbers />
+      {operate && <Regions />}
     </>
   )
 }
@@ -33,7 +32,9 @@ export function Overview() {
 const row = "relative flex min-h-12 items-center gap-3 border-b border-divider py-2 text-sm"
 /** A link that opens from anywhere on its row. */
 const whole =
-  "min-w-0 rounded-sm font-medium wrap-anywhere outline-none after:absolute after:inset-0 hover:underline focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+  "min-w-0 rounded-sm font-medium outline-none after:absolute after:inset-0 hover:underline focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+const wholeSentence = `${whole} wrap-anywhere`
+const wholeLine = `${whole} truncate`
 
 const shownProblems = 3
 
@@ -55,7 +56,7 @@ function NewestProblems() {
           <li key={p.key} className={row}>
             <LevelDot tone={p.level} />
             <span className="flex min-w-0 flex-1 flex-col">
-              <Link href={p.link || "/overview?tab=problems"} className={whole}>
+              <Link href={p.link || "/overview?tab=problems"} className={wholeSentence}>
                 {p.title}
               </Link>
               <span className="text-xs wrap-anywhere text-muted-foreground">{p.detail}</span>
@@ -107,15 +108,42 @@ const regionPart = (r: Schemas["OperatorRegion"]): Part => ({
 
 type MainServers = Data<"/v1/admin/main-servers">
 
-const shownParts = 10
+function PartRow({ part: p, alwaysState }: { part: Part; alwaysState?: boolean }) {
+  return (
+    <li className={row}>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-0 items-center gap-2">
+          <Link href={p.href} className={wholeLine} title={p.name}>
+            {p.name}
+          </Link>
+          <HoverTip
+            label={p.state}
+            content={
+              <StatusDot
+                online={p.tone === "ok"}
+                warn={p.tone === "today"}
+                bad={p.tone === "now"}
+                letters="mixed"
+              />
+            }
+          />
+        </span>
+        {p.note && (
+          <span className="truncate text-xs text-muted-foreground" title={p.note}>
+            {p.note}
+          </span>
+        )}
+      </span>
+      {(alwaysState || p.tone !== "ok") && <span className="shrink-0 text-muted-foreground">{p.state}</span>}
+    </li>
+  )
+}
 
-/** The parts of the service, each with its state. */
+/** The parts of the installation, in fixed order, each with its state and where it runs. */
 function Service() {
-  const [all, setAll] = useState(false)
   const status = useApiQuery<Data<"/v1/admin/status">>(["server-status"], "/v1/admin/status", 60_000)
-  const regions = useAllPages<Schemas["OperatorRegion"]>("/v1/admin/regions", "items", 60_000)
   const mains = useApiQuery<MainServers>(["main-servers"], "/v1/admin/main-servers", 60_000)
-  const failed = [status, regions, mains].find((q) => q.isError && !q.data)
+  const failed = [status, mains].find((q) => q.isError && !q.data)
   if (failed) return <ErrorBlock what="the service" error={failed.error!} retry={() => failed.refetch()} />
   const ready = status.data?.readiness === "ready"
   const mailOff = status.data?.configuration?.mail_mode === "off"
@@ -136,13 +164,7 @@ function Service() {
     tone: ready ? "ok" : "now",
   }
   const parts: Part[] | undefined =
-    status.data && regions.data && mains.data
-      ? [...serviceParts(mains.data, server), mail, ...regions.data.map(regionPart)]
-      : undefined
-  // What is wrong is never behind the button.
-  const wrong = (p: Part) => p.tone === "now" || p.tone === "today"
-  const sorted = parts && [...parts.filter(wrong), ...parts.filter((p) => !wrong(p))]
-  const rows = all ? sorted : sorted?.slice(0, Math.max(shownParts, parts!.filter(wrong).length))
+    status.data && mains.data ? serviceParts(mains.data, server, mail) : undefined
   return (
     <Panel title="Service">
       <ul className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10" data-service={parts?.length}>
@@ -152,39 +174,25 @@ function Service() {
               <Skeleton className="h-4 w-48" />
             </li>
           ))}
-        {rows?.map((p) => (
-          <li key={p.key} className={row}>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="flex min-w-0 items-center gap-2">
-                <Link href={p.href} className={whole}>
-                  {p.name}
-                </Link>
-                <HoverTip
-                  label={p.state}
-                  content={
-                    <StatusDot
-                      online={p.tone === "ok"}
-                      warn={p.tone === "today"}
-                      bad={p.tone === "now"}
-                      letters="mixed"
-                    />
-                  }
-                />
-              </span>
-              {p.note && <span className="text-xs wrap-anywhere text-muted-foreground">{p.note}</span>}
-            </span>
-            {/* The dot says running and off; anything else needs its word. */}
-            {p.state !== "Running" && p.state !== "Off" && (
-              <span className="shrink-0 text-muted-foreground">{p.state}</span>
-            )}
-          </li>
+        {parts?.map((p) => <PartRow key={p.key} part={p} />)}
+      </ul>
+    </Panel>
+  )
+}
+
+/** One row per region with its nodes and machines; hidden when there is none. */
+function Regions() {
+  const regions = useAllPages<Schemas["OperatorRegion"]>("/v1/admin/regions", "items", 60_000)
+  if (regions.isError && !regions.data)
+    return <ErrorBlock what="the regions" error={regions.error} retry={() => regions.refetch()} />
+  if (!regions.data || regions.data.length === 0) return null
+  return (
+    <Panel title="Regions">
+      <ul className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10" data-regions={regions.data.length}>
+        {regions.data.map((r) => (
+          <PartRow key={r.id} part={regionPart(r)} alwaysState />
         ))}
       </ul>
-      {parts && parts.length > shownParts && (
-        <Button variant="secondary" className="self-start" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${parts.length}`}
-        </Button>
-      )}
     </Panel>
   )
 }
@@ -299,7 +307,10 @@ function Numbers() {
             >
               {f.title}
             </Link>
-            <span className={`text-xl font-semibold wrap-anywhere tabular-nums ${f.wrong ? "text-destructive" : ""}`}>
+            <span
+              className={`truncate text-xl font-semibold tabular-nums ${f.wrong ? "text-destructive" : ""}`}
+              title={f.value}
+            >
               {f.value}
             </span>
             <span className="flex min-h-4 flex-wrap gap-x-1 text-xs text-muted-foreground">

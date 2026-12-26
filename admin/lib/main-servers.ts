@@ -14,7 +14,8 @@ export const partNames: Record<PartKind, string> = {
   watcher: "Watcher",
 }
 
-const serviceOrder: PartKind[] = ["server", "console", "admin", "database", "storage", "node", "watcher"]
+// Service rows follow this fixed order; "node" (tunnels and relay) lives under Regions instead.
+const serviceOrder = ["server", "database", "console", "admin", "storage", "mail", "watcher"] as const
 
 export type ServicePart = {
   key: string
@@ -36,12 +37,17 @@ export const runs = (parts: Machine["parts"]) =>
   parts.map((part, index) => (index ? partNames[part].toLowerCase() : partNames[part])).join(", ")
 
 /**
- * One row for each part of the installation that runs on a machine or elsewhere, with its machines
- * (and addresses) under it. A silent machine or unreachable address makes its parts "Not answering".
+ * One row for each part of the installation that runs on a machine or elsewhere, in fixed order,
+ * with its machines (and addresses) under it. A silent machine or unreachable address makes its
+ * parts "Not answering". Tunnels and relay nodes are shown under Regions instead.
  */
-export function serviceParts(own: MainServers, server: ServicePart): ServicePart[] {
+export function serviceParts(own: MainServers, server: ServicePart, mail: ServicePart): ServicePart[] {
   const out: ServicePart[] = []
   for (const kind of serviceOrder) {
+    if (kind === "mail") {
+      out.push(mail)
+      continue
+    }
     const machines = own.machines.filter((m) => m.parts.includes(kind))
     const away = own.elsewhere.filter((e) => e.kind === kind)
     if (machines.length === 0 && away.length === 0) {
