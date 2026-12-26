@@ -87,7 +87,7 @@ import (
 // the kits of AWS, Azure and Google, tens of megabytes.
 var openers = map[string]func(map[string]string) provider{
 	"alidns": func(v map[string]string) provider {
-		return &alidns.Provider{CredentialInfo: alidns.CredentialInfo{AccessKeyID: v["access_key_id"], AccessKeySecret: v["access_key_secret"], RegionID: v["region_id"], SecurityToken: v["security_token"]}}
+		return &alidns.Provider{CredentialInfo: alidns.CredentialInfo{AccessKeyID: v["access_key_id"], AccessKeySecret: v["access_key_secret"], RegionID: v["region_id"]}}
 	},
 	"all-inkl": func(v map[string]string) provider {
 		return &allinkl.Provider{KasUsername: v["kas_username"], KasPassword: v["kas_password"]}
@@ -162,7 +162,7 @@ var openers = map[string]func(map[string]string) provider{
 		return &easydns.Provider{APIToken: v["api_token"], APIKey: v["api_key"]}
 	},
 	"edgeone": func(v map[string]string) provider {
-		return &edgeone.Provider{SecretId: v["secret_id"], SecretKey: v["secret_key"], SessionToken: v["session_token"], Region: v["region"]}
+		return &edgeone.Provider{SecretId: v["secret_id"], SecretKey: v["secret_key"], Region: v["region"]}
 	},
 	"enum": func(v map[string]string) provider {
 		return &enum.Provider{APIKey: v["api_key"], ProjectID: v["project_id"]}
@@ -285,7 +285,7 @@ var openers = map[string]func(map[string]string) provider{
 		return &rfc2136.Provider{Server: v["server"], KeyName: v["key_name"], KeyAlg: v["key_alg"], Key: v["key"]}
 	},
 	"route53": func(v map[string]string) provider {
-		return &route53.Provider{AccessKeyId: v["access_key_id"], SecretAccessKey: v["secret_access_key"], SessionToken: v["session_token"], Region: v["region"], HostedZoneID: v["hosted_zone_id"]}
+		return &route53.Provider{AccessKeyId: v["access_key_id"], SecretAccessKey: v["secret_access_key"], Region: v["region"], HostedZoneID: v["hosted_zone_id"]}
 	},
 	"scaleway": func(v map[string]string) provider {
 		return &scaleway.Provider{SecretKey: v["secret_key"], OrganizationID: v["organization_id"]}
@@ -306,7 +306,7 @@ var openers = map[string]func(map[string]string) provider{
 		return &tecnocratica.Provider{APIToken: v["api_token"]}
 	},
 	"tencentcloud": func(v map[string]string) provider {
-		return &tencentcloud.Provider{SecretId: v["secret_id"], SecretKey: v["secret_key"], SessionToken: v["session_token"], Region: v["region"]}
+		return &tencentcloud.Provider{SecretId: v["secret_id"], SecretKey: v["secret_key"], Region: v["region"]}
 	},
 	"thelittlehost": func(v map[string]string) provider {
 		return &thelittlehost.Provider{APIToken: v["api_token"]}

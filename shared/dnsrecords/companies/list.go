@@ -10,7 +10,6 @@ var all = []Company{
 		{Name: "access_key_id", Label: "Access key ID", Required: true},
 		{Name: "access_key_secret", Label: "Access key secret", Secret: true, Required: true},
 		{Name: "region_id", Label: "Region"},
-		{Name: "security_token", Label: "Security token", Secret: true},
 	}},
 	{Name: "all-inkl", Label: "ALL-INKL", MinTTL: 600, NameServers: []string{"kasserver.com"}, Fields: []Field{
 		{Name: "kas_username", Label: "KAS user name", Required: true},
@@ -111,7 +110,6 @@ var all = []Company{
 	{Name: "edgeone", Label: "Tencent EdgeOne", MinTTL: 300, Fields: []Field{
 		{Name: "secret_id", Label: "Secret ID", Required: true},
 		{Name: "secret_key", Label: "Secret key", Secret: true, Required: true},
-		{Name: "session_token", Label: "Session token", Secret: true},
 		{Name: "region", Label: "Region"},
 	}},
 	{Name: "enum", Label: "enum", MinTTL: 300, Fields: []Field{
@@ -278,7 +276,6 @@ var all = []Company{
 	{Name: "route53", Label: "Amazon Route 53", NameServers: []string{".awsdns-"}, Fields: []Field{
 		{Name: "access_key_id", Label: "Access key ID", Required: true},
 		{Name: "secret_access_key", Label: "Secret access key", Secret: true, Required: true},
-		{Name: "session_token", Label: "Session token", Secret: true},
 		{Name: "region", Label: "Region"},
 		{Name: "hosted_zone_id", Label: "Hosted zone ID"},
 	}},
@@ -310,7 +307,6 @@ var all = []Company{
 	{Name: "tencentcloud", Label: "Tencent Cloud DNSPod", MinTTL: 600, NameServers: []string{"dnspod.net", "dnspod.com"}, Fields: []Field{
 		{Name: "secret_id", Label: "Secret ID", Required: true},
 		{Name: "secret_key", Label: "Secret key", Secret: true, Required: true},
-		{Name: "session_token", Label: "Session token", Secret: true},
 		{Name: "region", Label: "Region"},
 	}},
 	{Name: "thelittlehost", Label: "The Little Host", MinTTL: 300, Fields: []Field{

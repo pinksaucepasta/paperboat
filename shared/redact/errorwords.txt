@@ -7016,7 +7016,6 @@ securely
 securing
 security
 security_deferral
-security_token
 see
 seed
 seed_base64url
@@ -7224,7 +7223,6 @@ session_running
 session_runtime
 session_seconds
 session_superseded
-session_token
 session_type
 sessionname
 sessionowner
