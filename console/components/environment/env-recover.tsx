@@ -9,6 +9,10 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { useShellState } from "@/lib/use-shell-state"
 
+/** A card on a page; in a dialog the dialog is the card. */
+export const unlockCard =
+  "flex flex-col gap-3 surface rounded-lg p-4 text-sm in-[[role*=dialog]]:bg-transparent in-[[role*=dialog]]:p-0"
+
 /**
  * Forgot the environment password: the recovery code opens the vault in this browser, a new password and a
  * new recovery code replace both, and the old code stops working. Nothing is published until the new
@@ -41,7 +45,7 @@ export function EnvRecover({ onCancel }: { onCancel: () => void }) {
       ]),
   })
   return (
-    <div className="flex flex-col gap-3 surface rounded-lg p-4 text-sm">
+    <div className={unlockCard}>
       <span className="font-medium">{next ? "Your new recovery code" : "Unlock with your recovery code"}</span>
       {next ? (
         <RecoveryCodeStep
