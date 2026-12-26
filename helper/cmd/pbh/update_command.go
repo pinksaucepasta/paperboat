@@ -21,7 +21,7 @@ func updateCommandC() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "update",
 		Short: "Update pbh and what it runs here to the latest (or --to) signed release",
-		Long: `Update this host to the newest signed release, the same way the dashboard's Update button does: the
+		Long: `Update this host to the newest signed release, the same way the Update button of the console or the admin panel does: the
 release is downloaded and verified against the signed release metadata before anything changes, and the
 previous version is restored (with the exact error shown) when the new one fails its health check. Shows
 the current and the new version and asks to confirm on a terminal; --yes skips the question; --to VERSION takes that signed
@@ -144,7 +144,7 @@ func updateCommand(ctx context.Context, src flagSource, out io.Writer) error {
 		}
 	}
 	if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", updateUnit).Run() == nil {
-		return commandError("an update is already running (started from the dashboard); wait for it to finish")
+		return commandError("an update is already running; wait for it to finish")
 	}
 	// The server leads the update of every machine. Flags that tune the rollout, and an older version, are for this machine alone.
 	if server && len(install) == 0 && selfupdate.Newer(target, version) {
@@ -163,13 +163,16 @@ func updateCommand(ctx context.Context, src flagSource, out io.Writer) error {
 	defer unlock()
 	u := unfinishedUpdate{To: target, Args: append(installArgs(dir), install...), Limit: installReleaseTimeout + upgrade.Duration()}
 	steps, err := updateStepsFor(feed, dir, u, func(state, detail, reference string) {
+		if reference != "" {
+			reference = "(support reference " + reference + ")"
+		}
 		fmt.Fprintf(out, "update %s: %s %s %s\n", target, state, detail, reference)
 	})
 	if err != nil {
 		return err
 	}
 	if err := runUpdate(ctx, steps); err != nil {
-		return withMessage("the update did not finish; the step lines above give the exact error and the previous version is restored when it had started", err)
+		return withMessage("the update did not finish; the failed step above says why", err)
 	}
 	return nil
 }
