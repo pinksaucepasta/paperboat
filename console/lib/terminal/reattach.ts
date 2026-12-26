@@ -30,6 +30,24 @@ export function applyAttachedScreen(
 
 export type TerminalSize = { columns: number; rows: number }
 
+/**
+ * The size a screen from the machine is drawn for: it starts with the resize request (manager_attach.go). The
+ * `columns` and `rows` beside a screen sent again on one connection are those of its first attach (the worker keeps
+ * them), and a screen drawn at them lands wrong, with the page taking itself for sized by another window.
+ */
+export function screenSize(screen: unknown): TerminalSize | null {
+  if (!(screen instanceof Uint8Array)) return null
+  const found = /^\x1b\[8;([1-9]\d{0,2});([1-9]\d{0,2})t/.exec(String.fromCharCode(...screen.subarray(0, 12)))
+  return found && Number(found[1]) <= 200 && Number(found[2]) <= 500
+    ? { columns: Number(found[2]), rows: Number(found[1]) }
+    : null
+}
+
+/** Whether no other window is attached that could hold the size: viewers and agents never do (window_size.go). */
+export const onlyWindow = (participants: { attachment_id: string; role: string }[] | undefined) =>
+  participants !== undefined &&
+  participants.filter((one) => one.role !== "viewer" && !one.attachment_id.startsWith("agent_")).length <= 1
+
 export const sameSize = (a: TerminalSize | null, b: TerminalSize | null) =>
   a?.columns === b?.columns && a?.rows === b?.rows
 

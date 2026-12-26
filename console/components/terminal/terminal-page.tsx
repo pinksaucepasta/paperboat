@@ -412,6 +412,10 @@ export function TerminalRoom({
   }, [name, active])
 
   const attachedNow = connection.phase === "attached"
+  const fit = () => {
+    connection.focus()
+    connection.fitToWindow().catch(() => toast.error("Couldn’t resize the terminal. Try again."))
+  }
   // Recording by hand is for the terminal's owner; the machine applies the team's rules, or your own key.
   const recordTool: Tool | false = isOwner &&
     !over && {
@@ -478,7 +482,7 @@ export function TerminalRoom({
                     label: "Use my window size",
                     icon: <ArrowsOutIcon />,
                     disabled: !attachedNow,
-                    onClick: connection.fitToWindow,
+                    onClick: fit,
                   }
                 }
               />
@@ -584,10 +588,7 @@ export function TerminalRoom({
                 variant="outline"
                 // Below the search field, which has the corner while it is open.
                 className={cn("absolute right-3 z-10 bg-popover shadow-sm", searching > 0 ? "top-14" : "top-2")}
-                onClick={() => {
-                  connection.fitToWindow()
-                  connection.focus()
-                }}
+                onClick={fit}
               >
                 Sized by another window. Fit to this one
               </Button>

@@ -6,19 +6,25 @@ const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
 
 // The machine's side, in place of the page's encryption worker: the last active window has the size (window_size.go). It
-// prints every size this window offers; the key "p" stands for a touch on the phone, which is 45 by 30.
+// prints every size this window offers. Keys say what happens next: "p" a touch on the phone, which is 45 by 30; "s" the
+// screen sent again, as after a flood; "a" no other window is attached; "l" the next size is taken without a word; "x"
+// the next activity fails; "r" the link drops and the machine still holds the old one, with its size.
 function worker() {
   let callback
+  let connection = 0
   let sequence = 0
   let batch = 0
   let ours = false // whether this window was the last active one
   let offered
   let size = "30;45"
+  let held = "30;45" // what another window holds while this one is not the last active
+  let lost = false
+  let failing = false
   const send = (event) =>
     self.postMessage({
       type: "events",
       callbackID: callback,
-      batch: { id: ++batch, events: [{ connection_id: "one", ...event }] },
+      batch: { id: ++batch, events: [{ connection_id: `connection_${connection}`, ...event }] },
     })
   const output = (channel, text) => {
     const data = new TextEncoder().encode(text)
@@ -27,10 +33,17 @@ function worker() {
     send({ type: "output", channel, data, start_sequence, next_sequence: String(sequence) })
   }
   const apply = () => {
-    const next = ours ? offered : "30;45"
+    const next = ours ? offered : held
     if (!next || next === size) return
     size = next
-    output(2, `\x1b[8;${size}t`)
+    if (lost) lost = false
+    else output(2, `\x1b[8;${size}t`)
+  }
+  // The size beside the screen is the first attach's, as the worker sends it (terminal_js.go, finishResync).
+  const attached = (beside) => {
+    const [rows, columns] = beside.split(";").map(Number)
+    const screen = new TextEncoder().encode(`\x1b[8;${size}tready`)
+    send({ type: "attached", role: "owner", columns, rows, screen, screen_sequence: String(sequence) })
   }
   const methods = {
     ready: () => null,
@@ -38,19 +51,12 @@ function worker() {
     inspectRoot: () => ({ root_key_id: "key_stub", fingerprint: "0".repeat(64) }),
     connect: (_, callbackID) => {
       callback = callbackID
-      setTimeout(
-        () =>
-          send({
-            type: "attached",
-            role: "owner",
-            columns: 45,
-            rows: 30,
-            screen: new TextEncoder().encode("ready"),
-            screen_sequence: "0",
-          }),
-        20,
-      )
-      return { id: "one" }
+      connection++
+      setTimeout(() => attached(size), 20)
+      return { id: `connection_${connection}` }
+    },
+    resync: () => {
+      setTimeout(() => attached("30;45"), 50)
     },
     resize: ([, columns, rows]) => {
       offered = `${rows};${columns}`
@@ -58,11 +64,30 @@ function worker() {
       apply()
     },
     activity: () => {
+      if (failing) {
+        failing = false
+        return { error: "activity_failed", message: "Terminal activity could not be sent." }
+      }
       ours = true
       apply()
     },
     sendInput: ([, data]) => {
-      ours = new TextDecoder().decode(data) !== "p"
+      const key = new TextDecoder().decode(data)
+      if (key === "s") return setTimeout(() => attached("30;45"), 20) && undefined
+      if (key === "a") {
+        const participants = [{ attachment_id: "attachment_own", account_id: "acc_0", role: "owner" }]
+        const payload = { event: "participants", session_id: "term_1", participants }
+        return send({ type: "event", capability: "terminal.v1", payload })
+      }
+      if (key === "l") return void (lost = true)
+      if (key === "x") return void (failing = true)
+      if (key === "r") {
+        held = size
+        ours = false
+        return send({ type: "state", state: "reconnecting", code: "connection_lost" })
+      }
+      ours = key !== "p"
+      if (!ours) held = "30;45"
       apply()
     },
   }
@@ -179,6 +204,65 @@ await step("a window resized while the phone has the size only offers it", async
   await page.setViewportSize({ width: 1280, height: 900 })
   const now = await until((now) => now.rows === own.rows)
   if (now.drawn !== 30) throw new Error(JSON.stringify(now))
+})
+const key = (name) => page.locator(".terminal-host textarea").press(name)
+const quiet = async () => {
+  await page.waitForTimeout(1500)
+  if (await hint.isVisible()) throw new Error("the page says another window has the size")
+}
+await step("a screen the machine sends again is drawn at the size it names, not the first attach's", async () => {
+  await click()
+  await until((now) => now.drawn === own.rows)
+  await key("s")
+  await quiet()
+  const now = await state()
+  if (now.drawn !== own.rows) throw new Error(JSON.stringify(now))
+})
+await step("a button that cannot take the size says so", async () => {
+  await phone()
+  await until((now) => now.drawn === 30)
+  await key("x")
+  await hint.click()
+  await page.getByText("Couldn’t resize the terminal").waitFor()
+  await click()
+  await until((now) => now.drawn === own.rows)
+})
+await step("a link that drops while the window changes takes the size back from its own old connection", async () => {
+  await key("r")
+  await page.setViewportSize({ width: 1100, height: 800 })
+  await until((now) => now.drawn === now.rows && now.rows < own.rows)
+  await quiet()
+})
+await step("the only window asks again for a size it was never told, without the hint", async () => {
+  await key("a")
+  await key("l")
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await until((now) => now.rows === own.rows)
+  await quiet()
+  // The screen sent again is the machine's: the size offered last has come back with it.
+  const now = await state()
+  if (now.drawn !== own.rows) throw new Error(JSON.stringify(now))
+})
+await step("a change of zoom alone offers the size the cells now give", async () => {
+  const session = await context.newCDPSession(page)
+  const before = await state()
+  await session.send("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 900,
+    deviceScaleFactor: 1.5,
+    mobile: false,
+  })
+  const [columns, rows] = await page.locator(".terminal-host").evaluate((host) => {
+    const style = getComputedStyle(host)
+    const cell = (name) => Number.parseFloat(style.getPropertyValue(name))
+    return [
+      Math.floor(host.clientWidth / cell("--term-cell-width")),
+      Math.floor(host.clientHeight / cell("--term-row-height")),
+    ]
+  })
+  await page.waitForTimeout(700)
+  const now = await state()
+  if (now.columns !== columns || now.rows !== rows) throw new Error(JSON.stringify({ before, now, columns, rows }))
 })
 await browser.close()
 process.exit(failed ? 1 : 0)
