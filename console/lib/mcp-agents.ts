@@ -104,19 +104,15 @@ export const newlyGranted = (held: readonly string[], next: readonly string[]) =
 export const withToolset = (held: readonly string[], id: string, on: boolean) =>
   on ? (held.includes(id) ? [...held] : [...held, id]) : held.filter((entry) => entry !== id)
 
-function agentHostUrl(clientId: string): string | undefined {
+/** A client id as a person reads it: the host of a Client ID Metadata Document URL ("claude.ai"), otherwise the id itself. */
+export function agentHost(clientId: string): string {
   try {
     const url = new URL(clientId)
     if (url.protocol === "https:" || url.protocol === "http:") return url.host
   } catch {
     // A registered client id, not a URL.
   }
-  return undefined
-}
-
-/** A client id as a person reads it: the host of a Client ID Metadata Document URL ("claude.ai"), otherwise the id itself. */
-export function agentHost(clientId: string): string {
-  return agentHostUrl(clientId) ?? clientId
+  return clientId
 }
 
 /** True only for an http:// redirect to this computer (localhost, 127.x.x.x or ::1) with no userinfo. */
@@ -137,36 +133,15 @@ export function isLoopbackRedirect(address: string): boolean {
   }
 }
 
-/** What an agent is called: the name it gave (known ids as people know them), else its client id's host. */
-export const agentName = (client: { client_id: string; client_name?: string | null }) => {
-  const raw = client.client_name?.trim()
-  if (!raw) return agentHost(client.client_id)
-  return (
-    setupTitles.get(raw) ??
-    (raw.toLowerCase() === "cursor" ? undefined : setupTitles.get(raw.toLowerCase())) ??
-    raw
-  )
-}
+/** What an agent is called: the name it gave, else its client id's host. The full id stays available beside it. */
+export const agentName = (client: { client_id: string; client_name?: string | null }) =>
+  client.client_name?.trim() || agentHost(client.client_id)
 
-/**
- * The name an agent gave, with its host when the client id is a URL (any site can call itself Claude).
- * An opaque client id (such as agent_<uuid>) is left out unless the caller asks to tell duplicates apart.
- */
-export const agentWithHost = (client: { client_id: string; client_name?: string | null }, showId = false) => {
+/** The name an agent gave with where it really is: any agent can call itself Claude. */
+export const agentWithHost = (client: { client_id: string; client_name?: string | null }) => {
   const name = agentName(client)
-  const host = agentHostUrl(client.client_id)
-  if (host) return name === host ? host : `${name} (${host})`
-  return showId && name !== client.client_id ? `${name} (${client.client_id})` : name
-}
-
-/** Ids of clients whose usual label matches another client in the list, so each shows its raw client_id. */
-export function duplicateAgentIds(clients: readonly { id: string; client_id: string; client_name?: string | null }[]) {
-  const counts = new Map<string, number>()
-  for (const client of clients) {
-    const label = agentWithHost(client)
-    counts.set(label, (counts.get(label) ?? 0) + 1)
-  }
-  return new Set(clients.filter((client) => (counts.get(agentWithHost(client)) ?? 0) > 1).map((client) => client.id))
+  const host = agentHost(client.client_id)
+  return name === host ? host : `${name} (${host})`
 }
 
 /** The call's arguments exactly as sent, indented; nothing dropped or shortened. */
@@ -257,12 +232,9 @@ export function mcpPhrase(event: { action: string; details?: Record<string, unkn
   if (!/^agent(_approval)?\./.test(event.action)) return undefined
   const d = event.details ?? {}
   const clientId = text(d.client_id)
-  const clientName = text(d.client_name)
   const agent = clientId
-    ? agentWithHost({ client_id: clientId, client_name: clientName })
-    : clientName
-      ? agentName({ client_id: "", client_name: clientName })
-      : "an AI agent"
+    ? agentWithHost({ client_id: clientId, client_name: text(d.client_name) })
+    : (text(d.client_name) ?? "an AI agent")
   const tool = text(d.tool) ? toolTitle(text(d.tool)!) : "a call"
   switch (event.action) {
     case "agent.connected":
@@ -576,9 +548,3 @@ export function setups(url: string): Setup[] {
     },
   ]
 }
-
-const setupTitles = new Map(
-  setups("")
-    .filter((setup) => setup.id !== "other")
-    .map((setup) => [setup.id, setup.title]),
-)

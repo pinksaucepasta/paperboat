@@ -90,7 +90,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
           },
           {
             header: "Event",
-            cellClassName: "whitespace-normal break-words text-foreground",
+            cellClassName: "text-foreground",
             bar: "w-48",
             cell: (event) => (
               <>

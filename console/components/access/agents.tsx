@@ -9,7 +9,6 @@ import {
   agentName,
   agentWithHost,
   disconnectMcpClient,
-  duplicateAgentIds,
   mcpClientsQuery,
   newlyGranted,
   setMcpClientToolsets,
@@ -39,9 +38,6 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Label } from "@/components/label"
 
-/** The dialog scrolls; its buttons stay at the bottom edge. */
-const pinned = "sticky -bottom-4 z-10 -mx-4 -mb-4 border-t border-divider bg-popover p-4"
-
 /** Settings → AI agents: the agents connected to your account, what each may change, and how to connect another. */
 export function Agents() {
   const clients = useApiQuery(mcpClientsQuery)
@@ -50,7 +46,6 @@ export function Agents() {
   const [editing, setEditing] = useState<McpClient | null>(null)
   const [disconnecting, setDisconnecting] = useState<McpClient | null>(null)
   const list = clients.data?.clients ?? []
-  const duplicates = duplicateAgentIds(list)
   const connectButton = (
     <Button size="lg" onClick={() => setConnect("")}>
       <PlusIcon data-icon="inline-start" />
@@ -91,7 +86,6 @@ export function Agents() {
               <AgentRow
                 key={client.id}
                 client={client}
-                duplicate={duplicates.has(client.id)}
                 onPermissions={() => setEditing(client)}
                 onDisconnect={() => setDisconnecting(client)}
               />
@@ -100,33 +94,21 @@ export function Agents() {
         )}
       </section>
       {connect !== undefined && <ConnectAgent initial={connect || undefined} onClose={() => setConnect(undefined)} />}
-      {editing && (
-        <Permissions client={editing} duplicate={duplicates.has(editing.id)} onClose={() => setEditing(null)} />
-      )}
-      {disconnecting && (
-        <Disconnect
-          client={disconnecting}
-          duplicate={duplicates.has(disconnecting.id)}
-          onClose={() => setDisconnecting(null)}
-        />
-      )}
+      {editing && <Permissions client={editing} onClose={() => setEditing(null)} />}
+      {disconnecting && <Disconnect client={disconnecting} onClose={() => setDisconnecting(null)} />}
     </div>
   )
 }
 
 function AgentRow({
   client,
-  duplicate,
   onPermissions,
   onDisconnect,
 }: {
   client: McpClient
-  duplicate: boolean
   onPermissions: () => void
   onDisconnect: () => void
 }) {
-  const label = agentWithHost(client, duplicate)
-  const actionName = duplicate ? label : agentName(client)
   return (
     <li
       className="flex min-h-[4.5rem] flex-wrap items-center gap-3 border-b border-divider py-3 text-sm"
@@ -134,7 +116,7 @@ function AgentRow({
     >
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium" title={client.client_id}>
-          {label}
+          {agentWithHost(client)}
         </span>
         <span className="block">{accessText(client)}</span>
         <span className="block text-muted-foreground">
@@ -149,10 +131,10 @@ function AgentRow({
         </span>
       </span>
       <span className="flex gap-2">
-        <Button variant="outline" onClick={onPermissions} aria-label={`Permissions of ${actionName}`}>
+        <Button variant="outline" onClick={onPermissions} aria-label={`Permissions of ${agentName(client)}`}>
           Permissions
         </Button>
-        <Button variant="outline" onClick={onDisconnect} aria-label={`Disconnect ${actionName}`}>
+        <Button variant="outline" onClick={onDisconnect} aria-label={`Disconnect ${agentName(client)}`}>
           Disconnect
         </Button>
       </span>
@@ -161,19 +143,11 @@ function AgentRow({
 }
 
 /** Each toolset with what it allows, all unticked for a new agent. Granting something new asks once more before saving. */
-function Permissions({
-  client,
-  duplicate,
-  onClose,
-}: {
-  client: McpClient
-  duplicate: boolean
-  onClose: () => void
-}) {
+function Permissions({ client, onClose }: { client: McpClient; onClose: () => void }) {
   const queryClient = useQueryClient()
   const [held, setHeld] = useState<string[]>(client.write_toolsets)
   const [confirming, setConfirming] = useState(false)
-  const name = agentWithHost(client, duplicate)
+  const name = agentWithHost(client)
   const sets = toolsetsFor(client)
   const gained = newlyGranted(client.write_toolsets, held)
   const changed = held.length !== client.write_toolsets.length || gained.length > 0
@@ -209,7 +183,7 @@ function Permissions({
             </ul>
             <p className="text-sm text-muted-foreground">You can take this back here at any time.</p>
             {error}
-            <DialogFooter className={pinned}>
+            <DialogFooter>
               <Button variant="outline" size="lg" disabled={save.isPending} onClick={() => setConfirming(false)}>
                 Back
               </Button>
@@ -246,7 +220,7 @@ function Permissions({
               <CopyText value={client.client_id} className="font-mono text-code" />
             </div>
             {error}
-            <DialogFooter className={pinned}>
+            <DialogFooter>
               <Button variant="outline" size="lg" onClick={onClose} disabled={save.isPending}>
                 Cancel
               </Button>
@@ -265,15 +239,7 @@ function Permissions({
   )
 }
 
-function Disconnect({
-  client,
-  duplicate,
-  onClose,
-}: {
-  client: McpClient
-  duplicate: boolean
-  onClose: () => void
-}) {
+function Disconnect({ client, onClose }: { client: McpClient; onClose: () => void }) {
   const queryClient = useQueryClient()
   const disconnect = useMutation({
     mutationFn: () => disconnectMcpClient(client.id),
@@ -286,10 +252,10 @@ function Disconnect({
     <AlertDialog open onOpenChange={(open) => !open && onClose()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Disconnect {agentWithHost(client, duplicate)}?</AlertDialogTitle>
+          <AlertDialogTitle>Disconnect {agentWithHost(client)}?</AlertDialogTitle>
         </AlertDialogHeader>
         <p className="text-sm text-muted-foreground">
-          Its next call is refused. To use Paperboat again, connect it again; it starts as Read only.
+          Its next call is refused. To use Paperboat again, connect it again.
         </p>
         {disconnect.isError && (
           <p className="text-sm text-destructive">

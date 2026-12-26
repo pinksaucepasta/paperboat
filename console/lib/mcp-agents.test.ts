@@ -10,7 +10,6 @@ import {
   argumentsText,
   decideMcpApproval,
   disconnectMcpClient,
-  duplicateAgentIds,
   isLoopbackRedirect,
   mcpEndpoint,
   mcpPhrase,
@@ -40,23 +39,6 @@ test("an agent is called by the name it gave, else by its client id's host", () 
     "Claude (evil.example.test)",
   )
   expect(agentWithHost({ client_id: id })).toBe("claude.ai")
-  expect(agentName({ client_id: "agent_123", client_name: "claude-code" })).toBe("Claude Code")
-  expect(agentName({ client_id: "agent_456", client_name: "Opencode" })).toBe("OpenCode")
-  expect(agentName({ client_id: "agent_789", client_name: "cursor" })).toBe("Grok Build")
-  expect(agentName({ client_id: "agent_789", client_name: "Cursor" })).toBe("Cursor")
-  expect(agentWithHost({ client_id: "agent_123", client_name: "claude-code" })).toBe("Claude Code")
-  expect(agentWithHost({ client_id: "agent_123", client_name: "claude-code" }, true)).toBe("Claude Code (agent_123)")
-  expect(agentWithHost({ client_id: "agent_123", client_name: null })).toBe("agent_123")
-})
-
-test("only duplicate agents show their raw client id", () => {
-  const dupes = duplicateAgentIds([
-    { id: "a", client_id: "agent_1", client_name: "claude-code" },
-    { id: "b", client_id: "agent_2", client_name: "Claude Code" },
-    { id: "c", client_id: "agent_3", client_name: "opencode" },
-    { id: "d", client_id: "https://claude.ai/c.json", client_name: "Claude Code" },
-  ])
-  expect([...dupes].sort()).toEqual(["a", "b"])
 })
 
 test("only http loopback redirects without userinfo are described as this computer", () => {
@@ -144,10 +126,6 @@ test("each agent event reads as a phrase with the agent, the tool, the outcome a
   const phrase = (action: string, details?: Record<string, unknown>) => mcpPhrase({ action, details })
   expect(phrase("agent.connected", { client_name: "Claude Code", client_id: "https://claude.ai/c.json" })).toBe(
     "Connected Claude Code (claude.ai)",
-  )
-  expect(phrase("agent.connected", { client_name: "opencode", client_id: "agent_123" })).toBe("Connected OpenCode")
-  expect(phrase("agent.tool_called", { client_name: "Opencode", tool: "tunnel_list" })).toBe(
-    "OpenCode used List tunnels",
   )
   expect(phrase("agent.connected", { client_id: "https://claude.ai/c.json" })).toBe("Connected claude.ai")
   expect(phrase("agent.sign_in_expired", { client_name: "Cursor" })).toBe("Cursor signed out: its sign-in expired")
