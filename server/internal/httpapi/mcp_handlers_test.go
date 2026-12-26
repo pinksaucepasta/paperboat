@@ -156,7 +156,7 @@ func TestMCPRefusesBatches(t *testing.T) {
 
 // What a person can allow is exactly what hosted tools need beyond reading, and each scope is one the API knows.
 func TestHostedToolsets(t *testing.T) {
-	if got, want := hostedToolsets(), []string{"account", "machines", "network", "team", "tunnels"}; !slices.Equal(got, want) {
+	if got, want := mcpauth.HostedToolsets(), []string{"account", "machines", "network", "team", "tunnels"}; !slices.Equal(got, want) {
 		t.Errorf("toolsets a person can allow = %v, want %v (the console names each: console/lib/mcp-agents.ts)", got, want)
 	}
 	known := []string{"machines:connect", "tunnels:write", "account:read"}

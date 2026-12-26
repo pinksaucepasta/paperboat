@@ -223,13 +223,17 @@ func (f *mcpFixture) machineState() string {
 	return state
 }
 
-// Writes are off when an agent connects, only the person's browser session turns a toolset on, the grant is read on
-// every call, a refusal names the toolset and where to grant it, and every call is in the "agents" activity.
+// An agent that connects with no choice made may change everything, only the person's browser session changes what it
+// may, the grant is read on every call, a refusal names the toolset and where to grant it, and every call is in the "agents" activity.
 func TestHostedMCPWritesFollowThePersonsGrants(t *testing.T) {
 	f := newMCPFixture(t, nil)
 	session := f.connect(f.mcpToken, "Test Agent")
 	sid := f.claims["sid"].(string)
 	awake := func(on bool) map[string]any { return map[string]any{"machine": "mcp-host", "keep_awake": on} }
+	if !f.exists(`SELECT 1 FROM paperboat.mcp_authorizations WHERE consent_id=$1 AND cardinality(write_toolsets)=5`, sid) {
+		t.Fatal("a new connection does not start with everything allowed")
+	}
+	f.toolsets() // the person unticks all
 
 	isError, text := f.call(session, "machine_update", awake(true))
 	if !isError || !strings.Contains(text, `"machines"`) || !strings.Contains(text, "https://console.example.test/settings/agents") || f.availability() != "" {
@@ -264,7 +268,7 @@ func TestHostedMCPWritesFollowThePersonsGrants(t *testing.T) {
 	if isError, text = f.call(session, "tunnel_update", map[string]any{"tunnel": "x", "state": "paused"}); !isError || !strings.Contains(text, `"tunnels"`) {
 		t.Fatalf("a tool of another toolset = %v %q", isError, text)
 	}
-	// Activity says where people sign in from, so reading it is off until the person allows it too.
+	// Activity says where people sign in from, so reading it needs its own tick too.
 	if isError, text = f.call(session, "activity", map[string]any{}); !isError || !strings.Contains(text, `"account"`) {
 		t.Fatalf("activity without its toolset = %v %q", isError, text)
 	}
@@ -295,7 +299,7 @@ func TestHostedMCPWritesFollowThePersonsGrants(t *testing.T) {
 
 	// The activity shows each grant change and each call, the refused ones too, and never the arguments.
 	changed := f.events("agent.permissions_changed")
-	if len(changed) != 2 || changed[1].Details["toolsets"] == nil || changed[1].Actor.ID != f.user {
+	if len(changed) != 3 || changed[1].Details["toolsets"] == nil || changed[1].Actor.ID != f.user {
 		t.Fatalf("grant changes = %+v", changed)
 	}
 	var outcomes []string
@@ -339,6 +343,7 @@ func TestHostedMCPCallsRunWithinTheToolsetAndThePersonsRights(t *testing.T) {
 	f.exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, other.user, f.user)
 
 	revoke := map[string]any{"machine": "mcp-host"}
+	f.toolsets()
 	if isError, text := f.call(session, "machine_revoke", revoke); !isError || !strings.Contains(text, `"machines"`) || f.machineState() != "online" {
 		t.Fatalf("removing a machine without the toolset = %v %q (machine %s)", isError, text, f.machineState())
 	}

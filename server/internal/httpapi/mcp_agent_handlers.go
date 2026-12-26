@@ -64,18 +64,6 @@ func mcpBrowserOnly(next http.Handler) http.Handler {
 	})
 }
 
-// hostedToolsets are the toolsets a person can allow: those with a hosted tool that needs a scope of its own.
-func hostedToolsets() []string {
-	var out []string
-	for _, tool := range mcpcatalog.Shared() {
-		if tool.Scope != "" && !slices.Contains(out, tool.Toolset) {
-			out = append(out, tool.Toolset)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
 func mcpClientView(c mcpauth.Client) map[string]any {
 	return map[string]any{"id": c.ID, "client_id": c.ClientID, "client_name": c.ClientName, "connected_at": c.ConnectedAt,
 		"last_used_at": c.LastUsedAt, "write_toolsets": c.WriteToolsets, "write_updated_at": c.WriteUpdatedAt}
@@ -143,7 +131,7 @@ func readWriteToolsets(w http.ResponseWriter, r *http.Request) ([]string, bool) 
 	if !decodeStrictJSON(w, r, &in) {
 		return nil, false
 	}
-	valid := hostedToolsets()
+	valid := mcpauth.HostedToolsets()
 	if in.WriteToolsets == nil || len(*in.WriteToolsets) > len(valid) {
 		writeError(w, r, http.StatusBadRequest, "validation_failed", "write_toolsets must list toolsets: "+strings.Join(valid, ", ")+".")
 		return nil, false

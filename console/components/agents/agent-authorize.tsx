@@ -10,7 +10,7 @@ import { BrandScreen, Outcome } from "@/components/brand-screen"
 import { ErrorMessage } from "@/components/error-reference"
 import { Button } from "@/components/button"
 import { api, ApiError, type Data } from "@/lib/api"
-import { appName, webHost } from "@/lib/mcp-agents"
+import { appName, webHost, writeToolsets } from "@/lib/mcp-agents"
 
 type AgentRequest = Data<"/v1/auth/agent-requests/{request_id}">
 type Answer = Data<"/v1/auth/agent-requests/{request_id}/approve", "post">
@@ -32,7 +32,8 @@ function Request({ path }: { path: string }) {
     // It is answered once: asking again afterwards would only say that it is closed.
     staleTime: Infinity,
   })
-  const [held, setHeld] = useState<string[]>([])
+  // Everything is allowed until the person unticks it.
+  const [held, setHeld] = useState<string[]>(() => writeToolsets.map((set) => set.id))
   const answer = useMutation({
     mutationFn: async (decision: "approve" | "deny") => {
       const { url } = await api<Answer>(`${path}/${decision}`, {
