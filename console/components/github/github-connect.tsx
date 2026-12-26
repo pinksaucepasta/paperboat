@@ -159,9 +159,9 @@ function Connected({
 }) {
   if (team?.error)
     return (
-      <Outcome icon={<XCircleIcon className="size-8 text-white" />} title={`${team.name} is not connected yet`}>
-        Your GitHub account <span className="font-medium text-white">{login}</span> is connected.{" "}
-        <ErrorMessage error={team.error} /> Then use Connect again in Config sync.
+      <Outcome icon={<XCircleIcon className="size-8 text-white" />} title="Not connected yet">
+        Your GitHub account <span className="font-medium text-white">{login}</span> is connected. The team’s repository{" "}
+        {team.name} is not. <ErrorMessage error={team.error} /> Then use Connect again in Config sync.
       </Outcome>
     )
   return (

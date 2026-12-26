@@ -168,8 +168,8 @@ export function Problem({ error, transaction = "" }: { error: Error; transaction
     return (
       <div className="flex w-full flex-col gap-6">
         <Heading
-          title="Sign in with your company’s SSO"
-          text="The team this tunnel is shared with requires it. Use your work email."
+          title="Sign in with SSO"
+          text="The team this tunnel is shared with requires your company’s SSO. Use your work email."
         />
         <Button size="lg" className={brandPrimary} render={<a href={again} />} nativeButton={false}>
           Sign in

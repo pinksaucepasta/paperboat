@@ -328,7 +328,7 @@ try {
   await onward.getByText("The team’s repository acme/dotfiles is connected again.").waitFor()
   await onward.context().close()
   const refused = await open("/github/callback?code=invisible&state=s", "acme", "selfhost-newapp")
-  await refused.getByRole("heading", { name: "acme/server-config is not connected yet" }).waitFor()
+  await refused.getByRole("heading", { name: "Not connected yet" }).waitFor()
   await refused.getByText("GitHub does not give the Paperboat app access to this repository.").waitFor()
   await refused.context().close()
 

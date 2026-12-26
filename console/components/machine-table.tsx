@@ -274,7 +274,7 @@ function machineColumns({
     // A phone has no recipe, address or IP.
     recipeTab && {
       header: "Recipe",
-      className: "hidden w-[16%] md:table-cell",
+      className: "hidden w-[13%] md:table-cell",
       bar: "w-20",
       cell: (machine) =>
         !isPhone(machine) &&
@@ -290,7 +290,7 @@ function machineColumns({
     },
     {
       header: "Address",
-      className: recipeTab ? "hidden w-[30%] md:table-cell xl:w-60" : "hidden w-[36%] md:table-cell xl:w-60",
+      className: recipeTab ? "hidden w-[30%] md:table-cell xl:w-52" : "hidden w-[36%] md:table-cell xl:w-60",
       cellClassName: "text-foreground",
       bar: "w-40",
       cell: (machine) => !isPhone(machine) && <MachineAddressStack machine={machine} />,

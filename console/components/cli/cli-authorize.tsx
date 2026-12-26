@@ -160,7 +160,7 @@ function Pending({
   return (
     <div className="flex flex-col gap-5">
       <Heading
-        title={data.enroll ? "Add this computer to Paperboat?" : "Sign in again?"}
+        title={data.enroll ? "Add this computer?" : "Sign in again?"}
         text={
           <>
             <span className="font-medium text-white">{device}</span>{" "}
