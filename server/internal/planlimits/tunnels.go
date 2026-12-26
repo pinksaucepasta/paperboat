@@ -47,20 +47,15 @@ func scanTunnelLimits(row pgx.Row) (l TunnelLimits, err error) {
 	return l, err
 }
 
-// accountsTunnel is a personal tunnel of the workspace w.
-const accountsTunnel = ` AND t.account_id=w.user_id AND t.owner_team_id IS NULL`
-
 // TunnelLimitsChanged is the next personal workspaces after an account whose tunnels were made to fit other limits, or not
-// completely: Pro ended or came back, an operator's override did, or its traffic moved to or from its own edges. Also one that
-// no longer fits: a machine that is offline makes room (countTunnels), and is back; or a tunnel the plan paused had ended when
-// the others came back, and was extended.
+// completely: Pro ended or came back, an operator's override did, or its traffic moved to or from its own edges. Also one with
+// a tunnel the plan paused that had ended when the others came back, and was extended.
 func TunnelLimitsChanged(ctx context.Context, store *db.DB, after string, limit int) ([]TunnelLimits, error) {
 	rows, err := store.Pool().Query(ctx, tunnelLimitsSQL+` AND w.user_id>$1
  AND (w.tunnel_basis IS DISTINCT FROM b.basis OR w.tunnel_basis_next IS NOT NULL
-  OR CASE WHEN b.pro OR b.own THEN EXISTS(SELECT 1 FROM tunnels t JOIN user_machines m ON m.id=t.created_by_host_id WHERE t.paused_by_plan AND `+standingTunnel+accountsTunnel+`)
-   ELSE (SELECT count(*) FROM `+countTunnels+accountsTunnel+`)>coalesce((b.overrides->>'publications')::bigint,$3)
-    OR (SELECT count(DISTINCT t.id) FROM `+countRawTunnels+accountsTunnel+`)>coalesce((b.overrides->>'raw_tunnels')::bigint,$4) END)
-ORDER BY w.user_id LIMIT $2`, after, limit, limitFor(Publications, Free), rawTunnelLimit(Free, 0))
+  OR (b.pro OR b.own) AND EXISTS(SELECT 1 FROM tunnels t JOIN user_machines m ON m.id=t.created_by_host_id
+   WHERE t.account_id=w.user_id AND t.owner_team_id IS NULL AND t.paused_by_plan AND `+standingTunnel+`))
+ORDER BY w.user_id LIMIT $2`, after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -108,8 +103,7 @@ type TunnelMove struct {
 }
 
 // TunnelMovesTx is what has to change for the account's tunnels to fit the plan; with only, for that tunnel. What runs goes
-// before what the plan paused, and the oldest first. A tunnel a person paused is not looked at, nor one that ended. One whose
-// machine is offline is, although it does not count now: it runs again with its machine. Only Free
+// before what the plan paused, and the oldest first. A tunnel a person paused is not looked at, nor one that ended. Only Free
 // pauses. An on-demand tunnel is never paused: it ends when nobody uses it, and the next one is refused.
 func (l TunnelLimits) TunnelMovesTx(ctx context.Context, tx *db.Tx, plan Plan, only string) ([]TunnelMove, error) {
 	all, raw := l.On(plan)

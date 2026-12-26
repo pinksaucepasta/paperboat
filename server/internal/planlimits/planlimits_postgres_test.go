@@ -162,13 +162,10 @@ func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 	}
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state) VALUES($1,$2,'t',$5,$4,$3,$2,'active')`, "pl_tn_"+x, user, machine, "https://pltn-"+x+".tunnel.example.test", "endpoint_"+uuid.NewString())
 	refused(t, check(t, store, personal, Publications), Free, 2)
-	// Only live counts (user rule): with the machine offline its tunnels serve nothing.
+	// A tunnel that is on counts (user rule): its machine plays no part.
 	exec(`UPDATE paperboat.user_machines SET online=false,state='offline' WHERE id=$1`, machine)
-	if err := check(t, store, personal, Publications); err != nil {
-		t.Fatalf("publications of an offline machine counted: %v", err)
-	}
-	exec(`UPDATE paperboat.user_machines SET online=true,state='online' WHERE id=$1`, machine)
 	refused(t, check(t, store, personal, Publications), Free, 2)
+	exec(`UPDATE paperboat.user_machines SET online=true,state='online' WHERE id=$1`, machine)
 	exec(`UPDATE paperboat.tunnels SET desired_state='deleted',deleted_at=now() WHERE id=$1`, "pl_tn_"+x)
 	if err := check(t, store, personal, Publications); err != nil {
 		t.Fatalf("a deleted tunnel counted: %v", err)
@@ -383,11 +380,9 @@ func TestRawTunnelLimitsPostgres(t *testing.T) {
 	if err := checkRoute(personal, tenth); err != nil {
 		t.Fatalf("a UDP route on a tunnel with TCP was refused at the limit: %v", err)
 	}
-	// Only live ones count: a tunnel of an offline machine serves nothing.
+	// Whether its machine is online plays no part.
 	exec(`UPDATE paperboat.user_machines SET online=false WHERE id=$1`, machine)
-	if err := check(t, store, personal, RawTunnels); err != nil {
-		t.Fatalf("a tunnel of an offline machine counted: %v", err)
-	}
+	refused(t, check(t, store, personal, RawTunnels), Pro, 10)
 	exec(`UPDATE paperboat.user_machines SET online=true WHERE id=$1`, machine)
 	// No change for paid public TCP on a self-hosted edge: Pro at its limit is still allowed there.
 	exec(`INSERT INTO paperboat.selfhost_pool_policies(capability,mode,scope_kind,scope_id,installation_ids) VALUES('tunnel','self-hosted-only','account',$1,'{}')`, user)

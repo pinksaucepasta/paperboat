@@ -67,11 +67,7 @@ func newProWorkspace(t *testing.T, web, tcp int) *proWorkspace {
 	port := 20000 + rand.IntN(8000)
 	for i := range web + tcp {
 		id := fmt.Sprintf("fit_t%02d_%s", i, x)
-		endpoint := testutil.EndpointID(id)
-		if _, err := tunnels.Create(t.Context(), tunnelv1.CreateRecord{OperationID: "op_" + id, TunnelID: id, StableEndpointID: endpoint,
-			StableEndpoint: "https://" + testutil.EndpointLabel(endpoint) + ".tunnels.example.test", AccountID: w.user, Name: fmt.Sprintf("fit-%02d", i), AccessMode: tunnelv1.AccessPublic,
-			Origin: tunnelv1.OriginRequest{Scheme: "http", Address: "127.0.0.1:3000"}, IdempotencyKey: "create:" + id, RequestHash: sha256.Sum256([]byte(id)), ActorID: w.user, AuditActorID: w.machine,
-			ActorType: "host", HostID: w.machine, RequestID: "req_" + id, CorrelationID: "corr_" + id, SourceMachineID: w.machine, AuditEventID: "aud_" + id}); err != nil {
+		if err := w.create(id, fmt.Sprintf("fit-%02d", i)); err != nil {
 			t.Fatal(err)
 		}
 		if i < web {
@@ -83,6 +79,15 @@ func newProWorkspace(t *testing.T, web, tcp int) *proWorkspace {
 		w.tcp = append(w.tcp, id)
 	}
 	return w
+}
+
+func (w *proWorkspace) create(id, name string) error {
+	endpoint := testutil.EndpointID(id)
+	_, err := w.tunnels.Create(w.t.Context(), tunnelv1.CreateRecord{OperationID: "op_" + id, TunnelID: id, StableEndpointID: endpoint,
+		StableEndpoint: "https://" + testutil.EndpointLabel(endpoint) + ".tunnels.example.test", AccountID: w.user, Name: name, AccessMode: tunnelv1.AccessPublic,
+		Origin: tunnelv1.OriginRequest{Scheme: "http", Address: "127.0.0.1:3000"}, IdempotencyKey: "create:" + id, RequestHash: sha256.Sum256([]byte(id)), ActorID: w.user, AuditActorID: w.machine,
+		ActorType: "host", HostID: w.machine, RequestID: "req_" + id, CorrelationID: "corr_" + id, SourceMachineID: w.machine, AuditEventID: "aud_" + id})
+	return err
 }
 
 func (w *proWorkspace) exec(q string, args ...any) {
@@ -408,24 +413,34 @@ func TestEndedTunnelPausedByItsPlanStaysEndedPostgres(t *testing.T) {
 	w.want("extended", w.web, 0, 0)
 }
 
-// Tunnels of a machine that is offline do not count, so others may run meanwhile. When it is back, the oldest go first again.
-func TestTunnelsFitAgainWhenAMachineIsBackPostgres(t *testing.T) {
-	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 2 })
-	w := newProWorkspace(t, 4, 0)
-	w.endPro()
-	w.exec(`UPDATE paperboat.user_machines SET online=false WHERE id=$1`, w.machine)
+// A tunnel counts while it is on: a paused and an ended one beside ten that run take no place, and the machine plays no part.
+func TestOnlyTunnelsThatAreOnCountPostgres(t *testing.T) {
+	w := newProWorkspace(t, 12, 0)
+	if err := w.person(w.web[0], tunnelv1.DesiredPaused); err != nil {
+		t.Fatal(err)
+	}
+	w.exec(`UPDATE paperboat.tunnels SET expires_at=now()-interval '1 second' WHERE id=$1`, w.web[1])
+	w.exec(`UPDATE paperboat.billing_workspaces SET cancel_at_period_end=true,period_end=now()+interval '1 day' WHERE user_id=$1`, w.user)
 	w.fit()
-	w.want("Pro ended while it was offline", w.web[:2], 2, 0)
-	for _, id := range w.web[2:] {
-		if err := w.person(id, tunnelv1.DesiredActive); err != nil {
-			t.Fatal(err)
-		}
+	w.endPro()
+	for _, online := range []bool{true, false, true} {
+		w.exec(`UPDATE paperboat.user_machines SET online=$2,state=CASE WHEN $2 THEN 'online' ELSE 'offline' END WHERE id=$1`, w.machine, online)
+		w.fit()
+		w.want(fmt.Sprintf("ten run, online %v", online), w.web[1:], 0, 1) // the ended one is not touched either
+		refusedAt(t, "resuming an eleventh", w.person(w.web[0], tunnelv1.DesiredActive), planlimits.Publications, 10)
+		refusedAt(t, "a new eleventh", w.create(fmt.Sprintf("fit_new_%d_%s", w.calls, w.x), fmt.Sprintf("new-%d", w.calls)), planlimits.Publications, 10)
+	}
+	if got := w.notices(""); got != "" {
+		t.Fatalf("told although nothing pauses: %q", got)
+	}
+	if err := w.person(w.web[5], tunnelv1.DesiredPaused); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.person(w.web[0], tunnelv1.DesiredActive); err != nil {
+		t.Fatal(err)
 	}
 	w.fit()
-	w.want("offline", w.web, 0, 0)
-	w.exec(`UPDATE paperboat.user_machines SET online=true WHERE id=$1`, w.machine)
-	w.fit()
-	w.want("back", w.web[:2], 2, 0)
+	w.want("another in its place", joined(w.web[:5], w.web[6:]), 0, 1)
 }
 
 // A payment that lands while the warning waits for the tunnels' lock takes the warning back.

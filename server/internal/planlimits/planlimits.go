@@ -440,13 +440,13 @@ func planOf(scope Scope, product string) Plan {
 	}
 }
 
-// What counts, as a FROM clause with its WHERE. Live only (user rule): a tunnel counts while it serves from a live machine. A
-// stopped, expired or deleted one never counts, nor a temporary one whose lease ended, nor one whose machine is offline or
-// revoked.
+// What counts, as a FROM clause with its WHERE. A tunnel counts while it is on (user rule 2026-12-26): a paused, expired or
+// deleted one does not, nor a temporary one whose lease ended, nor one whose machine was removed for good. Whether its machine
+// is online plays no part.
 const (
-	// A tunnel that has not ended, on a machine that has not either: it runs when it is not paused and the machine is online.
+	// A tunnel that has not ended: it is on or paused.
 	standingTunnel = `t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + endpoints.UnlapsedTunnel + ` AND m.revoked_at IS NULL AND m.deleted_at IS NULL`
-	liveTunnel     = `t.desired_state='active' AND m.online AND ` + standingTunnel
+	liveTunnel     = `t.desired_state='active' AND ` + standingTunnel
 	countTunnels   = `tunnels t JOIN user_machines m ON m.id=t.created_by_host_id WHERE ` + liveTunnel
 	// Active tunnels with a public TCP or UDP route.
 	countRawTunnels = `tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id JOIN user_machines m ON m.id=t.created_by_host_id
