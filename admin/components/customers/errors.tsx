@@ -32,7 +32,7 @@ export const errorColumns = (owned?: boolean): Column<Shown>[] => [
           cell: (r: Shown) => (r.owner.id ? <Owner person={r.owner} /> : "Nobody signed in"),
         },
       ]),
-  { header: "Version", className: "hidden w-28 lg:table-cell", cell: (r) => r.release },
+  { header: "Version", className: "hidden w-32 lg:table-cell", cell: (r) => r.release },
   { header: "Times", className: "hidden w-16 sm:table-cell", cell: (r) => r.reports },
   { header: "Last seen", className: "hidden w-36 sm:table-cell", cell: (r) => <Time iso={r.last_seen} relative /> },
 ]
