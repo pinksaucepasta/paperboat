@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -48,45 +47,23 @@ func fileRequest(t *testing.T, root func() (string, error), id, raw string) *htt
 	return response
 }
 
-func TestSharedFileContentTypes(t *testing.T) {
-	files := map[string]string{
-		"page.html": "<script>alert(1)</script>", "notes.md": "# hi", "doc.pdf": "%PDF-1.4", "pic.png": "png",
-		"draw.svg": "<svg/>", "tool.exe": "MZ", "noext": "data", "trail.": "x",
+func TestASharedFileDownloadsWhateverItsKind(t *testing.T) {
+	names := []string{"page.html", "notes.md", "doc.pdf", "pic.png", "draw.svg", "tool.exe", "noext"}
+	if runtime.GOOS != "windows" {
+		names = append(names, "trail.") // saved as "trail_" on every OS; NTFS drops the dot
 	}
-	if runtime.GOOS == "windows" {
-		delete(files, "trail.") // NTFS drops the trailing dot: such a file cannot exist on a Windows host
+	files := map[string]string{}
+	for _, name := range names {
+		files[name] = "data"
 	}
 	root := sharedFileRoot(t, files)
-	cases := []struct {
-		name, contentType, disposition string
-		sandbox                        bool
-	}{
-		{"page.html", "text/html; charset=utf-8", "inline", true},
-		{"notes.md", "text/plain; charset=utf-8", "inline", false},
-		{"doc.pdf", "application/pdf", "inline", false},
-		{"pic.png", "image/png", "inline", false},
-		{"draw.svg", "image/svg+xml", "inline", true},
-		{"tool.exe", "application/octet-stream", "attachment", false},
-		{"noext", "application/octet-stream", "attachment", false},
-		{"trail.", "application/octet-stream", "attachment", false}, // saved as "trail_" on every OS
-	}
-	for _, tc := range cases {
-		if _, ok := files[tc.name]; !ok {
-			continue
+	for _, name := range names {
+		response := fileRequest(t, root, inboxtest.FileID(name), "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+		if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "application/octet-stream" || response.Header.Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("%s: %d %v", name, response.StatusCode, response.Header)
 		}
-		response := fileRequest(t, root, inboxtest.FileID(tc.name), "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
-		if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != tc.contentType {
-			t.Fatalf("%s: status %d type %q", tc.name, response.StatusCode, response.Header.Get("Content-Type"))
-		}
-		if got := response.Header.Get("Content-Disposition"); got != tc.disposition+"; filename*=UTF-8''"+transfername.Portable(tc.name) {
-			t.Fatalf("%s: disposition %q", tc.name, got)
-		}
-		if response.Header.Get("X-Content-Type-Options") != "nosniff" {
-			t.Fatalf("%s: nosniff missing", tc.name)
-		}
-		csp := response.Header.Get("Content-Security-Policy")
-		if tc.sandbox != strings.HasPrefix(csp, "sandbox;") || tc.sandbox && !strings.Contains(csp, "default-src 'none'") {
-			t.Fatalf("%s: CSP %q", tc.name, csp)
+		if got := response.Header.Get("Content-Disposition"); got != "attachment; filename*=UTF-8''"+transfername.Portable(name) {
+			t.Fatalf("%s: disposition %q", name, got)
 		}
 	}
 }

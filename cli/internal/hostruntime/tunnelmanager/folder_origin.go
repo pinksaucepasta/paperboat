@@ -40,8 +40,19 @@ func sharedPath(r *http.Request) (name string, folder, ok bool) {
 	return name, folder, name != "." && fs.ValidPath(name)
 }
 
-// serveSharedFolder serves a shared folder: a page for it and for each folder in it, its files by the rules of a single
-// shared file, and at "?zip" of each page that folder as a zip. sharedfolder says what is in it.
+// wantedZip is what a request for a zip asks for: everything on the page ("?zip", nil), or the entries chosen on it
+// ("?zip=a&zip=b"). False if it asks for no zip.
+func wantedZip(r *http.Request) (chosen []string, ok bool) {
+	if r.URL.RawQuery == "zip" {
+		return nil, true
+	}
+	chosen = r.URL.Query()["zip"]
+	slices.Sort(chosen)
+	return slices.Compact(chosen), len(chosen) > 0
+}
+
+// serveSharedFolder serves a shared folder: a page for it and for each folder in it, its files as downloads, and at
+// "?zip" of each page that folder, or what was chosen on the page, as a zip. sharedfolder says what is in it.
 func serveSharedFolder(w http.ResponseWriter, r *http.Request, folder *os.Root, folderName string) {
 	name, isFolder, ok := sharedPath(r)
 	if !ok {
@@ -61,10 +72,16 @@ func serveSharedItems(w http.ResponseWriter, r *http.Request, root string, ids [
 	}
 	items, err := sharedItems(root, ids)
 	if name == "" {
+		chosen, zip := wantedZip(r)
+		if chosen != nil {
+			items = slices.DeleteFunc(items, func(item inbox.File) bool { return !slices.Contains(chosen, item.Name) })
+		}
 		switch {
 		case err != nil || len(items) == 0:
 			http.Error(w, "These shared files are no longer available.", http.StatusNotFound)
-		case r.URL.RawQuery == "zip":
+		case len(chosen) == 1 && !items[0].Folder:
+			redirectTo(w, items[0].Name)
+		case zip:
 			serveZip(w, r, sharedItemsName, itemSources(root, items)...)
 		default:
 			serveListing(w, r, sharedItemsName, items, len(items))
@@ -147,22 +164,67 @@ func itemSources(root string, items []inbox.File) []sharedfolder.Source {
 // serveInFolder serves the file or folder name inside an open delivered folder, "" for the folder itself.
 func serveInFolder(w http.ResponseWriter, r *http.Request, folder *os.Root, folderName, name string, isFolder bool) {
 	entries, total, folderErr := inbox.FolderEntries(folder, name, sharedFolderLimit)
+	chosen, zip := wantedZip(r)
 	switch {
 	case isFolder && folderErr != nil:
 		http.Error(w, "This shared folder is no longer available.", http.StatusNotFound)
-	case isFolder && r.URL.RawQuery == "zip":
+	case isFolder && chosen != nil:
+		serveChosen(w, r, folder, folderName, name, chosen)
+	case isFolder && zip:
 		base := path.Base(path.Join(folderName, name))
 		serveZip(w, r, base, sharedfolder.Source{Name: base, Folder: func() (*os.Root, error) { return sharedfolder.Sub(folder, cmp.Or(name, ".")) }})
 	case isFolder:
 		serveListing(w, r, path.Base(path.Join(folderName, name)), entries, total)
 	case folderErr == nil:
-		// The page's links are relative, so a folder's address has to end in "/". This one is relative too.
-		w.Header().Set("Location", "./"+url.PathEscape(path.Base(path.Join(folderName, name)))+"/")
-		w.WriteHeader(http.StatusFound)
+		// The page's links are relative, so a folder's address has to end in "/".
+		redirectTo(w, path.Base(path.Join(folderName, name))+"/")
 	default:
 		handle, file, err := inbox.OpenInFolder(folder, name)
 		serveSharedFile(w, r, handle, file, err)
 	}
+}
+
+// redirectTo leads to an entry beside the request's address. It is relative, as the page's links are.
+func redirectTo(w http.ResponseWriter, entry string) {
+	name, slash := strings.CutSuffix(entry, "/")
+	target := "./" + url.PathEscape(name)
+	if slash {
+		target += "/"
+	}
+	w.Header().Set("Location", target)
+	w.WriteHeader(http.StatusFound)
+}
+
+// serveChosen sends the chosen entries of the folder name inside an open delivered folder: one file as itself, anything
+// else as a zip. Each has to be an entry that the folder's page lists.
+func serveChosen(w http.ResponseWriter, r *http.Request, folder *os.Root, folderName, name string, chosen []string) {
+	sources := make([]sharedfolder.Source, 0, len(chosen))
+	for _, entry := range chosen {
+		if entry == "." || !fs.ValidPath(entry) || strings.Contains(entry, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		at := path.Join(name, entry)
+		if _, _, err := inbox.FolderEntries(folder, at, 1); err == nil {
+			sources = append(sources, sharedfolder.Source{Name: entry, Folder: func() (*os.Root, error) { return sharedfolder.Sub(folder, at) }})
+			continue
+		}
+		file, _, err := inbox.OpenInFolder(folder, at)
+		if err != nil {
+			http.Error(w, entry+" is no longer available.", http.StatusNotFound)
+			return
+		}
+		file.Close()
+		if len(chosen) == 1 {
+			redirectTo(w, entry)
+			return
+		}
+		sources = append(sources, sharedfolder.Source{Name: entry, File: func() (*os.File, error) {
+			file, _, err := inbox.OpenInFolder(folder, at)
+			return file, err
+		}})
+	}
+	serveZip(w, r, path.Base(path.Join(folderName, name)), sources...)
 }
 
 // serveListing is the page of one level; total is how many entries it has.
@@ -179,7 +241,8 @@ func serveListing(w http.ResponseWriter, r *http.Request, name string, entries [
 		page.Entries = append(page.Entries, row)
 	}
 	sharedHeaders(w, "text/html; charset=utf-8", "inline", name+".html")
-	w.Header().Set("Content-Security-Policy", errorpage.Policy)
+	// Its one form asks this address for the chosen entries.
+	w.Header().Set("Content-Security-Policy", strings.Replace(errorpage.Policy, "form-action 'none'", "form-action 'self'", 1))
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
 	if err := folderTemplate.Execute(w, page); err != nil {
 		log.Printf("shared folder page ended: %v", err)
@@ -270,10 +333,15 @@ a:focus-visible{outline:2px solid #4275f8;outline-offset:-2px;border-radius:6px}
 main{max-width:56rem;margin:0 auto;padding:32px 24px}
 .head{display:flex;align-items:center;gap:16px;margin-bottom:16px}
 h1{flex:1;min-width:0;margin:0;font-size:20px;line-height:28px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.button{display:inline-flex;flex:none;align-items:center;height:36px;padding:0 14px;border-radius:8px;background:#1d52eb;color:#fff;font-weight:500}
+.button{display:inline-flex;flex:none;align-items:center;height:36px;padding:0 14px;border:0;border-radius:8px;background:#1d52eb;color:#fff;font:inherit;font-weight:500;cursor:pointer}
+button.button,form:has(:checked) a.button{display:none}
+form:has(:checked) button.button{display:inline-flex}
 table{width:100%;border-collapse:collapse;table-layout:fixed}
 td{height:44px;padding:0 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 tr:hover td{background:var(--hover)}
+.pick{width:36px}
+.pick label{display:flex;align-items:center;height:43px;cursor:pointer}
+.pick input{width:16px;height:16px;margin:0;accent-color:#1d52eb;cursor:pointer}
 .icon{width:36px;color:var(--muted)}
 .icon svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
 .name a{display:block;line-height:44px;overflow:hidden;text-overflow:ellipsis}
@@ -285,13 +353,15 @@ tr:hover td{background:var(--hover)}
 /* A phone: the size goes under the name, which gets the width. Download is its icon. The name's link fills the row up to it. */
 @media(max-width:639px){
 table,tbody{display:block}
-tr{display:grid;grid-template:"icon name get" "icon size get"/36px minmax(0,1fr) auto;align-content:center;align-items:center;position:relative;height:56px;border-bottom:1px solid var(--line)}
+tr{display:grid;grid-template:"pick icon name get" "pick icon size get"/36px 36px minmax(0,1fr) auto;align-content:center;align-items:center;position:relative;height:56px;border-bottom:1px solid var(--line)}
 tr:hover{background:var(--hover)}
-td,.size,.get{width:auto;height:auto;border:0}
+td,.pick,.size,.get{width:auto;height:auto;border:0}
+.pick{grid-area:pick}
+.pick label{height:55px}
 .icon{grid-area:icon}
 .name{grid-area:name}
 .name a{line-height:20px}
-.name a::before{content:"";position:absolute;inset:0 44px 0 0}
+.name a::before{content:"";position:absolute;inset:0 44px 0 44px}
 .size{grid-area:size;text-align:left;font-size:12px;line-height:16px}
 .size:empty{display:none}
 .get{grid-area:get;padding:0}
@@ -302,11 +372,13 @@ td,.size,.get{width:auto;height:auto;border:0}
 </style></head><body>
 <div class="brand" role="img" aria-label="Paperboat">` + errorpage.Brand + `</div>
 <main>
-<div class="head"><h1 title="{{.Name}}">{{.Name}}</h1><a class="button" href="./?zip">Download all</a></div>
+<form action="./">
+<div class="head"><h1 title="{{.Name}}">{{.Name}}</h1><a class="button" href="./?zip">Download all</a><button class="button">Download selected</button></div>
 <table><tbody>
-{{if .Up}}<tr><td class="icon">{{template "folder-icon"}}</td><td class="name"><a href="../">Back</a></td><td class="size"></td><td class="get"></td></tr>
-{{end}}{{range .Entries}}<tr><td class="icon">{{if .Folder}}{{template "folder-icon"}}{{else}}<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2h6l4 4v10H4zM10 2v4h4"/></svg>{{end}}</td><td class="name"><a href="{{.URL}}" title="{{.Name}}">{{.Name}}</a></td><td class="size">{{.Size}}</td><td class="get">{{if not .Folder}}<a href="{{.URL}}" download="{{.Name}}" aria-label="Download {{.Name}}"><span>Download</span>{{template "download-icon"}}</a>{{end}}</td></tr>
+{{if .Up}}<tr><td class="pick"></td><td class="icon">{{template "folder-icon"}}</td><td class="name"><a href="../">Back</a></td><td class="size"></td><td class="get"></td></tr>
+{{end}}{{range .Entries}}<tr><td class="pick"><label><input type="checkbox" name="zip" value="{{.Name}}" aria-label="Select {{.Name}}"></label></td><td class="icon">{{if .Folder}}{{template "folder-icon"}}{{else}}<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2h6l4 4v10H4zM10 2v4h4"/></svg>{{end}}</td><td class="name"><a href="{{.URL}}" title="{{.Name}}">{{.Name}}</a></td><td class="size">{{.Size}}</td><td class="get">{{if not .Folder}}<a href="{{.URL}}" download="{{.Name}}" aria-label="Download {{.Name}}"><span>Download</span>{{template "download-icon"}}</a>{{end}}</td></tr>
 {{end}}</tbody></table>
+</form>
 {{if not .Entries}}<p class="note">This folder is empty.</p>{{end}}
 {{if .More}}<p class="note">Only the first {{.Shown}} are shown. Download all has everything.</p>{{end}}
 </main></body></html>

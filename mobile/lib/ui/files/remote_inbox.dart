@@ -900,8 +900,7 @@ class _ShareDialogState extends State<_ShareDialog> {
           ),
           const SizedBox(height: Space.x3),
           Text(
-            '${widget.listed ? 'It opens as a page that lists the files and downloads them all as a zip.' : 'Web pages, Markdown, PDFs and images open in the browser; other files download.'}'
-            ' $_alias serves it while the link lasts.',
+            'Works while $_alias is online.',
             style: text.bodySmall?.copyWith(
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
