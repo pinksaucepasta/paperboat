@@ -147,7 +147,6 @@ func TestPublicationBlockMailsActiveTeamCreatorAndAdminsOnce(t *testing.T) {
 		}{
 			{`DELETE FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE $1`, []any{"publication-blocked:" + host + ":%"}},
 			{`DELETE FROM paperboat.operator_actions WHERE actor_user_id=$1 AND idempotency_key LIKE $2`, []any{actor, "block-team%" + x}},
-			{`DELETE FROM paperboat.audit_events WHERE resource_id=$1`, []any{host}},
 			{`DELETE FROM paperboat.publication_blocks WHERE hostname=$1`, []any{host}},
 			{`DELETE FROM paperboat.endpoint_routes WHERE endpoint_id=$1`, []any{endpoint}},
 			{`DELETE FROM paperboat.endpoints WHERE id=$1`, []any{endpoint}},

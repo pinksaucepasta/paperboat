@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +119,7 @@ func TestTeamMemberIDsWithPermissionOnPostgres(t *testing.T) {
 		"billing.manage":  {ids[0], ids[2]},
 		"audit.stream":    {ids[0], ids[1]},
 	} {
+		slices.Sort(want)
 		if got := recipients(permission); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s recipients = %v, want %v", permission, got, want)
 		}
