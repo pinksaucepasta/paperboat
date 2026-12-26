@@ -42,7 +42,7 @@ and recorded the files. --unlimited lifts the size limit by sending only directl
 two machines or through your own relay, and waits while neither is available; without it your
 account's transfer mode applies. A self-hosted server has no size limit.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb send [path...] [--to <machine>...] [flags]
@@ -73,15 +73,6 @@ pb send [path...] [--to <machine>...] [flags]
       --to stringArray   machine name or ID, tag:<name> for every machine with that tag (tag:<name>+<name>: with all of them), or all; repeat it to send to several
       --unlimited        send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode; a self-hosted server has no size limit)
       --yes              send to more than 10 machines without asking
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

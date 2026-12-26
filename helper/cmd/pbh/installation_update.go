@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -25,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/tufroot"
+	"github.com/spf13/cobra"
 )
 
 // The update of a whole installation is led by its server (server/internal/updates). Every machine that joined asks what to do; a
@@ -290,23 +290,47 @@ func imagesOffered(ctx context.Context, feed releaseFeed, target string) error {
 	return nil
 }
 
-// updateTask does one task of the installation's update (pbh update-task, inside updateUnit).
-func updateTask(ctx context.Context, args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("update-task", flag.ContinueOnError)
-	dir := fs.String("state-dir", defaultState, "installation state directory")
-	id := fs.String("id", "", "the task's id")
-	kind := fs.String("kind", "", "backup or update")
-	target := fs.String("to", "", "release version")
-	shortStop := fs.Bool("short-stop", false, "stop the server before the new one starts")
-	if done, err := parseFlags(fs, args, out); done {
-		return err
+func updateTaskCommandC() *cobra.Command {
+	command := &cobra.Command{
+		Use:    "update-task",
+		Short:  "Run one step of an installation update (started by the service)",
+		Long:   `Run one task of the installation's update inside the update unit, reporting each step to the server. The service starts this for a backup before an update and for the update itself; run pbh update to update this machine by hand instead.`,
+		Hidden: true,
+		Args:   noArgsUsage("unexpected update-task arguments"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, _ := cmd.Flags().GetString("state-dir")
+			id, _ := cmd.Flags().GetString("id")
+			kind, _ := cmd.Flags().GetString("kind")
+			target, _ := cmd.Flags().GetString("to")
+			shortStop, _ := cmd.Flags().GetBool("short-stop")
+			return updateTask(cmd.Context(), updateTaskOptions{dir: dir, id: id, kind: kind, target: target, shortStop: shortStop}, cmd.OutOrStdout())
+		},
 	}
-	if *id == "" || fs.NArg() != 0 || *kind != installation.TaskBackup && *kind != installation.TaskUpdate {
+	command.Flags().String("state-dir", defaultState, "installation state directory")
+	command.Flags().String("id", "", "the task's id")
+	command.Flags().String("kind", "", "backup or update")
+	command.Flags().String("to", "", "release version")
+	command.Flags().Bool("short-stop", false, "stop the server before the new one starts")
+	return command
+}
+
+type updateTaskOptions struct {
+	dir, id, kind, target string
+	shortStop             bool
+}
+
+// updateTask does one task of the installation's update (pbh update-task, inside updateUnit).
+func updateTask(ctx context.Context, o updateTaskOptions, out io.Writer) error {
+	dir, id, kind, target, shortStop := o.dir, o.id, o.kind, o.target, o.shortStop
+	if dir == "" {
+		dir = defaultState
+	}
+	if id == "" || kind != installation.TaskBackup && kind != installation.TaskUpdate {
 		return usage("usage: pbh update-task --id ID --kind backup|update --to VERSION")
 	}
-	say := taskReport(*dir, *id, *target, out)
+	say := taskReport(dir, id, target, out)
 	fail := func(err error) error { say(installation.TaskFailed, err.Error(), supportref.New()); return err }
-	if *kind == installation.TaskBackup {
+	if kind == installation.TaskBackup {
 		say(installation.TaskRunning, "Making a backup.", "")
 		if err := database.RunScheduled(ctx, out, version, []string{"backup", "auto"}); err != nil {
 			return fail(fmt.Errorf("the backup before the update did not work, so nothing was changed: %w", err))
@@ -314,21 +338,21 @@ func updateTask(ctx context.Context, args []string, out io.Writer) error {
 		say(installation.TaskSucceeded, "", "")
 		return nil
 	}
-	unlock, err := beginUpdate(*dir)
+	unlock, err := beginUpdate(dir)
 	if err != nil {
 		return fail(err)
 	}
 	defer unlock()
-	if version == *target { // a try before this one got that far
+	if version == target { // a try before this one got that far
 		say(installation.TaskSucceeded, "", "")
 		return nil
 	}
-	if err := serverMayAsk(*dir, *target, time.Now()); err != nil {
+	if err := serverMayAsk(dir, target, time.Now()); err != nil {
 		return fail(err)
 	}
-	server := containers.ServerInstalled(*dir)
+	server := containers.ServerInstalled(dir)
 	if server {
-		if err := roomNow(ctx, *dir, *shortStop); err != nil {
+		if err := roomNow(ctx, dir, shortStop); err != nil {
 			return fail(err)
 		}
 	}
@@ -336,18 +360,18 @@ func updateTask(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return fail(err)
 	}
-	u := unfinishedUpdate{To: *target, Task: *id, Args: installArgs(*dir), Limit: installReleaseTimeout}
+	u := unfinishedUpdate{To: target, Task: id, Args: installArgs(dir), Limit: installReleaseTimeout}
 	if server {
 		upgrade, err := upgradeFromSettings()
 		if err != nil {
 			return fail(err)
 		}
 		u.Limit += upgrade.Duration()
-		if *shortStop {
+		if shortStop {
 			u.Args = append(u.Args, "--short-stop")
 		}
 	}
-	steps, err := updateStepsFor(feed, *dir, u, say)
+	steps, err := updateStepsFor(feed, dir, u, say)
 	if err != nil {
 		return fail(err)
 	}

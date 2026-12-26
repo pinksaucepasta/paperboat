@@ -136,8 +136,9 @@ once per region; your own relays are listed by name. In mixed pool mode both app
 self-hosted-only mode only the selected self-hosted relays appear, including unavailable
 ones, and Paperboat's regions are never used instead.
 
-STATUS is reported_ready when a signed control-plane observation of one of the region's relays
-is under 15 seconds old; it is not a live connection test. LATENCY is the best connect time this
+STATUS is reported_ready when the control plane lists a relay of the region ready and either
+its signed observation is under 15 seconds old or this machine reached it within the last
+5 minutes; it is not a live connection test. LATENCY is the best connect time this
 machine last measured to the region's relays, as its daemon reported it (measured about every
 15 minutes, shown while under an hour old). It is "-" until a measurement exists. The numbers
 are for display and never choose a path.

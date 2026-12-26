@@ -21,41 +21,20 @@ recording that is not all there, for when the machine is offline.
 On a server without plans the bucket is the server's own storage.
 
 .PP
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
+Global options () apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB--archive\fP[=false]
+\fB--archive\fP
 	read what the bucket holds, also when it is not the whole recording
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for export
 
 .PP
 \fB-o\fP, \fB--output\fP=""
 	file to write; standard output when omitted
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--json\fP[=false]
-	print machine-readable JSON
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

@@ -1,0 +1,44 @@
+.nh
+.TH "PBH-UPDATE-APPLY" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pbh-update-apply - Run an update the dashboard requested (its Update button starts this)
+
+
+.SH SYNOPSIS
+\fBpbh update-apply [flags]\fP
+
+
+.SH DESCRIPTION
+Run the update the dashboard requested for this node, reporting each step to it. The service starts this in
+its own systemd unit; run pbh update to update by hand.
+
+.PP
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for update-apply
+
+.PP
+\fB--request\fP=""
+	update request id
+
+.PP
+\fB--state-dir\fP="/var/lib/paperboat-selfhost"
+	installation state directory
+
+.PP
+\fB--to\fP=""
+	release version
+
+
+.SH EXAMPLE
+.EX
+  pbh update-apply --request REQUEST --to VERSION
+.EE
+
+
+.SH SEE ALSO
+\fBpbh(1)\fP

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -24,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/prompt"
 	"github.com/pinksaucepasta/paperboat/shared/selector"
+	"github.com/spf13/cobra"
 )
 
 // `pbh` without a command asks its questions one at a time and writes the answers into the settings file. With a file in place it
@@ -153,23 +153,34 @@ const (
 	saveOnly  = "save"
 )
 
-// setupCommand is `pbh setup`, and `pbh` without a command. The installer starts it with the proxy of its shell, which setup takes over.
-func setupCommand(ctx context.Context, args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
-	fs.String("proxy-file", "", "a file with the internet proxy to use (the installer passes the one of its shell)")
-	if done, err := parseFlags(fs, args, out); done {
-		return err
+// setupCommandC is `pbh setup`, and plain `pbh` without a command.
+func setupCommandC() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "setup",
+		Short: "Ask what to set up here, or show the settings to change (also plain pbh)",
+		Long: `Ask what this machine becomes: your own Paperboat, one restored from a backup, or a part of one. The answers go into
+/etc/paperboat/paperboat.env. Run it again to go on where you stopped, or to change a line. Needs a terminal and root (it
+re-runs itself with sudo).`,
+		Example: "  pbh setup",
+		Args:    noArgsUsage("unexpected setup arguments"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			proxyFile, _ := cmd.Flags().GetString("proxy-file")
+			return setupRun(cmd.Context(), proxyFile, cmd.OutOrStdout())
+		},
 	}
-	if fs.NArg() != 0 {
-		return usage("unexpected setup arguments")
-	}
+	command.Flags().String("proxy-file", "", "a file with the internet proxy to use (the installer passes the one of its shell)")
+	return command
+}
+
+// setupRun is `pbh setup` once its flags are read. The installer starts it with the proxy of its shell, which setup takes over.
+func setupRun(ctx context.Context, proxyFile string, out io.Writer) error {
 	if !isTerminal(os.Stdin) {
 		return usage("pbh setup asks questions and needs a terminal; without one put the settings into " + settingsPath + " and run pbh apply")
 	}
 	if os.Geteuid() != 0 {
-		return elevated(ctx, append([]string{"setup"}, args...), out)
+		return elevatedHere(ctx, out)
 	}
-	proxy, err := lineProxy(fs)
+	proxy, err := lineProxy(proxyFile)
 	if err != nil {
 		return err
 	}
@@ -192,7 +203,7 @@ func setup(ctx context.Context, out io.Writer) error {
 		}
 		switch what {
 		case "restore":
-			return restoreCommand(ctx, nil, out)
+			return restoreCommand(ctx, restoreOptions{}, out)
 		case "pages":
 			fmt.Fprintln(out, "Open Servers in the admin panel, choose Add server and run its command here.")
 			return nil
@@ -221,7 +232,7 @@ func setup(ctx context.Context, out io.Writer) error {
 		return nil
 	}
 	screen := steps.New(out)
-	err = applyCommand(ctx, nil, screen)
+	err = applyCommand(ctx, applyOptions{src: emptyFlags}, screen)
 	screen.Close(err != nil)
 	return err
 }

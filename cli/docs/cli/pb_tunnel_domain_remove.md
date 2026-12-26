@@ -9,7 +9,7 @@ Stop serving a tunnel at a hostname. The workspace domain and its DNS records st
 Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
 the command needs --yes.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb tunnel domain remove <tunnel> <hostname> [flags]
@@ -30,15 +30,6 @@ pb tunnel domain remove <tunnel> <hostname> [flags]
       --timeout duration   maximum time to wait for operation completion (default 2m0s)
       --wait               wait for the operation to reach a terminal state
       --yes                do not ask for confirmation
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

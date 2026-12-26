@@ -4,10 +4,10 @@ List access keys
 
 ### Synopsis
 
-Lists the access keys of this tunnel: their name, ID, when they were made and when they were last
+List the access keys of this tunnel: their name, ID, when they were made and when they were last
 used. The keys themselves are never shown again; if one is lost, delete it and create another.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb tunnel key list <tunnel> [flags]
@@ -24,15 +24,6 @@ pb tunnel key list <tunnel> [flags]
 ```
   -h, --help   help for list
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

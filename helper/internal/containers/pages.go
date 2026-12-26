@@ -164,6 +164,17 @@ func (m Machine) PageSettings(ctx context.Context, dir string) (map[string]strin
 	return out.Data.Settings, err
 }
 
+// ForgetNode removes the node from the local machine record. The server has
+// no endpoint for a machine to deregister its node (the pages endpoint
+// accepts pages only), so the record is corrected here; the node's record
+// on the server is removed in the console or the admin panel, as pbh
+// uninstall already asks.
+func (m Machine) ForgetNode(dir string) (Machine, error) {
+	gone := func(part installation.Part) bool { return part == installation.Node }
+	m.Parts, m.Taking = slices.DeleteFunc(m.Parts, gone), slices.DeleteFunc(m.Taking, gone)
+	return m, m.save(dir)
+}
+
 // LeavePages tells the server that this machine no longer runs pages.
 func (m Machine) LeavePages(ctx context.Context, dir string, pages []installation.Part) (Machine, error) {
 	if err := m.post(ctx, dir, pagesPath, map[string][]installation.Part{"leave": pages}, &struct{}{}); err != nil {

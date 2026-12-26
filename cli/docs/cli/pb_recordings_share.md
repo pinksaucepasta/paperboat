@@ -17,7 +17,7 @@ The link opens this recording and nothing else of your account. The part after t
 it is made on your computer with your unlocked ENV vault (pb env unlock) and Paperboat never sees
 it, so send the whole link. Viewers see everything shown in the recording and can keep a copy.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb recordings share <recording-id> [flags]
@@ -26,7 +26,7 @@ pb recordings share <recording-id> [flags]
 ### Examples
 
 ```
-  pb recordings share rec_abc123 --allow ana@example.test
+  pb recordings share rec_abc123 --allow ana@example.com
   pb recordings share rec_abc123 --public --ttl 24h
   pb recordings share rec_abc123
 ```
@@ -41,15 +41,6 @@ pb recordings share <recording-id> [flags]
       --ttl duration     how long the link works, such as 24h; 0 for until you stop it (default 168h0m0s)
       --json             print JSON
   -h, --help             help for share
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

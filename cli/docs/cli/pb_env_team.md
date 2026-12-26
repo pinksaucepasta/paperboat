@@ -4,13 +4,9 @@ Share a team's variables: give members the key, replace it, start over
 
 ### Synopsis
 
-Share a team's variables: give members the key, replace it, start over
-
 The owner turns team variables on once with create, then gives each member the key with grant. Set them with pb env set <name> --team.
 
-Values are encrypted on your computer before they are sent; Paperboat stores only the encrypted form, and no command prints a value.
-
-With --json, this command group lists its available commands.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env team [flags]
@@ -20,16 +16,6 @@ pb env team [flags]
 
 ```
   -h, --help   help for team
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

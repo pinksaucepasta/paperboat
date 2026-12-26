@@ -16,15 +16,15 @@ List your variables and who each is set for; values are never printed. --machine
 This needs your variables unlocked (pb env unlock). pb env names lists what commands on this machine receive, without the password.
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for list
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print names as JSON, never values
 
 .PP
@@ -32,25 +32,8 @@ JSON output is supported with --json.
 	one of your machines only
 
 .PP
-\fB--team\fP[=false]
+\fB--team\fP
 	everyone in the active team workspace
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

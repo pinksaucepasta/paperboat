@@ -57,24 +57,36 @@ func TestMistypedCommandLineIsAUsageError(t *testing.T) {
 	for _, args := range cases {
 		name := strings.Join(args[:len(args)-1], " ")
 		code, seen := terminal(t, args...)
-		if want := "pbh: " + name + ": unknown flag --bogus; run pbh " + name + " --help\n"; code != 2 || seen != want {
+		if want := "pbh: --bogus is not a flag of pbh " + name + ". Run `pbh " + name + " --help` to list them.\n"; code != 2 || seen != want {
 			t.Errorf("%v: exit %d, stderr %q, want exit 2 and %q", args, code, seen, want)
+		}
+	}
+	// An unknown command is named before its flags are even looked at, and a
+	// mistyped subcommand word is not echoed when it could be a secret.
+	for args, want := range map[string]string{
+		"pbh bogus --bad":       "pbh: bogus is not a command of pbh. Run `pbh --help` to list them.\n",
+		"pbh logs --lines many": "not valid",
+		"pbh apply ---bad":      "The command arguments are invalid.",
+	} {
+		code, seen := terminal(t, strings.Fields(args)[1:]...)
+		if code != 2 || !strings.Contains(seen, want) || strings.Count(seen, "\n") != 1 {
+			t.Errorf("%s: exit %d, stderr %q, want exit 2 and one line with %q", args, code, seen, want)
 		}
 	}
 	for _, c := range []struct {
 		args []string
 		want string
 	}{
-		{[]string{"logs", "--lines", "many"}, `invalid value "many" for flag -lines`},
-		{[]string{"restart", "--state-dir"}, "flag needs an argument: -state-dir"},
-		{[]string{"install", "--no-service=perhaps"}, `invalid boolean value "perhaps" for -no-service`},
+		{[]string{"logs", "--lines", "many"}, "The value of --lines is not valid. Run `pbh logs --help` for its form."},
+		{[]string{"restart", "--state-dir"}, "--state-dir needs a value. Run `pbh restart --help` for its form."},
+		{[]string{"install", "--no-service=perhaps"}, "The value of --no-service is not valid."},
 		{[]string{"logs", "--lines", "0"}, "--lines must be 1 to"},
 		{[]string{"logs", "relay", "edge"}, "at most one part"},
 		{[]string{"uninstall", "--remove-data"}, "add --yes"},
 		{[]string{"doctor", "extra"}, "unexpected doctor arguments"},
-		{[]string{"status", "--bogus"}, "status accepts no arguments"},
-		{[]string{"--bogus"}, "unknown flag --bogus; run pbh help"},
-		{[]string{"bogus"}, "unknown command; run pbh help"},
+		{[]string{"status", "--bogus"}, "--bogus is not a flag of pbh status."},
+		{[]string{"--bogus"}, "--bogus is not a flag of pbh. Run `pbh --help` to list them."},
+		{[]string{"bogus"}, "bogus is not a command of pbh. Run `pbh --help` to list them."},
 		{nil, "pbh help lists every command"},
 	} {
 		code, seen := terminal(t, c.args...)

@@ -39,7 +39,7 @@ the machine refused or could not start the command; 255 when the connection fail
 command did not run.
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
@@ -51,41 +51,24 @@ JSON output is supported with --json.
 	set a remote environment variable NAME=value (repeatable; each name once)
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for exec
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	emit paperboat.exec-event/v1 JSON Lines
 
 .PP
-\fB--pty\fP[=false]
+\fB--pty\fP
 	allocate a remote terminal sized like this one
 
 .PP
-\fB--record\fP[=false]
+\fB--record\fP
 	record this run (output only, never input)
 
 .PP
 \fB--timeout\fP=0s
 	stop the command after this long, including its start (maximum 24h)
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

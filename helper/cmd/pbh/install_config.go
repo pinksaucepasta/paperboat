@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"net/netip"
 	"os"
@@ -23,7 +22,7 @@ func installationMode(c selfhost.Config) string {
 
 // Upgrades retain the installation owner's settings. Explicit conflicting
 // settings are refused before images or protected state can be changed.
-func existingInstallConfig(dir string, fs *flag.FlagSet) (selfhost.Config, bool, error) {
+func existingInstallConfig(dir string, src flagSource) (selfhost.Config, bool, error) {
 	c, err := selfhost.ReadConfig(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return selfhost.Config{}, false, nil
@@ -36,16 +35,16 @@ func existingInstallConfig(dir string, fs *flag.FlagSet) (selfhost.Config, bool,
 		file   trustFile
 		stored string
 	}{"control-ca": {controlCAFile, c.ControlCA}}
-	fs.Visit(func(f *flag.Flag) {
+	src.visitChanged(func(name, value string) {
 		if err != nil {
 			return
 		}
-		if s, ok := staged[f.Name]; ok {
-			err = matchStoredTrustFile(dir, s.file, f.Name, f.Value.String(), s.stored)
+		if s, ok := staged[name]; ok {
+			err = matchStoredTrustFile(dir, s.file, name, value, s.stored)
 			return
 		}
-		if value, ok := expected[f.Name]; ok && value != f.Value.String() {
-			err = commandError(fmt.Sprintf("existing --%s differs; omit that flag to preserve installation settings", f.Name))
+		if want, ok := expected[name]; ok && want != value {
+			err = commandError(fmt.Sprintf("existing --%s differs; omit that flag to preserve installation settings", name))
 		}
 	})
 	return c, true, err
@@ -53,9 +52,9 @@ func existingInstallConfig(dir string, fs *flag.FlagSet) (selfhost.Config, bool,
 
 // freshInstallConfig is the node that the install line's server wants: both roles, in its region, under its name. What of them runs is
 // chosen in the console or the admin panel.
-func freshInstallConfig(ctx context.Context, fs *flag.FlagSet, target containers.JoinTarget) (selfhost.Config, error) {
+func freshInstallConfig(ctx context.Context, src flagSource, target containers.JoinTarget) (selfhost.Config, error) {
 	named := target.Node != nil && target.Node.EndpointHost != ""
-	host := fs.Lookup("endpoint-host").Value.String()
+	host := src.flagValue("endpoint-host")
 	if host == "" {
 		network := "tcp"
 		if named {
@@ -69,7 +68,7 @@ func freshInstallConfig(ctx context.Context, fs *flag.FlagSet, target containers
 	if ip, err := netip.ParseAddr(host); named && (err != nil || !ip.Is4()) {
 		return selfhost.Config{}, commandError("--endpoint-host must be this machine's public IPv4 address: the install command gives the node its name")
 	}
-	c := selfhost.Config{Name: target.Name, EndpointHost: host, Listen: fs.Lookup("claim-listen").Value.String(), BrowserAccess: true}
+	c := selfhost.Config{Name: target.Name, EndpointHost: host, Listen: src.flagValue("claim-listen"), BrowserAccess: true}
 	if target.Node != nil {
 		c.TunnelDomain, c.RuntimeDomain = target.Node.TunnelDomain, target.Node.RuntimeDomain
 	}

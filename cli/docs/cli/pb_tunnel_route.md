@@ -8,7 +8,7 @@ List, add, update or remove the routes of a tunnel. A route ties a protocol, a m
 (a hostname and an optional path prefix) and an origin together, and a tunnel can have several.
 Each change may return an operation that is still connecting; see pb tunnel status.
 
-With --json, this command group lists its available commands.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb tunnel route [flags]
@@ -25,16 +25,6 @@ pb tunnel route [flags]
 
 ```
   -h, --help   help for route
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

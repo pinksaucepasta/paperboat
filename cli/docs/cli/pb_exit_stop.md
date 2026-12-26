@@ -7,7 +7,7 @@ Stop offering a machine as an exit node
 Machine managers only. Withdraw the machine's offer as an exit node: what the people using it as
 their exit node send through it is blocked at once, until they run pb exit off. The machine itself is not touched, and you can offer it again later.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb exit stop <machine> [flags]
@@ -24,15 +24,6 @@ pb exit stop <machine> [flags]
 ```
   -h, --help   help for stop
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

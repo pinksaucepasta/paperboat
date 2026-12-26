@@ -13,7 +13,7 @@ recording that is not all there, for when the machine is offline.
 
 On a server without plans the bucket is the server's own storage.
 
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
+Global options () apply to this command too; see pb(1).
 
 ```
 pb recordings export <recording-id> [flags]
@@ -32,16 +32,6 @@ pb recordings export <recording-id> [flags]
       --archive         read what the bucket holds, also when it is not the whole recording
   -h, --help            help for export
   -o, --output string   file to write; standard output when omitted
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

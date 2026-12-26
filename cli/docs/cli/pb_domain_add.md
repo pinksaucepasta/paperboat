@@ -13,7 +13,7 @@ With --for private the domain names your machines: homelab.home.example.com, 300
 and the services on them open on every computer and phone of the workspace, and nowhere else. A workspace has
 one such domain, and nothing has to be set up on the computers.
 
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 ```
 pb domain add <domain> [flags]
@@ -33,15 +33,6 @@ pb domain add <domain> [flags]
       --for string   what the domain is for: tunnels (public) or private (your machines, only on your computers and phones) (default "tunnels")
   -h, --help         help for add
       --json         print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

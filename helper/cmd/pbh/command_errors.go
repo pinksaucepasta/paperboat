@@ -3,13 +3,11 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"slices"
-	"strings"
 )
 
 // usageExitCode is what a mistyped command line exits with, as pb does.
@@ -42,9 +40,18 @@ var debug bool
 
 const noTelemetryFlag = "--no-telemetry"
 
-// takeFlag takes a flag every command has out of a command line, wherever it stands.
+// takeFlag takes a flag every command has out of a command line, wherever
+// it stands before a "--" (after it, words are arguments, not flags).
 func takeFlag(args []string, name string) (rest []string, found bool) {
-	rest = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == name })
+	end := len(args)
+	for i, arg := range args {
+		if arg == "--" {
+			end = i
+			break
+		}
+	}
+	rest = slices.DeleteFunc(slices.Clone(args[:end]), func(arg string) bool { return arg == name })
+	rest = append(rest, args[end:]...)
 	return rest, len(rest) != len(args)
 }
 
@@ -56,25 +63,6 @@ func (e usageError) Error() string { return e.message.Error() }
 func (e usageError) Unwrap() error { return e.message }
 
 func usage(message string) error { return usageError{commandError(message)} }
-
-// parseFlags parses a command's flags. done means the command stops here: --help was printed, or err says what is
-// wrong with the command line.
-func parseFlags(fs *flag.FlagSet, args []string, out io.Writer) (done bool, err error) {
-	fs.SetOutput(io.Discard)
-	err = fs.Parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		printHelp(out, fs.Name(), fs)
-		return true, nil
-	}
-	if err != nil {
-		message := err.Error()
-		if name, ok := strings.CutPrefix(message, "flag provided but not defined: -"); ok {
-			message = "unknown flag --" + name
-		}
-		return true, usage(fmt.Sprintf("%s: %s; run pbh %s --help", fs.Name(), message, fs.Name()))
-	}
-	return false, nil
-}
 
 // serviceCommand reports whether systemd runs this command, so its stderr is the journal: the log that keeps the
 // structured diagnostic records. Every other command writes to the operator's terminal.

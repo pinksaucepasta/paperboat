@@ -15,19 +15,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
-func TestSplitComponentFindsThePartAmongFlags(t *testing.T) {
-	component, rest, err := splitComponent([]string{"--follow", "edge", "--since", "10m"})
-	if err != nil || component != "edge" || strings.Join(rest, " ") != "--follow --since 10m" {
-		t.Fatalf("got %q %q %v", component, rest, err)
-	}
-	if component, rest, err = splitComponent(nil); err != nil || component != "" || len(rest) != 0 {
-		t.Fatalf("no component: %q %q %v", component, rest, err)
-	}
-	if _, _, err = splitComponent([]string{"relay", "edge"}); err == nil {
-		t.Fatal("two components were accepted")
-	}
-}
-
 // Bad arguments are refused before sudo, Docker or the installation are touched.
 func TestEverydayCommandsRefuseBadArgumentsBeforeAnyChange(t *testing.T) {
 	for _, args := range [][]string{
@@ -107,7 +94,7 @@ func TestAServerOnlyMachineIsCheckedAndReadPartByPart(t *testing.T) {
 	lookupHost = func(context.Context, string) ([]string, error) { return []string{"203.0.113.7"}, nil }
 	t.Cleanup(func() { lookupHost = net.DefaultResolver.LookupHost })
 	var out bytes.Buffer
-	err = doctor(t.Context(), []string{"--state-dir", dir}, &out)
+	err = doctor(t.Context(), dir, &out)
 	if err == nil || !strings.Contains(err.Error(), "1 problem") {
 		t.Fatalf("err %v\n%s", err, out.String())
 	}

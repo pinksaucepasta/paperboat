@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 	"strconv"
 	"strings"
@@ -10,31 +9,41 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
+	"github.com/spf13/cobra"
 )
 
 // The rollout of a new server beside the serving one (containers.UpgradeRequest) is tuned by these flags; each
 // defaults to its line in the settings file, then to containers.DefaultUpgrade.
-func addUpgradeFlags(fs *flag.FlagSet) {
-	fs.String("hold", "", "how long each traffic step of an upgrade lasts before the next (default "+containers.DefaultUpgrade.Hold.String()+"; "+installation.UpgradeHold+")")
-	fs.String("steps", "", "the traffic steps of an upgrade, percent of new clients, such as 5,25,50; 100% always follows (default 5,25,50; "+installation.UpgradeSteps+")")
-	fs.Bool("force", false, "upgrade without traffic steps: the new server takes every request as soon as it is ready")
-	fs.Bool("short-stop", false, "stop the server before the new one starts, on a machine without room for two; the old one comes back if the new one fails")
-	fs.Bool("schema-skew-ok", false, "a schema-skew check passed for going back to this older server on the database's newer schema")
+func addUpgradeFlagsC(command *cobra.Command) {
+	command.Flags().String("hold", "", "how long each traffic step of an upgrade lasts before the next (default "+containers.DefaultUpgrade.Hold.String()+"; "+installation.UpgradeHold+")")
+	command.Flags().String("steps", "", "the traffic steps of an upgrade, percent of new clients, such as 5,25,50; 100% always follows (default 5,25,50; "+installation.UpgradeSteps+")")
+	command.Flags().Bool("force", false, "upgrade without traffic steps: the new server takes every request as soon as it is ready")
+	command.Flags().Bool("short-stop", false, "stop the server before the new one starts, on a machine without room for two; the old one comes back if the new one fails")
+	command.Flags().Bool("schema-skew-ok", false, "a schema-skew check passed for going back to this older server on the database's newer schema")
 }
 
 // upgradeFromFlags is the rollout install asks for.
-func upgradeFromFlags(fs *flag.FlagSet, setting func(string) string) (containers.UpgradeRequest, error) {
+func upgradeFromFlags(src flagSource, setting func(string) string) (containers.UpgradeRequest, error) {
+	return upgradeRequest(src.flagValue("hold"), src.flagValue("steps"), src.flagValue("force") == "true", src.flagValue("short-stop") == "true", setting)
+}
+
+// upgradeFromSettings is the rollout the settings file asks for.
+func upgradeFromSettings() (containers.UpgradeRequest, error) {
+	return upgradeRequest("", "", false, false, pbhSetting)
+}
+
+func upgradeRequest(hold, steps string, force, shortStop bool, setting func(string) string) (containers.UpgradeRequest, error) {
 	r := containers.DefaultUpgrade
-	r.Force = fs.Lookup("force").Value.String() == "true"
-	r.Stop = fs.Lookup("short-stop").Value.String() == "true"
-	if hold := flagOr(fs, "hold", setting(installation.UpgradeHold)); hold != "" {
+	r.Force = force
+	r.Stop = shortStop
+	if hold = firstNonEmpty(strings.TrimSpace(hold), strings.TrimSpace(setting(installation.UpgradeHold))); hold != "" {
 		d, err := time.ParseDuration(hold)
 		if err != nil {
 			return r, usage("--hold takes a duration such as 2m or 30m")
 		}
 		r.Hold = d
 	}
-	if steps := flagOr(fs, "steps", setting(installation.UpgradeSteps)); steps != "" {
+	if steps = firstNonEmpty(strings.TrimSpace(steps), strings.TrimSpace(setting(installation.UpgradeSteps))); steps != "" {
 		r.Steps = nil
 		for _, part := range strings.Split(steps, ",") {
 			share, err := strconv.Atoi(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(part), "%")))
@@ -50,18 +59,11 @@ func upgradeFromFlags(fs *flag.FlagSet, setting func(string) string) (containers
 	return r, nil
 }
 
-// upgradeFromSettings is the rollout the settings file asks for.
-func upgradeFromSettings() (containers.UpgradeRequest, error) {
-	fs := flag.NewFlagSet("upgrade", flag.ContinueOnError)
-	addUpgradeFlags(fs)
-	return upgradeFromFlags(fs, pbhSetting)
-}
-
-func flagOr(fs *flag.FlagSet, name, otherwise string) string {
-	if value := strings.TrimSpace(fs.Lookup(name).Value.String()); value != "" {
+func firstNonEmpty(value, otherwise string) string {
+	if value != "" {
 		return value
 	}
-	return strings.TrimSpace(otherwise)
+	return otherwise
 }
 
 // rollbackAllowed tells whether a server that knows the schema up to next.Image may serve a database at next.Database:

@@ -46,11 +46,10 @@ public one without pb; a --private TCP tunnel is opened with pb access tunnel. A
 as DNS on port 53 or Memcached, are often abused to flood other people: pb asks once before it shares
 one, and --yes answers it.
 
-A tunnel is public unless your workspace's policy sets another default (default_access). On the
-Free plan a public tunnel is open only to you and the people you add, who sign in. --public,
---private (only you) and --team (teammates you grant) choose for this
-tunnel, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
-link stays up; without it the tunnel stays until you delete it, and pb tunnel extend moves the end later.
+The tunnel is public unless the workspace policy sets another default (default_access); on the
+Free plan a public tunnel is open only to you and the people you add, who sign in.
+--ttl sets how long the link stays up; without it the tunnel stays until you delete it, and
+pb tunnel extend moves the end later.
 --subdomain chooses the name a web address starts with; without it the address is random. --domain
 serves a web app at a name under your own verified domain too. A TCP or UDP tunnel has one address: its
 region and a port, or on your own edges your domain's name for the region, else the server's IP address.
@@ -134,8 +133,8 @@ until interrupted.`,
   pb tunnel status web --json`},
 	"pb tunnel doctor": {
 		Long: `Diagnose where a tunnel is failing: placement, the machine's connection, the edge and the
-origin. --bundle prints a preview of a bounded support bundle for the absolute path you give,
-and writes nothing; add --write-bundle to write exactly the previewed bundle. --bundle-max-bytes
+origin. --bundle shows a bounded support bundle for the absolute path you give and writes
+nothing; add --write-bundle to write the bundle exactly as shown. --bundle-max-bytes
 bounds its size (64KiB to 8MiB, default 2MiB).`,
 		Example: `
   pb tunnel doctor web
@@ -337,13 +336,13 @@ a browser. Paperboat removes both before your app sees the request.`,
   pb tunnel key create web "deploy hook"
   pb tunnel key list web
   pb tunnel key delete web "deploy hook"`},
-	"pb tunnel key list": {Long: `Lists the access keys of this tunnel: their name, ID, when they were made and when they were last
+	"pb tunnel key list": {Long: `List the access keys of this tunnel: their name, ID, when they were made and when they were last
 used. The keys themselves are never shown again; if one is lost, delete it and create another.`, Example: `
   pb tunnel key list web`},
-	"pb tunnel key create": {Long: `Creates an access key for this tunnel and prints it once, with a ready curl line and a webhook link that
+	"pb tunnel key create": {Long: `Create an access key for this tunnel and print it once, with a ready curl line and a webhook link that
 carries the key. Copy it now: only a hash is stored. The key works until you delete it.`, Example: `
   pb tunnel key create web "deploy hook"`},
-	"pb tunnel key delete": {Long: `Deletes an access key of this tunnel, by its name or ID, after asking. Within 10 seconds,
+	"pb tunnel key delete": {Long: `Delete an access key of this tunnel, by its name or ID, after asking. Within 10 seconds,
 requests and WebSockets that use the key end and new ones are refused.`, Example: `
   pb tunnel key delete web "deploy hook"`},
 	"pb tunnel ip-rules": {Example: `

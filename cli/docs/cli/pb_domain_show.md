@@ -8,7 +8,7 @@ Show one domain: its DNS records, verification state, certificate state and expi
 for a failed check, and the tunnels that use it. Name it by hostname or ID; case
 and a trailing dot are ignored.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb domain show <domain> [flags]
@@ -26,15 +26,6 @@ pb domain show <domain> [flags]
 ```
   -h, --help   help for show
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

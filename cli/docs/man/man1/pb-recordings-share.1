@@ -26,15 +26,15 @@ it is made on your computer with your unlocked ENV vault (pb env unlock) and Pap
 it, so send the whole link. Viewers see everything shown in the recording and can keep a copy.
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB--public\fP[=false]
+\fB--public\fP
 	let anyone with the link open it
 
 .PP
-\fB--team\fP[=false]
+\fB--team\fP
 	let the members of the recording's team open it, after signing in
 
 .PP
@@ -50,34 +50,17 @@ JSON output is supported with --json.
 	how long the link works, such as 24h; 0 for until you stop it
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for share
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE
 .EX
-  pb recordings share rec_abc123 --allow ana@example.test
+  pb recordings share rec_abc123 --allow ana@example.com
   pb recordings share rec_abc123 --public --ttl 24h
   pb recordings share rec_abc123
 .EE

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -13,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/spf13/cobra"
 )
 
 // The install line of the console, or of the admin panel for a node for everyone, carries a join token (install.sh takes it from its environment, pbh from a file): the machine is added to the region the
@@ -22,21 +22,15 @@ const joinPatience = 10 * time.Minute // for a firewall that is being opened; th
 
 var joinRetry = 10 * time.Second
 
-func addJoinFlags(fs *flag.FlagSet) {
-	fs.String("api", "", "address of the Paperboat server that made the install command")
-	fs.String("join-file", "", "file with the install command's join token; the installer writes it")
-	fs.String("proxy-file", "", "file with this network's internet proxy, such as http://proxy.example.com:3128; the installer writes it, and pbh keeps it in the settings file")
+func addJoinFlagsC(command *cobra.Command) {
+	command.Flags().String("api", "", "address of the Paperboat server that made the install command")
+	command.Flags().String("join-file", "", "file with the install command's join token; the installer writes it")
+	command.Flags().String("proxy-file", "", "file with this network's internet proxy, such as http://proxy.example.test:3128; the installer writes it (pbh install saves it in the settings file)")
 }
 
 // joinLine is the --api and the token of an install line, both empty without one.
-func joinLine(fs *flag.FlagSet) (api, token string, err error) {
-	value := func(name string) string {
-		if f := fs.Lookup(name); f != nil {
-			return f.Value.String()
-		}
-		return ""
-	}
-	api, path := value("api"), value("join-file")
+func joinLine(src flagSource) (api, token string, err error) {
+	api, path := src.flagValue("api"), src.flagValue("join-file")
 	if api == "" && path == "" {
 		return "", "", nil
 	}
@@ -51,15 +45,12 @@ func joinLine(fs *flag.FlagSet) (api, token string, err error) {
 }
 
 // joinerFromFlags is nil without a join token.
-func joinerFromFlags(fs *flag.FlagSet) (*containers.Joiner, error) {
-	api, token, err := joinLine(fs)
+func joinerFromFlags(src flagSource) (*containers.Joiner, error) {
+	api, token, err := joinLine(src)
 	if err != nil || api == "" {
 		return nil, err
 	}
-	ca := ""
-	if f := fs.Lookup("control-ca"); f != nil {
-		ca = f.Value.String()
-	}
+	ca := src.flagValue("control-ca")
 	joiner, err := containers.NewJoiner(api, token, ca)
 	if err != nil {
 		return nil, withMessage("the install command is incomplete; copy it again", err)
@@ -94,7 +85,7 @@ func checkJoin(ctx context.Context, joiner *containers.Joiner, dir string) error
 
 // prepareJoin asks where the server goes. An earlier try with the same line keeps its identity, one that was meant for something else is
 // dropped. A machine that is a node already is added to the workspace of the line too, and upgraded.
-func prepareJoin(ctx context.Context, joiner *containers.Joiner, fs *flag.FlagSet, dir string) (target containers.JoinTarget, err error) {
+func prepareJoin(ctx context.Context, joiner *containers.Joiner, src flagSource, dir string) (target containers.JoinTarget, err error) {
 	added, err := selfhost.RuntimeReady(dir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return target, err
@@ -105,7 +96,7 @@ func prepareJoin(ctx context.Context, joiner *containers.Joiner, fs *flag.FlagSe
 	if target, err = joiner.Target(ctx); err != nil {
 		return target, joinError(err)
 	}
-	c, existing, err := existingInstallConfig(dir, fs)
+	c, existing, err := existingInstallConfig(dir, src)
 	if err != nil && !existing {
 		return target, err // it could not be read, which says nothing about what it is for
 	}
