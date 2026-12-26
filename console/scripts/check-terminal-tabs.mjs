@@ -110,7 +110,7 @@ async function run(name, options) {
     await arrow.click()
     await machines.first().waitFor()
     const rows = await machines.evaluateAll((list) =>
-      list.map((row) => [row.textContent.match(/^[a-z-]+/)[0], row.ariaDisabled === "true"]),
+      list.map((row) => [row.querySelector("span[title]").title, row.ariaDisabled === "true"]),
     )
     await shot("machines")
     return (

@@ -1,18 +1,14 @@
 "use client"
 
-import {
-  CaretDownIcon,
-  PlusIcon,
-  SquareSplitHorizontalIcon,
-  SquareSplitVerticalIcon,
-  XIcon,
-} from "@phosphor-icons/react"
+import { PlusIcon, SquareSplitHorizontalIcon, SquareSplitVerticalIcon, XIcon } from "@phosphor-icons/react"
 import { useRef, useState } from "react"
-import type { Machine } from "@/lib/api"
+import { useMachines, type Machine } from "@/lib/api"
 import { terminalLabel, useShown } from "@/lib/terminal/details"
 import { shortcutNames, type Direction } from "@/lib/terminal/panes"
 import { cn } from "@/lib/utils"
-import { MachineMenuContent } from "@/components/terminal/new-terminal"
+import { MachineOptionLabel } from "@/components/machine-status"
+import type { DragSource } from "@/components/terminal/drag"
+import { canHostTerminal, MachineCaret } from "@/components/terminal/new-terminal"
 import type { Target } from "@/components/terminal/pane-state"
 import { chipId, panelId } from "@/components/terminal/use-terminals"
 import { Button } from "@/components/button"
@@ -22,9 +18,11 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/context-menu"
-import { Popover, PopoverTrigger } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 /** A finger held this long on "+" opens the machine menu, like a right click. */
@@ -46,8 +44,15 @@ export function TabChip({
   onCloseOthers,
   onNew,
   splits,
+  splitsHere,
   onSplit,
   onNextPane,
+  onToTab,
+  onMoveInto,
+  onMoveLeft,
+  onMoveRight,
+  drag,
+  over,
   onStep,
 }: {
   tabKey: string
@@ -61,11 +66,21 @@ export function TabChip({
   onClose: (focus: "tab" | "terminal") => void
   onCloseOthers: () => void
   onNew?: () => void
-  /** The menu offers panes; not on a phone. */
+  /** The menu offers panes and moving; not on a phone, which has no dragging either. */
   splits: boolean
-  onSplit?: (direction: Direction) => void
+  /** A terminal can start on this tab's machine. */
+  splitsHere: boolean
+  onSplit: (direction: Direction, on?: Target) => void
   /** Only when the tab has several panes. */
   onNextPane?: () => void
+  onToTab?: () => void
+  /** Only when another tab is shown: this one's panes beside that tab's pane with the keyboard. */
+  onMoveInto?: (side: "right" | "down") => void
+  onMoveLeft?: () => void
+  onMoveRight?: () => void
+  drag?: DragSource
+  /** What a drag held over the chip does. */
+  over?: Pick<React.HTMLAttributes<HTMLElement>, "onDragOver" | "onDragLeave">
   onStep: (to: 1 | -1 | "first" | "last") => void
 }) {
   const steps: Record<string, 1 | -1 | "first" | "last"> = { ArrowRight: 1, ArrowLeft: -1, Home: "first", End: "last" }
@@ -82,6 +97,8 @@ export function TabChip({
     <ContextMenu>
       <ContextMenuTrigger
         role="presentation"
+        {...drag}
+        {...over}
         className={cn(
           "flex h-7 w-44 shrink-0 items-center rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground sm:w-56",
           selected && "bg-accent text-foreground",
@@ -139,21 +156,59 @@ export function TabChip({
         {splits && (
           <>
             <ContextMenuSeparator />
-            <ContextMenuItem disabled={!onSplit} onClick={onSplit && choose(() => onSplit("row"))}>
-              <SquareSplitHorizontalIcon />
-              Split right
-              {hint(names.row)}
-            </ContextMenuItem>
-            <ContextMenuItem disabled={!onSplit} onClick={onSplit && choose(() => onSplit("column"))}>
-              <SquareSplitVerticalIcon />
-              Split down
-              {hint(names.column)}
-            </ContextMenuItem>
+            {(["row", "column"] as const).map((direction) => (
+              <ContextMenuSub key={direction}>
+                <ContextMenuSubTrigger>
+                  {direction === "row" ? <SquareSplitHorizontalIcon /> : <SquareSplitVerticalIcon />}
+                  {direction === "row" ? "Split right" : "Split down"}
+                </ContextMenuSubTrigger>
+                <ContextMenuSubContent className="max-w-72">
+                  <ContextMenuItem disabled={!splitsHere} onClick={choose(() => onSplit(direction))}>
+                    On this machine
+                    {hint(names[direction])}
+                  </ContextMenuItem>
+                  <SplitMachines
+                    current={machine?.id}
+                    onChoose={(on) => choose(() => onSplit(direction, { id: on.id, name: on.alias }))()}
+                  />
+                </ContextMenuSubContent>
+              </ContextMenuSub>
+            ))}
             {onNextPane && (
               <ContextMenuItem inset onClick={choose(onNextPane)}>
                 Next pane
                 {hint(names.move)}
               </ContextMenuItem>
+            )}
+            {onToTab && (
+              <ContextMenuItem inset onClick={choose(onToTab)}>
+                Move pane to new tab
+              </ContextMenuItem>
+            )}
+            {onMoveInto && (
+              <ContextMenuSub>
+                <ContextMenuSubTrigger inset>Move into split</ContextMenuSubTrigger>
+                <ContextMenuSubContent>
+                  <ContextMenuItem onClick={choose(() => onMoveInto("right"))}>
+                    <SquareSplitHorizontalIcon />
+                    Right
+                  </ContextMenuItem>
+                  <ContextMenuItem onClick={choose(() => onMoveInto("down"))}>
+                    <SquareSplitVerticalIcon />
+                    Down
+                  </ContextMenuItem>
+                </ContextMenuSubContent>
+              </ContextMenuSub>
+            )}
+            {(onMoveLeft || onMoveRight) && (
+              <>
+                <ContextMenuItem inset disabled={!onMoveLeft} onClick={onMoveLeft && choose(onMoveLeft)}>
+                  Move tab left
+                </ContextMenuItem>
+                <ContextMenuItem inset disabled={!onMoveRight} onClick={onMoveRight && choose(onMoveRight)}>
+                  Move tab right
+                </ContextMenuItem>
+              </>
             )}
           </>
         )}
@@ -170,6 +225,30 @@ export function TabChip({
   )
 }
 
+/** The other machines a split can open on; the list is read when its menu opens. */
+function SplitMachines({ current, onChoose }: { current?: string; onChoose: (machine: Machine) => void }) {
+  const machines = useMachines(true)
+  const others = (machines.data ?? []).filter((machine) => machine.id !== current)
+  if (!others.length) return null
+  return (
+    <>
+      <ContextMenuSeparator />
+      {[...others]
+        .sort((a, b) => Number(canHostTerminal(b)) - Number(canHostTerminal(a)))
+        .map((machine) => (
+          <ContextMenuItem
+            key={machine.id}
+            className="gap-2"
+            disabled={!canHostTerminal(machine)}
+            onClick={() => onChoose(machine)}
+          >
+            <MachineOptionLabel machine={machine} />
+          </ContextMenuItem>
+        ))}
+    </>
+  )
+}
+
 /** "+" for the shown terminal's machine, and the menu of all machines beside it. */
 export function NewTab({
   here,
@@ -182,7 +261,6 @@ export function NewTab({
   onNew: (machine: Target) => void
 }) {
   const [open, setOpen] = useState(false)
-  const chosen = useRef(false)
   const press = useRef<{ timer: number; held: boolean }>({ timer: 0, held: false })
   const endPress = (event: React.TouchEvent) => {
     window.clearTimeout(press.current.timer)
@@ -193,68 +271,46 @@ export function NewTab({
   const label = blocked || !here ? "New terminal" : `New terminal on ${here.name || "this machine"}`
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <div className="flex shrink-0 items-center">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                size="icon-lg"
-                variant="ghost"
-                aria-label="New terminal"
-                className="touch-manipulation text-muted-foreground select-none hover:text-foreground"
-                onClick={() => (blocked || !here ? setOpen(true) : onNew(here))}
-                onContextMenu={(event) => {
-                  event.preventDefault()
-                  setOpen(true)
-                }}
-                onTouchStart={() => {
-                  press.current = {
-                    held: false,
-                    timer: window.setTimeout(() => {
-                      press.current.held = true
-                      setOpen(true)
-                    }, longPressMs),
-                  }
-                }}
-                onTouchMove={() => window.clearTimeout(press.current.timer)}
-                onTouchEnd={endPress}
-                onTouchCancel={endPress}
-              />
-            }
-          >
-            <PlusIcon />
-          </TooltipTrigger>
-          <TooltipContent side="bottom">{label}</TooltipContent>
-        </Tooltip>
-        <PopoverTrigger
+    <div className="flex shrink-0 items-center">
+      <Tooltip>
+        <TooltipTrigger
           render={
             <Button
               size="icon-lg"
               variant="ghost"
-              aria-label="Choose a machine"
-              className="w-5 text-muted-foreground hover:text-foreground"
+              aria-label="New terminal"
+              className="touch-manipulation text-muted-foreground select-none hover:text-foreground"
+              onClick={() => (blocked || !here ? setOpen(true) : onNew(here))}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                setOpen(true)
+              }}
+              onTouchStart={() => {
+                press.current = {
+                  held: false,
+                  timer: window.setTimeout(() => {
+                    press.current.held = true
+                    setOpen(true)
+                  }, longPressMs),
+                }
+              }}
+              onTouchMove={() => window.clearTimeout(press.current.timer)}
+              onTouchEnd={endPress}
+              onTouchCancel={endPress}
             />
           }
         >
-          <CaretDownIcon className="size-3" />
-        </PopoverTrigger>
-      </div>
-      <MachineMenuContent
-        open={open}
+          <PlusIcon />
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{label}</TooltipContent>
+      </Tooltip>
+      <MachineCaret
+        label="Choose a machine"
         current={here?.id}
-        // The new terminal takes the focus; leaving the menu returns it to the arrow.
-        finalFocus={() => {
-          const acted = chosen.current
-          chosen.current = false
-          return !acted
-        }}
-        onChoose={(choice: Machine) => {
-          chosen.current = true
-          setOpen(false)
-          onNew({ id: choice.id, name: choice.alias })
-        }}
+        open={open}
+        onOpenChange={setOpen}
+        onChoose={(choice) => onNew({ id: choice.id, name: choice.alias })}
       />
-    </Popover>
+    </div>
   )
 }

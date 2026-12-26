@@ -2,7 +2,7 @@
 
 import { Fragment, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import { cn } from "@/lib/utils"
-import { equalPair, paneIds, type Split, type Tree } from "@/lib/terminal/panes"
+import { equalPair, paneIds, paneMinSize, shape, type Split, type Tree } from "@/lib/terminal/panes"
 import type { Tab } from "@/components/terminal/pane-state"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup, useGroupRef } from "@/components/resizable"
 
@@ -84,9 +84,6 @@ export function PaneArea({
   )
 }
 
-const shape = (tree: Tree): string =>
-  "pane" in tree ? tree.pane : `${tree.direction}(${tree.children.map(shape).join(" ")})`
-
 function Branch({ node, path, ...places }: { node: Tree; path: number[] } & Places) {
   if ("pane" in node) return <Place element={places.element(node.pane)} className="relative size-full" />
   return <Splits node={node} path={path} {...places} />
@@ -123,7 +120,7 @@ function Splits({ node, path, ...places }: { node: Split; path: number[] } & Pla
               onDoubleClick={() => even(index - 1)}
             />
           )}
-          <ResizablePanel id={String(index)} minSize={48}>
+          <ResizablePanel id={String(index)} minSize={paneMinSize}>
             <Branch node={child} path={[...path, index]} {...places} />
           </ResizablePanel>
         </Fragment>

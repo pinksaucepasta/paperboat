@@ -46,6 +46,9 @@ import { shortcutNames, type Direction } from "@/lib/terminal/panes"
 import { useTerminalTheme } from "@/lib/terminal/use-terminal-theme"
 import type { TerminalTheme } from "@/lib/terminal/themes"
 import { Logo } from "@/components/logo"
+import type { DragSource } from "@/components/terminal/drag"
+import { MachineCaret } from "@/components/terminal/new-terminal"
+import type { Target } from "@/components/terminal/pane-state"
 import { RecChip, TerminalSurface } from "@/components/terminal/terminal-surface"
 import { TerminalThemeChoices, TerminalThemeMenu, themeMenuClass } from "@/components/terminal/terminal-theme-menu"
 import { Dialog, DialogContent } from "@/components/dialog"
@@ -84,6 +87,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/context-menu"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ErrorMessage } from "@/components/error-reference"
 import { TextButton } from "@/components/text-button"
@@ -173,7 +177,13 @@ export function Frame({ children }: { children: React.ReactNode }) {
 
 /** What a pane under the terminal tabs can do; `zoom` and `close` only when its tab has several. */
 export type PaneControls = {
-  split?: (direction: Direction) => void
+  split?: (direction: Direction, on?: Target) => void
+  /** The machine this pane's split opens on, and whether no terminal can start there. */
+  machine?: string
+  blocked?: boolean
+  /** Only when the tab has several panes, as dragging the pane by its title is. */
+  toTab?: () => void
+  drag?: DragSource
   zoom?: () => void
   zoomed?: boolean
   close?: () => void
@@ -193,22 +203,8 @@ function PaneActions() {
     <div className="flex items-center gap-1">
       {pane.split && (
         <>
-          <Action
-            tool={{
-              label: "Split right",
-              hint: names.row,
-              icon: <SquareSplitHorizontalIcon />,
-              onClick: () => pane.split!("row"),
-            }}
-          />
-          <Action
-            tool={{
-              label: "Split down",
-              hint: names.column,
-              icon: <SquareSplitVerticalIcon />,
-              onClick: () => pane.split!("column"),
-            }}
-          />
+          <SplitAction direction="row" hint={names.row} pane={pane} />
+          <SplitAction direction="column" hint={names.column} pane={pane} />
         </>
       )}
       {pane.zoom && (
@@ -222,6 +218,32 @@ function PaneActions() {
           }}
         />
       )}
+    </div>
+  )
+}
+
+/** A split on this pane's machine at once, and the arrow beside it for any other machine. */
+function SplitAction({ direction, hint, pane }: { direction: Direction; hint: string; pane: PaneControls }) {
+  const [open, setOpen] = useState(false)
+  const label = direction === "row" ? "Split right" : "Split down"
+  return (
+    <div className="flex items-center">
+      <Action
+        tool={{
+          label,
+          hint,
+          icon: direction === "row" ? <SquareSplitHorizontalIcon /> : <SquareSplitVerticalIcon />,
+          onClick: () => (pane.blocked ? setOpen(true) : pane.split!(direction)),
+        }}
+      />
+      <MachineCaret
+        label={`${label} on another machine`}
+        listLabel={`${label} on`}
+        current={pane.machine}
+        open={open}
+        onOpenChange={setOpen}
+        onChoose={(machine) => pane.split!(direction, { id: machine.id, name: machine.alias })}
+      />
     </div>
   )
 }
@@ -412,6 +434,10 @@ export function TerminalRoom({
   }, [name, active])
 
   const attachedNow = connection.phase === "attached"
+  const fit = () => {
+    connection.focus()
+    connection.fitToWindow().catch(() => toast.error("Couldn’t resize the terminal. Try again."))
+  }
   // Recording by hand is for the terminal's owner; the machine applies the team's rules, or your own key.
   const recordTool: Tool | false = isOwner &&
     !over && {
@@ -478,7 +504,7 @@ export function TerminalRoom({
                     label: "Use my window size",
                     icon: <ArrowsOutIcon />,
                     disabled: !attachedNow,
-                    onClick: connection.fitToWindow,
+                    onClick: fit,
                   }
                 }
               />
@@ -573,7 +599,14 @@ export function TerminalRoom({
       <div className="relative flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
           {pane?.titled && pane.close && (
-            <PaneTitle name={name} watching={connection.role === "viewer"} theme={theme} onClose={pane.close} />
+            <PaneTitle
+              name={name}
+              watching={connection.role === "viewer"}
+              theme={theme}
+              onClose={pane.close}
+              onToTab={pane.toTab}
+              drag={pane.drag}
+            />
           )}
           <div className="relative flex min-h-0 flex-1 flex-col">
             {searching > 0 && !over && (
@@ -584,10 +617,7 @@ export function TerminalRoom({
                 variant="outline"
                 // Below the search field, which has the corner while it is open.
                 className={cn("absolute right-3 z-10 bg-popover shadow-sm", searching > 0 ? "top-14" : "top-2")}
-                onClick={() => {
-                  connection.fitToWindow()
-                  connection.focus()
-                }}
+                onClick={fit}
               >
                 Sized by another window. Fit to this one
               </Button>
@@ -634,38 +664,64 @@ export function TerminalRoom({
   )
 }
 
-/** In a split tab: which terminal this pane is, in its colours, and closing it. */
+/** In a split tab: which terminal this pane is, in its colours, closing it, and what moves it to another place. */
 function PaneTitle({
   name,
   watching,
   theme,
   onClose,
+  onToTab,
+  drag,
 }: {
   name: string
   watching: boolean
   theme: TerminalTheme
   onClose: () => void
+  onToTab?: () => void
+  drag?: DragSource
 }) {
+  // The moved pane takes the keyboard; leaving the menu without a choice returns it.
+  const chosen = useRef(false)
   return (
-    <div
-      className="flex h-6 shrink-0 items-center gap-3 border-b pr-1 pl-3 text-xs"
-      style={{
-        background: theme.background,
-        color: `color-mix(in oklab, ${theme.foreground} 70%, transparent)`,
-        borderColor: `color-mix(in oklab, ${theme.foreground} 10%, transparent)`,
-      }}
-    >
-      <span className="min-w-0 flex-1 truncate">{name}</span>
-      {watching && <span className="shrink-0">Watching only</span>}
-      <TextButton
-        aria-label={`Close ${name} pane`}
-        title="Close pane. The shell keeps running."
-        onClick={onClose}
-        className="shrink-0 rounded-sm p-1 outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring/30"
+    <ContextMenu>
+      <ContextMenuTrigger
+        {...drag}
+        className={cn("flex h-6 shrink-0 items-center gap-3 border-b pr-1 pl-3 text-xs", drag && "cursor-grab")}
+        style={{
+          background: theme.background,
+          color: `color-mix(in oklab, ${theme.foreground} 70%, transparent)`,
+          borderColor: `color-mix(in oklab, ${theme.foreground} 10%, transparent)`,
+        }}
       >
-        <XIcon className="size-3" />
-      </TextButton>
-    </div>
+        <span className="min-w-0 flex-1 truncate">{name}</span>
+        {watching && <span className="shrink-0">Watching only</span>}
+        <TextButton
+          aria-label={`Close ${name} pane`}
+          title="Close pane. The shell keeps running."
+          onClick={onClose}
+          className="shrink-0 rounded-sm p-1 outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring/30"
+        >
+          <XIcon className="size-3" />
+        </TextButton>
+      </ContextMenuTrigger>
+      <ContextMenuContent
+        finalFocus={() => {
+          const acted = chosen.current
+          chosen.current = false
+          return !acted
+        }}
+      >
+        <ContextMenuItem
+          disabled={!onToTab}
+          onClick={() => {
+            chosen.current = true
+            onToTab?.()
+          }}
+        >
+          Move pane to new tab
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   )
 }
 
