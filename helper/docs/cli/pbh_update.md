@@ -4,7 +4,7 @@ Update pbh and what it runs here to the latest (or --to) signed release
 
 ### Synopsis
 
-Update this host to the newest signed release, the same way the dashboard's Update button does: the
+Update this host to the newest signed release, the same way the Update button of the console or the admin panel does: the
 release is downloaded and verified against the signed release metadata before anything changes, and the
 previous version is restored (with the exact error shown) when the new one fails its health check. Shows
 the current and the new version and asks to confirm on a terminal; --yes skips the question; --to VERSION takes that signed

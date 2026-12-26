@@ -174,7 +174,7 @@ func TestUpdateFloorRefusalWithoutAMessageSaysWhatToDo(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = update.Check(context.Background(), "1", nil)
-	if !errors.Is(err, ErrUpdateRequired) || !strings.Contains(err.Error(), ErrUpdateRequired.Error()) || !strings.Contains(err.Error(), "run `pbh update`") {
+	if !errors.Is(err, ErrUpdateRequired) || !strings.Contains(err.Error(), ErrUpdateRequired.Error()) || !strings.Contains(err.Error(), "run pbh update") {
 		t.Fatalf("empty 426 lost its what-to-do: %v", err)
 	}
 }

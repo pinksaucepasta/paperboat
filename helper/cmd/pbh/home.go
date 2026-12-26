@@ -335,7 +335,7 @@ func (a asker) settingsMenu(ctx context.Context, dir string, file *settings.File
 		if len(others) > 0 {
 			rows = append(rows, selector.Item{ID: "others", Title: "Set by hand", Description: strings.Join(others, ", ")})
 		}
-		chosen, err := a.choose("Settings", "Rarer ones stand only in "+settingsPath, selected, rows)
+		chosen, err := a.choose("Settings", "Other settings are only in "+settingsPath, selected, rows)
 		if leftWithEsc(err) && file.Text() != before {
 			chosen, err = a.choose("What about your changes?", "", homeApply, []selector.Item{{ID: homeApply, Title: "Apply them now"},
 				{ID: saveOnly, Title: "Keep them for later", Description: "The home screen reminds you"}, {ID: "drop", Title: "Discard them"}})
@@ -359,7 +359,7 @@ func (a asker) settingsMenu(ctx context.Context, dir string, file *settings.File
 		case "drop":
 			return nil
 		case "others":
-			fmt.Fprintf(a.out, "These settings stand only in the file. Change them there, then choose Apply the settings here or run pbh apply.\n\n%s\n\n  %s\n", settingsPath, strings.Join(others, "\n  "))
+			fmt.Fprintf(a.out, "These settings are only in the file. Change them there, then choose Apply the settings here or run pbh apply.\n\n%s\n\n  %s\n", settingsPath, strings.Join(others, "\n  "))
 			if err := goOn(ctx, a.out); err != nil {
 				return err
 			}

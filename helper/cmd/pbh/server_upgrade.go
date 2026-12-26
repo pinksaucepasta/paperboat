@@ -103,7 +103,7 @@ func checkServerUpgrade(in serverInstall, next containers.ServerSchema, serving 
 	}
 	return skewRefusal{commandError(fmt.Sprintf("refused: the database is at migration %d and a post-deployment migration newer than %s (it knows up to %d) has run; "+
 		"without a passing schema-skew check for this pair (then rerun with --schema-skew-ok) it may fail on that schema. "+
-		"Nothing was changed; the current server keeps serving. Fix forward with a new build.", next.Database, in.config.Images.Server, next.Image))}
+		"Nothing was changed; the current server keeps serving. Update to a newer release instead.", next.Database, in.config.Images.Server, next.Image))}
 }
 
 // serverRefusal is the operator's message for a failed configuration check, with the server's own last line.

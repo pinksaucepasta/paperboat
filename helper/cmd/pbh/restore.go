@@ -682,7 +682,7 @@ func undoRestore(ctx context.Context, dir string, out io.Writer) error {
 		return withMessage("the database could not be returned: "+err.Error(), err)
 	}
 	if fresh {
-		fmt.Fprintln(out, "The restored database is gone from this machine; the backups are as they were. To try again run pbh uninstall --remove-data, then the install command.")
+		fmt.Fprintln(out, "The restored database is gone from this machine; the backups are as they were. To try again run pbh uninstall --remove-data, then the install command, then pbh restore.")
 		return nil
 	}
 	fmt.Fprintln(out, "The database from before the restore is back.")

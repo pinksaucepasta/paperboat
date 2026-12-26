@@ -190,7 +190,7 @@ func reportChildExit(w io.Writer, ctx context.Context, definition string, err er
 	if reference == "" {
 		reference = reporting.Reference()
 	}
-	fmt.Fprintf(w, "pbh: selfhost_child_failed support reference %s; last output %q\n", reference, exit.LastLine)
+	fmt.Fprintf(w, "pbh: a container stopped (last output %q); support reference %s\n", exit.LastLine, reference)
 }
 
 // run executes the command tree without the reporter plumbing of execute:
@@ -213,10 +213,13 @@ func notWithdrawn(ctx context.Context, out io.Writer) error {
 	feed.client.Timeout = 15 * time.Second
 	err = selfupdate.Permitted(ctx, feed.url, tufroot.TrustedRoot, cache, version, runtime.GOARCH, feed.client)
 	if errors.Is(err, selfupdate.ErrWithdrawn) {
-		return withMessage("Paperboat "+version+" was withdrawn, so it is not installed. Leave out PB_VERSION to get the newest one", err)
+		return withMessage("Paperboat "+version+" was withdrawn, so it is not installed. Unset PB_VERSION to get the newest one", err)
 	}
 	if err != nil { // the package's own signature is checked already
-		fmt.Fprintf(out, "Could not check whether %s was withdrawn: %s\n", version, err)
+		fmt.Fprintf(out, "Could not check whether %s was withdrawn; installing the signed download.\n", version)
+		if debug {
+			fmt.Fprintln(out, err)
+		}
 	}
 	return nil
 }
@@ -361,7 +364,7 @@ func install(ctx context.Context, o installOptions, out io.Writer) (err error) {
 		}
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
-		return commandError("Docker is required; run the self-host installer first")
+		return commandError("Docker is not installed; run the self-host installer, then the install command again")
 	}
 	// Before anything is installed: pbh doctor fails a node without the per-address limits, so install refuses it too.
 	if !noService && slices.Contains(selected, "tunnel") {
@@ -389,7 +392,7 @@ func install(ctx context.Context, o installOptions, out io.Writer) (err error) {
 	if !noService {
 		// Before the containers start, so they log to the journal it sizes.
 		if _, err := containers.SetupJournal(ctx, pbhSetting, out); err != nil {
-			return commandError("the log size setting is invalid: " + err.Error() + "; fix it and rerun pbh install")
+			return commandError("the log size setting is invalid: " + err.Error() + "; fix it and run the install command again")
 		}
 	}
 	if err := selfhost.Initialize(dir, c); err != nil {
@@ -600,14 +603,14 @@ func publicAddress(ctx context.Context, network string) (string, error) {
 	client := &http.Client{Timeout: 10 * time.Second, Transport: transport}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", commandError("could not detect public address; rerun with --endpoint-host IP"), err)
+		return "", fmt.Errorf("%w: %w", commandError("could not detect this machine's public IP address; run the install command again with --endpoint-host <ip>, or set PAPERBOAT_ADDRESS in "+settingsPath), err)
 	}
 	defer resp.Body.Close()
 	var v struct {
 		Address string `json:"address"`
 	}
 	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&v) != nil || net.ParseIP(v.Address) == nil {
-		return "", commandError("could not detect public address; rerun with --endpoint-host IP")
+		return "", commandError("could not detect this machine's public IP address; run the install command again with --endpoint-host <ip>, or set PAPERBOAT_ADDRESS in " + settingsPath)
 	}
 	return v.Address, nil
 }
@@ -624,7 +627,7 @@ func servicePackageReady(binary string) error {
 func servicePackageBinary(binary string) error {
 	info, err := os.Stat(binary)
 	if err != nil {
-		return fmt.Errorf("%w: %w", commandError(fmt.Sprintf("the self-host package is missing %s; install with the release installer, which places pbh there, then rerun", binary)), err)
+		return fmt.Errorf("%w: %w", commandError(fmt.Sprintf("%s is missing; install pbh with the release installer, then run this command again", binary)), err)
 	}
 	if !info.Mode().IsRegular() {
 		return commandError(fmt.Sprintf("%s is not a regular file; reinstall with the release installer", binary))

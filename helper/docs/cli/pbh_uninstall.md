@@ -10,8 +10,8 @@ executables. On a machine that runs the server it asks first, because uninstalli
 out of PAPERBOAT_PARTS in /etc/paperboat/paperboat.env and run pbh apply. Protected identity,
 credentials and configuration are kept for a reinstall unless --remove-data is given, which deletes them
 permanently: it asks first on a terminal, and needs --yes without one. Remove the record too: in the console
-(Network, its region, the node, Remove) or, for a main server, in the admin panel (Main servers, the
-machine, Remove machine). Needs root (it re-runs itself with sudo).
+(Network, its region, the node, Remove node) or, for a main server, in the admin panel (Servers, this
+machine, Remove server). Needs root (it re-runs itself with sudo).
 
 Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
 

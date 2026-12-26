@@ -35,7 +35,7 @@ func PagesConfig(server string, images ServerImages, internalCA, behindEdge bool
 		c.TLS = TLSInternal
 	}
 	if !ok {
-		return c, fmt.Errorf("the server's address %s is not https://api. and a domain, so the pages have no name", server)
+		return c, fmt.Errorf("the server's address %s must be https://api. and a domain, so that the pages can have their names", server)
 	}
 	return c, c.Validate()
 }

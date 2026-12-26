@@ -39,7 +39,7 @@ func joinLine(src flagSource) (api, token string, err error) {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", "", withMessage("read the join token failed; run the install command again", err)
+		return "", "", withMessage("could not read the join token file; run the install command again", err)
 	}
 	return api, strings.TrimSpace(string(data)), nil
 }
@@ -65,7 +65,7 @@ func joinError(err error) error {
 		return commandError(refused.Message)
 	}
 	if err != nil {
-		return withMessage("could not ask Paperboat about this install command; check this node's network and run the command again", err)
+		return withMessage("could not check this install command with Paperboat; check this machine's network and run the command again", err)
 	}
 	return nil
 }
@@ -132,14 +132,14 @@ func completeJoin(ctx context.Context, add func(ctx context.Context, address, co
 		}
 		if err != nil && ctx.Err() == nil && err.Error() != said {
 			said = err.Error()
-			fmt.Fprintln(out, shown(err)+" Trying again until it works.")
+			fmt.Fprintf(out, "Could not add the node yet: %s. Trying again for up to %d minutes; Ctrl+C stops.\n", shown(err), int(joinPatience/time.Minute))
 		}
 		select {
 		case <-ctx.Done():
 			if said == "" {
 				return ctx.Err()
 			}
-			return commandError(said + " Then run the install command again.")
+			return commandError(sentence(said) + " Then run the install command again.")
 		case <-time.After(joinRetry):
 		}
 		err = nil
