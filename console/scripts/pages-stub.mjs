@@ -9,7 +9,7 @@
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
 import { machineTicket } from "./machine-stub.mjs"
-import { selfhost, selfhostFeatures } from "./selfhost-stub.mjs"
+import { github, selfhost, selfhostFeatures, signInChanged } from "./selfhost-stub.mjs"
 
 const spec = JSON.parse(readFileSync(new URL("../../server/docs/openapi.json", import.meta.url), "utf8"))
 const now = Date.now()
@@ -1364,6 +1364,7 @@ function answer(path, url, scenario, wrote) {
                 connected_by,
                 connected_at: ago(age * day),
                 state,
+                access_token: false,
                 machine_count,
               }),
             ),
@@ -1893,13 +1894,23 @@ export const server = createServer((request, response) => {
       response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers })
       // The billing role exists only where plans are sold.
       const text = JSON.stringify(body)
-      response.end(selfhosted ? text.replaceAll('"role":"billing"', '"role":"auditor"') : text)
+      response.end(
+        selfhosted
+          ? text
+              .replaceAll('"role":"billing"', '"role":"auditor"')
+              .replaceAll('"access_token":false', '"access_token":true')
+          : text,
+      )
     }
     const wrote = request.method !== "GET"
     if (selfhosted) {
-      const own = selfhost(request.method, path, raw ? JSON.parse(raw) : {}, mail)
+      const own = selfhost(request.method, path, raw ? JSON.parse(raw) : {}, mail, me.id)
       if (path === "auth/methods" && request.headers.cookie.includes("pb-stub=selfhost-nofactor"))
         own.second_factor.on = false
+      if (path === "github/status" && request.headers.cookie.includes("pb-stub=selfhost-nogithub"))
+        return send(200, { data: github() })
+      const newApp = request.headers.cookie.includes("pb-stub=selfhost-newapp")
+      if (newApp && !wrote && signInChanged[path]) return send(200, { data: signInChanged[path] })
       if (own?.refused) return send(own.refused, { error: { code: own.code, message: own.message } })
       if (own !== undefined) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: own }))
       // What such a server does not sell it does not have.
@@ -1911,7 +1922,9 @@ export const server = createServer((request, response) => {
           complete(schemaOf(path), {
             data: {
               ...answer(path, url, scenario, wrote),
-              features: mail ? selfhostFeatures : selfhostFeatures.filter((name) => name !== "mail"),
+              features: selfhostFeatures
+                .filter((name) => mail || name !== "mail")
+                .map((name) => (newApp && name === "github_token" ? "github" : name)),
             },
           }),
         )

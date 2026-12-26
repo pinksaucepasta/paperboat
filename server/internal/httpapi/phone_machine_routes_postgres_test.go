@@ -65,7 +65,7 @@ VALUES($1,$2,'paperboat','Pocket','app','android','{machines:connect}','active',
 	if inventory() <= before {
 		t.Error("renaming a phone did not move the account's inventory")
 	}
-	if code, body := do("PATCH", "/v1/machines/"+phone, `{"device_type":"laptop"}`, mine, ""); code != 409 || !strings.Contains(body, "My Pixel runs the Paperboat app: its type cannot be changed.") {
+	if code, body := do("PATCH", "/v1/machines/"+phone, `{"device_type":"laptop"}`, mine, ""); code != 409 || !strings.Contains(body, "My Pixel runs the Paperboat app, so its type cannot be changed.") {
 		t.Fatalf("device type = %d %s", code, body)
 	}
 	for _, route := range []struct{ method, path, body, says string }{

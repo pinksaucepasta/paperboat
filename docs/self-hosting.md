@@ -207,7 +207,7 @@ pbh update
 ```
 
 Every machine is updated, one after the other, and terminals keep running. Automatic updates are off; you can turn on
-a weekly one on the same page.
+a daily one on the same page.
 
 On the server, the new version starts beside the old one and takes over step by step. If it does not stay healthy, the
 old one keeps serving and you see why. `pbh update --to VERSION` goes to a version you name, also an older one.
@@ -257,20 +257,19 @@ Add the settings to the file, then run `pbh apply`.
 
 ### GitHub
 
-Config sync works with any Git URL and needs none of this. A GitHub App of your own lets people pick their GitHub
-repositories, and lets teams connect theirs.
+Config sync needs none of this. It works with any Git URL, and people connect their GitHub account with an access token
+they make on GitHub. A team's owner or admin connects its repository the same way, with a token for only that repository, with
+the Contents permission set to Read-only and nothing else. That token stops working when its maker loses access to the
+repository on GitHub; paste a new one then. Members' machines have the token, so when somebody leaves the team, delete it on
+GitHub and connect a new one.
 
-Create the App on GitHub with the callback address `https://api.<your domain>/v1/github/oauth/callback` and, for
-repositories, read and write access to Contents and Administration. Then set:
+A GitHub App of your own replaces the tokens: people sign in to GitHub and pick a repository, and each machine gets access to
+one repository only. Make it in the admin panel under Settings, GitHub, with one button. There is nothing to copy and no
+restart. After that, everyone connects their account once more, and teams connect their repositories again. Paperboat tells them, and
+their repositories and the files on machines stay. Removing the app there goes back to tokens.
 
-```sh
-PAPERBOAT_GITHUB_CLIENT_ID=...
-PAPERBOAT_GITHUB_CLIENT_SECRET_FILE=/etc/paperboat/github-client-secret
-PAPERBOAT_GITHUB_APP_ID=...
-# the App's name as it appears in its GitHub address
-PAPERBOAT_GITHUB_APP_SLUG=...
-PAPERBOAT_GITHUB_APP_PRIVATE_KEY_FILE=/etc/paperboat/github-app.pem
-```
+An app that only its owner can install reaches the repositories of the GitHub account or organization that owns it. If people
+connect GitHub accounts of their own, choose that when you make it.
 
 ### Error tracker
 

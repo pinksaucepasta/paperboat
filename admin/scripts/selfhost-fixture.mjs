@@ -63,6 +63,7 @@ export const selfhostReads = {
   },
   "/v1/admin/settings/sign-in": { rules, your_address: "203.0.113.24", mail: true, password_only: 3 },
   "/v1/admin/settings/sign-in/providers": [provider],
+  "/v1/admin/settings/github": { source: "none", people: 3, teams: 1 },
   "/v1/admin/settings/file": {
     settings: [
       { name: "PAPERBOAT_DOMAIN", value: "boat.example.test", secret: false },

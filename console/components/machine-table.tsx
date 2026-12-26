@@ -294,7 +294,7 @@ function machineColumns({
       header: "Address",
       info: (
         <InfoTip label="About addresses">
-          The name works everywhere, the IP on computers running pb. The app's IP is in the machine's details.
+          The name works everywhere, the IP on computers running pb. The app’s IP is in the machine’s details.
         </InfoTip>
       ),
       className: recipeTab ? "hidden w-[30%] md:table-cell xl:w-60" : "hidden w-[36%] md:table-cell xl:w-60",

@@ -159,7 +159,7 @@ void main() {
           destinationName: 'Pixel',
           holderName: 'pi',
           state: ServerTransferState.paused,
-          pauseReason: 'waiting_phone',
+          pauseReason: 'waiting_app',
           canCancel: true,
         ),
       ]

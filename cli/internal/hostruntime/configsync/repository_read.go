@@ -21,6 +21,7 @@ import (
 	"github.com/go-git/go-git/v5/storage"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 
+	wire "github.com/pinksaucepasta/paperboat/shared/configsync"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -35,6 +36,8 @@ type RepositoryReadAccess struct {
 	Password     string    `json:"password"`
 	Capability   string    `json:"capability"`
 	ExpiresAt    time.Time `json:"expires_at"`
+	// SharedConfig is the shared file itself, where the server hands out no credential for reading.
+	SharedConfig *wire.SharedFile `json:"shared_config,omitempty"`
 }
 
 func (RepositoryReadAccess) String() string     { return "repository read access (redacted)" }
@@ -80,6 +83,21 @@ func readSharedRepositoryConfig(ctx context.Context, root, credentialRoot string
 	defaults := DefaultSourceConfigLimits()
 	if limits.MaxBytes <= 0 || limits.MaxBytes > defaults.MaxBytes || limits.MaxPaths <= 0 || limits.MaxPaths > defaults.MaxPaths || limits.MaxPatterns <= 0 || limits.MaxPatterns > defaults.MaxPatterns || limits.MaxPatternBytes <= 0 || limits.MaxPatternBytes > defaults.MaxPatternBytes {
 		return fail(ErrSourceConfigInvalid)
+	}
+	if shared := access.SharedConfig; shared != nil {
+		if shared.Revision == "" {
+			return fail(ErrRepositoryEmpty)
+		}
+		if shared.Content == "" {
+			return SourceConfig{}, shared.Revision, nil
+		}
+		if len(shared.Content) > limits.MaxBytes {
+			return fail(ErrSourceConfigInvalid)
+		}
+		if source, err = ParseSourceConfig([]byte(shared.Content), limits); err != nil {
+			return fail(err)
+		}
+		return source, shared.Revision, nil
 	}
 	lease, err := admission.Admit(ctx, access.ExpiresAt, nil)
 	if err != nil {

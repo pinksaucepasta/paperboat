@@ -861,7 +861,7 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 		}
 		rows = append(rows, map[string]any{"requestId": send.ID, "phoneId": send.PhoneID, "fileCount": send.FileCount, "sourceMachineName": machineLabel(send.MachineName),
 			"destinationMachineName": send.PhoneName, "committedBytes": int64(0), "totalBytes": send.TotalBytes, "outgoing": true, "canCancel": true,
-			"state": "paused", "pauseReason": "waiting_phone", "holderName": machineLabel(send.MachineName)})
+			"state": "paused", "pauseReason": "waiting_app", "holderName": machineLabel(send.MachineName)})
 	}
 	return map[string]any{"transfers": rows}, nil
 }

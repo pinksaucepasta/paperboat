@@ -47,7 +47,7 @@ func phoneLacks(pattern string) string {
 		{"/connection-", "it has no terminal"},
 		{"/exec-", "it runs no commands"},
 		{"/ssh-", "it has no SSH"},
-		{"/inbox", "its Inbox is only on the app itself"},
+		{"/inbox", "its Inbox is only in the app itself"},
 		{"/file-transfer-descriptor", "send files to it with the app's Share, pb send or the console"},
 		{"/config-", "it has no config to sync"},
 		{"/environment/", "it has no environment variables"},

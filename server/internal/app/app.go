@@ -104,6 +104,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
+	"github.com/pinksaucepasta/paperboat/shared/configsync"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 )
@@ -270,6 +271,9 @@ func New(opts Options) (*App, error) {
 		}
 		githubService.SetAppTokens(appTokens)
 	}
+	if ownAccounts {
+		githubService.UseStoredApp(ProviderHTTPClient("github", opts.Config.HTTP.RequestTimeout))
+	}
 	mintKeys, err := mintKeyProvider(opts.Config)
 	if err != nil {
 		_ = store.Close()
@@ -428,7 +432,12 @@ func New(opts Options) (*App, error) {
 		},
 	)
 	configAssignmentService := controlplane.NewConfigAssignmentService(store, auditWriter, opts.Config.ConfigSync.WarningRevision)
-	configAssignmentService.SetTeamRepositoryCheck(func(ctx context.Context, userID, repositoryID string) (controlplane.TeamRepositoryGrant, error) {
+	configAssignmentService.SetTeamRepositoryCheck(func(ctx context.Context, userID, repositoryID, token string) (controlplane.TeamRepositoryGrant, error) {
+		if token != "" {
+			repository, err := githubService.TeamTokenRepository(ctx, repositoryID, token)
+			return controlplane.TeamRepositoryGrant{SealedToken: repository.Sealed, TokenExpiresAt: repository.ExpiresAt, RepositoryID: repository.ID, DisplayName: repository.Owner + "/" + repository.Name,
+				CloneURL: repository.CloneURL, Branch: repository.DefaultBranch}, err
+		}
 		repository, err := githubService.TeamRepository(ctx, userID, repositoryID)
 		return controlplane.TeamRepositoryGrant{InstallationID: repository.InstallationID, RepositoryID: repository.ID, DisplayName: repository.Owner + "/" + repository.Name,
 			CloneURL: repository.CloneURL, Branch: repository.DefaultBranch}, err
@@ -476,6 +485,33 @@ func New(opts Options) (*App, error) {
 					issueErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, issueErr)
 				}
 				return controlplane.ScopedRepositoryCredential{Token: issued.Token, ExpiresAt: issued.ExpiresAt}, issueErr
+			},
+			ReadShared: func(ctx context.Context, userID, providerAccountID, repositoryID, branch string) (*configsync.SharedFile, error) {
+				file, ok, readErr := githubService.ReadRepositoryFile(ctx, userID, providerAccountID, repositoryID, branch, configsync.SharedFilePath)
+				if errors.Is(readErr, pbgithub.ErrRepositoryUnreachable) {
+					readErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, readErr)
+				}
+				if !ok || readErr != nil {
+					return nil, readErr
+				}
+				return &configsync.SharedFile{Revision: file.Commit, Content: file.Content}, nil
+			},
+			IssueTeamToken: func(ctx context.Context, sealedToken []byte, repositoryID string) (controlplane.ScopedRepositoryCredential, error) {
+				issued, issueErr := githubService.IssueTeamTokenAccess(ctx, sealedToken, repositoryID)
+				if errors.Is(issueErr, pbgithub.ErrRepositoryUnreachable) {
+					issueErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, issueErr)
+				}
+				return controlplane.ScopedRepositoryCredential{Token: issued.Token, ExpiresAt: issued.ExpiresAt}, issueErr
+			},
+			ReadTeamShared: func(ctx context.Context, sealedToken []byte, repositoryID, branch string) (*configsync.SharedFile, error) {
+				file, readErr := githubService.ReadTeamTokenFile(ctx, sealedToken, repositoryID, branch, configsync.SharedFilePath)
+				if errors.Is(readErr, pbgithub.ErrRepositoryUnreachable) {
+					readErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, readErr)
+				}
+				if readErr != nil {
+					return nil, readErr
+				}
+				return &configsync.SharedFile{Revision: file.Commit, Content: file.Content}, nil
 			},
 			IssueTeam: func(ctx context.Context, installationID int64, repositoryID string) (controlplane.ScopedRepositoryCredential, error) {
 				issued, issueErr := githubService.IssueTeamRepositoryAccess(ctx, installationID, repositoryID)
@@ -851,13 +887,17 @@ func New(opts Options) (*App, error) {
 		ownKeys = &breakglass.OwnKeys{Add: func() error { return alone(opts.Config.AddKeys(time.Now())) }, DropOld: func() error { return alone(opts.Config.DropOldKeys()) },
 			Restart: func() { once.Do(func() { close(restart) }) }}
 	}
+	var panelAppCredential []breakglass.Provider
+	if ownAccounts && opts.Config.GitHubTokens() {
+		panelAppCredential = []breakglass.Provider{{Name: "GitHub", What: "client secret and private key of the app made in this panel, if there is one", Where: "Settings, GitHub: remove the app, delete it on GitHub, then make a new one"}}
+	}
 	breakGlass, err := breakglass.New(breakglass.Config{
 		OwnKeys: ownKeys,
 		Store:   store, SSH: managedSSHService, Mint: mintKeys, Floor: clientUpdatePolicy, TOTP: operatorAuthService,
 		EncryptionKey: opts.Config.Secrets.EncryptionKey, SessionKeys: opts.Config.Secrets.SessionKeys,
 		PickupThreshold: opts.Config.BreakGlass.PickupThreshold, PickupTimeout: opts.Config.BreakGlass.PickupTimeout,
 		OnlineWindow: opts.Config.BreakGlass.OnlineWindow, MintDrain: opts.Config.BreakGlass.MintDrain, Batch: opts.Config.BreakGlass.Batch,
-		Credentials: slices.Concat(parts.Credentials, breakglass.ThirdParty(opts.Config)),
+		Credentials: slices.Concat(parts.Credentials, breakglass.ThirdParty(opts.Config), panelAppCredential),
 	})
 	if err != nil {
 		_ = store.Close()
@@ -1060,6 +1100,7 @@ func New(opts Options) (*App, error) {
 			return controlplane.NodeUpdateState(ctx, release, component, version, time.Now())
 		})
 	}), progress))
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_github_token_notices", periodicTunnelWorker(time.Hour, githubService.NotifyTokenExpiry), progress))
 	// The Releases page's rollout chart: today's version counts, rewritten every 10 minutes (fleet_version_daily).
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_fleet_snapshot", periodicTunnelWorker(10*time.Minute, operatorService.SnapshotFleet), progress))
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_health", periodicTunnelWorker(time.Minute, installationProblems.Check), progress))

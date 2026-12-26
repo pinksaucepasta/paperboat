@@ -90,7 +90,6 @@ func updateCommand(ctx context.Context, src flagSource, out io.Writer) error {
 		fmt.Fprintln(out, "Asked the running upgrade to stop: every request goes back to the serving server, and the waiting pbh reports the failure.")
 		return nil
 	}
-	signal.Ignore(syscall.SIGHUP) // a dropped SSH session must not stop a swap or an upgrade half way
 	var upgrade containers.UpgradeRequest
 	if server {
 		var err error
@@ -143,6 +142,7 @@ func updateCommand(ctx context.Context, src flagSource, out io.Writer) error {
 			return nil
 		}
 	}
+	signal.Ignore(syscall.SIGHUP) // a dropped SSH session must not stop a swap or an upgrade half way
 	if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", updateUnit).Run() == nil {
 		return commandError("an update is already running; wait for it to finish")
 	}

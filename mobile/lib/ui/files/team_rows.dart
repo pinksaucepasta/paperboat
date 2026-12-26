@@ -136,7 +136,7 @@ String _pauseText(ServerTransfer t) => switch (t.pauseReason) {
     'Waiting on ${t.holderName} for ${t.destinationName}. ${t.holderName} must be on when ${t.destinationName} comes back.',
   'waiting_destination_starting' =>
     'Waiting on ${t.holderName} until Paperboat has started on ${t.destinationName}.',
-  'waiting_phone' =>
+  'waiting_app' =>
     'Waiting on ${t.holderName}, which must be on. If it does not arrive, open Paperboat on ${t.destinationName}.',
   'waiting_delivering' => 'On its way from ${t.holderName}.',
   'waiting_storage' => 'Waiting in storage for ${t.destinationName}.',

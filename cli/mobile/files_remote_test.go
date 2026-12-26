@@ -768,7 +768,7 @@ func TestTeamInboxTransfersFollowTheConsolesFilter(t *testing.T) {
 	if len(transfers) != 7 {
 		t.Fatalf("teamInbox.transfers = %v", out)
 	}
-	for i, want := range [][3]string{{"held", "waiting_destination_offline", "nas"}, {"asked", "waiting_approval", "nas"}, {"in_storage", "waiting_storage", ""}, {"delivery_1", "waiting_phone", "nas"}} {
+	for i, want := range [][3]string{{"held", "waiting_destination_offline", "nas"}, {"asked", "waiting_approval", "nas"}, {"in_storage", "waiting_storage", ""}, {"delivery_1", "waiting_app", "nas"}} {
 		if got := transfers[3+i].(map[string]any); got["requestId"] != want[0] || got["state"] != "paused" || got["pauseReason"] != want[1] || got["holderName"] != want[2] {
 			t.Errorf("waiting send = %v, want %v", got, want)
 		}

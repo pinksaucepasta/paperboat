@@ -25,8 +25,16 @@ func TestAccessTunnelCommandOwnerClassifiesOnlyCompleteExpectedCauses(t *testing
 		if failure.kind != test.kind {
 			t.Fatalf("status %d classified as %v, want %v", test.status, failure.kind, test.kind)
 		}
-		if text := commandFailureMessage(err, failure); text == "" || !strings.Contains(text, "retry") {
+		text := commandFailureMessage(err, failure)
+		if text == "" || (!strings.Contains(text, "retry") && !strings.Contains(text, "try again")) {
 			t.Fatalf("status %d has no recovery guidance: %q", test.status, text)
+		}
+		if test.status == http.StatusForbidden {
+			for _, want := range []string{"account can access the tunnel", "tcp_private", "(HTTP 403)"} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("status 403 guidance missing %q: %q", want, text)
+				}
+			}
 		}
 		mixed := errors.Join(err, syscall.EIO)
 		if failure := classifyCommandFailure(mixed); failure.kind != commandUnexpected || !errors.Is(mixed, syscall.EIO) {
@@ -72,8 +80,8 @@ func TestAccessTunnelRefusalsNameTheirCause(t *testing.T) {
 		{accessTunnelHTTPError(http.StatusForbidden), "tcp_private"},
 		{accessTunnelHTTPError(http.StatusNotFound), "does not support private TCP access"},
 		{accessTunnelHTTPError(http.StatusServiceUnavailable), "private access is unavailable"},
-		{accessTunnelHTTPError(http.StatusConflict), "with HTTP 409"},
-		{accessTunnelFailure(ErrAccessTunnelInvalid, errAccessTunnelMalformedAnswer), "does not understand"},
+		{accessTunnelHTTPError(http.StatusConflict), "(HTTP 409)"},
+		{accessTunnelFailure(ErrAccessTunnelInvalid, errAccessTunnelMalformedAnswer), "unexpected answer to the private access request"},
 	} {
 		text := commandFailureMessage(test.err, classifyCommandFailure(test.err))
 		if !strings.Contains(text, test.want) || strings.Contains(text, "could not finish the command") {

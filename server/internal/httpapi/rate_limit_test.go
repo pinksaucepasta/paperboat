@@ -33,6 +33,12 @@ func TestSignInLimitAppliesToSignInRoutesOnly(t *testing.T) {
 	if rec := send("POST", "/v1/auth/device/authorize"); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("other sign-in route from the same network: %d", rec.Code)
 	}
+	if rec := send("POST", "/v1/teams/acme/config-repositories"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("a team's pasted GitHub token: %d", rec.Code)
+	}
+	if rec := send("GET", "/v1/teams/acme/config-repositories"); rec.Code != http.StatusNoContent {
+		t.Fatalf("the team's list was limited: %d", rec.Code)
+	}
 	if rec := send("GET", "/v1/machines"); rec.Code != http.StatusNoContent {
 		t.Fatalf("a non-sign-in route was limited: %d", rec.Code)
 	}
