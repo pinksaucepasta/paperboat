@@ -15,38 +15,18 @@ open it, the people you allowed, its IP rules, custom domains and team sharing; 
 a restart. --name names the tunnel (1 to 63 letters, digits, ".",
 "_" or "-"); without it the tunnel is named after the first part of the address. A shared file cannot be made permanent.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for make-permanent
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print the tunnel it became as JSON
 
 .PP
 \fB--name\fP=""
 	name of the tunnel it becomes (default: the first part of its address)
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

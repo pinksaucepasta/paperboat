@@ -15,20 +15,17 @@ status and expiry. A request is a sender asking to deliver an exact set of files
 decline it by its request ID. Filter with --owner, --q and --state; the list stops at --limit
 unless you pass --all.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB--all\fP[=false]
+\fB--all\fP
 	show every item, up to 10000
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for requests
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
@@ -46,23 +43,6 @@ JSON output is supported with --json.
 .PP
 \fB--state\fP=""
 	filter by resource state
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

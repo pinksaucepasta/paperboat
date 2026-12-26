@@ -15,38 +15,14 @@ You can revoke your own tokens; owners and admins can revoke any member's.
 A name shared by several members' tokens must be given as an id. Without
 --yes, the command asks for confirmation first.
 
-.PP
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for revoke
 
 .PP
-\fB--yes\fP[=false]
+\fB--yes\fP
 	revoke without asking
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--json\fP[=false]
-	print machine-readable JSON
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

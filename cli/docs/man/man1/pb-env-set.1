@@ -12,16 +12,13 @@ pb-env-set - Set a variable; the value is typed hidden or read from stdin or a f
 .SH DESCRIPTION
 Set a variable for all your machines, one machine (--machine) or your team (--team). Setting a name again replaces its value. New terminals and commands get the change.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for set
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print the result as JSON, never the value
 
 .PP
@@ -29,7 +26,7 @@ JSON output is supported with --json.
 	one of your machines only
 
 .PP
-\fB--team\fP[=false]
+\fB--team\fP
 	everyone in the active team workspace
 
 .PP
@@ -37,29 +34,12 @@ JSON output is supported with --json.
 	read the value from a file (absolute path), exactly as it is
 
 .PP
-\fB--value-stdin\fP[=false]
+\fB--value-stdin\fP
 	read the value from stdin, exactly as sent
 
 .PP
 \fB--vault\fP=""
 	a vault that recipes read (pb env vault list)
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

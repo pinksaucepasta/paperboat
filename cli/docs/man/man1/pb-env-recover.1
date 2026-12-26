@@ -15,19 +15,13 @@ Forgot the password: use the recovery code to set a new one
 .PP
 Asks for the recovery code you saved, then for a new password. The old code stops working; the new one is saved in the file you name with --recovery-file.
 
-.PP
-Values are encrypted on your computer before they are sent; Paperboat stores only the encrypted form, and no command prints a value.
-
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for recover
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
@@ -35,7 +29,7 @@ JSON output is supported with --json.
 	read the raw environment password from an absolute owner-only file
 
 .PP
-\fB--password-stdin\fP[=false]
+\fB--password-stdin\fP
 	read the raw environment password from non-interactive stdin
 
 .PP
@@ -45,23 +39,6 @@ JSON output is supported with --json.
 .PP
 \fB--recovery-input-file\fP=""
 	read the old recovery code from an absolute owner-only file
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH SEE ALSO

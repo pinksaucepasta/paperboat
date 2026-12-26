@@ -11,12 +11,9 @@ pb-tunnel-doctor - Diagnose tunnel health
 
 .SH DESCRIPTION
 Diagnose where a tunnel is failing: placement, the machine's connection, the edge and the
-origin. --bundle prints a preview of a bounded support bundle for the absolute path you give,
-and writes nothing; add --write-bundle to write exactly the previewed bundle. --bundle-max-bytes
+origin. --bundle shows a bounded support bundle for the absolute path you give and writes
+nothing; add --write-bundle to write the bundle exactly as shown. --bundle-max-bytes
 bounds its size (64KiB to 8MiB, default 2MiB).
-
-.PP
-JSON output is supported with --json.
 
 
 .SH OPTIONS
@@ -28,33 +25,16 @@ JSON output is supported with --json.
 	maximum bundle bytes (64KiB-8MiB)
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for doctor
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
-\fB--write-bundle\fP[=false]
+\fB--write-bundle\fP
 	write the exact previewed bundle (requires --bundle)
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

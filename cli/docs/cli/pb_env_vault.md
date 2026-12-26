@@ -9,8 +9,6 @@ that lists it under env.vaults get them, even with nobody online; your other mac
 On a machine set up by a recipe, a variable set for you or the machine wins over the vault's.
 Add variables with pb env set <name> --vault <vault> or pb env import .env --vault <vault>.
 
-With --json, this command group lists its available commands.
-
 ```
 pb env vault [flags]
 ```
@@ -19,16 +17,6 @@ pb env vault [flags]
 
 ```
   -h, --help   help for vault
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

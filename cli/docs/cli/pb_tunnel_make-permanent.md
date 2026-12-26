@@ -9,8 +9,6 @@ open it, the people you allowed, its IP rules, custom domains and team sharing; 
 a restart. --name names the tunnel (1 to 63 letters, digits, ".",
 "_" or "-"); without it the tunnel is named after the first part of the address. A shared file cannot be made permanent.
 
-JSON output is supported with --json.
-
 ```
 pb tunnel make-permanent <tunnel> [flags]
 ```
@@ -28,15 +26,6 @@ pb tunnel make-permanent <tunnel> [flags]
   -h, --help          help for make-permanent
       --json          print the tunnel it became as JSON
       --name string   name of the tunnel it becomes (default: the first part of its address)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

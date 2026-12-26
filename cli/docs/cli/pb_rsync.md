@@ -10,8 +10,6 @@ with the machine's managed SSH address; at least one operand must name a machine
 path on a Windows machine is converted to the absolute form rsync reads. What is copied or
 deleted, and the exit status, are rsync's: read the command line before using --delete.
 
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
-
 ```
 pb rsync <standard rsync arguments...> [flags]
 ```
@@ -28,16 +26,6 @@ pb rsync <standard rsync arguments...> [flags]
 
 ```
   -h, --help   help for rsync
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

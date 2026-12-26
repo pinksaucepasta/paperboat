@@ -20,38 +20,18 @@ value changes nothing. Without it, the command shows the current and pending fin
 asks [y/N] in a terminal, and refuses outside one. --json needs --fingerprint. It does not run
 OpenSSH.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
 \fB--fingerprint\fP=""
 	exact pending SHA256 fingerprint to trust (required outside a terminal and with --json)
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for trust-host
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

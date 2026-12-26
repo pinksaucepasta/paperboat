@@ -12,38 +12,18 @@ pb-recordings-key-status - Show the team's recording key generation, whether you
 .SH DESCRIPTION
 Show the state of the team's recording key without changing it: the current generation (0 when the team has none yet; it is created when the first recording starts), whether you hold a copy of it, and which viewers with an ENV vault still wait for a copy. No key material is printed.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for status
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
 \fB--team\fP=""
 	team to show; defaults to the active workspace
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH SEE ALSO

@@ -17,16 +17,13 @@ at your own provider are not touched, and audit history stays.
 Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
 the command needs --yes.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for delete
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
@@ -34,29 +31,12 @@ JSON output is supported with --json.
 	maximum time to wait for operation completion
 
 .PP
-\fB--wait\fP[=false]
+\fB--wait\fP
 	wait for the operation to reach a terminal state
 
 .PP
-\fB--yes\fP[=false]
+\fB--yes\fP
 	do not ask for confirmation
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

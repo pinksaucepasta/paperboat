@@ -10,8 +10,6 @@ Use --version to print an earlier version; pb policy versions lists them. With
 --json, print the whole policy record: version, digest, author and the names
 the policy may use.
 
-JSON output is supported with --json.
-
 ```
 pb policy get [flags]
 ```
@@ -30,15 +28,6 @@ pb policy get [flags]
   -h, --help          help for get
       --json          print JSON
       --version int   print this saved version instead of the current one
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

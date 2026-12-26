@@ -20,16 +20,13 @@ when you are signed out. --name chooses the machine name (the policy decides who
 On Windows, setup prepares OpenSSH first and may ask for administrator approval. On macOS a
 hostname such as Name.local is shortened to its first label for the machine name.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for setup
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
@@ -43,23 +40,6 @@ JSON output is supported with --json.
 .PP
 \fB--state-root\fP=""
 	runtime state directory
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

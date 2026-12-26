@@ -8,8 +8,6 @@ Serve a tunnel at hostnames under your workspace's domains
 
 Serve a tunnel at your own hostnames. A hostname must be one level under a verified workspace domain (pb domain add); it needs no DNS step of its own.
 
-With --json, this command group lists its available commands.
-
 ```
 pb tunnel domain [flags]
 ```
@@ -18,16 +16,6 @@ pb tunnel domain [flags]
 
 ```
   -h, --help   help for domain
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

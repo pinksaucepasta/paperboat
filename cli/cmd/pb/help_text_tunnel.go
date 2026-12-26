@@ -46,11 +46,10 @@ public one without pb; a --private TCP tunnel is opened with pb access tunnel. A
 as DNS on port 53 or Memcached, are often abused to flood other people: pb asks once before it shares
 one, and --yes answers it.
 
-A tunnel is public unless your workspace's policy sets another default (default_access). On the
-Free plan a public tunnel is open only to you and the people you add, who sign in. --public,
---private (only you) and --team (teammates you grant) choose for this
-tunnel, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
-link stays up; without it the tunnel stays until you delete it, and pb tunnel extend moves the end later.
+The tunnel is public unless the workspace policy sets another default (default_access); on the
+Free plan a public tunnel is open only to you and the people you add, who sign in.
+--ttl sets how long the link stays up; without it the tunnel stays until you delete it, and
+pb tunnel extend moves the end later.
 --subdomain chooses the name a web address starts with; without it the address is random. --domain
 serves a web app at a name under your own verified domain too. A TCP or UDP tunnel has one address: its
 region and a port, or on your own edges your domain's name for the region, else the server's IP address.
@@ -61,7 +60,7 @@ port).
 		Example: `
   pb tunnel create web 8080
   pb tunnel create api http://127.0.0.1:9000 --private
-  pb tunnel create docs 3000 --domain docs.example.com --wait
+  pb tunnel create docs 3000 --domain docs.example.test --wait
   pb tunnel create temp 8080 --ttl 24h
   pb tunnel create shop 3000 --subdomain my-shop
   pb tunnel create minecraft --tcp 25565 --udp 25565
@@ -134,8 +133,8 @@ until interrupted.`,
   pb tunnel status web --json`},
 	"pb tunnel doctor": {
 		Long: `Diagnose where a tunnel is failing: placement, the machine's connection, the edge and the
-origin. --bundle prints a preview of a bounded support bundle for the absolute path you give,
-and writes nothing; add --write-bundle to write exactly the previewed bundle. --bundle-max-bytes
+origin. --bundle shows a bounded support bundle for the absolute path you give and writes
+nothing; add --write-bundle to write the bundle exactly as shown. --bundle-max-bytes
 bounds its size (64KiB to 8MiB, default 2MiB).`,
 		Example: `
   pb tunnel doctor web
@@ -206,7 +205,7 @@ at your own provider are not touched, and audit history stays.
 Each change may return an operation that is still connecting; see pb tunnel status.`,
 		Example: `
   pb tunnel route list web
-  pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com`},
+  pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.test`},
 	"pb tunnel route add": {
 		Long: `Add a route to a tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
 the hostname an http or tls route answers at (an exact name, or for http a one-label wildcard) and --path an optional HTTP path
@@ -223,10 +222,10 @@ to 4).
 
 ` + waitNote,
 		Example: `
-  pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com
+  pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.test
   pb tunnel route add web --name db --protocol tcp --to tcp://127.0.0.1:5432
   pb tunnel route add game --name voice --to udp://127.0.0.1:9987
-  pb tunnel route add web --name docs --to http://127.0.0.1:3000 --domain app.example.com --path /docs --wait`},
+  pb tunnel route add web --name docs --to http://127.0.0.1:3000 --domain app.example.test --path /docs --wait`},
 	"pb tunnel route list": {
 		Long: `List a tunnel's routes: ID, name, protocol, match, origin and state. Use the route ID
 with route update, route remove, domain add and inspect. Page with --cursor and --limit.`,
@@ -253,14 +252,14 @@ off. Unlike add, update accepts only http and tcp_private for --protocol.
   pb tunnel route update web route_xyz --clear-host-header --wait`},
 	"pb tunnel domain add": {
 		Long: `Serve one route of a tunnel at a hostname under a verified workspace domain: for example
-app.example.com when example.com is added and verified with pb domain add and pb domain verify.
+app.example.test when example.test is added and verified with pb domain add and pb domain verify.
 The domain's verification and certificate cover the hostname, so there is no DNS step of its
 own. --route picks the route the hostname serves.
 
 ` + waitNote,
 		Example: `
-  pb tunnel domain add web app.example.com --route route_xyz
-  pb tunnel domain add web app.example.com --route route_xyz --wait`},
+  pb tunnel domain add web app.example.test --route route_xyz
+  pb tunnel domain add web app.example.test --route route_xyz --wait`},
 	"pb tunnel domain list": {
 		Long: `List the hostnames a tunnel is served at, with the certificate state of each. Add
 hostnames with pb tunnel domain add and withdraw them with pb tunnel domain remove.`,
@@ -272,8 +271,8 @@ hostnames with pb tunnel domain add and withdraw them with pb tunnel domain remo
 
 ` + confirmNote,
 		Example: `
-  pb tunnel domain remove web app.example.com
-  pb tunnel domain remove web app.example.com --yes`},
+  pb tunnel domain remove web app.example.test
+  pb tunnel domain remove web app.example.test --yes`},
 	"pb tunnel policy": {
 		Long: `Manage permission to open a private port on a machine when someone asks for it, without
 making a tunnel first. A policy authorizes one exact machine port for private or team access. It
@@ -323,8 +322,8 @@ email. On a private tunnel they are the only ones who get in besides you. On a p
 to you and them. The list holds for every hostname and path of the tunnel.`,
 		Example: `
   pb tunnel access web
-  pb tunnel access web private --allow ana@example.com
-  pb tunnel access web --allow '*@example.com' --remove ana@example.com
+  pb tunnel access web private --allow ana@example.test
+  pb tunnel access web --allow '*@example.test' --remove ana@example.test
   pb tunnel access web public`},
 	"pb tunnel key": {
 		Long: `An access key lets a script, app or webhook sender use this tunnel without signing in, when it is
@@ -337,13 +336,13 @@ a browser. Paperboat removes both before your app sees the request.`,
   pb tunnel key create web "deploy hook"
   pb tunnel key list web
   pb tunnel key delete web "deploy hook"`},
-	"pb tunnel key list": {Long: `Lists the access keys of this tunnel: their name, ID, when they were made and when they were last
+	"pb tunnel key list": {Long: `List the access keys of this tunnel: their name, ID, when they were made and when they were last
 used. The keys themselves are never shown again; if one is lost, delete it and create another.`, Example: `
   pb tunnel key list web`},
-	"pb tunnel key create": {Long: `Creates an access key for this tunnel and prints it once, with a ready curl line and a webhook link that
+	"pb tunnel key create": {Long: `Create an access key for this tunnel and print it once, with a ready curl line and a webhook link that
 carries the key. Copy it now: only a hash is stored. The key works until you delete it.`, Example: `
   pb tunnel key create web "deploy hook"`},
-	"pb tunnel key delete": {Long: `Deletes an access key of this tunnel, by its name or ID, after asking. Within 10 seconds,
+	"pb tunnel key delete": {Long: `Delete an access key of this tunnel, by its name or ID, after asking. Within 10 seconds,
 requests and WebSockets that use the key end and new ones are refused.`, Example: `
   pb tunnel key delete web "deploy hook"`},
 	"pb tunnel ip-rules": {Example: `

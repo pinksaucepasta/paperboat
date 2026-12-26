@@ -14,16 +14,13 @@ Show what a waiting send, named by its ID in pb send list, waits for. With --on,
 were sent to, show one outgoing transfer: its delivery progress and receipt. Delivered to the receiver is not the same as verified by it;
 only the receiver's verified receipt means done.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for status
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
@@ -33,23 +30,6 @@ JSON output is supported with --json.
 .PP
 \fB--session\fP=""
 	terminal session ID for destination context
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

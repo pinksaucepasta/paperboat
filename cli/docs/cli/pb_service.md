@@ -8,8 +8,6 @@ Publish Services: names for ports and LAN hosts of a machine
 
 Publish and manage Services: names for ports and LAN hosts of a machine. Use publish, ls, rename and unpublish; ports adds or removes ports, and hosts lists what a published network contains.
 
-With --json, this command group lists its available commands.
-
 ```
 pb service [flags]
 ```
@@ -18,16 +16,6 @@ pb service [flags]
 
 ```
   -h, --help   help for service
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

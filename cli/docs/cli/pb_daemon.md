@@ -8,8 +8,6 @@ Take this machine online or offline and show Paperboat's state
 
 Take this machine online (start) or offline (stop), restart Paperboat's host, or show the Paperboat service's state. The computer's Paperboat user runs these directly; an administrator runs them with sudo (or from an administrator terminal on Windows). In a Linux container without systemd, pb daemon --foreground is the container's main command: it enrolls the machine on its first start from PAPERBOAT_ENROLLMENT_CREDENTIAL (a token from pb machine add), keeps the enrollment in the state volume so a restart needs no token, runs the Paperboat service as an unprivileged runtime user and stops cleanly on SIGTERM. To start it in the background and run your app with a recipe's ENV: pb daemon start && pb env run -- npm start.
 
-With --json, this command group lists its available commands.
-
 ```
 pb daemon [--foreground [-- command...]] [flags]
 ```
@@ -22,14 +20,6 @@ pb daemon [--foreground [-- command...]] [flags]
   -h, --help            help for daemon
       --server string   Paperboat server URL
   -v, --version         version for daemon
-```
-
-### Options inherited from parent commands
-
-```
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

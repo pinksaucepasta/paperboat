@@ -9,8 +9,6 @@ status and expiry. A request is a sender asking to deliver an exact set of files
 decline it by its request ID. Filter with --owner, --q and --state; the list stops at --limit
 unless you pass --all.
 
-JSON output is supported with --json.
-
 ```
 pb inbox requests [flags]
 ```
@@ -32,15 +30,6 @@ pb inbox requests [flags]
       --owner string   filter owner: mine, shared, or an authorized account ID
       --q string       filter by resource name or ID
       --state string   filter by resource state
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

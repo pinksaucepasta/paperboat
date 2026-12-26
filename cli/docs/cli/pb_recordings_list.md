@@ -15,8 +15,6 @@ other members see the ones they may replay. --team defaults to the active worksp
 Personal, your own); --machine limits the list to one machine ID. The list stops at --limit
 unless you pass --all.
 
-JSON output is supported with --json.
-
 ```
 pb recordings list [flags]
 ```
@@ -38,15 +36,6 @@ pb recordings list [flags]
       --limit int        show at most this many items (1-200) (default 50)
       --machine string   only this machine's recordings (machine id)
       --team string      team whose recordings to list; defaults to the active workspace (personal: your own)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

@@ -23,24 +23,21 @@ instead and you sign in once in the browser: that works for agents that do not r
 tools to run commands or read files. --read-only, --toolsets, --tools and --tool-search limit what the agent gets
 (see pb mcp --help).
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB--dry-run\fP[=false]
+\fB--dry-run\fP
 	show the change without writing it
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for install
 
 .PP
-\fB--hosted\fP[=false]
+\fB--hosted\fP
 	connect to Paperboat's server instead of running pb mcp here
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
@@ -48,11 +45,11 @@ JSON output is supported with --json.
 	name of the entry, to keep several (for example one per --config)
 
 .PP
-\fB--read-only\fP[=false]
+\fB--read-only\fP
 	serve only tools that change nothing
 
 .PP
-\fB--tool-search\fP[=false]
+\fB--tool-search\fP
 	list only a search tool; the agent looks the others up
 
 .PP
@@ -62,23 +59,6 @@ JSON output is supported with --json.
 .PP
 \fB--toolsets\fP=[]
 	serve only these areas (comma-separated, e.g. machines,exec,files,tunnels)
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

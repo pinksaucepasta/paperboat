@@ -49,18 +49,17 @@ func commandHelpContext(path string) string {
 	return commandHelpTopics[longest]
 }
 
+// commandHelpTopics is the paragraph a group's subcommands share where the
+// distinction matters on every one of them. The broad topics (config, env,
+// team, session, auth) were dropped: each group's own page carries them, and
+// repeating them on dozens of leaves said nothing for that leaf.
 var commandHelpTopics = map[string]string{
-	"pb auth":              "Sign-in credentials are stored in the selected local profile for its configured Paperboat server. Account commands use that profile; a missing or rejected session must be repaired with pb login before protected resources can be used.",
-	"pb config":            "Configuration commands distinguish local CLI settings from synchronized repository content. Inspect current state before changing it; synchronization reports conflicts instead of silently overwriting one side. The --json option provides structured output for scripts where supported.",
 	"pb config conflict":   "Conflicts identify exact paths whose local and repository versions cannot be merged automatically. Review the affected path before choosing a side; resolution records a deliberate decision for the next synchronization step.",
 	"pb config customize":  "Customization is local to this CLI installation. It can change shortcuts, command defaults, and terminal appearance without changing account credentials or remote resources. Validate or explain preferences before applying an unfamiliar document.",
 	"pb config status-bar": "The status bar is rendered by the interactive terminal client. Preferences affect local presentation and do not change remote sessions. Use preview to inspect the result before relying on a theme or width setting.",
-	"pb daemon":            "start, stop, restart and status act on this computer's one Paperboat service, paperboatd, which runs as root (LocalSystem on Windows) and starts Paperboat's host as the login user. pb daemon --foreground and pb daemon run are the processes themselves, for a container or service supervision.",
-	"pb env":               "Values are encrypted on your computer before they are sent; Paperboat stores only the encrypted form, and no command prints a value.",
+	"pb daemon":            "start, stop, restart and status act on this computer's one Paperboat service, which runs as root (LocalSystem on Windows) and starts Paperboat's host as the login user. pb daemon --foreground and pb daemon run are the processes themselves, for a container or service supervision.",
 	"pb env team":          "A team's variables are encrypted with a key that only the members you give it to hold.",
 	"pb service":           "A Service gives a port of a machine, or a host on its network, a name of its own. Publishing grants nobody access: only you reach it until a policy rule allows others.",
-	"pb session":           "Terminal sessions persist independently of a single connection and can be reattached after a disconnect. Sharing grants explicit access to a named session. Closing, deleting, and removing a participant have different effects; inspect the selected session before acting.",
-	"pb team":              "Teams use explicit membership and resource grants. Membership alone does not grant machine use, ENV values or tunnels. Mutations use the current team generation to reject stale edits; read pb team get before retrying a conflicting change.",
 	"pb team machine":      "A personal machine can be shared with a team while ownership stays personal, or explicitly transferred to team ownership and back to the personal account that enrolled it. Sharing and capability grants are separate decisions. Removing a team-owned machine revokes its enrollment; unsharing a personal machine withdraws that team's access.",
 	"pb tunnel domain":     "Hostnames come from the workspace's verified domains (pb domain). A hostname is one label under a domain, or the domain itself; the domain's verification and certificate cover it.",
 	"pb update":            "Updates use signed release metadata and preserve artifact authenticity and rollback protection. Check asks your server which version it runs; status reports the installed updater state. A failed update should leave the known installation usable and report a recovery action.",
@@ -155,7 +154,7 @@ var commandHelpDetails = map[string]string{
 	"pb session unshare":                      "End sharing for one session while preserving the owner's terminal and history. Teammates lose the shared grant, and guests who joined with a code are disconnected, also after the code stopped letting new people join.",
 	"pb ssh":                                  "Connect to an enrolled machine through OpenSSH using Paperboat resolution. Optional arguments after -- go to OpenSSH; the command preserves SSH host-key verification and reports identity changes for deliberate approval.",
 	"pb ssh doctor":                           "Check the selected machine's managed SSH configuration and local integration. It reports actionable findings without approving a changed host identity. On Windows it also says when Git would use its own ssh, which cannot use the Paperboat agent, and the one command that points Git at the built-in OpenSSH: git config --global core.sshCommand C:/Windows/System32/OpenSSH/ssh.exe.",
-	"pb team activity":                        "Events are kept for the plan's retention period (Team 365 days); export them with pb team activity export.",
+	"pb team activity":                        "Events are kept for a year on the Team plan, and as long as its admin sets on a self-hosted server; export them with pb team activity export.",
 	"pb team machine":                         "Share personal machines, grant exact capabilities, or transfer ownership to a team. Team membership alone never grants terminal, SSH, or file access to a machine.",
 	"pb team machine grant":                   "Set the complete machine capability list for one member or all members at the expected team generation. --active can withdraw a grant; omitted capabilities are not implied.",
 	"pb tunnel domain":                        "Serve a tunnel at your own hostnames. A hostname must be one level under a verified workspace domain (pb domain add); it needs no DNS step of its own.",

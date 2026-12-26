@@ -34,42 +34,22 @@ Exit status:
 --json prints one paperboat.doctor/v1 report; needs_action is true when the exit
 status is 1.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for doctor
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
-\fB--repair\fP[=false]
+\fB--repair\fP
 	repair the Paperboat folders and their ownership, restart the host process and start the service, then check (may ask for administrator approval)
 
 .PP
-\fB-v\fP, \fB--verbose\fP[=false]
+\fB-v\fP, \fB--verbose\fP
 	list every check
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

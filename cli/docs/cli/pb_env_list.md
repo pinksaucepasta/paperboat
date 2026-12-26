@@ -8,8 +8,6 @@ List your variables and who each is set for; values are never printed. --machine
 
 This needs your variables unlocked (pb env unlock). pb env names lists what commands on this machine receive, without the password.
 
-JSON output is supported with --json.
-
 ```
 pb env list [flags]
 ```
@@ -29,15 +27,6 @@ pb env list [flags]
       --json             print names as JSON, never values
       --machine string   one of your machines only
       --team             everyone in the active team workspace
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

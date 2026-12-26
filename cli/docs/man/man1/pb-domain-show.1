@@ -14,40 +14,20 @@ Show one domain: its DNS records, verification state, certificate state and expi
 for a failed check, and the tunnels that use it. Name it by hostname or ID; case
 and a trailing dot are ignored.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for show
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE
 .EX
-  pb domain show dev.example.com
-  pb domain show dev.example.com --json
+  pb domain show dev.example.test
+  pb domain show dev.example.test --json
 .EE
 
 

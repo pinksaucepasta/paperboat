@@ -12,8 +12,6 @@ On Windows, Git for Windows' own ssh cannot use the Paperboat agent, so pb insta
 
 On Windows, `pb ssh <machine> -- <ssh options> ...` run from a PowerShell pipeline or background job can hang after the command finishes (a Win32-OpenSSH issue: ssh.exe waits on an open input pipe). Run it from cmd with `<NUL`, or from an interactive console.
 
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
-
 ```
 pb ssh [user@]<machine> [-- <OpenSSH arguments...>] [flags]
 ```
@@ -32,16 +30,6 @@ pb ssh [user@]<machine> [-- <OpenSSH arguments...>] [flags]
 ```
   -h, --help          help for ssh
       --user string   remote operating-system user
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

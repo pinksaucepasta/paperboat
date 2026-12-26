@@ -10,8 +10,6 @@ Save the official release for this platform together with its existing signed me
 
 Updates use signed release metadata and preserve artifact authenticity and rollback protection. Check asks your server which version it runs; status reports the installed updater state. A failed update should leave the known installation usable and report a recovery action.
 
-JSON output is supported with --json.
-
 ```
 pb update bundle --output <file.pb-update> [flags]
 ```
@@ -22,15 +20,6 @@ pb update bundle --output <file.pb-update> [flags]
   -h, --help            help for bundle
       --json            print JSON
       --output string   new .pb-update file for this platform
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

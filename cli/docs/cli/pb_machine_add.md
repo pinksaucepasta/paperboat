@@ -14,8 +14,6 @@ printed command stays valid. In a script (or with --json) it prints the commands
 
 If the printed commands cannot be shown, the unused enrollment is cancelled again.
 
-JSON output is supported with --json.
-
 ```
 pb machine add [flags]
 ```
@@ -34,15 +32,6 @@ pb machine add [flags]
   -h, --help          help for add
       --json          print JSON
       --name string   optional machine hostname
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

@@ -8,10 +8,6 @@ Inspect and resolve configuration conflicts
 
 List current path conflicts and inspect one with show. Edit the file on the machine if needed, then resolve the exact current path by choosing the machine or repository version.
 
-Configuration commands distinguish local CLI settings from synchronized repository content. Inspect current state before changing it; synchronization reports conflicts instead of silently overwriting one side. The --json option provides structured output for scripts where supported.
-
-With --json, this command group lists its available commands.
-
 ```
 pb config conflict [flags]
 ```
@@ -20,16 +16,6 @@ pb config conflict [flags]
 
 ```
   -h, --help   help for conflict
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

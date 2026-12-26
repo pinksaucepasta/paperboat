@@ -11,8 +11,6 @@ tunnels with --domain, with HTTPS from one shared certificate. A domain added wi
 
 Add domains you control to the active workspace once, then use any name one level under a verified domain for tunnels (--domain), or one domain for your machines (--for private). Team domains are added and removed by owners and admins.
 
-With --json, this command group lists its available commands.
-
 ```
 pb domain [flags]
 ```
@@ -21,16 +19,6 @@ pb domain [flags]
 
 ```
   -h, --help   help for domain
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

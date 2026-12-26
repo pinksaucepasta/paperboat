@@ -21,16 +21,13 @@ together with --enable.
 Captures are kept as sent, cookies and tokens included: whoever may inspect and replay can act as
 the captured visitor on your service.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB--body\fP[=false]
+\fB--body\fP
 	capture request/response bodies with --enable
 
 .PP
-\fB--curl\fP[=false]
+\fB--curl\fP
 	print the capture named by --id as a curl command
 
 .PP
@@ -38,15 +35,15 @@ JSON output is supported with --json.
 	continue after a capture cursor
 
 .PP
-\fB--disable\fP[=false]
+\fB--disable\fP
 	disable capture for this resource
 
 .PP
-\fB--enable\fP[=false]
+\fB--enable\fP
 	enable capture for this resource
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for inspect
 
 .PP
@@ -54,7 +51,7 @@ JSON output is supported with --json.
 	show one capture by ID, with its headers and bodies
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
@@ -70,11 +67,11 @@ JSON output is supported with --json.
 	only captures whose response body is at least this big, for example 100KB or 2MB
 
 .PP
-\fB--purge\fP[=false]
+\fB--purge\fP
 	purge retained captures for this resource
 
 .PP
-\fB--raw\fP[=false]
+\fB--raw\fP
 	retain exact raw requests for replay with --enable
 
 .PP
@@ -84,23 +81,6 @@ JSON output is supported with --json.
 .PP
 \fB--shell\fP=""
 	write the --curl command for bash (also zsh), powershell or cmd (default: this system's)
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

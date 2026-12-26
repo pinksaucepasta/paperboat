@@ -13,42 +13,22 @@ pb-tunnel-domain-list - List tunnel domains
 List the hostnames a tunnel is served at, with the certificate state of each. Add
 hostnames with pb tunnel domain add and withdraw them with pb tunnel domain remove.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
 \fB--cursor\fP=""
 	continue a previous page
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for list
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
 \fB--limit\fP=100
 	maximum results (1-200)
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

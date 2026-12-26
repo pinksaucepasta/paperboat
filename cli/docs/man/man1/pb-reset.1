@@ -15,20 +15,17 @@ Remove the current Paperboat setup before fresh enrollment
 .PP
 Remove the current local Paperboat setup. It asks once in a terminal; --yes skips the question (required without a terminal). With --enrollment-token-file the computer is added again afterwards. Use uninstall for a complete local removal.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
 \fB--enrollment-token-file\fP=""
 	optional absolute owner-only enrollment token file; the computer is added again with it after the reset
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for reset
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
@@ -36,25 +33,8 @@ JSON output is supported with --json.
 	runtime state directory that holds an unfinished enrollment to resume
 
 .PP
-\fB-y\fP, \fB--yes\fP[=false]
+\fB-y\fP, \fB--yes\fP
 	reset without asking
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

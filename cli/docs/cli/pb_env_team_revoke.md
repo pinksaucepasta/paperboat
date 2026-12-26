@@ -10,8 +10,6 @@ Removing someone from the team already ends their access; use this to also lock 
 
 A team's variables are encrypted with a key that only the members you give it to hold.
 
-JSON output is supported with --json.
-
 ```
 pb env team revoke <team> [flags]
 ```
@@ -30,15 +28,6 @@ pb env team revoke <team> [flags]
       --remove stringArray   account to remove; repeat for multiple accounts
       --total-loss           discard the previous team values while rotating the team key
       --yes                  do not ask for confirmation
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

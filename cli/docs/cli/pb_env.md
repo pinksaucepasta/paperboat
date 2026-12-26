@@ -19,8 +19,6 @@ How an AI agent finds and uses a secret:
 Never print, echo or write a value to a file or log: let the program that needs it read it from its environment.
 `pb env run` gives a command the whole workspace set; there is no per-name scoping.
 
-With --json, this command group lists its available commands.
-
 ```
 pb env [flags]
 ```
@@ -29,16 +27,6 @@ pb env [flags]
 
 ```
   -h, --help   help for env
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

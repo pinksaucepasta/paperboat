@@ -6,8 +6,6 @@ Make a published service open these ports
 
 Make a published service open these ports. Ports are numbers from 1 to 65535, with /udp for a UDP port; the service keeps its other ports. <service> is <name>.<machine> or its id, and it must be a LAN host or network service.
 
-JSON output is supported with --json.
-
 ```
 pb service ports add <service> <port>... [flags]
 ```
@@ -23,15 +21,6 @@ pb service ports add <service> <port>... [flags]
 ```
   -h, --help   help for add
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

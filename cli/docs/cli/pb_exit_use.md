@@ -11,8 +11,6 @@ it. The choice is kept for this OS user until pb exit off or pb logout; the loca
 picks it up within a few seconds. A proxy setting you or your company already made is left in
 place, and web browsing then does not go through the machine.
 
-JSON output is supported with --json.
-
 ```
 pb exit use <machine> [flags]
 ```
@@ -28,15 +26,6 @@ pb exit use <machine> [flags]
 ```
   -h, --help   help for use
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

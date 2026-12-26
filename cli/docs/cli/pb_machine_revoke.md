@@ -15,8 +15,6 @@ Revoking a phone signs its Paperboat app out and drops the files waiting for it.
 Revoking a machine that is already disconnected reports success. If the machine was lost or
 compromised, rotate your ENV keys afterwards.
 
-JSON output is supported with --json.
-
 ```
 pb machine revoke <machine> [flags]
 ```
@@ -34,15 +32,6 @@ pb machine revoke <machine> [flags]
   -h, --help   help for revoke
       --json   print JSON
       --yes    do not ask for confirmation
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

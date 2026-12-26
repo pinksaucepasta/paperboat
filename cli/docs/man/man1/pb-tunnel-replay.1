@@ -19,9 +19,6 @@ key is generated unless you pass --idempotency-key; reuse one key to retry safel
 --request, --path, --header and --data change the request first; the rest is sent as captured.
 It always goes to the same service.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
 \fB-d\fP, \fB--data\fP=""
@@ -32,7 +29,7 @@ JSON output is supported with --json.
 	set a header as "Name: value", or remove it with "Name:" (repeatable)
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for replay
 
 .PP
@@ -40,7 +37,7 @@ JSON output is supported with --json.
 	explicit idempotency key for safe retry (generated when omitted)
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
@@ -54,23 +51,6 @@ JSON output is supported with --json.
 .PP
 \fB--route\fP=""
 	replay a capture from one route ID (required when the tunnel has several routes)
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

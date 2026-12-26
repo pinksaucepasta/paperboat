@@ -18,16 +18,13 @@ Only the team owner can. The new key is made here and signed with your ENV vault
 .PP
 Needs an unlocked ENV vault (\fBpb env unlock\fR).
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for reset
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
@@ -35,25 +32,8 @@ JSON output is supported with --json.
 	team whose key to reset; defaults to the active workspace
 
 .PP
-\fB--yes\fP[=false]
+\fB--yes\fP
 	do not ask for confirmation
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH SEE ALSO

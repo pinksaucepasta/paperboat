@@ -247,11 +247,11 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team machine approve](pb_team_machine_approve.md) | Accept a machine a member asked to add to the team |
 | [pb team machine decline](pb_team_machine_decline.md) | Decline a machine a member asked to add to the team |
 | [pb team machine grant](pb_team_machine_grant.md) | Set all-member or selected-member machine capabilities |
-| [pb team machine remove](pb_team_machine_remove.md) | Revoke a team-owned machine without personal takeover |
+| [pb team machine remove](pb_team_machine_remove.md) | Revoke a team-owned machine's enrollment |
 | [pb team machine requests](pb_team_machine_requests.md) | List machines waiting for a team owner or admin |
-| [pb team machine share](pb_team_machine_share.md) | Share your personal machine with a team; grants are separate. A team that approves new machines holds it until an owner or admin accepts it |
+| [pb team machine share](pb_team_machine_share.md) | Share your personal machine with a team (grants are separate) |
 | [pb team machine transfer-to-personal](pb_team_machine_transfer-to-personal.md) | Return a team-owned machine to the personal account that enrolled it |
-| [pb team machine transfer-to-team](pb_team_machine_transfer-to-team.md) | Explicitly transfer your enrollment to team ownership |
+| [pb team machine transfer-to-team](pb_team_machine_transfer-to-team.md) | Transfer your machine's enrollment to team ownership |
 | [pb team machine unshare](pb_team_machine_unshare.md) | Withdraw the team's grants while retaining personal ownership |
 | [pb team remove](pb_team_remove.md) | Remove a team member |
 | [pb team role](pb_team_role.md) | Change a team member's role |

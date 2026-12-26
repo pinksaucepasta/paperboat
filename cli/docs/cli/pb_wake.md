@@ -8,8 +8,6 @@ Ask the machine that published a LAN host to send it a Wake-on-LAN magic packet.
 machine must be online on the same network as the host. It learns how to wake the host the
 first time it sees it turned on. <service> is <name>.<machine> or its id.
 
-JSON output is supported with --json.
-
 ```
 pb wake <service> [flags]
 ```
@@ -25,15 +23,6 @@ pb wake <service> [flags]
 ```
   -h, --help   help for wake
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

@@ -15,19 +15,13 @@ Apply the reviewed file configuration to this machine
 .PP
 Read and resolve the machine configuration, preview its effective assignment, then apply the reviewed revision. It asks before changing anything; pass --yes to skip the question, and without a terminal the command needs --yes. Synced files are plaintext in Git, and prior content remains in repository history.
 
-.PP
-Configuration commands distinguish local CLI settings from synchronized repository content. Inspect current state before changing it; synchronization reports conflicts instead of silently overwriting one side. The --json option provides structured output for scripts where supported.
-
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for apply
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print safe effective projection as JSON
 
 .PP
@@ -35,25 +29,8 @@ JSON output is supported with --json.
 	registered repository ID or name for initial bootstrap
 
 .PP
-\fB--yes\fP[=false]
+\fB--yes\fP
 	do not ask for confirmation
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

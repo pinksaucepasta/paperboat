@@ -14,34 +14,14 @@ Show one tunnel's identity, address, access mode and desired state. Name it by I
 exact name; if a name is ambiguous, retry with the tunnel's ID. --json prints the whole
 resource. For current health use pb tunnel status; for history use pb tunnel logs.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for show
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

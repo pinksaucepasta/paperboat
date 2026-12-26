@@ -12,8 +12,6 @@ It answers for the account Paperboat runs as on this machine and for root, and o
 connections that are open now. Use --udp for a UDP app. An HTTP app does not need this command:
 it gets the same facts in the Paperboat-User-* headers of every request.
 
-JSON output is supported with --json.
-
 ```
 pb whois <address:port> [flags]
 ```
@@ -32,15 +30,6 @@ pb whois <address:port> [flags]
   -h, --help   help for whois
       --json   print JSON
       --udp    the app uses UDP
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

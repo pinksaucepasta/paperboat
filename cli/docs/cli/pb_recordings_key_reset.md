@@ -10,8 +10,6 @@ Only the team owner can. The new key is made here and signed with your ENV vault
 
 Needs an unlocked ENV vault (`pb env unlock`).
 
-JSON output is supported with --json.
-
 ```
 pb recordings key reset [flags]
 ```
@@ -23,15 +21,6 @@ pb recordings key reset [flags]
       --json          print JSON
       --team string   team whose key to reset; defaults to the active workspace
       --yes           do not ask for confirmation
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

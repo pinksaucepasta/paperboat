@@ -10,8 +10,6 @@ removes, then save it. A save that changes anyone's access asks for
 confirmation; --yes confirms the printed changes without asking. --dry-run
 stops after validation. Use - to read the file from standard input.
 
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
-
 ```
 pb policy set <file|-> [flags]
 ```
@@ -31,16 +29,6 @@ pb policy set <file|-> [flags]
   -h, --help             help for set
       --message string   describe the change in the version history
       --yes              confirm the printed access changes without asking
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

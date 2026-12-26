@@ -14,8 +14,6 @@ together with --enable.
 Captures are kept as sent, cookies and tokens included: whoever may inspect and replay can act as
 the captured visitor on your service.
 
-JSON output is supported with --json.
-
 ```
 pb tunnel inspect <tunnel> [flags]
 ```
@@ -49,15 +47,6 @@ pb tunnel inspect <tunnel> [flags]
       --raw                       retain exact raw requests for replay with --enable
       --route string              inspect one route ID (required when the tunnel has several routes)
       --shell string              write the --curl command for bash (also zsh), powershell or cmd (default: this system's)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

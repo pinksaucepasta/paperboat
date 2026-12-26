@@ -8,8 +8,6 @@ List, reopen, share and close terminal sessions
 
 List, attach, rename, close, or delete durable terminal sessions, and manage exact session sharing. Use --all only on commands that expose it and inspect the affected environment first.
 
-With --json, this command group lists its available commands.
-
 ```
 pb session [flags]
 ```
@@ -18,16 +16,6 @@ pb session [flags]
 
 ```
   -h, --help   help for session
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

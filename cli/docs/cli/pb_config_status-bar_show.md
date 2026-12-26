@@ -10,8 +10,6 @@ Show the effective status-bar settings, including defaults and local overrides. 
 
 The status bar is rendered by the interactive terminal client. Preferences affect local presentation and do not change remote sessions. Use preview to inspect the result before relying on a theme or width setting.
 
-JSON output is supported with --json.
-
 ```
 pb config status-bar show [flags]
 ```
@@ -21,15 +19,6 @@ pb config status-bar show [flags]
 ```
   -h, --help   help for show
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

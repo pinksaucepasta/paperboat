@@ -28,8 +28,6 @@ Exit status: the remote command's own; 124 when --timeout ran out; 130 when canc
 the machine refused or could not start the command; 255 when the connection failed and the
 command did not run.
 
-JSON output is supported with --json.
-
 ```
 pb exec <machine> [flags] -- <argv...>
 ```
@@ -53,15 +51,6 @@ pb exec <machine> [flags] -- <argv...>
       --pty                allocate a remote terminal sized like this one
       --record             record this run (output only, never input)
       --timeout duration   stop the command after this long, including its start (maximum 24h)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

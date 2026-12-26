@@ -14,20 +14,17 @@ Show recent events of a tunnel, 1 to 200 per page (--limit, default 100; --curso
 --follow waits for new entries every --interval (250ms to 1m, default 1s). Logs explain what
 happened; for the current state use pb tunnel status.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
 \fB--cursor\fP=""
 	continue after a log cursor
 
 .PP
-\fB--follow\fP[=false]
+\fB--follow\fP
 	wait for new log entries
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for logs
 
 .PP
@@ -35,29 +32,12 @@ JSON output is supported with --json.
 	follow polling interval (250ms-1m)
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
 \fB--limit\fP=100
 	maximum entries per request (1-200)
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

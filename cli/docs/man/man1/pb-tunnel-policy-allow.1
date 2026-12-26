@@ -16,9 +16,6 @@ policy lasts --expires (default 8h, must be positive). To change an existing pol
 --id together with the --generation you last saw. A replacement application on the same port
 inherits the access.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
 \fB--access\fP="private"
@@ -33,7 +30,7 @@ JSON output is supported with --json.
 	expected existing policy generation
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for allow
 
 .PP
@@ -41,25 +38,8 @@ JSON output is supported with --json.
 	existing policy ID to update
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

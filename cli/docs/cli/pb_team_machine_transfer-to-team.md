@@ -1,15 +1,13 @@
 ## pb team machine transfer-to-team
 
-Explicitly transfer your enrollment to team ownership
+Transfer your machine's enrollment to team ownership
 
 ### Synopsis
 
 Give ownership of a machine you enrolled to the team. This changes who owns and can
 revoke the machine, so pb asks first; a script passes --yes.
-The change applies to the team as it is now. A script that must not act on a team it has not
-seen can pass --generation with the number from pb team get: any other generation is refused.
-
-JSON output is supported with --json.
+Pass --generation with the number from pb team get to refuse the change if the team has
+changed since.
 
 ```
 pb team machine transfer-to-team <team> <machine-id> [flags]
@@ -28,15 +26,6 @@ pb team machine transfer-to-team <team> <machine-id> [flags]
   -h, --help              help for transfer-to-team
       --json              print canonical JSON
       --yes               do not ask for confirmation
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

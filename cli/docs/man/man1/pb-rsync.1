@@ -16,34 +16,10 @@ with the machine's managed SSH address; at least one operand must name a machine
 path on a Windows machine is converted to the absolute form rsync reads. What is copied or
 deleted, and the exit status, are rsync's: read the command line before using --delete.
 
-.PP
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for rsync
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--json\fP[=false]
-	print machine-readable JSON
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

@@ -10,8 +10,6 @@ policy lasts --expires (default 8h, must be positive). To change an existing pol
 --id together with the --generation you last saw. A replacement application on the same port
 inherits the access.
 
-JSON output is supported with --json.
-
 ```
 pb tunnel policy allow <machine> <port|url> [flags]
 ```
@@ -33,15 +31,6 @@ pb tunnel policy allow <machine> <port|url> [flags]
   -h, --help               help for allow
       --id string          existing policy ID to update
       --json               print canonical JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

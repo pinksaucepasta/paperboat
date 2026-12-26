@@ -7,8 +7,6 @@ Set the default transfer destination
 Save a machine, by name or ID, as the default destination for pb send: account-wide, or for
 one terminal session with --session. The machine is looked up first, so a wrong name is refused.
 
-JSON output is supported with --json.
-
 ```
 pb send destination set <machine> [flags]
 ```
@@ -30,11 +28,7 @@ pb send destination set <machine> [flags]
 ### Options inherited from parent commands
 
 ```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --session string     terminal session ID for a session-specific destination
-      --workspace string   resource workspace selector: personal or a team slug
+      --session string   terminal session ID for a session-specific destination
 ```
 
 ### SEE ALSO

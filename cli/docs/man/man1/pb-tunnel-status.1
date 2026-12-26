@@ -14,12 +14,9 @@ Show current health for one tunnel, by ID or name. A route that is configured is
 necessarily ready to serve. --watch keeps refreshing every --interval (250ms to 1m, default 1s)
 until interrupted.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for status
 
 .PP
@@ -27,29 +24,12 @@ JSON output is supported with --json.
 	watch polling interval (250ms-1m)
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
-\fB--watch\fP[=false]
+\fB--watch\fP
 	watch for health changes
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

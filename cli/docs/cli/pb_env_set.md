@@ -6,8 +6,6 @@ Set a variable; the value is typed hidden or read from stdin or a file
 
 Set a variable for all your machines, one machine (--machine) or your team (--team). Setting a name again replaces its value. New terminals and commands get the change.
 
-JSON output is supported with --json.
-
 ```
 pb env set <name> [flags]
 ```
@@ -29,15 +27,6 @@ pb env set <name> [flags]
       --value-file string   read the value from a file (absolute path), exactly as it is
       --value-stdin         read the value from stdin, exactly as sent
       --vault string        a vault that recipes read (pb env vault list)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

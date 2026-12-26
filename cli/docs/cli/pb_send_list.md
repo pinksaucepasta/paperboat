@@ -9,8 +9,6 @@ they wait for. With --on, list the outgoing transfers to that machine instead. F
 with --limit (default 50) and --offset. Use a listed transfer ID with status or cancel. For
 sends to this computer the history is read from the local Inbox.
 
-JSON output is supported with --json.
-
 ```
 pb send list [flags]
 ```
@@ -34,15 +32,6 @@ pb send list [flags]
       --q string         filter by file basename or transfer ID
       --session string   terminal session ID for destination context
       --state string     filter by transfer state
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

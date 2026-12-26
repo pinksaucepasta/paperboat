@@ -8,8 +8,6 @@ Show current health for one tunnel, by ID or name. A route that is configured is
 necessarily ready to serve. --watch keeps refreshing every --interval (250ms to 1m, default 1s)
 until interrupted.
 
-JSON output is supported with --json.
-
 ```
 pb tunnel status <tunnel> [flags]
 ```
@@ -29,15 +27,6 @@ pb tunnel status <tunnel> [flags]
       --interval duration   watch polling interval (250ms-1m) (default 1s)
       --json                print canonical JSON
       --watch               watch for health changes
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

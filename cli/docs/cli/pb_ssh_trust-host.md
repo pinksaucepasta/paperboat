@@ -13,8 +13,6 @@ value changes nothing. Without it, the command shows the current and pending fin
 asks [y/N] in a terminal, and refuses outside one. --json needs --fingerprint. It does not run
 OpenSSH.
 
-JSON output is supported with --json.
-
 ```
 pb ssh trust-host <machine> [flags]
 ```
@@ -33,15 +31,6 @@ pb ssh trust-host <machine> [flags]
       --fingerprint string   exact pending SHA256 fingerprint to trust (required outside a terminal and with --json)
   -h, --help                 help for trust-host
       --json                 print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

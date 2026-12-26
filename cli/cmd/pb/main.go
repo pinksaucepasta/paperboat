@@ -403,7 +403,11 @@ In scripts, use the commands below with --json: they never open a menu or ask a 
 pb 3000 shares that port with a link that ends by itself (short for pb tunnel 3000).
 pb COMMAND --help explains a command; add --json for a structured version.
 Shortcuts and command defaults come from your settings (pb config); flags you type always win and
---no-customization ignores them.`,
+--no-customization ignores them.
+
+Exit status is 0 on success, 1 when a command fails, 2 for wrong use and 130 when cancelled.
+pb exec and the ssh tools return the remote command's exit status instead; pb doctor and pb wait
+have their own statuses, named in their help.`,
 		Example: "  pb                            open home\n  pb ls                         your machines and whether they are online\n  pb connect studio             a terminal on studio\n  pb 3000                       a link to port 3000 on this computer\n  pb send photo.jpg --to studio\n  pb exec studio -- uptime\n  pb doctor                     what is wrong and how to fix it",
 		Args: commandArgs(func(command *cobra.Command, args []string) error {
 			if command.ArgsLenAtDash() == 1 && len(args) >= 2 {

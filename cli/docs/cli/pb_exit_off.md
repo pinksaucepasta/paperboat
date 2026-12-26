@@ -8,8 +8,6 @@ Stop using the exit node on this computer: within a few seconds the local proxy 
 sending anything to it, and web browsing goes back to your own network.
 Running it when no exit node is in use changes nothing and still succeeds.
 
-JSON output is supported with --json.
-
 ```
 pb exit off [flags]
 ```
@@ -19,15 +17,6 @@ pb exit off [flags]
 ```
   -h, --help   help for off
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

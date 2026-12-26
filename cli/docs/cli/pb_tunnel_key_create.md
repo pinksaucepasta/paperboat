@@ -4,10 +4,8 @@ Create an access key and show it once
 
 ### Synopsis
 
-Creates an access key for this tunnel and prints it once, with a ready curl line and a webhook link that
+Create an access key for this tunnel and print it once, with a ready curl line and a webhook link that
 carries the key. Copy it now: only a hash is stored. The key works until you delete it.
-
-JSON output is supported with --json.
 
 ```
 pb tunnel key create <tunnel> <name> [flags]
@@ -24,15 +22,6 @@ pb tunnel key create <tunnel> <name> [flags]
 ```
   -h, --help   help for create
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

@@ -8,10 +8,6 @@ Sharing includes up to 64 KiB of recent output, further bounded by attachment ca
 
 Grant a named teammate or team viewer or interactive access to one exact session. --all selects the all-team audience; --role controls whether the recipient can type.
 
-Terminal sessions persist independently of a single connection and can be reattached after a disconnect. Sharing grants explicit access to a named session. Closing, deleting, and removing a participant have different effects; inspect the selected session before acting.
-
-JSON output is supported with --json.
-
 ```
 pb session share <session-id> [flags]
 ```
@@ -31,15 +27,6 @@ pb session share <session-id> [flags]
       --member string   selected teammate account ID
       --role string     viewer or interactive (default "viewer")
       --team string     team ID
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

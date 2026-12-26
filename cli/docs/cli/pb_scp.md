@@ -10,8 +10,6 @@ machine's managed SSH address; other operands (local paths, URLs, Windows drive 
 alone. At least one operand must name a machine. Host identity checks stay on, and you must be
 signed in with the machine paired.
 
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
-
 ```
 pb scp <standard scp arguments...> [flags]
 ```
@@ -28,16 +26,6 @@ pb scp <standard scp arguments...> [flags]
 
 ```
   -h, --help   help for scp
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

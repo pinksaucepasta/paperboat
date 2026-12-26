@@ -15,45 +15,22 @@ Create, replace or turn off the recovery code
 .PP
 --recovery-file makes a new code and saves it in that file; an older code stops working. --disable turns it off: a forgotten password then means your variables are lost.
 
-.PP
-Values are encrypted on your computer before they are sent; Paperboat stores only the encrypted form, and no command prints a value.
-
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB--disable\fP[=false]
+\fB--disable\fP
 	disable recovery-code access to the current vault
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for recovery
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
 \fB--recovery-file\fP=""
 	save a newly generated recovery code to a new absolute file path
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH SEE ALSO

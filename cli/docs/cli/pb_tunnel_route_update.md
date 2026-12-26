@@ -13,8 +13,6 @@ A change returns once the request is accepted, and the tunnel may still be conne
 --wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
 status.
 
-JSON output is supported with --json.
-
 ```
 pb tunnel route update <tunnel> <route> [flags]
 ```
@@ -66,15 +64,6 @@ pb tunnel route update <tunnel> <route> [flags]
       --to string                            new origin URL
       --wait                                 wait for the operation to reach a terminal state
       --yes                                  do not ask for confirmation
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

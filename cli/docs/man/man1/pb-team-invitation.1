@@ -13,34 +13,10 @@ pb-team-invitation - Show an invitation you may receive or administer
 Show one invitation you received or administer, as JSON. The invitation ID comes from pb team
 invitations. This only displays it; use accept, decline or cancel-invite to act on it.
 
-.PP
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for invitation
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--json\fP[=false]
-	print machine-readable JSON
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

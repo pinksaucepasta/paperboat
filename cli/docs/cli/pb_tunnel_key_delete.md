@@ -4,10 +4,8 @@ Delete an access key, by name or ID
 
 ### Synopsis
 
-Deletes an access key of this tunnel, by its name or ID, after asking. Within 10 seconds,
+Delete an access key of this tunnel, by its name or ID, after asking. Within 10 seconds,
 requests and WebSockets that use the key end and new ones are refused.
-
-JSON output is supported with --json.
 
 ```
 pb tunnel key delete <tunnel> <key> [flags]
@@ -25,15 +23,6 @@ pb tunnel key delete <tunnel> <key> [flags]
   -h, --help   help for delete
       --json   print JSON
   -y, --yes    delete without asking
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

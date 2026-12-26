@@ -11,8 +11,6 @@ starts recording, you reproduce the issue and press Enter, then it uploads; whil
 computer traces every operation, tagged with the reference. --local keeps the bundle on this
 computer only: nothing is sent or traced, and the command prints where the bundle is.
 
-JSON output is supported with --json.
-
 ```
 pb bugreport [flags]
 ```
@@ -33,15 +31,6 @@ pb bugreport [flags]
       --json     print JSON
       --local    keep the bundle on this computer: send nothing, trace nothing
       --record   record while you reproduce the issue, then upload (traces this computer meanwhile)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

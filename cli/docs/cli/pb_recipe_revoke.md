@@ -10,8 +10,6 @@ name. In a script it prints a confirmation code; run it again with --confirm <co
 which applies exactly the version that was shown. Use pb recipe rotate instead to
 replace a leaked token and keep the machines.
 
-JSON output is supported with --json.
-
 ```
 pb recipe revoke <name> [flags]
 ```
@@ -29,15 +27,6 @@ pb recipe revoke <name> [flags]
       --confirm string   the confirmation code a script got from the run without --confirm
   -h, --help             help for revoke
       --json             print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

@@ -9,8 +9,6 @@ a snapshot, not a wait: use pb doctor for a deeper check, pb daemon status for t
 service and pb wait to wait for a condition. On a machine that is waiting to be added, status
 reports the signed-out state; run pb login.
 
-JSON output is supported with --json.
-
 ```
 pb status [machine] [flags]
 ```
@@ -28,15 +26,6 @@ pb status [machine] [flags]
 ```
   -h, --help   help for status
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

@@ -18,8 +18,6 @@ The table identifies each region's name, source and status. A region is ready
 while any of its servers is. Use --json for paperboat.edge-list/v1 output with
 the active workspace's pool mode and region list.
 
-JSON output is supported with --json.
-
 ```
 pb edge list [flags]
 ```
@@ -37,15 +35,6 @@ pb edge list [flags]
 ```
   -h, --help   help for list
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

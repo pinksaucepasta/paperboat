@@ -12,8 +12,6 @@ on the list of people loses access at once.
 email. On a private tunnel they are the only ones who get in besides you. On a public one the list limits it
 to you and them. The list holds for every hostname and path of the tunnel.
 
-JSON output is supported with --json.
-
 ```
 pb tunnel access <tunnel> [public|private|team] [flags]
 ```
@@ -22,8 +20,8 @@ pb tunnel access <tunnel> [public|private|team] [flags]
 
 ```
   pb tunnel access web
-  pb tunnel access web private --allow ana@example.com
-  pb tunnel access web --allow '*@example.com' --remove ana@example.com
+  pb tunnel access web private --allow ana@example.test
+  pb tunnel access web --allow '*@example.test' --remove ana@example.test
   pb tunnel access web public
 ```
 
@@ -34,15 +32,6 @@ pb tunnel access <tunnel> [public|private|team] [flags]
   -h, --help             help for access
       --json             print who can open it as JSON
       --remove strings   take these people off the list (comma-separated or repeatable)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

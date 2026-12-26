@@ -9,8 +9,6 @@ found on the host when it was published, and the ones it announced. Add the port
 pb service ports add; remove one with pb service ports remove. Access rules decide who may connect.
 <service> is <name>.<machine> or its id.
 
-With --json, this command group lists its available commands.
-
 ```
 pb service ports [flags]
 ```
@@ -19,16 +17,6 @@ pb service ports [flags]
 
 ```
   -h, --help   help for ports
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

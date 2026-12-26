@@ -24,8 +24,6 @@ The editor validates changes and detects concurrent saves. Invalid preferences c
 be repaired with import or reset; these commands remain available without loading
 the invalid file.
 
-With --json, this command group lists its available commands.
-
 ```
 pb config customize [flags]
 ```
@@ -44,16 +42,6 @@ pb config customize [flags]
 
 ```
   -h, --help   help for customize
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

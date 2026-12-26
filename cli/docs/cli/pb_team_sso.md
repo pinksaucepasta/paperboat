@@ -6,8 +6,6 @@ Single sign-on for a team (owners and admins)
 
 Single sign-on for a team through WorkOS, with SAML or OpenID Connect and any identity provider such as Okta, Entra ID or Google Workspace. Verify your domain, connect the identity provider in the WorkOS Admin Portal, then optionally require SSO so members reach the team only after signing in through it. The owner and SSO-exempt members are the break-glass accounts.
 
-With --json, this command group lists its available commands.
-
 ```
 pb team sso [flags]
 ```
@@ -16,16 +14,6 @@ pb team sso [flags]
 
 ```
   -h, --help   help for sso
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

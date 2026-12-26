@@ -6,8 +6,6 @@ Open the WorkOS Admin Portal to connect your directory
 
 Print, and open in a browser where possible, a short-lived WorkOS Admin Portal link to connect your company directory with SCIM. Your IT admin follows the guide for your directory there. Once connected, Paperboat provisions members within seconds; map groups to roles with pb team scim map. The team needs enough seats.
 
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
-
 ```
 pb team scim setup <team> [flags]
 ```
@@ -22,16 +20,6 @@ pb team scim setup <team> [flags]
 
 ```
   -h, --help   help for setup
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

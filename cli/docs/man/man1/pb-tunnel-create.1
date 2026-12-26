@@ -25,11 +25,10 @@ as DNS on port 53 or Memcached, are often abused to flood other people: pb asks 
 one, and --yes answers it.
 
 .PP
-A tunnel is public unless your workspace's policy sets another default (default_access). On the
-Free plan a public tunnel is open only to you and the people you add, who sign in. --public,
---private (only you) and --team (teammates you grant) choose for this
-tunnel, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
-link stays up; without it the tunnel stays until you delete it, and pb tunnel extend moves the end later.
+The tunnel is public unless the workspace policy sets another default (default_access); on the
+Free plan a public tunnel is open only to you and the people you add, who sign in.
+--ttl sets how long the link stays up; without it the tunnel stays until you delete it, and
+pb tunnel extend moves the end later.
 --subdomain chooses the name a web address starts with; without it the address is random. --domain
 serves a web app at a name under your own verified domain too. A TCP or UDP tunnel has one address: its
 region and a port, or on your own edges your domain's name for the region, else the server's IP address.
@@ -41,20 +40,17 @@ A change returns once the request is accepted, and the tunnel may still be conne
 --wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
 status.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB--public\fP[=false]
+\fB--public\fP
 	let anyone with the link open it (on Free, only you and the people you add)
 
 .PP
-\fB--private\fP[=false]
+\fB--private\fP
 	only you can open it
 
 .PP
-\fB--team\fP[=false]
+\fB--team\fP
 	teammates you grant access can open it
 
 .PP
@@ -98,11 +94,11 @@ JSON output is supported with --json.
 	web apps: the name the address starts with, instead of a random one
 
 .PP
-\fB--yes\fP[=false]
+\fB--yes\fP
 	do not ask for confirmation
 
 .PP
-\fB--wait\fP[=false]
+\fB--wait\fP
 	wait for the operation to reach a terminal state
 
 .PP
@@ -110,36 +106,19 @@ JSON output is supported with --json.
 	maximum time to wait for operation completion
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for create
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE
 .EX
   pb tunnel create web 8080
   pb tunnel create api http://127.0.0.1:9000 --private
-  pb tunnel create docs 3000 --domain docs.example.com --wait
+  pb tunnel create docs 3000 --domain docs.example.test --wait
   pb tunnel create temp 8080 --ttl 24h
   pb tunnel create shop 3000 --subdomain my-shop
   pb tunnel create minecraft --tcp 25565 --udp 25565

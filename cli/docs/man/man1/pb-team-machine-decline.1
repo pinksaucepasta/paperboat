@@ -13,38 +13,18 @@ pb-team-machine-decline - Decline a machine a member asked to add to the team
 Decline a machine a member asked to add to the team. Only owners and admins can.
 --generation is optional: without it the command uses the team's current generation.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
 \fB--generation\fP=0
 	refuse the change unless this is the team's current generation (default: the current one)
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for decline
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

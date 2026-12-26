@@ -15,27 +15,21 @@ List owned and explicitly shared terminal sessions
 .PP
 List sessions you own and sessions explicitly shared with you. This inventory shows access, not a blanket right to all sessions on a team machine.
 
-.PP
-Terminal sessions persist independently of a single connection and can be reattached after a disconnect. Sharing grants explicit access to a named session. Closing, deleting, and removing a participant have different effects; inspect the selected session before acting.
-
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB--all\fP[=false]
+\fB--all\fP
 	show every item, up to 10000
 
 .PP
-\fB--closed\fP[=false]
+\fB--closed\fP
 	filter explicitly by closed state
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for shared
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
@@ -53,23 +47,6 @@ JSON output is supported with --json.
 .PP
 \fB--state\fP=""
 	filter by resource state
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH SEE ALSO

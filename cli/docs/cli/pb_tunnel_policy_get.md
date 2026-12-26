@@ -7,8 +7,6 @@ Show an on-demand port policy
 Show one on-demand port policy: its target, access mode, state, ID and generation. Use the ID
 and generation to update it with pb tunnel policy allow or end it with pb tunnel policy revoke.
 
-JSON output is supported with --json.
-
 ```
 pb tunnel policy get <policy> [flags]
 ```
@@ -25,15 +23,6 @@ pb tunnel policy get <policy> [flags]
 ```
   -h, --help   help for get
       --json   print canonical JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

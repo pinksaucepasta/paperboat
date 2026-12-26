@@ -15,38 +15,18 @@ makes ci). The file is checked on this computer first, with file:line:col errors
 The token is made here and printed once: save it as the secret PB_RECIPE. Paperboat
 stores only a hash of it, and holds no key to the ENV vaults the recipe reads.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
 \fB-f\fP, \fB--file\fP=""
 	the recipe file (.jsonc)
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for create
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON (the token included, once)
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

@@ -15,28 +15,25 @@ Add this computer to your account, or sign in again, through browser approval
 .PP
 Open an approval link (printed with a code when this computer has no browser) on any device, sign in, choose the workspace and approve. A computer that is not on your account yet is added to the chosen workspace; one that already is only signs in again. Use --workspace to preselect the workspace, --name to choose the machine name and --ssh-port for an SSH server on another port (Linux, macOS). On a computer that is already added and signed in, login says where it stands; --fresh removes this computer's local setup and its machine record, then adds it again. When this computer's machine record was removed from the account, login adds it back as a new machine after you approve (same account only).
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
 \fB--api-token\fP=""
 	sign in with this API token instead of browser approval (- reads it from stdin; or set PAPERBOAT_API_TOKEN)
 
 .PP
-\fB--change-account\fP[=false]
+\fB--change-account\fP
 	sign in with another account after browser approval
 
 .PP
-\fB--fresh\fP[=false]
+\fB--fresh\fP
 	remove this computer's setup and machine record, then add it again
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for login
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print approval and sign-in states as JSON
 
 .PP
@@ -44,33 +41,16 @@ JSON output is supported with --json.
 	machine name for this computer when login adds it
 
 .PP
-\fB--no-browser\fP[=false]
+\fB--no-browser\fP
 	print the approval link without opening a browser
 
 .PP
-\fB--reauth\fP[=false]
+\fB--reauth\fP
 	authenticate the current account again
 
 .PP
 \fB--ssh-port\fP=0
 	port of the SSH server already running here, when login adds this computer (Linux, macOS)
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH SEE ALSO

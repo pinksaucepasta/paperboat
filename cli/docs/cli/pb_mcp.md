@@ -29,8 +29,6 @@ keeps the list short and lets the agent look tools up, which saves context in cl
 start a program. It listens on this computer only and every request needs the token pb prints, or the one in
 PB_MCP_TOKEN (32 characters or more).
 
-With --json, this command group lists its available commands.
-
 ```
 pb mcp [flags]
 ```
@@ -53,16 +51,6 @@ pb mcp [flags]
       --tool-search        list only a search tool; the agent looks the others up
       --tools strings      serve only these tools: names or patterns (comma-separated, e.g. exec,tunnel_*)
       --toolsets strings   serve only these areas (comma-separated, e.g. machines,exec,files,tunnels)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

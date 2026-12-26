@@ -15,20 +15,17 @@ Take this machine online or offline and show Paperboat's state
 .PP
 Take this machine online (start) or offline (stop), restart Paperboat's host, or show the Paperboat service's state. The computer's Paperboat user runs these directly; an administrator runs them with sudo (or from an administrator terminal on Windows). In a Linux container without systemd, pb daemon --foreground is the container's main command: it enrolls the machine on its first start from PAPERBOAT_ENROLLMENT_CREDENTIAL (a token from pb machine add), keeps the enrollment in the state volume so a restart needs no token, runs the Paperboat service as an unprivileged runtime user and stops cleanly on SIGTERM. To start it in the background and run your app with a recipe's ENV: pb daemon start && pb env run -- npm start.
 
-.PP
-With --json, this command group lists its available commands.
-
 
 .SH OPTIONS
 \fB--config\fP=""
 	configuration file
 
 .PP
-\fB--foreground\fP[=false]
+\fB--foreground\fP
 	run the Paperboat service in the foreground as a container's main command (Linux)
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for daemon
 
 .PP
@@ -36,21 +33,8 @@ With --json, this command group lists its available commands.
 	Paperboat server URL
 
 .PP
-\fB-v\fP, \fB--version\fP[=false]
+\fB-v\fP, \fB--version\fP
 	version for daemon
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--json\fP[=false]
-	print machine-readable JSON
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH SEE ALSO

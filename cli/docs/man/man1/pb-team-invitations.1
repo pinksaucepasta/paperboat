@@ -14,20 +14,17 @@ List pending invitations: the ones addressed to you, or with a team argument the
 that team has outstanding (owners and admins). Each line shows invitation ID, team, recipient,
 state and expiry. Filter with --q (email or ID); the list stops at --limit unless you pass --all.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB--all\fP[=false]
+\fB--all\fP
 	show every item, up to 10000
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for invitations
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
@@ -37,23 +34,6 @@ JSON output is supported with --json.
 .PP
 \fB--q\fP=""
 	filter by email or ID
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

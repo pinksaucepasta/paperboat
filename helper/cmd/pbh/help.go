@@ -43,8 +43,8 @@ PAPERBOAT_TELEMETRY=off in /etc/paperboat/paperboat.env.
 // commandHelp is the paragraph printed above a command's flags by `pbh <command> --help`.
 var commandHelp = map[string]string{
 	"install": `Add this machine to Paperboat as a node, or upgrade the node that runs here. There is one way to add one: copy the install
-command and run it on the machine. For your workspace it is in the console (Network, your region, Add node), for everyone on a
-Paperboat in its admin panel (Regions, the region, Add node). The command carries --api and a join token that works once, for one
+command and run it on the machine. For your workspace it is in the console (Network, your region, Add node); for a
+Paperboat of your own, in its admin panel (Regions, the region, Add node). The command carries --api and a join token that works once, for one
 hour. The node gets its region and name from it, and what it runs is chosen where the command came from. Run the command again when it
 was cut off. On a machine that has a node, pbh install upgrades it in place and keeps its data (pbh update does that with the
 newest release). For a Paperboat of your own use pbh setup. Needs root (it re-runs itself with sudo) unless --no-service is given.`,
@@ -60,7 +60,7 @@ Needs root (it re-runs itself with sudo).
 Examples:
   pbh apply --check
   pbh apply
-  pbh apply --server-image registry.example.com/paperboat/server@sha256:<digest> --hold 10m`,
+  pbh apply --server-image registry.example.test/paperboat/server@sha256:<digest> --hold 10m`,
 	"logs": `Show the logs of the parts on this machine. Name one (` + partWords + `), or none
 for all of them, each line marked with its part. --lines (default 200, at most 10000) bounds what is read and --since
 (for example 10m) the containers' lines; the database's log is a file, so only --lines bounds it. --follow keeps

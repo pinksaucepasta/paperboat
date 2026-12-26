@@ -9,8 +9,6 @@ name. The token stays the same. Online machines from the recipe apply the new
 revision at once (tags change server-side; ENV, config and tunnel sections
 are created, changed or removed on each machine).
 
-JSON output is supported with --json.
-
 ```
 pb recipe update -f <file> [flags]
 ```
@@ -27,15 +25,6 @@ pb recipe update -f <file> [flags]
   -f, --file string   the recipe file (.jsonc)
   -h, --help          help for update
       --json          print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

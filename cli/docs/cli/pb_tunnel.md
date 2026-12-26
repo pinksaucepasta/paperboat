@@ -23,8 +23,6 @@ pb tunnel make-permanent to keep the link you already have.
 
 The commands below work on every tunnel, whichever way it was made.
 
-JSON output is supported with --json.
-
 ```
 pb tunnel [port|url|path] [flags]
 ```
@@ -53,15 +51,6 @@ pb tunnel [port|url|path] [flags]
       --background           hand it to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; pb tunnel create makes one that stays)
       --json                 print the tunnel as JSON
   -h, --help                 help for tunnel
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

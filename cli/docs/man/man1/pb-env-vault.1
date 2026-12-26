@@ -15,34 +15,10 @@ that lists it under env.vaults get them, even with nobody online; your other mac
 On a machine set up by a recipe, a variable set for you or the machine wins over the vault's.
 Add variables with pb env set <name> --vault <vault> or pb env import .env --vault <vault>\&.
 
-.PP
-With --json, this command group lists its available commands.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for vault
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--json\fP[=false]
-	print machine-readable JSON
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH SEE ALSO

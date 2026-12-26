@@ -24,8 +24,6 @@ Exit status:
 --json prints one paperboat.doctor/v1 report; needs_action is true when the exit
 status is 1.
 
-JSON output is supported with --json.
-
 ```
 pb doctor [machine] [flags]
 ```
@@ -46,15 +44,6 @@ pb doctor [machine] [flags]
       --json      print JSON
       --repair    repair the Paperboat folders and their ownership, restart the host process and start the service, then check (may ask for administrator approval)
   -v, --verbose   list every check
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

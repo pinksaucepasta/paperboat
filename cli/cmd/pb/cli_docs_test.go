@@ -40,19 +40,15 @@ func TestCLIReference(t *testing.T) {
 		// Cobra adds --version only when a command with Version set executes, so the
 		// generator must add it too or pb daemon's reference omits the flag its help shows.
 		c.InitDefaultVersionFlag()
-		// An inherited --json flag does not mean a raw/interactive command can
-		// encode its payload. Mirror prepareJSONCommand's capability boundary.
 		if c.Long == "" {
 			c.Long = c.Short
 		}
-		switch {
-		case c == root:
-		case c.LocalNonPersistentFlags().Lookup("json") != nil:
-			c.Long += "\n\nJSON output is supported with --json."
-		case c.HasSubCommands() && c.Name() != "ssh":
-			c.Long += "\n\nWith --json, this command group lists its available commands."
-		default:
-			c.Long += "\n\nThis command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help."
+		// The global options are documented once, on the pb(1) page; repeating
+		// them under every subcommand adds pages without adding information.
+		// Whether a command accepts --json is prepareJSONCommand's boundary
+		// and shows in its own flag list, not in a form paragraph.
+		if c != root {
+			root.PersistentFlags().VisitAll(func(flag *pflag.Flag) { flag.Hidden = true })
 		}
 		name := strings.ReplaceAll(c.CommandPath(), " ", "-")
 		var man, markdown bytes.Buffer
@@ -67,6 +63,8 @@ func TestCLIReference(t *testing.T) {
 		}
 		manPage := bytes.ReplaceAll(man.Bytes(), []byte("&lt;"), []byte("<"))
 		manPage = bytes.ReplaceAll(manPage, []byte("&gt;"), []byte(">"))
+		// A switch's default is off; spelling [=false] after every one is noise.
+		manPage = bytes.ReplaceAll(manPage, []byte("[=false]"), nil)
 		if strings.Contains(c.Use, "<") && !bytes.Contains(manPage, []byte("<")) {
 			t.Errorf("%s man synopsis lost an argument placeholder", c.CommandPath())
 		}
@@ -75,6 +73,9 @@ func TestCLIReference(t *testing.T) {
 		fmt.Fprintf(&index, "| [%s](%s.md) | %s |\n", c.CommandPath(), strings.ReplaceAll(c.CommandPath(), " ", "_"), strings.ReplaceAll(c.Short, "|", "\\|"))
 		for _, child := range c.Commands() {
 			visit(child)
+		}
+		if c != root {
+			root.PersistentFlags().VisitAll(func(flag *pflag.Flag) { flag.Hidden = false })
 		}
 	}
 	visit(root)

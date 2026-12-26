@@ -15,16 +15,13 @@ Check a domain's DNS now and wait until it is verified
 .PP
 Ask the server to check the domain's DNS now and wait (up to --timeout) until it is verified and its certificate is issued, or show why not.
 
-.PP
-JSON output is supported with --json.
-
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for verify
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
@@ -32,27 +29,10 @@ JSON output is supported with --json.
 	how long to wait for verification and the certificate
 
 
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
-
-
 .SH EXAMPLE
 .EX
-  pb domain verify dev.example.com
-  pb domain verify dev.example.com --timeout 10m
+  pb domain verify dev.example.test
+  pb domain verify dev.example.test --timeout 10m
 .EE
 
 

@@ -10,8 +10,6 @@ Only the team's owner can do this. Afterwards set variables with pb env set <nam
 
 A team's variables are encrypted with a key that only the members you give it to hold.
 
-JSON output is supported with --json.
-
 ```
 pb env team create <team> [flags]
 ```
@@ -27,15 +25,6 @@ pb env team create <team> [flags]
 ```
   -h, --help   help for create
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

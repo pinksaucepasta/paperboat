@@ -5,11 +5,9 @@ Diagnose tunnel health
 ### Synopsis
 
 Diagnose where a tunnel is failing: placement, the machine's connection, the edge and the
-origin. --bundle prints a preview of a bounded support bundle for the absolute path you give,
-and writes nothing; add --write-bundle to write exactly the previewed bundle. --bundle-max-bytes
+origin. --bundle shows a bounded support bundle for the absolute path you give and writes
+nothing; add --write-bundle to write the bundle exactly as shown. --bundle-max-bytes
 bounds its size (64KiB to 8MiB, default 2MiB).
-
-JSON output is supported with --json.
 
 ```
 pb tunnel doctor <tunnel> [flags]
@@ -31,15 +29,6 @@ pb tunnel doctor <tunnel> [flags]
   -h, --help                   help for doctor
       --json                   print canonical JSON
       --write-bundle           write the exact previewed bundle (requires --bundle)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

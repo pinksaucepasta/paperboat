@@ -6,8 +6,6 @@ List the workspace's vaults
 
 List the vaults of the active workspace and the recipes that read each. A vault holds variables that only machines set up by a recipe that lists it get. Values are never printed.
 
-JSON output is supported with --json.
-
 ```
 pb env vault list [flags]
 ```
@@ -17,15 +15,6 @@ pb env vault list [flags]
 ```
   -h, --help   help for list
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

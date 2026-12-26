@@ -86,7 +86,7 @@ changes who can open it. The files stay in the Inbox when the link ends.`,
 		Example: `
   pb share report.pdf
   pb share ./photos --on homelab
-  pb share report.pdf --allow ana@example.com --ttl 2h
+  pb share report.pdf --allow ana@example.test --ttl 2h
   pb share report.pdf data.csv ./photos --private --json
   pb tunnel list
   pb tunnel delete tunnel_abc123`},
@@ -185,7 +185,9 @@ delivered are not deleted.`,
 attached to. Team recordings are made on the recorded machine and stay there, encrypted for the
 team; the team's bucket can hold an archived copy. Replay and export are audited by Paperboat
 before any data moves, come encrypted from the bucket, or from the machine when the bucket does
-not hold the whole recording, and are decrypted on your computer with your unlocked ENV vault (pb env unlock).`,
+not hold the whole recording, and are decrypted on your computer with your unlocked ENV vault (pb env unlock).
+
+The policy action record covers Paperboat terminals and pb exec, not ssh, scp, sftp or rsync.`,
 		Example: `
   pb recordings list
   pb recordings play rec_abc123 --speed 2

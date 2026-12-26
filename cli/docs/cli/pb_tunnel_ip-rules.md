@@ -6,8 +6,6 @@ Show or set which client addresses may open this tunnel
 
 Without flags, show the tunnel's IP allow and deny lists. --allow and --deny take an address or CIDR and repeat; each replaces that whole list. An address a deny entry matches is refused, and when the allow list is not empty only its addresses get in. Links answer on IPv4 and IPv6, and one visitor often has both: name both kinds. Refused visitors see 403 "Access to this link is restricted".
 
-JSON output is supported with --json.
-
 ```
 pb tunnel ip-rules <tunnel> [flags]
 ```
@@ -28,15 +26,6 @@ pb tunnel ip-rules <tunnel> [flags]
       --deny stringArray    address or CIDR refused (repeatable; replaces the deny list)
   -h, --help                help for ip-rules
       --json                print the lists as JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

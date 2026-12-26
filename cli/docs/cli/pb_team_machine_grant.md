@@ -10,8 +10,6 @@ Set the complete machine capability list for one member or all members at the ex
 
 A personal machine can be shared with a team while ownership stays personal, or explicitly transferred to team ownership and back to the personal account that enrolled it. Sharing and capability grants are separate decisions. Removing a team-owned machine revokes its enrollment; unsharing a personal machine withdraws that team's access.
 
-JSON output is supported with --json.
-
 ```
 pb team machine grant <team> <machine-id> [flags]
 ```
@@ -34,15 +32,6 @@ pb team machine grant <team> <machine-id> [flags]
   -h, --help                 help for grant
       --json                 print canonical JSON
       --member string        grant only this member (email address or account ID)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO
