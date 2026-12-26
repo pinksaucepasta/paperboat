@@ -36,8 +36,11 @@ export function LoadError({
   const [trying, setTrying] = useState(false)
   const again = async () => {
     setTrying(true)
-    await retry()
-    setTrying(false)
+    try {
+      await retry()
+    } finally {
+      setTrying(false)
+    }
   }
   const layout = cn(
     "flex flex-col items-center justify-center gap-1 py-12 text-sm text-muted-foreground *:justify-center",
