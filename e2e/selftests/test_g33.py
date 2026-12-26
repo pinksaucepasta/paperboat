@@ -927,7 +927,7 @@ class BuildMode(unittest.TestCase):
             self.assertEqual((done.returncode, done.stdout.strip()), (0, 'served-build'), done.stderr[-1500:])
             self.assertTrue((system / 'pb').exists())
             asset.write_text(asset.read_text() + '# changed after signing\n')
-            self.assertIn('digest mismatch', one_liner().stderr)
+            self.assertIn('does not match its signed checksum', one_liner().stderr)
 
 
 class WindowsUninstallParent(unittest.TestCase):

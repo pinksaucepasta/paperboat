@@ -5,6 +5,7 @@
 # refused one, two updates from a signed release feed (one that fails, one whose pbh is killed halfway, both without losing data), and
 # uninstall, which must leave nothing.
 set -euo pipefail
+exec </dev/null # as a script of a release does: nobody is there to confirm a new recovery key
 [ -n "${CIRCLECI:-}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd) work=$(mktemp -d)
 domain=boat.example.test other=site.example.test settings=/etc/paperboat/paperboat.env state=/var/lib/paperboat-selfhost

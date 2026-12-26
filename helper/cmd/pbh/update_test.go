@@ -67,7 +67,7 @@ func TestRunUpdateSucceedsRollsBackAndRefusesUnsigned(t *testing.T) {
 	// the previous files would make the service go back across post-deployment migrations.
 	var served updateRecord
 	err = runUpdate(context.Background(), fakeUpdate(&served, nil, fmt.Errorf("pbh install: %w: HTTPS late", errServed)))
-	if err == nil || served.restored || !slices.Equal(served.settled, []bool{false}) || served.states[len(served.states)-1] != "failed" || !strings.Contains(served.detail, "nothing was rolled back") {
+	if err == nil || served.restored || !slices.Equal(served.settled, []bool{false}) || served.states[len(served.states)-1] != "failed" || !strings.Contains(served.detail, "newer release") {
 		t.Fatalf("served: %v %+v", err, served)
 	}
 
