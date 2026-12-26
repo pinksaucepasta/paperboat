@@ -41,7 +41,7 @@ var recordingRefusals = map[string]string{
 	recordingSessionGone:       "The session is gone or you are no longer attached to it.",
 	recordingNeedsVault:        "Recordings are end-to-end encrypted and need a vault password. Run `pb env init` in a terminal, then try again.",
 	recordingNeedsAdmin:        "This machine's team has no recording key yet. A team owner or admin creates it by recording once.",
-	recordingNeedsViewer:       "Nobody in this team may replay recordings yet. In the console under Access, add a rule that allows recording_view, then try again.",
+	recordingNeedsViewer:       "Nobody in this team can replay recordings yet. Under Access in the console, add a rule allowing \"Replay recordings\", then try again.",
 	recordingNeedsViewerVault:  "Nobody who may replay this team's recordings has a vault password yet. One of them runs `pb env init`, then try again.",
 }
 
