@@ -179,7 +179,7 @@ function Invoke-PaperboatInstall([string]$FilePath) {
     $result = ([string]::Join([Environment]::NewLine, [string[]]$raw)) | ConvertFrom-Json
     if ($result.ok -ne $true) { throw 'invalid' }
     $path = [string]$result.data.executable
-  } catch { Fail 'pb install returned invalid JSON.' }
+  } catch { Fail 'pb install returned an unexpected answer; run the installer again.' }
   if ([string]::IsNullOrWhiteSpace($path) -or -not [IO.Path]::IsPathRooted($path)) { Fail 'pb install returned an invalid executable path.' }
   if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Fail "installed pb is unavailable at $path." }
   return $path
@@ -234,17 +234,23 @@ try {
     Download-HttpsFile "$releaseUrl/$asset" $download 300 536870912
     $downloadItem = Get-Item -LiteralPath $download -Force
     if ($downloadItem.PSIsContainer -or ($downloadItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Fail 'the downloaded product must be a regular non-reparse file.' }
-    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $download).Hash.ToLowerInvariant() -cne $productSha) { Fail 'product digest mismatch.' }
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $download).Hash.ToLowerInvariant() -cne $productSha) { Fail 'the downloaded pb does not match its signed checksum; nothing was installed. Run the installer again.' }
   } | Out-Null
   Unblock-File -LiteralPath $download -ErrorAction SilentlyContinue
 
   if ($null -ne $tokenFile) {
     $resetRaw = Invoke-PaperboatStep 'Clearing the previous Paperboat setup' { & $download 'reset' '--yes' '--enrollment-token-file' $tokenFile '--json' }
-    if ($LASTEXITCODE -ne 0) { Fail "pb reset failed with exit code $LASTEXITCODE; run the command again to retry enrollment." }
+    if ($LASTEXITCODE -ne 0) {
+      # pb's own --json error says why, as for pb install; the token stays in its file.
+      $code = $LASTEXITCODE
+      $message = try { [string](([string]::Join([Environment]::NewLine, [string[]]$resetRaw)) | ConvertFrom-Json).error.message } catch { '' }
+      if ([string]::IsNullOrWhiteSpace($message)) { $message = "exit code $code" }
+      Fail "pb reset failed: $message (run the command again to retry enrollment)"
+    }
     try {
       $resetResult = ([string]::Join([Environment]::NewLine, [string[]]$resetRaw)) | ConvertFrom-Json
       if ($resetResult.ok -ne $true -or $resetResult.data.resume -isnot [bool] -or $resetResult.data.executable -isnot [string]) { throw 'invalid' }
-    } catch { Fail 'pb reset returned invalid JSON.' }
+    } catch { Fail 'pb reset returned an unexpected answer; run the installer again.' }
     $resume = [bool]$resetResult.data.resume
     $resumeExecutable = [string]$resetResult.data.executable
     if (-not [string]::IsNullOrWhiteSpace($resumeExecutable) -and (-not [IO.Path]::IsPathRooted($resumeExecutable) -or -not (Test-Path -LiteralPath $resumeExecutable -PathType Leaf))) {
