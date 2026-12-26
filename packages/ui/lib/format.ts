@@ -172,3 +172,12 @@ export const formatCount = (n: number) => n.toLocaleString("en-US")
 
 /** The text with a capital to start with. */
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** A name as an ID: "Acme Inc." is acme-inc. */
+export const slug = (text: string) =>
+  text
+    .normalize("NFKD")
+    .replaceAll(/\p{M}/gu, "")
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")

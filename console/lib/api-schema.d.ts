@@ -13709,7 +13709,7 @@ export interface components {
             cancel_url?: string;
             /** @description Version of the no-refund consent the buyer accepted; the current one is purchase_consent.version in client configuration. Other values return 400 terms_consent_required. */
             terms_version?: string;
-            /** @description Only on a server with its own accounts. */
+            /** @description What people see. The team ID when it is not given. */
             name?: string;
         };
         TeamMutationRequest: {

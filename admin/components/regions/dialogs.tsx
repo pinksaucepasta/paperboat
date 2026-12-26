@@ -5,7 +5,7 @@ import { ActionDialog } from "@/components/action-dialog"
 import { TextField } from "@/components/fields"
 import type { DialogControl, RowAction } from "@/components/row-menu"
 import { operatorAction, type Schemas } from "@/lib/api"
-import { slug } from "@/lib/servers"
+import { slug } from "@/lib/format"
 
 export type Region = Schemas["OperatorRegion"]
 

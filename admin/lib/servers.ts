@@ -92,14 +92,6 @@ export const highest = (nodes: Node[], of: (n: Node) => number | undefined) => {
   return values.length ? Math.max(...values) : undefined
 }
 
-export const slug = (text: string) =>
-  text
-    .normalize("NFKD")
-    .replaceAll(/\p{M}/gu, "")
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, "-")
-    .replaceAll(/^-+|-+$/g, "")
-
 /** The command for another server of the control plane itself; it prints an address and a code, and waits. */
 export const mainCommand = (region: string, number: string, host: string) =>
   `paperboat-server enroll-node -region ${region} -instance slot-${number.padStart(2, "0")} -host ${host} -config-out /etc/paperboat/node.json`

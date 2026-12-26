@@ -1,6 +1,7 @@
 package teams
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"github.com/google/uuid"
@@ -67,13 +68,8 @@ func (s *Service) Create(ctx context.Context, account string, r CreateRequest) (
 		if exists {
 			return ErrConflict
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO teams(team_id,owner_account,generation) VALUES($1,$2,1)`, r.TeamID, account); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,$3)`, r.TeamID, account, cmp.Or(r.Name, r.TeamID)); err != nil {
 			return err
-		}
-		if r.Name != "" {
-			if _, err = tx.Exec(ctx, `UPDATE teams SET display_name=$2 WHERE team_id=$1`, r.TeamID, r.Name); err != nil {
-				return err
-			}
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, r.TeamID, account); err != nil {
 			return err

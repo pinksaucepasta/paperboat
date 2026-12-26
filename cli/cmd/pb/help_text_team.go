@@ -33,7 +33,7 @@ Use --no-wait to print the link and return. Ctrl+C or --wait-timeout stops only 
 team is still created once you pay, and pb team get shows it. Running the same command again
 reuses the same order instead of billing twice.`,
 		Example: `
-  pb team create acme --seats 5 --accept-terms
+  pb team create acme --name "Acme Inc" --seats 5 --accept-terms
   pb team create acme --seats 5 --interval year --no-wait --accept-terms
   pb team create acme --json`},
 	"pb team invite": {

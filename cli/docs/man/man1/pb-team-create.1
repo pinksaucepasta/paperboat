@@ -44,6 +44,10 @@ JSON output is supported with --json.
 	print canonical JSON
 
 .PP
+\fB--name\fP=""
+	the name people see, such as "Acme Inc" (default: the team ID)
+
+.PP
 \fB--no-wait\fP[=false]
 	print the Checkout link and return without waiting for payment
 
@@ -75,7 +79,7 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
-  pb team create acme --seats 5 --accept-terms
+  pb team create acme --name "Acme Inc" --seats 5 --accept-terms
   pb team create acme --seats 5 --interval year --no-wait --accept-terms
   pb team create acme --json
 .EE

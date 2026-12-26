@@ -9673,7 +9673,7 @@
           "name": {
             "type": "string",
             "maxLength": 160,
-            "description": "Only on a server with its own accounts."
+            "description": "What people see. The team ID when it is not given."
           }
         },
         "required": [
