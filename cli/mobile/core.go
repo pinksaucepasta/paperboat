@@ -507,8 +507,8 @@ func (c *Core) observe(err error) {
 			c.emit("update", map[string]any{"message": updateText})
 		}
 	}
-	var refused *api.APIError
-	if errors.As(err, &refused) && refused.Status == http.StatusUnauthorized {
+	// A 401, or a request the brake held back after one (controlbackoff), which carries no response.
+	if errors.Is(err, api.ErrUnauthenticated) {
 		c.confirmSignedOut()
 	}
 }
