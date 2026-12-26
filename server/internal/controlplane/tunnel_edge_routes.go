@@ -20,6 +20,9 @@ func (s *EdgeService) ListTunnelEdgeRouteAssignmentsForNodeV1(ctx context.Contex
 	if !validTunnelEdgeIdentifier(nodeID) || !validTunnelEdgeProcessEpoch(processEpoch) || s == nil || s.store == nil {
 		return nil, ErrAssignmentInvalid
 	}
+	if len(routeIDs) == 0 {
+		routeIDs = nil // every route: the query takes an empty list for "none of them"
+	}
 	rows, err := s.store.Queries().ListTunnelEdgeRouteAssignmentsForNodeV1(ctx, dbsqlc.ListTunnelEdgeRouteAssignmentsForNodeV1Params{
 		EdgeNodeID: nodeID, EdgeProcessEpoch: processEpoch, Now: sql.NullTime{Time: s.clock().UTC(), Valid: true}, RouteIds: routeIDs,
 	})
