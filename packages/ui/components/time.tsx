@@ -12,22 +12,31 @@ export function Time({
   relative = false,
   day = false,
   second = false,
+  clock = false,
 }: {
   iso: string
   relative?: boolean
   day?: boolean
   /** To the second, without its zone, which hovering adds. */
   second?: boolean
+  /** Only the time of day, to the second, for lines that follow one another. */
+  clock?: boolean
 }) {
   const time = useTimeFormat()
   return (
     <Tooltip>
       <TooltipTrigger render={<time dateTime={iso} className="cursor-default whitespace-nowrap" />}>
-        {relative ? time.relative(iso) : day || second ? time.date(iso, day ? "date" : "second") : time.dateTime(iso)}
+        {relative
+          ? time.relative(iso)
+          : clock
+            ? time.date(iso, "seconds")
+            : day || second
+              ? time.date(iso, day ? "date" : "second")
+              : time.dateTime(iso)}
       </TooltipTrigger>
       <TooltipContent side="top" className="flex-col items-start gap-0.5">
-        {(relative || day || second) && <span>{time.exact(iso).local}</span>}
-        <span className={relative || day || second ? "opacity-70" : undefined}>{time.exact(iso).utc}</span>
+        {(relative || day || second || clock) && <span>{time.exact(iso).local}</span>}
+        <span className={relative || day || second || clock ? "opacity-70" : undefined}>{time.exact(iso).utc}</span>
       </TooltipContent>
     </Tooltip>
   )

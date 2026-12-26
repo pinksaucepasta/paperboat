@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operator"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
 )
@@ -586,6 +587,27 @@ func TestAnalyticsRoutesAreAdminOnlyAndSayWhenNotConfigured(t *testing.T) {
 		tc.handler.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))
 		if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.body) {
 			t.Errorf("%s: %d %s", tc.path, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestTrackerDetailSaysWhatWentWrong(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		code int
+		body string
+	}{
+		{operatorreporting.ErrInvalid, 400, `invalid_request`},
+		{operatorreporting.ErrNotFound, 404, `not_found`},
+		{operatorreporting.ErrUnavailable, 503, `operator_evidence_unavailable`},
+		{nil, 200, `"frames"`},
+	} {
+		w := httptest.NewRecorder()
+		trackerDetail(func(*http.Request) (operatorreporting.Detail, error) {
+			return operatorreporting.Detail{Frames: []operatorreporting.Frame{}}, tc.err
+		}).ServeHTTP(w, httptest.NewRequest("GET", "/v1/admin/sentry/events/x", nil))
+		if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.body) {
+			t.Errorf("%v: %d %s", tc.err, w.Code, w.Body)
 		}
 	}
 }

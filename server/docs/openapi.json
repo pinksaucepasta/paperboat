@@ -13127,6 +13127,11 @@
           "short_id": {
             "type": "string"
           },
+          "title": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "The error's own words."
+          },
           "url": {
             "type": "string",
             "description": "The issue in the error tracker."
@@ -13167,6 +13172,135 @@
           },
           "next_cursor": {
             "type": "string"
+          }
+        }
+      },
+      "SentryDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "id",
+          "url",
+          "status",
+          "count",
+          "first_seen",
+          "last_seen",
+          "frames",
+          "tags",
+          "breadcrumbs"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "short_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "The error's own words."
+          },
+          "url": {
+            "type": "string",
+            "description": "The issue in the error tracker."
+          },
+          "level": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "first_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "type": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "release": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "environment": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "frames": {
+            "type": "array",
+            "maxItems": 50,
+            "description": "The newest call first.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "in_app"
+              ],
+              "properties": {
+                "function": {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                "file": {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                "line": {
+                  "type": "integer"
+                },
+                "in_app": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "tags": {
+            "type": "object",
+            "description": "Only the tags Paperboat's reporters set.",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          "breadcrumbs": {
+            "type": "array",
+            "maxItems": 30,
+            "description": "The oldest first.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "time": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "category": {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                "message": {
+                  "type": "string",
+                  "maxLength": 512
+                }
+              }
+            }
           }
         }
       },
@@ -51337,6 +51471,203 @@
                   "properties": {
                     "data": {
                       "$ref": "#/components/schemas/SentryIssuePage"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/sentry/issues/{project}/{issue_id}": {
+      "get": {
+        "operationId": "get_v1_admin_sentry_issue",
+        "summary": "One issue of the error tracker and its latest event",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "support",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "issue_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,19}$"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The error tracker doesn't have it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Audited result. Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SentryDetail"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/sentry/events/{event_id}": {
+      "get": {
+        "operationId": "get_v1_admin_sentry_event",
+        "summary": "One event of the error tracker and its issue",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "support",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The error tracker doesn't have it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Audited result. Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SentryDetail"
                     }
                   }
                 }

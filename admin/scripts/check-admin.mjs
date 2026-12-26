@@ -318,22 +318,43 @@ try {
       await has("Not a reference.")
       await field.fill(`It said ${reference("err")}.`)
       await p.waitForURL(`${ORIGIN}/errors/${reference("err")}`)
-      for (const said of [
-        "net.OpError: i/o timeout",
-        "2026.12.20.1",
-        "Mira Okonkwo",
-        "mira-macbook",
-        request,
-        "gateway.go:214",
-      ])
-        await has(said)
+      for (const said of ["net.OpError: i/o timeout", "2026.12.20.1", "Mira Okonkwo", "mira-macbook"]) await has(said)
+      await button("Technical details")
+      await has(request)
       await main().locator("section").filter({ hasText: "Related errors" }).locator("tbody tr").first().waitFor()
       await open(`/errors/${reference("bundle")}`)
       await has("They sent a diagnostic bundle")
       await has("Jonas Lindqvist")
+    },
+  )
+  await step(
+    "Errors: a record shows what the tracker has, all failures open in the panel, a silent tracker hides nothing",
+    async () => {
+      await open(`/errors/${reference("err")}`)
+      await has("gateway_terminal_relay.go:214")
+      expect((await main().getByText("asm_amd64.s").count()) === 0, "the whole stack is open at first")
+      await button("Show all 9")
+      await has("asm_amd64.s:1700")
+      await has("relay chosen")
+      await has("Shown to")
       await open("/errors")
-      await p.getByRole("tab", { name: "Error tracker" }).click()
-      await has("PAPERBOAT-SERVER-41")
+      await p.getByRole("tab", { name: "All failures" }).click()
+      await has("PAPERBOAT-SERVER-44")
+      await button("internal_error: network_timeout")
+      await p.waitForURL(`${ORIGIN}/errors/tracker/paperboat-server/9100`)
+      await ready()
+      await has("214 times")
+      await has("gateway_terminal_relay.go:214")
+      const link = main().locator("a").filter({ hasText: "Open in the error tracker" })
+      expect((await link.getAttribute("href")) === "https://errors.example.test/org/issues/9100", "the tracker link")
+      await main()
+        .getByRole("link", { name: reference("err") })
+        .click()
+      await p.waitForURL(`${ORIGIN}/errors/${reference("err")}`)
+      await open(`/errors/${reference("down")}`)
+      await has("The error tracker isn’t answering.")
+      await has("open terminal")
+      await main().getByRole("button", { name: "Retry" }).waitFor()
     },
   )
   await step("a server someone runs themselves shows nothing that only ours has", async () => {
@@ -354,7 +375,7 @@ try {
       expect((await p.locator('a[href="/releases"]').count()) === 0, "a Releases page")
       await open("/errors")
       await main().getByPlaceholder("Paste a reference (support_…, request_…)").waitFor()
-      expect((await p.getByRole("tab", { name: "Error tracker" }).count()) === 0, "an error tracker")
+      expect((await p.getByRole("tab", { name: "All failures" }).count()) === 0, "an error tracker")
       await open("/analytics")
       await has("Not available on this server")
       await main()
