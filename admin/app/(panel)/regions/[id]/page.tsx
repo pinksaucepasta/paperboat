@@ -1,5 +1,6 @@
 "use client"
 
+import { PlusIcon } from "@phosphor-icons/react"
 import dynamic from "next/dynamic"
 import { HoverTip } from "@/components/hover-tip"
 import { useParams, useRouter } from "next/navigation"
@@ -7,12 +8,13 @@ import { useState } from "react"
 import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { NeedsAttention, Page, Panel, RecordHeader } from "@/components/page"
-import { regionActions, type Region } from "@/components/regions/dialogs"
+import { RegionTitle, regionActions, type Region } from "@/components/regions/dialogs"
 import { NodeLoad } from "@/components/regions/node-load"
 import { useSelfhost, useSelfhostServers } from "@/components/regions/selfhost"
 import { RemoveDialog, serverActions } from "@/components/regions/server-actions"
 import { ActionMenu, copyAction, type DialogControl } from "@/components/row-menu"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Sheet, SheetContent } from "@/components/sheet"
 import { useCan } from "@/lib/api"
 import { count, formatBytes, formatCount } from "@/lib/format"
@@ -52,6 +54,9 @@ export default function RegionPage() {
   const region = regions.data?.find((r) => r.id === id)
   const own = added.data?.filter((s) => s.region === id)
   const servers = nodes.data && own ? serversOf(nodes.data, own) : undefined
+  // Nothing else serves tunnels or passes traffic on: what takes this away says so.
+  const onlyRegion = regions.data?.every((r) => r.id === id || !r.enabled || r.servers === 0) ?? false
+  const only = onlyRegion && servers?.length === 1
   const selected = servers?.find((s) => s.server?.server_id === open)
   const failed = [nodes, added].find((q) => q.isError && !q.data)
   return (
@@ -63,12 +68,15 @@ export default function RegionPage() {
       ) : (
         <>
           <RecordHeader
-            title={region?.display_name}
+            title={region && <RegionTitle region={region} />}
             facts={
               region
                 ? [
+                    <>
+                      Region ID <span className="font-mono">{region.id}</span>
+                    </>,
                     count(region.servers, "node", "nodes"),
-                    count(region.machines, "machine", "machines"),
+                    count(region.machines, "machine connected", "machines connected"),
                     `${formatBytes(region.bytes_month)} this month`,
                   ]
                 : []
@@ -76,6 +84,7 @@ export default function RegionPage() {
           >
             {admin && region?.enabled && (
               <Button size="lg" onClick={() => setAdding(true)}>
+                <PlusIcon data-icon="inline-start" />
                 Add node
               </Button>
             )}
@@ -84,7 +93,7 @@ export default function RegionPage() {
                 label="More"
                 actions={[
                   copyAction("region ID", id),
-                  ...(admin ? regionActions(region, () => router.replace("/regions")) : []),
+                  ...(admin ? regionActions(region, onlyRegion, () => router.replace("/regions")) : []),
                 ]}
               />
             )}
@@ -113,7 +122,7 @@ export default function RegionPage() {
                 placeholders={3}
                 rowKey={(s) => s.key}
                 empty="No nodes yet."
-                actions={admin ? (s) => serverActions(s) : undefined}
+                actions={admin ? (s) => serverActions(s, only) : undefined}
                 columns={[
                   {
                     header: "Node",
@@ -148,9 +157,9 @@ export default function RegionPage() {
                     },
                   },
                   {
-                    header: "Where",
+                    header: "Address",
                     className: "hidden w-48 2xl:table-cell",
-                    cell: (s) => [s.city, s.name === s.host ? "" : s.host].filter(Boolean).join(", "),
+                    cell: (s) => (s.name === s.host ? "" : s.host),
                   },
                   {
                     header: "Version",
@@ -181,8 +190,8 @@ export default function RegionPage() {
                     },
                   },
                   {
-                    header: "Machines",
-                    className: "hidden w-28 sm:table-cell",
+                    header: "Machines connected",
+                    className: "hidden w-44 sm:table-cell",
                     cell: (s) => formatCount(sum(s.nodes, (n) => n.carriers)),
                   },
                   {
@@ -194,9 +203,26 @@ export default function RegionPage() {
                     },
                   },
                   {
-                    header: "Traffic this month",
-                    className: "hidden w-40 md:table-cell",
-                    cell: (s) => formatBytes(sum(s.nodes, (n) => n.bytes_month)),
+                    header: "Relay traffic",
+                    className: "hidden w-32 md:table-cell",
+                    cell: (s) =>
+                      formatBytes(
+                        sum(
+                          s.nodes.filter((n) => n.roles.includes("relay")),
+                          (n) => n.bytes_month,
+                        ),
+                      ),
+                  },
+                  {
+                    header: "Edge traffic",
+                    className: "hidden w-32 md:table-cell",
+                    cell: (s) =>
+                      formatBytes(
+                        sum(
+                          s.nodes.filter((n) => n.roles.includes("edge")),
+                          (n) => n.bytes_month,
+                        ),
+                      ),
                   },
                 ]}
               />
@@ -212,7 +238,9 @@ export default function RegionPage() {
           )}
           <Sheet open={Boolean(selected)} onOpenChange={(next) => !next && setOpen("")}>
             <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
-              {selected?.server && <NodePanel key={selected.key} row={selected} servers={added.data ?? []} />}
+              {selected?.server && (
+                <NodePanel key={selected.key} row={selected} only={only} servers={added.data ?? []} />
+              )}
             </SheetContent>
           </Sheet>
         </>
@@ -239,9 +267,11 @@ function nodeStatus(state: ServerState, server: NonNullable<Server["server"]>, n
 /** A node's panel: the console's, with the drain state, the admin's actions and Remove that asks why. */
 function NodePanel({
   row,
+  only,
   servers,
 }: {
   row: Server
+  only: boolean
   servers: NonNullable<ReturnType<typeof useSelfhostServers>["data"]>
 }) {
   const source = useSelfhost()
@@ -258,17 +288,15 @@ function NodePanel({
       server={server}
       servers={servers}
       status={status}
-      actions={source.manage && <ActionMenu label="More" actions={serverActions(row, true)} />}
+      actions={source.manage && <ActionMenu label="More" actions={serverActions(row, only, true)} />}
       load={<NodeLoad nodes={row.nodes} />}
       remove={
         <>
           <div className="flex items-center justify-between gap-4">
             <p className="text-muted-foreground">Takes it out of this region now.</p>
-            <Button variant="destructive" size="lg" onClick={() => setRemoving(true)}>
-              Remove node
-            </Button>
+            <DangerButton onClick={() => setRemoving(true)}>Remove node</DangerButton>
           </div>
-          {removing && <RemoveDialog row={row} {...control} />}
+          {removing && <RemoveDialog row={row} only={only} {...control} />}
         </>
       }
     />

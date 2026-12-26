@@ -7,12 +7,13 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 // The machine routes take a phone's id: it is read, renamed and removed there, and a route for something a phone does
 // not have says so by name instead of "not found". Another account's phone stays unknown.
 func TestMachineRoutesKnowAPhonePostgres(t *testing.T) {
-	f := newSendPrepareFixture(t)
+	f := newSendPrepareFixture(t, func(o *Options) { o.Policy = o.Teams.(*teams.Service) })
 	account := func(name string) (cookies []*http.Cookie, id string) {
 		email := name + "-" + f.suffix + "@invalid.test"
 		cookies = loginCookies(t, f.router, name+"_"+f.suffix+":"+email+":"+name)
@@ -44,7 +45,10 @@ VALUES($1,$2,'paperboat','Pocket','app','android','{machines:connect}','active',
 	if code, body := do("GET", "/v1/machines", "", mine, ""); code != 200 || !strings.Contains(body, `"id":"`+phone+`"`) || strings.Contains(body, foreign) {
 		t.Fatalf("list = %d %s", code, body)
 	}
-	if code, body := do("GET", "/v1/machines/"+phone, "", mine, ""); code != 200 || !strings.Contains(body, `"alias":"Pocket"`) || !strings.Contains(body, `"phone":{`) || strings.Contains(body, "session_"+phone) {
+	if code, body := do("GET", "/v1/machines?platform=app", "", mine, ""); code != 200 || !strings.Contains(body, `"id":"`+phone+`"`) || strings.Contains(body, foreign) {
+		t.Fatalf("app filter = %d %s", code, body)
+	}
+	if code, body := do("GET", "/v1/machines/"+phone, "", mine, ""); code != 200 || !strings.Contains(body, `"alias":"Pocket"`) || !strings.Contains(body, `"app":{`) || strings.Contains(body, "session_"+phone) {
 		t.Fatalf("read = %d %s", code, body)
 	}
 	// Both change the machine list, so an open console's wait must hear them.
@@ -62,7 +66,7 @@ VALUES($1,$2,'paperboat','Pocket','app','android','{machines:connect}','active',
 	if inventory() <= before {
 		t.Error("renaming a phone did not move the account's inventory")
 	}
-	if code, body := do("PATCH", "/v1/machines/"+phone, `{"device_type":"laptop"}`, mine, ""); code != 409 || !strings.Contains(body, "My Pixel is a phone: its type cannot be changed.") {
+	if code, body := do("PATCH", "/v1/machines/"+phone, `{"device_type":"laptop"}`, mine, ""); code != 409 || !strings.Contains(body, "My Pixel runs the Paperboat app, so its type cannot be changed.") {
 		t.Fatalf("device type = %d %s", code, body)
 	}
 	for _, route := range []struct{ method, path, body, says string }{
@@ -78,7 +82,7 @@ VALUES($1,$2,'paperboat','Pocket','app','android','{machines:connect}','active',
 		{"POST", "/disconnect", "", "it can only receive files"},
 	} {
 		code, body := do(route.method, "/v1/machines/"+phone+route.path, route.body, nil, desktop.AccessToken)
-		if code != 409 || !strings.Contains(body, `"machine_is_a_phone"`) || !strings.Contains(body, "My Pixel is a phone: "+route.says) {
+		if code != 409 || !strings.Contains(body, `"machine_is_an_app"`) || !strings.Contains(body, "My Pixel runs the Paperboat app: "+route.says) {
 			t.Errorf("%s %s = %d %s, want the phone named and %q", route.method, route.path, code, body, route.says)
 		}
 		if code, body := do(route.method, "/v1/machines/"+foreign+route.path, route.body, nil, desktop.AccessToken); code < 400 || strings.Contains(body, "Pocket") || strings.Contains(body, "a phone") {
@@ -89,6 +93,32 @@ VALUES($1,$2,'paperboat','Pocket','app','android','{machines:connect}','active',
 		if code, _ := do(method, "/v1/machines/"+foreign, "", mine, ""); code != 404 {
 			t.Errorf("%s another account's phone = %d, want 404", method, code)
 		}
+	}
+	// An app is tagged like a machine, and a rule on its tag gives it nothing.
+	before = inventory()
+	if code, body := do("PUT", "/v1/workspaces/personal/machines/"+phone+"/tags", `{"tags":["tag:pocket"],"expected_version":0}`, mine, ""); code != 200 || !strings.Contains(body, `"tags":["tag:pocket"]`) {
+		t.Fatalf("tag = %d %s", code, body)
+	}
+	if inventory() <= before {
+		t.Error("tagging an app did not move the account's inventory")
+	}
+	if code, body := do("PUT", "/v1/workspaces/personal/machines/"+foreign+"/tags", `{"tags":["tag:pocket"],"expected_version":0}`, mine, ""); code != 404 {
+		t.Errorf("tag another account's app = %d %s", code, body)
+	}
+	for path, want := range map[string]bool{"/v1/machines/" + phone: true, "/v1/machines?tag=pocket": true, "/v1/workspaces/personal/tags": true, "/v1/machines?tag=none": false} {
+		code, body := do("GET", path, "", mine, "")
+		if code != 200 || strings.Contains(body, phone) != want || want && !strings.Contains(body, "tag:pocket") {
+			t.Errorf("GET %s = %d %s", path, code, body)
+		}
+	}
+	if code, body := do("PUT", "/v1/workspaces/personal/policy", `{"policy":"{\"tags\":{\"tag:pocket\":[\"machine:My Pixel\"]},\"rules\":[{\"src\":[\"*\"],\"dst\":[\"tag:pocket\"],\"allow\":[\"*\"]}]}","expected_version":0}`, mine, ""); code != 200 {
+		t.Fatalf("rule on the tag = %d %s", code, body)
+	}
+	if code, body := do("GET", "/v1/machines/"+phone, "", mine, ""); code != 200 || !strings.Contains(body, `"tags":["tag:pocket"]`) || !strings.Contains(body, `"permissions":["files"]`) {
+		t.Errorf("app under a rule on its tag = %d %s", code, body)
+	}
+	if code, body := do("GET", "/v1/machines/"+phone+"/terminal-sessions", "", nil, desktop.AccessToken); code != 409 || !strings.Contains(body, `"machine_is_an_app"`) {
+		t.Errorf("terminal under a rule on its tag = %d %s", code, body)
 	}
 	// Removing a phone signs it out, which needs the scope that signs out other clients.
 	f.exec(`UPDATE paperboat.cli_client_sessions SET scopes=ARRAY['machines:read','machines:connect']::text[] WHERE id=$1`, desktop.CLIClientSessionID)

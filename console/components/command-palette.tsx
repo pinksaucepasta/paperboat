@@ -249,7 +249,7 @@ function Palette({
     {
       id: "send",
       title: "Send files",
-      words: "upload transfer phone",
+      words: "upload transfer app",
       icon: PaperPlaneTiltIcon,
       run: () => start("send"),
     },
@@ -594,7 +594,7 @@ function machineAddresses(item: SearchItem, domain: string | undefined): Copyabl
   const all = [
     ["Address", domain && `${item.name}.${domain}`],
     ["Computer IP", item.address],
-    ["Phone IP", phoneAddress(item.address)],
+    ["App IP", phoneAddress(item.address)],
   ]
   return all.flatMap(([label, address]) => (address ? [{ ...item, id: `${item.id}:${label}`, label, address }] : []))
 }

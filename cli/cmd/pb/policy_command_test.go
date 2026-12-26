@@ -282,6 +282,16 @@ func TestPolicyExplainWhoCanReadsThePortsTheServerSends(t *testing.T) {
 	}
 }
 
+// A name the workspace does not have is a mistake in the question, not in the saved policy.
+func TestPolicyExplainNamesWhatIsUnknown(t *testing.T) {
+	fake, url := newPolicyFake(t)
+	fake.on("POST "+policyBase+"/explain", 422, apiFailure("invalid_policy", `{"errors":[{"path":"/dst","code":"unknown_target","message":"machine:db is not in this workspace"}]}`))
+	code, out, errOut := runPolicyCLI(t, url, "policy", "explain", "--dst", "machine:db", "--action", "exec")
+	if code == 0 || !strings.Contains(out+errOut, "machine:db is not in this workspace") || strings.Contains(out+errOut, "policy file is not valid") {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errOut)
+	}
+}
+
 func TestPolicyExplainForbidden(t *testing.T) {
 	fake, url := newPolicyFake(t)
 	fake.on("POST "+policyBase+"/explain", 403, apiFailure("policy_explain_forbidden", `{}`))

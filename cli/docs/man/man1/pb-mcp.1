@@ -16,9 +16,8 @@ pb mcp install; you do not need to run pb mcp yourself.
 
 .PP
 The agent gets tools to run commands on your machines, read and write files, see and use your terminals, and
-look at or change machines, tunnels, temporary tunnels, services, access and teams. Calls that let more people in, or
-lose something for good, ask you first in the agent's own window. A client that cannot ask you gets those calls
-refused. Running commands, writing files and typing into terminals follow your agent's own approval settings.
+look at or change machines, tunnels, temporary tunnels, services, access and teams. Which calls ask you first is set in
+your agent: pb tells it which tools only read and which can lose something.
 
 .PP
 In a terminal the agent sees the screen as you do and types only where you could. It never changes the
@@ -41,11 +40,11 @@ start a program. It listens on this computer only and every request needs the to
 PB_MCP_TOKEN (32 characters or more).
 
 .PP
-With --json, this command group lists its available commands.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for mcp
 
 .PP
@@ -53,11 +52,11 @@ With --json, this command group lists its available commands.
 	serve on this local address (such as 127.0.0.1:7340) instead of standard input and output
 
 .PP
-\fB--read-only\fP[=false]
+\fB--read-only\fP
 	serve only tools that change nothing
 
 .PP
-\fB--tool-search\fP[=false]
+\fB--tool-search\fP
 	list only a search tool; the agent looks the others up
 
 .PP
@@ -67,27 +66,6 @@ With --json, this command group lists its available commands.
 .PP
 \fB--toolsets\fP=[]
 	serve only these areas (comma-separated, e.g. machines,exec,files,tunnels)
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--json\fP[=false]
-	print machine-readable JSON
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

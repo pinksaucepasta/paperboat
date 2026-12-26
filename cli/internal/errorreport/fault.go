@@ -4,7 +4,6 @@ import (
 	"context"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -206,7 +205,7 @@ func (r *Reporter) captureFault(ctx context.Context, f Fault, capture, setup boo
 		return f, false
 	}
 	if pc, file, line, ok := runtime.Caller(2); ok {
-		f.SourceFile, f.SourceLine = filepath.Base(file), line
+		f.SourceFile, f.SourceLine = reporting.SafeSourceFile(file), line
 		if function := runtime.FuncForPC(pc); function != nil {
 			f.SourceFunction = reporting.SafeSourceFunction(function.Name())
 		}
@@ -386,13 +385,4 @@ func validErrno(value string) bool {
 func validHTTPStatus(value string) bool {
 	number, err := strconv.Atoi(value)
 	return err == nil && number >= 400 && number <= 599 && strconv.Itoa(number) == value
-}
-
-func validSourceFile(value string) bool {
-	if value == "" || len(value) > 128 || value != filepath.Base(value) {
-		return false
-	}
-	return strings.IndexFunc(value, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '.')
-	}) == -1
 }

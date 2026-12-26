@@ -136,15 +136,15 @@ try {
   await button(dialog, "Publish").click()
   log(await seen(panel.getByText("Port 8124 on every machine")), "a port is published on every machine and opens")
   await closePanel()
-  await menu("app", "Change port…")
+  await menu("app", "Change port")
   await dialog.getByLabel("Port").fill("8125")
   await button(dialog, "Save").click()
   log(await seen(row("app").getByText("8125", { exact: true })), "Change port changes it in place")
-  await menu("app", "Rename…")
+  await menu("app", "Rename")
   await dialog.getByLabel("Name").fill("app2")
   await button(dialog, "Rename").click()
   log(await seen(row("app2")), "Rename changes the name")
-  await menu("app2", "Unpublish…")
+  await menu("app2", "Unpublish")
   await page.getByRole("alertdialog").getByRole("button", { name: "Unpublish" }).click()
   log(await gone(row("app2")), "Unpublish removes it")
 
@@ -161,11 +161,11 @@ try {
     (await seen(panel.getByText("pb exit use homelab"))) && (await seen(panel.getByText("pb exit off"))),
     "it opens with how to use it",
   )
-  await button(panel, "Phone").click()
+  await button(panel, "App").click()
   const steps = (await panel.locator("dd").first().textContent()).replace(/\s+/g, " ")
   log(
     steps === "Paperboat app, then VPN on, then Exit node, then homelab",
-    "on a phone too, in words a screen reader says",
+    "on the app too, in words a screen reader says",
     steps,
   )
   log(!/[←-↓▸›]/.test(await panel.innerText()), "with icons between the steps, never text arrows")
@@ -220,7 +220,7 @@ try {
   await closePanel()
   log(await seen(row("office-printer").getByText("631, checking…")), "its ports are being checked")
   log(await seen(row("office-printer").getByText("22, 80")), "and appear when the check ends")
-  await menu("office-printer", "Unpublish…")
+  await menu("office-printer", "Unpublish")
   await page.getByRole("alertdialog").getByRole("button", { name: "Unpublish" }).click()
   log(await gone(row("office-printer")), "the published device is unpublished again")
 

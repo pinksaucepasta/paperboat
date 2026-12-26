@@ -898,7 +898,7 @@ AND n.carrier_endpoint_host IS NOT NULL AND n.carrier_endpoint_tcp_port IS NOT N
 AND n.carrier_server_spki_sha256 IS NOT NULL AND n.carrier_server_certificate_chain_pem IS NOT NULL
 ORDER BY CASE WHEN n.id=p.primary_node_id AND n.process_epoch=p.primary_process_epoch THEN 0
 WHEN n.id=p.secondary_node_id AND n.process_epoch=p.secondary_process_epoch THEN 1
-WHEN n.id=$2 THEN 2 ELSE 3 END,coalesce(array_position(ws.regions,n.region),9),hashtextextended($3||n.id,0),n.id LIMIT 32`
+WHEN n.id=$2 THEN 2 ELSE 3 END,coalesce(array_position(ws.regions,paperboat.node_region_v1(n.id,ws.scope_kind,ws.scope_id)),9),hashtextextended($3||n.id,0),n.id LIMIT 32`
 }
 
 // edgeSetBuilders lets one attach per workspace build the workspace's edge set; the rest wait in memory.

@@ -28,7 +28,7 @@ const (
 	ActionReplay        = "replay"
 	ActionENVRead       = "env_read"
 	ActionENVWrite      = "env_write"
-	// ActionRecord: the subject's Paperboat terminal sessions on the target are recorded (Teams).
+	// ActionRecord: the subject's Paperboat terminals and pb exec commands on the target are recorded (Teams).
 	ActionRecord = "record"
 	// ActionRecordingView: the subject may replay recordings made on the target (Teams).
 	ActionRecordingView = "recording_view"
@@ -80,7 +80,7 @@ type Document struct {
 	RecordingSharing   string              `json:"recording_sharing,omitempty" pattern:"^(anyone|emails|off)$" doc:"Who a recording may be shared with by link: anyone, only people who sign in (chosen by email, or the team), or off; it applies to the shares that exist too." default:"\"anyone\"" examples:"[\"emails\"]"`
 	RecordingStart     string              `json:"recording_start,omitempty" pattern:"^(anyone|admins)$" doc:"Who may start recording a team terminal by hand: anyone in it, or only owners and admins; rules with record do not need it, and a personal workspace refuses this key." default:"\"anyone\"" examples:"[\"admins\"]"`
 	Groups             map[string][]string `json:"groups,omitempty" ref:"user" keys:"^group:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Named sets of workspace members, used as group:<name> in a rule's src, each listing members as user:<email>." examples:"[{\"group:platform\": [\"user:ana@example.test\", \"user:bo@example.test\"]}]"`
-	Tags               map[string][]string `json:"tags,omitempty" pattern:"^machine:[^*]+$" keys:"^tag:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Machine tags, used as tag:<name> in a rule's dst, each listing machines as machine:<alias>." examples:"[{\"tag:ci\": [\"machine:ci-1\", \"machine:ci-2\"]}]"`
+	Tags               map[string][]string `json:"tags,omitempty" pattern:"^machine:[^*]+$" keys:"^tag:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Machine tags, used as tag:<name> in a rule's dst, each listing machines as machine:<alias> (in a personal workspace also apps, by name or ID)." examples:"[{\"tag:ci\": [\"machine:ci-1\", \"machine:ci-2\"]}]"`
 	Rules              []Rule              `json:"rules,omitempty" doc:"Who may do what on which targets; a deny wins over an allow, what no rule allows is denied, and the order carries no meaning." examples:"[[{\"src\": [\"group:platform\"], \"dst\": [\"tag:ci\"], \"allow\": [\"terminal\", \"exec\"]}]]"`
 	Tests              []Test              `json:"tests,omitempty" doc:"Expectations checked each time the policy is saved; a failing test refuses the save." examples:"[[{\"src\": \"user:ana@example.test\", \"dst\": \"machine:ci-1\", \"allow\": [\"exec\"]}]]"`
 	ConfigSync         []ConfigSyncRule    `json:"config_sync,omitempty" doc:"Which config sync repository machines use, chosen by tag; the first matching rule wins, an explicit per-machine choice comes before it, and the machine owner still applies it." examples:"[[{\"dst\": [\"tag:ci\"], \"repository\": \"https://git.example.test/team/ci-config.git\", \"branch\": \"main\"}]]"`

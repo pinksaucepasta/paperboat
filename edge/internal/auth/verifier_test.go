@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"strings"
 	"syscall"
@@ -410,7 +411,8 @@ func TestVerifierPreservesUnavailableSourceCausesAndRecovers(t *testing.T) {
 func TestVerifierAcceptsInboxCredentialsWithoutCLIClientSession(t *testing.T) {
 	public, private, _ := ed25519.GenerateKey(rand.Reader)
 	verifier := &Verifier{Issuer: "https://api.paperboat.test", Keys: StaticKeys{"key-1": public}, Now: func() time.Time { return time.Unix(1000, 0) }}
-	build := func(class, scope, kind, resource string) string {
+	hold := map[string]any{"session_id": "delivery_88888888-8888-4888-8888-888888888888", "delivery_client_id": "app_99999999-9999-4999-8999-999999999999", "transfer_mode": "automatic", "max_bytes": 1024}
+	build := func(class, scope, kind, resource string, extra ...map[string]any) string {
 		return tokenFor(t, private, "key-1", func(claims map[string]any) {
 			claims["aud"] = "paperboat-machine"
 			claims["sub"] = "user_11111111-1111-4111-8111-111111111111"
@@ -431,16 +433,33 @@ func TestVerifierAcceptsInboxCredentialsWithoutCLIClientSession(t *testing.T) {
 			delete(claims, "connector_generation")
 			delete(claims, "edge_pool")
 			delete(claims, "edge_node_id")
+			for _, more := range extra {
+				maps.Copy(claims, more)
+			}
 		})
 	}
 	for class, scope := range map[string]string{"inbox_size": "inbox:size", "inbox_hold": "inbox:hold", "tunnel_create": "tunnel:create"} {
-		claims, err := verifier.VerifyHelperAccess(context.Background(), build(class, scope, "inbox_file", "0123456789abcdef"))
+		extra := map[string]any{}
+		if class == "inbox_hold" {
+			extra = hold // what the server signs into it (mint.CreateCredential)
+		}
+		claims, err := verifier.VerifyHelperAccess(context.Background(), build(class, scope, "inbox_file", "0123456789abcdef", extra))
 		if err != nil || claims.CredentialClass != class || claims.MachineID != "machine_22222222-2222-4222-8222-222222222222" {
 			t.Errorf("%s: claims=%+v err=%v", class, claims, err)
 		}
 	}
 	if _, err := verifier.VerifyHelperAccess(context.Background(), build("inbox_size", "inbox:hold", "inbox_file", "0123456789abcdef")); err == nil {
 		t.Error("an inbox_size credential carrying the hold scope was accepted")
+	}
+	for name := range hold {
+		short := maps.Clone(hold)
+		delete(short, name)
+		if _, err := verifier.VerifyHelperAccess(context.Background(), build("inbox_hold", "inbox:hold", "inbox_file", "0123456789abcdef", short)); err == nil {
+			t.Errorf("a hold without %s was accepted", name)
+		}
+	}
+	if _, err := verifier.VerifyHelperAccess(context.Background(), build("inbox_size", "inbox:size", "inbox_file", "0123456789abcdef", hold)); err == nil {
+		t.Error("an inbox_size credential with the bindings of a hold was accepted")
 	}
 	// Names and contents of an Inbox never pass an edge: their credentials open nothing here.
 	for class, scope := range map[string]string{"inbox_list": "inbox:list", "inbox_read": "inbox:read", "inbox_delete": "inbox:delete", "inbox_send": "inbox:send"} {

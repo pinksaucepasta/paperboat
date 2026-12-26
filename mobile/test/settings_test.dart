@@ -100,8 +100,8 @@ void main() {
         .primary;
 
     await openSettings(tester);
-    expect(find.text('Use wallpaper colours'), findsOneWidget);
-    await tester.tap(find.text('Use wallpaper colours'));
+    expect(find.text('Use wallpaper colors'), findsOneWidget);
+    await tester.tap(find.text('Use wallpaper colors'));
     await settle(tester);
     expect(models.settings.dynamicColor, isTrue);
     expect(
@@ -109,7 +109,7 @@ void main() {
       isNot(brandPrimary),
     );
 
-    await tester.tap(find.text('Use wallpaper colours'));
+    await tester.tap(find.text('Use wallpaper colors'));
     await settle(tester);
     expect(models.settings.dynamicColor, isFalse);
     expect(
@@ -123,7 +123,7 @@ void main() {
   ) async {
     await pumpApp(tester, FakeCore());
     await openSettings(tester);
-    expect(find.text('Use wallpaper colours'), findsNothing);
+    expect(find.text('Use wallpaper colors'), findsNothing);
   });
 
   testWidgets('being signed out while Settings is open returns to sign-in', (
@@ -221,9 +221,9 @@ void main() {
     expect(find.text('100.127.0.1'), findsNothing);
     await openSettings(tester);
     expect(find.text('100.127.0.1'), findsOneWidget);
-    await tester.tap(find.byTooltip('Copy phone IP'));
+    await tester.tap(find.byTooltip('Copy app IP'));
     await settle(tester);
-    expect(find.text('Phone IP copied'), findsOneWidget);
+    expect(find.text('App IP copied'), findsOneWidget);
   });
 
   testWidgets('This phone can be renamed from Settings', (tester) async {

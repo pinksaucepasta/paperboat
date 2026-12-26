@@ -19,7 +19,7 @@ pbh update                                                                    # 
 
 The token is for one node and lasts one hour. The console shows which ports the node's firewall must let in, and checks
 them from outside once it is added.
-Ports, certificates, DNS and flood protection are described in [deploy/README.md](deploy/README.md).
+Ports and DNS are described in [docs/self-hosting.md](../docs/self-hosting.md).
 
 ## Install the server
 
@@ -46,13 +46,13 @@ PAPERBOAT_DNS_API_TOKEN_FILE=/root/secrets/cloudflare-token
 - **A database or file storage elsewhere:** take `database` or `storage` out of `PAPERBOAT_PARTS` and give
   `PAPERBOAT_DATABASE_DSN`, or `PAPERBOAT_STORAGE_ENDPOINT`, `_REGION`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY` and
   `_PATH_STYLE`.
-- **The console, the admin panel or the watcher on a machine of its own:** in the admin panel, Main servers, Add machine,
+- **The console, the admin panel or the watcher on a machine of its own:** in the admin panel, Servers, Add server,
   choose it and run the command it shows on the machine. The console and the admin panel need ports 80 and 443 open there;
   nothing else of the server runs on it. A node is added under Regions; a database of its own is set up before the server
   (`docs/self-hosting.md`).
 - **Moving the console or the admin panel:** 1. Run that command on the new machine; the old one keeps the name until the page
   answers on the new one. 2. Take the part out of `PAPERBOAT_PARTS` on the server's machine and run `pbh apply`.
-  Back: put the part in again there and run `pbh apply`, then remove the other machine under Main servers.
+  Back: put the part in again there and run `pbh apply`, then remove the other machine under Servers.
 - **Secrets** (the server reads each as `NAME` or `NAME_FILE`): give the value inline or a file path. Either way pbh
   copies the value owner-only into `/var/lib/paperboat-selfhost/server/secrets` and passes the server only its path,
   so no secret is in the container's environment or on a command line.
@@ -70,6 +70,10 @@ PAPERBOAT_DNS_API_TOKEN_FILE=/root/secrets/cloudflare-token
 - `PAPERBOAT_DOMAIN` is kept for good: the API answers on `api.<domain>`, and
   the certificates are made with that email. The server makes the DNS records and proves the names over DNS, so
   `PAPERBOAT_DNS_PROVIDER` and its key are required.
+- `PAPERBOAT_REGION_NAME`, `PAPERBOAT_REGION_ID` and `PAPERBOAT_NODE_ID` set the first region and node ID on the
+  server's machine (for example `Mumbai`, `mumbai`, `mumbai-1`, making the address `mumbai-1.<domain>`). `pbh apply`
+  refuses a missing one when adding a node. The region ID and node ID are fixed once the node exists: changing them
+  takes removing and adding the node.
 - To change a setting, edit the file and run `pbh apply`. Secrets the file no longer names are deleted before the new
   server starts (a failed upgrade puts them back). pbh itself keeps your comments when it writes a setting.
 - **The first admin** (`PAPERBOAT_OPERATOR_EMAIL`) opens the link setup ends with. `pbh admin link` prints a new one, also

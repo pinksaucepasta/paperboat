@@ -28,7 +28,7 @@ func (c *Core) phonesList(arguments) (any, error) {
 	defer cancel()
 	machines, err := client.ListPhones(ctx, "")
 	if err != nil {
-		return nil, apiFailure("Paperboat could not load your phones", err)
+		return nil, apiFailure("Paperboat could not load your app machines", err)
 	}
 	if err := done(); err != nil {
 		return nil, err
@@ -38,7 +38,7 @@ func (c *Core) phonesList(arguments) (any, error) {
 		if phone.ID == s.profile.MachineID {
 			continue
 		}
-		row := map[string]any{"id": phone.ID, "name": phone.Alias, "online": phone.Online}
+		row := map[string]any{"id": phone.ID, "name": phone.Alias, "online": phone.Online, "tags": phone.Tags}
 		if phone.LastSeenAt != nil {
 			row["lastSeenAt"] = phone.LastSeenAt.UTC().Format(time.RFC3339)
 		}
@@ -75,7 +75,7 @@ func (c *Core) runPhoneTransfer(ctx context.Context, t *transfer) error {
 	}
 	phone, err := withStepTimeout(ctx, func(ctx context.Context) (api.UserMachine, error) { return client.GetUserMachine(ctx, t.appID) })
 	if err != nil {
-		return apiFailure("Paperboat could not find this phone", err)
+		return apiFailure("Paperboat could not find that app machine", err)
 	}
 	machines, err := withStepTimeout(ctx, client.ListUserMachines)
 	if err != nil {

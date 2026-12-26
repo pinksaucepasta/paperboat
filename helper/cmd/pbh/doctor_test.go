@@ -199,7 +199,7 @@ func TestDoctorChecksEveryNodePort(t *testing.T) {
 		{map[string]string{"tcp 7272": "timeout"}, []string{"FIX  TCP 7272 (tunnel) is not reachable", "allow inbound TCP 7272 from anywhere"}},
 		{map[string]string{"udp 7274": "timeout"}, []string{"allow inbound UDP 7274 from anywhere"}},
 		{map[string]string{"udp 25000": "timeout"}, []string{"ok   test port 25000/tcp is reachable", "FIX  test port 25000/udp is not reachable", "and UDP "}},
-		{map[string]string{"tcp 7274": "refused"}, []string{"FIX  TCP 7274 (relay) is not reachable", "connection refused", "run pbh status and check the relay service"}},
+		{map[string]string{"tcp 7274": "refused"}, []string{"FIX  TCP 7274 (relay) is not reachable", "connection refused", "Run pbh logs relay"}},
 		{map[string]string{"tcp 7272": "unreachable"}, []string{"rejected by the network (unreachable)", "host firewall check above"}},
 	} {
 		deps, out := doctorFixture(t, "60000 65535", map[string]string{"nft list table inet " + edgeGuardTable: ""}, containers.PortProbe{}, nil)
@@ -276,7 +276,7 @@ func TestDoctorNamesTheRecordThatIsMissingOrLeadsElsewhere(t *testing.T) {
 	}
 	var out strings.Builder
 	hosts := []string{"api.example.test", "app.example.test", "admin.example.test"}
-	if problems := checkNames(t.Context(), hosts, "203.0.113.7", lookup, &out); problems != 2 {
+	if problems := checkNames(t.Context(), hosts, "203.0.113.7", true, lookup, &out); problems != 2 {
 		t.Fatalf("%d problems: %s", problems, out.String())
 	}
 	for _, want := range []string{"ok   api.example.test leads to 203.0.113.7", "FIX  app.example.test has no DNS record", "FIX  admin.example.test leads to 198.51.100.9, not to this machine (203.0.113.7)"} {
@@ -284,7 +284,7 @@ func TestDoctorNamesTheRecordThatIsMissingOrLeadsElsewhere(t *testing.T) {
 			t.Errorf("no %q in %s", want, out.String())
 		}
 	}
-	if problems := checkNames(t.Context(), hosts[2:], "", lookup, io.Discard); problems != 0 {
+	if problems := checkNames(t.Context(), hosts[2:], "", true, lookup, io.Discard); problems != 0 {
 		t.Error("a machine whose address is not known was judged by it")
 	}
 }

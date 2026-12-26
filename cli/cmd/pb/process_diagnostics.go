@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
 )
@@ -251,7 +252,7 @@ func (h processDiagnosticHandler) Handle(ctx context.Context, record slog.Record
 	fields := map[string]string{"component": h.component, "operation": "log"}
 	if record.PC != 0 {
 		frame, _ := runtime.CallersFrames([]uintptr{record.PC}).Next()
-		if file := sourceIdentifier(filepath.Base(frame.File), 128); file != "" {
+		if file := reporting.SafeSourceFile(frame.File); file != "" {
 			fields["source_file"] = file
 		}
 		if function := sourceIdentifier(frame.Function, 128); function != "" {

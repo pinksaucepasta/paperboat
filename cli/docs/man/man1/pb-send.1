@@ -25,14 +25,14 @@ files on it (pb policy explain). Sending to this computer copies into its own In
 .PP
 Repeat --to to send to several machines. tag:<name> stands for every machine of the workspace with
 that tag, tag:<name>+<name> for the machines that have all of these tags, and all for every machine
-of the workspace; machines that take no files from you, phones and this computer are left out of
+of the workspace; machines that take no files from you, app machines and this computer are left out of
 them. Each machine gets the files once, however often it is named, as an ordinary send of its own:
 one that fails does not stop the others, each gets one line, and the command exits with an error
 when any failed. --json then lists every machine. In a terminal, more than 10 machines are only sent
 to after you confirm, or with --yes. A machine that is itself named "all" is reached by its ID.
 
 .PP
-Your phones receive files too, by name or ID, from any machine of yours. A phone whose app is
+Your app machines receive files too, by name or ID, from any machine of yours. An app machine whose app is
 closed gets them when Paperboat is opened on it; the sending machine must be online then.
 
 .PP
@@ -55,11 +55,11 @@ two machines or through your own relay, and waits while neither is available; wi
 account's transfer mode applies. A self-hosted server has no size limit.
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for send
 
 .PP
@@ -67,11 +67,11 @@ JSON output is supported with --json.
 	machine that keeps the files, sealed, while the destination is offline, for at most 7 days (default: this machine; connected storage keeps them instead)
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print a JSON result to stdout and progress events to stderr
 
 .PP
-\fB--no-wait\fP[=false]
+\fB--no-wait\fP
 	when the recipient approves sends by hand, ask and exit instead of waiting (nothing is sent; the request stays in their list)
 
 .PP
@@ -83,29 +83,12 @@ JSON output is supported with --json.
 	machine name or ID, tag:<name> for every machine with that tag (tag:<name>+<name>: with all of them), or all; repeat it to send to several
 
 .PP
-\fB--unlimited\fP[=false]
+\fB--unlimited\fP
 	send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode; a self-hosted server has no size limit)
 
 .PP
-\fB--yes\fP[=false]
+\fB--yes\fP
 	send to more than 10 machines without asking
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

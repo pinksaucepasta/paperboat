@@ -84,10 +84,10 @@ List<Widget> _details(
         marks: const [computerMark],
       ),
     if (m.address != null)
-      CopyRow(label: 'Phone IP', value: m.address!, marks: [phone]),
+      CopyRow(label: 'App IP', value: m.address!, marks: [phone]),
     // The phone in hand has no address in the list: the VPN gives it one.
     if (m.phone?.own == true && vpn.address != null)
-      CopyRow(label: 'Phone IP', value: vpn.address!, marks: [phone]),
+      CopyRow(label: 'App IP', value: vpn.address!, marks: [phone]),
     if (os.isNotEmpty) DetailField('OS', os),
     if ((m.phone?.model ?? '').isNotEmpty) DetailField('Model', m.phone!.model),
     if (m.version != null) CopyRow(label: 'Version', value: m.version!),

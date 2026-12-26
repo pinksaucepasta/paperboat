@@ -821,7 +821,7 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 	}
 	phones, err := client.PhoneSends(ctx) // the person's own, whatever the workspace, as phones.list
 	if err != nil {
-		return nil, remoteFailure("Paperboat could not list what waits for your phones", err)
+		return nil, remoteFailure("Paperboat could not list what waits for your app machines", err)
 	}
 	if err := done(); err != nil {
 		return nil, err
@@ -861,7 +861,7 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 		}
 		rows = append(rows, map[string]any{"requestId": send.ID, "phoneId": send.PhoneID, "fileCount": send.FileCount, "sourceMachineName": machineLabel(send.MachineName),
 			"destinationMachineName": send.PhoneName, "committedBytes": int64(0), "totalBytes": send.TotalBytes, "outgoing": true, "canCancel": true,
-			"state": "paused", "pauseReason": "waiting_phone", "holderName": machineLabel(send.MachineName)})
+			"state": "paused", "pauseReason": "waiting_app", "holderName": machineLabel(send.MachineName)})
 	}
 	return map[string]any{"transfers": rows}, nil
 }

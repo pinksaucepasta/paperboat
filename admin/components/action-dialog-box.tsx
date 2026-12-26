@@ -189,7 +189,7 @@ function Body<R>({ busy, setBusy, hold, close, ...props }: BodyProps<R>) {
             Cancel
           </Button>
           <Button type="submit" size="lg" variant={props.destructive ? "destructive" : "default"} disabled={!ready}>
-            {busy ? "Working…" : props.submitLabel}
+            {busy ? props.pendingLabel : props.submitLabel}
           </Button>
         </DialogFooter>
       </form>

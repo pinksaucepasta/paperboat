@@ -100,7 +100,7 @@ recovery remain the following migration gates.
 
 `pb status` and `pb wait` use the machine's one local daemon. It is a system service
 (`paperboatd.service` on Linux, the `paperboatd` LaunchDaemon on macOS, a
-LocalSystem service on Windows); on Linux and macOS it runs as the operator, the account that installed
+LocalSystem service on Windows); on Linux and macOS it runs as root, and its sessions run as the operator, the account that installed
 `pb`. When its owner-only Unix socket is already healthy, commands only read the local API. If the socket
 is absent or refusing connections, the CLI makes one attempt to start the service, then waits
 up to 30 seconds for a validated snapshot. Permission, protocol-version, and invalid-state

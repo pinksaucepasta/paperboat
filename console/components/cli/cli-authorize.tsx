@@ -205,20 +205,20 @@ function Pending({
       <div className="flex gap-2">
         <Button
           size="lg"
-          className={`flex-1 ${brandPrimary}`}
-          disabled={busy}
-          onClick={() => onDecide("approve", data.enroll ? workspaceId : undefined)}
-        >
-          {data.enroll ? "Add" : "Sign in"}
-        </Button>
-        <Button
-          size="lg"
-          variant="secondary"
+          variant="outline"
           className={`flex-1 ${brandSecondary}`}
           disabled={busy}
           onClick={() => onDecide("deny")}
         >
           Deny
+        </Button>
+        <Button
+          size="lg"
+          className={`flex-1 ${brandPrimary}`}
+          disabled={busy}
+          onClick={() => onDecide("approve", data.enroll ? workspaceId : undefined)}
+        >
+          {data.enroll ? "Add" : "Sign in"}
         </Button>
       </div>
     </div>

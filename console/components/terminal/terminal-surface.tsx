@@ -193,7 +193,7 @@ export function TerminalSurface({
               </p>
             </div>
             <Button
-              variant="ghost"
+              variant="outline"
               disabled={upload.progress.phase === "canceling"}
               onClick={() => void upload.cancel()}
             >

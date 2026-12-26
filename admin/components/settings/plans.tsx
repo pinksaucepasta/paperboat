@@ -135,6 +135,7 @@ function PlanDialog({ plan, ...control }: { plan: Plan } & DialogControl) {
       title={names[plan.plan]}
       target={plan.plan}
       submitLabel="Save"
+      pendingLabel="Saving…"
       valid={next.ok && next.changed}
       run={(h) =>
         operatorAction("PUT", `/v1/admin/plans/${plan.plan}`, h, {

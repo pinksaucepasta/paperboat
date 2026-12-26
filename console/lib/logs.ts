@@ -2,7 +2,8 @@
 
 import { infiniteQueryOptions } from "@tanstack/react-query"
 import { api, type Data, type Schemas } from "@/lib/api"
-import { mcpPhrase } from "@/lib/mcp-agents"
+import { capital } from "@/lib/format"
+import { mcpPhrase, mcpSaid } from "@/lib/mcp-agents"
 import { queryKeys } from "@/lib/query-keys"
 import {
   activityAreas,
@@ -213,6 +214,9 @@ const reasons: Record<string, string> = {
   unavailable: "Machine unavailable",
   login_not_allowed: "Login not allowed",
   revoked: "Access revoked",
+  toolset_not_granted: "Not in its permissions",
+  toolset_not_hosted: "Only with pb on your computer",
+  too_many_calls: "Too many calls at once",
 }
 
 /** A refusal reason in words; a code this console doesn't know reads as words too, not as the code. */
@@ -236,8 +240,11 @@ export function pathText(path: Flow["path"]) {
   return path.node_id && (path.mode === "relay" || path.mode === "edge") ? `${mode} via ${path.node_id}` : mode
 }
 
-/** An event's details as label–value lines; nested values as JSON. */
-export const detailLines = (details: Record<string, unknown>) =>
-  Object.entries(details).map(
-    ([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value)] as const,
-  )
+/** An event's details as label–value lines; nested values as JSON. An agent's only where its phrase doesn't say them. */
+export const detailLines = ({ action, details = {} }: Pick<ActivityEvent, "action" | "details">) =>
+  Object.entries(details)
+    .filter(([key]) => !action.startsWith("agent.") || !mcpSaid.includes(key))
+    .map(
+      ([key, value]) =>
+        [capital(key.replaceAll("_", " ")), typeof value === "string" ? value : JSON.stringify(value)] as const,
+    )

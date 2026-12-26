@@ -19,7 +19,7 @@ can explain their own access under the saved policy, without rule numbers;
 owners, admins and auditors anyone's.
 
 .PP
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 
 .SH OPTIONS
@@ -39,11 +39,11 @@ JSON output is supported with --json.
 	explain a draft policy file instead of the saved policy
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for explain
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
@@ -53,23 +53,6 @@ JSON output is supported with --json.
 .PP
 \fB--src\fP=""
 	who: user:<email>
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

@@ -69,7 +69,9 @@ async function signedIn(session) {
     if (
       new URL(r.url()).origin !== new URL(ORIGIN).origin &&
       !r.url().startsWith("data:") &&
-      !r.url().startsWith("blob:")
+      !r.url().startsWith("blob:") &&
+      // Making the GitHub App sends the browser there.
+      !r.url().startsWith("https://github.example.test/settings/apps/new")
     )
       noise.push(`asked ${new URL(r.url()).origin}`)
   })
@@ -318,22 +320,43 @@ try {
       await has("Not a reference.")
       await field.fill(`It said ${reference("err")}.`)
       await p.waitForURL(`${ORIGIN}/errors/${reference("err")}`)
-      for (const said of [
-        "net.OpError: i/o timeout",
-        "2026.12.20.1",
-        "Mira Okonkwo",
-        "mira-macbook",
-        request,
-        "gateway.go:214",
-      ])
-        await has(said)
+      for (const said of ["net.OpError: i/o timeout", "2026.12.20.1", "Mira Okonkwo", "mira-macbook"]) await has(said)
+      await button("Technical details")
+      await has(request)
       await main().locator("section").filter({ hasText: "Related errors" }).locator("tbody tr").first().waitFor()
       await open(`/errors/${reference("bundle")}`)
       await has("They sent a diagnostic bundle")
       await has("Jonas Lindqvist")
+    },
+  )
+  await step(
+    "Errors: a record shows what the tracker has, all failures open in the panel, a silent tracker hides nothing",
+    async () => {
+      await open(`/errors/${reference("err")}`)
+      await has("gateway_terminal_relay.go:214")
+      expect((await main().getByText("asm_amd64.s").count()) === 0, "the whole stack is open at first")
+      await button("Show all 9")
+      await has("asm_amd64.s:1700")
+      await has("relay chosen")
+      await has("Shown to")
       await open("/errors")
-      await p.getByRole("tab", { name: "Error tracker" }).click()
-      await has("PAPERBOAT-SERVER-41")
+      await p.getByRole("tab", { name: "All failures" }).click()
+      await has("PAPERBOAT-SERVER-44")
+      await button("internal_error: network_timeout")
+      await p.waitForURL(`${ORIGIN}/errors/tracker/paperboat-server/9100`)
+      await ready()
+      await has("214 times")
+      await has("gateway_terminal_relay.go:214")
+      const link = main().locator("a").filter({ hasText: "Open in the error tracker" })
+      expect((await link.getAttribute("href")) === "https://errors.example.test/org/issues/9100", "the tracker link")
+      await main()
+        .getByRole("link", { name: reference("err") })
+        .click()
+      await p.waitForURL(`${ORIGIN}/errors/${reference("err")}`)
+      await open(`/errors/${reference("down")}`)
+      await has("The error tracker isn’t answering.")
+      await has("open terminal")
+      await main().getByRole("button", { name: "Retry" }).waitFor()
     },
   )
   await step("a server someone runs themselves shows nothing that only ours has", async () => {
@@ -351,21 +374,16 @@ try {
       )
       await open("/overview?tab=problems")
       await has("This installation")
-      await open("/releases")
-      expect(
-        (await main()
-          .getByText(/Oldest|Roll out|Who runs what/)
-          .count()) === 0,
-        "release controls",
-      )
-      for (const path of ["/errors", "/analytics"]) {
-        await open(path)
-        await has("Not available on this server")
-        await main()
-          .getByRole("button", { name: "Go to Overview" })
-          .or(main().getByRole("link", { name: "Go to Overview" }))
-          .waitFor()
-      }
+      expect((await p.locator('a[href="/releases"]').count()) === 0, "a Releases page")
+      await open("/errors")
+      await main().getByPlaceholder("Paste a reference (support_…, request_…)").waitFor()
+      expect((await p.getByRole("tab", { name: "All failures" }).count()) === 0, "an error tracker")
+      await open("/analytics")
+      await has("Not available on this server")
+      await main()
+        .getByRole("button", { name: "Go to Overview" })
+        .or(main().getByRole("link", { name: "Go to Overview" }))
+        .waitFor()
       await shot("not-on-this-server")
     } finally {
       await p.context().close()
@@ -383,7 +401,7 @@ try {
       ["/abuse?tab=blocked", "Nothing is blocked."],
       ["/regions", "No regions yet."],
       ["/announcements", "Nothing announced yet."],
-      ["/errors", "No errors in the last seven days."],
+      ["/errors", "Nothing failed in the last seven days."],
       ["/audit", "Nothing yet."],
     ]
     try {
@@ -615,7 +633,6 @@ try {
           id,
           roles: [i ? "edge" : "relay"],
           endpoint_host: "eu-oslo-1.nodes.example.test",
-          site: undefined,
           ready: true,
           carriers: 0,
         })),
@@ -876,6 +893,24 @@ try {
     await open("/settings?tab=emergency")
     await has("Tell customers")
   })
+  await step("emergency: a server that made its keys makes the new ones, and takes the old ones away", async () => {
+    const emergency = fixture.world("admin").emergency
+    Object.assign(emergency, { ready: false, own: true, run: undefined })
+    await open("/settings?tab=emergency")
+    await button("Make new keys")
+    await shot("admin-emergency-make-keys")
+    await dialog().getByLabel("6-digit code").fill("123456") // the sixth digit sends the form
+    await gone()
+    const made = sentLast()
+    expect(made.path === "/v1/admin/breakglass/keys" && made.body.totp_code === "123456", JSON.stringify(made))
+    emergency.run = emergencyRun("done", true)
+    await open("/settings?tab=emergency")
+    await button("Remove")
+    await dialog().getByRole("button", { name: "Remove" }).click()
+    await gone()
+    expect(sentLast().path === "/v1/admin/breakglass/keys/drop-old", JSON.stringify(sentLast()))
+    Object.assign(emergency, { ready: false, own: false, run: undefined })
+  })
 
   await step(
     "three plans and their extras, one row each; each opens, and what it includes and costs can change; nothing of it on a server that sells nothing",
@@ -973,8 +1008,8 @@ try {
         JSON.stringify(changed),
       )
       await gone()
-      await button("Switch off")
-      const [off] = await confirm("Switch off", { reason: REASON })
+      await button("Turn off")
+      const [off] = await confirm("Turn off", { reason: REASON })
       expect(off.body.on === false, JSON.stringify(off))
       await gone()
       await bar.waitFor({ state: "detached" })
@@ -1131,7 +1166,7 @@ try {
     expect(
       (await p.getByRole("tab").count()) === 0 &&
         (await main()
-          .getByText(/Traffic this month|Service|Current release/)
+          .getByText(/Direct traffic|Relay traffic|Edge traffic|Service|Current release/)
           .count()) === 0,
       "the overview shows what they can't open",
     )
@@ -1199,11 +1234,11 @@ try {
           JSON.stringify({ width, from, to }),
         )
         await shot(`audit-pick-${width}`)
-        await open("/releases")
+        await open("/settings?tab=updates")
         for (const label of ["Running version", "New version", "Released"])
           await main().locator("dt").getByText(label, { exact: true }).waitFor()
         const named = (name) => main().getByRole("button", { name }).boundingBox()
-        const [on, again] = [await named("Continue with the others"), await named("Try again")]
+        const [on, again] = [await named("Continue with the others"), await named("Retry")]
         expect(
           on.y === again.y && Math.abs(on.width - again.width) < 1 && (await still()),
           JSON.stringify({ width, on, again }),
@@ -1247,6 +1282,61 @@ try {
       }
     },
   )
+  await step("settings that are one choice are changed in their row, and the regions can be put in order", async () => {
+    await open("/settings?tab=updates")
+    await p.getByRole("switch", { name: "Update by itself" }).click()
+    await p.waitForTimeout(300)
+    expect(sentLast().path === "/v1/admin/updates/settings" && sentLast().body.automatic === true, "not saved")
+    await main()
+      .getByRole("button", { name: /^Move .* down$/ })
+      .first()
+      .click()
+    await p.waitForTimeout(300)
+    expect(sentLast().body.region_order?.length > 1, JSON.stringify(sentLast()))
+    await open("/settings?tab=sign-in")
+    await p.getByRole("switch", { name: "Sign in with a password" }).click()
+    await dialog().getByText("could not sign in any more").waitFor()
+  })
+  await step("a GitHub App is made on GitHub and comes back to its section", async () => {
+    await p.route("**/v1/admin/settings/github/setups", (route) =>
+      route.fulfill({
+        json: { data: { url: "https://github.example.test/settings/apps/new?state=s1", manifest: '{"public":false}' } },
+      }),
+    )
+    let posted
+    await p.context().route("https://github.example.test/**", (route) => {
+      posted = route.request().postData()
+      return route.fulfill({ contentType: "text/html", body: "<h1>GitHub</h1>" })
+    })
+    await open("/settings?tab=github")
+    await p.getByRole("button", { name: "Make GitHub App" }).click()
+    await dialog().getByText("3 people and 1 team connected GitHub already.").waitFor()
+    await dialog().getByRole("button", { name: "Continue on GitHub" }).click()
+    await p.getByRole("heading", { name: "GitHub", exact: true }).waitFor()
+    expect(new URLSearchParams(posted).get("manifest") === '{"public":false}', `posted ${posted}`)
+    await p.goto(new URL("/settings/github?code=c1&state=s1", ORIGIN).href)
+    await p.getByRole("button", { name: "Make GitHub App" }).waitFor()
+    expect(
+      sentLast().path === "/v1/admin/settings/github/app" &&
+        sentLast().body.code === "c1" &&
+        sentLast().body.state === "s1",
+      JSON.stringify(sentLast()),
+    )
+    await p.goto(new URL("/settings/github", ORIGIN).href)
+    await p.getByRole("button", { name: "Back to settings" }).waitFor()
+    await p.unroute("**/v1/admin/settings/github/setups")
+  })
+  await step("a new announcement keeps its dialog when the place changes", async () => {
+    await open("/announcements")
+    await p.getByRole("button", { name: "New announcement" }).click()
+    const box = await dialog().elementHandle()
+    await dialog()
+      .getByRole("button", { name: /^Where: / })
+      .click()
+    expect((await p.getByRole("menuitemradio", { name: "By mail" }).count()) === 0, "mail is offered")
+    await p.getByRole("menuitemradio", { name: "Above every page" }).click()
+    expect(await box.evaluate((el) => el.isConnected), "the dialog was replaced")
+  })
   await step("a server without billing never speaks of plans", async () => {
     const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/]
     const found = []
@@ -1270,11 +1360,12 @@ try {
       "/abuse",
       "/regions",
       "/regions/fra",
-      "/releases",
+      "/settings?tab=updates",
       "/servers",
       "/announcements",
       "/audit",
       "/settings?tab=sign-in",
+      "/settings?tab=github",
       "/settings?tab=file",
       "/settings?tab=domains",
       "/settings?tab=me",
@@ -1301,7 +1392,7 @@ try {
     for (const [path, name] of [
       ["/users", "Invite person"],
       ["/teams", "Create team"],
-      ["/servers", "Add machine"],
+      ["/servers", "Add server"],
       ["/settings?tab=sign-in", "Add provider"],
       ["/settings?tab=domains", "Add domain"],
       ["/announcements", "New announcement"],

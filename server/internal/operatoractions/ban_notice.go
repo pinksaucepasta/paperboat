@@ -2,6 +2,8 @@ package operatoractions
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 
@@ -25,12 +27,60 @@ func (s *Service) noticeBannedTx(ctx context.Context, tx *db.Tx, account, banID,
 	if err != nil {
 		return err
 	}
-	message := bannedMessage(s.mail, address, subject, reason, banID)
-	_, err = transactionalmail.EnqueueOnceTx(ctx, tx, "account-banned:"+banID, message)
+	message := composeBannedMessage(s.mail, address, subject, reason, banID, "You got this because the ban applies to your account.")
+	_, err = transactionalmail.EnqueueOnceTx(ctx, tx, boundedMailID("account-banned:"+banID), message)
 	return err
 }
 
+func (s *Service) noticeBannedTeamTx(ctx context.Context, tx *db.Tx, team, banID, subject, reason string) error {
+	if !s.mailEnabled {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT u.id,u.primary_email FROM paperboat.team_member_ids_with_permission($1,'settings.manage') recipient(account_id)
+ JOIN paperboat.users u ON u.id=recipient.account_id WHERE u.email_verified AND u.primary_email<>'' ORDER BY u.id`, team)
+	if err != nil {
+		return err
+	}
+	type recipient struct{ account, address string }
+	var list []recipient
+	for rows.Next() {
+		var r recipient
+		if err := rows.Scan(&r.account, &r.address); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, r := range list {
+		message := bannedTeamMessage(s.mail, r.address, subject, reason, banID)
+		if _, err := transactionalmail.EnqueueOnceTx(ctx, tx, boundedMailID("team-banned:"+banID+":"+r.account), message); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func boundedMailID(id string) string {
+	if len(id) <= 256 {
+		return id
+	}
+	sum := sha256.Sum256([]byte(id))
+	return "notice:" + hex.EncodeToString(sum[:])
+}
+
 func bannedMessage(policy config.TransactionalMail, address, subject, reason, banID string) transactionalmail.Message {
+	return composeBannedMessage(policy, address, subject, reason, banID, "You got this because the ban applies to your account.")
+}
+
+func bannedTeamMessage(policy config.TransactionalMail, address, subject, reason, banID string) transactionalmail.Message {
+	return composeBannedMessage(policy, address, subject, reason, banID, "You got this because you are an owner or admin of the banned team.")
+}
+
+func composeBannedMessage(policy config.TransactionalMail, address, subject, reason, banID, why string) transactionalmail.Message {
 	appeal := "reply to this email"
 	if policy.SupportEmail != "" {
 		appeal = "write to " + policy.SupportEmail
@@ -42,6 +92,6 @@ func bannedMessage(policy config.TransactionalMail, address, subject, reason, ba
 			fmt.Sprintf("Reason: %s. Reference for an appeal: %s.", strings.TrimSuffix(reason, "."), banID),
 			fmt.Sprintf("If you think we got it wrong, %s and quote that reference. A person reviews every appeal, and we restore what we blocked if it was a mistake.", appeal),
 		},
-		Why: "You got this because the ban applies to your account.",
+		Why: why,
 	})
 }

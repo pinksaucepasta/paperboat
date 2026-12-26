@@ -26,6 +26,19 @@ const press = (name) => async (p) => {
   await p.getByRole("button", { name, exact: true }).first().click()
   await p.getByRole("dialog").waitFor()
 }
+/** The GitHub section once the app is made. */
+const withGitHubApp = async (p) => {
+  const app = {
+    source: "panel",
+    name: "Paperboat Acme",
+    url: "https://github.example.test/apps/paperboat-acme",
+    people: 3,
+    teams: 1,
+  }
+  await p.route("**/v1/admin/settings/github", (route) => route.fulfill({ json: { data: app } }), { times: 1 })
+  await p.reload()
+  await p.getByRole("link", { name: app.name }).waitFor()
+}
 const toCode = async (p) => {
   await p.getByLabel("Email").fill("root@example.test")
   await p.getByRole("button", { name: "Continue", exact: true }).click()
@@ -63,6 +76,25 @@ export const pages = [
   ["errors", "/errors"],
   ["errors-tracker", "/errors?tab=tracker"],
   ["error", `/errors/${reference("err")}`],
+  [
+    "error-all-frames",
+    `/errors/${reference("err")}`,
+    async (p) => {
+      await p.getByRole("button", { name: "Show all 9" }).click()
+      await p.getByRole("region", { name: "Stack" }).scrollIntoViewIfNeeded()
+    },
+  ],
+  [
+    "error-details",
+    "/errors/tracker/paperboat-server/9100",
+    async (p) => {
+      await p.getByRole("button", { name: "Technical details" }).click()
+      await p.getByText("Error type").scrollIntoViewIfNeeded()
+    },
+  ],
+  ["error-tracker-down", `/errors/${reference("down")}`],
+  ["error-issue", "/errors/tracker/paperboat-server/9100"],
+  ["error-issue-down", "/errors/tracker/paperboat-server/9199"],
   ["error-bundle", `/errors/${reference("bundle")}`],
   ["machines", "/machines"],
   ["machine", "/machines/host_303"],
@@ -144,6 +176,14 @@ export const pages = [
   // A server with its own accounts (scripts/selfhost-fixture.mts).
   ...[
     ["selfhost-overview", "/overview"],
+    [
+      "selfhost-bell",
+      "/overview",
+      async (p) => {
+        await p.getByRole("button", { name: /^Problems/ }).click()
+        await p.getByText("Version 2027.01.06 is available").waitFor()
+      },
+    ],
     ["selfhost-users", "/users"],
     ["selfhost-invite", "/users", press("Invite person")],
     [
@@ -157,8 +197,8 @@ export const pages = [
       },
     ],
     ["selfhost-teams-new", "/teams", press("Create team")],
-    ["selfhost-updates", "/releases"],
-    ["selfhost-update-dialog", "/releases", press("Update to 2027.01.06")],
+    ["selfhost-updates", "/settings?tab=updates"],
+    ["selfhost-update-dialog", "/settings?tab=updates", press("Update to 2027.01.06")],
     ["selfhost-servers", "/servers"],
     [
       "selfhost-server",
@@ -168,7 +208,7 @@ export const pages = [
         await p.getByRole("dialog").waitFor()
       },
     ],
-    ["selfhost-server-add", "/servers", press("Add machine")],
+    ["selfhost-server-add", "/servers", press("Add server")],
     ["selfhost-sign-in", "/settings?tab=sign-in"],
     [
       "selfhost-join-rules",
@@ -183,13 +223,26 @@ export const pages = [
       "selfhost-passwords-off",
       "/settings?tab=sign-in",
       async (p) => {
-        await p.getByRole("button", { name: "Change", exact: true }).nth(1).click()
-        await p
-          .getByRole("dialog")
-          .getByRole("button", { name: /^Password: / })
-          .click()
-        await p.getByRole("menuitemradio", { name: "Off", exact: true }).click()
+        await p.getByRole("switch", { name: "Sign in with a password" }).click()
         await p.getByRole("link", { name: "Show them" }).waitFor()
+      },
+    ],
+    ["selfhost-github", "/settings?tab=github"],
+    [
+      "selfhost-github-make",
+      "/settings?tab=github",
+      async (p) => {
+        await press("Make GitHub App")(p)
+        await p.getByRole("dialog").getByText("3 people and 1 team connected GitHub already.").waitFor()
+      },
+    ],
+    ["selfhost-github-app", "/settings?tab=github", withGitHubApp],
+    [
+      "selfhost-github-remove",
+      "/settings?tab=github",
+      async (p) => {
+        await withGitHubApp(p)
+        await press("Remove")(p)
       },
     ],
     ["selfhost-file", "/settings?tab=file"],

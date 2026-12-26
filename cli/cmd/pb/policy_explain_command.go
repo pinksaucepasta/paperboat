@@ -41,6 +41,12 @@ owners, admins and auditors anyone's.`, Example: "  pb policy explain\n  pb poli
 			return err
 		}
 		explanation, err := client.ExplainPolicy(command.Context(), workspace, request)
+		if details, ok := api.PolicyDetails(err, "invalid_policy"); ok && len(details.Errors) > 0 {
+			if request.Policy == "" { // the saved policy is valid: a name in the question is not
+				return localArgumentError(details.Errors[0].Message)
+			}
+			printPolicyErrors(command.ErrOrStderr(), details.Errors)
+		}
 		if err != nil {
 			return err
 		}

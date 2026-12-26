@@ -81,7 +81,7 @@ func registerInstallationMachines(mux *http.ServeMux, opts Options) {
 			err = json.Unmarshal(raw, &out.Settings)
 		}
 		if err != nil {
-			writeError(w, r, http.StatusServiceUnavailable, "operator_unavailable", "The settings could not be read. Run pbh apply on the server's machine.", err)
+			writeError(w, r, http.StatusServiceUnavailable, "operator_unavailable", "The settings could not be read. Run pbh apply on the server’s machine.", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
@@ -122,7 +122,7 @@ func installationError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, installed.ErrMachineNotFound):
 		writeError(w, r, http.StatusNotFound, "not_found", "This machine was not found. It may have been removed.")
 	case errors.Is(err, installation.ErrSignature):
-		writeError(w, r, http.StatusUnauthorized, "installation_signature_refused", "This machine is not part of the installation. Add it again from Main servers.")
+		writeError(w, r, http.StatusUnauthorized, "installation_signature_refused", "This machine is not part of the installation. Add it again under Servers.")
 	case errors.Is(err, installation.ErrClock):
 		writeError(w, r, http.StatusUnauthorized, "installation_clock_wrong", "This machine's clock is more than five minutes off. Set it to the right time.")
 	default:

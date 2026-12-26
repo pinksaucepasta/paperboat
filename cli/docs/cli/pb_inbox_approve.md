@@ -11,7 +11,7 @@ this system cannot store is refused before it is approved.
 --generation is optional: without it the command uses the request's current generation. Pass it
 to approve only if the request has not changed since you looked at it.
 
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 ```
 pb inbox approve <request-id> [flags]
@@ -30,15 +30,6 @@ pb inbox approve <request-id> [flags]
       --generation uint   expected request generation (default: the request's current one)
   -h, --help              help for approve
       --json              print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

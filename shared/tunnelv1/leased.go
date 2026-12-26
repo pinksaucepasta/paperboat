@@ -21,7 +21,8 @@ type Lease struct {
 	OwnerSessionKind string    `json:"owner_session_kind"`
 	Deadline         time.Time `json:"deadline"`
 	LastRenewedAt    time.Time `json:"last_renewed_at"`
-	// State is connecting, ready, origin_unavailable, owner_disconnected, expired or stopped.
+	// State is connecting, ready, origin_unavailable, paused (over the plan's limit; nothing else pauses it),
+	// owner_disconnected, expired or stopped.
 	State string `json:"state"`
 	// EndpointState is ready, custom_domain_not_ready or ended: the last two have no address.
 	EndpointState string `json:"endpoint_state"`

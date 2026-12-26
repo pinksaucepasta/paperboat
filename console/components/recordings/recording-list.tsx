@@ -6,6 +6,7 @@ import {
   LockSimpleIcon,
   PencilSimpleIcon,
   PlayIcon,
+  PlusIcon,
   RecordIcon,
   ShareNetworkIcon,
   TerminalIcon,
@@ -112,7 +113,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             {/* Settings belong to the selected team; a shared machine's team may not be the one selected. */}
             {!personal && !recordingTeam && ["owner", "admin", "auditor"].includes(workspace?.role ?? "") && (
               <Button
-                variant="outline"
+                variant={workspace?.role === "auditor" ? "outline" : "default"}
                 size="lg"
                 nativeButton={false}
                 // An auditor reads the policy file; only owners and admins get a rule written into it.
@@ -126,7 +127,14 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
                   />
                 }
               >
-                {workspace?.role === "auditor" ? "Open policy file" : "Add a recording rule"}
+                {workspace?.role === "auditor" ? (
+                  "Open policy file"
+                ) : (
+                  <>
+                    <PlusIcon data-icon="inline-start" />
+                    Add a recording rule
+                  </>
+                )}
               </Button>
             )}
             <Button
@@ -135,7 +143,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
               nativeButton={false}
               render={<Link href={machine ? `/machines/${encodeURIComponent(machine.id)}/terminals` : "/terminals"} />}
             >
-              Open Terminals
+              Open terminals
             </Button>
             {personal && <CommandBlock command={`pb exec ${machine?.alias ?? "<machine>"} --record -- <command>`} />}
           </EmptyContent>
@@ -312,14 +320,14 @@ function RecordingMenu({
     { kind: "item", label: "Play", icon: PlayIcon, href: `/recordings/${encodeURIComponent(recording.id)}` },
     {
       kind: "item",
-      label: "Share…",
+      label: "Share",
       icon: ShareNetworkIcon,
       disabled: !recording.shareable,
       onSelect: () => setSharing(true),
     },
     {
       kind: "item",
-      label: "Rename…",
+      label: "Rename",
       icon: PencilSimpleIcon,
       disabled: !keys?.viewer_key,
       onSelect: () => setRenaming(true),
@@ -344,7 +352,7 @@ function RecordingMenu({
   )
 }
 
-/** A team without the Teams plan: its recordings need it (the personal workspace's never do). */
+/** A team without the Team plan: its recordings need it (the personal workspace's never do). */
 function TeamsOnly() {
   return (
     <Empty className="py-16" data-recordings-upgrade>
@@ -352,7 +360,7 @@ function TeamsOnly() {
         <EmptyMedia variant="icon">
           <UsersThreeIcon />
         </EmptyMedia>
-        <EmptyTitle>Team recordings are part of Teams</EmptyTitle>
+        <EmptyTitle>Team recordings are part of the Team plan</EmptyTitle>
         <EmptyDescription>Upgrade this team to record its terminal sessions and replay them here.</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>

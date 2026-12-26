@@ -176,6 +176,9 @@ type StateRecord struct {
 	RequestID          string
 	CorrelationID      string
 	SourceMachineID    string
+	// ByPlan is the plan's own pause or resume (TransitionByPlan): it may touch a temporary tunnel, asks no limit, and its
+	// pause leaves the mark that a later resume by the plan looks for.
+	ByPlan bool
 }
 
 type MutationRecord struct {
@@ -556,7 +559,7 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 		}
 		// An expired tunnel is not counted, so a new end brings it back like a resume.
 		if input.ExpirySet && current.DesiredState == DesiredActive && current.ExpiresAt.Valid && !current.ExpiresAt.Time.After(r.now()) {
-			if err := planlimits.CheckRawTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID, true); err != nil {
+			if err := planlimits.CheckTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID); err != nil {
 				return err
 			}
 		}
@@ -759,13 +762,17 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 		result = MutationRecord{Tunnel: tunnel, Operation: operation, Replayed: true, Changed: operation.Outcome == "changed"}
 		return result, nil
 	}
-	if err := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID); err != nil {
-		return result, err
+	temporary := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID)
+	if temporary != nil && !errors.Is(temporary, ErrTemporary) {
+		return result, temporary
 	}
-
 	current, err := queries.GetTunnel(ctx, dbsqlc.GetTunnelParams{ID: input.TunnelID, AccountID: input.AccountID})
 	if err != nil {
 		return result, translate(err)
+	}
+	// Only the plan pauses a temporary tunnel, and then its owner may start it again.
+	if temporary != nil && !input.ByPlan && !(current.PausedByPlan && input.DesiredState == DesiredActive) {
+		return result, temporary
 	}
 	if current.DesiredState != DesiredDeleted && current.Generation != input.ExpectedGeneration {
 		return result, ErrGenerationConflict
@@ -774,15 +781,16 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 		return result, ErrTerminalState
 	}
 	previousState := current.DesiredState
-	changed := current.DesiredState != input.DesiredState
+	// A person who pauses what the plan paused makes the pause their own.
+	changed := current.DesiredState != input.DesiredState || current.PausedByPlan && !input.ByPlan
 	if changed {
-		if input.DesiredState == DesiredActive {
-			if err := planlimits.CheckRawTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID, true); err != nil {
+		if input.DesiredState == DesiredActive && !input.ByPlan {
+			if err := planlimits.CheckTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID); err != nil {
 				return result, err
 			}
 		}
 		updated, updateErr := queries.UpdateTunnelDesiredState(ctx, dbsqlc.UpdateTunnelDesiredStateParams{
-			DesiredState: input.DesiredState, Now: now, ID: input.TunnelID,
+			DesiredState: input.DesiredState, PausedByPlan: input.ByPlan && input.DesiredState == DesiredPaused, Now: now, ID: input.TunnelID,
 			AccountID: input.AccountID, ExpectedGeneration: input.ExpectedGeneration,
 		})
 		if errors.Is(updateErr, pgx.ErrNoRows) {
@@ -838,8 +846,12 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 	}
 	if changed {
 		// The tunnel's own log says who stopped, paused or resumed it (pb tunnel logs).
+		message := "The tunnel was " + stateOperationName(input.DesiredState) + "."
+		if current.PausedByPlan {
+			message = "The tunnel was paused: over the Free plan's limit."
+		}
 		if err := insertResourceLog(ctx, queries, resourceAuditInput{AuditEventID: input.AuditEventID, AccountID: input.AccountID, TunnelID: current.ID,
-			EventType: eventType, CorrelationID: input.CorrelationID, Now: now, Message: "The tunnel was " + stateOperationName(input.DesiredState) + "."}); err != nil {
+			EventType: eventType, CorrelationID: input.CorrelationID, Now: now, Message: message}); err != nil {
 			return result, err
 		}
 	}

@@ -1,5 +1,6 @@
 "use client"
 
+import { PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
@@ -10,21 +11,28 @@ import { ChoiceField, LongField, optionsOf, TextField } from "@/components/field
 import { Facts, Panel } from "@/components/page"
 import { copyAction, type DialogControl, type RowAction } from "@/components/row-menu"
 import { Button } from "@/components/button"
+import { Choice } from "@/components/choice"
+import { SettingRow } from "@/components/section"
+import { Switch } from "@/components/switch"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
 import { teamName } from "@/components/links"
 import { Label } from "@/components/label"
 import { entries } from "@/lib/sign-in-rules"
+import { useSave } from "@/lib/use-save"
 
 type Settings = Data<"/v1/admin/settings/sign-in">
 type Rules = Settings["rules"]
 type Provider = Data<"/v1/admin/settings/sign-in/providers">[number]
-type Edit = "join" | "ways" | "addresses"
+type Edit = "join" | "addresses"
 
-const registrations = { off: "Only invited people", list: "Only who matches the list", everyone: "Everyone" }
+const registrations = {
+  off: "Only people you invite",
+  list: "People you invite, and emails or IP ranges you list",
+  everyone: "Everyone",
+}
 const creators = { admins: "Admins only", everyone: "Everyone" }
-const factor = { choice: "Their choice", required: "Required" }
 const sessions = { "1": "1 day", "7": "7 days", "30": "30 days" }
 const onOff = { on: "On", off: "Off" }
 const none = "none"
@@ -35,7 +43,7 @@ const joined = (teams: Schemas["OperatorTeam"][] | undefined, id: string) => {
   return team ? teamName(team) : id
 }
 
-/** Who may join this server and how they sign in. Every dialog saves the whole set of rules with its own changes. */
+/** Who may join this server and how they sign in. Every change saves the whole set of rules. */
 export function SignIn() {
   const settings = useApiQuery<Settings>(["sign-in-rules"], "/v1/admin/settings/sign-in")
   const teams = useApiQuery<Data<"/v1/admin/teams">>(["teams", "for-sign-in"], "/v1/admin/teams?state=active")
@@ -55,12 +63,16 @@ export function SignIn() {
   const control = { open: true, onOpenChange: () => setEditing(undefined) }
   return (
     <>
-      <Panel title="Who may join" action={change("join")}>
+      <Panel
+        title="Who may join"
+        info="Invite people one by one, or allow emails: one address, or everyone of a company with *@company.com. The email must be confirmed."
+        action={change("join")}
+      >
         <Facts
           rows={[
-            ["Allow registrations", value((r) => registrations[r.registrations])],
+            ["New accounts", value((r) => registrations[r.registrations])],
             rules?.registrations === "list" && [
-              "The list",
+              "Allowed emails and IP ranges",
               <OneLine key="list">{rules.registration_list.join(", ")}</OneLine>,
             ],
             ["New people join", value((r) => (r.join_team_id ? joined(teams.data?.teams, r.join_team_id) : "No team"))],
@@ -68,16 +80,9 @@ export function SignIn() {
           ]}
         />
       </Panel>
-      <Panel title="Signing in" action={change("ways")}>
-        <Facts
-          rows={[
-            ["Password", value((r) => onOff[r.password ? "on" : "off"])],
-            ["Second factor", value((r) => (r.second_factor_required ? factor.required : factor.choice))],
-            ["Session length", value((r) => sessions[`${r.session_days}`])],
-          ]}
-        />
-      </Panel>
-      <Panel title="Allowed addresses" action={change("addresses")}>
+      {data && <Ways settings={data} />}
+      <Providers />
+      <Panel title="Allowed IP addresses" action={change("addresses")}>
         <Facts
           rows={[
             ["People may sign in from", value((r) => <OneLine>{ranges(r.sign_in_ranges)}</OneLine>)],
@@ -85,15 +90,13 @@ export function SignIn() {
           ]}
         />
       </Panel>
-      <Providers />
       {editing === "join" && data && <JoinDialog {...control} settings={data} teams={teams.data?.teams ?? []} />}
-      {editing === "ways" && data && <WaysDialog {...control} settings={data} />}
       {editing === "addresses" && data && <AddressDialog {...control} settings={data} />}
     </>
   )
 }
 
-const save = (rules: Rules, h: Parameters<typeof operatorAction>[2], confirmed?: boolean) =>
+const saveRules = (rules: Rules, h: Parameters<typeof operatorAction>[2], confirmed?: boolean) =>
   operatorAction("PUT", "/v1/admin/settings/sign-in", h, {
     rules,
     ...(confirmed && { everyone_joins_confirmed: true }),
@@ -118,10 +121,11 @@ function JoinDialog({
       title="Who may join"
       target="sign-in"
       submitLabel="Save"
+      pendingLabel="Saving…"
       valid={who !== "list" || entries(list).length > 0}
       run={async (h) => {
         try {
-          await save(
+          await saveRules(
             {
               ...rules,
               registrations: who as Rules["registrations"],
@@ -139,23 +143,23 @@ function JoinDialog({
       }}
     >
       <ChoiceField
-        label="Allow registrations"
+        label="New accounts"
         value={who}
         onChange={setWho}
         options={optionsOf(registrations)}
-        hint={who === "off" ? "An invitation always works." : undefined}
+        hint={who === "everyone" ? "Anyone who opens the console can make one." : undefined}
       />
       {who === "list" && (
         <LongField
-          label="The list"
+          label="Allowed emails and IP ranges"
           value={list}
           onChange={setList}
           rows={4}
           spellCheck={false}
           hint={
             mail
-              ? "One per line: lisa@example.com, *@company.com or 203.0.113.0/24."
-              : "Without mail, addresses and domains work only through a sign-in provider."
+              ? "One per line: lisa@example.com, or *@company.com for everyone there. The email must be confirmed. An IP range works too."
+              : "One per line: lisa@example.com or *@company.com. Without a mail server nobody can confirm an email, so these work only through a sign-in provider."
           }
         />
       )}
@@ -181,55 +185,81 @@ function JoinDialog({
   )
 }
 
-function WaysDialog({ settings, ...control }: { settings: Settings } & DialogControl) {
-  const { rules } = settings
-  const [password, setPassword] = useState(rules.password ? "on" : "off")
-  const [second, setSecond] = useState(rules.second_factor_required ? "required" : "choice")
-  const [days, setDays] = useState(`${rules.session_days}`)
+/** The ways to sign in, each changed in its row. */
+function Ways({ settings }: { settings: Settings }) {
+  const providers = useProviders()
+  const { save, shown } = useSave<{ rules: Rules }>("/v1/admin/settings/sign-in", "sign-in", ["sign-in-rules"])
+  const [asking, setAsking] = useState(false)
+  const rules = shown?.rules ?? settings.rules
+  const set = (change: Partial<Rules>) => save({ rules: { ...rules, ...change } })
+  const other = providers.data?.some((p) => p.on) ?? false
   return (
-    <ActionDialog
-      {...control}
-      title="Signing in"
-      target="sign-in"
-      submitLabel="Save"
-      run={(h) =>
-        save(
-          {
-            ...rules,
-            password: password === "on",
-            second_factor_required: second === "required",
-            session_days: Number(days) as Rules["session_days"],
-          },
-          h,
-        )
-      }
-    >
-      <ChoiceField label="Password" value={password} onChange={setPassword} options={optionsOf(onOff)} />
-      {rules.password && password === "off" && settings.password_only > 0 && (
-        <p className="text-sm">
-          {settings.password_only === 1
-            ? "1 person has no sign-in provider connected and could not sign in any more."
-            : `${settings.password_only} people have no sign-in provider connected and could not sign in any more.`}{" "}
-          <Link className="underline underline-offset-4" href="/users?state=password_only">
-            Show them
-          </Link>
-        </p>
-      )}
-      <ChoiceField
-        label="Second factor"
-        value={second}
-        onChange={setSecond}
-        options={optionsOf(factor)}
-        hint="Admins always need one."
-      />
-      <ChoiceField
-        label="Session length"
-        value={days}
-        onChange={setDays}
-        options={optionsOf(sessions)}
-        hint="Counts from the sign-in. The admin panel always asks again after 8 hours."
-      />
-    </ActionDialog>
+    <Panel title="Signing in">
+      <div className="border-t border-divider">
+        <SettingRow
+          label="Sign in with a password"
+          description={
+            other
+              ? "When off, people sign in only with a sign-in provider below."
+              : "The only way in until you add a sign-in provider below."
+          }
+          htmlFor="password"
+        >
+          <Switch
+            id="password"
+            aria-label="Sign in with a password"
+            checked={rules.password}
+            disabled={rules.password && !other}
+            onCheckedChange={(on) => (on ? set({ password: true }) : setAsking(true))}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Second factor for everyone"
+          description="When off, everyone decides for themselves. Whoever opens this panel always needs one."
+          htmlFor="second-factor"
+        >
+          <Switch
+            id="second-factor"
+            aria-label="Second factor for everyone"
+            checked={rules.second_factor_required}
+            onCheckedChange={(on) => set({ second_factor_required: on })}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Stay signed in for"
+          description="Counts from the sign-in. This panel asks again after 8 hours."
+        >
+          <Choice
+            name="session-length"
+            title="Stay signed in for"
+            value={`${rules.session_days}`}
+            options={optionsOf(sessions)}
+            onChange={(days) => set({ session_days: Number(days) as Rules["session_days"] })}
+          />
+        </SettingRow>
+      </div>
+      <ActionDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title="Turn passwords off?"
+        description="People then sign in only with a sign-in provider. You can turn passwords on again."
+        target="sign-in"
+        submitLabel="Turn off"
+        pendingLabel="Turning off…"
+        run={(h) => saveRules({ ...rules, password: false }, h)}
+      >
+        {settings.password_only > 0 && (
+          <p className="text-sm">
+            {settings.password_only === 1
+              ? "1 person has no sign-in provider connected and could not sign in any more."
+              : `${settings.password_only} people have no sign-in provider connected and could not sign in any more.`}{" "}
+            <Link className="underline underline-offset-4" href="/users?state=password_only">
+              Show them
+            </Link>
+          </p>
+        )}
+      </ActionDialog>
+    </Panel>
   )
 }
 
@@ -240,10 +270,11 @@ function AddressDialog({ settings, ...control }: { settings: Settings } & Dialog
   return (
     <ActionDialog
       {...control}
-      title="Allowed addresses"
+      title="Allowed IP addresses"
       target="sign-in"
       submitLabel="Save"
-      run={(h) => save({ ...rules, sign_in_ranges: entries(people), admin_ranges: entries(admins) }, h)}
+      pendingLabel="Saving…"
+      run={(h) => saveRules({ ...rules, sign_in_ranges: entries(people), admin_ranges: entries(admins) }, h)}
     >
       <p className="text-sm text-muted-foreground">
         You are at <span className="font-mono">{your_address}</span>.
@@ -273,14 +304,17 @@ const callbacks = (provider: Provider) => [provider.callback_url, provider.admin
 
 const providerPath = (id: string) => `/v1/admin/settings/sign-in/providers/${encodeURIComponent(id)}`
 
+const useProviders = () => useApiQuery<Provider[]>(["sign-in-providers"], "/v1/admin/settings/sign-in/providers")
+
 function Providers() {
-  const providers = useApiQuery<Provider[]>(["sign-in-providers"], "/v1/admin/settings/sign-in/providers")
+  const providers = useProviders()
   const [adding, setAdding] = useState(false)
   return (
     <Panel
       title="Sign-in providers"
       action={
-        <Button size="lg" variant="outline" onClick={() => setAdding(true)}>
+        <Button size="lg" onClick={() => setAdding(true)}>
+          <PlusIcon data-icon="inline-start" />
           Add provider
         </Button>
       }
@@ -323,6 +357,7 @@ function Providers() {
                   target={p.provider_id}
                   destructive
                   submitLabel="Remove"
+                  pendingLabel="Removing…"
                   run={(h) => operatorAction("DELETE", providerPath(p.provider_id), h)}
                 />
               ),
@@ -351,6 +386,7 @@ function ProviderDialog({ provider, ...control }: { provider?: Provider } & Dial
       title={provider ? `Change ${provider.name}` : "Add a sign-in provider"}
       target={provider?.provider_id ?? "sign-in-providers"}
       submitLabel={provider ? "Save" : "Add"}
+      pendingLabel={provider ? "Saving…" : "Adding…"}
       valid={
         name.trim() !== "" && issuer.trim() !== "" && clientId.trim() !== "" && (Boolean(provider) || secret !== "")
       }

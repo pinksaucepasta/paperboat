@@ -310,7 +310,7 @@ func receivable(platform string) func(string) string {
 // sendTargets is every machine refs name, once each and in that order. leftOut names machines of a tag that take no
 // files from this person. A name that is not found, or a group without a machine, fails before anything is sent.
 func sendTargets(ctx context.Context, client *api.Client, refs []string, thisMachine string) (targets []sendTarget, leftOut []string, err error) {
-	var listed []api.UserMachine // the workspace's computers, read for the first tag or all
+	var listed []api.UserMachine // the workspace's computers and apps, read for the first tag or all
 	seen := map[string]bool{}
 	add := func(target sendTarget) {
 		if !seen[target.ID] {
@@ -336,17 +336,21 @@ func sendTargets(ctx context.Context, client *api.Client, refs []string, thisMac
 			return nil, nil, err
 		}
 		if listed == nil {
-			if listed, err = client.ListUserMachinesFiltered(ctx, nil); err != nil {
+			if listed, err = client.ListMachines(ctx, nil); err != nil {
 				return nil, nil, err
 			}
 		}
 		tagged, usable := 0, 0
 		for _, machine := range listed {
+			// An app has tags, but "all" is every computer: files do not go to a phone unless it is named or tagged.
+			if machine.Phone != nil && len(tags) == 0 {
+				continue
+			}
 			if slices.ContainsFunc(tags, func(tag string) bool { return !slices.Contains(machine.Tags, tag) }) {
 				continue
 			}
 			tagged++
-			if receivesFiles(machine, thisMachine) && sendable(machine) {
+			if receivesFiles(machine, thisMachine) && (machine.Phone != nil || sendable(machine)) { // an app has no seat
 				usable++
 				add(sendTarget{UserMachine: machine, client: client})
 			} else if len(tags) > 0 && machine.ID != thisMachine && !slices.Contains(leftOut, machine.Alias) {
@@ -390,11 +394,11 @@ func refTags(ref string) ([]string, error) {
 }
 
 func noMachineInGroup(tags []string, tagged int) error {
-	message := "No other machine in this workspace takes files from you. `pb machine list` shows them."
+	message := "No other machine in this workspace takes files from you. `pb ls` shows them."
 	if named := strings.Join(tags, " and "); len(tags) > 0 && tagged == 0 {
-		message = fmt.Sprintf("No machine in this workspace has %s. `pb machine list` shows the tags.", named)
+		message = fmt.Sprintf("No machine in this workspace has %s. `pb ls` shows the tags.", named)
 	} else if len(tags) > 0 {
-		message = fmt.Sprintf("No other machine with %s takes files from you. `pb machine list --wide` shows what you may do on each.", named)
+		message = fmt.Sprintf("No other machine with %s takes files from you. `pb ls --wide` shows what you may do on each.", named)
 	}
 	return usageError{err: errors.New(message), publicMessage: message, refusal: true}
 }

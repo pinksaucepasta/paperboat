@@ -14,15 +14,20 @@ import {
 } from "@/lib/logs"
 import { activityAreas } from "@/lib/logs-params"
 import { useTimeFormat } from "@/lib/use-time-format"
-import { useCopy, CopyIcons } from "@/components/copy-button"
+import { CopyText } from "@/components/copy-button"
 import { LogsInfo, type LogPlace } from "@/components/logs/logs-page"
 import { LogDrawer, LogTable, type LogQuery } from "@/components/logs/log-table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
+import { Time } from "@/components/time"
 
 const minute = 60_000
 
 const mono = (text?: string) => text && <span className="font-mono text-code">{text}</span>
+
+/** A long value on one line: hovering shows all of it, a click copies it. */
+const oneLine = (text?: string, className?: string) =>
+  text && <CopyText value={text} title={text} className={className} />
 
 /** Activity: who did what, when, to which target, newest first. A row opens its details. */
 export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery<Data<"/v1/activity">> }) {
@@ -47,7 +52,9 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
       ? name
       : name === "You"
         ? undefined
-        : ({ "You (API token)": "API token", "You (recipe)": "Recipe" }[name] ?? name)
+        : event.actor.kind === "agent"
+          ? undefined // the event names it
+          : ({ "You (API token)": "API token", "You (recipe)": "Recipe" }[name] ?? name)
   }
   return (
     <>
@@ -66,7 +73,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
         columns={[
           {
             header: "Time",
-            className: "w-36",
+            className: "w-28 sm:w-36",
             cellClassName: "whitespace-nowrap text-muted-foreground tabular-nums",
             bar: "w-24",
             info,
@@ -85,14 +92,15 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
           },
           {
             header: "Event",
-            cellClassName: "text-foreground",
+            // On a phone the whole event, over as many lines as it needs.
+            cellClassName: "py-2 text-foreground whitespace-normal wrap-anywhere sm:py-0 sm:truncate",
             bar: "w-48",
             cell: (event) => (
               <>
                 {/* The whole row opens the details; links in other cells sit above this button. */}
                 <button
                   type="button"
-                  className="text-left after:absolute after:inset-0"
+                  className="mr-2 text-left after:absolute after:inset-0"
                   aria-label={[eventPhrase(event), actor(event), event.target?.name, time.relative(event.occurred_at)]
                     .filter(Boolean)
                     .join(", ")}
@@ -100,13 +108,13 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
                 >
                   {eventPhrase(event)}
                 </button>
-                {place.personal && actor(event) && <span className="text-muted-foreground"> · {actor(event)}</span>}
+                {place.personal && actor(event) && <span className="mr-2 text-muted-foreground">· {actor(event)}</span>}
                 {event.result === "denied" && (
                   <>
-                    <Badge variant="destructive" className="ml-2 font-normal">
+                    <Badge variant="destructive" className="mr-2 font-normal">
                       Denied
                     </Badge>
-                    {event.reason && <span className="ml-2 text-muted-foreground">{reasonText(event.reason)}</span>}
+                    {event.reason && <span className="text-muted-foreground">{reasonText(event.reason)}</span>}
                   </>
                 )}
               </>
@@ -161,9 +169,6 @@ function EventDrawer({
   place: LogPlace
   onClose: () => void
 }) {
-  const time = useTimeFormat()
-  const json = useCopy(JSON.stringify(event, null, 2))
-  const exact = time.exact(event.occurred_at)
   const at = Date.parse(event.occurred_at)
   const around = (offset: number) => new Date(at + offset).toISOString()
   const href = targetHref(event.target)
@@ -177,8 +182,9 @@ function EventDrawer({
       onOpenChange={(open) => !open && onClose()}
       rowId={event.id}
       title={eventPhrase(event)}
+      json={event}
       fields={[
-        ["Time", `${exact.local} (${exact.utc})`],
+        ["Time", <Time key="time" iso={event.occurred_at} second />],
         ["Actor", actor],
         ["Event", mono(event.action)],
         ["Area", activityAreas[event.area] ?? event.area],
@@ -208,15 +214,11 @@ function EventDrawer({
         ],
         ["Machine", event.machine?.name],
         ["IP address", event.ip],
-        ["User agent", event.user_agent],
-        ["Request ID", mono(event.request_id)],
-        ...detailLines(event.details ?? {}).map(([key, value]): [string, React.ReactNode] => [key, mono(value)]),
+        ["User agent", oneLine(event.user_agent)],
+        ["Request ID", oneLine(event.request_id, "font-mono text-code")],
+        ...detailLines(event).map(([key, value]): [string, React.ReactNode] => [key, mono(value)]),
       ]}
     >
-      <Button variant="outline" onClick={json.copy}>
-        <CopyIcons copied={json.copied} />
-        Copy JSON
-      </Button>
       <Button variant="outline" onClick={() => done({ ...place.filters, view: "activity", action: event.action })}>
         Show events like this
       </Button>

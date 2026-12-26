@@ -174,7 +174,7 @@ try {
       return button && Object.keys(button).some((key) => key.startsWith("__reactProps$"))
     }, `Actions for box-${id}`)
     await page.getByRole("button", { name: `Actions for box-${id}` }).click()
-    await page.getByRole("menuitem", { name: "Edit…" }).click()
+    await page.getByRole("menuitem", { name: "Edit" }).click()
     return page.getByRole("dialog")
   }
   const choose = async (dialog, name, shot) => {

@@ -1,11 +1,11 @@
 "use client"
 
+import { PlusIcon, DownloadSimpleIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { Name, Table } from "@/components/data-table"
 import { MachinesList } from "@/components/customers/machines"
 import { ErrorBlock } from "@/components/error-block"
 import { NeedsAttention, Page, Panel } from "@/components/page"
-import { UpdatesPage } from "@/components/updates/updates"
 import { OldestAllowed } from "@/components/releases/oldest"
 import { CurrentRelease, RollOutDialog, SignedFileDialog, targetName } from "@/components/releases/rollout"
 import { CopyButton } from "@/components/copy-button"
@@ -33,9 +33,8 @@ function save(name: string, text: string) {
 }
 
 export default function ReleasesPage() {
-  // A server someone runs themselves gets its releases from us: the page is then Updates.
-  const publishes = useFeature("releases")
-  return publishes ? <Releases /> : <UpdatesPage />
+  // A server someone runs themselves gets its releases from us: its updates are a tab of Settings.
+  return useFeature("releases") ? <Releases /> : null
 }
 
 function Releases() {
@@ -76,9 +75,11 @@ function Releases() {
                 variant="outline"
                 onClick={() => save(`release-request-${group[0].version}-${group[0].action}.json`, requestFile(group))}
               >
+                <DownloadSimpleIcon data-icon="inline-start" />
                 Download request
               </Button>
               <Button size="lg" onClick={() => setDialog("sign")}>
+                <PlusIcon data-icon="inline-start" />
                 Add signed file
               </Button>
             </span>

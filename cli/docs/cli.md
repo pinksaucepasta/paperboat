@@ -71,13 +71,13 @@ literal argument templates. Account synchronization is deferred.
 ## Local browser URLs
 
 Your machines and their ports open at `https://<machine>.<domain>` and
-`https://<port>.<machine>.<domain>` on your own computers and phones, and nowhere else. The domain
+`https://<port>.<machine>.<domain>` on your own computers and app machines, and nowhere else. The domain
 is `ppr.boats` unless your Paperboat server sets another.
 
 A workspace can add a domain of its own for this: `pb domain add home.example.com --for private`
 prints the two DNS records to create once (a CNAME that proves you control the domain, and
 `*.home.example.com` to `127.100.0.1`, which is every computer's own Paperboat). When the domain
-is verified, every computer and phone of the workspace uses it by itself and shows it first; the
+is verified, every computer and app machine of the workspace uses it by itself and shows it first; the
 names under the server's domain keep working. Nothing has to be set up on a computer, and HTTPS
 needs no second approval. The domain itself (`home.example.com`) and every other name under it with
 a DNS record of its own stay yours. It works for the workspace chosen with `pb switch`.

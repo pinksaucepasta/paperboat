@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path"
 	"runtime"
 	"strconv"
 	"strings"
@@ -425,7 +424,7 @@ func sanitizeLog(log *sentry.Log, component, release, environment string, fleet 
 	if errorChain != "" && !validTypeChain(errorChain) || errno != "" && !validErrno(errno) || httpStatus != "" && !validHTTPStatus(httpStatus) {
 		return nil
 	}
-	if sourceFile != "" && safeSourceFile(sourceFile) != sourceFile || sourceFunction != "" && !validSourceFunction(sourceFunction) || sourceLine != "" && !validErrno(sourceLine) {
+	if sourceFile != "" && !ValidSourceFile(sourceFile) || sourceFunction != "" && !validSourceFunction(sourceFunction) || sourceLine != "" && !validErrno(sourceLine) {
 		return nil
 	}
 	if sourceFile != "" || sourceFunction != "" || sourceLine != "" {
@@ -562,7 +561,7 @@ func sanitizeTransaction(event *sentry.Event, component, release, environment st
 		case "http_status":
 			valid = validHTTPStatus(value)
 		case "source_file":
-			valid = safeSourceFile(value) == value
+			valid = ValidSourceFile(value)
 		case "source_function":
 			valid = validSourceFunction(value)
 		}
@@ -955,9 +954,8 @@ func safeFrame(frame sentry.Frame) sentry.Frame {
 	if dot := strings.IndexByte(name, '.'); dot >= 0 {
 		module, function = name[:dot], name[dot+1:]
 	}
-	filename := path.Base(strings.ReplaceAll(frame.Filename, "\\", "/"))
 	return sentry.Frame{
-		Filename: safeToken(filename), Module: safeToken(module), Function: safeToken(function),
+		Filename: SafeSourceFile(frame.Filename), Module: safeToken(module), Function: safeToken(function),
 		Lineno: frame.Lineno, InApp: true,
 	}
 }
@@ -983,7 +981,7 @@ func sanitizeEnvironment(event *sentry.Event, component, release, environment st
 	if errorChain != "" && !validTypeChain(errorChain) || errno != "" && !validErrno(errno) || httpStatus != "" && !validHTTPStatus(httpStatus) {
 		return nil
 	}
-	if sourceFile != "" && safeSourceFile(sourceFile) != sourceFile || sourceFunction != "" && !validSourceFunction(sourceFunction) || sourceLine != "" && !validErrno(sourceLine) {
+	if sourceFile != "" && !ValidSourceFile(sourceFile) || sourceFunction != "" && !validSourceFunction(sourceFunction) || sourceLine != "" && !validErrno(sourceLine) {
 		return nil
 	}
 	if sourceFile != "" || sourceFunction != "" || sourceLine != "" {

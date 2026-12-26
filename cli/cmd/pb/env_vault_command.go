@@ -186,6 +186,12 @@ func addPasswordVaultCommands(root *cobra.Command) {
 						recoverySaved = true
 					}
 					err = manager.InitializeWithRecovery(command.Context(), password, code)
+					if errors.Is(err, environmentmanager.ErrVaultExists) {
+						if recoverySaved { // its code opens nothing
+							err = errors.Join(err, os.Remove(path))
+						}
+						return envCommandError(err, "This account's variables are set up already; nothing was changed. Open them here with `pb env unlock`, or with `pb env recover` if you forgot the password.")
+					}
 				case "unlock":
 					err = manager.Unlock(command.Context(), password)
 				case "password":

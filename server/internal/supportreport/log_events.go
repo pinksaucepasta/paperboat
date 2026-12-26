@@ -59,7 +59,7 @@ func NewLogEvent(entry reporting.LogEvent, suppressed uint32) *sentry.Event {
 	fault := Fault{
 		Component: "paperboat-server", Operation: "service_lifecycle", Stage: "service_error", Code: logCode,
 		Cause: entry.Projection.Cause, ErrorType: safeErrorTypeValue(entry.Projection.ErrorType),
-		SourceFile: safeSourceFile(entry.SourceFile), SourceFunction: reporting.SafeSourceFunction(entry.SourceFunction), SourceLine: entry.SourceLine,
+		SourceFile: reporting.SafeSourceFile(entry.SourceFile), SourceFunction: reporting.SafeSourceFunction(entry.SourceFunction), SourceLine: entry.SourceLine,
 		SupportReference: entry.SupportReference, ErrorMessage: redact.ExportErrorText(entry.ErrorMessage), ErrorChain: entry.Projection.ErrorChain, Errno: entry.Projection.Errno,
 		HTTPStatus: boundedHTTPStatus(entry.Projection.HTTPStatus), Outcome: "failed", Severity: "error",
 	}

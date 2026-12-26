@@ -129,12 +129,12 @@ func writePolicyError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, teams.ErrPolicyExplainForbidden):
 		writeError(w, r, http.StatusForbidden, "policy_explain_forbidden", "Members can explain only their own access, and who can use a machine they shared; ask an owner or admin.")
 	case expectedHTTPErrorOnly(err, teams.ErrPolicyMachineNotFound):
-		writeError(w, r, http.StatusNotFound, "not_found", "That machine is not in this workspace. Run `pb machine list` to see its machines.")
+		writeError(w, r, http.StatusNotFound, "not_found", "That machine is not in this workspace. Run `pb ls` to see its machines.")
 	case expectedHTTPErrorOnly(err, teams.ErrPolicyUnavailable):
 		writeError(w, r, http.StatusNotFound, "not_found", "That policy version does not exist (only recent versions are kept).")
 	case expectedHTTPErrorOnly(err, teams.ErrForbidden), expectedHTTPErrorOnly(err, teams.ErrNotFound):
 		writeError(w, r, http.StatusForbidden, "workspace_unavailable", "This workspace is unavailable to the current account.")
 	default:
-		writeError(w, r, http.StatusInternalServerError, "internal_error", "The workspace policy is temporarily unavailable. Please retry.", err)
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "The workspace policy is unavailable right now. Try again in a moment.", err)
 	}
 }

@@ -35,7 +35,7 @@ func PagesConfig(server string, images ServerImages, internalCA, behindEdge bool
 		c.TLS = TLSInternal
 	}
 	if !ok {
-		return c, fmt.Errorf("the server's address %s is not https://api. and a domain, so the pages have no name", server)
+		return c, fmt.Errorf("the server's address %s must be https://api. and a domain, so that the pages can have their names", server)
 	}
 	return c, c.Validate()
 }
@@ -162,6 +162,17 @@ func (m Machine) PageSettings(ctx context.Context, dir string) (map[string]strin
 	}
 	err := m.post(ctx, dir, pagesPath, struct{}{}, &out)
 	return out.Data.Settings, err
+}
+
+// ForgetNode removes the node from the local machine record. The server has
+// no endpoint for a machine to deregister its node (the pages endpoint
+// accepts pages only), so the record is corrected here; the node's record
+// on the server is removed in the console or the admin panel, as pbh
+// uninstall already asks.
+func (m Machine) ForgetNode(dir string) (Machine, error) {
+	gone := func(part installation.Part) bool { return part == installation.Node }
+	m.Parts, m.Taking = slices.DeleteFunc(m.Parts, gone), slices.DeleteFunc(m.Taking, gone)
+	return m, m.save(dir)
 }
 
 // LeavePages tells the server that this machine no longer runs pages.

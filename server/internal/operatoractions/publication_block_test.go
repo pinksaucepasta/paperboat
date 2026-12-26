@@ -85,7 +85,7 @@ func TestPublicationBlockTakesDownRestoresAndMailsTheOwner(t *testing.T) {
 		t.Fatalf("re-block=%#v err=%v", again, err)
 	}
 	var mails int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE mail_id=$1 AND payload->'to'->>0=$2 AND payload->>'html' LIKE '%write to contact@mail.example.test%'`, "publication-blocked:"+host+":3", owner+"@test.invalid").Scan(&mails); err != nil || mails != 1 {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE mail_id=$1 AND payload->'to'->>0=$2 AND payload->>'html' LIKE '%write to contact@mail.example.test%'`, "publication-blocked:"+host+":3:"+owner, owner+"@test.invalid").Scan(&mails); err != nil || mails != 1 {
 		t.Fatalf("owner mails=%d err=%v", mails, err)
 	}
 	if err = store.SQL().QueryRowContext(ctx, `SELECT legal FROM paperboat.publication_blocks WHERE hostname=$1`, host).Scan(&legal); err != nil || legal {
@@ -101,5 +101,84 @@ func TestPublicationHostPatternRefusesAnythingButADNSName(t *testing.T) {
 	}
 	if !publicationHostPattern.MatchString("phish-1.sub.example.test") {
 		t.Error("a normal host refused")
+	}
+}
+
+func TestPublicationBlockMailsActiveTeamCreatorAndAdminsOnce(t *testing.T) {
+	store := testDB(t)
+	ctx := context.Background()
+	x := fmt.Sprint(time.Now().UnixNano())
+	actor := "operator_" + uuid.NewString()
+	team, host := "block-team-"+x, "block-team-"+x+".example.test"
+	creator, owner, admin, billing, member, suspended, removed := "block_creator_"+x, "block_owner_"+x, "block_admin_"+x, "block_billing_"+x, "block_member_"+x, "block_suspended_"+x, "block_removed_"+x
+	endpoint, machine := "end_"+x, "machine_"+x
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.operator_accounts(id,email,password_hash,status,role) VALUES($1,$1||'@test.invalid','x','active','operations')`, actor)
+	for _, account := range []string{creator, owner, admin, billing, member, suspended, removed} {
+		status := "active"
+		if account == suspended {
+			status = "suspended"
+		}
+		exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,email_verified,status,role) VALUES($1,'wo_'||$1,$1||'@example.test',true,$2,'user')`, account, status)
+	}
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
+	for _, membership := range []struct {
+		account string
+		role    string
+		active  bool
+	}{{creator, "member", true}, {owner, "member", true}, {admin, "admin", true}, {billing, "billing", true}, {member, "member", true}, {suspended, "admin", true}, {removed, "admin", false}} {
+		exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,$3,$4)`, team, membership.account, membership.role, membership.active)
+	}
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root) VALUES($1,$2,$3,'linux','amd64','/workspace')`, machine, creator, "env_"+x)
+	exec(`INSERT INTO paperboat.endpoints(id,kind,account_id,owner_team_id,agent_machine_id,access_mode,lifetime) VALUES($1,'tunnel',$2,$3,$4,'public','persistent')`, endpoint, creator, team, machine)
+	exec(`INSERT INTO paperboat.endpoint_routes(id,endpoint_id,hostname,protocol) VALUES('route_'||$1,$2,$3,'http')`, x, endpoint, host)
+	t.Cleanup(func() {
+		bg := context.Background()
+		for _, query := range []struct {
+			q    string
+			args []any
+		}{
+			{`DELETE FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE $1`, []any{"publication-blocked:" + host + ":%"}},
+			{`DELETE FROM paperboat.operator_actions WHERE actor_user_id=$1 AND idempotency_key LIKE $2`, []any{actor, "block-team%" + x}},
+			{`DELETE FROM paperboat.audit_events WHERE resource_id=$1`, []any{host}},
+			{`DELETE FROM paperboat.publication_blocks WHERE hostname=$1`, []any{host}},
+			{`DELETE FROM paperboat.endpoint_routes WHERE endpoint_id=$1`, []any{endpoint}},
+			{`DELETE FROM paperboat.endpoints WHERE id=$1`, []any{endpoint}},
+			{`DELETE FROM paperboat.user_machines WHERE id=$1`, []any{machine}},
+			{`DELETE FROM paperboat.team_members WHERE team_id=$1`, []any{team}},
+			{`DELETE FROM paperboat.teams WHERE team_id=$1`, []any{team}},
+			{`DELETE FROM paperboat.users WHERE id=ANY($1::text[])`, []any{[]string{creator, owner, admin, billing, member, suspended, removed}}},
+			{`DELETE FROM paperboat.operator_accounts WHERE id=$1`, []any{actor}},
+		} {
+			if _, err := store.SQL().ExecContext(bg, query.q, query.args...); err != nil {
+				t.Errorf("cleanup: %v", err)
+			}
+		}
+	})
+	s := NewService(store)
+	s.ConfigureMail(config.TransactionalMail{From: "Paperboat <noreply@example.test>", SupportEmail: "contact@mail.example.test"}, true)
+	for _, key := range []string{"block-team-first-" + x, "block-team-retry-" + x} {
+		if _, err := s.Execute(ctx, actor, key, "publication_block", host, "phishing", Input{Revision: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for account, want := range map[string]int{creator: 1, owner: 1, admin: 1, billing: 0, member: 0, suspended: 0, removed: 0} {
+		var got int
+		mailID := "publication-blocked:" + host + ":1:" + account
+		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE mail_id=$1`, mailID).Scan(&got); err != nil || got != want {
+			t.Errorf("publication mail to %s = %d, want %d: %v", account, got, want, err)
+		}
+	}
+	for _, account := range []string{creator, admin} {
+		var body string
+		mailID := "publication-blocked:" + host + ":1:" + account
+		if err := store.SQL().QueryRowContext(ctx, `SELECT payload->>'html' FROM paperboat.transactional_mail_outbox WHERE mail_id=$1`, mailID).Scan(&body); err != nil || !strings.Contains(body, "you created this address or you are an owner or admin") {
+			t.Errorf("team-address mail why for %s = %q, %v", account, body, err)
+		}
 	}
 }

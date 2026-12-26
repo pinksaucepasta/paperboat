@@ -24,7 +24,7 @@ func (s stubMCPAuth) Verify(context.Context, string) (mcpauth.Claims, error) {
 	return mcpauth.Claims{Subject: "user_mcp", ConsentID: "consent", ClientID: "client"}, nil
 }
 
-func (s stubMCPAuth) Grant(context.Context, mcpauth.Claims) (mcpauth.Grant, error) {
+func (s stubMCPAuth) Grant(context.Context, mcpauth.Claims, string) (mcpauth.Grant, error) {
 	return mcpauth.Grant{User: auth.User{ID: "user_mcp", Status: "active"}, ConsentID: "consent", ClientID: "client"}, s.err
 }
 
@@ -156,7 +156,7 @@ func TestMCPRefusesBatches(t *testing.T) {
 
 // What a person can allow is exactly what hosted tools need beyond reading, and each scope is one the API knows.
 func TestHostedToolsets(t *testing.T) {
-	if got, want := hostedToolsets(), []string{"access", "account", "machines", "network", "sessions", "team", "tunnels"}; !slices.Equal(got, want) {
+	if got, want := hostedToolsets(), []string{"account", "machines", "network", "team", "tunnels"}; !slices.Equal(got, want) {
 		t.Errorf("toolsets a person can allow = %v, want %v (the console names each: console/lib/mcp-agents.ts)", got, want)
 	}
 	known := []string{"machines:connect", "tunnels:write", "account:read"}
@@ -192,7 +192,7 @@ func TestMCPOriginAndAddressOptions(t *testing.T) {
 			t.Errorf("origin %q = %d, want %d", origin, rec.Code, want)
 		}
 	}
-	for query, want := range map[string]string{"?readonly=1&toolsets=tunnels": "tunnel_list tunnel_get", "?tools=team_*": "team_get team_invite", "?tool_search=1": "overview run_change_tool run_read_tool tool_search"} {
+	for query, want := range map[string]string{"?readonly=1&toolsets=tunnels": "tunnel_list tunnel_get access_get", "?tools=team_*": "team_get team_invite", "?tool_search=1": "overview run_change_tool run_read_tool tool_search"} {
 		var out struct {
 			Result struct {
 				Tools      []struct{ Name string }
@@ -254,7 +254,7 @@ func TestMCPReplay(t *testing.T) {
 		t.Errorf("a refusal = %v", err)
 	}
 	seen = nil
-	for _, path := range []string{"/v1/mcp", "/v1/mcp-clients", "/v1/mcp-clients/x", "/v1/mcp-approvals/x/approve", "/v1/mcp-tool-calls", "/v1/auth/session", "/v1/api-tokens", "/v1/workspaces/x/api-tokens", "/v1/a/../mcp", "/admin", "https://example.test/v1/machines", "/v1/machines?workspace=x", "/v1/machines#x"} {
+	for _, path := range []string{"/v1/mcp", "/v1/mcp-clients", "/v1/mcp-clients/x", "/v1/mcp-tool-calls", "/v1/auth/session", "/v1/api-tokens", "/v1/workspaces/x/api-tokens", "/v1/a/../mcp", "/admin", "https://example.test/v1/machines", "/v1/machines?workspace=x", "/v1/machines#x"} {
 		if _, err := call(t.Context(), "personal", mcpcatalog.Request{Method: "POST", Path: path}); err == nil || seen != nil {
 			t.Errorf("%s was replayed", path)
 		}

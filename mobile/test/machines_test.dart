@@ -780,7 +780,9 @@ void main() {
     // With the VPN off the phone icon is dimmed; the computer icons are not.
     final dimmed = phoneAlpha();
     expect(
-      find.byTooltip('Works on a phone with the VPN on. The VPN is off'),
+      find.byTooltip(
+        'Works in the Paperboat app with the VPN on. The VPN is off',
+      ),
       findsNWidgets(2),
     );
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
@@ -788,7 +790,7 @@ void main() {
     expect(phoneAlpha(), greaterThan(dimmed));
     // A screen reader hears the same, and that the VPN is off while it is.
     expect(
-      find.byTooltip('Works on a phone with the VPN on'),
+      find.byTooltip('Works in the Paperboat app with the VPN on'),
       findsNWidgets(2),
     );
     handle.dispose();
@@ -809,7 +811,7 @@ void main() {
       'Rename',
       'Copy address',
       'Copy computer IP',
-      'Copy phone IP',
+      'Copy app IP',
     ]) {
       expect(find.text(item), findsOneWidget);
     }

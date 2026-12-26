@@ -4,6 +4,7 @@ import { LockSimpleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { unlockVault } from "@/lib/envvault/vault"
 import { Button } from "@/components/button"
+import { TextButton } from "@/components/text-button"
 import { EnvRecover } from "@/components/environment/env-recover"
 import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/input"
@@ -70,13 +71,9 @@ export function EnvUnlock({
           <ErrorMessage error={unlock.error} />
         </FieldError>
       )}
-      <Button
-        variant="link"
-        className="h-auto self-start p-0 text-muted-foreground"
-        onClick={() => setRecovering(true)}
-      >
+      <TextButton className="self-start text-muted-foreground" onClick={() => setRecovering(true)}>
         Forgot password? Use your recovery code
-      </Button>
+      </TextButton>
     </div>
   )
 }

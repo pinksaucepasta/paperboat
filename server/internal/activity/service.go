@@ -250,7 +250,12 @@ func (q Query) read(ws string, own *audit.Own, retention time.Duration, before i
 	}
 	if q.Search != "" {
 		word := strings.ToLower(q.Search)
-		r.Filter(`strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||CASE WHEN actor_type='admin' THEN 'Paperboat' ELSE coalesce(actor_email,'') END),lower(?))>0`, q.Search, func(e *audit.Head) bool {
+		// One argument: the word, and after it the event types whose sentence has it.
+		types := append([]string{word}, audit.TypesSaying(word)...)
+		r.Filter(`(event_type=ANY(?::text[]) OR strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||CASE WHEN actor_type='admin' THEN 'Paperboat' ELSE coalesce(actor_email,'') END),(?::text[])[1])>0)`, types, func(e *audit.Head) bool {
+			if slices.Contains(types, e.EventType) {
+				return true
+			}
 			who := e.ActorEmail
 			if e.Staff() {
 				who = "Paperboat"

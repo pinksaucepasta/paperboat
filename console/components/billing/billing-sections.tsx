@@ -24,6 +24,7 @@ import {
 import { formatBytes } from "@/lib/format"
 import { Row, Section } from "@/components/section"
 import { Button } from "@/components/button"
+import { TextButton } from "@/components/text-button"
 import { Input } from "@/components/input"
 import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
 import { useTimeFormat } from "@/lib/use-time-format"
@@ -119,9 +120,7 @@ export function Seats({ workspace, billing }: { workspace: Workspace; billing: B
         {changed ? (
           <span className="flex items-center gap-3">
             <PreviewLine preview={preview.data} pending={preview.isPending} />
-            <Button variant="ghost" onClick={() => setQuantity(bought)}>
-              Reset
-            </Button>
+            <TextButton onClick={() => setQuantity(bought)}>Reset</TextButton>
             <Button disabled={save.isPending} onClick={() => save.mutate()}>
               {quantity > bought ? "Buy seats" : "Remove seats"}
             </Button>

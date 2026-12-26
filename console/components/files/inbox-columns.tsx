@@ -107,7 +107,7 @@ function Note({ row }: { row: NoteRow }) {
       <span>{row.text}</span>
       {row.retry && (
         <Button variant="outline" className="relative z-10" onClick={() => void row.retry?.()}>
-          Try again
+          Retry
         </Button>
       )}
     </div>

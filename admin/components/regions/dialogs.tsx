@@ -1,11 +1,14 @@
 "use client"
 
+import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { TextField } from "@/components/fields"
+import { TitleInPlace } from "@/components/in-place"
 import type { DialogControl, RowAction } from "@/components/row-menu"
-import { operatorAction, type Schemas } from "@/lib/api"
-import { slug } from "@/lib/servers"
+import { act, operatorAction, useCan, type Schemas } from "@/lib/api"
+import { slug } from "@/lib/format"
+import { nothingElse } from "@/lib/servers"
 
 export type Region = Schemas["OperatorRegion"]
 
@@ -23,6 +26,7 @@ export function AddRegionDialog({ onDone, ...control }: DialogControl & { onDone
       title="Add a region"
       target={id || "region"}
       submitLabel="Add region"
+      pendingLabel="Adding region…"
       valid={ok && name.trim() !== ""}
       run={(h) =>
         operatorAction("POST", `/v1/admin/regions/${encodeURIComponent(id)}/create`, h, {
@@ -53,29 +57,26 @@ export function AddRegionDialog({ onDone, ...control }: DialogControl & { onDone
   )
 }
 
-function RenameDialog({ region, ...control }: { region: Region } & DialogControl) {
-  const [name, setName] = useState(region.display_name)
+/** The region's name, which is what people see; its ID is part of addresses and stays. */
+export function RegionTitle({ region }: { region: Region }) {
+  const queryClient = useQueryClient()
   return (
-    <ActionDialog
-      {...control}
-      title={`Rename ${region.display_name}`}
-      target={region.id}
-      submitLabel="Save"
-      valid={name.trim() !== ""}
-      run={(h) =>
-        operatorAction("POST", path(region, "update"), h, { revision: region.revision, display_name: name.trim() })
-      }
-    >
-      <TextField label="Name" value={name} onChange={setName} maxLength={80} hint="What users see." />
-    </ActionDialog>
+    <TitleInPlace
+      name={region.display_name}
+      canEdit={useCan("admin")}
+      maxLength={80}
+      save={async (display_name) => {
+        await act("POST", path(region, "update"), region.id, { revision: region.revision, display_name })
+        await queryClient.invalidateQueries()
+      }}
+    />
   )
 }
 
 /** Everything that can be done to a region, for the menu on its page. */
-export function regionActions(region: Region, removed: () => void): RowAction[] {
+export function regionActions(region: Region, only: boolean, removed: () => void): RowAction[] {
   const body = { revision: region.revision }
   return [
-    { key: "rename", label: "Rename", dialog: (c) => <RenameDialog {...c} region={region} /> },
     ...(region.enabled
       ? []
       : ([
@@ -89,6 +90,7 @@ export function regionActions(region: Region, removed: () => void): RowAction[] 
                 description="Nodes can be added again. Its nodes stay out of service until you put each back."
                 target={region.id}
                 submitLabel="Turn on"
+                pendingLabel="Turning on…"
                 run={(h) => operatorAction("POST", path(region, "enable"), h, body)}
               />
             ),
@@ -104,6 +106,7 @@ export function regionActions(region: Region, removed: () => void): RowAction[] 
                 target={region.id}
                 reason
                 submitLabel="Move"
+                pendingLabel="Moving…"
                 run={(h) => operatorAction("POST", path(region, "replace"), h, body)}
               />
             ),
@@ -119,12 +122,13 @@ export function regionActions(region: Region, removed: () => void): RowAction[] 
               <ActionDialog
                 {...c}
                 title={`Turn off ${region.display_name}?`}
-                description="Its nodes go out of service and everyone on them moves to other regions now. You can turn it on again and put the nodes back."
+                description={`Its nodes go out of service${only ? `. ${nothingElse}` : " and everyone on them moves to other regions now."} To undo it, turn the region on and put its nodes back in service.`}
                 target={region.id}
                 destructive
                 reason
                 confirmName={region.display_name}
                 submitLabel="Turn off"
+                pendingLabel="Turning off…"
                 run={(h) => operatorAction("POST", path(region, "disable"), h, body)}
               />
             ),
@@ -145,6 +149,7 @@ export function regionActions(region: Region, removed: () => void): RowAction[] 
           reason
           confirmName={region.display_name}
           submitLabel="Remove"
+          pendingLabel="Removing…"
           run={(h) => operatorAction("DELETE", path(region), h)}
           onDone={removed}
         />

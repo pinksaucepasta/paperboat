@@ -48,7 +48,7 @@ func PrepareHandoff(ctx context.Context, dir string, images Images) (map[string]
 			return nil, err
 		}
 		if exists && info.Owner != owner {
-			return nil, errors.New("runtime container belongs to another installation; handoff refused")
+			return nil, errors.New("this container belongs to another Paperboat installation; nothing was changed")
 		}
 		// A serving tunnel container is kept even for a new image: the next supervisor hands its
 		// sockets to the replacement (Launcher.handOver) instead of stopping it.

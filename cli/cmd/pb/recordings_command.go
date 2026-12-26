@@ -109,7 +109,7 @@ func recordingsKeyReset(c *command.Context) error {
 		return makeErr
 	})
 	if errors.Is(err, environmentmanager.ErrVaultLocked) {
-		return localArgumentError("your variables are locked on this computer; run `pb env unlock`, then retry")
+		return localArgumentError("Your variables are locked on this computer. Run `pb env unlock`, then try again.")
 	}
 	if err != nil {
 		return err
@@ -160,7 +160,7 @@ func recordingsKeyReplace(c *command.Context) error {
 		return makeErr
 	})
 	if errors.Is(err, environmentmanager.ErrVaultLocked) {
-		return localArgumentError("your variables are locked on this computer; run `pb env unlock`, then retry")
+		return localArgumentError("Your variables are locked on this computer. Run `pb env unlock`, then try again.")
 	}
 	if err != nil {
 		return err
@@ -583,7 +583,7 @@ func openRecordingKey(c *command.Context, parent *cobra.Command, replay wire.Rep
 	}
 	key, err := vault.RecordingKey(c.Context, replay.TeamID, replay.ViewerKey.Generation, replay.ViewerKey.Sealed, chain, replay.KeyGeneration)
 	if errors.Is(err, environmentmanager.ErrVaultLocked) {
-		return nil, localArgumentError("your variables are locked on this computer (its keys live in memory and are gone after a restart or 15 idle minutes); run `pb env unlock`, then retry")
+		return nil, localArgumentError("Your variables are locked on this computer. Run `pb env unlock`, then try again.")
 	}
 	return key, err
 }
@@ -636,7 +636,7 @@ func downloadSegment(ctx context.Context, client *nethttp.Client, download teamb
 	}
 	defer response.Body.Close()
 	if response.StatusCode != nethttp.StatusOK {
-		return nil, fmt.Errorf("the bucket answered %d", response.StatusCode)
+		return nil, fmt.Errorf("Could not download the recording from the bucket. Check the bucket settings and access, then try again (HTTP %d).", response.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, recording.MaxSegmentFile+1))
 	if err != nil {

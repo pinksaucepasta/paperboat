@@ -81,8 +81,8 @@ export function LinkActions({
   const { copied, copy } = useCopy(href)
   return (
     <>
-      <Button variant="secondary" size="lg" onClick={copy}>
-        <CopyIcons copied={copied} />
+      <Button variant="outline" size="lg" onClick={copy}>
+        <CopyIcons copied={copied} data-icon="inline-start" />
         {copied ? "Copied" : isWebAddress(href) ? "Copy link" : command ? "Copy command" : "Copy address"}
       </Button>
       {isWebAddress(href) && (

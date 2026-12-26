@@ -16,6 +16,8 @@ const (
 	Inspector       = "inspector"
 	PrivateTCP      = "private_tcp"
 	PrivateUDP      = "private_udp"
+	// Machine is the browser's channel to a machine: its files and Inbox (shared/machinechannel). No native stream.
+	Machine = "machine"
 	// HealthProbe opens a native session and no stream: no credential, no scope, no usage.
 	HealthProbe = "health_probe"
 )
@@ -40,6 +42,7 @@ var consumers = map[string]consumer{
 	Inspector:       {network: "inspector", protocol: "inspector.v1"},
 	PrivateTCP:      {network: "private_access", protocol: "private.access.v1"},
 	PrivateUDP:      {network: "private_access", protocol: "private.access.v1"},
+	Machine:         {network: "machine"},
 	HealthProbe:     {daemon: true},
 }
 

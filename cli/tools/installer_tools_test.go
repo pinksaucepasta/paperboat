@@ -204,7 +204,7 @@ func TestInstallerAsksForCurlWhenItIsMissing(t *testing.T) {
 	r := linuxRelease(t)
 	r.path = limitedTools(t, r, "0", "curl")
 	output, err := r.run(t, []string{"--no-setup"})
-	if err == nil || !strings.Contains(output, "The installer needs curl to download files.") || !strings.Contains(output, "Please install curl to proceed.") {
+	if err == nil || !strings.Contains(output, "curl is missing. Install curl") {
 		t.Fatalf("missing curl was not reported: %v %s", err, output)
 	}
 }

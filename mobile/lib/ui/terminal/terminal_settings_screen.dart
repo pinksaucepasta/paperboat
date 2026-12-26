@@ -31,7 +31,7 @@ class TerminalSettingsScreen extends StatelessWidget {
           return ListView(
             padding: Space.screen(context),
             children: [
-              const SectionHeader('Text and colours'),
+              const SectionHeader('Text and colors'),
               ListenableBuilder(
                 listenable: models.settings,
                 builder: (context, _) =>

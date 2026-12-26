@@ -79,7 +79,7 @@ var eraseSteps = []struct{ name, query string }{
 
 	{"personal tunnel routes", `UPDATE tunnel_routes SET desired_state='deleted', deleted_at=now(), updated_at=now(), generation=generation+1 WHERE desired_state<>'deleted' AND tunnel_id IN (SELECT id FROM tunnels WHERE account_id=$1 AND owner_team_id IS NULL)`},
 	{"personal tunnel domains", `UPDATE tunnel_domains SET deleted_at=now(), updated_at=now(), generation=generation+1 WHERE account_id=$1 AND deleted_at IS NULL`},
-	{"personal tunnels", `UPDATE tunnels SET desired_state='deleted', deleted_at=now(), updated_at=now(), generation=generation+1 WHERE account_id=$1 AND owner_team_id IS NULL AND deleted_at IS NULL`},
+	{"personal tunnels", `UPDATE tunnels SET desired_state='deleted', paused_by_plan=false, deleted_at=now(), updated_at=now(), generation=generation+1 WHERE account_id=$1 AND owner_team_id IS NULL AND deleted_at IS NULL`},
 	{"tunnel logs", `DELETE FROM tunnel_log_entries WHERE account_id=$1`},
 
 	{"config conflict resolutions", `DELETE FROM control_config_conflict_resolutions WHERE requested_by_user_id=$1`},

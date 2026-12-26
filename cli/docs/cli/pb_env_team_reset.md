@@ -4,13 +4,11 @@ Delete every team variable and start again with a new key
 
 ### Synopsis
 
-Delete every team variable and start again with a new key
-
 For when nobody has the key any more. Every variable set for the team is deleted for good; variables members set for themselves stay.
 
 A team's variables are encrypted with a key that only the members you give it to hold.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env team reset <team> [flags]
@@ -28,15 +26,6 @@ pb env team reset <team> [flags]
   -h, --help   help for reset
       --json   print JSON
       --yes    do not ask for confirmation
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

@@ -462,7 +462,7 @@ export function useTerminalConnection({
         const code = reason instanceof FilePasteError ? reason.code : "file_transfer_failed"
         const cleanup =
           reason instanceof FilePasteError && reason.cleanupFailed
-            ? " A partial upload could not be canceled and will expire under the machine's retention policy."
+            ? " Couldn’t cancel the partial upload. It will expire automatically under the machine’s retention policy."
             : ""
         showFilePasteNotice(filePasteMessage(code) + cleanup)
       } finally {
@@ -480,7 +480,7 @@ export function useTerminalConnection({
       showFilePasteNotice(
         cleaned
           ? "Upload canceled. Partial data was removed."
-          : "Cancellation could not be confirmed. Any partial upload will expire under the machine's retention policy.",
+          : "Couldn’t cancel the partial upload. It will expire automatically under the machine’s retention policy.",
       )
     } finally {
       setFilePasteBusy(false)
@@ -756,8 +756,8 @@ export function useTerminalConnection({
         setPhaseValue("transport-error")
         setError(
           reason instanceof Error
-            ? `The terminal renderer could not start: ${reason.message}`
-            : "The terminal renderer could not start.",
+            ? "The terminal couldn’t start. Reload the page to try again."
+            : "The terminal couldn’t start. Reload the page to try again.",
         )
       }
     })()
@@ -863,7 +863,7 @@ export function useTerminalConnection({
       if (event.type === "identity-verified") {
         if (!identityMatchesPin(event, sessionRef.current.target.machine_id, pin)) {
           setPhaseValue("denied")
-          setError("The machine's identity did not match this terminal.")
+          setError("The machine’s identity did not match this terminal.")
           apiRef.current?.leave(connectionID)
         }
         return

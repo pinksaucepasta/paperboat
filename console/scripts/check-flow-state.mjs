@@ -303,7 +303,7 @@ await recipeRound("recipe-edit", "/recipes/flow-recipe/edit", null, false, async
 // 4) Create team dialog (button + ?create=1).
 for (const way of ["back", "forward", "esc", "close"])
   await dialogRound("create-team", "/team", "Team", way, "Create team", "Create team", async () => {
-    await dlg("Create team").locator("#team-id").filter({ visible: true }).fill("flowteam")
+    await dlg("Create team").locator("#team-name").filter({ visible: true }).fill("Flowteam")
     await sleep(500)
   })
 await goto("/team?create=1")

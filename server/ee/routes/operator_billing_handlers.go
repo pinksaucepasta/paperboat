@@ -101,7 +101,7 @@ func planError(w http.ResponseWriter, r *http.Request, err error) bool {
 	var permission *billing.StripePermissionError
 	switch {
 	case errors.As(err, &permission):
-		writeError(w, r, 409, "stripe_permission_missing", "Our Stripe key may not do this. Allow it \""+permission.Permission+"\" in the Stripe dashboard.")
+		writeError(w, r, 409, "stripe_permission_missing", "The Stripe API key doesn’t have the \""+permission.Permission+"\" permission. Enable it in the Stripe dashboard, then try again.")
 	case errors.Is(err, billing.ErrPlanUnpriced):
 		writeError(w, r, 409, "plan_unpriced", "Stripe has no price for this plan yet, so it cannot change.")
 	case errors.Is(err, billing.ErrPlanBelowFree):

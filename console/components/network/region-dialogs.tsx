@@ -21,12 +21,15 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
+import { UseSharedNode } from "@/components/network/node-sharing"
+import { GivenCode } from "@/components/selfhost/add-dialog"
 
 type Scope = ReturnType<typeof scopeOf>
 
 /**
  * New region: its name and its ID. The ID is suggested from the name until it is typed; it never changes afterwards, because the
  * servers, the addresses of TCP and UDP tunnels and the owner's DNS records carry it, so the dialog shows where it will stand.
+ * With a code for somebody else's node, the region starts with that node.
  */
 export function NewRegionDialog({
   workspace,
@@ -52,15 +55,11 @@ export function NewRegionDialog({
       onClose()
     },
   })
+  const [withCode, setWithCode] = useState(false)
   const wrong = id !== "" && !validRegionId(id)
-  return (
-    <RegionForm
-      title="New region"
-      action="Create region"
-      ready={Boolean(name.trim()) && validRegionId(id)}
-      save={save}
-      onClose={onClose}
-    >
+  const ready = Boolean(name.trim()) && validRegionId(id)
+  const fields = (
+    <>
       <RegionNameField
         placeholder="Europe"
         value={name}
@@ -101,6 +100,34 @@ export function NewRegionDialog({
           )}
         </p>
       </Field>
+    </>
+  )
+  if (withCode)
+    return (
+      <UseSharedNode
+        scope={scope}
+        title="Add region with a shared node"
+        region={{ name: name.trim(), node_prefix: id.slice(0, 24).replace(/-+$/, "") || "eu" }}
+        ready={ready}
+        into={async (accept) => {
+          const made = await createRegion(scope, name.trim(), id)
+          try {
+            return await accept(made.id)
+          } catch (error) {
+            // Without its node the region is not wanted. If the node did get there, the server refuses this.
+            await deleteRegion(scope, made).catch(() => {})
+            throw error
+          }
+        }}
+        close={onClose}
+      >
+        {fields}
+      </UseSharedNode>
+    )
+  return (
+    <RegionForm title="Add region" action="Create region" ready={ready} save={save} onClose={onClose}>
+      {fields}
+      <GivenCode onCode={() => setWithCode(true)} />
     </RegionForm>
   )
 }
@@ -199,7 +226,7 @@ function RegionForm({
             </p>
           )}
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={save.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={save.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={!ready || save.isPending}>

@@ -234,6 +234,7 @@ github.com/pinksaucepasta/paperboat/edge/tools/control-conformance
 github.com/pinksaucepasta/paperboat/edge/tools/loadctl
 github.com/pinksaucepasta/paperboat/edge/tools/metric-schema
 github.com/pinksaucepasta/paperboat/helper/cmd/pbh
+github.com/pinksaucepasta/paperboat/helper/docs
 github.com/pinksaucepasta/paperboat/helper/internal/containers
 github.com/pinksaucepasta/paperboat/helper/internal/database
 github.com/pinksaucepasta/paperboat/helper/internal/proxycert
@@ -391,12 +392,14 @@ github.com/pinksaucepasta/paperboat/shared/boundedread
 github.com/pinksaucepasta/paperboat/shared/capver
 github.com/pinksaucepasta/paperboat/shared/carriertunnel
 github.com/pinksaucepasta/paperboat/shared/certrenewal
+github.com/pinksaucepasta/paperboat/shared/clidocs
 github.com/pinksaucepasta/paperboat/shared/client/api
 github.com/pinksaucepasta/paperboat/shared/client/discovery
 github.com/pinksaucepasta/paperboat/shared/client/session
 github.com/pinksaucepasta/paperboat/shared/client/state
 github.com/pinksaucepasta/paperboat/shared/clientcaps
 github.com/pinksaucepasta/paperboat/shared/clientupdate
+github.com/pinksaucepasta/paperboat/shared/cliusage
 github.com/pinksaucepasta/paperboat/shared/clockleeway
 github.com/pinksaucepasta/paperboat/shared/configsync
 github.com/pinksaucepasta/paperboat/shared/connectorprotocol
@@ -462,6 +465,7 @@ github.com/pinksaucepasta/paperboat/shared/selector
 github.com/pinksaucepasta/paperboat/shared/serverclock
 github.com/pinksaucepasta/paperboat/shared/serverfeature
 github.com/pinksaucepasta/paperboat/shared/sessionname
+github.com/pinksaucepasta/paperboat/shared/sigv4
 github.com/pinksaucepasta/paperboat/shared/smtpmail
 github.com/pinksaucepasta/paperboat/shared/sshnames
 github.com/pinksaucepasta/paperboat/shared/storedfiles

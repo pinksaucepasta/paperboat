@@ -109,7 +109,7 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
           }
         >
           {manage && (
-            <Button variant="secondary" size="lg" disabled={!pair.isSuccess} onClick={() => setChanging(true)}>
+            <Button variant="outline" size="lg" disabled={!pair.isSuccess} onClick={() => setChanging(true)}>
               Change
             </Button>
           )}
@@ -332,7 +332,7 @@ function ChangeServingDialog({
           live && <p className="text-sm text-destructive">Stop running tunnels first.</p>
         )}
         <DialogFooter>
-          <Button variant="ghost" size="lg" disabled={busy} onClick={onClose}>
+          <Button variant="outline" size="lg" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
           <Button

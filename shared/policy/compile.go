@@ -231,11 +231,14 @@ func compileTags(c *collector, d Document, x *index) map[string][]string {
 				c.add(ep, "not_allowed_in_tag", "a tag holds machine:<alias> entries, not %q", e)
 				continue
 			}
-			if code := machineError(c, ep, x, alias); code != "" {
-				continue
+			switch m, code := x.tagged(alias); code {
+			case "":
+				machines = append(machines, m.ID)
+			case "ambiguous_app":
+				c.add(ep, "ambiguous_machine", "two apps are called %q; write machine:<app ID> (`pb ls --wide` shows the IDs)", alias)
+			default:
+				machineError(c, ep, x, alias)
 			}
-			m, _ := x.machine(alias)
-			machines = append(machines, m.ID)
 		}
 		out[name] = machines
 	}

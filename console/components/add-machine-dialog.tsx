@@ -143,7 +143,7 @@ function AddMachineChoices({
       )}
       {server?.features?.includes("own_accounts") && (
         <Link href="/auth/phone" prefetch={false} className={quietLink}>
-          Add your phone
+          Add the Paperboat app
         </Link>
       )}
       {workspace.kind === "team" && (

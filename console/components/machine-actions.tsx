@@ -74,7 +74,7 @@ function useMachineMenu(machine: Machine) {
         ]
       : []),
     ...(phone
-      ? [{ kind: "item" as const, label: "Copy phone IP", icon: CopyIcon, onSelect: copy(phone, "Phone IP") }]
+      ? [{ kind: "item" as const, label: "Copy App IP", icon: CopyIcon, onSelect: copy(phone, "App IP") }]
       : []),
     ...(machine.reach
       ? []
@@ -90,7 +90,7 @@ function useMachineMenu(machine: Machine) {
   if (machine.can_manage) {
     entries.push(
       { kind: "separator" },
-      { kind: "item", label: "Edit…", icon: PencilSimpleIcon, onSelect: () => setDialog("edit") },
+      { kind: "item", label: "Edit", icon: PencilSimpleIcon, onSelect: () => setDialog("edit") },
     )
     if (machine.availability) {
       entries.push({

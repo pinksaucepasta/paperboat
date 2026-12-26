@@ -13,7 +13,7 @@ pb-account-bucket-set - Connect or change your bucket
 Save your bucket after Paperboat writes, reads back and deletes a small check object in it; a failing step is named and nothing is saved. Give the secret access key on standard input (--secret-access-key-stdin), never as an argument; leave it out to keep the stored key while the endpoint stays the same.
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
@@ -29,15 +29,15 @@ JSON output is supported with --json.
 	https address of the S3 service, without a path
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for set
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
-\fB--path-style\fP[=false]
+\fB--path-style\fP
 	address the bucket in the URL path (MinIO and some other services)
 
 .PP
@@ -49,25 +49,8 @@ JSON output is supported with --json.
 	region of the bucket
 
 .PP
-\fB--secret-access-key-stdin\fP[=false]
+\fB--secret-access-key-stdin\fP
 	read the secret access key from standard input
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

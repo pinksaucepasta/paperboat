@@ -272,6 +272,6 @@ Future<void> runMachineAction(
     case MachineAction.copyComputerIp:
       copyText(context, machine.localAddress!, 'computer IP');
     case MachineAction.copyPhoneIp:
-      copyText(context, machine.address!, 'phone IP');
+      copyText(context, machine.address!, 'app IP');
   }
 }

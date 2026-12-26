@@ -6,10 +6,10 @@ Return a team-owned machine to the personal account that enrolled it
 
 Return a team-owned machine to the personal account that enrolled it. pb asks first;
 a script passes --yes.
-The change applies to the team as it is now. A script that must not act on a team it has not
-seen can pass --generation with the number from pb team get: any other generation is refused.
+Pass --generation with the number from pb team get to refuse the change if the team has
+changed since.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb team machine transfer-to-personal <team> <machine-id> [flags]
@@ -28,15 +28,6 @@ pb team machine transfer-to-personal <team> <machine-id> [flags]
   -h, --help              help for transfer-to-personal
       --json              print canonical JSON
       --yes               do not ask for confirmation
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

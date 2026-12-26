@@ -30,7 +30,6 @@ export const REAUTH = ["/account/delete"]
 // console/app pages that are not swept, each with why
 export const NOT_SWEPT = {
   "/machines/[machineId]/[tab]": "its tabs are listed above",
-  "/settings/agents/approvals/[id]": "needs a call an agent asked approval for (console/scripts/check-agents.mjs)",
   "/environment/vaults/[name]": "needs a vault",
   "/network/regions/[region]": "needs a region of the account's own",
   "/tunnels/[id]": "needs a tunnel",

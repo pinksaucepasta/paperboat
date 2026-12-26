@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/shared/health"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
@@ -68,6 +69,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
@@ -250,6 +252,8 @@ func NewRouter(opts Options) http.Handler {
 		}
 		if opts.BreakGlass != nil && opts.OperatorAuth != nil {
 			mux.Handle("GET /v1/admin/breakglass/preview", operatorRoute(opts, breakGlassPreview(opts.BreakGlass)))
+			mux.Handle("POST /v1/admin/breakglass/keys", operatorRoute(opts, breakGlassAddKeys(opts.BreakGlass)))
+			mux.Handle("POST /v1/admin/breakglass/keys/drop-old", operatorRoute(opts, breakGlassDropOldKeys(opts.BreakGlass)))
 			mux.Handle("POST /v1/admin/breakglass/runs", operatorRoute(opts, breakGlassStart(opts.BreakGlass)))
 			mux.Handle("GET /v1/admin/breakglass/runs/{run_id}", operatorRoute(opts, breakGlassGet(opts.BreakGlass)))
 			mux.Handle("POST /v1/admin/breakglass/runs/{run_id}/cancel", operatorRoute(opts, breakGlassCancel(opts.BreakGlass)))
@@ -392,6 +396,7 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/edge/runtime/carrier-admissions", opts.RuntimeCarrierAttachment)
 			mux.Handle("POST /v1/edge/runtime/carrier-observations", opts.RuntimeCarrierAttachment)
 			mux.Handle("POST /v1/edge/runtime/endpoint-admissions", opts.RuntimeCarrierAttachment)
+			mux.Handle("POST "+runtimewire.EdgeTunnelChangesPath, opts.RuntimeCarrierAttachment)
 			mux.Handle("POST "+nodemesh.HoldersPath, opts.RuntimeCarrierAttachment)
 		}
 		if opts.PrivateAccessGrant != nil {
@@ -596,7 +601,13 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("DELETE /v1/machines/{machine_id}/config-assignment", configAuth("machines:connect", requireCSRF(opts.Auth, configAssignmentClear(opts.ConfigAssignments))))
 				mux.Handle("POST /v1/machines/{machine_id}/config-assignment/approve", configAuth("machines:connect", requireCSRF(opts.Auth, configPullRevisionApprove(opts.ConfigAssignments))))
 				// Giving a team a repository hands on what the person may do at GitHub, so only they do it, in the console.
-				mux.Handle("GET /v1/teams/{team_id}/config-repositories", requireBrowserSession(opts.Auth, teamConfigRepositories(opts.ConfigAssignments)))
+				// pb names the keys a removed member had; the service lets only owners and admins read.
+				teamRepositories := requireBrowserSession(opts.Auth, teamConfigRepositories(opts.ConfigAssignments))
+				if opts.DeviceAuth != nil {
+					teamRepositories = requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", teamConfigRepositories(opts.ConfigAssignments)))
+				}
+				mux.Handle("GET /v1/teams/{team_id}/config-repositories", teamRepositories)
+				mux.Handle("POST /v1/teams/{team_id}/config-repositories", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryConnectToken(opts.ConfigAssignments))))
 				mux.Handle("PUT /v1/teams/{team_id}/config-repositories/{repository_id}", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryConnect(opts.ConfigAssignments))))
 				mux.Handle("DELETE /v1/teams/{team_id}/config-repositories/{repository_id}", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryDisconnect(opts.ConfigAssignments))))
 			}
@@ -1123,6 +1134,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		}
 		mux.Handle("GET /v1/github/status", requireAuth(opts.Auth, githubStatus(opts.GitHub)))
 		mux.Handle("DELETE /v1/github/accounts/{account_id}", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubDisconnect(opts.GitHub))))
+		mux.Handle("POST /v1/github/accounts", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubConnectToken(opts.GitHub))))
 		mux.Handle("GET /v1/github/repositories", userAuth("machines:read", githubRepositories(opts.GitHub)))
 		mux.Handle("POST /v1/github/oauth/start", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubOAuthStart(opts.Auth, opts.GitHub))))
 		mux.Handle("GET /v1/github/oauth/callback", githubOAuthBrowserCallback(opts.GitHub))
@@ -1182,6 +1194,10 @@ func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *rou
 		streaming := rec.hijacked.Load() || rec.status == http.StatusSwitchingProtocols || isStreamingRoute(r)
 		defer health.observe(routePattern(r, routes), rec.status, elapsed, streaming)
 		level := accessLogLevel(rec.status, elapsed, streaming)
+		// A request whose timing went to the tracker is always written: its support reference there leads to this line.
+		if span := sentry.SpanFromContext(r.Context()); span != nil && span.Sampled.Bool() && !streaming {
+			level = slog.LevelInfo
+		}
 		if !logger.Enabled(r.Context(), level) {
 			return
 		}

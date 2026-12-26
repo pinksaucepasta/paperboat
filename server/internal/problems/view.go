@@ -23,6 +23,7 @@ type Entry struct {
 	ID         string     `json:"problem_id"`
 	Title      string     `json:"title"`
 	Detail     string     `json:"detail"`
+	Link       string     `json:"link,omitempty"`
 	Level      Level      `json:"level"`
 	Since      time.Time  `json:"since"`
 	Ended      *time.Time `json:"ended,omitempty"`
@@ -39,6 +40,9 @@ type List struct {
 
 func (p Problem) entry(now time.Time) Entry {
 	out := Entry{ID: p.ID, Title: p.Title, Detail: p.Detail, Level: p.Level, Since: p.Since.UTC(), Ended: p.Ended}
+	if p.Key == "update:available" {
+		out.Link = "/settings?tab=updates"
+	}
 	if p.muted(now) {
 		out.MutedUntil = p.MutedUntil
 	}
@@ -155,7 +159,7 @@ type MainServer struct {
 	Problems     int               `json:"problems"`
 }
 
-// MainServers is the Main servers page.
+// MainServers is the Servers page.
 type MainServers struct {
 	Machines  []MainServer `json:"machines"`
 	Elsewhere []Elsewhere  `json:"elsewhere"`

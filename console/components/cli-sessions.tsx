@@ -50,7 +50,7 @@ function devices(sessions: CliSession[]): Device[] {
   return [...groups.values()] // the server's order: most recently used first
 }
 
-/** The account's signed-in computers, phones and machines (GitHub's Sessions), each one signed out from here. */
+/** The account's signed-in computers and app machines (GitHub's Sessions), each one signed out from here. */
 export function CliSessions() {
   const pages = usePageParam("cli-sessions")
   const query = useApiQuery(cliSessionsQuery(pages.page))
@@ -126,7 +126,7 @@ export function CliSessions() {
           title={ending === "others" ? "Sign out everywhere else?" : `Sign out ${ending.label}?`}
           description={
             ending === "others"
-              ? "Every computer and phone listed here has to sign in again. Paired machines and this browser stay signed in."
+              ? "Every computer and app machine listed here has to sign in again. Paired machines and this browser stay signed in."
               : "It has to sign in again before it can use your account."
           }
           action="Sign out"

@@ -12,7 +12,7 @@ import (
 func TestUnsafeTunnelResponseNamesItsCauseAndTheNextStep(t *testing.T) {
 	err := fmt.Errorf("list tunnels: %w", api.ErrUnsafeTunnelResponse)
 	message := commandFailureMessage(err, classifyCommandFailure(err))
-	if !strings.Contains(message, "rejected the tunnel answer") || !strings.Contains(message, "pb update") {
+	if !strings.Contains(message, "rejected an unexpected tunnel answer") || !strings.Contains(message, "pb update") {
 		t.Fatalf("message hides the cause: %q", message)
 	}
 }

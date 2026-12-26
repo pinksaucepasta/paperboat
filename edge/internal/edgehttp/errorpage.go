@@ -23,14 +23,14 @@ const (
 	// freeSignInMessage answers a browser page load of a Free plan publication that has no sign-in yet.
 	// listedSignInMessage answers a page of a public link whose owner chose who can open it in a browser.
 	listedSignInMessage = "The owner of this link chose who can open it. Open this address in your browser to sign in."
-	freeSignInMessage   = "On the free plan, a link is open only to its owner and the people they add. Open this address in your browser to sign in."
+	freeSignInMessage   = "Only the owner and people they add can open this link. Open this address in your browser to sign in."
 	// accessKeyMessage answers a script at a public link that is not open to anyone.
-	accessKeyMessage = "This link needs an access key. Create one on the tunnel's page in Paperboat and send it in the Paperboat-Access-Token header."
+	accessKeyMessage = "This link needs an access key. Create one on the tunnel’s page in the console and send it in the Paperboat-Access-Token header."
 	// freeNotListedMessage answers a signed-in visitor of a Free plan public link who is not its owner or a listed viewer.
-	freeNotListedMessage = "On the free plan, a link is open only to its owner and the people they add. This account is not one of them. Ask the owner to add you."
+	freeNotListedMessage = "This account doesn’t have access to this link. Ask its owner to add you."
 	// noAccessMessage answers a visitor a private address does not admit.
 	noAccessMessage = "This account cannot open this address. Sign in with the account it was shared with, or ask its owner to add you."
-	retryMessage    = "Wait a moment and try again. If it keeps failing, send the reference below to Paperboat support."
+	retryMessage    = "Wait a moment and try again. If it keeps failing, send the reference below to the app’s owner."
 	// forwardUnavailableMessage is what a visitor reads when no node holding the address could be reached.
 	edgeStartingMessage       = "Paperboat is starting up. Wait a moment and reload the page."
 	forwardUnavailableMessage = "Paperboat could not reach the node serving this address. Wait a moment and reload the page."
@@ -45,7 +45,7 @@ var defaultErrorMessages = map[int]string{
 	http.StatusNotFound:                    notFoundMessage,
 	http.StatusConflict:                    retryMessage,
 	http.StatusRequestEntityTooLarge:       "This request is too large. Send less data and try again.",
-	http.StatusRequestHeaderFieldsTooLarge: "This request's headers are too large, often from too many cookies. Clear this site's cookies and try again.",
+	http.StatusRequestHeaderFieldsTooLarge: "This request’s headers are too large, often from too many cookies. Clear this site’s cookies and try again.",
 	http.StatusTooManyRequests:             edgeRateLimitedMessage,
 	http.StatusBadGateway:                  upstreamUnavailableMessage,
 	http.StatusServiceUnavailable:          retryMessage,
@@ -53,17 +53,19 @@ var defaultErrorMessages = map[int]string{
 }
 
 // errorTitles say what happened in plain words; the HTTP reason phrase never reaches a visitor.
-const defaultErrorTitle = "Paperboat couldn't finish this request"
+const defaultErrorTitle = "Paperboat couldn’t finish this request"
 
 var errorTitles = map[int]string{
-	http.StatusBadRequest:                  "This link doesn't work",
+	http.StatusBadRequest:                  "This link doesn’t work",
 	http.StatusUnauthorized:                "Sign in to continue",
-	http.StatusForbidden:                   "You don't have access to this app",
+	http.StatusForbidden:                   "You don’t have access to this app",
 	http.StatusNotFound:                    "Page not found",
 	http.StatusRequestEntityTooLarge:       "Request too large",
 	http.StatusRequestHeaderFieldsTooLarge: "Request headers too large",
 	http.StatusTooManyRequests:             "Too many requests",
-	http.StatusBadGateway:                  "This app isn't responding",
+	http.StatusBadGateway:                  "This app isn’t responding",
+	http.StatusServiceUnavailable:          "This app isn’t available right now",
+	http.StatusGatewayTimeout:              "This app isn’t available right now",
 }
 
 // referenceHeader carries the same id the page shows and the edge logs, so support finds the failure from either.

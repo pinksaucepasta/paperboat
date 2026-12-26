@@ -4,13 +4,9 @@ Print the config file path
 
 ### Synopsis
 
-Print the config file path
+Print the active CLI configuration file path. The result identifies local settings, not a synchronized repository or ENV vault file. Use pb config show for the effective values in that file.
 
-Print the active CLI configuration file path. The result identifies local settings, not a synchronized repository or ENV vault file.
-
-Configuration commands distinguish local CLI settings from synchronized repository content. Inspect current state before changing it; synchronization reports conflicts instead of silently overwriting one side. The --json option provides structured output for scripts where supported.
-
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config path [flags]
@@ -21,15 +17,6 @@ pb config path [flags]
 ```
   -h, --help   help for path
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

@@ -121,7 +121,7 @@ func TestForegroundSSHDUserModeSharesThePath(t *testing.T) {
 	}
 	body, err := os.ReadFile(config)
 	if err != nil || !strings.Contains(string(body), "Port 22022\n") || !strings.Contains(string(body), "ListenAddress 127.0.0.1\n") ||
-		!strings.Contains(string(body), "UsePAM no\n") {
+		!strings.Contains(string(body), "UsePAM no\n") || !strings.Contains(string(body), "Subsystem sftp internal-sftp\n") {
 		t.Fatalf("user sshd_config = %q, %v", body, err)
 	}
 	if len(*ran) != 1 || !strings.HasPrefix((*ran)[0], "ssh-keygen -q -t ed25519") {

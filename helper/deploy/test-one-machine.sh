@@ -5,6 +5,7 @@
 # refused one, two updates from a signed release feed (one that fails, one whose pbh is killed halfway, both without losing data), and
 # uninstall, which must leave nothing.
 set -euo pipefail
+exec </dev/null # as a script of a release does: nobody is there to confirm a new recovery key
 [ -n "${CIRCLECI:-}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd) work=$(mktemp -d)
 domain=boat.example.test other=site.example.test settings=/etc/paperboat/paperboat.env state=/var/lib/paperboat-selfhost
@@ -379,6 +380,7 @@ runs "$v3"
 
 step "a node beside the server"
 sudo sed -i 's/^PAPERBOAT_PARTS=.*/PAPERBOAT_PARTS=server,console,admin,node/' "$settings"
+printf 'PAPERBOAT_REGION_NAME=Frankfurt\nPAPERBOAT_REGION_ID=frankfurt\nPAPERBOAT_NODE_ID=frankfurt-1\n' | sudo tee -a "$settings" >/dev/null
 pbh apply --force
 answers || fail "the server does not answer behind the edge"
 [ "$(page app)" = page-console:1 ] || fail "the console does not answer behind the edge"
@@ -487,6 +489,9 @@ install_line
 sudo install -d -m 0755 /etc/paperboat
 sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
 PAPERBOAT_PARTS=server,console,admin,storage,database,node
+PAPERBOAT_REGION_NAME=Frankfurt
+PAPERBOAT_REGION_ID=frankfurt
+PAPERBOAT_NODE_ID=frankfurt-1
 PAPERBOAT_SERVER_IMAGE=$image
 PAPERBOAT_REGISTRY_USER=reader
 PAPERBOAT_REGISTRY_TOKEN_FILE=/root/registry-token

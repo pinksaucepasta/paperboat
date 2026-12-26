@@ -45,7 +45,15 @@ import { ErrorMessage } from "@/components/error-reference"
  * sign-in, exemptions) and directory sync (which groups give which role). Setting up the identity
  * provider happens in WorkOS's Admin Portal, opened from here; it returns to this tab.
  */
-export function TeamSecurity({ team, names }: { team: Team; names: Map<string, string> }) {
+export function TeamSecurity({
+  team,
+  names,
+  canManageBilling,
+}: {
+  team: Team
+  names: Map<string, string>
+  canManageBilling: boolean
+}) {
   const identity = useApiQuery(identityQuery(team.team_id))
   if (identity.isPending) return <SecuritySkeleton />
   if (identity.isError)
@@ -54,9 +62,13 @@ export function TeamSecurity({ team, names }: { team: Team; names: Map<string, s
   const needs = (what: string, addon: string) => (
     <p className="rounded-lg bg-surface px-4 py-3 text-sm text-muted-foreground">
       {what} needs the {addon} add-on.{" "}
-      <Link href="/billing" className="text-foreground underline underline-offset-4">
-        Add it in Billing
-      </Link>
+      {canManageBilling ? (
+        <Link href="/billing" className="text-foreground underline underline-offset-4">
+          Add it in Billing
+        </Link>
+      ) : (
+        "Ask the owner or a billing admin to add it in Billing."
+      )}
     </p>
   )
   return (
@@ -98,7 +110,7 @@ function PortalButton({ team, intent, children }: { team: Team; intent: PortalIn
       )}
       <Button variant="outline" disabled={portal.isPending} onClick={() => portal.mutate(intent)}>
         {children}
-        <ArrowSquareOutIcon data-icon="inline-end" />
+        <ArrowSquareOutIcon data-icon="inline-start" />
       </Button>
     </span>
   )
@@ -366,7 +378,7 @@ function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdent
             disabled={change.isPending}
             onChange={(event) => event.target.value && change.mutate({ account: event.target.value, on: true })}
           >
-            <option value="">Add a member…</option>
+            <option value="">Add a member</option>
             {others.map((member) => (
               <option key={member.account_id} value={member.account_id}>
                 {name(member.account_id)}
@@ -379,7 +391,7 @@ function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdent
         <div key={account} className="flex items-center justify-between gap-4 pl-1">
           <span>{name(account)}</span>
           {identity.can_manage && (
-            <Button variant="ghost" disabled={change.isPending} onClick={() => change.mutate({ account, on: false })}>
+            <Button variant="outline" disabled={change.isPending} onClick={() => change.mutate({ account, on: false })}>
               Remove
             </Button>
           )}

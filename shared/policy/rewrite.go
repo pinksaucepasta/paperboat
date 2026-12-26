@@ -156,7 +156,7 @@ func Internalize(src []byte, inv Inventory) ([]byte, error) {
 	x := newIndex(inv)
 	out, _, err := RewriteFunc(src, func(s string, _ bool) (string, bool) {
 		if name, ok := strings.CutPrefix(s, "machine:"); ok && name != "*" && !strings.HasPrefix(name, "#") {
-			if m, code := x.machine(name); code == "" {
+			if m, code := x.tagged(name); code == "" {
 				return "machine:#" + m.ID, true
 			}
 		}
@@ -188,6 +188,9 @@ func Externalize(src []byte, inv Inventory) ([]byte, error) {
 	x := newIndex(inv)
 	out, _, err := RewriteFunc(src, func(s string, deny bool) (string, bool) {
 		if id, ok := strings.CutPrefix(s, "machine:#"); ok {
+			if a, ok := x.apps[id]; ok {
+				return "machine:" + x.appName(a), true
+			}
 			m, ok := x.byMachineID[id]
 			return "machine:" + x.machineName(m), ok
 		}

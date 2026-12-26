@@ -53,6 +53,7 @@ export function RecoveryCodeStep({
 export function PasswordForm({
   children,
   submitLabel,
+  pendingLabel,
   pending,
   error,
   ready = true,
@@ -61,6 +62,7 @@ export function PasswordForm({
 }: {
   children?: React.ReactNode
   submitLabel: string
+  pendingLabel: string
   pending?: boolean
   error?: Error | null
   ready?: boolean
@@ -119,7 +121,7 @@ export function PasswordForm({
           </Button>
         )}
         <Button type="submit" size="lg" disabled={pending || !password || confirm !== password || !ready}>
-          {pending ? "Working…" : submitLabel}
+          {pending ? pendingLabel : submitLabel}
         </Button>
       </div>
     </form>

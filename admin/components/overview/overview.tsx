@@ -1,6 +1,8 @@
 "use client"
 
 import Link from "next/link"
+import { useState } from "react"
+import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { RecordLink, regionHref } from "@/components/links"
 import { Panel } from "@/components/page"
@@ -12,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { count, formatBytes, formatCount } from "@/lib/format"
 import { useAllPages } from "@/lib/paging"
-import { fullestDisk } from "@/lib/main-servers"
+import { serviceParts, type ServicePart } from "@/lib/main-servers"
 import { useOpenProblems } from "@/lib/problems"
 import { cn } from "@/lib/utils"
 
@@ -53,7 +55,7 @@ function NewestProblems() {
           <li key={p.key} className={row}>
             <LevelDot tone={p.level} />
             <span className="flex min-w-0 flex-1 flex-col">
-              <Link href="/overview?tab=problems" className={whole}>
+              <Link href={p.link || "/overview?tab=problems"} className={whole}>
                 {p.title}
               </Link>
               <span className="text-xs wrap-anywhere text-muted-foreground">{p.detail}</span>
@@ -65,7 +67,7 @@ function NewestProblems() {
         ))}
         {open?.length === 0 && (
           <li className={row}>
-            <LevelDot tone="ok" />
+            <StatusDot online />
             <span className="text-muted-foreground">Nothing is wrong right now.</span>
           </li>
         )}
@@ -82,14 +84,7 @@ function NewestProblems() {
   )
 }
 
-type Part = {
-  key: string
-  name: string
-  note?: string
-  state: string
-  tone: "ok" | "now" | "today" | "later"
-  href: string
-}
+type Part = ServicePart
 
 const regionPart = (r: Schemas["OperatorRegion"]): Part => ({
   key: r.id,
@@ -112,51 +107,11 @@ const regionPart = (r: Schemas["OperatorRegion"]): Part => ({
 
 type MainServers = Data<"/v1/admin/main-servers">
 
-/** "Processor 9%, memory 55%, disk 41%", as far as the machine reports them. */
-const load = (m: MainServers["machines"][number]) =>
-  [
-    m.cpu_percent !== undefined && `Processor ${Math.round(m.cpu_percent)}%`,
-    m.memory_bytes &&
-      m.memory_used_bytes !== undefined &&
-      `memory ${Math.round((m.memory_used_bytes / m.memory_bytes) * 100)}%`,
-    m.disks.length > 0 && `disk ${fullestDisk(m.disks)}`,
-  ]
-    .filter(Boolean)
-    .join(", ")
-
-/** The server's own parts, each with the load of the machine it runs on. */
-function serviceParts(own: MainServers, server: Part, mail: Part): Part[] {
-  const on = (part: "server" | "database" | "console" | "storage", name: string): Part | undefined => {
-    const m = own.machines.find((machine) => machine.parts.includes(part))
-    if (!m) return undefined
-    const [state, tone] = m.silent
-      ? (["Not answering", "now"] as const)
-      : m.problems
-        ? (["Has a problem", "today"] as const)
-        : (["Running", "ok"] as const)
-    return { key: part, name, href: "/servers", note: load(m), state, tone }
-  }
-  const away = own.elsewhere.find((e) => e.kind === "storage")
-  const storage: Part | undefined = away
-    ? {
-        key: "storage",
-        name: "File storage",
-        href: "/servers",
-        note: away.address,
-        state: away.reachable ? "Running" : "Not answering",
-        tone: away.reachable ? "ok" : "now",
-      }
-    : on("storage", "File storage")
-  // A server that answers shows its machine's load; one that does not says so.
-  const running = on("server", "Server")
-  const first = running && server.tone === "ok" ? running : { ...server, note: running?.note ?? server.note }
-  return [first, on("database", "Database"), on("console", "Console"), storage, mail].filter(
-    (part) => part !== undefined,
-  )
-}
+const shownParts = 10
 
 /** The parts of the service, each with its state. */
 function Service() {
+  const [all, setAll] = useState(false)
   const status = useApiQuery<Data<"/v1/admin/status">>(["server-status"], "/v1/admin/status", 60_000)
   const regions = useAllPages<Schemas["OperatorRegion"]>("/v1/admin/regions", "items", 60_000)
   const mains = useApiQuery<MainServers>(["main-servers"], "/v1/admin/main-servers", 60_000)
@@ -182,8 +137,12 @@ function Service() {
   }
   const parts: Part[] | undefined =
     status.data && regions.data && mains.data
-      ? [...serviceParts(mains.data, server, mail), ...regions.data.map(regionPart)]
+      ? [...serviceParts(mains.data, server), mail, ...regions.data.map(regionPart)]
       : undefined
+  // What is wrong is never behind the button.
+  const wrong = (p: Part) => p.tone === "now" || p.tone === "today"
+  const sorted = parts && [...parts.filter(wrong), ...parts.filter((p) => !wrong(p))]
+  const rows = all ? sorted : sorted?.slice(0, Math.max(shownParts, parts!.filter(wrong).length))
   return (
     <Panel title="Service">
       <ul className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10" data-service={parts?.length}>
@@ -193,7 +152,7 @@ function Service() {
               <Skeleton className="h-4 w-48" />
             </li>
           ))}
-        {parts?.map((p) => (
+        {rows?.map((p) => (
           <li key={p.key} className={row}>
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="flex min-w-0 items-center gap-2">
@@ -212,7 +171,7 @@ function Service() {
                   }
                 />
               </span>
-              {p.note && <span className="truncate text-xs text-muted-foreground">{p.note}</span>}
+              {p.note && <span className="text-xs wrap-anywhere text-muted-foreground">{p.note}</span>}
             </span>
             {/* The dot says running and off; anything else needs its word. */}
             {p.state !== "Running" && p.state !== "Off" && (
@@ -221,6 +180,11 @@ function Service() {
           </li>
         ))}
       </ul>
+      {parts && parts.length > shownParts && (
+        <Button variant="secondary" className="self-start" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${parts.length}`}
+        </Button>
+      )}
     </Panel>
   )
 }
@@ -253,8 +217,27 @@ function Numbers() {
         newOnes(d.machines.new_week),
       ],
     },
-    ...(d.traffic_month_bytes !== undefined
-      ? [{ title: "Traffic this month", href: "/regions", value: formatBytes(d.traffic_month_bytes), notes: [] }]
+    ...(d.traffic_month !== undefined
+      ? [
+          {
+            title: "Direct traffic",
+            href: "/machines",
+            value: formatBytes(d.traffic_month.direct_bytes),
+            notes: ["This month, between machines"],
+          },
+          {
+            title: "Relay traffic",
+            href: "/regions",
+            value: formatBytes(d.traffic_month.relay_bytes),
+            notes: ["This month, through your relays"],
+          },
+          {
+            title: "Edge traffic",
+            href: "/regions",
+            value: formatBytes(d.traffic_month.edge_bytes),
+            notes: ["This month, through your tunnels"],
+          },
+        ]
       : []),
     ...(publishes && d.release
       ? [

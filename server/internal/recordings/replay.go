@@ -176,7 +176,7 @@ type target struct {
 }
 
 // authorizeTx checks, in order: the recording exists, the account is the owner of its personal scope or a member of its team on
-// the Teams plan with a recording_view rule covering its machine, it is not deleted and its machine still exists.
+// the Team plan with a recording_view rule covering its machine, it is not deleted and its machine still exists.
 func authorizeTx(ctx context.Context, tx *db.Tx, account, id string, archive bool) (target, error) {
 	t, err := replayableTx(ctx, tx, account, id, archive)
 	if signInMatters(t, err) {

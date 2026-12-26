@@ -138,7 +138,7 @@ export function TerminalPage({
                 ? "This terminal is closed or not shared with you. Ask the person who shared it."
                 : "Check your connection and try again."}
             </p>
-            <Button variant="secondary" className="mt-4" nativeButton={false} render={<Link href="/terminals" />}>
+            <Button variant="outline" className="mt-4" nativeButton={false} render={<Link href="/terminals" />}>
               All terminals
             </Button>
             <ClosePane />
@@ -229,7 +229,7 @@ export function ClosePane() {
   const close = useContext(TabHeader)?.pane.close
   if (!close) return null
   return (
-    <Button variant="ghost" className="mt-4" onClick={close}>
+    <Button variant="secondary" className="mt-4" onClick={close}>
       Close pane
     </Button>
   )
@@ -287,7 +287,7 @@ type Tool = {
 /** An icon button with its name in a tooltip, the size of the header's other controls. */
 function Action({ tool }: { tool: Tool | false }) {
   if (!tool) return null
-  const { label, icon, hint, pressed, onClick, disabled, destructive } = tool
+  const { label, icon, hint, pressed, onClick, disabled } = tool
   return (
     <Tooltip>
       <TooltipTrigger
@@ -299,10 +299,7 @@ function Action({ tool }: { tool: Tool | false }) {
             aria-pressed={pressed}
             disabled={disabled}
             onClick={onClick}
-            className={cn(
-              destructive ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-foreground",
-              pressed && "bg-accent text-foreground",
-            )}
+            className={cn("text-muted-foreground hover:text-foreground", pressed && "bg-accent text-foreground")}
           />
         }
       >
@@ -690,7 +687,7 @@ function MoreMenu({ tools, people, close }: { tools: (Tool | false)[]; people: T
           <Button size="icon-lg" variant="ghost" aria-label="More" className="-mr-2 text-muted-foreground sm:hidden" />
         }
       >
-        <DotsThreeVerticalIcon />
+        <DotsThreeVerticalIcon weight="bold" className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"

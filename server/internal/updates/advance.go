@@ -539,7 +539,7 @@ func (s *Service) scheduled(ctx context.Context) (next time.Duration, err error)
 		return otherwise, err
 	}
 	now := s.Now().UTC()
-	if int(now.Weekday()) != settings.Weekday || now.Hour() != settings.Hour {
+	if now.Hour() != settings.Hour {
 		return now.Truncate(time.Hour).Add(time.Hour).Sub(now), nil
 	}
 	leader, err := s.leader(ctx, s.Store.Pool())

@@ -4,22 +4,15 @@ import { queryOptions } from "@tanstack/react-query"
 import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 
-// Connected AI agents (hosted MCP clients) and the approvals they ask for: types from the OpenAPI document.
+// Connected AI agents (hosted MCP clients) and what each may change: types from the OpenAPI document.
 
 export type McpClient = Schemas["McpClient"]
-export type McpApproval = Schemas["McpApproval"]
 
 /** The signed-in person's connected agents; the server returns every active one, newest first. */
 export const mcpClientsQuery = queryOptions({
   queryKey: queryKeys.mcpClients,
   queryFn: ({ signal }) => api<Data<"/v1/mcp-clients">>("mcp-clients", { signal }),
 })
-
-export const mcpApprovalQuery = (id: string) =>
-  queryOptions({
-    queryKey: queryKeys.mcpApproval(id),
-    queryFn: ({ signal }) => api<Data<"/v1/mcp-approvals/{id}">>(`mcp-approvals/${encodeURIComponent(id)}`, { signal }),
-  })
 
 const json = { "content-type": "application/json" }
 const once = () => ({ "idempotency-key": idempotencyKey() })
@@ -40,13 +33,6 @@ export function disconnectMcpClient(id: string) {
   })
 }
 
-export function decideMcpApproval(id: string, decision: "approve" | "deny") {
-  return api<Data<"/v1/mcp-approvals/{id}/approve", "post">>(`mcp-approvals/${encodeURIComponent(id)}/${decision}`, {
-    method: "POST",
-    headers: once(),
-  })
-}
-
 /** The hosted MCP endpoint, from the server's own address (client configuration), never a built-in domain. */
 export const mcpEndpoint = (apiBase: string) => `${apiBase.replace(/\/+$/, "")}/v1/mcp`
 
@@ -55,205 +41,130 @@ export const writeToolsets = [
   {
     id: "machines",
     title: "Machines",
-    allows: "Keep machines awake or let them sleep. Renaming, offering an exit node and removing ask you each time.",
+    allows: "Change and remove machines, close terminals.",
   },
-  {
-    id: "tunnels",
-    title: "Tunnels",
-    allows:
-      "Create private tunnels and pause or stop tunnels. Opening one to other people, resuming, extending and deleting ask you each time.",
-  },
-  {
-    id: "access",
-    title: "Who can open links",
-    allows: "Make a tunnel private and take people off its list. Letting more people in asks you each time.",
-  },
-  {
-    id: "network",
-    title: "Services and local devices",
-    allows: "Find and wake devices on a machine's network, and unpublish services. Publishing one asks you each time.",
-  },
-  { id: "sessions", title: "Terminal sessions", allows: "Close terminal sessions. It asks you each time." },
-  { id: "team", title: "Teams", allows: "Invite people to your teams. It asks you each time." },
-  {
-    id: "account",
-    title: "Activity and recipes",
-    allows: "Read your activity, with who signed in from where, and your recipes. It changes nothing.",
-  },
+  { id: "tunnels", title: "Tunnels", allows: "Create, change, share and delete tunnels." },
+  { id: "network", title: "Services", allows: "Publish services, find and wake devices." },
+  { id: "team", title: "Teams", allows: "Invite people to your teams." },
+  { id: "account", title: "Activity", allows: "Read your activity log and recipes." },
 ] as const
 
-export const toolsetTitle = (id: string) => writeToolsets.find((set) => set.id === id)?.title ?? id
+const titles = (ids: readonly string[]) =>
+  writeToolsets
+    .filter((set) => ids.includes(set.id))
+    .map((set) => set.title)
+    .join(", ")
 
-/** The toolsets to list for one agent: the known ones, then any other the server says it holds. */
-export const toolsetsFor = (client: Pick<McpClient, "write_toolsets">) => [
-  ...writeToolsets.map((set) => ({ id: set.id as string, title: set.title, allows: set.allows as string })),
-  ...client.write_toolsets
-    .filter((id) => !writeToolsets.some((set) => set.id === id))
-    .map((id) => ({ id, title: id, allows: `Use its ${id} tools that change things.` })),
-]
+/** What an agent may change, in a few words. */
+export const accessText = (client: Pick<McpClient, "write_toolsets">) => titles(client.write_toolsets) || "Only reads"
 
-/** What an agent may do, in one line: "Read only" or "Read, and: Machines, Tunnels". */
-export const accessText = (client: Pick<McpClient, "write_toolsets">) =>
-  client.write_toolsets.length ? `Read, and: ${client.write_toolsets.map(toolsetTitle).join(", ")}` : "Read only"
+/** What an app is called: its own spelling when we know it, otherwise the name it gave. */
+export const appName = (name: string) => appTitles.get(nameKey(name)) ?? name
 
-/** The toolsets `next` grants that `held` doesn't have yet: saving these asks for a confirmation. */
-export const newlyGranted = (held: readonly string[], next: readonly string[]) =>
-  next.filter((id) => !held.includes(id))
+type Named = { client_id?: string; client_name?: string | null }
 
-/** `held` with `id` added or removed. Every other toolset stays as it is, including ones this console doesn't list. */
-export const withToolset = (held: readonly string[], id: string, on: boolean) =>
-  on ? (held.includes(id) ? [...held] : [...held, id]) : held.filter((entry) => entry !== id)
-
-/** A client id as a person reads it: the host of a Client ID Metadata Document URL ("claude.ai"), otherwise the id itself. */
-export function agentHost(clientId: string): string {
-  try {
-    const url = new URL(clientId)
-    if (url.protocol === "https:" || url.protocol === "http:") return url.host
-  } catch {
-    // A registered client id, not a URL.
-  }
-  return clientId
+/** The name the agent gave, else the site its client id is on. Never an id. */
+function givenName({ client_id = "", client_name }: Named) {
+  if (client_name?.trim()) return appName(client_name.trim())
+  return webHost(client_id)
 }
 
-/** What an agent is called: the name it gave, else its client id's host. The full id stays available beside it. */
-export const agentName = (client: { client_id: string; client_name?: string | null }) =>
-  client.client_name?.trim() || agentHost(client.client_id)
+export const agentName = (client: Named) => givenName(client) ?? "AI agent"
 
-/** The name an agent gave with where it really is: any agent can call itself Claude. */
-export const agentWithHost = (client: { client_id: string; client_name?: string | null }) => {
-  const name = agentName(client)
-  const host = agentHost(client.client_id)
-  return name === host ? host : `${name} (${host})`
+/** The site of a web address; undefined for anything else (an id, this computer, an app's own scheme). */
+export function webHost(address: string) {
+  const url = URL.canParse(address) ? new URL(address) : undefined
+  return url?.protocol === "https:" ? url.host : undefined
 }
 
-/** The call's arguments exactly as sent, indented; nothing dropped or shortened. */
-export const argumentsText = (args: McpApproval["arguments"]) => JSON.stringify(args, null, 2)
+// --- Activity: events the server files under the "agents" area (connects, permissions, tool calls) ---
 
-/** The call's arguments as label–value rows: text as it is, anything else as indented JSON. Nothing is cut. */
-export const argumentRows = (args: McpApproval["arguments"]) =>
-  Object.entries(args).map(([key, value]) => ({
-    key,
-    value: typeof value === "string" ? value : JSON.stringify(value, null, 2),
-  }))
-
-const toolTitles: Record<string, string> = {
-  overview: "Overview",
-  machine_list: "List machines",
-  machine_get: "Show a machine",
-  machine_update: "Change a machine",
-  machine_revoke: "Remove a machine",
-  session_list: "List terminal sessions",
-  session_close: "Close a terminal session",
-  session_read: "Read a terminal",
-  session_type: "Type into a terminal",
-  session_open: "Open a terminal",
-  tunnel_list: "List tunnels",
-  tunnel_get: "Show a tunnel",
-  tunnel_create: "Create a tunnel",
-  tunnel_update: "Change a tunnel",
-  tunnel_delete: "Delete a tunnel",
-  access_get: "Show who can open a link",
-  access_set: "Change who can open a link",
-  access_key_delete: "Delete an access key",
-  service_list: "List services",
-  service_publish: "Publish a service",
-  service_unpublish: "Unpublish a service",
-  service_wake: "Wake a device",
-  lan_discover: "Find local devices",
-  team_get: "Show a team",
-  team_invite: "Invite someone to a team",
-  policy_get: "Show the access policy",
-  policy_explain: "Explain access",
-  activity: "Show activity",
-  recipe_list: "List recipes",
-  exec: "Run a command",
-  exec_continue: "Continue a command",
-  file_read: "Read a file",
-  file_write: "Write a file",
-  file_edit: "Edit a file",
-  file_send: "Send files",
-  exit_node_use: "Use an exit node",
-  diagnose: "Find what is wrong",
-  env_names: "List ENV names",
+/** Each tool as [what it does, what it did]. */
+const toolWords: Record<string, [string, string]> = {
+  overview: ["look at the overview", "looked at the overview"],
+  machine_list: ["list machines", "listed machines"],
+  machine_get: ["look at a machine", "looked at a machine"],
+  machine_update: ["change a machine", "changed a machine"],
+  machine_revoke: ["remove a machine", "removed a machine"],
+  session_list: ["list terminals", "listed terminals"],
+  session_close: ["close a terminal", "closed a terminal"],
+  session_read: ["read a terminal", "read a terminal"],
+  session_type: ["type into a terminal", "typed into a terminal"],
+  session_open: ["open a terminal", "opened a terminal"],
+  tunnel_list: ["list tunnels", "listed tunnels"],
+  tunnel_get: ["look at a tunnel", "looked at a tunnel"],
+  tunnel_create: ["create a tunnel", "created a tunnel"],
+  tunnel_update: ["change a tunnel", "changed a tunnel"],
+  tunnel_delete: ["delete a tunnel", "deleted a tunnel"],
+  access_get: ["see who can open a tunnel", "looked at who can open a tunnel"],
+  access_set: ["change who can open a tunnel", "changed who can open a tunnel"],
+  access_key_delete: ["delete an access key", "deleted an access key"],
+  service_list: ["list services", "listed services"],
+  service_publish: ["publish a service", "published a service"],
+  service_unpublish: ["unpublish a service", "unpublished a service"],
+  service_wake: ["wake a device", "woke a device"],
+  lan_discover: ["find local devices", "looked for local devices"],
+  team_get: ["look at a team", "looked at a team"],
+  team_invite: ["invite someone to a team", "invited someone to a team"],
+  policy_get: ["read the access policy", "read the access policy"],
+  policy_explain: ["check who has access", "checked who has access"],
+  activity: ["read the activity log", "read the activity log"],
+  recipe_list: ["list recipes", "listed recipes"],
+  exec: ["run a command", "ran a command"],
+  exec_continue: ["continue a command", "continued a command"],
+  file_read: ["read a file", "read a file"],
+  file_write: ["write a file", "wrote a file"],
+  file_edit: ["edit a file", "edited a file"],
+  file_send: ["send files", "sent files"],
+  exit_node_use: ["change the exit node", "changed the exit node"],
+  diagnose: ["check what is wrong", "checked what is wrong"],
+  env_names: ["list ENV names", "listed ENV names"],
 }
-
-/** A tool in plain words; a tool this console doesn't know reads as its name with spaces. */
-export function toolTitle(name: string) {
-  const known = toolTitles[name]
-  if (known) return known
-  const words = name.replaceAll(/[._-]+/g, " ").trim()
-  return words.charAt(0).toUpperCase() + words.slice(1)
-}
-
-const sentences = {
-  pending: "",
-  approved: "Approved. Tell the agent to try again; it can run this call once.",
-  denied: "Denied. The agent can't run this call.",
-  expired: "This approval expired. Ask the agent to try again for a new one.",
-  used: "Approved, and the agent has already run it once.",
-} satisfies Record<McpApproval["state"], string>
-
-/** What a finished approval says; empty while it still waits for a decision. */
-export const approvalStateText = (state: McpApproval["state"]) => sentences[state]
-
-// --- Activity: events the server files under the "agents" area (connects, grants, approvals, tool calls) ---
-
-const outcomes: Record<string, string> = { ok: "succeeded", error: "failed", denied: "denied", timeout: "timed out" }
 
 const text = (value: unknown) => (typeof value === "string" && value ? value : undefined)
 const list = (value: unknown) =>
   Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : []
-const joined = (ids: string[]) => ids.map(toolsetTitle).join(", ")
 
 /**
- * An agent event in words for the Logs list: who (the agent), what (the tool in plain words), the outcome and
- * where it ran. Reads the event's documented details; a part the server didn't send is left out.
- * Undefined for any event that isn't an AI agent event.
+ * An agent event in words for the Logs list: which agent and what happened. Undefined for any event that isn't an AI
+ * agent event.
  */
 export function mcpPhrase(event: { action: string; details?: Record<string, unknown> }) {
-  if (!/^agent(_approval)?\./.test(event.action)) return undefined
+  if (!event.action.startsWith("agent.")) return undefined
   const d = event.details ?? {}
-  const clientId = text(d.client_id)
-  const agent = clientId
-    ? agentWithHost({ client_id: clientId, client_name: text(d.client_name) })
-    : (text(d.client_name) ?? "an AI agent")
-  const tool = text(d.tool) ? toolTitle(text(d.tool)!) : "a call"
+  const agent = givenName({ client_id: text(d.client_id), client_name: text(d.client_name) }) ?? "an AI agent"
   switch (event.action) {
-    case "agent.connected":
-      return `Connected ${agent}`
+    case "agent.connected": {
+      const allowed = titles(list(d.toolsets))
+      return `Connected ${agent}${allowed && `: ${allowed}`}`
+    }
     case "agent.sign_in_expired":
-      return `${agent} signed out: its sign-in expired`
+      return `${agent} was signed out: its sign-in expired`
     case "agent.disconnected":
       return `Disconnected ${agent}`
     case "agent.permissions_changed": {
-      const gained = list(d.gained)
-      const lost = list(d.lost)
-      const parts = [
-        gained.length && `Allowed ${agent}: ${joined(gained)}`,
-        lost.length && `No longer allows ${agent}: ${joined(lost)}`,
-      ].filter(Boolean)
-      return parts.length ? parts.join("; ") : `Changed what ${agent} may do`
+      const gained = titles(list(d.gained))
+      const lost = titles(list(d.lost))
+      if (gained) return `Allowed ${agent}: ${gained}${lost && `; stopped allowing: ${lost}`}`
+      return lost ? `Stopped allowing ${agent}: ${lost}` : `Changed what ${agent} may do`
     }
-    case "agent_approval.requested":
-      return `Approval needed: ${tool}`
-    case "agent_approval.approved":
-      return `Approved ${tool}`
-    case "agent_approval.denied":
-      return `Denied ${tool}`
-    case "agent_approval.used":
-      return `Ran ${tool} with your approval`
-    case "agent_approval.expired":
-      return `Approval for ${tool} expired`
     case "agent.tool_called": {
-      const result = text(d.outcome) ? (outcomes[text(d.outcome)!] ?? text(d.outcome)) : undefined
-      const where = d.source === "local" ? "on your computer" : d.source === "hosted" ? "hosted" : undefined
-      const token = text(d.api_token)
-      const notes = [result, where, token && `API token ${token}`].filter(Boolean).join(", ")
-      return `${agent} used ${tool}${notes ? ` (${notes})` : ""}`
+      const tool = text(d.tool) ?? "a tool"
+      const [can, did] = toolWords[tool] ?? [`use ${tool.replaceAll("_", " ")}`, `used ${tool.replaceAll("_", " ")}`]
+      if (d.outcome === "denied") return `${agent} tried to ${can}` // the row says Denied and why
+      if (d.outcome === "error") return `${agent} could not ${can}`
+      if (d.outcome === "timeout") return `${agent} could not ${can} in time`
+      return `${agent} ${did}`
     }
   }
   return undefined
 }
+
+/** The details of an agent event its phrase already says, and ids: the log's drawer leaves them to the copied JSON. */
+export const mcpSaid = [
+  ...["client_id", "client_name", "authorization_id", "machine_id", "terminal_session_id"],
+  ...["tool", "outcome", "toolsets", "gained", "lost"],
+]
 
 // --- Setup: how each client connects, from the vendors' own docs (`docs` of each, read 2026-12-23) ---
 
@@ -265,21 +176,29 @@ export type Setup = {
   /** `pb mcp install <client>`: the local option; absent for clients set up only in their own settings. */
   local?: string
   localNote?: string
-  /** What the person must know first, such as the plan it needs. */
+  /** What the person must know first, such as a command to finish signing in. */
   note?: string
-  /** The vendor's documentation. */
-  docs: string
+  /** The vendor's documentation, when it has a useful page for this. */
+  docs?: string
 }
 
-const signsIn = "It asks you to sign in."
-const token = "Use an API token with only what it needs."
+/** Listed first, before "Show all". */
+export const popularSetups = [
+  ...["claude-desktop", "claude-code", "chatgpt", "codex", "cursor", "vscode", "gemini-cli", "opencode"],
+]
+
+/** Whether the agent signs in at `url`, and so shows up under Connected agents: not with pb, and not with an API token. */
+export const signsInAt = (setup: Setup, url: string) =>
+  setup.steps.some((step) => step.copy?.code.includes(url) && !step.copy.code.includes("Authorization"))
 
 /**
  * One setup per client for the hosted address `url`. Every client `pb mcp install` knows is here under the same id
  * (mcpAgents in cli/cmd/pb/mcp_install.go), then the ones with settings pb can't write.
  */
-export function setups(url: string): Setup[] {
+export function setups(url: string, { windows }: { windows?: boolean } = {}): Setup[] {
   const json = (value: unknown) => JSON.stringify(value, null, 2)
+  const fileAt = (unix: string, win: string) =>
+    windows === true ? win : windows === false ? unix : `${unix} (${win} on Windows)`
   /** A client that reads its servers from a file: `entry` under `keys` in `file`. */
   const inFile = (
     id: string,
@@ -287,7 +206,7 @@ export function setups(url: string): Setup[] {
     file: string,
     docs: string,
     entry: Record<string, unknown> = { url },
-    { keys = ["mcpServers"], note = signsIn }: { keys?: string[]; note?: string } = {},
+    { keys = ["mcpServers"], note }: { keys?: string[]; note?: string } = {},
   ): Setup => ({
     id,
     title,
@@ -321,14 +240,14 @@ export function setups(url: string): Setup[] {
     },
     {
       id: "claude-desktop",
-      title: "Claude Desktop",
+      title: "Claude",
       steps: [
-        { text: "Open Customize, then Connectors. Choose Add, then Add custom connector." },
+        { text: "Open Customize (or Plugins), then Connectors. Choose Add, then Add custom connector." },
         { text: "Paste the address, choose OAuth and sign in.", copy: address },
       ],
       local: "pb mcp install claude-desktop",
       note: "On Team and Enterprise, an owner adds it first.",
-      docs: "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
+      docs: "https://claude.com/docs/connectors/getting-started",
     },
     {
       id: "chatgpt",
@@ -336,17 +255,23 @@ export function setups(url: string): Setup[] {
       steps: [
         { text: "Open Plugins, press + and choose Add custom MCP server." },
         { text: "Paste the address and choose OAuth.", copy: address },
-        { text: "Create the plugin and install it." },
+        { text: 'Tick "I understand and want to continue", then click Create as a plugin.' },
+        { text: "Install the plugin." },
       ],
-      note: "Needs a Business, Enterprise or Edu plan.",
       docs: "https://help.openai.com/en/articles/12584461-developer-mode-and-full-mcp-apps-in-chatgpt",
     },
     {
       id: "codex",
       title: "Codex",
       steps: [
-        { text: "Add it.", copy: { label: "Command", code: `codex mcp add paperboat --url ${url}` } },
-        { text: "Sign in.", copy: { label: "Command", code: "codex mcp login paperboat" } },
+        {
+          text: "Add it. It asks you to sign in.",
+          copy: { label: "Command", code: `codex mcp add paperboat --url ${url}` },
+        },
+        {
+          text: "If sign-in didn’t finish, run this.",
+          copy: { label: "Command", code: "codex mcp login paperboat" },
+        },
       ],
       local: "pb mcp install codex",
       docs: "https://learn.chatgpt.com/docs/extend/mcp.md",
@@ -366,28 +291,51 @@ export function setups(url: string): Setup[] {
       "https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers",
       { type: "http", url, tools: ["*"] },
     ),
-    inFile("antigravity", "Antigravity", "~/.gemini/config/mcp_config.json", "https://antigravity.google/docs/mcp", {
-      serverUrl: url,
-    }),
+    {
+      id: "antigravity",
+      title: "Antigravity",
+      steps: [
+        {
+          text: "Add this to ~/.gemini/config/mcp_config.json.",
+          copy: { label: "Settings", code: json({ mcpServers: { paperboat: { serverUrl: url } } }) },
+        },
+        { text: "Open Plugins, Installed, MCP Servers and click Authenticate." },
+        { text: "Sign in in the browser, then paste the code it gives you." },
+      ],
+      local: "pb mcp install antigravity",
+      docs: "https://antigravity.google/docs/mcp",
+    },
     inFile("gemini-cli", "Gemini CLI", "~/.gemini/settings.json", "https://geminicli.com/docs/tools/mcp-server.md", {
       httpUrl: url,
     }),
     inFile(
       "devin-desktop",
       "Devin Desktop",
-      "its mcp_config.json",
-      "https://docs.devin.ai/desktop/devin-local/customizations.md",
+      fileAt("~/.config/devin/mcp_config.json", "%APPDATA%\\devin\\mcp_config.json"),
+      "https://docs.devin.ai/cli/extensibility/mcp/configuration.md",
       { url, transport: "http" },
     ),
-    inFile("zed", "Zed", "Zed's settings.json", "https://zed.dev/docs/ai/mcp", { url }, { keys: ["context_servers"] }),
     inFile(
-      "opencode",
-      "OpenCode",
-      "~/.config/opencode/opencode.json",
-      "https://opencode.ai/docs/mcp-servers/",
-      { type: "remote", url },
-      { keys: ["mcp", "servers"] },
+      "zed",
+      "Zed",
+      fileAt("~/.config/zed/settings.json", "%APPDATA%\\Zed\\settings.json"),
+      "https://zed.dev/docs/ai/mcp",
+      { url },
+      { keys: ["context_servers"] },
     ),
+    {
+      id: "opencode",
+      title: "OpenCode",
+      steps: [
+        {
+          text: "Add it.",
+          copy: { label: "Command", code: `opencode mcp add paperboat --global --url ${url}` },
+        },
+        { text: "Run /mcps in OpenCode, select paperboat and sign in." },
+      ],
+      local: "pb mcp install opencode",
+      docs: "https://opencode.ai/docs/mcp-servers/",
+    },
     inFile(
       "kilo",
       "Kilo Code",
@@ -397,11 +345,14 @@ export function setups(url: string): Setup[] {
       { keys: ["mcp"] },
     ),
     {
-      ...inFile("cline", "Cline", "Cline's MCP settings", "https://docs.cline.bot/mcp/mcp-overview.md", {
-        type: "streamableHttp",
-        url,
-      }),
-      localNote: "For Cline CLI. In an editor, add pb mcp in Cline's MCP Servers panel.",
+      ...inFile(
+        "cline",
+        "Cline",
+        "~/.cline/data/settings/cline_mcp_settings.json, or Cline’s MCP settings",
+        "https://docs.cline.bot/mcp/mcp-overview.md",
+        { type: "streamableHttp", url },
+      ),
+      localNote: "For Cline CLI. In an editor, add pb mcp in Cline’s MCP Servers panel.",
     },
     inFile("kiro", "Kiro", "~/.kiro/settings/mcp.json", "https://kiro.dev/docs/mcp/configuration/"),
     inFile(
@@ -409,13 +360,17 @@ export function setups(url: string): Setup[] {
       "Junie",
       "~/.junie/mcp/mcp.json",
       "https://junie.jetbrains.com/docs/junie-cli-mcp-configuration.html",
+      undefined,
+      { note: "Then run /mcp authorize paperboat." },
     ),
     {
       id: "goose",
       title: "Goose",
       steps: [
         {
-          text: "Add this under extensions in Goose's config.yaml.",
+          text: `Add this under extensions in ${
+            windows === true ? "%APPDATA%\\Block\\goose\\config\\config.yaml" : "~/.config/goose/config.yaml"
+          }.`,
           copy: {
             label: "Settings",
             code: `  paperboat:\n    name: Paperboat\n    enabled: true\n    type: streamable_http\n    uri: ${url}\n    timeout: 300`,
@@ -423,7 +378,6 @@ export function setups(url: string): Setup[] {
         },
       ],
       local: "pb mcp install goose",
-      note: signsIn,
       docs: "https://goose-docs.ai/docs/getting-started/using-extensions",
     },
     inFile(
@@ -435,10 +389,14 @@ export function setups(url: string): Setup[] {
       { keys: ["amp.mcpServers"] },
     ),
     inFile("warp", "Warp", "~/.warp/.mcp.json", "https://docs.warp.dev/agents/capabilities/mcp.md"),
-    inFile("droid", "Factory Droid", "~/.factory/mcp.json", "https://docs.factory.com/harness/mcp.md", {
-      type: "http",
-      url,
-    }),
+    inFile(
+      "droid",
+      "Factory Droid",
+      "~/.factory/mcp.json",
+      "https://docs.factory.com/harness/mcp.md",
+      { type: "http", url },
+      { note: "Then run droid mcp auth (or /mcp)." },
+    ),
     {
       id: "grok",
       title: "Grok Build CLI",
@@ -468,17 +426,11 @@ export function setups(url: string): Setup[] {
         note: "Then run /mcp-config login paperboat.",
       },
     ),
-    inFile(
-      "auggie",
-      "Auggie",
-      "~/.augment/settings.json",
-      "https://docs.augmentcode.com/cli/integrations.md",
-      { type: "http", ...bearer },
-      { note: token },
-    ),
-    inFile("lm-studio", "LM Studio", "~/.lmstudio/mcp.json", "https://lmstudio.ai/docs/app/mcp", bearer, {
-      note: token,
+    inFile("auggie", "Auggie", "~/.augment/settings.json", "https://docs.augmentcode.com/cli/integrations.md", {
+      type: "http",
+      ...bearer,
     }),
+    inFile("lm-studio", "LM Studio", "~/.lmstudio/mcp.json", "https://lmstudio.ai/docs/integrations/mcp-remote.md"),
     inFile(
       "visual-studio",
       "Visual Studio",
@@ -496,7 +448,7 @@ export function setups(url: string): Setup[] {
           copy: { label: "Settings", code: json({ mcpServers: { paperboat: { command: "pb", args: ["mcp"] } } }) },
         },
       ],
-      note: "If it can't find pb, give the full path.",
+      note: "If it can’t find pb, give the full path.",
       docs: "https://www.jetbrains.com/help/ai-assistant/mcp.html",
     },
     {
@@ -508,7 +460,7 @@ export function setups(url: string): Setup[] {
           copy: { label: "Settings", code: json({ mcpServers: { paperboat: { command: "pb", args: ["mcp"] } } }) },
         },
       ],
-      note: "If it can't find pb, give the full path.",
+      note: "If it can’t find pb, give the full path.",
       docs: "https://docs.trae.ai/ide/add-mcp-servers",
     },
     {
@@ -518,7 +470,26 @@ export function setups(url: string): Setup[] {
       note: "No browser? Send an API token as Bearer, with only what the agent needs.",
       local: "pb mcp",
       localNote: "Add this as its command.",
-      docs: "https://modelcontextprotocol.io/clients",
     },
   ]
 }
+
+// --- Names: after the setups, whose titles they take ---
+
+/** "Claude Code (paperboat)", "claude-code" and "claude_code" are one app. */
+const nameKey = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/\s*\([^)]*\)$/, "")
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replace(/(-mcp)?-client$/, "")
+
+/** The apps in `setups` by their id and title, and by the other names they give themselves. */
+const appTitles = new Map([
+  ...setups("")
+    .filter((setup) => setup.id !== "other")
+    .flatMap((setup) => [[setup.id, setup.title] as const, [nameKey(setup.title), setup.title] as const]),
+  ["claude-ai", "Claude"],
+  ["cursor-vscode", "Grok Build"],
+  ["visual-studio-code", "VS Code"],
+])

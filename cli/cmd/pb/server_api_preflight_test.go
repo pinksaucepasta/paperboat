@@ -28,12 +28,12 @@ func TestServerAPIPreflightRefusesTheConsole(t *testing.T) {
 	if !strings.HasPrefix(console.URL, "https://") {
 		t.Fatal(console.URL)
 	}
-	if err := checkServerIsAPI(context.Background(), console.Client(), console.URL); err == nil || !strings.Contains(err.Error(), "--server") || !strings.Contains(err.Error(), "HTTP 200") {
+	if err := checkServerIsAPI(context.Background(), console.Client(), console.URL); err == nil || !strings.Contains(err.Error(), "--server") || !strings.Contains(err.Error(), "Paperboat API server") {
 		t.Fatalf("console URL accepted: %v", err)
 	}
 	notFound := httptest.NewServer(http.NotFoundHandler())
 	defer notFound.Close()
-	if err := checkServerIsAPI(context.Background(), notFound.Client(), notFound.URL); err == nil || !strings.Contains(err.Error(), "HTTP 404") {
+	if err := checkServerIsAPI(context.Background(), notFound.Client(), notFound.URL); err == nil || !strings.Contains(err.Error(), "Paperboat API server") {
 		t.Fatalf("a server without client configuration accepted: %v", err)
 	}
 	forbidden := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))
@@ -126,7 +126,7 @@ func TestInstallChecksTheServerBeforeInstalling(t *testing.T) {
 	command.SetOut(&bytes.Buffer{})
 	command.SetErr(&bytes.Buffer{})
 	command.SetArgs([]string{"--server", console.URL})
-	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "HTTP 200") {
+	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "Paperboat API server") {
 		t.Fatalf("install with the console URL: %v", err)
 	}
 	if touched {

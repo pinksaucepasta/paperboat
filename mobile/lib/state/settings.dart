@@ -102,7 +102,7 @@ class Settings extends ChangeNotifier {
   ThemeMode get themeMode => _themeMode;
   double get fontSize => _fontSize;
 
-  /// True when the person chose the wallpaper colours (Material You, Android 12+) over Paperboat's blue.
+  /// True when the person chose the wallpaper colors (Material You, Android 12+) over Paperboat's blue.
   bool get dynamicColor => _dynamicColor;
   bool get haptics => _haptics;
 

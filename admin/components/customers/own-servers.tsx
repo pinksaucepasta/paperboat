@@ -78,7 +78,7 @@ export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
                   <AnnouncementDialog
                     {...c}
                     start={{
-                      title: `Please update your node ${i.name || i.endpoint_host}`,
+                      title: `Update your node ${i.name || i.endpoint_host}`,
                       body: `It runs ${i.version || "an old version"}${i.update_available ? `, ${i.update_available} is out` : ""}. Update it from its region’s page under Network.`,
                       link_url: "/network/regions",
                       audience_kind: scope === "team" ? "team" : "user",

@@ -158,7 +158,7 @@ function describe(service: Service): string {
   return `${service.target} near ${service.machine_alias}`
 }
 
-/** The service by name, then its computer and phone IPs. */
+/** The service by name, then its computer and app IPs. */
 function Address({
   address,
   url,
@@ -194,7 +194,7 @@ function Address({
           </div>
         )}
         {address && <Ip name="Computer IP" tip={addressTips.computer} value={address} />}
-        {phone && <Ip name="Phone IP" tip={addressTips.phone} value={phone} />}
+        {phone && <Ip name="App IP" tip={addressTips.phone} value={phone} />}
       </dl>
     </PanelSection>
   )
@@ -326,8 +326,8 @@ function Ports({ service }: { service: Service }) {
             autoComplete="off"
             className="h-8 max-w-52 font-mono"
           />
-          <Button type="submit" variant="outline" size="lg" disabled={!added || change.isPending}>
-            Add port
+          <Button type="submit" size="lg" disabled={!added || change.isPending}>
+            {change.isPending ? "Adding…" : "Add port"}
           </Button>
         </form>
       )}

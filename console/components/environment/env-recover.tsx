@@ -56,6 +56,7 @@ export function EnvRecover({ onCancel }: { onCancel: () => void }) {
       ) : (
         <PasswordForm
           submitLabel="Continue"
+          pendingLabel="Continuing…"
           pending={check.isPending}
           error={check.error}
           ready={code.trim() !== ""}

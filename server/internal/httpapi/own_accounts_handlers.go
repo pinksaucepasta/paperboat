@@ -92,7 +92,7 @@ func writeSignInError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, auth.ErrUnauthenticated):
 		write(401, "unauthenticated", "Authentication is required.")
 	case errors.Is(err, auth.ErrCSRF):
-		write(403, "csrf_failed", "CSRF validation failed.")
+		write(403, "csrf_failed", "This page is out of date. Reload it and try again.")
 	case errors.Is(err, auth.ErrAccountBanned), errors.Is(err, auth.ErrIPBlocked), errors.Is(err, emailpolicy.ErrInvalid):
 		writeSignInFailure(w, r, err)
 	case errors.As(err, &known):
@@ -115,7 +115,7 @@ func teamInvitationRefused(w http.ResponseWriter, r *http.Request, err error) bo
 	case errors.Is(err, teams.ErrConflict):
 		writeError(w, r, 409, "conflict", "This person is in the team already, or the name is taken.")
 	case errors.Is(err, teams.ErrSuspended):
-		writeError(w, r, 409, "team_suspended", "This team is suspended.")
+		writeError(w, r, 409, "team_suspended", teamSuspendedMessage)
 	case errors.Is(err, teams.ErrExpired), errors.Is(err, teams.ErrNotFound), errors.Is(err, teams.ErrForbidden):
 		writeError(w, r, 404, "link_invalid", "This invitation is not valid any more. Ask for a new one.")
 	case errors.Is(err, teams.ErrInvalid), errors.Is(err, teams.ErrReservedSlug):
@@ -153,7 +153,7 @@ func registerOwnAccounts(mux *http.ServeMux, opts Options) {
 	open := func(pattern string, run func(w http.ResponseWriter, r *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if from := r.Header.Values("Origin"); unsafeMethod(r.Method) && (len(from) != 1 || !slices.Contains(origins, from[0])) {
-				writeError(w, r, http.StatusForbidden, "origin_failed", "Browser origin validation failed.")
+				writeError(w, r, http.StatusForbidden, "origin_failed", "This request didn’t come from Paperboat. Open the console and try again.")
 				return
 			}
 			if err := run(w, r); err != nil {
@@ -175,6 +175,9 @@ func registerOwnAccounts(mux *http.ServeMux, opts Options) {
 	registerOwnAccountProviders(open, opts)
 	registerOwnAccountSettings(mine, opts)
 	registerOwnAccountAdmin(mux, opts)
+	if opts.GitHub != nil {
+		registerPanelGitHub(mux, opts)
+	}
 	mux.Handle("POST /v1/teams", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, createOwnTeam(opts)))))
 }
 

@@ -137,6 +137,8 @@ func (l leaseFacts) describe(view *TunnelView, domains []DomainView) {
 		}
 	case view.StableEndpoint == "":
 		lease.EndpointState = "custom_domain_not_ready"
+	case view.DesiredState == DesiredPaused:
+		lease.State = "paused"
 	case view.SummaryCode == "origin_unreachable": // the edges serve it, but the local app is not running
 		lease.State = "origin_unavailable"
 	case view.SummaryCode == "ready" && l.Served:

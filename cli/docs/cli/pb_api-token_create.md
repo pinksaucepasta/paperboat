@@ -16,7 +16,7 @@ deleting or giving away a team. recipes=change revokes recipes only; making,
 changing or rotating one needs you to sign in.
 The secret is printed once; store it right away.
 
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 ```
 pb api-token create <name> [flags]
@@ -40,15 +40,6 @@ pb api-token create <name> [flags]
       --permission stringToString   an area and level the token gets, such as logs=read (default [])
       --scope string                JSON list of {dst, allow, ports} entries that narrow the token
       --scope-file string           read the scope from a JSON file
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

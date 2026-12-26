@@ -51,7 +51,7 @@ func TestExecUnknownMachineSaysItWasNotFound(t *testing.T) {
 					t.Fatalf("outcome=%+v", event)
 				}
 			}
-			if !strings.Contains(text, "No machine has that name or ID") || !strings.Contains(text, "pb machine list") {
+			if !strings.Contains(text, "No machine is called no-such-machine") || !strings.Contains(text, "pb ls") {
 				t.Fatalf("unknown machine guidance missing: %q", text)
 			}
 			if descriptors.Load() != 0 {

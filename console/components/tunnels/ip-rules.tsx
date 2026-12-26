@@ -79,7 +79,7 @@ function RulesForm({ id, saved }: { id: string; saved: SavedRules }) {
       <Section
         title="IP rules"
         action={
-          <Button size="lg" variant="secondary" onClick={() => setEditing(true)}>
+          <Button size="lg" variant="outline" onClick={() => setEditing(true)}>
             Edit
           </Button>
         }
@@ -115,7 +115,7 @@ function RulesForm({ id, saved }: { id: string; saved: SavedRules }) {
         {!dirty && <Notes notes={saved.notes} />}
         {save.isError && (
           <FieldError>
-            <ErrorMessage error={save.error} message={save.error.message.replace(/^ip rules invalid: /, "")} />
+            <ErrorMessage error={save.error} />
           </FieldError>
         )}
       </div>

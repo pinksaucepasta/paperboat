@@ -15,7 +15,7 @@ func TestWorkspaceUnavailableNamesTheWorkspace(t *testing.T) {
 		refusal := &api.APIError{Status: http.StatusForbidden, Code: code, Workspace: "team-not-mine"}
 		err := &api.WorkspaceAccessError{Workspace: "team-not-mine", Err: refusal}
 		got := commandFailureMessage(err, classifyCommandFailure(err))
-		if !strings.Contains(got, `"team-not-mine"`) || !strings.Contains(got, "pb switch personal") || strings.Contains(got, "permission") {
+		if !strings.Contains(got, `"team-not-mine"`) || !strings.Contains(got, "`pb switch` to list available workspaces") || strings.Contains(got, "permission") {
 			t.Fatalf("%s: message %q does not name the workspace", code, got)
 		}
 	}

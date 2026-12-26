@@ -81,6 +81,7 @@ function NoticeDialog({
   title: string
   description: string
   submitLabel: string
+  pendingLabel: string
   trigger: (open: () => void) => React.ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -127,6 +128,7 @@ function SwitchOn() {
       title="Turn on maintenance?"
       description="Every request of users, computers and tunnels is refused until you switch it off."
       submitLabel="Turn on"
+      pendingLabel="Turning on…"
       // The server has no name of its own; the address of its panel is what tells one server from another.
       confirmName={typeof window === "undefined" ? undefined : window.location.hostname}
       trigger={(open) => (
@@ -145,6 +147,7 @@ function Change({ status }: { status: Status }) {
       title="Change the maintenance notice"
       description="Maintenance stays on. People see the new text and time."
       submitLabel="Save"
+      pendingLabel="Saving…"
       trigger={(open) => (
         <Button variant="outline" size="lg" onClick={open}>
           Change
@@ -161,11 +164,12 @@ function SwitchOff() {
       description="Users, computers and tunnels work again. Computers come back over a few minutes."
       target="maintenance"
       reason
-      submitLabel="Switch off"
+      submitLabel="Turn off"
+      pendingLabel="Turning off…"
       run={(h) => put(h, { on: false })}
       trigger={(open) => (
         <Button size="lg" onClick={open}>
-          Switch off
+          Turn off
         </Button>
       )}
     />

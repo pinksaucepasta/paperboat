@@ -13,7 +13,7 @@ The setting is saved first. The command then waits up to 5 seconds for the machi
 that it applied it and says either "applied" or "saved; application is pending" (for example
 while the machine is offline).
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb machine availability <machine> [flags]
@@ -32,15 +32,6 @@ pb machine availability <machine> [flags]
   -h, --help          help for availability
       --json          print JSON
       --mode string   availability mode: allow-sleep or keep-awake
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

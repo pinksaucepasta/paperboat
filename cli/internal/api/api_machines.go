@@ -70,8 +70,8 @@ type UserMachine struct {
 	SSHUser       string       `json:"-"`
 	SSHPort       uint16       `json:"-"`
 	SSHHostKeys   []string     `json:"-"`
-	// Phone is set on a phone, and only there: a signed-in Paperboat app, which receives files and hosts nothing.
-	Phone *Phone `json:"phone,omitempty"`
+	// Phone is set on a machine running the Paperboat app, and only there.
+	Phone *Phone `json:"app,omitempty"`
 }
 
 // Phone is what a phone says it runs on and what waits for it on the account's machines.

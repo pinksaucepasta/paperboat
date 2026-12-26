@@ -195,12 +195,12 @@ func supportLookup(service *supportreport.Service, uploads supportUploadLookup, 
 		}
 		ref := r.PathValue("reference")
 		if !supportreport.ValidReference(ref) {
-			writeError(w, r, 400, "invalid_support_reference", "Use the complete PB support reference.")
+			writeError(w, r, 400, "invalid_support_reference", "Paste the full reference, starting with support_.")
 			return
 		}
 		records, err := service.Lookup(r.Context(), p.User.ID, owner, ref, operator)
 		if errors.Is(err, supportreport.ErrInvalid) {
-			writeError(w, r, 400, "invalid_support_lookup", "Use a valid support reference and account identifier.")
+			writeError(w, r, 400, "invalid_support_lookup", "Paste a valid support reference and account ID.")
 			return
 		}
 		if err != nil {

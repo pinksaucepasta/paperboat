@@ -155,9 +155,10 @@ func TestUninstallCommandLineWiring(t *testing.T) {
 			removeLogs: func(context.Context, io.Writer) error { return nil },
 		}
 	}
-	defer func(r func() bool, e func() uninstallEnv, c func() io.Reader) {
-		isRoot, uninstallEnvFor, confirmInput = r, e, c
-	}(isRoot, uninstallEnvFor, confirmInput)
+	defer func(r func() bool, e func() uninstallEnv, c func() io.Reader, s func() bool) {
+		isRoot, uninstallEnvFor, confirmInput, serverHere = r, e, c, s
+	}(isRoot, uninstallEnvFor, confirmInput, serverHere)
+	serverHere = func() bool { return false }
 	for name, test := range map[string]struct {
 		args        []string
 		wantRemoved int
@@ -183,7 +184,7 @@ func TestUninstallCommandLineWiring(t *testing.T) {
 		}
 		isRoot, uninstallEnvFor = func() bool { return true }, func() uninstallEnv { return newEnv(&removed, test.removeErr) }
 		var out strings.Builder
-		err := uninstall(t.Context(), test.args, &out)
+		err := run(t.Context(), append([]string{"uninstall"}, test.args...), &out)
 		if (test.wantErr == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), test.wantErr)) || removed != test.wantRemoved || !strings.Contains(out.String(), test.wantOutput) {
 			t.Errorf("%s: err %v removed %d output %q", name, err, removed, out.String())
 		}
@@ -194,13 +195,86 @@ func TestUninstallCommandLineWiring(t *testing.T) {
 	elevate = func(_ context.Context, args []string, _ io.Writer) error { elevatedArgs = args; return nil }
 	isRoot = func() bool { return false }
 	uninstallEnvFor = func() uninstallEnv { t.Fatal("a non-root run touched the host"); return uninstallEnv{} }
-	if err := uninstall(t.Context(), []string{"--remove-data", "--yes"}, io.Discard); err != nil || strings.Join(elevatedArgs, " ") != "uninstall --remove-data --yes" {
+	if err := run(t.Context(), []string{"uninstall", "--remove-data", "--yes"}, io.Discard); err != nil || strings.Join(elevatedArgs, " ") != "uninstall --remove-data --yes" {
 		t.Fatalf("err %v re-exec args %q", err, elevatedArgs)
 	}
 	// The default wiring points at the real host paths and the real elevation, with nothing missing.
 	env := defaultUninstallEnv()
-	if env.systemctl == nil || env.run == nil || env.teardown == nil || env.removeLogs == nil || env.removeLocal == nil || env.unitDir != systemUnitDir ||
+	if env.systemctl == nil || env.run == nil || env.teardown == nil || env.removeLogs == nil || env.removeLocal == nil || env.removeManuals == nil || env.unitDir != systemUnitDir ||
 		env.runtimeDir != systemdRuntimeDir || env.binaries != defaultBinaries || env.binary != "/usr/local/bin/pbh" || env.paths != defaultHostPaths(defaultState) {
 		t.Fatalf("default env %+v", env)
+	}
+}
+
+// On a machine that runs the server, uninstall asks before stopping the
+// whole Paperboat, names how to remove only the node, and without a
+// terminal needs --yes. A node-only machine is never asked.
+func TestUninstallAsksOnAServerMachine(t *testing.T) {
+	root := t.TempDir()
+	removed := 0
+	f := newFakeHost(t, "60000 65535")
+	defer func(r func() bool, e func() uninstallEnv, c func() io.Reader, s, si func() bool) {
+		isRoot, uninstallEnvFor, confirmInput, serverHere, serverInstalledHere = r, e, c, s, si
+	}(isRoot, uninstallEnvFor, confirmInput, serverHere, serverInstalledHere)
+	serverInstalledHere = func() bool { return true }
+	isRoot = func() bool { return true }
+	uninstallEnvFor = func() uninstallEnv {
+		return uninstallEnv{
+			systemctl: func(context.Context, string, ...string) (string, error) { return "", nil }, run: f.run,
+			unitDir: filepath.Join(root, "units"), runtimeDir: filepath.Join(root, "no-systemd"), paths: f.paths,
+			binaries: filepath.Join(root, "lib"), binary: filepath.Join(root, "pbh"),
+			teardown: func(context.Context) error { return nil }, removeLocal: func() error { removed++; return nil },
+			removeLogs: func(context.Context, io.Writer) error { return nil },
+		}
+	}
+	const question = "This machine runs your Paperboat server, not only a node. Uninstalling stops it for everyone. Continue?"
+	const way = "take node out of PAPERBOAT_PARTS in /etc/paperboat/paperboat.env and run pbh apply"
+
+	// Told no on a terminal: the question and the way out are printed, nothing is removed.
+	serverHere = func() bool { return true }
+	confirmInput = func() io.Reader { return strings.NewReader("\n") }
+	var out strings.Builder
+	if err := uninstall(t.Context(), false, false, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), question) || !strings.Contains(out.String(), way) || !strings.Contains(out.String(), "Nothing changed.") {
+		t.Fatalf("refusal: %q", out.String())
+	}
+
+	// Without a terminal it needs --yes, and says the same way out.
+	confirmInput = func() io.Reader { return nil }
+	out.Reset()
+	if err := uninstall(t.Context(), false, false, &out); err == nil || !strings.Contains(err.Error(), "--yes") || !strings.Contains(err.Error(), way) {
+		t.Fatalf("no terminal: %v", err)
+	}
+
+	// Told yes: the uninstall runs, keeping the local data.
+	confirmInput = func() io.Reader { return strings.NewReader("y\n") }
+	out.Reset()
+	if err := uninstall(t.Context(), false, false, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), question) || !strings.Contains(out.String(), "retained for reinstall") {
+		t.Fatalf("told yes: %q", out.String())
+	}
+
+	// --yes answers without a terminal, with no question.
+	confirmInput = func() io.Reader { return nil }
+	out.Reset()
+	if err := uninstall(t.Context(), false, true, &out); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), question) {
+		t.Fatalf("--yes still asked: %q", out.String())
+	}
+
+	// A machine with only a node is never asked.
+	serverHere = func() bool { return false }
+	out.Reset()
+	if err := uninstall(t.Context(), false, false, &out); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), question) || !strings.Contains(out.String(), "retained for reinstall") {
+		t.Fatalf("node-only machine: %q", out.String())
 	}
 }

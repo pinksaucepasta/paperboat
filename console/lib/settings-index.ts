@@ -37,7 +37,7 @@ export const settingsIndex: SettingEntry[] = [
     title: "Where you’re signed in",
     page: "Account",
     href: "/account#where-you-re-signed-in",
-    words: "signed-in devices sessions phones computers cli sign out",
+    words: "signed-in devices sessions app machines computers cli sign out",
   },
   { title: "Delete account", page: "Account", href: "/account/delete", words: "close remove" },
 
@@ -144,6 +144,5 @@ export const settingsIndex: SettingEntry[] = [
     href: "/config#team-repositories",
     words: "github connect",
     team: true,
-    feature: "github",
   },
 ]

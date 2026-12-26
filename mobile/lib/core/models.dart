@@ -17,6 +17,11 @@ int asInt(Object? value, [int fallback = 0]) =>
 String? asText(Object? value) =>
     value is String && value.isNotEmpty ? value : null;
 
+List<String> asTags(Object? value) => [
+  for (final t in value is List ? value : const [])
+    if (t is String && t.isNotEmpty) t,
+];
+
 T _named<T extends Enum>(List<T> values, Object? name, T fallback) {
   for (final v in values) {
     if (v.name == name) return v;
@@ -266,10 +271,7 @@ class Machine {
     version: asText(j['version']),
     workspaceRoot: asText(j['workspaceRoot']),
     enrolledAt: DateTime.tryParse(asText(j['enrolledAt']) ?? ''),
-    tags: [
-      for (final t in j['tags'] is List ? j['tags'] as List : const [])
-        if (t is String && t.isNotEmpty) t,
-    ],
+    tags: asTags(j['tags']),
     phone: j['phone'] is Map ? PhoneInfo.fromJson(asJson(j['phone'])) : null,
   );
 
@@ -561,6 +563,7 @@ class TunnelLink {
     this.machineId = '',
     this.access = '',
     this.endsAt,
+    this.pausedByPlan = false,
   });
 
   factory TunnelLink.fromJson(Json j) => TunnelLink(
@@ -573,6 +576,7 @@ class TunnelLink {
     machineId: asText(j['machineId']) ?? '',
     access: asText(j['access']) ?? '',
     endsAt: DateTime.tryParse(asText(j['endsAt']) ?? ''),
+    pausedByPlan: j['pausedByPlan'] == true,
   );
 
   final String id;
@@ -596,6 +600,9 @@ class TunnelLink {
 
   /// When it ends by itself; null when it lasts until it is deleted or stopped.
   final DateTime? endsAt;
+
+  /// The Free plan's limit paused it, not a person.
+  final bool pausedByPlan;
 }
 
 /// One page of a list with the server's total. [next] is where the following page starts (an offset or a cursor, as the

@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"bytes"
-	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,7 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -86,8 +84,7 @@ func newMCPFixture(t *testing.T, tune func(*config.Config)) *mcpFixture {
 	f.resource = MCPResource(f.cfg)
 	writer := audit.NewWriter(store)
 	f.revoker = &recordingRevoker{}
-	f.authorizer = &mcpauth.Authorizer{DB: store, Audit: writer, Revoker: f.revoker, MaxAge: f.cfg.MCP.MaxAuthorizationAge,
-		ApprovalTTL: f.cfg.MCP.ApprovalTTL, MaxPendingApprovals: f.cfg.MCP.MaxPendingApprovals}
+	f.authorizer = &mcpauth.Authorizer{DB: store, Audit: writer, Revoker: f.revoker, MaxAge: f.cfg.MCP.MaxAuthorizationAge}
 	f.tokens = apitokens.New(store, writer, f.cfg.APITokens, "test-encryption-key-0123456789abcdef")
 	const sessionKey = "test-mcp-session-key"
 	router := NewRouter(Options{Config: f.cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -201,17 +198,6 @@ func (f *mcpFixture) events(action string) []activity.Event {
 		}
 	}
 	return out
-}
-
-var approvalLink = regexp.MustCompile(`https://console\.example\.test/settings/agents/approvals/(mcpappr_[0-9a-f-]+)`)
-
-func (f *mcpFixture) approvalID(text string) string {
-	f.t.Helper()
-	m := approvalLink.FindStringSubmatch(text)
-	if m == nil {
-		f.t.Fatalf("no approval link in %q", text)
-	}
-	return m[1]
 }
 
 // availability is the mode the machine was last asked for, "" when never.
@@ -340,118 +326,31 @@ func (f *mcpFixture) exists(query string, args ...any) bool {
 	return err == nil
 }
 
-// A risky call returns a link instead of running; the person approves that exact call in the console; the same call then
-// runs once. Other arguments, a used, denied, expired or too many approvals are not covered or refused.
-func TestHostedMCPRiskyCallsNeedThePersonsApproval(t *testing.T) {
-	f := newMCPFixture(t, func(cfg *config.Config) { cfg.MCP.MaxPendingApprovals = 2 })
+// A toolset the person allowed is their yes: its calls run at once, also those that remove something. It never reaches
+// what the person cannot: another account's machine, or a team where they are a plain member.
+func TestHostedMCPCallsRunWithinTheToolsetAndThePersonsRights(t *testing.T) {
+	f := newMCPFixture(t, nil)
 	session := f.connect(f.mcpToken, "Test Agent")
-	f.toolsets("machines")
-	args := map[string]any{"machine": "mcp-host"}
-
-	isError, text := f.call(session, "machine_revoke", args)
-	if !isError || f.machineState() != "online" || !strings.Contains(text, "exactly the same arguments") {
-		t.Fatalf("risky call without approval = %v %q (machine %s)", isError, text, f.machineState())
-	}
-	id := f.approvalID(text)
-	if _, text2 := f.call(session, "machine_revoke", args); f.approvalID(text2) != id {
-		t.Fatalf("the same call asked for a second approval: %q", text2)
-	}
-
-	// The person sees what they approve; the agent's credentials cannot approve, deny or read it.
-	status, out := f.api(http.MethodGet, "/v1/mcp-approvals/"+id, "", true, "")
-	approval, _ := out["data"].(map[string]any)["approval"].(map[string]any)
-	if status != 200 || approval["tool"] != "machine_revoke" || approval["state"] != "pending" || approval["mcp_client_id"] != f.claims["sid"] || !strings.Contains(fmt.Sprint(approval["question"]), `Remove the machine "mcp-host" from`) ||
-		approval["arguments"].(map[string]any)["machine"] != "mcp-host" {
-		t.Fatalf("approval = %d %v", status, out)
-	}
-	for name, bearer := range map[string]string{"MCP token": f.mcpToken, "CLI token": f.cliToken, "nothing": ""} {
-		for _, action := range []string{"approve", "deny"} {
-			if status, _ := f.api(http.MethodPost, "/v1/mcp-approvals/"+id+"/"+action, "", false, bearer); status != http.StatusUnauthorized && status != http.StatusForbidden {
-				t.Errorf("%s with %s = %d, want a refusal", action, name, status)
-			}
-		}
-		if status, _ := f.api(http.MethodGet, "/v1/mcp-approvals/"+id, "", false, bearer); status != http.StatusUnauthorized && status != http.StatusForbidden {
-			t.Errorf("GET approval with %s = %d, want a refusal", name, status)
-		}
-	}
-	if isError, _ = f.call(session, "machine_revoke", args); !isError || f.machineState() != "online" {
-		t.Fatal("a refused approval attempt let the call run")
-	}
-	// Another account cannot see or decide it.
 	other := f.otherAccount()
-	if status, _ := other.api(http.MethodPost, "/v1/mcp-approvals/"+id+"/approve", "", true, ""); status != http.StatusNotFound {
-		t.Fatalf("another account's approve = %d, want 404", status)
-	}
+	foreign, team := "mcp_foreign_"+f.suffix, "mcp-foreign-team-"+f.suffix
+	f.exec(`INSERT INTO control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, foreign, other.user)
+	f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'foreign-host','linux','amd64','/workspace','online','occupied',true,1)`, foreign, other.user)
+	f.exec(`INSERT INTO teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, other.user)
+	f.exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, other.user, f.user)
 
-	if status, out = f.api(http.MethodPost, "/v1/mcp-approvals/"+id+"/approve", "", true, ""); status != 200 {
-		t.Fatalf("approve = %d %v", status, out)
+	revoke := map[string]any{"machine": "mcp-host"}
+	if isError, text := f.call(session, "machine_revoke", revoke); !isError || !strings.Contains(text, `"machines"`) || f.machineState() != "online" {
+		t.Fatalf("removing a machine without the toolset = %v %q (machine %s)", isError, text, f.machineState())
 	}
-	// An agent that can open the link shows the same words in its own window, with the name of what it gave an ID for.
-	shown := ""
-	opener, err := mcp.NewClient(&mcp.Implementation{Name: "Test Agent", Version: "1"}, &mcp.ClientOptions{
-		Capabilities: &mcp.ClientCapabilities{Elicitation: &mcp.ElicitationCapabilities{URL: &mcp.URLElicitationCapabilities{}}},
-		ElicitationHandler: func(_ context.Context, r *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
-			shown = r.Params.Message
-			return &mcp.ElicitResult{Action: "decline"}, nil
-		},
-	}).Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: f.server.URL + mcpPath, HTTPClient: &http.Client{Transport: bearerTransport{f.mcpToken}}, MaxRetries: -1}, nil)
-	if err != nil {
-		t.Fatal(err)
+	f.toolsets("machines", "team")
+	if isError, text := f.call(session, "machine_revoke", map[string]any{"machine": foreign}); !isError || !f.exists(`SELECT 1 FROM user_machines WHERE id=$1 AND state='online'`, foreign) {
+		t.Fatalf("removing another account's machine = %v %q", isError, text)
 	}
-	defer opener.Close()
-	named := `Remove the machine "mcp-host" (` + f.machine + `) from`
-	if _, text = f.call(opener, "machine_revoke", map[string]any{"machine": f.machine}); !strings.Contains(shown, named) {
-		t.Fatalf("the agent's window shows %q (%s), want %q", shown, text, named)
+	if isError, text := f.call(session, "team_invite", map[string]any{"team": team, "email": "new_" + f.suffix + "@example.test"}); !isError || f.exists(`SELECT 1 FROM team_invitations WHERE team_id=$1`, team) {
+		t.Fatalf("a plain member's agent inviting = %v %q", isError, text)
 	}
-	if _, out = f.api(http.MethodGet, "/v1/mcp-approvals/"+f.approvalID(text), "", true, ""); !strings.Contains(fmt.Sprint(out["data"].(map[string]any)["approval"].(map[string]any)["question"]), named) {
-		t.Fatalf("the console shows %v, want %q", out, named)
-	}
-	if status, _ = f.api(http.MethodPost, "/v1/mcp-approvals/"+id+"/approve", "", true, ""); status != http.StatusConflict {
-		t.Fatalf("approving twice = %d, want 409", status)
-	}
-	// Other arguments are not covered: the id of the machine is another call than its name.
-	if isError, text = f.call(session, "machine_revoke", map[string]any{"machine": f.machine}); !isError || f.approvalID(text) == id || f.machineState() != "online" {
-		t.Fatalf("a call with other arguments ran or reused the approval: %v %q", isError, text)
-	}
-	// The approved call runs, once.
-	if isError, text = f.call(session, "machine_revoke", args); isError || f.machineState() == "online" {
-		t.Fatalf("approved call = %v %q (machine %s)", isError, text, f.machineState())
-	}
-	f.exec(`UPDATE user_machines SET state='online' WHERE id=$1`, f.machine)
-	if isError, text = f.call(session, "machine_revoke", args); !isError || f.approvalID(text) == id || f.machineState() != "online" {
-		t.Fatalf("reuse of a used approval = %v %q (machine %s)", isError, text, f.machineState())
-	}
-
-	// Two approvals are waiting now (the other arguments, and the reuse): the account is at its limit.
-	if isError, text = f.call(session, "machine_revoke", map[string]any{"machine": "mcp-host", "workspace": "personal"}); !isError || !strings.Contains(text, "waiting for the person's approval") || strings.Contains(text, "approvals/") {
-		t.Fatalf("call over the pending approvals limit = %v %q", isError, text)
-	}
-
-	// A denied call stays refused for the approval's lifetime, however often it is repeated.
-	reuse := f.approvalID(func() string { _, t2 := f.call(session, "machine_revoke", args); return t2 }())
-	if status, out = f.api(http.MethodPost, "/v1/mcp-approvals/"+reuse+"/deny", "", true, ""); status != 200 {
-		t.Fatalf("deny = %d %v", status, out)
-	}
-	for range 2 {
-		if isError, text = f.call(session, "machine_revoke", args); !isError || !strings.Contains(text, "denied") || strings.Contains(text, "approvals/") || f.machineState() != "online" {
-			t.Fatalf("denied call = %v %q", isError, text)
-		}
-	}
-
-	// An approval ends when its time is up, approved or not.
-	f.exec(`UPDATE paperboat.mcp_approvals SET state='approved', expires_at=now()-interval '1 second' WHERE id=$1`, reuse)
-	if isError, text = f.call(session, "machine_revoke", args); !isError || f.machineState() != "online" || f.approvalID(text) == reuse {
-		t.Fatalf("expired approval = %v %q", isError, text)
-	}
-	if status, out = f.api(http.MethodGet, "/v1/mcp-approvals/"+reuse, "", true, ""); status != 200 || out["data"].(map[string]any)["approval"].(map[string]any)["state"] != "expired" {
-		t.Fatalf("expired approval read = %d %v", status, out)
-	}
-
-	// Every step is in the activity, once, by name.
-	for action, count := range map[string]int{"agent_approval.requested": 4, "agent_approval.approved": 1, "agent_approval.denied": 1, "agent_approval.used": 1, "agent_approval.expired": 1} {
-		if got := len(f.events(action)); got != count {
-			t.Errorf("%s events = %d, want %d", action, got, count)
-		}
+	if isError, text := f.call(session, "machine_revoke", revoke); isError || f.machineState() == "online" {
+		t.Fatalf("an allowed call = %v %q (machine %s)", isError, text, f.machineState())
 	}
 	for _, e := range f.activity() {
 		if raw, _ := json.Marshal(e); strings.Contains(string(raw), "mcp-host") {
@@ -564,7 +463,7 @@ func TestLocalMCPToolCallsAreReported(t *testing.T) {
 		status, _ := f.api(http.MethodPost, "/v1/mcp-tool-calls", body, false, bearer)
 		return status
 	}
-	if status := post(`{"tool":"exec","client_name":"Claude Desktop","outcome":"denied","duration_ms":12}`, f.cliToken); status != http.StatusNoContent {
+	if status := post(`{"tool":"exec","client_name":"Claude Desktop","outcome":"error","duration_ms":12}`, f.cliToken); status != http.StatusNoContent {
 		t.Fatalf("report = %d, want 204", status)
 	}
 	// pb signed in with a token for one machine reports too, and says which terminal the call was about.
@@ -578,7 +477,7 @@ func TestLocalMCPToolCallsAreReported(t *testing.T) {
 	if status := post(`{"tool":"machine_list","outcome":"ok","duration_ms":0}`, f.cliToken); status != http.StatusNoContent {
 		t.Fatalf("report = %d, want 204", status)
 	}
-	for name, body := range map[string]string{"not a tool name": `{"tool":"rm -rf /","outcome":"ok","duration_ms":1}`, "bad outcome": `{"tool":"exec","outcome":"fine","duration_ms":1}`,
+	for name, body := range map[string]string{"not a tool name": `{"tool":"rm -rf /","outcome":"ok","duration_ms":1}`, "bad outcome": `{"tool":"exec","outcome":"denied","duration_ms":1}`,
 		"text as an ID":     `{"tool":"exec","outcome":"ok","duration_ms":1,"terminal_session_id":"rm -rf /"}`,
 		"negative duration": `{"tool":"exec","outcome":"ok","duration_ms":-1}`, "no duration": `{"tool":"exec","outcome":"ok"}`,
 		"extra field": `{"tool":"exec","outcome":"ok","duration_ms":1,"arguments":{"command":"secret"}}`, "long name": `{"tool":"exec","outcome":"ok","duration_ms":1,"client_name":"` + strings.Repeat("a", 129) + `"}`} {
@@ -596,9 +495,9 @@ func TestLocalMCPToolCallsAreReported(t *testing.T) {
 	if len(events) != 3 {
 		t.Fatalf("events = %+v", events)
 	}
-	denied := events[2]
-	if denied.Details["tool"] != "exec" || denied.Details["source"] != "local" || denied.Details["client_name"] != "Claude Desktop" || denied.Result != "denied" || denied.Details["duration_ms"] == nil {
-		t.Fatalf("local call event = %+v", denied)
+	failed := events[2]
+	if failed.Details["tool"] != "exec" || failed.Details["source"] != "local" || failed.Details["client_name"] != "Claude Desktop" || failed.Details["outcome"] != "error" || failed.Details["duration_ms"] == nil {
+		t.Fatalf("local call event = %+v", failed)
 	}
 	// Rate limited per account.
 	limited := newMCPFixture(t, func(cfg *config.Config) { cfg.RateLimits.MCPCallsPerMinute, cfg.RateLimits.MCPCallsBurst = 1, 1 })
@@ -620,6 +519,9 @@ func TestAgentEventsAreFiledUnderTheAgentsArea(t *testing.T) {
 	}
 	if len(f.events("agent.connected")) != 1 {
 		t.Fatal("the connect event is not in the agents area")
+	}
+	if name := f.events("agent.connected")[0].Details["client_name"]; name != "Test Agent" {
+		t.Fatalf("the connect event names the agent %v", name)
 	}
 	other := f.otherAccount()
 	if events := other.activity(); len(events) != 0 {
