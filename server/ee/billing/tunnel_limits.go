@@ -88,6 +88,32 @@ func (s *WorkspaceService) fitTunnels(ctx context.Context, tunnels *tunnelv1.SQL
 	})
 }
 
+// unpaidEnd is a personal workspace (w) whose Pro ended because its payment failed. That is one event with one notice:
+// noticeExpiredRenewal's, which says how many tunnels are paused too.
+const unpaidEnd = `w.provider_subscription_id IS NOT NULL AND w.state IN ('past_due','unpaid') AND w.renewal_grace_until<=now() AND w.renewal_grace_invoice_id<>''`
+
+// tunnelsPausedByFreeTx is how many tunnels of the account Free pauses, whether FitTunnels has got to them or not. It takes
+// the tunnel limit locks, so it comes before any lock on the workspace row.
+func tunnelsPausedByFreeTx(ctx context.Context, tx *db.Tx, account string) (int, error) {
+	now, ok, err := planlimits.LockTunnelLimitsTx(ctx, tx, account)
+	if err != nil || !ok {
+		return 0, err
+	}
+	moves, err := now.TunnelMovesTx(ctx, tx, planlimits.Free, "")
+	if err != nil {
+		return 0, err
+	}
+	n, err := planlimits.PausedTunnelsTx(ctx, tx, account)
+	for _, move := range moves {
+		if move.State == tunnelv1.DesiredPaused {
+			n++
+		} else {
+			n--
+		}
+	}
+	return n, err
+}
+
 // tunnelsFittedTx notes that the tunnels fit the limits and says in the bell how many are paused; one mail when some just were.
 func (s *WorkspaceService) tunnelsFittedTx(ctx context.Context, tx *db.Tx, account string) error {
 	now, ok, err := planlimits.LockTunnelLimitsTx(ctx, tx, account)
@@ -106,6 +132,12 @@ UPDATE billing_workspaces w SET tunnel_basis=w.tunnel_basis_next,tunnel_basis_ne
 	n, err := planlimits.PausedTunnelsTx(ctx, tx, account)
 	if err != nil || n == 0 {
 		return err
+	}
+	if !strings.HasPrefix(now.Fitted, "free") { // Pro just ended
+		var unpaid bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM billing_workspaces w WHERE w.user_id=$1 AND w.team_id IS NULL AND `+unpaidEnd+`)`, account).Scan(&unpaid); err != nil || unpaid {
+			return err
+		}
 	}
 	body := pausedText(n, strings.HasPrefix(now.Fitted, "pro"))
 	if err := announcements.SystemNoticeTx(ctx, tx, announcements.AudienceUser, account, key, "Tunnels paused", body, "/billing", nil); err != nil {
