@@ -2757,6 +2757,7 @@ forwarded_for
 forwarding
 forwarding_failed
 found
+four
 fragment
 frame
 frame_invalid
@@ -2864,7 +2865,6 @@ give
 given
 gives
 giving
-glitchtip
 global
 gnome
 go
@@ -5232,11 +5232,15 @@ paperboat_runtime_terminal_stage_nanoseconds_total
 paperboat_runtime_update_operations_total
 paperboat_runtime_update_rollbacks_total
 paperboat_runtime_watchdog_failures_total
+paperboat_sentry_api_base_url
+paperboat_sentry_api_token_file
 paperboat_sentry_dsn
 paperboat_sentry_dsn_file
 paperboat_sentry_enabled
 paperboat_sentry_environment
 paperboat_sentry_instance
+paperboat_sentry_organization
+paperboat_sentry_projects
 paperboat_sentry_region
 paperboat_sentry_release
 paperboat_server_certificate_expiry_horizon_seconds
@@ -7369,7 +7373,6 @@ slow_consumer
 slow_down
 slow_mbit
 slug
-slugs
 small
 smaller
 smallest
