@@ -593,7 +593,7 @@
         },
         "type": "array"
       },
-      "description": "Machine tags, used as tag:<name> in a rule's dst, each listing machines as machine:<alias>.",
+      "description": "Machine tags, used as tag:<name> in a rule's dst, each listing machines as machine:<alias> (in a personal workspace also apps, by name or ID).",
       "examples": [
         {
           "tag:ci": [

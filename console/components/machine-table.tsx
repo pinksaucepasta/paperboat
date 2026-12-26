@@ -263,13 +263,13 @@ function machineColumns({
               {machineOwner(machine, me) === "shared" && (
                 <span className="shrink-0 text-xs text-muted-foreground">Shared with you</span>
               )}
-              {/* Above the row's link overlay, so a tag filters instead of opening the machine. */}
-              <TagChips
-                tags={machine.tags}
-                className="relative z-10 hidden max-w-1/2 shrink-0 flex-nowrap overflow-hidden sm:inline-flex"
-              />
             </>
           )}
+          {/* Above the row's link overlay, so a tag filters instead of opening the machine. */}
+          <TagChips
+            tags={machine.tags}
+            className="relative z-10 hidden max-w-1/2 shrink-0 flex-nowrap overflow-hidden sm:inline-flex"
+          />
         </div>
       ),
     },

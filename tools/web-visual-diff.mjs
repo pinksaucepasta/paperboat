@@ -443,6 +443,8 @@ const lists = [
   ["machines-recipes", "/?tab=recipes"],
   ["machines-services", "/?tab=services"],
   ["machines-team", "/", undefined, false, "acme"],
+  ["machine-app", "/machines/m5"],
+  ["machine-app-tags", "/machines/m5", opened("Edit tags")],
   ["add-machine", "/", opened("Add machine")],
   ...[
     "",

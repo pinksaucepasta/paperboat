@@ -10,6 +10,7 @@ import { Detail } from "@/components/detail"
 import { DeviceIcon } from "@/components/device-icon"
 import { SendFilesButton } from "@/components/files/file-dialogs"
 import { Transfers } from "@/components/files/transfers"
+import { MachineTags } from "@/components/machine-tags"
 import { InfoTip } from "@/components/info-tip"
 import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
@@ -26,7 +27,8 @@ function Details({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * A phone's page, laid out like a computer's Overview with only what applies to a phone: its name (renamed in place),
+ * A phone's page, laid out like a computer's Overview with only what applies to a phone: its name (renamed in place)
+ * and tags,
  * Send files where a computer has New terminal, what it is and what waits for it, and removing it. A phone hosts
  * nothing, so it has no tabs.
  */
@@ -39,14 +41,16 @@ export function PhonePage({ phone }: { phone: PhoneMachine }) {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-6 md:px-8 md:py-8">
       <div className="flex flex-wrap items-start gap-4">
-        <div className="flex min-w-0 flex-1 basis-60 flex-col">
+        <div className="flex min-w-0 flex-1 basis-60 flex-col gap-2">
           <PhoneTitle phone={phone} />
+          <MachineTags machine={phone} />
         </div>
         <SendFilesButton phone={phone} />
       </div>
       <Details>
         <Detail label="Name">{phone.alias}</Detail>
         {owner && <Detail label="Owner">{owner}</Detail>}
+        {phone.tags && phone.tags.length > 0 && <Detail label="Tags">{phone.tags.join(", ")}</Detail>}
         {computerIp && (
           <Detail
             label="Computer IP"

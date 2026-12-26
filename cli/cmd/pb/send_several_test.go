@@ -34,8 +34,8 @@ func TestSendTargets(t *testing.T) {
 	_, _ = localDaemonReadinessTestConfig(t, true)
 	noFiles := severalMachine("m_nofiles", "viewer", "tag:ci")
 	noFiles.Permissions = []string{"terminal"}
-	phone := severalMachine("m_phone", "pixel")
-	phone.Phone = &api.Phone{}
+	phone := severalMachine("m_phone", "pixel", "tag:web")
+	phone.Phone, phone.SeatState = &api.Phone{}, "none"
 	machines := []api.UserMachine{
 		severalMachine("m_me", "me", "tag:ci", "tag:mine"), severalMachine("m_1", "ci-1", "tag:ci"), severalMachine("m_2", "both", "tag:ci", "tag:web", "tag:old"),
 		severalMachine("m_3", "web-1", "tag:web"), severalMachine("m_all", "all"), noFiles, phone,
@@ -53,7 +53,8 @@ func TestSendTargets(t *testing.T) {
 		name, refs, want, leftOut, fails string
 	}{
 		{name: "one tag, without this computer", refs: "tag:ci", want: "m_1 m_2", leftOut: "viewer"},
-		{name: "overlapping tags name a machine once", refs: "tag:ci tag:web", want: "m_1 m_2 m_3", leftOut: "viewer"},
+		{name: "overlapping tags name a machine once", refs: "tag:ci tag:web", want: "m_1 m_2 m_3 m_phone", leftOut: "viewer"},
+		{name: "a tag reaches the app that has it", refs: "tag:web", want: "m_2 m_3 m_phone"},
 		{name: "a plus asks for both tags", refs: "tag:ci+web", want: "m_2"},
 		{name: "all leaves out app machines, this computer and machines that take no files", refs: "all", want: "m_1 m_2 m_3 m_all"},
 		{name: "twice the same machine", refs: "ci-1 m_1 tag:ci", want: "m_1 m_2", leftOut: "viewer"},
