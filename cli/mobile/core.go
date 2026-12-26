@@ -159,7 +159,7 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 		}
 	}
 	lifetime, stop := context.WithCancel(context.Background())
-	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13}
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: rootsWith(androidUserCAs())}
 	c := &Core{
 		names:   new(sshnames.Checker),
 		dataDir: dataDir, slot: slot, issuer: issuer, buildIssuer: build, customServer: issuer != build, deviceName: strings.TrimSpace(deviceName),
