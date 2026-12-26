@@ -30,10 +30,7 @@ void main() {
     expect(find.text('Help and privacy'), findsOneWidget);
     expect(find.text('Permissions'), findsOneWidget);
     expect(find.text('Report a problem'), findsOneWidget);
-    expect(
-      find.text('Version 0.1.0 (1), privacy policy and licenses'),
-      findsOneWidget,
-    );
+    expect(find.text('Version 0.1.0'), findsOneWidget);
   });
 
   group('About', () {

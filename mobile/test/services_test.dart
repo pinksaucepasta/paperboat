@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/ui/exit_node.dart';
 import 'package:paperboat/ui/format.dart';
@@ -9,6 +10,7 @@ import 'fake_core.dart';
 import 'harness.dart';
 
 const _mac = '3c:5a:b4:12:9f:01';
+const _vpnOn = VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1'));
 
 const _printer = PublishedService(
   id: 's1',
@@ -148,6 +150,8 @@ void main() {
     expect(find.text('App IP copied'), findsOneWidget);
     await inSheet(tester, find.text(_mac));
     expect(find.text('Network card'), findsOneWidget);
+    core.emit(_vpnOn);
+    await settle(tester);
     await inSheet(tester, find.text('Open in browser'));
     await tester.tap(find.text('Open in browser'));
     await settle(tester);
@@ -312,6 +316,27 @@ void main() {
     await tester.tap(find.text('jellyfin'));
     await settle(tester);
     expect(copyRow('jellyfin.nas.example.test'), findsOneWidget);
+    // With the VPN off it says so and offers to turn it on, as the machine's Open in browser does.
+    await reach(
+      tester,
+      find.text('Turn on VPN'),
+      within: find.byType(BottomSheet),
+    );
+    expect(find.text('The VPN is off'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.ancestor(
+              of: find.text('Open in browser'),
+              matching: find.bySubtype<FilledButton>(),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
+    core.emit(_vpnOn);
+    await settle(tester);
+    expect(find.text('The VPN is off'), findsNothing);
     await reach(
       tester,
       find.text('Open in browser'),

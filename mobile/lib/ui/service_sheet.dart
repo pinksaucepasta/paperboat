@@ -10,6 +10,7 @@ import '../state/page_cache.dart';
 import '../theme/space.dart';
 import '../widgets/address_marks.dart';
 import '../widgets/copy.dart';
+import 'browser_sheet.dart';
 import 'exit_node.dart';
 import 'format.dart';
 import 'machine_info.dart';
@@ -227,7 +228,8 @@ List<Widget> _details(
       DetailField('On its network', p.target),
     if (p.ports.isNotEmpty) DetailField('Ports', p.ports.split(',').join(', ')),
     if (p.mac.isNotEmpty) DetailField('Network card', p.mac),
-    if (p.wakeable || p.opensInBrowser) _Actions(model: model, item: p),
+    if (p.wakeable || p.opensInBrowser)
+      _Actions(model: model, item: p, vpnOn: vpnOn),
     if (p.kind == 'subnet') ...[
       if (p.devices.isEmpty)
         const DetailField('Devices', 'No devices found yet.'),
@@ -246,10 +248,15 @@ List<Widget> _details(
 
 /// The end of the sheet: the buttons, side by side, and under them one line on Wake, or why the last try failed.
 class _Actions extends StatelessWidget {
-  const _Actions({required this.model, required this.item});
+  const _Actions({
+    required this.model,
+    required this.item,
+    required this.vpnOn,
+  });
 
   final ServicesModel model;
   final PublishedService item;
+  final bool vpnOn;
 
   @override
   Widget build(BuildContext context) {
@@ -270,16 +277,18 @@ class _Actions extends StatelessWidget {
     final buttons = [
       if (host != null)
         FilledButton(
-          onPressed: () => openUrl(
-            context,
-            item.kind == 'port'
-                // As the browser sheet: https once this phone's certificate is installed.
-                ? browserUrl(
-                    host,
-                    certInstalled: AppScope.read(context).cert.installed,
-                  )
-                : 'https://$host',
-          ),
+          onPressed: !vpnOn
+              ? null
+              : () => openUrl(
+                  context,
+                  item.kind == 'port'
+                      // As the browser sheet: https once this phone's certificate is installed.
+                      ? browserUrl(
+                          host,
+                          certInstalled: AppScope.read(context).cert.installed,
+                        )
+                      : 'https://$host',
+                ),
           child: _oneLine('Open in browser'),
         ),
       if (id != null)
@@ -293,6 +302,10 @@ class _Actions extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (host != null && !vpnOn) ...[
+            const VpnOffCard(),
+            const SizedBox(height: Space.x3),
+          ],
           Row(
             children: [
               for (final (i, button) in buttons.indexed) ...[

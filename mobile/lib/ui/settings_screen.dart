@@ -156,9 +156,7 @@ class SettingsScreen extends StatelessWidget {
               NavRow(
                 icon: Icons.info_outline,
                 title: 'About Paperboat',
-                subtitle: info == null
-                    ? 'Version, privacy policy and licenses'
-                    : 'Version ${info.version} (${info.build}), privacy policy and licenses',
+                subtitle: info == null ? null : 'Version ${info.version}',
                 onTap: () => _push(context, const AboutScreen()),
               ),
               const Divider(height: Space.x6),

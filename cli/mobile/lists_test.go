@@ -136,6 +136,13 @@ func TestTunnelRows(t *testing.T) {
 			t.Errorf("a private tunnel without a list, open to access rules %v: %v, want %s", rules, got, want)
 		}
 	}
+	// A shared file's target is its id in the Inbox, which says nothing to anyone.
+	for ids, want := range map[string]string{"0123456789abcdef": "Shared from the Inbox", "0123456789abcdef,fedcba9876543210": "2 shared from the Inbox"} {
+		lease.Target = &tunnelv1.Target{Scheme: "file", Address: ids}
+		if got := tunnelRow(lease, false)["target"]; got != want {
+			t.Errorf("a shared file's target = %v, want %s", got, want)
+		}
+	}
 	for state, want := range map[string]string{"ready": "ready", "connecting": "starting"} {
 		if got := leaseStatus(state); got != want {
 			t.Errorf("leaseStatus(%s) = %s, want %s", state, got, want)

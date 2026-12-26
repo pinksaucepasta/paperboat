@@ -86,27 +86,14 @@ class _BrowserSheet extends StatelessWidget {
                 ),
               ),
               if (!vpnOn)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(
                     Space.x4,
                     0,
                     Space.x4,
                     Space.x3,
                   ),
-                  child: ReasonCard(
-                    icon: Icons.vpn_lock_outlined,
-                    title: 'The VPN is off',
-                    fix: 'Turn it on to open machines in the browser.',
-                    action: Align(
-                      alignment: Alignment.centerLeft,
-                      child: FilledButton(
-                        onPressed: models.vpn.state.phase == VpnPhase.stopping
-                            ? null
-                            : () => toggleVpn(context),
-                        child: const Text('Turn on VPN'),
-                      ),
-                    ),
-                  ),
+                  child: VpnOffCard(),
                 ),
               if (machine.services.isEmpty)
                 Padding(
@@ -184,6 +171,27 @@ class _BrowserSheet extends StatelessWidget {
       },
     );
   }
+}
+
+/// Why nothing here opens in the browser, with the button that turns the VPN on. Inside what listens to the VPN.
+class VpnOffCard extends StatelessWidget {
+  const VpnOffCard({super.key});
+
+  @override
+  Widget build(BuildContext context) => ReasonCard(
+    icon: Icons.vpn_lock_outlined,
+    title: 'The VPN is off',
+    fix: 'Turn it on to open machines in the browser.',
+    action: Align(
+      alignment: Alignment.centerLeft,
+      child: FilledButton(
+        onPressed: AppScope.of(context).vpn.state.phase == VpnPhase.stopping
+            ? null
+            : () => toggleVpn(context),
+        child: const Text('Turn on VPN'),
+      ),
+    ),
+  );
 }
 
 class _ServiceRow extends StatelessWidget {
