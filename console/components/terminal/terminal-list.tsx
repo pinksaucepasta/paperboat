@@ -53,6 +53,12 @@ function lastUsed(session: TerminalSession, now: number): number {
   return ended ? Date.parse(ended) : 0
 }
 
+/** "3 hours ago" within a day, then the day. */
+function lastUsedLabel(time: number, now: number, date: ReturnType<typeof useTimeFormat>["date"]): string {
+  const iso = new Date(time).toISOString()
+  return now - time < day ? formatRelative(iso, now) : date(iso, "day")
+}
+
 /** Google Photos-style groups: Today, Yesterday, earlier this week, earlier this month, then months. */
 function groupOf(
   time: number,
@@ -242,11 +248,16 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
         ),
     },
     view === "closed" && {
+      header: "State",
+      className: "hidden w-36 sm:table-cell",
+      bar: "w-20",
+      cell: ({ session }) => <ClosedState session={session} />,
+    },
+    view === "closed" && {
       header: "Ended",
-      className: "hidden w-52 sm:table-cell",
-      cellClassName: "whitespace-nowrap",
-      bar: "w-24",
-      cell: ({ session, time }) => <Ended session={session} time={time} now={now} />,
+      className: "hidden w-32 sm:table-cell",
+      bar: "w-20",
+      cell: ({ time }) => (time && now > 0 ? lastUsedLabel(time, now, date) : ""),
     },
   ]
   const rowsOf = {
@@ -405,21 +416,31 @@ function GroupLabel({ label, count }: { label: string; count?: number }) {
   )
 }
 
-/** Why a closed terminal ended (`closed_reason`, absent on terminals closed before the server kept it). */
-function closedReason(session: TerminalSession): string | undefined {
+/**
+ * Why a closed terminal ended (`closed_reason`, absent on terminals closed before the server kept it): a word for the
+ * list, and the whole of it on hover.
+ */
+function closedReason(session: TerminalSession): [word: string, whole: string] | undefined {
   switch (session.closed_reason) {
     case "user_closed":
       // Anyone who may manage it can close it; only the owner's own close is certainly "you".
-      return session.role === "owner" ? "Closed by you" : "Closed"
+      return session.role === "owner" ? ["Closed by you", "Closed by you"] : ["Closed", "Closed"]
     case "host_closed":
-      return "Ended on the machine"
+      return ["Ended", "Ended on the machine"]
     case "exited":
-      return "Program exited"
+      return ["Exited", "Program exited"]
     case "host_gone":
-      return "Gone from the machine"
+      return ["Lost", "Gone from the machine"]
     case "unreachable_timeout":
-      return "Machine unreachable for 30 days"
+      return ["Timed out", "Machine unreachable for 30 days"]
   }
+}
+
+function ClosedState({ session }: { session: TerminalSession }) {
+  const reason = closedReason(session)
+  if (!reason) return null
+  const [word, whole] = reason
+  return <span title={whole}>{word}</span>
 }
 
 /** Open, but its machine isn't reporting it: nothing to attach to until the machine is back. */
@@ -430,24 +451,6 @@ type Details = TerminalDetails | null | undefined
 
 const isAsking = (session: TerminalSession, details: Details) =>
   terminalCanAttach(session) && !isAway(session) && details === undefined
-
-/** Why and when a closed terminal ended. */
-function Ended({ session, time: used, now }: { session: TerminalSession; time: number; now: number }) {
-  const time = useTimeFormat()
-  const lastUsedLabel =
-    used && now > 0
-      ? now - used < day
-        ? formatRelative(new Date(used).toISOString(), now)
-        : time.date(new Date(used).toISOString(), "day")
-      : ""
-  const reason = closedReason(session)
-  if (!reason) return lastUsedLabel
-  return (
-    <span className="block truncate" title={`${reason} · ${lastUsedLabel}`}>
-      {reason} · {lastUsedLabel}
-    </span>
-  )
-}
 
 function TerminalName({
   session,
@@ -582,7 +585,7 @@ function SpanShown({
   ended: boolean
   children: React.ReactNode
 }) {
-  const sm = ended ? 3 : 2
+  const sm = ended ? 4 : 2
   const md = sm + (scope ? 0 : 1)
   const spans: [string, number][] = [
     ["sm:hidden", 2],

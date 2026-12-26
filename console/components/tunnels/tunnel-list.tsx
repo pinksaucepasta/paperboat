@@ -335,8 +335,7 @@ function TunnelName({ tunnel, who }: { tunnel: Tunnel; who: string }) {
   const open = isOpen(tunnel, now)
   const type = typeOf(tunnel)
   return (
-    // The long answer goes on a line of its own, whole.
-    <span className={cn("flex min-w-0 items-center gap-2", tunnel.open_to_access_rules && "max-[1399px]:flex-wrap")}>
+    <span className="flex min-w-0 items-center gap-2">
       <Link
         href={`/tunnels/${encodeURIComponent(tunnel.id)}`}
         className={`truncate-x rounded-sm font-medium outline-none trim-cap after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring/30 ${open ? "" : "text-muted-foreground"}`}
@@ -352,12 +351,14 @@ function TunnelName({ tunnel, who }: { tunnel: Tunnel; who: string }) {
       {(open || shownAddress(tunnel, now)) && linkAudience(tunnel) !== "anyone" && (
         <Badge
           variant="outline"
+          title={who}
           className={cn(
-            "font-normal text-muted-foreground min-[1400px]:hidden",
-            tunnel.open_to_access_rules ? "h-auto max-w-full justify-start text-left whitespace-normal" : "trim-cap",
+            "font-normal text-muted-foreground trim-cap min-[1400px]:hidden",
+            // The long answer gives way to the name, cut; whole on hover.
+            tunnel.open_to_access_rules && "min-w-0 shrink justify-start",
           )}
         >
-          {who}
+          <span className="truncate">{who}</span>
         </Badge>
       )}
     </span>
