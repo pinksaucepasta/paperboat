@@ -196,7 +196,7 @@ func (s *Service) machineSlugTaken(ctx context.Context, q sqlQuerier, want strin
 	for rows.Next() {
 		var region string
 		if err = rows.Scan(&region); err != nil {
-			return nil, errors.Join(err, rows.Close())
+			return false, errors.Join(err, rows.Close())
 		}
 		regions = append(regions, region)
 	}
