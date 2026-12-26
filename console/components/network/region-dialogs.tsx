@@ -105,7 +105,7 @@ export function NewRegionDialog({
         </p>
       </Field>
       <p className="text-xs text-muted-foreground">
-        Did someone give you a code for their node? It brings its region along.{" "}
+        Did someone give you a code for their node? Its region is added with it.{" "}
         <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={onCode}>
           Enter the code
         </Button>

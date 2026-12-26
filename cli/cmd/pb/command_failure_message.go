@@ -274,7 +274,7 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	case resolver.ErrSharedSessionAuthority:
 		return "The server offered this shared session with different access than the terminal role you were granted, so Paperboat refused to join. Update Paperboat, ask the owner to share it again, and retry; if this continues, run `pb doctor`."
 	case resolver.ErrMachineAmbiguous:
-		return "More than one machine has that name. Run `pb machine list` and retry with the machine ID."
+		return "More than one machine has that name. Run `pb ls` and retry with the machine ID."
 	case localwait.ErrMachineAmbiguous:
 		return "The machine selection is ambiguous. Run `pb status` and retry with the machine ID."
 	case localwait.ErrInvalid:
@@ -457,7 +457,7 @@ func transferSize(bytes int64) string {
 }
 
 // responseLostRecovery is the next step after a change whose answer was lost.
-const responseLostRecovery = "Check the current state with the matching list or status command (for example `pb team list` or `pb machine list`) before retrying."
+const responseLostRecovery = "Check the current state with the matching list or status command (for example `pb team list` or `pb ls`) before retrying."
 
 const accessTunnelGoneMessage = "The private access session ended (its route was removed or the local Paperboat service stopped hearing from this command). Run the command again to open a new one."
 

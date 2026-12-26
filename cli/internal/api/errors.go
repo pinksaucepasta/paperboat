@@ -233,7 +233,7 @@ func (e *APIError) PublicCode() string {
 }
 
 var publicAPIMessages = map[string]string{
-	"peer_network_too_large":          "This account has more computers than one peer network configuration can carry, so direct and relayed peer connections are off on this computer; exec, terminals and tunnels keep working through Paperboat. Remove computers you no longer use (`pb machine list`, then `pb machine revoke`).",
+	"peer_network_too_large":          "This account has more computers than one peer network configuration can carry, so direct and relayed peer connections are off on this computer; exec, terminals and tunnels keep working through Paperboat. Remove computers you no longer use (`pb ls`, then `pb machine revoke`).",
 	"peer_network_conflict":           "This computer's peer network key changed while it was registering. Paperboat retries automatically.",
 	"clock_skew":                      "This computer's clock is off by more than a minute. Paperboat corrects for it and retries. Turn on automatic time (NTP) in the system settings; a clock set back by minutes can keep other machines from connecting to this one until it catches up.",
 	serverfeature.MissingCode:         "This server does not have this yet. It may be older than this pb, or its admin left it out.",

@@ -20,7 +20,7 @@ func TestUnknownAndAmbiguousMachinesAreExplained(t *testing.T) {
 		err  error
 		want string
 	}{
-		{fmt.Errorf("%w: %q", resolver.ErrMachineNotFound, "nosuchmachine"), "No machine has that name or ID. Run `pb machine list`"},
+		{fmt.Errorf("%w: %q", resolver.ErrMachineNotFound, "nosuchmachine"), "No machine has that name or ID. Run `pb ls`"},
 		{fmt.Errorf("%w: %q matches machine IDs a, b; use an exact ID", resolver.ErrMachineAmbiguous, "laptop"), "More than one machine has that name"},
 	} {
 		failure := classifyCommandFailure(tc.err)
@@ -37,7 +37,7 @@ func TestAMistypedMachineIsAnsweredWithTheRightName(t *testing.T) {
 		"Victus":    "Did you mean victus-win?",
 		"homelba":   "Did you mean homelab?",
 		"homelab-2": "Did you mean homelab?",
-		"printer":   "Run `pb machine list` to see your machines.",
+		"printer":   "Run `pb ls` to see your machines.",
 	} {
 		_, err := resolveUserMachineIn(machines, typed)
 		if message := commandFailureMessage(err, classifyCommandFailure(err)); !errors.Is(err, resolver.ErrMachineNotFound) || message != "No machine is called "+typed+". "+want {
