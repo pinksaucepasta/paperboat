@@ -38,7 +38,7 @@ func (c *Core) phonesList(arguments) (any, error) {
 		if phone.ID == s.profile.MachineID {
 			continue
 		}
-		row := map[string]any{"id": phone.ID, "name": phone.Alias, "online": phone.Online}
+		row := map[string]any{"id": phone.ID, "name": phone.Alias, "online": phone.Online, "tags": phone.Tags}
 		if phone.LastSeenAt != nil {
 			row["lastSeenAt"] = phone.LastSeenAt.UTC().Format(time.RFC3339)
 		}

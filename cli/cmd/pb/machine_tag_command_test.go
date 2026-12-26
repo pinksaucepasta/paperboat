@@ -40,7 +40,9 @@ func (s *tagServer) handler(t *testing.T) http.HandlerFunc {
 			writeAPIData(t, w, map[string]any{"items": items, "total": len(items), "pagination": map[string]any{"limit": echoedLimit(r), "offset": 0, "total": len(items), "next_offset": nil}})
 		case r.Method == http.MethodGet && r.URL.Path == policyBase:
 			_, _ = io.WriteString(w, data(testPolicyJSON))
-		case r.Method == http.MethodPut && r.URL.Path == "/v1/workspaces/acme/machines/m1/tags":
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces":
+			writeTestWorkspaces(t, w, "personal", "acme")
+		case r.Method == http.MethodPut && (r.URL.Path == "/v1/workspaces/acme/machines/m1/tags" || r.URL.Path == "/v1/workspaces/acme/machines/m3/tags"):
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			s.puts = append(s.puts, body)
@@ -62,6 +64,7 @@ func newTagServer(t *testing.T) (*tagServer, string) {
 	s := &tagServer{machines: []api.UserMachine{
 		{ID: "m1", Alias: "db", State: "online", Online: true, Tags: []string{"tag:old"}},
 		{ID: "m2", Alias: "web", State: "online", Online: true, Tags: []string{"tag:prod"}},
+		{ID: "m3", Alias: "Pocket", State: "online", Online: true, Phone: &api.Phone{}},
 	}}
 	server := httptest.NewServer(s.handler(t))
 	t.Cleanup(server.Close)
@@ -94,6 +97,14 @@ func TestMachineTagAddRemoveReviewsAccessChanges(t *testing.T) {
 	}
 	if code, out, _ = runPolicyCLI(t, url, "machine", "tag", "db"); code != 0 || !strings.Contains(out, "tag:old") {
 		t.Fatalf("pb machine tag <machine> shows its tags: code=%d out=%s", code, out)
+	}
+}
+
+func TestMachineTagTakesAnApp(t *testing.T) {
+	s, url := newTagServer(t)
+	code, out, errOut := runPolicyCLI(t, url, "machine", "tag", "Pocket", "add", "ci")
+	if code != 0 || len(s.puts) != 1 || !strings.Contains(out, "Tags of Pocket: tag:ci") {
+		t.Fatalf("code=%d puts=%v out=%s err=%s", code, s.puts, out, errOut)
 	}
 }
 
