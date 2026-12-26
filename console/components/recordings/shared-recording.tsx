@@ -109,7 +109,9 @@ function About({ kind, name, started_at, ended_at, cast }: SharedAbout & { cast?
   const { title } = useRecordingTitle(kind, started_at, { name })
   return (
     <div className="flex flex-col gap-1" data-shared-recording-title>
-      <h1 className="min-w-0 text-base font-medium wrap-anywhere">{title}</h1>
+      <h1 className="min-w-0 truncate text-base font-medium" title={title}>
+        {title}
+      </h1>
       <p className="flex flex-wrap gap-x-1.5 text-sm text-muted-foreground">
         <Time iso={started_at} />
         <span aria-hidden>·</span>

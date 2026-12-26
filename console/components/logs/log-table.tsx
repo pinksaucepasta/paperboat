@@ -77,6 +77,9 @@ export function LogTable<Page, Row extends { id: string }>({
   )
 }
 
+/** The fields that say why, read whole; every other value is one line. */
+const sentences = ["Result", "Reason"]
+
 /** A row's details, from the right: every field as label and value, then the row's actions. */
 export function LogDrawer({
   open,
@@ -109,7 +112,9 @@ export function LogDrawer({
       >
         <SheetHeader>
           <SheetTitle className="flex min-h-8 items-center gap-1 pr-6 text-base">
-            <span className="min-w-0">{title}</span>
+            <span className="truncate" title={title}>
+              {title}
+            </span>
             {json && <CopyButton value={JSON.stringify(json, null, 2)} label="Copy JSON" className="shrink-0" />}
           </SheetTitle>
         </SheetHeader>
@@ -119,7 +124,15 @@ export function LogDrawer({
             .map(([label, value]) => (
               <div key={label} className="col-span-2 grid grid-cols-subgrid border-b border-divider py-2">
                 <dt className="text-muted-foreground">{label}</dt>
-                <dd className="min-w-0 break-words">{value}</dd>
+                {sentences.includes(label) ? (
+                  <dd className="min-w-0 break-words" data-sentence>
+                    {value}
+                  </dd>
+                ) : (
+                  <dd className="min-w-0 truncate" title={typeof value === "string" ? value : undefined}>
+                    {value}
+                  </dd>
+                )}
               </div>
             ))}
         </dl>

@@ -21823,11 +21823,16 @@
               },
               "node_id": {
                 "type": "string"
+              },
+              "node_name": {
+                "type": "string",
+                "description": "What the workspace calls the node, else its region's name; empty when neither is known."
               }
             },
             "required": [
               "mode",
-              "node_id"
+              "node_id",
+              "node_name"
             ]
           },
           "bytes_up": {
@@ -24788,10 +24793,6 @@
               "relay_address",
               "relay_web"
             ]
-          },
-          "optional": {
-            "type": "boolean",
-            "description": "The server works without it."
           },
           "state": {
             "type": "string",
@@ -58417,7 +58418,7 @@
       "get": {
         "operationId": "get_v1_flows_export",
         "summary": "Export the team network flow log",
-        "description": "Team workspaces only; role with audit.read. Streams every matching flow (newest first, at most business.audit_export_max_rows) as a CSV file (columns: id, started_at, last_seen, ended_at, duration_ms, open, source_account_id, source_email, source_machine_id, source_machine_name, destination_machine_id, destination_machine_name, destination_target, protocol, path_mode, path_node_id, bytes_up, bytes_down, outcome, reason, count, access_session_id; cells starting with = + - @ are prefixed with an apostrophe) or one Flow per line. The export is recorded as flow_log.exported.",
+        "description": "Team workspaces only; role with audit.read. Streams every matching flow (newest first, at most business.audit_export_max_rows) as a CSV file (columns: id, started_at, last_seen, ended_at, duration_ms, open, source_account_id, source_email, source_machine_id, source_machine_name, destination_machine_id, destination_machine_name, destination_target, protocol, path_mode, path_node_id, path_node_name, bytes_up, bytes_down, outcome, reason, count, access_session_id; cells starting with = + - @ are prefixed with an apostrophe) or one Flow per line. The export is recorded as flow_log.exported.",
         "security": [
           {
             "cookieSession": []

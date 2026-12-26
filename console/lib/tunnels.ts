@@ -270,15 +270,6 @@ export const createTunnel = (input: {
   })
 }
 
-/** Files that open in the browser from a shared file's link; anything else downloads. */
-export function opensInBrowser(file: { name: string; type: string }) {
-  return (
-    /^(text\/|image\/|video\/|audio\/)/.test(file.type) ||
-    file.type === "application/pdf" ||
-    /\.(html?|md|markdown|txt|pdf|png|jpe?g|gif|webp|svg|json|csv)$/i.test(file.name)
-  )
-}
-
 /** Pauses a tunnel known only by id (its ETag comes from reading it); one already paused or gone is left as it is. */
 export async function pauseTunnelById(id: string) {
   let tunnel: Tunnel

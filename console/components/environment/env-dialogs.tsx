@@ -186,7 +186,7 @@ export function EnvDialogs({
 
 const Title = ({ children }: { children: React.ReactNode }) => (
   <DialogHeader>
-    <DialogTitle className="truncate">{children}</DialogTitle>
+    <DialogTitle>{children}</DialogTitle>
   </DialogHeader>
 )
 

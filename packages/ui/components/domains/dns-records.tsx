@@ -127,7 +127,7 @@ function Record({ record, all, useZone }: { record: DomainRecord; all: DomainRec
           ; without one, add{" "}
           {record.addresses?.length ? "these" : "A and AAAA records with the addresses it resolves to"}.
           {record.addresses?.map((address) => (
-            <span key={address} className="block font-mono text-code break-all">
+            <span key={address} className="block truncate font-mono text-code" title={address}>
               {address.includes(":") ? "AAAA" : "A"} {address}
             </span>
           ))}

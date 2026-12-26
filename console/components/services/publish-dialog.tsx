@@ -20,7 +20,6 @@ import {
 } from "@/lib/services"
 import { useMachineDomains } from "@/lib/machine-domains"
 import { useShellState } from "@/lib/use-shell-state"
-import { cn } from "@/lib/utils"
 import { FieldName } from "@/components/fields"
 import { ErrorMessage } from "@/components/error-reference"
 import { MachinePicker } from "@/components/machine-picker"
@@ -181,7 +180,7 @@ export function PublishDialog({
     <Dialog open onOpenChange={(next) => !next && !publish.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="truncate pr-6">{fixed ? `New service on ${fixed.alias}` : "New service"}</DialogTitle>
+          <DialogTitle>{fixed ? `New service on ${fixed.alias}` : "New service"}</DialogTitle>
         </DialogHeader>
         <form
           className="flex min-w-0 flex-col gap-4"
@@ -241,7 +240,7 @@ export function PublishDialog({
                   <AddressChoice
                     addressOf={(each) => serviceAddress(name || "<name>", each, machine.alias, domain)}
                     scope={scope}
-                    wide={wide}
+                    refusal={(each) => each !== "machine" && !wide && "admins only"}
                     onChange={setScope}
                   />
                 </Field>
@@ -302,11 +301,16 @@ export function PublishDialog({
               {domain && (
                 <Field className="gap-1.5">
                   <FieldTitle>Address</FieldTitle>
-                  <span className={cn("truncate text-muted-foreground", lan === "host" && "font-mono")}>
-                    {lan === "host"
-                      ? serviceAddress(name || "<name>", "machine", machine.alias, domain)
-                      : "One for each device"}
-                  </span>
+                  {lan === "host" ? (
+                    // The server names a device under its machine only, so the other two cannot be chosen.
+                    <AddressChoice
+                      addressOf={(each) => serviceAddress(name || "<name>", each, machine.alias, domain)}
+                      scope="machine"
+                      refusal={(each) => each !== "machine" && "apps only"}
+                    />
+                  ) : (
+                    <span className="truncate text-muted-foreground">One for each device</span>
+                  )}
                 </Field>
               )}
             </>
@@ -340,22 +344,24 @@ export function PublishDialog({
   )
 }
 
-/** The address the app will have. It opens the other two it can have instead, each written out. */
+/** The address it will have. It opens the other two it could have instead, each written out. */
 function AddressChoice({
   addressOf,
   scope,
-  wide,
+  refusal,
   onChange,
 }: {
   addressOf: (scope: ServiceScope) => string
   scope: ServiceScope
-  wide: boolean
-  onChange: (scope: ServiceScope) => void
+  /** Why this one cannot be chosen. */
+  refusal: (scope: ServiceScope) => string | false
+  onChange?: (scope: ServiceScope) => void
 }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`Address: ${addressOf(scope)}`}
+        title={addressOf(scope)}
         render={
           <Button
             type="button"
@@ -368,14 +374,16 @@ function AddressChoice({
         <CaretUpDownIcon className="text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-(--anchor-width)">
-        <DropdownMenuRadioGroup value={scope} onValueChange={(next) => onChange(next as ServiceScope)}>
+        <DropdownMenuRadioGroup value={scope} onValueChange={(next) => onChange?.(next as ServiceScope)}>
           {scopes.map(({ value, label }) => (
-            <DropdownMenuRadioItem key={value} value={value} disabled={value !== "machine" && !wide} closeOnClick>
+            <DropdownMenuRadioItem key={value} value={value} disabled={Boolean(refusal(value))} closeOnClick>
               <span className="flex min-w-0 flex-col">
-                <span className="font-mono break-all">{addressOf(value)}</span>
-                <span className="text-muted-foreground">
+                <span className="truncate font-mono" title={addressOf(value)}>
+                  {addressOf(value)}
+                </span>
+                <span className="truncate text-muted-foreground">
                   {label}
-                  {value !== "machine" && !wide && " · admins only"}
+                  {refusal(value) && ` · ${refusal(value)}`}
                 </span>
               </span>
             </DropdownMenuRadioItem>

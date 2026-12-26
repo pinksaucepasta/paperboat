@@ -19,7 +19,7 @@ const exportPageRows = 500
 
 // CSVHeader is the export's column order: the documented flow shape flattened.
 var CSVHeader = []string{"id", "started_at", "last_seen", "ended_at", "duration_ms", "open", "source_account_id", "source_email", "source_machine_id",
-	"source_machine_name", "destination_machine_id", "destination_machine_name", "destination_target", "protocol", "path_mode", "path_node_id",
+	"source_machine_name", "destination_machine_id", "destination_machine_name", "destination_target", "protocol", "path_mode", "path_node_id", "path_node_name",
 	"bytes_up", "bytes_down", "outcome", "reason", "count", "access_session_id"}
 
 // Export writes the workspace's flows matching q (newest first, at most AuditExportMaxRows) to w as "csv" or
@@ -113,7 +113,7 @@ func (e *encoder) flow(f Flow) error {
 		}
 		return e.csv.Write(activity.CSVSafe([]string{f.ID, f.StartedAt.UTC().Format(time.RFC3339Nano), f.LastSeen.UTC().Format(time.RFC3339Nano), ended,
 			strconv.FormatInt(f.DurationMS, 10), strconv.FormatBool(f.Open), f.Source.AccountID, f.Source.Email, f.Source.MachineID, f.Source.MachineName,
-			f.Destination.MachineID, f.Destination.MachineName, f.Destination.Target, f.Protocol, f.Path.Mode, f.Path.NodeID,
+			f.Destination.MachineID, f.Destination.MachineName, f.Destination.Target, f.Protocol, f.Path.Mode, f.Path.NodeID, f.Path.NodeName,
 			strconv.FormatInt(f.BytesUp, 10), strconv.FormatInt(f.BytesDown, 10), f.Outcome, f.Reason, strconv.Itoa(f.Count), f.AccessSessionID}))
 	}
 	raw, err := RowJSON(f)

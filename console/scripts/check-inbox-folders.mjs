@@ -357,7 +357,7 @@ await Promise.all([
     await page.getByRole("button", { name: "Share 2", exact: true }).click()
     const dialog = page.getByRole("dialog")
     await dialog.getByText("Share 2 files and folders").waitFor()
-    await dialog.getByText("It opens as a page that lists the files").waitFor()
+    await dialog.getByText(/^Works while .+ is online\.$/).waitFor()
     await shot(page, "share")
     await dialog.getByRole("button", { name: "Create link" }).click()
     await dialog.getByText(/offline/).waitFor()

@@ -7063,7 +7063,7 @@ export interface paths {
         };
         /**
          * Export the team network flow log
-         * @description Team workspaces only; role with audit.read. Streams every matching flow (newest first, at most business.audit_export_max_rows) as a CSV file (columns: id, started_at, last_seen, ended_at, duration_ms, open, source_account_id, source_email, source_machine_id, source_machine_name, destination_machine_id, destination_machine_name, destination_target, protocol, path_mode, path_node_id, bytes_up, bytes_down, outcome, reason, count, access_session_id; cells starting with = + - @ are prefixed with an apostrophe) or one Flow per line. The export is recorded as flow_log.exported.
+         * @description Team workspaces only; role with audit.read. Streams every matching flow (newest first, at most business.audit_export_max_rows) as a CSV file (columns: id, started_at, last_seen, ended_at, duration_ms, open, source_account_id, source_email, source_machine_id, source_machine_name, destination_machine_id, destination_machine_name, destination_target, protocol, path_mode, path_node_id, path_node_name, bytes_up, bytes_down, outcome, reason, count, access_session_id; cells starting with = + - @ are prefixed with an apostrophe) or one Flow per line. The export is recorded as flow_log.exported.
          */
         get: operations["get_v1_flows_export"];
         put?: never;
@@ -17305,6 +17305,8 @@ export interface components {
                 /** @enum {string} */
                 mode: "direct" | "relay" | "edge" | "server";
                 node_id: string;
+                /** @description What the workspace calls the node, else its region's name; empty when neither is known. */
+                node_name: string;
             };
             bytes_up: number;
             bytes_down: number;
@@ -18153,8 +18155,6 @@ export interface components {
             ports: string;
             /** @enum {string} */
             use: "pairing" | "https" | "http3" | "http" | "carrier" | "tcp_tunnels" | "udp_tunnels" | "relay" | "relay_address" | "relay_web";
-            /** @description The server works without it. */
-            optional?: boolean;
             /**
              * @description What the last check from outside saw; absent while nobody looked.
              * @enum {string}

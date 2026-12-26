@@ -116,9 +116,7 @@ export function Blocked() {
         <Dialog open onOpenChange={(shown) => !shown && setOpen(undefined)}>
           <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-lg">
             <DialogHeader>
-              <DialogTitle className="truncate" title={open.value}>
-                {open.value}
-              </DialogTitle>
+              <DialogTitle>{open.value}</DialogTitle>
             </DialogHeader>
             <Facts
               single

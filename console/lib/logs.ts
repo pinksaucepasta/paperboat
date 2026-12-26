@@ -237,7 +237,7 @@ export function pathText(path: Flow["path"]) {
     server: "Refused by the server",
   }
   const mode = modes[path.mode]
-  return path.node_id && (path.mode === "relay" || path.mode === "edge") ? `${mode} via ${path.node_id}` : mode
+  return path.node_name && (path.mode === "relay" || path.mode === "edge") ? `${mode} via ${path.node_name}` : mode
 }
 
 /** An event's details as label–value lines; nested values as JSON. An agent's only where its phrase doesn't say them. */

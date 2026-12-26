@@ -85,7 +85,7 @@ function Value({ label, value, copyLabel = "Copy", file }: Secret) {
           {label}
         </span>
       )}
-      <code className="font-mono text-sm break-all whitespace-pre-wrap select-all" data-secret>
+      <code className="font-mono text-sm break-all whitespace-pre-wrap select-all" data-secret data-sentence>
         {value}
       </code>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

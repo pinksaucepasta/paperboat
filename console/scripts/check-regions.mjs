@@ -38,12 +38,12 @@ const rules = (tunnels, relay, closed = []) =>
     ...(tunnels
       ? [
           ["tcp", "443", "https"],
-          ["udp", "443", "http3", true],
-          ["tcp", "80", "http", true],
+          ["udp", "443", "http3"],
+          ["tcp", "80", "http"],
           ["tcp", "7272", "carrier"],
           ["udp", "7273", "carrier"],
-          ["tcp", "10000-59999", "tcp_tunnels", true],
-          ["udp", "10000-59999", "udp_tunnels", true],
+          ["tcp", "10000-59999", "tcp_tunnels"],
+          ["udp", "10000-59999", "udp_tunnels"],
         ]
       : []),
     ...(relay
@@ -54,11 +54,10 @@ const rules = (tunnels, relay, closed = []) =>
         ]
       : []),
     ...(relay && !tunnels ? [["tcp", "443", "relay_web", true]] : []),
-  ].map(([protocol, ports, use, optional = false]) => ({
+  ].map(([protocol, ports, use]) => ({
     protocol,
     ports,
     use,
-    optional,
     state: closed.includes(`${protocol} ${ports}`) ? "closed" : "open",
   }))
 const role = (on = true, over = {}) => ({ on, ready: on, ...over })
@@ -417,13 +416,11 @@ try {
   await card.getByRole("button", { name: "Add node" }).click()
   await dialog.getByRole("heading", { name: "Add node to Home lab" }).waitFor()
   await dialog.locator("[data-port]").first().waitFor(slow)
-  const ports = await dialog
-    .locator("[data-port]")
-    .evaluateAll((rows) => rows.map((row) => `${row.dataset.port} ${row.lastElementChild.textContent.trim()}`))
+  const ports = await dialog.locator("[data-port]").evaluateAll((rows) => rows.map((row) => row.dataset.port))
   check(
-    "add server: every port with needed or optional",
+    "add server: every port",
     ports.join() ===
-      "TCP 7277 Yes,TCP 443 Yes,UDP 443 Optional,TCP 80 Optional,TCP 7272 Yes,UDP 7273 Yes,TCP 10000-59999 Optional,UDP 10000-59999 Optional,TCP 7274 Yes,UDP 7274 Yes,UDP 7275 Yes",
+      "TCP 7277,TCP 443,UDP 443,TCP 80,TCP 7272,UDP 7273,TCP 10000-59999,UDP 10000-59999,TCP 7274,UDP 7274,UDP 7275",
     ports.join(),
   )
   check("add server: no command before there is a node", (await dialog.locator("code").count()) === 0)
@@ -644,60 +641,55 @@ try {
     state.posts.deleteRegion.join(),
   )
 
-  // 12. A code for somebody else's node: a new region of one's own with it, in one dialog, then another into a region that is there.
+  // 12. A code for somebody else's node is entered in Add node, never in Add region.
   await page.getByRole("button", { name: "Add region" }).first().click()
-  await dialog.getByRole("button", { name: "Enter the code" }).click()
+  check(
+    "code: Add region does not ask for one",
+    (await dialog.getByRole("button", { name: "Enter the code" }).count()) === 0,
+  )
   await dialog.getByLabel("Name", { exact: true }).fill("Cabin")
-  const go = dialog.getByRole("button", { name: "Add node" })
-  check("code: a region and a code are needed", await go.isDisabled())
-  const created = state.posts.create.length
-  await dialog.getByLabel("Code").fill("BAD")
-  await go.click()
-  await dialog.getByText("This code does not work.").waitFor(slow)
-  check("code: a code that does not work makes no region", state.posts.create.length === created)
-  await dialog.getByLabel("Code").fill("GOOD-CODE")
-  check(
-    "code: the node's name and ID are suggested from the new region",
-    (await dialog.getByLabel("Node name").inputValue()) === "Cabin 1" &&
-      (await dialog.getByLabel("Node ID").inputValue()) === "1",
-  )
-  await screen("14-region-with-code")
-  await go.click()
-  await dialog.getByText("Somebody was faster.").waitFor(slow)
-  check("code: a refused code leaves no empty region", !state.regions.length)
-  check(
-    "code: after a refusal the region is still in the form",
-    (await dialog.getByLabel("Name", { exact: true }).inputValue()) === "Cabin",
-  )
-  await go.click()
+  await dialog.getByRole("button", { name: "Create region" }).click()
   await dialog.waitFor({ state: "detached", ...slow })
-  check(
-    "code: the node goes into the new region",
-    state.posts.create.length === created + 2 &&
-      JSON.stringify(state.posts.code.at(-1)) ===
-        '{"code":"GOOD-CODE","region":"cabin","node_id":"1","name":"Cabin 1"}',
-    JSON.stringify(state.posts.code),
-  )
   await page.locator('tr[data-region="cabin"]:visible').getByRole("link").click()
   await page.waitForURL("**/network/regions/cabin", slow)
-  await card.getByText("Cabin 1").first().waitFor(slow)
-  await card.getByRole("button", { name: "Add node" }).click()
-  await screen("16-add-node")
-  await dialog.getByRole("button", { name: "Enter the code" }).click()
-  await dialog.getByRole("heading", { name: "Add node to Cabin" }).waitFor()
+  const enter = async () => {
+    await card.getByRole("button", { name: "Add node" }).click()
+    await dialog.getByRole("button", { name: "Enter the code" }).click()
+    await dialog.getByRole("heading", { name: "Add node to Cabin" }).waitFor()
+  }
+  await screen("14-add-node")
+  await enter()
   check("code: a region that is there is not asked for", (await dialog.getByLabel("ID", { exact: true }).count()) === 0)
   check(
     "code: the node's name and ID are suggested from the region of the page",
-    (await dialog.getByLabel("Name", { exact: true }).inputValue()) === "Cabin 2" &&
-      (await dialog.getByLabel("Node ID").inputValue()) === "2",
+    (await dialog.getByLabel("Name", { exact: true }).inputValue()) === "Cabin 1" &&
+      (await dialog.getByLabel("Node ID").inputValue()) === "1",
   )
+  const go = dialog.getByRole("button", { name: "Add node" })
+  check("code: a code is needed", await go.isDisabled())
+  await dialog.getByLabel("Code").fill("BAD")
+  await go.click()
+  await dialog.getByText("This code does not work.").waitFor(slow)
   await dialog.getByLabel("Code").fill("GOOD-CODE")
-  await screen("17-code")
+  await screen("16-code")
+  await go.click()
+  await dialog.getByText("Somebody was faster.").waitFor(slow)
+  await go.click()
+  await dialog.waitFor({ state: "detached", ...slow })
+  check(
+    "code: the node goes into the region of the page",
+    JSON.stringify(state.posts.code.at(-1)) === '{"code":"GOOD-CODE","region":"cabin","node_id":"1","name":"Cabin 1"}',
+    JSON.stringify(state.posts.code),
+  )
+  await card.getByText("Cabin 1").first().waitFor(slow)
+  await enter()
+  await dialog.getByLabel("Code").fill("GOOD-CODE")
+  await screen("17-code-second")
   await go.click()
   await dialog.waitFor({ state: "detached", ...slow })
   await card.locator("tbody tr:visible").nth(1).waitFor(slow)
   check(
-    "code: the node goes into the region of the page",
+    "code: the second node is suggested the next ID",
     state.servers.map((v) => v.id).join() === "cabin-1,cabin-2",
     state.servers.map((v) => v.id).join(),
   )

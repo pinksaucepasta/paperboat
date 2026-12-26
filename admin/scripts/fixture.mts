@@ -237,12 +237,12 @@ export const portRules = (tunnels: boolean, relay: boolean, closed: string[] = [
       ...(tunnels
         ? [
             ["tcp", "443", "https"],
-            ["udp", "443", "http3", true],
-            ["tcp", "80", "http", true],
+            ["udp", "443", "http3"],
+            ["tcp", "80", "http"],
             ["tcp", "7272", "carrier"],
             ["udp", "7273", "carrier"],
-            ["tcp", "10000-59999", "tcp_tunnels", true],
-            ["udp", "10000-59999", "udp_tunnels", true],
+            ["tcp", "10000-59999", "tcp_tunnels"],
+            ["udp", "10000-59999", "udp_tunnels"],
           ]
         : []),
       ...(relay
@@ -252,19 +252,13 @@ export const portRules = (tunnels: boolean, relay: boolean, closed: string[] = [
             ["udp", "7275", "relay"],
           ]
         : []),
-    ] as [S["SelfhostServerPort"]["protocol"], string, S["SelfhostServerPort"]["use"], boolean?][]
-  ).map(([protocol, ports, use, optional = false]) => ({
+    ] as [S["SelfhostServerPort"]["protocol"], string, S["SelfhostServerPort"]["use"]][]
+  ).map(([protocol, ports, use]) => ({
     protocol,
     ports,
     use,
-    optional,
     state: closed.includes(`${protocol} ${ports}`) ? "closed" : "open",
   }))
-/** The ports of a node that is being added: UDP 443 is needed for one for everyone. */
-export const joinRules = (closed: string[]) =>
-  portRules(true, true, closed).map((rule) =>
-    rule.protocol === "udp" && rule.ports === "443" ? { ...rule, optional: false } : rule,
-  )
 /** A node for everyone as its install line added it: one server, two nodes. */
 export const selfhostServer = (
   id: string,
@@ -1310,7 +1304,7 @@ function read(w: World, url: URL, session: string): unknown {
       } satisfies S["MainServers"]
     }
     case "selfhost":
-      if (id === "ports") return joinRules([]).map(({ state: _, ...rule }) => rule)
+      if (id === "ports") return portRules(true, true, []).map(({ state: _, ...rule }) => rule)
       if (id === "joins") return w.join ?? refuse(404, "join_not_found", "Join not found.")
       return w.servers
     case "fleet": {

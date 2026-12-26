@@ -550,7 +550,9 @@ for (const { name: view, ...device } of views)
             ...list,
             data: {
               ...list.data,
-              items: list.data.items.map((each) => (each.id === "m3" ? { ...each, owner_account: "acc_1" } : each)),
+              items: list.data.items.map((each) =>
+                each.id === "machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272" ? { ...each, owner_account: "acc_1" } : each,
+              ),
             },
           },
         })
@@ -558,7 +560,7 @@ for (const { name: view, ...device } of views)
       await page.reload()
       await start()
       await dialog.getByRole("button", { name: /^Machine/ }).click()
-      await page.getByRole("option", { name: /build-runner/ }).click()
+      await page.getByRole("option", { name: /container-20261226t005315z/ }).click()
       await port.fill("3000")
       await dialog.getByRole("button", { name: "Create tunnel" }).click()
       await dialog.getByText(/is live$/).waitFor()

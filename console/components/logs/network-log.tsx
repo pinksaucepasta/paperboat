@@ -90,7 +90,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
           },
           {
             header: "Path",
-            className: "hidden w-24 lg:table-cell",
+            className: "hidden w-44 lg:table-cell",
             bar: "w-12",
             cell: (flow) => pathText(flow.path),
           },

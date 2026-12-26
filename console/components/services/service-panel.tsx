@@ -88,7 +88,7 @@ export function ServicePanel({
             {service.name}
           </TextButton>
         )}
-        <SheetTitle className="truncate text-base">{host ? host.name || host.ip : service.name}</SheetTitle>
+        <SheetTitle className="text-base">{host ? host.name || host.ip : service.name}</SheetTitle>
         <p className="text-sm text-muted-foreground">
           {host ? `Device · ${host.ip} near ${alias}` : `${typeLabels[service.kind]} · ${describe(service)}`}
         </p>
@@ -386,7 +386,11 @@ function WakeResult({ service }: { service: Service }) {
       {state === "not_sent" && (
         <>
           <p>{service.machine_alias} could not send the wake packet.</p>
-          {error && <p className="break-words text-muted-foreground">{error}</p>}
+          {error && (
+            <p className="break-words text-muted-foreground" data-sentence>
+              {error}
+            </p>
+          )}
         </>
       )}
       {state === "no_answer" && (

@@ -46,8 +46,8 @@ export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>
             </DialogHeader>
             <CommandBlock command={share.data.code} label="Copy the code" />
             <p className="text-sm text-muted-foreground">
-              They enter it under Network, Regions: in Add region, or in Add node of a region they have. It works once,
-              until <Time iso={share.data.expires_at} />.
+              They enter it under Network, Regions, in Add node of a region. It works once, until{" "}
+              <Time iso={share.data.expires_at} />.
             </p>
           </DialogContent>
         </Dialog>
@@ -62,25 +62,15 @@ export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>
  */
 export function UseSharedNode({
   scope,
-  title,
   region,
-  servers = [],
-  into,
-  ready = true,
+  servers,
   close,
-  children,
 }: {
   scope: ReturnType<typeof scopeOf>
-  title: string
   /** This account's region the node goes into, which the name and node ID are suggested from. */
-  region: { name: string; node_prefix: string }
-  servers?: Server[]
-  /** Called once the code is known to work: uses it with the ID of the region the node goes into. */
-  into: (accept: (region: string) => Promise<unknown>) => Promise<unknown>
-  ready?: boolean
+  region: { id: string; name: string; node_prefix: string }
+  servers: Server[]
   close: () => void
-  /** What is asked beside the code. */
-  children?: React.ReactNode
 }) {
   const queryClient = useQueryClient()
   const [code, setCode] = useState("")
@@ -88,13 +78,13 @@ export function UseSharedNode({
   const [typedName, setName] = useState<string>()
   const [typedId, setId] = useState<string>()
   const suggested = nextNumber(region.node_prefix, servers)
-  const name = typedName ?? (region.name && `${region.name} ${suggested}`)
+  const name = typedName ?? `${region.name} ${suggested}`
   const id = typedId ?? String(suggested)
   const named = Boolean(name.trim()) && validNodeId(region.node_prefix, id)
   const use = useMutation({
     mutationFn: async () => {
-      await inspectShareCode(scope, code.trim()) // first, so a code that does not work makes no region
-      return into((region) => acceptShareCode(scope, code.trim(), { region, node_id: id, name: name.trim() }))
+      await inspectShareCode(scope, code.trim()) // first, so a code that does not work says so
+      return acceptShareCode(scope, code.trim(), { region: region.id, node_id: id, name: name.trim() })
     },
     onSuccess: close,
     onSettled: () => refreshNetwork(queryClient),
@@ -104,7 +94,7 @@ export function UseSharedNode({
     <Dialog open onOpenChange={(open) => !open && !busy && close()}>
       <DialogContent className="gap-4 text-sm sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle>Add node to {region.name}</DialogTitle>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
@@ -113,12 +103,11 @@ export function UseSharedNode({
             use.mutate()
           }}
         >
-          {children}
           <Field className="gap-1.5">
             <FieldLabel htmlFor="share-code">Code</FieldLabel>
             <Input
               id="share-code"
-              autoFocus={!children}
+              autoFocus
               autoComplete="off"
               spellCheck={false}
               maxLength={64}
@@ -127,20 +116,13 @@ export function UseSharedNode({
             />
             <p className="text-xs text-muted-foreground">Get it on the node’s page, in an account that has the node.</p>
           </Field>
-          <ServerLabelFields
-            nameLabel={children ? "Node name" : undefined}
-            name={name}
-            id={id}
-            prefix={region.node_prefix}
-            onName={setName}
-            onId={setId}
-          />
+          <ServerLabelFields name={name} id={id} prefix={region.node_prefix} onName={setName} onId={setId} />
           <Failed error={use.error} />
           <DialogFooter>
             <Button type="button" size="lg" variant="outline" disabled={busy} onClick={close}>
               Cancel
             </Button>
-            <Button type="submit" size="lg" disabled={!code.trim() || !named || !ready || busy}>
+            <Button type="submit" size="lg" disabled={!code.trim() || !named || busy}>
               {busy ? "Adding…" : "Add node"}
             </Button>
           </DialogFooter>

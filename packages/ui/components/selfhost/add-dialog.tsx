@@ -26,16 +26,6 @@ export function nextNumber(prefix: string, servers: Server[]) {
   return n
 }
 
-/** The way to a node that runs already: whoever has it gives a code for it. */
-export const GivenCode = ({ onCode }: { onCode: () => void }) => (
-  <p className="text-xs text-muted-foreground">
-    Did someone give you a code for their node?{" "}
-    <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={onCode}>
-      Enter the code
-    </Button>
-  </p>
-)
-
 /**
  * Add node: its name and node ID (suggested) and the ports it needs, then one command to run on it, which installs pbh and adds it here.
  * The same dialog follows it: it waits, and once the server is added shows what it runs and which ports answer. Closing it
@@ -91,7 +81,14 @@ export function AddServerDialog({
             <p className="text-muted-foreground">
               A Linux machine with a public IP address: Ubuntu 22.04 or newer, or Debian 12 or newer.
             </p>
-            {onCode && <GivenCode onCode={onCode} />}
+            {onCode && (
+              <p className="text-xs text-muted-foreground">
+                Did someone give you a code for their node?{" "}
+                <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={onCode}>
+                  Enter the code
+                </Button>
+              </p>
+            )}
             <ServerLabelFields
               name={name}
               id={id}
@@ -195,9 +192,6 @@ function Adding({
               <p className="text-muted-foreground" data-join-failure={progress?.failure ? "" : undefined}>
                 {progress?.failure || "This takes a few minutes. Then you choose here what it runs."}
               </p>
-              {progress?.ports && !added && (
-                <p className="text-muted-foreground">It checks again by itself every few seconds.</p>
-              )}
             </div>
           </div>
           {progress?.ports && !added && <WaitingPorts ports={progress.ports} />}

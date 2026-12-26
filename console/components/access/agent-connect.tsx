@@ -144,7 +144,11 @@ function Steps({
         {steps.map((step) => (
           <li key={step.text} className={cn(steps.length > 1 && "pl-1")}>
             <div className="flex min-w-0 flex-col gap-2">
-              {step.text && <span className="wrap-anywhere">{step.text}</span>}
+              {step.text && (
+                <span className="wrap-anywhere" data-sentence>
+                  {step.text}
+                </span>
+              )}
               {step.copy && (
                 <CommandBlock command={step.copy.code} label={`Copy ${step.copy.label.toLowerCase()}`} wrap="words" />
               )}

@@ -233,10 +233,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
               // Nobody can open what has ended.
               cell: (tunnel) =>
                 (isOpen(tunnel, now) || shownAddress(tunnel, now)) && (
-                  <span
-                    className={cn("block", tunnel.open_to_access_rules ? "whitespace-normal" : "truncate")}
-                    title={who(tunnel)}
-                  >
+                  <span className="block truncate" title={who(tunnel)}>
                     {who(tunnel)}
                   </span>
                 ),
@@ -249,10 +246,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
                 const words = tunnelWords(tunnel, isOver(tunnel, now))
                 const ends = endsLabel(tunnel, now)
                 return (
-                  <span
-                    className={cn("block", tunnel.paused_by_plan ? "whitespace-normal" : "truncate")}
-                    title={words && ends ? `${words} · ${ends}` : (words ?? ends)}
-                  >
+                  <span className="block truncate" title={words && ends ? `${words} · ${ends}` : (words ?? ends)}>
                     {words ?? ends}
                   </span>
                 )

@@ -27,7 +27,7 @@ export function ListHeadCell({ className, ...props }: React.ComponentProps<"th">
   return (
     <TableHead
       className={cn(
-        "h-9 px-3 font-normal whitespace-normal text-muted-foreground [&:has([role=checkbox])]:pr-3",
+        "h-9 truncate px-3 font-normal text-muted-foreground has-[[role=checkbox]]:overflow-visible [&:has([role=checkbox])]:pr-3",
         className,
       )}
       {...props}
@@ -60,15 +60,5 @@ export function ListRow({ still, className, ...props }: React.ComponentProps<"tr
 }
 
 export function ListCell({ className, ...props }: React.ComponentProps<"td">) {
-  return (
-    <TableCell
-      className={cn(
-        "h-14 px-3 py-0 [&:has([role=checkbox])]:pr-3",
-        // `truncate` needs shadcn's nowrap; any other cell may wrap.
-        !/\btruncate\b/.test(className ?? "") && "whitespace-normal",
-        className,
-      )}
-      {...props}
-    />
-  )
+  return <TableCell className={cn("h-14 px-3 py-0 [&:has([role=checkbox])]:pr-3", className)} {...props} />
 }

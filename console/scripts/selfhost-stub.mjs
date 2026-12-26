@@ -9,7 +9,7 @@ const ahead = (ms) => new Date(now + ms).toISOString()
 export const selfhostFeatures = ["own_accounts", "mail", "server_storage", "personal_bucket", "github_token"]
 
 const recovery_codes = Array.from({ length: 10 }, (_, i) => `k4${i}d-92mf-xq7p-h3ta`)
-const port = (protocol, ports, use, optional = false) => ({ protocol, ports, use, optional, state: "open" })
+const port = (protocol, ports, use) => ({ protocol, ports, use, state: "open" })
 const server = {
   server_id: "srv_mine",
   id: "eu-1",

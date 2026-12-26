@@ -283,6 +283,13 @@ func readAudit(ctx context.Context, tx *db.Tx, target, after string, limit int) 
 	if err != nil {
 		return page, err
 	}
+	f, err := parseFilter(target, auditFilters...)
+	if err != nil {
+		return page, ErrInvalid
+	}
+	if f["action"] == "" { // the list only; an export has every event
+		read.LeaveOutConnections(append(audit.TypesSaying(f["about"]), f["about"]))
+	}
 	if after != "" {
 		if read.Below, err = strconv.ParseInt(after, 10, 64); err != nil || read.Below < 1 {
 			return page, ErrInvalid

@@ -103,6 +103,7 @@ function Note({ row }: { row: NoteRow }) {
         row.note === "text" && "text-xs",
       )}
       style={{ paddingLeft: level + chevron + icon }}
+      data-sentence
     >
       <span>{row.text}</span>
       {row.retry && (

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react"
 import { clientConfigQuery, useApiQuery, useMachines, useWorkspace, type Machine } from "@/lib/api"
 import { inboxNames, shareInboxFiles, sharedTooLarge, pickHost, shareNewFiles, type InboxFile } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
-import { linkEnds, opensInBrowser } from "@/lib/tunnels"
+import { linkEnds } from "@/lib/tunnels"
 import { viewerListProblem } from "@/lib/viewer-access"
 import { AccessList } from "@/components/access-list"
 import { Choice } from "@/components/choice"
@@ -98,7 +98,7 @@ export function ShareFileButton({ machine }: { machine?: Machine }) {
 
 const nameOf = (files: File[]) => (files.length === 1 ? files[0].name : countItems(files))
 
-type Shared = { id: string; hostName: string; name: string; opens: boolean }
+type Shared = { id: string; hostName: string; name: string }
 
 /** The one share dialog: the same rows of defaults and the same going-live step for a new file and an Inbox file. */
 export function ShareDialog({ source, onClose }: { source: ShareSource; onClose: () => void }) {
@@ -147,7 +147,7 @@ export function ShareDialog({ source, onClose }: { source: ShareSource; onClose:
             id={shared.id}
             machineName={shared.hostName}
             label={shared.name}
-            note={shared.opens ? "Opens in the browser." : "Downloads when opened."}
+            note={`Works while ${shared.hostName} is online.`}
             onDone={onClose}
           />
         ) : source.kind === "upload" ? (
@@ -240,9 +240,6 @@ function InboxBody({
   onCancel: () => void
 }) {
   const workspace = useWorkspace()
-  const [first, ...more] = source.files
-  const listed = more.length > 0 || Boolean(first.folder)
-  const opens = listed || opensInBrowser({ name: first.name, type: "" })
   const maxBytes = useApiQuery(clientConfigQuery).data?.shared_file_max_bytes
   const share = useMutation({
     mutationFn: async () => {
@@ -264,20 +261,12 @@ function InboxBody({
         id,
         hostName: source.machine.alias,
         name: inboxNames(source.files),
-        opens,
       }),
   })
   return (
     <>
       <SettingsRows settings={settings} />
-      <p className="text-xs text-muted-foreground">
-        {listed
-          ? "It opens as a page that lists the files and downloads them all as a zip."
-          : opens
-            ? "It opens in the browser."
-            : "It downloads when opened."}{" "}
-        {source.machine.alias} serves it while the link lasts.
-      </p>
+      <p className="text-xs text-muted-foreground">Works while {source.machine.alias} is online.</p>
       {share.isError && (
         <p className="text-sm text-destructive">
           <ErrorMessage error={share.error} />
@@ -347,7 +336,6 @@ function UploadBody({
           id,
           hostName: destination.label,
           name: nameOf(next),
-          opens: next.length > 1 || isFolder(next[0]) || opensInBrowser(next[0]),
         })
       },
       (failure: Error) => {
@@ -423,13 +411,13 @@ function UploadBody({
           <ErrorMessage error={error} />
         </p>
       ) : (
-        <p className="text-xs text-muted-foreground">
-          {destination
-            ? "A folder, or several files, open as a page that lists them. Web pages, Markdown, PDFs and images open in the browser; other files download."
-            : source.machine
+        !destination && (
+          <p className="text-xs text-muted-foreground" data-sentence>
+            {source.machine
               ? `${source.machine.alias} cannot host files right now. Bring it online to share.`
               : "No machine can host files right now. Bring a machine online to share."}
-        </p>
+          </p>
+        )
       )}
     </>
   )

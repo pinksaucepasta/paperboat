@@ -260,6 +260,7 @@ export function LinkSettings({ settings }: { settings: ReturnType<typeof useLink
           <p
             id="tunnel-address-note"
             role="status"
+            data-sentence
             className={cn(
               "text-xs break-all text-muted-foreground",
               settings.addressProblem && "break-normal text-destructive",

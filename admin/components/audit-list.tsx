@@ -140,9 +140,7 @@ function EventDialog({ event: e, close }: { event: AuditEvent; close: () => void
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-lg" data-audit-event={e.id}>
         <DialogHeader>
-          <DialogTitle className="truncate" title={sentence(e)}>
-            {sentence(e)}
-          </DialogTitle>
+          <DialogTitle>{sentence(e)}</DialogTitle>
         </DialogHeader>
         <Facts
           single

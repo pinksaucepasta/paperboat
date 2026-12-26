@@ -2,6 +2,7 @@ package flowlog
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -405,5 +406,38 @@ WHERE conrelid='paperboat.flow_events'::regclass AND contype='c' AND pg_get_cons
 	want := slices.Sorted(slices.Values(Consumers))
 	if slices.Sort(check); !slices.Equal(check, want) {
 		t.Fatalf("flow_events consumer CHECK %v, Go Consumers %v (constraint %s)", check, want, definition)
+	}
+}
+
+// Nobody reads a node ID: a flow carries what the node is called, else its region's name, else nothing.
+func TestPostgresFlowPathNamesTheNode(t *testing.T) {
+	f := newReadFixture(t)
+	region, named, plain := "fl-r-"+f.suffix, "fl-named-"+f.suffix, "fl-plain-"+f.suffix
+	t.Cleanup(func() {
+		f.exec(`DELETE FROM selfhost_installations WHERE node_id=$1`, named)
+		f.exec(`DELETE FROM control_tunnel_nodes WHERE id IN ($1,$2)`, named, plain)
+		f.exec(`DELETE FROM operator_regions WHERE id=$1`, region)
+	})
+	f.exec(`INSERT INTO operator_regions(id,display_name,enabled) VALUES($1,'Mumbai',true)`, region)
+	for _, node := range []string{named, plain} {
+		f.exec(`INSERT INTO control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at)
+VALUES($1,'p','v1','epoch_1',$2,'fd-1',ARRAY['relay'],ARRAY['http2'],0,now(),now()+interval '1 hour')`, node, region)
+	}
+	key := sha256.Sum256([]byte(named))
+	f.exec(`INSERT INTO selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
+VALUES($1,$2,$3,$3,'fixture','Mumbai 1','relay','global','global',$1,true)`, "fl-inst-"+f.suffix, named, key[:])
+	want := map[string]string{named: "Mumbai 1", plain: "Mumbai", "fl-gone-" + f.suffix: ""}
+	for node := range want {
+		f.add(flow{key: node, ws: "personal:" + f.owner, machine: f.ownerMachine, src: f.owner, target: node, outcome: "allowed", started: time.Hour, seen: time.Minute})
+		f.exec(`UPDATE flow_events SET node_id=$1 WHERE workspace_id=$2 AND target=$1`, node, "personal:"+f.owner)
+	}
+	page, err := f.reader().List(t.Context(), f.owner, workspace.Scope{ID: "personal"}, Query{})
+	if err != nil || len(page.Flows) != len(want) {
+		t.Fatalf("flows: %v, %v", keys(page), err)
+	}
+	for _, got := range page.Flows {
+		if got.Path.NodeName != want[got.Path.NodeID] {
+			t.Fatalf("node %s is called %q, want %q", got.Path.NodeID, got.Path.NodeName, want[got.Path.NodeID])
+		}
 	}
 }

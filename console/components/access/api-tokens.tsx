@@ -273,7 +273,9 @@ function Permissions({ label, lines }: { label: string; lines: [name: string, va
         {lines.map(([name, value]) => (
           <li key={name} className="flex justify-between gap-6 border-b border-divider py-1.5">
             <span className="shrink-0">{name}</span>
-            <span className="min-w-0 text-right break-words text-muted-foreground">{value}</span>
+            <span className="min-w-0 truncate text-right text-muted-foreground" title={value}>
+              {value}
+            </span>
           </li>
         ))}
       </ul>

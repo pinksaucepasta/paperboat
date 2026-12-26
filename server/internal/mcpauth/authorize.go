@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
 )
 
 // ErrNoAccount means the WorkOS user has no active Paperboat account: never signed up, suspended or deleted.
@@ -74,10 +76,22 @@ func (a *Authorizer) now() time.Time {
 	return time.Now()
 }
 
+// HostedToolsets are the toolsets a person can allow: those with a hosted tool that needs a scope of its own.
+func HostedToolsets() []string {
+	var out []string
+	for _, tool := range mcpcatalog.Shared() {
+		if tool.Scope != "" && !slices.Contains(out, tool.Toolset) {
+			out = append(out, tool.Toolset)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // Grant is Authorize returning the whole grant. clientName is what the client calls itself in this request. The first name
 // stays for the whole authorization: a client cannot take another agent's name after the person allowed it something. Where
 // the person signed the agent in on this server (agenttokens), that is the name they saw, and what they ticked there is
-// what the agent starts with; elsewhere it starts with reading only.
+// what the agent starts with; elsewhere it starts with everything allowed, which the person unticks in Settings.
 func (a *Authorizer) Grant(ctx context.Context, c Claims, clientName string) (Grant, error) {
 	clientName = CleanClientName(clientName)
 	now := a.now()
@@ -98,9 +112,9 @@ func (a *Authorizer) Grant(ctx context.Context, c Claims, clientName string) (Gr
 			return fmt.Errorf("read the MCP caller's account: %w", err)
 		}
 		inserted, err := tx.Exec(ctx, `INSERT INTO paperboat.mcp_authorizations (consent_id, user_id, subject, client_id, client_name, write_toolsets, created_at, last_used_at)
- SELECT $1::text, $2::text, $3::text, $4::text, coalesce(signed_in.name, nullif($5::text, '')), coalesce(signed_in.write_toolsets, '{}'), $6::timestamptz, $6::timestamptz
+ SELECT $1::text, $2::text, $3::text, $4::text, coalesce(signed_in.name, nullif($5::text, '')), coalesce(signed_in.write_toolsets, $7::text[]), $6::timestamptz, $6::timestamptz
  FROM (SELECT 1) AS always LEFT JOIN (SELECT c.name, r.write_toolsets FROM paperboat.agent_consents r JOIN paperboat.agent_clients c USING (client_id) WHERE r.id=$1::text) AS signed_in ON true
- ON CONFLICT (consent_id) DO NOTHING`, c.ConsentID, user.ID, c.Subject, c.ClientID, clientName, now)
+ ON CONFLICT (consent_id) DO NOTHING`, c.ConsentID, user.ID, c.Subject, c.ClientID, clientName, now, HostedToolsets())
 		if err != nil {
 			return fmt.Errorf("record the MCP authorization: %w", err)
 		}

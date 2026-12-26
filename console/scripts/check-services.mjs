@@ -111,7 +111,7 @@ try {
   await button(page, "New service").click()
   log((await dialog.getByLabel("Port", { exact: true }).count()) === 0, "nothing is asked before the machine")
   await chooseMachine("homelab")
-  const running = dialog.getByRole("group", { name: "Running on homelab" })
+  const running = dialog.getByRole("group", { name: "Running" })
   log(
     (await seen(running.getByRole("button", { name: /postgres/ }))) &&
       (await running.getByRole("button").count()) === 3,
@@ -211,7 +211,7 @@ try {
     "a click fills in its address and name",
   )
   await button(dialog, "Network").click()
-  await dialog.getByRole("group", { name: "Networks homelab is on" }).waitFor()
+  await dialog.getByRole("group", { name: "Networks" }).waitFor()
   log(await seen(dialog.getByText("192.168.1.0/24")), "the scan's networks are offered too")
   await button(dialog, "Device").click()
   await dialog.getByRole("button", { name: /^Office Printer/ }).click()

@@ -811,7 +811,18 @@ async function consoleStub() {
       () => ({
         flows: [
           flow(1, "terminal"),
-          flow(2, "ssh", { path: { mode: "relay", node_id: "eu" } }),
+          flow(2, "ssh", {
+            destination: {
+              machine_id: "machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272",
+              machine_name: "container-20261226t005315z",
+              target: "",
+            },
+            path: {
+              mode: "relay",
+              node_id: "node_dd2ed3a5-85d9-4b02-bfa0-9c9d0bb0655c",
+              node_name: "Mumbai 1",
+            },
+          }),
           flow(3, "private_tcp", {
             destination: {
               machine_id: "m1",

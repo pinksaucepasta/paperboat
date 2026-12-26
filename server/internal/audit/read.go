@@ -79,6 +79,18 @@ func (r *Read) OfRequest(id string) {
 	r.where = append(r.where, `coalesce(metadata->>'request_id',request_id)=`+r.arg(id))
 }
 
+// perConnection events are written for every connection. Lists leave them out unless they are asked for; they stay
+// recorded, exported and filterable.
+var perConnection = []string{"machine.access_started", "machine.access_ended"}
+
+// LeaveOutConnections limits r to the other events, unless what was asked for names one of them.
+func (r *Read) LeaveOutConnections(asked []string) {
+	named := func(eventType string) bool { return slices.Contains(perConnection, eventType) }
+	if !slices.ContainsFunc(asked, named) {
+		r.Filter(`event_type<>ALL(?::text[])`, perConnection, func(e *Head) bool { return !named(e.EventType) })
+	}
+}
+
 // requestOf is the request that wrote the event, as the log shows it.
 func requestOf(r Row) string {
 	var meta struct {

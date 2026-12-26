@@ -136,7 +136,7 @@ export function ShareMachineDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="pr-8 wrap-anywhere">Share {machine.alias}</DialogTitle>
+          <DialogTitle>Share {machine.alias}</DialogTitle>
         </DialogHeader>
         <PickTeam machine={machine} onDone={() => onOpenChange(false)} />
       </DialogContent>

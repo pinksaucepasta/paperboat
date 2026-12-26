@@ -428,7 +428,11 @@ func (s *Service) List(ctx context.Context, account string, scope workspace.Scop
 			return err
 		}
 		out.RetentionDays = int(retention / (24 * time.Hour))
-		events, err := q.read(ws, own, retention, before).PageTx(ctx, tx, limit+1)
+		read := q.read(ws, own, retention, before)
+		if q.Action == "" { // an action filter already says what is asked for
+			read.LeaveOutConnections(audit.TypesSaying(q.Search))
+		}
+		events, err := read.PageTx(ctx, tx, limit+1)
 		if len(events) > limit {
 			events = events[:limit]
 			out.NextCursor = cursor(ws, events[limit-1].Sequence)

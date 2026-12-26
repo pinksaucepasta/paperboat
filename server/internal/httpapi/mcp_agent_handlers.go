@@ -12,7 +12,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
-	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
 )
 
 // The person's side of the hosted MCP endpoint: which AI agents are connected and what each may change. Reading and
@@ -62,18 +61,6 @@ func mcpBrowserOnly(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// hostedToolsets are the toolsets a person can allow: those with a hosted tool that needs a scope of its own.
-func hostedToolsets() []string {
-	var out []string
-	for _, tool := range mcpcatalog.Shared() {
-		if tool.Scope != "" && !slices.Contains(out, tool.Toolset) {
-			out = append(out, tool.Toolset)
-		}
-	}
-	slices.Sort(out)
-	return out
 }
 
 func mcpClientView(c mcpauth.Client) map[string]any {
@@ -143,7 +130,7 @@ func readWriteToolsets(w http.ResponseWriter, r *http.Request) ([]string, bool) 
 	if !decodeStrictJSON(w, r, &in) {
 		return nil, false
 	}
-	valid := hostedToolsets()
+	valid := mcpauth.HostedToolsets()
 	if in.WriteToolsets == nil || len(*in.WriteToolsets) > len(valid) {
 		writeError(w, r, http.StatusBadRequest, "validation_failed", "write_toolsets must list toolsets: "+strings.Join(valid, ", ")+".")
 		return nil, false
