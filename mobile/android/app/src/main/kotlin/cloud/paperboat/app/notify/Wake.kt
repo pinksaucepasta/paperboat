@@ -32,15 +32,13 @@ object Wake {
     }
 
     /**
-     * Registers the open account's server; the address arrives at [PushAddressReceiver]. [fresh] first drops what Play
-     * services holds for the key, so an address the push service no longer knows is not given again: the distributor
-     * answers UNREGISTERED, and [PushAddressReceiver] registers then. Call off the main thread.
+     * Registers the open account's server; the address arrives at [PushAddressReceiver]. Call off the main thread. Never
+     * unregisters first: the address Play services gives right after that is answered 410 (emulator, 2026-12-27).
      */
-    fun register(context: Context, fresh: Boolean = false) {
+    fun register(context: Context) {
         val key = key()
         if (key.isEmpty()) return // the next opening asks again
-        val action = "org.unifiedpush.android.distributor." + if (fresh) "UNREGISTER" else "REGISTER"
-        val intent = Intent(action).setPackage(context.packageName)
+        val intent = Intent("org.unifiedpush.android.distributor.REGISTER").setPackage(context.packageName)
             .putExtra("token", key) // one address per server, and it comes back with the address
             .putExtra("vapid", key)
         // The library checks that the request is the app's own.
@@ -99,7 +97,6 @@ class PushAddressReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext
         when (intent.action) {
-            "org.unifiedpush.android.connector.UNREGISTERED" -> Wake.during(goAsync()) { Wake.register(app) }
             "org.unifiedpush.android.connector.REGISTRATION_FAILED" -> Wake.refused(app)
             else -> {
                 val address = intent.getStringExtra("endpoint") ?: return

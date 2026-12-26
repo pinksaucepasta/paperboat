@@ -114,7 +114,7 @@ object CoreHolder {
         override fun openFile(uri: String): Long = picked.open(Uri.parse(uri)).detachFd().toLong()
         override fun event(json: String) {
             // The server has no address to wake this phone at (cli/mobile/wake.go): a new one, not Play services' copy.
-            if (json == """{"type":"push.missing"}""") thread(name = "push-register") { runCatching { Wake.register(appContext, fresh = true) } } else emit(json)
+            if (json == """{"type":"push.missing"}""") thread(name = "push-register") { runCatching { Wake.register(appContext) } } else emit(json)
         }
         override fun terminalOutput(handle: String, data: ByteArray) = TerminalRegistry.model(handle).feed(data)
         override fun terminalReset(handle: String) = TerminalRegistry.model(handle).reset()

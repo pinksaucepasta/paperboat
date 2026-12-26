@@ -77,7 +77,7 @@ func (c *Core) pushAddress(a arguments) (any, error) {
 	return nil, nil
 }
 
-// askForPushAddress tells the app the server has no address to wake it at, so it registers with the push service anew
+// askForPushAddress tells the app the server has no address to wake it at, so it registers with the push service again
 // (notify/Wake.kt). A phone that cannot register (no Play services, no network) is asked ever less often.
 func (c *Core) askForPushAddress() {
 	c.mu.Lock()
