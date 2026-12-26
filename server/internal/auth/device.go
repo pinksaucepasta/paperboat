@@ -696,10 +696,9 @@ func (s *DeviceService) Refresh(ctx context.Context, token, attemptID string) (T
 		q := tx.Queries()
 		stored, err := q.GetClientRefreshTokenForUpdate(ctx, s.hashList(token))
 		if errors.Is(err, sql.ErrNoRows) {
-			// A recipe session that was revoked (the recipe revoked, the machine removed) is told so: the
-			// machine then drops the recipe's vault ENV at once instead of after the client's 2-minute
-			// confirmation of a bare 401, which a server swap can also answer (P-21).
-			if ended, endedErr := recipeSessionEndedTx(ctx, tx, s.hashList(token)); endedErr != nil {
+			// A revoked session is told it is final (invalid_grant, RFC 6749 5.2), so the client signs out at once
+			// instead of after its 2-minute confirmation of a bare 401, which a server swap can also answer.
+			if ended, endedErr := sessionRevokedTx(ctx, tx, s.hashList(token)); endedErr != nil {
 				return endedErr
 			} else if ended {
 				return &DeviceError{Code: "invalid_grant"}
@@ -1051,12 +1050,11 @@ func randomUserCode() string {
 
 func nullText(value string) sql.NullString { return sql.NullString{String: value, Valid: value != ""} }
 
-// recipeSessionEndedTx reports a refresh token of a recipe session that no longer refreshes because the
-// session or its recipe was revoked. Other sessions keep the bare 401.
-func recipeSessionEndedTx(ctx context.Context, tx *db.Tx, hashes string) (bool, error) {
+// sessionRevokedTx reports a refresh token whose session was revoked, or whose recipe was: neither comes back.
+func sessionRevokedTx(ctx context.Context, tx *db.Tx, hashes string) (bool, error) {
 	var ended bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cli_refresh_tokens rt JOIN cli_client_sessions cs ON cs.id=rt.cli_client_session_id
 LEFT JOIN recipes r ON r.id=cs.recipe_id
-WHERE rt.token_hash = ANY(string_to_array($1,' ')) AND cs.recipe_id IS NOT NULL AND (cs.state <> 'active' OR r.revoked_at IS NOT NULL))`, hashes).Scan(&ended)
+WHERE rt.token_hash = ANY(string_to_array($1,' ')) AND (cs.state = 'revoked' OR r.revoked_at IS NOT NULL))`, hashes).Scan(&ended)
 	return ended, err
 }
