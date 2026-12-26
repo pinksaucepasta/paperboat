@@ -59,7 +59,7 @@ func TestEverydayCommandsGuideAnUnclaimedOrMissingInstallation(t *testing.T) {
 	t.Cleanup(func() { defaultReleaseURL = feed })
 	defaultReleaseURL = "https://get.example.test/tuf"
 	missing := filepath.Join(t.TempDir(), "PRIVATE_INSTALLATION")
-	for command, want := range map[string]string{"logs": "self-host installer", "restart": "self-host installer", "update": "not claimed yet"} {
+	for command, want := range map[string]string{"logs": "self-host installer", "restart": "self-host installer", "update": "not added yet"} {
 		args := []string{command, "--state-dir", missing}
 		if command == "restart" {
 			args = append(args, "relay")
