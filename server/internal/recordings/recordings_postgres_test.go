@@ -183,7 +183,7 @@ func TestPostgresRecordingsEndToEnd(t *testing.T) {
 		{"src": ["user:` + f.bo + `@example.test"], "dst": ["tag:prod"], "deny": ["record"]},
 		{"src": ["user:` + f.member + `@example.test"], "dst": ["machine:prod"], "allow": ["recording_view"]}]}`
 
-	// Not on the Teams plan: recording rules are refused and machines record nothing.
+	// Not on the Team plan: recording rules are refused and machines record nothing.
 	var invalid *teams.PolicyInvalidError
 	if err := f.policy(source); !errors.As(err, &invalid) || invalid.Errors[0].Code != "team_plan_required" {
 		t.Fatalf("policy without Teams = %v, want team_plan_required", err)
@@ -483,7 +483,7 @@ func TestPostgresRecordingsOnASharedPersonalMachine(t *testing.T) {
 	}
 }
 
-// Free and Pro (no Teams plan): the owner's own key ring records and replays a personal machine, nobody else sees it.
+// Free and Pro (no Team plan): the owner's own key ring records and replays a personal machine, nobody else sees it.
 func TestPostgresPersonalRecordings(t *testing.T) {
 	f := newFixture(t)
 	mine := "mmine_" + f.team

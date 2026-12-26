@@ -148,7 +148,7 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 	if facts.NoRegion {
 		view.Dimensions.Edge = HealthDimension{Status: "down", Code: "region_down"}
 		return set("region_down", "No edge of your own is left in this tunnel's region, so its TCP and UDP ports can't be reached.",
-			"Add an edge in that region (`pb edge --help`), or delete the tunnel and make it again in another region.", false)
+			"Add a node in that region under Network, Regions (or with `pbh`), or delete the tunnel and create it in another region.", false)
 	}
 	if facts.RegionDown != "" {
 		view.Dimensions.Edge = HealthDimension{Status: "down", Code: "region_down"}
@@ -201,11 +201,11 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 	case len(facts.PendingDomains) > 0:
 		view.Dimensions.DNS = HealthDimension{Status: "down", Code: "dns_pending"}
 		return set("dns_pending", "Waiting for DNS: "+facts.PendingDomains[0]+" is not verified yet.",
-			"Add the DNS records shown by `pb tunnel domain instructions <tunnel> "+facts.PendingDomains[0]+"`, then run `pb tunnel domain verify`.", true)
+			"Add the DNS records shown by `pb domain show "+facts.PendingDomains[0]+"`, then run `pb domain verify "+facts.PendingDomains[0]+"`.", true)
 	case len(facts.PendingCertificates) > 0:
 		view.Dimensions.Certificate = HealthDimension{Status: "unknown", Code: "certificate_pending"}
 		return set("certificate_pending", "The certificate for "+facts.PendingCertificates[0]+" is still being issued.",
-			"Wait a few minutes; issuance starts once DNS is verified. `pb tunnel domain list <tunnel>` shows its state.", true)
+			"Wait a few minutes; issuance starts once DNS is verified. `pb domain list` shows its state.", true)
 	}
 	return view
 }

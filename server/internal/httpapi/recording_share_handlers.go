@@ -82,7 +82,7 @@ func recordingShareOpen(s *recordings.Service, authentication *auth.Service, gat
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
 		if authentication.ValidateBrowserRequest(r) != nil {
-			writeError(w, r, http.StatusForbidden, "origin_failed", "Browser origin validation failed.")
+			writeError(w, r, http.StatusForbidden, "origin_failed", "This request didn’t come from Paperboat. Open the console and try again.")
 			return
 		}
 		var in recording.ShareOpen

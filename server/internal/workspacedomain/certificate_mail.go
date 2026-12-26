@@ -100,7 +100,7 @@ func renewalMessage(policy config.TransactionalMail, address, hostname, reason, 
 		Paragraphs: []string{
 			fmt.Sprintf("The certificate for %s and the names under it could not be renewed. %s", hostname, reason),
 			until,
-			"Check that the domain's DNS records are still in place and that no CAA record blocks Let's Encrypt. The renewal is tried again automatically.",
+			"Check that the domain’s DNS records are still in place and that no CAA record blocks Let’s Encrypt. The renewal is tried again automatically.",
 		},
 		Button: &transactionalmail.Button{Label: "Open the domain", URL: link},
 		Why:    whyHolder(team),
@@ -112,7 +112,7 @@ func lostMessage(policy config.TransactionalMail, address, hostname, name, value
 		Heading: "Domain no longer verified",
 		Paragraphs: []string{
 			fmt.Sprintf("The verification record for %s is missing or wrong. Tunnels under %s are not served until it is back.", hostname, hostname),
-			"Add this record where the domain's DNS is managed. Paperboat checks again by itself and serves the tunnels again when the record is there.",
+			"Add this record where the domain’s DNS is managed. Paperboat checks again by itself and serves the tunnels again when the record is there.",
 		},
 		Details: []transactionalmail.Detail{{Label: "Type", Value: "CNAME"}, {Label: "Name", Value: name}, {Label: "Value", Value: value}},
 		Button:  &transactionalmail.Button{Label: "Open the domain", URL: link},
