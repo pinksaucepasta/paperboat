@@ -121,14 +121,13 @@ func TestOperationErrorOwnedProsePreservesRecoveryFields(t *testing.T) {
 	}
 }
 
-// F12-06: a team mutation while the team is suspended (409 team_suspended) says the team is
-// suspended and what to do, not the generic "resource state changed".
+// F12-06: a team mutation while the team is suspended directs the user to support.
 func TestTeamSuspendedHasAuthoredRecoveryMessage(t *testing.T) {
 	err := &APIError{Status: http.StatusConflict, Code: "team_suspended", Message: apiErrorMessage("team_suspended", http.StatusConflict)}
 	if err.PublicCode() != "team_suspended" {
 		t.Fatalf("code = %q", err.PublicCode())
 	}
-	for _, want := range []string{"suspended", "restore billing", "resumes"} {
+	for _, want := range []string{"This team is suspended.", "Contact support."} {
 		if !strings.Contains(err.Message, want) {
 			t.Fatalf("message %q lacks %q", err.Message, want)
 		}

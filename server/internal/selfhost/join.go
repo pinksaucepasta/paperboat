@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
@@ -59,7 +60,7 @@ var (
 	errJoinExpired   = &JoinError{"join_expired", "This install command has expired: it is good for one hour. " + joinAgain}
 	errJoinRegion    = &JoinError{"join_region_removed", "The region this node was meant for was removed. Create it again. " + joinAgain}
 	errJoinRight     = &JoinError{"join_not_allowed", "Whoever made this install command may no longer add nodes to this workspace. Ask an admin of the workspace for a new one."}
-	errJoinSuspended = &JoinError{"join_not_allowed", "This team is suspended and takes no new nodes. Ask its owner to restore billing or resume the team, then run the command again."}
+	errJoinSuspended = &JoinError{"join_not_allowed", "This team is suspended. Contact support."}
 )
 
 // Join is a server that is being added, as the console follows it.
@@ -344,7 +345,7 @@ func (s *Service) joinEnded(ctx context.Context, j *joining, tried error, addres
 	ports, _ := json.Marshal(seen)
 	store, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	_, storeErr := s.database.SQL().ExecContext(store, `UPDATE paperboat.selfhost_join_tokens SET failure=$2,ports=$3::jsonb WHERE id=$1 AND (failure<>$2 OR ports<>$3::jsonb) AND used_at IS NULL`, j.id, clip(failure, 400), string(ports))
+	_, storeErr := s.database.SQL().ExecContext(store, `UPDATE paperboat.selfhost_join_tokens SET failure=$2,ports=$3::jsonb WHERE id=$1 AND (failure<>$2 OR ports<>$3::jsonb) AND used_at IS NULL`, j.id, announcements.Clip(failure, 400), string(ports))
 	return errors.Join(err, storeErr)
 }
 

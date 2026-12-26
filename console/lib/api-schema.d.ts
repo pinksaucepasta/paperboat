@@ -27848,7 +27848,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team. */
+            /** @description Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -27928,7 +27928,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team. */
+            /** @description Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -27970,7 +27970,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team. */
+            /** @description Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -28013,7 +28013,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team. */
+            /** @description Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -28088,7 +28088,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team. */
+            /** @description Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -28297,7 +28297,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team. */
+            /** @description Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -35012,7 +35012,7 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team. */
+            /** @description Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -35808,7 +35808,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description invitation_unavailable for accepted/cancelled/reused operation; seat_required if expired revival has no purchased seat. Refresh team state. team_suspended requires restoring team access before resending. */
+            /** @description invitation_unavailable for accepted/cancelled/reused operation; seat_required if expired revival has no purchased seat. Refresh team state. team_suspended: This team is suspended. Contact support. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -36137,7 +36137,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team. */
+            /** @description Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support. */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -116,7 +116,7 @@ func parts(core app.Core) (app.Parts, error) {
 				missed := catchUp(ctx)
 				ctx, cancel := context.WithTimeout(ctx, cfg.HTTP.RequestTimeout)
 				defer cancel()
-				return errors.Join(missed, workspaceBilling.ReconcileMemberships(ctx, 128))
+				return errors.Join(missed, workspaceBilling.ReconcileExpiredRenewals(ctx, 128), workspaceBilling.ReconcileMemberships(ctx, 128))
 			}})
 	}
 	if workOSOrganizations != nil {

@@ -45,7 +45,15 @@ import { ErrorMessage } from "@/components/error-reference"
  * sign-in, exemptions) and directory sync (which groups give which role). Setting up the identity
  * provider happens in WorkOS's Admin Portal, opened from here; it returns to this tab.
  */
-export function TeamSecurity({ team, names }: { team: Team; names: Map<string, string> }) {
+export function TeamSecurity({
+  team,
+  names,
+  canManageBilling,
+}: {
+  team: Team
+  names: Map<string, string>
+  canManageBilling: boolean
+}) {
   const identity = useApiQuery(identityQuery(team.team_id))
   if (identity.isPending) return <SecuritySkeleton />
   if (identity.isError)
@@ -54,9 +62,13 @@ export function TeamSecurity({ team, names }: { team: Team; names: Map<string, s
   const needs = (what: string, addon: string) => (
     <p className="rounded-lg bg-surface px-4 py-3 text-sm text-muted-foreground">
       {what} needs the {addon} add-on.{" "}
-      <Link href="/billing" className="text-foreground underline underline-offset-4">
-        Add it in Billing
-      </Link>
+      {canManageBilling ? (
+        <Link href="/billing" className="text-foreground underline underline-offset-4">
+          Add it in Billing
+        </Link>
+      ) : (
+        "Ask the owner or a billing admin to add it in Billing."
+      )}
     </p>
   )
   return (

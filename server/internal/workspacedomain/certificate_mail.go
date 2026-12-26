@@ -53,10 +53,8 @@ func (w *Worker) tellHolders(ctx context.Context, row dbsqlc.WorkspaceDomain, ke
 	query, id, workspace := `SELECT u.id,u.primary_email FROM users u
  WHERE u.id=$1 AND u.status='active' AND u.email_verified AND u.primary_email<>''`, row.AccountID.String, "personal"
 	if row.OwnerTeamID.Valid {
-		query, id, workspace = `SELECT u.id,u.primary_email FROM teams t JOIN team_members m ON m.team_id=t.team_id AND m.active
- JOIN users u ON u.id=m.account_id WHERE t.team_id=$1 AND t.deleted_at IS NULL
- AND team_role_allows(CASE WHEN t.owner_account=m.account_id THEN 'owner' ELSE m.role END,'members.manage')
- AND u.status='active' AND u.email_verified AND u.primary_email<>'' ORDER BY u.id LIMIT 64`, row.OwnerTeamID.String, row.OwnerTeamID.String
+		query, id, workspace = `SELECT u.id,u.primary_email FROM paperboat.team_member_ids_with_permission($1,'members.manage') recipient(account_id)
+ JOIN paperboat.users u ON u.id=recipient.account_id WHERE u.email_verified AND u.primary_email<>'' ORDER BY u.id LIMIT 64`, row.OwnerTeamID.String, row.OwnerTeamID.String
 	}
 	link := strings.TrimRight(w.wc.Mail.ConsoleOrigin, "/") + "/network/domains?workspace=" + url.QueryEscape(workspace) + "#domains"
 	return w.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {

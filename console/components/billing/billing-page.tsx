@@ -12,6 +12,7 @@ import {
   allowanceWindow,
   formatAllowance,
   planEnded,
+  renewalPaymentStatus,
   billingQuery,
   formatPrice,
   openPortal,
@@ -163,8 +164,7 @@ function Plan({
   })
   const time = useTimeFormat()
   // Stripe keeps retrying a failed renewal; paid features last until `paid_benefits_until`.
-  const failed = ["past_due", "unpaid", "suspended"].includes(billing.state)
-  const benefits = billing.paid_benefits_until
+  const payment = renewalPaymentStatus(workspace, billing, time.now, (iso) => time.date(iso, "date"))
   // Yearly plans renew once a year but their bandwidth resets monthly.
   const resets = allowanceWindow(billing).end
   const end = billing.period_end && time.date(billing.period_end, "date")
@@ -195,22 +195,18 @@ function Plan({
           "Free"
         )}
       </Row>
-      {failed ? (
+      {payment.state === "grace" || payment.state === "paused" ? (
         <div className="flex items-center justify-between gap-6 border-b border-divider py-2.5 text-sm">
-          <span className="text-destructive">
-            {benefits && time.now && Date.parse(benefits) > time.now
-              ? `Payment failed. Paid features stay until ${time.date(benefits, "date")}.`
-              : "Payment failed. Paid features are paused until payment succeeds."}
-          </span>
+          <span className="text-destructive">{payment.message}</span>
           {billing.can_manage && (
             <Button disabled={portal.isPending} onClick={() => portal.mutate()}>
               Update payment method
             </Button>
           )}
         </div>
-      ) : (
+      ) : payment.state === "ok" ? (
         stateLabel(billing.state) && <Row label="Status">{stateLabel(billing.state)}</Row>
-      )}
+      ) : null}
       {ended && end && <Row label="Plan ended">{end}</Row>}
       {grantEnd && <Row label="Granted until">{grantEnd}</Row>}
       {end && !billing.granted && !ended && (

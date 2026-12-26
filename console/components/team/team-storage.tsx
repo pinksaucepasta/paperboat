@@ -25,8 +25,16 @@ import { useShellState } from "@/lib/use-shell-state"
  * Team → Storage: the team's own S3-compatible bucket, for terminal recordings and files that wait for an offline machine.
  * Owners and admins change it. The access key is stored encrypted and never shown; saving checks the bucket and names the step that fails.
  */
-export function TeamStorage({ team, admin }: { team: string; admin: boolean }) {
-  return <Bucket team={team} admin={admin} title="Bucket" />
+export function TeamStorage({
+  team,
+  admin,
+  canManageBilling,
+}: {
+  team: string
+  admin: boolean
+  canManageBilling: boolean
+}) {
+  return <Bucket team={team} admin={admin} canManageBilling={canManageBilling} title="Bucket" />
 }
 
 /** Account → Storage: the same for your personal workspace, on a server that offers it. */
@@ -34,7 +42,17 @@ export function PersonalStorage() {
   return <Bucket admin title="Storage" />
 }
 
-function Bucket({ team, admin, title }: { team?: string; admin: boolean; title: string }) {
+function Bucket({
+  team,
+  admin,
+  canManageBilling = true,
+  title,
+}: {
+  team?: string
+  admin: boolean
+  canManageBilling?: boolean
+  title: string
+}) {
   const bucket = useApiQuery(bucketQuery(team))
   // On such a server files go to the server's storage until a bucket is connected.
   const serverStorage = useFeature("server_storage")
@@ -44,10 +62,14 @@ function Bucket({ team, admin, title }: { team?: string; admin: boolean; title: 
   if (bucket.error instanceof ApiError && bucket.error.code === "team_plan_required")
     return (
       <p className="rounded-lg bg-surface px-4 py-3 text-sm text-muted-foreground" data-storage-upgrade>
-        The team bucket is part of the Team plan. Upgrade in Billing to turn it on.{" "}
-        <Link href="/billing" className="text-foreground underline underline-offset-4">
-          Upgrade
-        </Link>
+        The team bucket is part of the Team plan.{" "}
+        {canManageBilling ? (
+          <Link href="/billing" className="text-foreground underline underline-offset-4">
+            Upgrade in Billing to turn it on.
+          </Link>
+        ) : (
+          "Ask the owner or a billing admin to upgrade in Billing."
+        )}
       </p>
     )
   if (bucket.isError) return <LoadError what="the bucket" error={bucket.error} retry={() => bucket.refetch()} />

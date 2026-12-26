@@ -93,24 +93,63 @@ func (s *Service) noticeBlockedTx(ctx context.Context, tx *db.Tx, host, reason, 
 	if !s.mailEnabled {
 		return nil
 	}
-	var address string
-	err := tx.QueryRow(ctx, `SELECT u.primary_email FROM publication_blocks b JOIN users u ON u.id=b.account_id
-WHERE b.hostname=$1 AND u.email_verified AND u.primary_email<>''`, host).Scan(&address)
+	var creator, team string
+	err := tx.QueryRow(ctx, `SELECT coalesce(b.account_id,''),coalesce(route.owner_team_id,'')
+FROM paperboat.publication_blocks b
+LEFT JOIN LATERAL (
+ SELECT e.owner_team_id FROM paperboat.endpoint_routes r JOIN paperboat.endpoints e ON e.id=r.endpoint_id
+ WHERE r.hostname=b.hostname ORDER BY (e.desired_state='active') DESC,e.updated_at DESC LIMIT 1
+) route ON true WHERE b.hostname=$1`, host).Scan(&creator, &team)
 	if operatorNoRowsOnly(err) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	message := blockedMessage(s.mail, address, host, reason, reference)
-	_, err = transactionalmail.EnqueueOnceTx(ctx, tx, fmt.Sprintf("publication-blocked:%s:%d", host, version), message)
-	return err
+	rows, err := tx.Query(ctx, `WITH recipients(account_id) AS (
+ SELECT $1::text WHERE $2=''
+ UNION SELECT recipient.account_id FROM paperboat.team_member_ids_with_permission($2,'settings.manage') recipient(account_id)
+ UNION SELECT m.account_id FROM paperboat.team_members m JOIN paperboat.teams t ON t.team_id=m.team_id AND t.deleted_at IS NULL
+ JOIN paperboat.users active ON active.id=m.account_id AND active.status='active'
+  WHERE $2<>'' AND m.team_id=$2 AND m.account_id=$1 AND m.active
+)
+SELECT u.id,u.primary_email FROM recipients r JOIN paperboat.users u ON u.id=r.account_id
+WHERE u.status='active' AND u.email_verified AND u.primary_email<>'' ORDER BY u.id`, creator, team)
+	if err != nil {
+		return err
+	}
+	type recipient struct{ account, address string }
+	var list []recipient
+	for rows.Next() {
+		var r recipient
+		if err := rows.Scan(&r.account, &r.address); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, r := range list {
+		message := blockedMessage(s.mail, r.address, host, reason, reference, team != "")
+		key := boundedMailID(fmt.Sprintf("publication-blocked:%s:%d:%s", host, version, r.account))
+		if _, err := transactionalmail.EnqueueOnceTx(ctx, tx, key, message); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-func blockedMessage(policy config.TransactionalMail, address, host, reason, reference string) transactionalmail.Message {
+func blockedMessage(policy config.TransactionalMail, address, host, reason, reference string, team bool) transactionalmail.Message {
 	contact := "reply to this email"
 	if policy.SupportEmail != "" {
 		contact = "write to " + policy.SupportEmail
+	}
+	why := "You got this because the disabled address belongs to your account."
+	if team {
+		why = "You got this because you created this address or you are an owner or admin of the team that owns it."
 	}
 	return transactionalmail.Compose(policy, address, "Paperboat: "+host+" was disabled", transactionalmail.Content{
 		Heading: host + " was disabled",
@@ -119,6 +158,6 @@ func blockedMessage(policy config.TransactionalMail, address, host, reason, refe
 			"Reason: " + reason,
 			fmt.Sprintf("Reference: %s. If you think this is a mistake, %s with that reference.", reference, contact),
 		},
-		Why: "You got this because the disabled address belongs to your account.",
+		Why: why,
 	})
 }

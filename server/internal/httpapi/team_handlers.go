@@ -27,7 +27,7 @@ type teamAPI interface {
 	Attach(context.Context, string, string, teams.AttachRequest) (teams.Team, error)
 }
 
-const teamSuspendedMessage = "Ask the team owner to restore billing or resume the team."
+const teamSuspendedMessage = "This team is suspended. Contact support."
 
 func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(http.Handler) http.Handler) {
 	registerTeamInvitationRoutes(mux, service, read, write)

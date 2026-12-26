@@ -4,7 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
-	"unicode/utf8"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
 )
 
 // ReleaseComponent is the release component an installation's capability runs: "edge" for a tunnel server, "relay" for a relay.
@@ -23,9 +24,15 @@ const noticeLifetime = 30 * 24 * time.Hour
 
 // Whose bell a notice about node $7 goes to; nobody's for Paperboat's own servers, whose state the admin panel shows.
 const (
-	// everyone who has it: the account, or the team's owner
-	noticeEveryoneSQL = `SELECT DISTINCT CASE u.scope_kind WHEN 'team' THEN (SELECT t.owner_account FROM paperboat.teams t WHERE t.team_id=u.scope_id) ELSE u.scope_id END
- FROM paperboat.selfhost_node_scopes u JOIN paperboat.selfhost_installations i ON i.id=u.installation_id AND i.state='active' WHERE u.node_id=$7 AND u.scope_id IS DISTINCT FROM u.server_id`
+	// everyone who has it: the account, or active team members who manage settings
+	noticeEveryoneSQL = `SELECT u.scope_id AS who FROM paperboat.selfhost_node_scopes u
+ JOIN paperboat.selfhost_installations i ON i.id=u.installation_id AND i.state='active'
+ WHERE u.node_id=$7 AND u.scope_kind='account' AND u.scope_id IS DISTINCT FROM u.server_id
+ UNION
+ SELECT recipient.account_id FROM paperboat.selfhost_node_scopes u
+ JOIN paperboat.selfhost_installations i ON i.id=u.installation_id AND i.state='active'
+ CROSS JOIN LATERAL paperboat.team_member_ids_with_permission(u.scope_id,'settings.manage') recipient(account_id)
+ WHERE u.node_id=$7 AND u.scope_kind='team' AND u.scope_id IS DISTINCT FROM u.server_id`
 	// whoever asked for its update
 	noticeRequesterSQL = `SELECT r.requested_by FROM paperboat.selfhost_update_requests r WHERE r.node_id=$7
  AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=r.node_id AND i.state='active' AND i.scope_kind<>'global')`
@@ -36,16 +43,8 @@ func (s *Service) notify(ctx context.Context, audience, node, key, severity, tit
 	_, err := s.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.announcements(id,kind,title,body,link_url,severity,dismissible,audience_kind,audience_value,starts_at,ends_at,created_by,idempotency_key)
 SELECT 'ann_'||gen_random_uuid(),'notice',$1,$2,'/network/regions',$3,true,'user',a.who,$4,$5,'system',$6||':'||a.who
 FROM (`+audience+`) a(who) WHERE a.who IS NOT NULL
-ON CONFLICT (created_by,idempotency_key) DO NOTHING`, clip(title, 80), clip(body, 280), severity, s.now().UTC(), s.now().UTC().Add(noticeLifetime), key, node)
+ON CONFLICT (created_by,idempotency_key) DO NOTHING`, announcements.Clip(title, announcements.MaxTitle), announcements.Clip(body, announcements.MaxBody), severity, s.now().UTC(), s.now().UTC().Add(noticeLifetime), key, node)
 	return err
-}
-
-// clip shortens text to at most n characters (announcements' limits), on a rune boundary.
-func clip(text string, n int) string {
-	if utf8.RuneCountInString(text) <= n {
-		return text
-	}
-	return string([]rune(text)[:n-1]) + "…"
 }
 
 // NodeUpdateState answers, for a component at version, the newer published release (available) and, below the

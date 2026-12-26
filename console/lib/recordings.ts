@@ -39,7 +39,7 @@ export const recordingSentences: Record<string, string> = {
     "The machine could not write the recording to its disk. Free some space there, then try again.",
   recording_policy_pending:
     "The machine has not picked up its recording settings yet. Check that it is online, then try again in a minute.",
-  recording_off: "This machine’s team is suspended, so it does not record. The team’s owner can fix that.",
+  recording_off: "This team is suspended. Contact support.",
   recording_key_unverified:
     "The machine cannot verify the current recording key, so it does not record. If nobody replaced that key on purpose, treat it as a security problem.",
   recording_owner_only: "Only this machine’s owner can record it.",

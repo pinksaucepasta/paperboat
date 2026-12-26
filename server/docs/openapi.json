@@ -43739,7 +43739,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team.",
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -43826,7 +43826,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team.",
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -44035,7 +44035,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team.",
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -44119,7 +44119,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team.",
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -44211,7 +44211,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team.",
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -44711,7 +44711,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team.",
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -57552,7 +57552,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team.",
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -59196,7 +59196,7 @@
             }
           },
           "409": {
-            "description": "invitation_unavailable for accepted/cancelled/reused operation; seat_required if expired revival has no purchased seat. Refresh team state. team_suspended requires restoring team access before resending.",
+            "description": "invitation_unavailable for accepted/cancelled/reused operation; seat_required if expired revival has no purchased seat. Refresh team state. team_suspended: This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -60023,7 +60023,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team.",
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {

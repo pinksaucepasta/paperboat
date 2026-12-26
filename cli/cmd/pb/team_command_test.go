@@ -737,15 +737,15 @@ func TestTeamDeleteWithActiveSubscriptionSaysHowToProceed(t *testing.T) {
 	}
 }
 
-// F12-06: a change refused with team_suspended names the team and says the owner restores billing.
-func TestSuspendedTeamIsNamedInTheRefusal(t *testing.T) {
+// F12-06: a change refused with team_suspended names the team and directs the user to support.
+func TestSuspendedTeamRefusalContactsSupport(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if teamFixtureUpdatePolicy(w, r) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
-		_, _ = w.Write([]byte(`{"error":{"code":"team_suspended","message":"Ask the team owner to restore billing or resume the team."}}`))
+		_, _ = w.Write([]byte(`{"error":{"code":"team_suspended","message":"This team is suspended. Contact support."}}`))
 	}))
 	defer server.Close()
 	dir := t.TempDir()
@@ -760,7 +760,7 @@ func TestSuspendedTeamIsNamedInTheRefusal(t *testing.T) {
 			var output bytes.Buffer
 			code := run(t.Context(), append(args, "--server", server.URL, "--config", configPath), &output, &output)
 			text := strings.ReplaceAll(output.String(), `\"`, `"`)
-			if code == 0 || !strings.Contains(text, `"team_1" is suspended`) || !strings.Contains(text, "restore billing") || strings.Contains(text, "Refresh it and try again") {
+			if code == 0 || !strings.Contains(text, `Team "team_1" is suspended. Contact support.`) || strings.Contains(text, "restore billing") || strings.Contains(text, "Refresh it and try again") {
 				t.Fatalf("exit=%d output=%q", code, text)
 			}
 		})
