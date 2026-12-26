@@ -48,11 +48,26 @@ func writeTunnelTable(writer io.Writer, items []api.Tunnel, withID bool) error {
 	for _, item := range items {
 		line(item.ID, item.Name, tunnelAddress(item), item.AccessMode, tunnelState(item))
 	}
-	return table.Flush()
+	if err := table.Flush(); err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.PausedByPlan && item.UpgradeURL != "" {
+			_, err := fmt.Fprintf(writer, "\nTunnels over the Free plan's limit start again by themselves when you upgrade: %s\nTo choose which ones run on Free, pause one and resume another.\n", item.UpgradeURL)
+			return err
+		}
+	}
+	return nil
 }
+
+// pausedByPlan is what every screen says about a tunnel its workspace's plan paused.
+const pausedByPlan = "paused: over the Free plan's limit"
 
 // tunnelState is what a list says about a tunnel: a temporary one also says so, with how it is doing.
 func tunnelState(tunnel api.Tunnel) string {
+	if tunnel.PausedByPlan {
+		return pausedByPlan
+	}
 	if tunnel.Lease == nil {
 		return tunnel.DesiredState
 	}

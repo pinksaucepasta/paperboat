@@ -166,6 +166,9 @@ func tunnelRow(t row) row {
 	if lease := sub(t, "lease"); lease != nil {
 		out["temporary"], out["state"] = true, text(lease, "state")
 	}
+	if t["paused_by_plan"] == true {
+		out["paused_because"] = "over the Free plan's limit; it starts again by itself after an upgrade, or now when another tunnel is paused"
+	}
 	addVisitorNote(out, t)
 	return out
 }

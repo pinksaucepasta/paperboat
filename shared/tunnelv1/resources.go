@@ -35,9 +35,12 @@ type Tunnel struct {
 	AddressChange *AddressChange `json:"address_change,omitempty"`
 	// EffectiveAccess is who can open it: public, signin_required_free (a public tunnel on the Free
 	// plan: its owner and the people they add, signed in, or an access key), private or team. UpgradeURL is the console
-	// Billing page that lifts the Free gate, set only with signin_required_free.
+	// Billing page that lifts the Free gate or starts a tunnel PausedByPlan again, set only with one of them.
 	EffectiveAccess string `json:"effective_access,omitempty"`
 	UpgradeURL      string `json:"upgrade_url,omitempty"`
+	// PausedByPlan: it is paused because its workspace has more tunnels than the Free plan runs. It starts again by itself on
+	// Pro, or now when another one makes room for it.
+	PausedByPlan bool `json:"paused_by_plan,omitempty"`
 	// AllowedViewers is how many people and email domains its lists let in besides its owner; absent while no list
 	// limits it.
 	AllowedViewers *int `json:"allowed_viewers,omitempty"`

@@ -628,7 +628,8 @@ class ListRow extends StatelessWidget {
                 if (line.isNotEmpty)
                   Text(
                     line,
-                    maxLines: 1,
+                    // What is wrong and what to do about it is not cut off.
+                    maxLines: item.tone == Tone.warn ? 2 : 1,
                     overflow: TextOverflow.ellipsis,
                     style: muted,
                   ),

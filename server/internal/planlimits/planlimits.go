@@ -2,7 +2,8 @@
 // tunnels, and console browser terminals. Free and Pro limit a personal
 // workspace; Teams are advertised as unlimited and only meet a hidden per-team safety ceiling.
 // Only live things count, existing ones keep working when a workspace is over, and only a new
-// one is refused, inside the transaction that creates it.
+// one is refused, inside the transaction that creates it. The one exception is a personal workspace whose Pro ends: its
+// tunnels are made to fit Free (tunnels.go, server/ee/billing/tunnel_limits.go).
 package planlimits
 
 import (
@@ -145,12 +146,22 @@ func InTxHolding(ctx context.Context, store *db.DB, scope Scope, kind Kind, fn f
 	return store.InTxUnderSessionLock(ctx, lockKey(scope, kind), lockSeed, fn)
 }
 
+// lockTx takes the workspace's lock of each kind until the transaction ends.
+func lockTx(ctx context.Context, tx *db.Tx, scope Scope, kinds ...Kind) error {
+	for _, kind := range kinds {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,$2))`, lockKey(scope, kind), lockSeed); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CheckTx refuses one more resource of kind when the scope's plan limit is already met. It
 // takes a transaction-scoped advisory lock per workspace and kind, so concurrent creations in one
 // workspace cannot each claim the last place, whatever locks the caller holds.
 func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 	set := current.Load()
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,$2))`, lockKey(scope, kind), lockSeed); err != nil {
+	if err := lockTx(ctx, tx, scope, kind); err != nil {
 		return err
 	}
 	plan, err := planTx(ctx, tx, scope)
@@ -205,6 +216,18 @@ func CheckRawTunnelTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID stri
 		return err
 	}
 	return CheckTx(ctx, tx, scope, RawTunnels)
+}
+
+// CheckTunnelBackTx admits a tunnel that runs again: a paused one resumed, or an expired one given a new end. Neither is counted
+// until then. A refusal for its TCP or UDP ports goes first, since stopping another tunnel would not help it.
+func CheckTunnelBackTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string) error {
+	if err := lockTx(ctx, tx, scope, Publications); err != nil { // before the lock of RawTunnels, as when a tunnel is made
+		return err
+	}
+	if err := CheckRawTunnelBackTx(ctx, tx, scope, tunnelID, true); err != nil {
+		return err
+	}
+	return CheckTx(ctx, tx, scope, Publications)
 }
 
 // CheckRawTunnelBackTx admits a tunnel's public TCP and UDP ports coming back: the paused or expired tunnel runs again, or (resumes false) one

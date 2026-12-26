@@ -205,6 +205,9 @@ func tunnelRow(t api.Tunnel, ended bool) map[string]any {
 	}
 	row := map[string]any{"id": t.ID, "name": name, "url": address, "target": target, "state": t.DesiredState, "status": status, "machineId": t.CreatedByHostID,
 		"access": whoOpens(t.AccessMode, t.EffectiveAccess, t.AllowedViewers, t.OpenToAccessRules, port)}
+	if t.PausedByPlan {
+		row["pausedByPlan"] = true
+	}
 	if ended {
 		row["state"], row["url"] = "ended", ""
 	}

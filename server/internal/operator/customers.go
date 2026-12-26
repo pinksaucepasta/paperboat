@@ -358,7 +358,8 @@ type Tunnel struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Address  string `json:"address"`
-	State    string `json:"state"`  // active or paused
+	State    string `json:"state"` // active or paused
+	ByPlan   bool   `json:"paused_by_plan,omitempty"`
 	Access   string `json:"access"` // public, private or team
 	Revision int64  `json:"generation"`
 	// Blocked: an operator took the address down.
@@ -395,13 +396,13 @@ func readTunnels(ctx context.Context, tx *db.Tx, target, after string, limit int
 			rows.and(condition, id)
 		}
 	}
-	p.Counted, p.Tunnels, p.NextAfter, err = newest(ctx, tx, rows, "t.created_at", "t.id", `t.name,a.address,t.desired_state,t.access_mode,t.generation,
+	p.Counted, p.Tunnels, p.NextAfter, err = newest(ctx, tx, rows, "t.created_at", "t.id", `t.name,a.address,t.desired_state,t.paused_by_plan,t.access_mode,t.generation,
  EXISTS(SELECT 1 FROM publication_blocks k WHERE k.hostname=a.address AND k.blocked),u.id,u.display_name,u.primary_email,coalesce(t.owner_team_id,''),coalesce(g.display_name,''),
  t.created_by_host_id,coalesce(m.alias,''),t.created_at
  FROM p JOIN tunnels t ON t.id=p.id CROSS JOIN LATERAL (SELECT `+tunnelAddress+` AS address) a JOIN users u ON u.id=t.account_id
  LEFT JOIN teams g ON g.team_id=t.owner_team_id LEFT JOIN user_machines m ON m.id=t.created_by_host_id`, after, limit,
 		func(v *Tunnel) []any {
-			return []any{&v.ID, &v.Name, &v.Address, &v.State, &v.Access, &v.Revision, &v.Blocked, &v.Owner.ID, &v.Owner.Name, &v.Owner.Email, &v.TeamID, &v.TeamName, &v.MachineID, &v.MachineName, &v.CreatedAt}
+			return []any{&v.ID, &v.Name, &v.Address, &v.State, &v.ByPlan, &v.Access, &v.Revision, &v.Blocked, &v.Owner.ID, &v.Owner.Name, &v.Owner.Email, &v.TeamID, &v.TeamName, &v.MachineID, &v.MachineName, &v.CreatedAt}
 		})
 	return p, err
 }

@@ -407,6 +407,9 @@ func tunnelViews(ctx context.Context, repository viewFactsReader, viewer string,
 		if facts.NavigationGated[views[i].ID] {
 			views[i].EffectiveAccess, views[i].UpgradeURL = tunnelshared.EffectiveAccessSignInFree, planlimits.BillingURL()
 		}
+		if views[i].PausedByPlan {
+			views[i].UpgradeURL = planlimits.BillingURL()
+		}
 		if change, ok := facts.AddressChanges[views[i].ID]; ok {
 			views[i].AddressChange = &change
 		}
@@ -663,6 +666,7 @@ func tunnelView(row dbsqlc.Tunnel) TunnelView {
 		StableEndpoint: row.StableEndpoint, CreatedByHostID: row.CreatedByHostID,
 		CreatedByActorID: row.CreatedByActorID, SummaryCode: row.SummaryCode,
 		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(), OwnerTeamID: row.OwnerTeamID.String,
+		PausedByPlan: row.PausedByPlan,
 	}
 	if row.ExpiresAt.Valid {
 		expiresAt := row.ExpiresAt.Time.UTC()
@@ -717,6 +721,10 @@ func projectHealth(tunnel dbsqlc.Tunnel, correlationID string, now time.Time) He
 		summary = "Tunnel is paused; existing identity and routes are preserved."
 		retrying = false
 		repairAction = "Resume the tunnel when it should accept new traffic."
+		if tunnel.PausedByPlan {
+			summary = "Paused: over the Free plan's limit."
+			repairAction = "It starts again by itself when you upgrade. To run it on Free, pause another tunnel and resume this one."
+		}
 		dimensions.Edge = HealthDimension{Status: "degraded", Code: "traffic_paused"}
 		dimensions.Route = HealthDimension{Status: "degraded", Code: "route_paused"}
 	} else if tunnel.SummaryCode == "custom_domain_required" {

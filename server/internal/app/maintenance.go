@@ -40,6 +40,7 @@ var maintenanceWork = map[string]maintenance.Work{
 	"worker_managed_ingress":   maintenance.Settles,
 	"worker_selfhost_ingress":  maintenance.Settles,
 	"worker_team_entitlements": maintenance.Settles, // a renewal paid meanwhile is fetched first (server/ee: catchUpPayments)
+	"worker_tunnel_limits":     maintenance.Settles, // server/ee, for the same reason
 }
 
 func maintenanceGate(mode *maintenance.State, progress *workers.Progress) func(string, workers.Worker) workers.Worker {

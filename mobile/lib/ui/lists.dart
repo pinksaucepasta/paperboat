@@ -184,7 +184,9 @@ class TunnelsList extends StatelessWidget {
         cursor: next,
       ),
       toItem: (t) {
-        final (state, tone) = tunnelState(t.state, t.status);
+        final (state, tone) = t.pausedByPlan
+            ? ('Paused: over the Free plan’s limit', Tone.warn)
+            : tunnelState(t.state, t.status);
         // A paused or deleted tunnel has nothing to open.
         final url = t.state == 'active' ? t.url : '';
         // Else the host:port of a TCP or UDP tunnel.
@@ -206,7 +208,9 @@ class TunnelsList extends StatelessWidget {
           state: state,
           tone: tone,
           note: [
-            tunnelAccess(t.access),
+            t.pausedByPlan
+                ? 'Starts again when you upgrade'
+                : tunnelAccess(t.access),
             if (ends != null && t.state != 'ended')
               'Ends ${untilText(ends, DateTime.now())}',
           ].where((s) => s.isNotEmpty).join(' · '),

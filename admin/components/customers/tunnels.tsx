@@ -46,7 +46,7 @@ export function TunnelsList({
                 t.blocked
                   ? { label: "Blocked", bad: true }
                   : t.state === "paused"
-                    ? { label: "Paused" }
+                    ? { label: t.paused_by_plan ? "Paused: over the Free plan’s limit" : "Paused" }
                     : { label: "Running", ok: true }
               }
             />

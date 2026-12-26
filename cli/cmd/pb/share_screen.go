@@ -32,6 +32,7 @@ type shareLink struct {
 	access, state string
 	effective     string     // the server's effective_access: a public link on Free is only its owner's and their people's
 	rules         bool       // private, and a team's access rules let others in too
+	byPlan        bool       // the workspace's plan paused it
 	deadline      *time.Time // when it stops by itself
 	here          bool       // the app runs on this computer
 }
@@ -46,10 +47,12 @@ func temporaryShareLink(lease api.TunnelLease, machineID string) shareLink {
 }
 
 func shareLinkOf(tunnel api.Tunnel, machineID string) shareLink {
+	link := tunnelShareLink(tunnel)
 	if lease, err := tunnel.Leased(); err == nil {
-		return temporaryShareLink(lease, machineID)
+		link = temporaryShareLink(lease, machineID)
 	}
-	return tunnelShareLink(tunnel)
+	link.byPlan = tunnel.PausedByPlan
+	return link
 }
 
 func tunnelShareLink(tunnel api.Tunnel) shareLink {
@@ -99,6 +102,9 @@ func (l shareLink) lifetime() string {
 }
 
 func (l shareLink) stateLabel() string {
+	if l.byPlan {
+		return pausedByPlan
+	}
 	switch l.state {
 	case "ready", "active":
 		return ""

@@ -267,8 +267,12 @@ func (m temporaryConsoleModel) panelsContent() string {
 }
 func (m temporaryConsoleModel) content() string {
 	ui := preferences.FromContext(m.ctx).TUI
+	state := m.lease.State
+	if state == "paused" { // nothing else pauses a temporary tunnel
+		state = pausedByPlan
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "\n  PAPERBOAT TUNNEL\n\n  %s\n\n  Status            %s\n", m.lease.Endpoint, m.lease.State)
+	fmt.Fprintf(&b, "\n  PAPERBOAT TUNNEL\n\n  %s\n\n  Status            %s\n", m.lease.Endpoint, state)
 	b.WriteString(m.panelsContent())
 	b.WriteByte('\n')
 	if m.browserGate != "" {

@@ -157,12 +157,13 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
       >
         {!gone && (
           <>
-            {temporary ? (
+            {temporary && (
               <DangerButton onClick={openDelete}>
                 <StopIcon data-icon="inline-start" />
                 Stop
               </DangerButton>
-            ) : (
+            )}
+            {(!temporary || paused) && (
               <Button variant="outline" size="lg" onClick={() => toggle.mutate()} disabled={toggle.isPending}>
                 {paused ? <PlayIcon data-icon="inline-start" /> : <PauseIcon data-icon="inline-start" />}
                 {paused ? "Resume" : "Pause"}
@@ -194,6 +195,7 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
 
       {!gone && (
         <>
+          <PlanPauseNotice tunnel={tunnel} />
           <HealthNotice tunnel={tunnel} />
           <FloodNotice tunnel={tunnel} />
 
@@ -307,9 +309,31 @@ function TemporaryHostnames({ tunnel, over }: { tunnel: Tunnel; over: boolean })
   )
 }
 
+/** Why the plan paused it, and the ways to run it again. */
+function PlanPauseNotice({ tunnel }: { tunnel: Tunnel }) {
+  if (!tunnel.paused_by_plan) return null
+  const port = isPort(tunnel) && tunnel.access_mode === "public"
+  return (
+    <div className="flex items-center gap-3 rounded-lg bg-surface p-4 text-sm">
+      <PauseIcon weight="fill" className="size-4 shrink-0 self-start text-muted-foreground" />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <p className="font-medium">Paused: over the Free plan’s limit</p>
+        <p className="text-muted-foreground">
+          {port
+            ? "Free has no public TCP and UDP tunnels. It starts again by itself when you upgrade."
+            : "It starts again by itself when you upgrade. To run it on Free, pause another tunnel and resume this one."}
+        </p>
+      </div>
+      <Button nativeButton={false} render={<a href={tunnel.upgrade_url || "/billing"} />}>
+        Upgrade
+      </Button>
+    </div>
+  )
+}
+
 /**
  * When a running tunnel isn't healthy, the server's own explanation and the fix it suggests.
- * Paused is a choice, not a problem, so it gets no notice.
+ * A person's own pause is a choice, not a problem, so it gets no notice.
  */
 function HealthNotice({ tunnel }: { tunnel: Tunnel }) {
   const problem = tunnel.desired_state === "active" && !tunnelState(tunnel).healthy

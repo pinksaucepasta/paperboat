@@ -561,6 +561,7 @@ class TunnelLink {
     this.machineId = '',
     this.access = '',
     this.endsAt,
+    this.pausedByPlan = false,
   });
 
   factory TunnelLink.fromJson(Json j) => TunnelLink(
@@ -573,6 +574,7 @@ class TunnelLink {
     machineId: asText(j['machineId']) ?? '',
     access: asText(j['access']) ?? '',
     endsAt: DateTime.tryParse(asText(j['endsAt']) ?? ''),
+    pausedByPlan: j['pausedByPlan'] == true,
   );
 
   final String id;
@@ -596,6 +598,9 @@ class TunnelLink {
 
   /// When it ends by itself; null when it lasts until it is deleted or stopped.
   final DateTime? endsAt;
+
+  /// The Free plan's limit paused it, not a person.
+  final bool pausedByPlan;
 }
 
 /// One page of a list with the server's total. [next] is where the following page starts (an offset or a cursor, as the
