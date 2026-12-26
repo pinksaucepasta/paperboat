@@ -153,7 +153,7 @@ func (s *WorkspaceService) noticeRenewalPaidTx(ctx context.Context, tx *db.Tx, w
 	for _, r := range recipients {
 		title, body := paidRenewalCopy(r.name, team, paused)
 		if err := tryNoticeTx(ctx, tx, workspaceID, "renewal_paid", func(ctx context.Context, tx *db.Tx) error {
-			return s.sendRenewalNoticeTx(ctx, tx, workspaceID, invoiceID, "paid", r.account, title, body, "", "", "", r.canManage)
+			return s.sendRenewalNoticeTx(ctx, tx, workspaceID, invoiceID, "paid", r.account, title, body, "", "", "", "", r.canManage)
 		}); err != nil {
 			return err
 		}

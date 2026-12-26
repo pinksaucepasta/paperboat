@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -211,7 +212,8 @@ func TestOpenNamesWhatIsMissing(t *testing.T) {
 			t.Errorf("company %+v", c)
 		}
 		names[c.Name] = true
-		if _, err := Open(c.Name, settings, nil); err != nil {
+		linuxOnly := c.Name == "googleclouddns" && runtime.GOOS != "linux" // its key is a file: secretfile_other.go
+		if _, err := Open(c.Name, settings, nil); err != nil && !linuxOnly {
 			t.Errorf("%s: %v", c.Name, err)
 		}
 		if _, err := Open(c.Name, nil, nil); !errors.Is(err, companies.ErrSettings) {
