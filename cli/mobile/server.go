@@ -4,6 +4,7 @@ package mobile
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"net/url"
 	"os"
@@ -73,6 +74,11 @@ func (c *Core) serverSet(a arguments) (any, error) {
 	ctx, cancel := context.WithTimeout(c.lifetime, 15*time.Second)
 	defer cancel()
 	if err := checkServer(ctx, c, issuer); err != nil {
+		// A server with its own CA: Go reads the CAs a person installed in Android, so installing it is the fix.
+		var unknown x509.UnknownAuthorityError
+		if errors.As(err, &unknown) {
+			return nil, failure("network", "This phone does not trust the certificate of "+issuer+". Install the server's CA certificate in Android's settings, then try again.", err)
+		}
 		return nil, failure("network", "Paperboat could not reach a Paperboat server at "+issuer+". Check the address and the connection.", err)
 	}
 	if err := os.WriteFile(path, []byte(issuer+"\n"), 0o600); err != nil {
