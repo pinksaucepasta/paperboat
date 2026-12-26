@@ -29,7 +29,7 @@ type Edit = "join" | "addresses"
 
 const registrations = {
   off: "Only people you invite",
-  list: "People you invite and a list of emails",
+  list: "People you invite, and emails or IP ranges you list",
   everyone: "Everyone",
 }
 const creators = { admins: "Admins only", everyone: "Everyone" }
@@ -72,7 +72,7 @@ export function SignIn() {
           rows={[
             ["New accounts", value((r) => registrations[r.registrations])],
             rules?.registrations === "list" && [
-              "Allowed emails",
+              "Allowed emails and IP ranges",
               <OneLine key="list">{rules.registration_list.join(", ")}</OneLine>,
             ],
             ["New people join", value((r) => (r.join_team_id ? joined(teams.data?.teams, r.join_team_id) : "No team"))],
@@ -151,7 +151,7 @@ function JoinDialog({
       />
       {who === "list" && (
         <LongField
-          label="Allowed emails"
+          label="Allowed emails and IP ranges"
           value={list}
           onChange={setList}
           rows={4}

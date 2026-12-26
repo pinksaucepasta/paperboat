@@ -187,13 +187,21 @@ func commandFailureMessage(err error, failure commandFailure) string {
 		case ErrAccessTunnelAuthentication:
 			return "Paperboat authentication is required. Sign in to Paperboat, then retry."
 		case ErrAccessTunnelForbidden:
-			return "Private access was denied. Add a `tcp_private` route with `pb tunnel route add <tunnel> --name <name> --protocol tcp_private --to tcp://<host:port>`, check the name, and try again."
+			statusText := ""
+			if status, ok := owned.cause.(accessTunnelHTTPStatus); ok {
+				statusText = fmt.Sprintf(" (HTTP %d)", status.status)
+			}
+			return "Private access was denied. Check that this account can access the tunnel and that it has a `tcp_private` route. Ask the tunnel owner to grant access if needed; add a route with `pb tunnel route add <tunnel> --name <name> --protocol tcp_private --to tcp://<host:port>` if one is missing, then try again" + statusText + "."
 		case ErrAccessTunnelRuntimeRPCUnavailable:
 			return "The installed Paperboat service does not support private TCP access. Update Paperboat, then retry."
 		case ErrAccessTunnelUnavailable:
 			return "Paperboat private access is unavailable. Check the local Paperboat service and target machine, then retry; run `pb doctor` if this continues."
 		case ErrAccessTunnelInvalid:
-			return "The local Paperboat service gave an unexpected answer to the private access request. Run `pb update` so `pb` and the service match, then try again; run `pb doctor` if it keeps failing."
+			statusText := ""
+			if status, ok := owned.cause.(accessTunnelHTTPStatus); ok {
+				statusText = fmt.Sprintf(" (HTTP %d)", status.status)
+			}
+			return "The local Paperboat service gave an unexpected answer to the private access request. Run `pb update` so `pb` and the service match, then try again; run `pb doctor` if it keeps failing" + statusText + "."
 		}
 	case *envCommandFailure:
 		return owned.Error()

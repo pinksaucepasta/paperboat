@@ -46,7 +46,8 @@ func TestSettingsScreenAppliesOnlyAChange(t *testing.T) {
 	if others := otherSettings(file); !slices.Equal(others, []string{"PAPERBOAT_SENTRY_DSN"}) {
 		t.Fatalf("others %q", others)
 	}
-	a := &answers{t: t, given: [][2]string{{"Settings", "support"}, {"Which email address should people", "help@example.com"}, {"Settings", "ESC"}, {"What about your changes?", "drop"}}}
+	a := &answers{t: t, given: [][2]string{{"Settings", "support"}, {"Which email address should people", "help@example.com"},
+		{"Settings", homeApply}, {"Apply the changes?", "no"}, {"Settings", "ESC"}, {"What about your changes?", "drop"}}}
 	ask := a.asker()
 	choose, first := ask.choose, true
 	ask.choose = func(title, about, selected string, rows []selector.Item) (string, error) {

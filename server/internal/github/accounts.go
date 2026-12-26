@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
@@ -20,6 +21,8 @@ import (
 var (
 	ErrAccountNotFound = errors.New("github account is not connected")
 	ErrConnectionInUse = errors.New("a machine syncs with a repository of this github account")
+	// errSignInChanged: connected with an access token before the server got its app, or through an app it no longer has.
+	errSignInChanged = fmt.Errorf("%w: the server signs in to github another way now", ErrNotConnected)
 )
 
 // ConnectionInUseError is ErrConnectionInUse with the repository that keeps the account connected.
@@ -41,6 +44,8 @@ type Account struct {
 	// ReconnectRequired: GitHub refuses the stored credential (the account was suspended or deleted, or the grant was
 	// revoked or expired), so nothing syncs through this account until it is connected again.
 	ReconnectRequired bool `json:"reconnect_required"`
+	// SignInChanged says why, when the server's GitHub App was added or removed since.
+	SignInChanged bool `json:"sign_in_changed,omitempty"`
 }
 
 // Status is the person's GitHub accounts, oldest first, and the config repository made for them.
@@ -50,6 +55,10 @@ type Status struct {
 	ConfigRepoOwner       string    `json:"config_repo_owner,omitempty"`
 	ConfigRepoName        string    `json:"config_repo_name,omitempty"`
 	ConfigRepoBranch      string    `json:"config_repo_branch,omitempty"`
+	// TokenURL is GitHub's page for an access token, filled in: this server connects accounts with one. Empty with an app.
+	TokenURL string `json:"token_url,omitempty"`
+	// TeamTokenURL is the same page for a team's repository, to read it.
+	TeamTokenURL string `json:"team_token_url,omitempty"`
 }
 
 // Connection is the account a finished connect added or renewed, among all of the person's accounts.
@@ -77,11 +86,15 @@ func forEachAccount[T any](accounts []dbsqlc.ListGitHubAccountsRow, ask func(dbs
 }
 
 func (s *Service) Status(ctx context.Context, userID string) (Status, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return Status{}, err
+	}
 	rows, err := s.db.Queries().ListGitHubAccounts(ctx, userID)
 	if err != nil {
 		return Status{}, err
 	}
-	status := Status{Accounts: forEachAccount(rows, func(row dbsqlc.ListGitHubAccountsRow) Account {
+	status := Status{TokenURL: s.tokenURL(), TeamTokenURL: s.teamTokenURL(), Accounts: forEachAccount(rows, func(row dbsqlc.ListGitHubAccountsRow) Account {
 		return s.checkAccount(ctx, userID, row)
 	})}
 	repo, err := s.db.Queries().GetGitHubConfigRepoStatus(ctx, userID)
@@ -111,7 +124,7 @@ func (s *Service) checkAccount(ctx context.Context, userID string, row dbsqlc.Li
 	case errors.Is(err, ErrAppNotInstalled):
 		account.InstallRequired = true
 	case connectionBroken(err):
-		account.ReconnectRequired = true
+		account.ReconnectRequired, account.SignInChanged = true, errors.Is(err, errSignInChanged)
 	default:
 		supportreport.ObserveFromContext(ctx, "paperboat-server", "provider_github", "provider_call", "github_connection_unavailable", err)
 	}
@@ -123,13 +136,23 @@ func connectionBroken(err error) bool {
 	return errors.Is(err, ErrNotConnected) || credentialRefused(err)
 }
 
-// requireApp refuses, with AppNotInstalledError, when a GitHub App is configured and missing from the account. It
-// returns the account's login as GitHub has it now, and keeps a changed one.
+// requireApp refuses, with AppNotInstalledError, when a GitHub App is configured and missing from the account. Without an
+// app it only asks whether GitHub still accepts the person's access token. It returns the account's login as GitHub has
+// it now, and keeps a changed one.
 func (s *Service) requireApp(ctx context.Context, userID string, accountID int64, credential accountCredential) (string, error) {
-	if strings.TrimSpace(s.cfg.GitHub.AppID) == "" {
+	var installed bool
+	var login string
+	var err error
+	switch {
+	case s.cfg.GitHubTokens():
+		var account GitHubUser
+		account, err = s.client.CurrentUser(ctx, credential.token)
+		installed, login = true, account.Login
+	case strings.TrimSpace(s.cfg.GitHub.AppID) == "":
 		return credential.login, nil
+	default:
+		installed, login, err = s.client.AppInstalled(ctx, credential.token, accountID)
 	}
-	installed, login, err := s.client.AppInstalled(ctx, credential.token, accountID)
 	if err != nil {
 		return credential.login, err
 	}
@@ -152,6 +175,10 @@ func (s *Service) requireApp(ctx context.Context, userID string, accountID int64
 // account it finishes or repairs that one: the App's installation page when the App is missing there (it authorizes in
 // the same step and returns the state), else GitHub's authorization for it.
 func (s *Service) ConnectURL(ctx context.Context, userID, state, redirectURI, accountID string) (string, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return "", err
+	}
 	rows, err := s.db.Queries().ListGitHubAccounts(ctx, userID)
 	if err != nil {
 		return "", err
@@ -185,6 +212,10 @@ func (s *Service) CompleteOAuth(ctx context.Context, userID, code, redirectURI s
 // completeOAuth adds the GitHub account behind the code, or renews it. Once it is stored, the returned connection names
 // it even with an error.
 func (s *Service) completeOAuth(ctx context.Context, userID, code, redirectURI string, guard func(context.Context, *db.Tx) error) (Connection, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return Connection{}, err
+	}
 	if s.client == nil {
 		return Connection{}, ErrClientNotConfigured
 	}
@@ -271,6 +302,11 @@ func (s *Service) provisionForFirstAccount(ctx context.Context, userID string, a
 	if len(rows) == 0 || rows[0].AccountID != accountID {
 		return nil
 	}
+	// Whoever connects again and syncs already needs no other repository.
+	_, err = s.db.Queries().GetGitHubAccountRepositoryInUse(ctx, dbsqlc.GetGitHubAccountRepositoryInUseParams{UserID: userID, AccountID: accountText(accountID)})
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	_, err = s.ProvisionConfigRepo(ctx, userID, "github.config_repo.connect:"+userID)
 	return err
 }
@@ -319,9 +355,6 @@ func (s *Service) accountToken(ctx context.Context, userID string, accountID int
 	if len(missingScopes(row.Scopes, s.requiredOAuthScopes())) > 0 {
 		return accountCredential{}, ErrMissingScopes
 	}
-	if row.ExpiresAt.Valid && !row.ExpiresAt.Time.After(s.now().UTC().Add(time.Minute)) {
-		return s.refreshAccountToken(ctx, userID, accountID)
-	}
 	token, err := secrets.Decrypt(s.cfg.Secrets.EncryptionKey, row.TokenCiphertext)
 	if errors.Is(err, secrets.ErrDecrypt) {
 		// Encrypted under a key that is no longer configured: a broken credential, not an outage. Connecting the
@@ -330,6 +363,14 @@ func (s *Service) accountToken(ctx context.Context, userID string, accountID int
 	}
 	if err != nil {
 		return accountCredential{}, err
+	}
+	// Connected before the operator added or removed the app: only the kind this server uses now is good, so an access
+	// token is never narrowed and an app's token never handed out whole.
+	if token == removedAppToken || strings.HasPrefix(token, accessTokenPrefix) != s.cfg.GitHubTokens() {
+		return accountCredential{}, errSignInChanged
+	}
+	if row.ExpiresAt.Valid && !row.ExpiresAt.Time.After(s.now().UTC().Add(time.Minute)) {
+		return s.refreshAccountToken(ctx, userID, accountID)
 	}
 	credential := accountCredential{token: token, login: row.Login}
 	if row.ExpiresAt.Valid {
@@ -393,6 +434,10 @@ func (s *Service) reachRepository(ctx context.Context, userID, externalRepositor
 // returns the account to use it with. Coordinates supplied by callers are never trusted, and public or no-longer-
 // accessible repositories are rejected.
 func (s *Service) ResolvePrivateRepository(ctx context.Context, userID, externalRepositoryID string) (Repo, string, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return Repo{}, "", err
+	}
 	reached, err := s.reachRepository(ctx, userID, externalRepositoryID)
 	if err != nil {
 		return Repo{}, "", err
@@ -401,6 +446,8 @@ func (s *Service) ResolvePrivateRepository(ctx context.Context, userID, external
 }
 
 func accountText(accountID int64) string { return strconv.FormatInt(accountID, 10) }
+
+func parseAccountID(text string) (int64, error) { return strconv.ParseInt(text, 10, 64) }
 
 func nonNil(values []string) []string {
 	if values == nil {

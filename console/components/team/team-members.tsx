@@ -17,6 +17,8 @@ import { useSearchParams } from "next/navigation"
 import { useState } from "react"
 import { toast } from "sonner"
 import { useFeature } from "@/lib/features"
+import { GitHubTokensLink } from "@/components/github/github-token"
+import { teamRepositoriesQuery } from "@/lib/config-sync"
 import {
   clientConfigQuery,
   meQuery,
@@ -526,6 +528,10 @@ function MemberMenu({
   )
   const refresh = useRefreshTeam(team.team_id)
   const sells = useFeature("billing")
+  const synced = [useFeature("github"), useFeature("github_token")].some(Boolean)
+  const repositories = useApiQuery({ ...teamRepositoriesQuery(team.team_id), enabled: confirm === "remove" && synced })
+  // The keys GitHub ends only when they are deleted there.
+  const keyed = repositories.data?.items.filter((each) => each.access_token) ?? []
   const can = permissions(actor, member, you, sells)
   const who = member.display_name || email || "this member"
   // The row's "…" and right-click menu (RowMenus), as on every table.
@@ -569,7 +575,18 @@ function MemberMenu({
         open={confirm === "remove"}
         onOpenChange={(open) => !open && setConfirm(null)}
         title={`Remove ${who}?`}
-        description={`${who} loses access to the team’s machines, environment and config now.${sells ? " The seat stays in the plan until its end date and can be reused." : ""}`}
+        description={
+          <>
+            {`${who} loses access to the team’s machines, environment and config now.${sells ? " The seat stays in the plan until its end date and can be reused." : ""}`}
+            {keyed.length > 0 && (
+              <>
+                {" "}
+                Their computer has the key to {keyed.map((each) => each.display_name).join(", ")}. You can{" "}
+                <GitHubTokensLink repository={keyed[0]}>replace it</GitHubTokensLink> on GitHub.
+              </>
+            )}
+          </>
+        }
         action="Remove"
         pending="Removing…"
         mutation={{

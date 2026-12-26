@@ -144,6 +144,5 @@ export const settingsIndex: SettingEntry[] = [
     href: "/config#team-repositories",
     words: "github connect",
     team: true,
-    feature: "github",
   },
 ]
