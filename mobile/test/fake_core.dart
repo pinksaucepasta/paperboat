@@ -227,7 +227,12 @@ UsageSummary usageFixture({
     included: !billed || machine != null
         ? null
         : IncludedTraffic(
-            usedBytes: usedUp ? 8300 * _mb : 1328 * _mb,
+            // Own nodes' relays do not count toward the included traffic.
+            usedBytes: empty
+                ? 0
+                : usedUp
+                ? 8300 * _mb
+                : 1328 * _mb,
             amountBytes: ownEdges ? null : 8000 * _mb,
             ownEdges: ownEdges,
             throttled: usedUp,
