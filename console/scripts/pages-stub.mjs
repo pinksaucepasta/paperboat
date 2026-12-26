@@ -245,6 +245,20 @@ const tunnels = [
     protocols: ["udp"],
     region: { id: "reg_eu", name: "Europe", online: true },
   }),
+  /** Paused by the server when Pro ended. */
+  ...["blog", "minecraft-old"].map((name, i) =>
+    tunnel(`t${7 + i}`, name, {
+      desired_state: "paused",
+      paused_by_plan: true,
+      upgrade_url: "http://127.0.0.1:3171/billing",
+      ...(i && {
+        stable_endpoint: "eu.tunnel.example.test:25570",
+        target: { scheme: "tcp", address: "localhost:25565" },
+        protocols: ["tcp"],
+        region: { id: "reg_eu", name: "Europe", online: true },
+      }),
+    }),
+  ),
 ]
 const route = (id, host, over = {}) =>
   named("TunnelRoute", {
