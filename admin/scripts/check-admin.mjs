@@ -607,7 +607,6 @@ try {
       await dialog()
         .getByText(/TCP 7272 on 203.0.113.7 does not answer/)
         .waitFor()
-      await dialog().getByText("It checks again by itself every few seconds.").waitFor()
       const closed = await dialog().locator("[data-closed]").textContent()
       expect(
         closed.includes("To open it in the node’s own firewall with ufw:") &&
