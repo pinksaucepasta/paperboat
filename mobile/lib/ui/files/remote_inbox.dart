@@ -408,7 +408,8 @@ String _sendFailure(String code, String from, String to) => switch (code) {
   'destination_busy' =>
     '$to is receiving too many files. Try again in a moment.',
   'inbox_file_not_found' => 'It is no longer in $from’s Inbox.',
-  _ => '$from couldn’t send the file. Check the file on $from or run pb send there to see why.',
+  _ =>
+    '$from couldn’t send the file. Check the file on $from or run pb send there to see why.',
 };
 
 /// Why the machine's Inbox could not be read, in the console's words, and what to do.
