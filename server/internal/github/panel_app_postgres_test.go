@@ -218,24 +218,6 @@ func TestTheGitHubAppMadeInThePanel(t *testing.T) {
 	}
 }
 
-// pagingClient also lists repositories in pages, as connecting with an access token needs.
-type pagingClient struct{ *FakeClient }
-
-func (c pagingClient) ListReposPage(ctx context.Context, token string, _, _ int, _ bool) ([]Repo, int, error) {
-	repositories, err := c.ListRepos(ctx, token)
-	return repositories, 0, err
-}
-
-func (c pagingClient) GetRepoByID(ctx context.Context, token, id string) (Repo, error) {
-	repositories, err := c.ListRepos(ctx, token)
-	for _, repository := range repositories {
-		if repository.ID == id {
-			return repository, nil
-		}
-	}
-	return Repo{}, errors.Join(err, ErrRepoNotFound)
-}
-
 // The server gets its GitHub App, and loses it again: whoever connected before is told, sees why nothing syncs, and connects
 // the same account the new way. The stored credential is replaced, and repositories and assignments stay as they were.
 func TestConnectionsFollowTheServersWayToGitHub(t *testing.T) {
@@ -277,7 +259,7 @@ func TestConnectionsFollowTheServersWayToGitHub(t *testing.T) {
 	cfg.Mail.SMTPHost, cfg.Mail.ConsoleOrigin = "smtp.example.test", "https://app.example.test"
 	client := &FakeClient{User: GitHubUser{ID: number, Login: "ana"}, Repos: map[string]Repo{
 		"ana/dotfiles": {ID: "101", Owner: "ana", Name: "dotfiles", Private: true, DefaultBranch: "main", CloneURL: "https://git.example.test/ana/dotfiles.git"}}}
-	service := NewService(store, audit.NewWriter(store), pagingClient{client}, cfg)
+	service := NewService(store, audit.NewWriter(store), client, cfg)
 	service.scoper = &fixedScoper{token: "scoped"}
 	service.UseStoredApp(gitHub.Client())
 
