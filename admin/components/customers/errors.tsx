@@ -20,7 +20,7 @@ export const errorColumns = (owned?: boolean): Column<Shown>[] => [
   { header: "Error", cell: (r) => <Name href={errorHref(r.support_reference)} title={errorWords(r.code)} /> },
   {
     header: "While",
-    className: "hidden w-64 lg:table-cell",
+    className: "hidden w-52 xl:table-cell",
     cell: (r) => `${errorWords(r.operation)}, in ${r.component}`,
   },
   ...(owned
@@ -28,13 +28,13 @@ export const errorColumns = (owned?: boolean): Column<Shown>[] => [
     : [
         {
           header: "User",
-          className: "hidden w-52 sm:table-cell",
+          className: "hidden w-40 md:table-cell",
           cell: (r: Shown) => (r.owner.id ? <Owner person={r.owner} /> : "Nobody signed in"),
         },
       ]),
-  { header: "Version", className: "hidden w-40 md:table-cell", cell: (r) => r.release },
-  { header: "Times", className: "hidden w-20 sm:table-cell", cell: (r) => r.reports },
-  { header: "Last seen", className: "w-36", cell: (r) => <Time iso={r.last_seen} relative /> },
+  { header: "Version", className: "hidden w-28 lg:table-cell", cell: (r) => r.release },
+  { header: "Times", className: "hidden w-16 sm:table-cell", cell: (r) => r.reports },
+  { header: "Last seen", className: "hidden w-36 sm:table-cell", cell: (r) => <Time iso={r.last_seen} relative /> },
 ]
 
 export const errorActions = (r: Shown) => [copyAction("reference", r.support_reference)]
