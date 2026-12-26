@@ -27,7 +27,7 @@ import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { GitHubConnection } from "@/components/config/github-connection"
 import { ConfigRepositories, ConnectDialog } from "@/components/config/repositories"
-import { applyCommand, StartSync, useOwnMachine } from "@/components/config/start-sync"
+import { ApplyCommand, StartSync, useOwnMachine } from "@/components/config/start-sync"
 import { TeamRepositories } from "@/components/config/team-repositories"
 import { canApprove, canForce, SyncActions } from "@/components/config/sync-actions"
 import { useListScope } from "@/components/list-scope"
@@ -428,7 +428,7 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
         source={source}
         mine={mine}
         // Without a repository yet, Start syncing above already has the command.
-        apply={environment.repository_name ? applyCommand(environment.alias) : undefined}
+        apply={environment.repository_name ? environment.alias : undefined}
       />
 
       <SyncActions environment={environment} />
@@ -478,7 +478,14 @@ function MachineSyncSkeleton() {
 }
 
 /** The policy rule that picks this machine's repository, when one matches. */
-function PolicyRule(props: { machineId: string; workspace: string; source?: string; mine: boolean; apply?: string }) {
+function PolicyRule(props: {
+  machineId: string
+  workspace: string
+  source?: string
+  mine: boolean
+  /** The machine to apply on, where the page has no command for it yet. */
+  apply?: string
+}) {
   const { machineId, workspace, source, mine, apply } = props
   const [connecting, setConnecting] = useState(false)
   const rule = useQuery(configRuleQuery(machineId, workspace)).data
@@ -520,7 +527,7 @@ function PolicyRule(props: { machineId: string; workspace: string; source?: stri
           {connecting && (
             <ConnectDialog url={rule.repository} branch={rule.branch} onClose={() => setConnecting(false)} />
           )}
-          {apply && <CommandBlock command={apply} />}
+          {apply && <ApplyCommand machine={apply} />}
         </>
       )}
     </section>

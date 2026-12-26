@@ -12,9 +12,17 @@ import { NativeSelect } from "@/components/native-select"
 import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
-/** Runs on the machine from any computer, asking there before it applies. */
-export const applyCommand = (machine: string, repository?: string) =>
-  `pb exec ${machine} --pty -- pb config sync apply${repository ? ` --repository ${repository}` : ""}`
+/** The command that applies config sync, run on the machine itself. */
+export function ApplyCommand({ machine, repository }: { machine: string; repository?: string }) {
+  return (
+    <div className="flex w-full min-w-0 flex-col gap-2 text-left">
+      <p className="truncate text-sm font-medium" title={`Run this on ${machine}`}>
+        Run this on {machine}
+      </p>
+      <CommandBlock command={`pb config sync apply${repository ? ` --repository ${repository}` : ""}`} />
+    </div>
+  )
+}
 
 /** Config sync is set up by the machine's owner: repositories and `pb` there are theirs. */
 export function useOwnMachine(machine?: Machine) {
@@ -33,7 +41,7 @@ export function StartSync({ machine }: { machine: Machine }) {
   if (!mine)
     return <p className="text-sm text-muted-foreground">Its owner starts config sync from their own account.</p>
   if (rule.isPending || repositories.isPending) return <Skeleton className="h-10 w-full" />
-  if (rule.data?.matched) return <CommandBlock command={applyCommand(machine.alias)} />
+  if (rule.data?.matched) return <ApplyCommand machine={machine.alias} />
   if (!repositories.data)
     return <LoadError what="repositories" error={repositories.error} retry={() => repositories.refetch()} />
   const items = repositories.data.items ?? []
@@ -61,7 +69,7 @@ export function StartSync({ machine }: { machine: Machine }) {
           ))}
         </NativeSelect>
       )}
-      <CommandBlock command={applyCommand(machine.alias, name)} />
+      <ApplyCommand machine={machine.alias} repository={name} />
     </div>
   )
 }
