@@ -201,6 +201,7 @@ workflows:
       - ci: {name: e2e-team-services, job: e2e, run: "^TestE2ETeamServices$"} # one service for one team member, and nothing else of the machine
       - ci: {name: e2e-private-udp, job: e2e, run: "^TestE2EPrivateUDP$"} # private UDP between two machines, direct and relayed
       - ci: {name: e2e-scoped-token, job: e2e, run: "^TestE2EScopedToken$"} # a pb signed in with a scoped token
+      - ci: {name: e2e-console-tunnel, job: e2e, run: "^TestE2EConsoleTunnel$"} # tunnels the console asks a machine for, personal and team
       - ci: {name: e2e-edge-moves, job: e2e, run: "^TestE2EEdgeMoves$"} # a workspace's own edge whose IP address changes
       - ci: {name: e2e-shared-node, job: e2e, run: "^TestE2ETwoAccountsOneNode$"} # two accounts on one own node: domains, certificates, web, TCP and UDP
       - ci: {name: e2e-core-edition, job: e2e, run: "^TestE2ECoreEdition$"} # the server without server/ee: machines, terminals, tunnels, a team of two, and no plan
