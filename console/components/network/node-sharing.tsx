@@ -75,7 +75,7 @@ export function UseSharedNode({
   /** This account's region the node goes into, which the name and node ID are suggested from. */
   region: { name: string; node_prefix: string }
   servers?: Server[]
-  /** Called once the person said yes to the node: uses the code with the ID of the region it goes into. */
+  /** Called once the code is known to work: uses it with the ID of the region the node goes into. */
   into: (accept: (region: string) => Promise<unknown>) => Promise<unknown>
   ready?: boolean
   close: () => void
@@ -84,7 +84,6 @@ export function UseSharedNode({
 }) {
   const queryClient = useQueryClient()
   const [code, setCode] = useState("")
-  const [found, setFound] = useState(false)
   // Suggested until typed, as in Add node.
   const [typedName, setName] = useState<string>()
   const [typedId, setId] = useState<string>()
@@ -92,77 +91,57 @@ export function UseSharedNode({
   const name = typedName ?? (region.name && `${region.name} ${suggested}`)
   const id = typedId ?? String(suggested)
   const named = Boolean(name.trim()) && validNodeId(region.node_prefix, id)
-  const look = useMutation({
-    mutationFn: () => inspectShareCode(scope, code.trim()),
-    onSuccess: () => setFound(true),
-  })
   const use = useMutation({
-    mutationFn: () =>
-      into((into) => acceptShareCode(scope, code.trim(), { region: into, node_id: id, name: name.trim() })),
+    mutationFn: async () => {
+      await inspectShareCode(scope, code.trim()) // first, so a code that does not work makes no region
+      return into((region) => acceptShareCode(scope, code.trim(), { region, node_id: id, name: name.trim() }))
+    },
     onSuccess: close,
-    onError: () => setFound(false), // back to the fields, where it can be put right
     onSettled: () => refreshNetwork(queryClient),
   })
-  const busy = look.isPending || use.isPending
+  const busy = use.isPending
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && close()}>
       <DialogContent className="gap-4 text-sm sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{found ? "Use this node?" : title}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
-            if (found) return use.mutate()
-            use.reset()
-            look.mutate()
+            use.mutate()
           }}
         >
-          {found ? (
-            <p>Anyone who can sign in to this node’s machine can read the web traffic of your tunnels on it.</p>
-          ) : (
-            <>
-              {children}
-              <Field className="gap-1.5">
-                <FieldLabel htmlFor="share-code">Code</FieldLabel>
-                <Input
-                  id="share-code"
-                  autoFocus={!children}
-                  autoComplete="off"
-                  spellCheck={false}
-                  maxLength={64}
-                  value={code}
-                  onChange={(event) => setCode(event.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Any account that has the node can make a code for it, on the node’s page. The code says which node it
-                  is: there is nothing to install and no address to enter.
-                </p>
-              </Field>
-              <ServerLabelFields
-                nameLabel={children ? "Node name" : undefined}
-                name={name}
-                id={id}
-                prefix={region.node_prefix}
-                onName={(value) => {
-                  use.reset()
-                  setName(value)
-                }}
-                onId={(value) => {
-                  use.reset()
-                  setId(value)
-                }}
-              />
-            </>
-          )}
-          <Failed error={look.error ?? use.error} />
+          {children}
+          <Field className="gap-1.5">
+            <FieldLabel htmlFor="share-code">Code</FieldLabel>
+            <Input
+              id="share-code"
+              autoFocus={!children}
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={64}
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">Get it on the node’s page, in an account that has the node.</p>
+          </Field>
+          <ServerLabelFields
+            nameLabel={children ? "Node name" : undefined}
+            name={name}
+            id={id}
+            prefix={region.node_prefix}
+            onName={setName}
+            onId={setId}
+          />
+          <Failed error={use.error} />
           <DialogFooter>
             <Button type="button" size="lg" variant="outline" disabled={busy} onClick={close}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={!code.trim() || !named || !ready || busy}>
-              {busy ? (found ? "Using it…" : "Continuing…") : found ? "Use it" : "Continue"}
+              {busy ? "Adding…" : "Add node"}
             </Button>
           </DialogFooter>
         </form>

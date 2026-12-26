@@ -151,6 +151,7 @@ func TestE2ETwoAccountsOneNode(t *testing.T) {
 		}
 		return failed
 	})
+	e.step("each one's usage is its own traffic alone", func() error { return e.usageForEach(address, bob, lisa) })
 	e.step("nor after both used it", func() error { return e.namedForEach(bob, lisa, server) })
 	e.step("each has its own certificate, and its own numbers", func() error {
 		if bob.tcp == lisa.tcp || bob.udp == lisa.udp {
@@ -187,6 +188,54 @@ func TestE2ETwoAccountsOneNode(t *testing.T) {
 
 const bobsName, bobsDay = "Bobs cellar box", "2020-01-02"
 
+// usageForEach sends about 9.6 MB through Bob's UDP tunnel: his usage shows it, Lisa's on the same node only her own few hundred KB.
+func (e *e2eCore) usageForEach(address string, bob, lisa *nodeUser) error {
+	sizes := make([]int, 4000)
+	for i := range sizes {
+		sizes[i] = 1200
+	}
+	if err := echoed(net.Dialer{}, net.JoinHostPort(address, strconv.Itoa(bob.udp)), sizes...); err != nil {
+		return err
+	}
+	of := func(u *nodeUser) (int64, error) {
+		status, raw, err := e.rawAs(u.auth, http.MethodGet, usagePath(), "")
+		var out struct {
+			Data struct {
+				Totals struct {
+					Upload   int64 `json:"upload_bytes"`
+					Download int64 `json:"download_bytes"`
+				}
+			}
+		}
+		if err == nil && status != http.StatusOK {
+			err = fmt.Errorf("usage of %s: status %d", u.account, status)
+		}
+		if err == nil {
+			err = json.Unmarshal(raw, &out)
+		}
+		return out.Data.Totals.Upload + out.Data.Totals.Download, err
+	}
+	if err := waitFor(3*time.Minute, func() error {
+		his, err := of(bob)
+		if err == nil && his < 8<<20 {
+			err = fmt.Errorf("the usage of %s is %d bytes so far", bob.account, his)
+		}
+		return err
+	}); err != nil {
+		return err
+	}
+	hers, err := of(lisa)
+	if err == nil && (hers == 0 || hers > 2<<20) {
+		err = fmt.Errorf("the usage of %s is %d bytes, want only its own traffic", lisa.account, hers)
+	}
+	return err
+}
+
+func usagePath() string {
+	now := time.Now().UTC()
+	return "/v1/usage?start=" + now.Add(-time.Hour).Format(time.RFC3339) + "&end=" + now.Format(time.RFC3339)
+}
+
 // namedForEach reads what each account can read about the node, over the API and with pb. Lisa never reads Bob's name for it, his
 // region or node ID, when he added it, or anything of his; nor he hers.
 func (e *e2eCore) namedForEach(bob, lisa *nodeUser, server string) error {
@@ -200,7 +249,7 @@ func (e *e2eCore) namedForEach(bob, lisa *nodeUser, server string) error {
 	} {
 		u := side.u
 		read := map[string]string{}
-		for _, path := range []string{"/v1/selfhost/servers", "/v1/selfhost/servers/" + server, "/v1/selfhost/installations", "/v1/selfhost/regions", "/v1/regions/own", "/v1/activity", "/v1/announcements"} {
+		for _, path := range []string{"/v1/selfhost/servers", "/v1/selfhost/servers/" + server, "/v1/selfhost/installations", "/v1/selfhost/regions", "/v1/regions/own", "/v1/activity", "/v1/announcements", usagePath()} {
 			status, raw, err := e.rawAs(u.auth, http.MethodGet, path, "")
 			if err != nil || status != http.StatusOK {
 				return fmt.Errorf("%s reads %s: status %d %v", u.account, path, status, err)
@@ -217,7 +266,15 @@ func (e *e2eCore) namedForEach(bob, lisa *nodeUser, server string) error {
 		if !strings.Contains(read["/v1/selfhost/servers"], side.own) {
 			return fmt.Errorf("%s does not read its own name %q: %s", u.account, side.own, read["/v1/selfhost/servers"])
 		}
+		// What the whole node carries is told to nobody who has it, only to the admin panel.
 		for from, answer := range read {
+			for _, load := range []string{`"capacity`, `"load`, `"bandwidth`, `"connections`, `"accounts`} {
+				if strings.HasPrefix(from, "/v1/selfhost/") || from == "pb relay" {
+					if strings.Contains(answer, load) {
+						return fmt.Errorf("%s reads %s in %s: %s", u.account, load, from, answer)
+					}
+				}
+			}
 			for _, other := range side.none {
 				if strings.Contains(answer, other) {
 					return fmt.Errorf("%s reads %q in %s: %s", u.account, other, from, answer)

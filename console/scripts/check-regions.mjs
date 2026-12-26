@@ -644,11 +644,13 @@ try {
   await page.getByRole("button", { name: "Add region" }).first().click()
   await dialog.getByRole("button", { name: "Enter the code" }).click()
   await dialog.getByLabel("Name", { exact: true }).fill("Cabin")
-  const go = dialog.getByRole("button", { name: "Continue" })
+  const go = dialog.getByRole("button", { name: "Add node" })
   check("code: a region and a code are needed", await go.isDisabled())
+  const created = state.posts.create.length
   await dialog.getByLabel("Code").fill("BAD")
   await go.click()
   await dialog.getByText("This code does not work.").waitFor(slow)
+  check("code: a code that does not work makes no region", state.posts.create.length === created)
   await dialog.getByLabel("Code").fill("GOOD-CODE")
   check(
     "code: the node's name and ID are suggested from the new region",
@@ -657,11 +659,6 @@ try {
   )
   await screen("14-region-with-code")
   await go.click()
-  await dialog.getByRole("heading", { name: "Use this node?" }).waitFor(slow)
-  await screen("15-use-node")
-  const created = state.posts.create.length
-  check("code: nothing is made before the yes", !state.regions.length)
-  await dialog.getByRole("button", { name: "Use it" }).click()
   await dialog.getByText("Somebody was faster.").waitFor(slow)
   check("code: a refused code leaves no empty region", !state.regions.length)
   check(
@@ -669,7 +666,6 @@ try {
     (await dialog.getByLabel("Name", { exact: true }).inputValue()) === "Cabin",
   )
   await go.click()
-  await dialog.getByRole("button", { name: "Use it" }).click()
   await dialog.waitFor({ state: "detached", ...slow })
   check(
     "code: the node goes into the new region",
@@ -694,7 +690,6 @@ try {
   await dialog.getByLabel("Code").fill("GOOD-CODE")
   await screen("17-code")
   await go.click()
-  await dialog.getByRole("button", { name: "Use it" }).click()
   await dialog.waitFor({ state: "detached", ...slow })
   await card.locator("tbody tr:visible").nth(1).waitFor(slow)
   check(

@@ -257,8 +257,6 @@ export const pages = [
     "/network/regions/eu",
     all(inDialog("Add node"), press("Enter the code"), async (p) => {
       await p.locator("#share-code").fill("Q4M2-7KXA")
-      await press("Continue")(p)
-      await p.getByText("Anyone who can sign in to this node").waitFor()
     }),
   ],
   [
