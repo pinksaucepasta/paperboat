@@ -63,6 +63,20 @@ type applyOptions struct {
 	src flagSource
 }
 
+// defaultedFlags reads one flag from its default when the wrapped source
+// does not have it changed; every other flag passes through untouched.
+type defaultedFlags struct {
+	flagSource
+	name, value string
+}
+
+func (d defaultedFlags) flagValue(name string) string {
+	if name == d.name && !d.flagChanged(name) {
+		return d.value
+	}
+	return d.flagSource.flagValue(name)
+}
+
 func srcBool(src flagSource, name string) bool { return src.flagValue(name) == "true" }
 
 func applyCommandC() *cobra.Command {
@@ -390,16 +404,10 @@ func applyNode(ctx context.Context, o applyOptions, dir string, file *settings.F
 		fmt.Fprintln(out, "The settings are good.")
 		return nil
 	}
-	// install's own defaults for the flags apply does not have (claim-listen
-	// above all), with apply's allowed flags over them.
-	src := valuesFlags{
-		"claim-listen": fmt.Sprintf("[::]:%d", edgeports.Claim),
-		"state-dir":    dir,
-		"no-service":   fmt.Sprintf("%t", noService),
-		"relay-image":  images.Relay,
-		"edge-image":   images.Edge,
-	}
-	o.src.visitChanged(func(name, value string) { src[name] = value })
+	// install's own default for the flag apply does not have (claim-listen),
+	// without reporting it as given: a stored listen address must not look
+	// changed. Everything else apply already would not pass is absent.
+	src := defaultedFlags{flagSource: o.src, name: "claim-listen", value: fmt.Sprintf("[::]:%d", edgeports.Claim)}
 	return install(ctx, installOptions{src: src, dir: dir, noService: noService, images: images}, out)
 }
 
