@@ -168,7 +168,7 @@ func TestTheGitHubAppMadeInThePanel(t *testing.T) {
 	state, _, _ = start("session-a", "", false)
 	late, _, _ := start("session-a", "", false)
 	finish("session-a", state, "code-1", nil)
-	finish("session-a", late, "code-1", ErrAppExists)
+	finish("session-a", late, "code-1", ErrAppSecond)
 	if _, err := service.StartApp(ctx, "session-a", "", false); !errors.Is(err, ErrAppExists) {
 		t.Fatalf("a second app: %v", err)
 	}
@@ -349,6 +349,23 @@ func TestConnectionsFollowTheServersWayToGitHub(t *testing.T) {
 	}
 	changed("the app was removed", true)
 	told("the app was removed", map[string]int{person: 2, owner: 1, admin: 1, member: 0})
+	if token, refresh := stored(); token != removedAppToken || refresh {
+		t.Fatalf("the removed app's sign-in was kept: refresh=%t", refresh)
+	}
+
+	// Another app before anybody connected again: what came through the first one is no good, and everyone hears of it.
+	exec(`UPDATE paperboat.team_config_repositories SET installation_id=77,token_ciphertext=NULL,app_removed=true WHERE team_id=$1`, team)
+	app = bytes.Replace(app, []byte(fmt.Sprint(number)), []byte(fmt.Sprint(number+1)), 1)
+	addApp()
+	changed("another app was made", true)
+	told("another app was made", map[string]int{person: 3, owner: 2, admin: 2, member: 0})
+	if err := service.RemoveApp(ctx, "operator_test"); err != nil {
+		t.Fatal(err)
+	}
+	var marked bool
+	if err := store.SQL().QueryRowContext(ctx, `SELECT app_removed FROM paperboat.team_config_repositories WHERE team_id=$1`, team).Scan(&marked); err != nil || !marked {
+		t.Fatalf("the team's repository is not marked: %v", err)
+	}
 	if _, err := service.ConnectToken(ctx, person, accessToken, NativeLinkProof{}); err != nil {
 		t.Fatal(err)
 	}
@@ -363,6 +380,7 @@ func TestTheEndOfAnAccessTokenIsToldOnce(t *testing.T) {
 	store := panelTestStore(t)
 	ctx := context.Background()
 	number := time.Now().UnixNano()
+	deputy := fmt.Sprintf("usr_ending_deputy_%d", number)
 	person, owner, admin := fmt.Sprintf("usr_ending_%d", number), fmt.Sprintf("usr_ending_owner_%d", number), fmt.Sprintf("usr_ending_admin_%d", number)
 	team := fmt.Sprintf("ending-%d", number)
 	exec := func(query string, args ...any) {
@@ -371,11 +389,11 @@ func TestTheEndOfAnAccessTokenIsToldOnce(t *testing.T) {
 			t.Fatalf("%s: %v", query, err)
 		}
 	}
-	for _, id := range []string{person, owner, admin} {
+	for _, id := range []string{person, owner, admin, deputy} {
 		exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,email_verified,status) VALUES($1,$1,$2,true,'active')`, id, id+"@example.test")
 	}
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
-	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'admin',true)`, team, owner, admin)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'admin',true),($1,$4,1,'admin',true)`, team, owner, admin, deputy)
 	account := func(id int64, days int, refresh []byte) {
 		exec(`INSERT INTO paperboat.github_accounts(account_id,user_id,login,token_ciphertext,refresh_token_ciphertext,scopes,expires_at) VALUES($1,$2,'ana','x',$3,'{}',now()+$4*interval '1 day')`, id, person, refresh, days)
 	}
@@ -402,9 +420,18 @@ func TestTheEndOfAnAccessTokenIsToldOnce(t *testing.T) {
 	told(person, 1)
 	told(admin, 1)
 	told(owner, 0)
-	// A new token that ends soon is told again; one whose admin left goes to the owner.
+	told(deputy, 0)
+	// A new token that ends soon is told again; one whose admin left goes to the owner and the other admins.
 	exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, admin)
 	exec(`UPDATE paperboat.team_config_repositories SET token_expires_at=now()+interval '11 days' WHERE team_id=$1`, team)
 	told(admin, 1)
 	told(owner, 1)
+	told(deputy, 1)
+	// So does one whose admin is suspended.
+	exec(`UPDATE paperboat.team_members SET active=true WHERE team_id=$1 AND account_id=$2`, team, admin)
+	exec(`UPDATE paperboat.users SET status='suspended' WHERE id=$1`, admin)
+	exec(`UPDATE paperboat.team_config_repositories SET token_expires_at=now()+interval '12 days' WHERE team_id=$1`, team)
+	told(admin, 1)
+	told(owner, 2)
+	told(deputy, 2)
 }

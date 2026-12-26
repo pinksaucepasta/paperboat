@@ -15,21 +15,23 @@ import (
 )
 
 // NotifyTokenExpiry tells, in the bell and by mail, whoever connected something with an access token that ends within 14
-// days, once per token. A team's is told to who connected it while they manage the team, else to its owner. The bell's
+// days, once per token. A team's is told to who connected it while they can manage the team, else to its owner and admins. The bell's
 // row, which outlives the token, says that it was told.
 func (s *Service) NotifyTokenExpiry(ctx context.Context) error {
 	s, err := s.current(ctx)
 	if err != nil || !s.cfg.GitHubTokens() {
 		return err
 	}
-	rows, err := s.db.Pool().Query(ctx, `SELECT u.id,CASE WHEN u.email_verified THEN u.primary_email ELSE '' END,ending.name,ending.workspace,ending.expires_at,ending.key FROM (
+	rows, err := s.db.Pool().Query(ctx, `WITH managers AS (SELECT m.team_id,m.account_id FROM paperboat.team_members m JOIN paperboat.teams t USING(team_id) JOIN paperboat.users u ON u.id=m.account_id AND u.status='active'
+  WHERE m.active AND (m.account_id=t.owner_account OR paperboat.team_role_allows(m.role,'settings.manage')))
+ SELECT u.id,CASE WHEN u.email_verified THEN u.primary_email ELSE '' END,ending.name,ending.workspace,ending.expires_at,ending.key FROM (
  SELECT user_id,login AS name,'personal' AS workspace,expires_at,'github-token-ending:'||user_id||':'||account_id||':'||extract(epoch FROM expires_at)::bigint AS key
   FROM paperboat.github_accounts WHERE expires_at>now() AND expires_at<now()+interval '14 days' AND refresh_token_ciphertext IS NULL
  UNION ALL
- SELECT CASE WHEN m.active AND paperboat.team_role_allows(m.role,'settings.manage') THEN c.connected_by ELSE t.owner_account END,c.display_name,c.team_id,c.token_expires_at,
-  'github-token-ending:'||c.team_id||':'||c.external_repository_id||':'||extract(epoch FROM c.token_expires_at)::bigint
+ SELECT m.account_id,c.display_name,c.team_id,c.token_expires_at,
+  'github-token-ending:'||c.team_id||':'||c.external_repository_id||':'||extract(epoch FROM c.token_expires_at)::bigint||':'||m.account_id
   FROM paperboat.team_config_repositories c JOIN paperboat.teams t ON t.team_id=c.team_id AND t.deleted_at IS NULL
-  LEFT JOIN paperboat.team_members m ON m.team_id=c.team_id AND m.account_id=c.connected_by
+  JOIN managers m ON m.team_id=c.team_id AND (m.account_id=c.connected_by OR NOT EXISTS(SELECT 1 FROM managers maker WHERE maker.team_id=c.team_id AND maker.account_id=c.connected_by))
   WHERE c.ended_at IS NULL AND c.token_expires_at>now() AND c.token_expires_at<now()+interval '14 days') ending
  JOIN paperboat.users u ON u.id=ending.user_id AND u.status='active'
  WHERE NOT EXISTS(SELECT 1 FROM paperboat.announcements a WHERE a.created_by=$1 AND a.idempotency_key=ending.key) ORDER BY ending.expires_at LIMIT 200`, announcements.SystemCreator)
@@ -66,7 +68,7 @@ func (s *Service) tellAppChangeTx(ctx context.Context, tx *db.Tx, appID int64, a
  UNION ALL
  SELECT DISTINCT m.account_id,m.team_id,NULL::bytea FROM team_config_repositories c JOIN teams t ON t.team_id=c.team_id AND t.deleted_at IS NULL
   JOIN team_members m ON m.team_id=c.team_id AND m.active
-  WHERE (c.token_ciphertext IS NOT NULL)=$1 AND (m.account_id=t.owner_account OR team_role_allows(m.role,'settings.manage'))) change
+  WHERE CASE WHEN $1 THEN c.token_ciphertext IS NOT NULL OR c.app_removed ELSE c.installation_id IS NOT NULL END AND (m.account_id=t.owner_account OR team_role_allows(m.role,'settings.manage'))) change
  JOIN users u ON u.id=change.user_id AND u.status='active' ORDER BY u.id,change.team`, added)
 	if err != nil {
 		return err
@@ -88,7 +90,7 @@ func (s *Service) tellAppChangeTx(ctx context.Context, tx *db.Tx, appID int64, a
 		workspace, body := "personal", "Your config sync waits until you connect GitHub again under Config sync. The files on your machines stay as they are."
 		if n.Team != "" {
 			workspace, body = n.Team, "Config sync with your team's repositories waits until an owner or admin connects them again under Config sync. The files on machines stay as they are."
-		} else if token, err := secrets.Decrypt(s.cfg.Secrets.EncryptionKey, n.Sealed); err == nil && strings.HasPrefix(token, accessTokenPrefix) != added {
+		} else if token, err := secrets.Decrypt(s.cfg.Secrets.EncryptionKey, n.Sealed); err == nil && token != removedAppToken && strings.HasPrefix(token, accessTokenPrefix) != added {
 			continue // never connected again since the last change, so this one makes it work again
 		}
 		key := fmt.Sprintf("github-app-%s:%d:%s:%s", event, appID, n.User, workspace)

@@ -57,6 +57,9 @@ func (s *Service) TeamTokenRepository(ctx context.Context, repositoryID, token s
 	if err != nil {
 		return TeamTokenRepository{}, tokenRefusal(err)
 	}
+	if s.endsNow(maker) {
+		return TeamTokenRepository{}, ErrTokenRefused
+	}
 	if repositoryID != "" && repository.ID != repositoryID {
 		return TeamTokenRepository{}, ErrTokenOtherRepository
 	}

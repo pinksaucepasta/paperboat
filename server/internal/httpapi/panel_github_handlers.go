@@ -69,6 +69,8 @@ func writePanelGitHubError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusConflict, "github_app_expired", "This took too long, was used already or was started in another browser. Start again.")
 	case errors.Is(err, pbgithub.ErrAppExists):
 		writeError(w, r, http.StatusConflict, "github_app_exists", "This server has a GitHub App already. Remove it first.")
+	case errors.Is(err, pbgithub.ErrAppSecond):
+		writeError(w, r, http.StatusConflict, "github_app_exists", "Another admin made this server's GitHub App first. The app you just made is not used; you can delete it on GitHub.")
 	case errors.Is(err, pbgithub.ErrAppFromFile):
 		writeError(w, r, http.StatusConflict, "github_app_in_settings_file", "The GitHub App is set in the server's settings file. Change it there.")
 	case errors.Is(err, pbgithub.ErrAppNone):

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A team's access token is given to every machine the policy names, so only one that reads one private repository and
@@ -98,6 +99,11 @@ func TestATeamsAccessTokenReadsOnePrivateRepositoryOnly(t *testing.T) {
 	}
 
 	list, refs, keys = one, refused, refused
+	service.now = func() time.Time { return time.Date(2030, 1, 2, 3, 3, 30, 0, time.UTC) }
+	if _, err := service.TeamTokenRepository(ctx, "", token); !errors.Is(err, ErrTokenRefused) {
+		t.Fatalf("a token that ends within a minute: %v", err)
+	}
+	service.now = time.Now
 	connected, err := service.TeamTokenRepository(ctx, "", token)
 	if err != nil {
 		t.Fatal(err)

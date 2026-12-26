@@ -366,7 +366,7 @@ func (s *Service) accountToken(ctx context.Context, userID string, accountID int
 	}
 	// Connected before the operator added or removed the app: only the kind this server uses now is good, so an access
 	// token is never narrowed and an app's token never handed out whole.
-	if strings.HasPrefix(token, accessTokenPrefix) != s.cfg.GitHubTokens() {
+	if token == removedAppToken || strings.HasPrefix(token, accessTokenPrefix) != s.cfg.GitHubTokens() {
 		return accountCredential{}, errSignInChanged
 	}
 	if row.ExpiresAt.Valid && !row.ExpiresAt.Time.After(s.now().UTC().Add(time.Minute)) {

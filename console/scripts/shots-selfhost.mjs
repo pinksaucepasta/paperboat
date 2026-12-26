@@ -142,6 +142,31 @@ export const pages = [
   ["config-team-new-app", "/config", undefined, false, "acme", "selfhost-newapp"],
   ["config-team-back", "/github/callback?code=ok&state=s", undefined, false, "acme", "selfhost-newapp"],
   ["config-team-back-refused", "/github/callback?code=invisible&state=s", undefined, false, "acme", "selfhost-newapp"],
+  [
+    "config-team-remove",
+    "/config",
+    async (p) => {
+      await p.getByRole("button", { name: "Actions for acme/dotfiles" }).click()
+      await p.getByRole("menuitem", { name: "Remove" }).click()
+      await p.getByRole("alertdialog").waitFor()
+    },
+    false,
+    "acme",
+  ],
+  [
+    "config-member-remove",
+    "/team",
+    async (p) => {
+      await p
+        .getByRole("button", { name: /^Actions for / })
+        .last()
+        .click()
+      await p.getByRole("menuitem", { name: "Remove from team" }).click()
+      await p.getByRole("alertdialog").getByText("has the key to").waitFor()
+    },
+    false,
+    "acme",
+  ],
   ["config-team-token", "/config", undefined, false, "acme"],
   ["config-team-token-new", "/config", inDialog("Connect a repository"), false, "acme"],
   [

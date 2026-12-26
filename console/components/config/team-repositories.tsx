@@ -17,7 +17,7 @@ import {
 import { githubStatusQuery, useGitHubConnect } from "@/lib/github"
 import { allowRuleHref } from "@/lib/policy-rule"
 import { ConnectGitHubPrompt, GitHubPicker } from "@/components/config/repositories"
-import { SignInChanged, TokenDialog } from "@/components/github/github-token"
+import { GitHubTokensLink, SignInChanged, TokenDialog } from "@/components/github/github-token"
 import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
@@ -36,7 +36,8 @@ export function TeamRepositories({ team }: { team: string }) {
   const github = useApiQuery(githubStatusQuery).data
   const tokenUrl = github?.team_token_url
   // Connected before the server got its GitHub app, or lost it.
-  const changed = (repository: TeamRepository) => Boolean(github) && repository.access_token !== Boolean(tokenUrl)
+  const changed = (repository: TeamRepository) =>
+    Boolean(github) && (repository.state === "sign_in_changed" || repository.access_token !== Boolean(tokenUrl))
   // With the app one of your own accounts shows that the repository is yours to give, so that one comes first.
   const usable = github?.accounts.some((account) => !account.reconnect_required && !account.install_required)
   const [connecting, setConnecting] = useState<true | TeamRepository>()
@@ -221,7 +222,17 @@ function Repository({
           open
           onOpenChange={setRemoving}
           title={`Remove ${repository.display_name}?`}
-          description={machinesStop(repository.machine_count)}
+          description={
+            <>
+              {machinesStop(repository.machine_count)}
+              {repository.access_token && (
+                <>
+                  {" "}
+                  You can <GitHubTokensLink repository={repository}>delete its key</GitHubTokensLink> on GitHub.
+                </>
+              )}
+            </>
+          }
           action="Remove"
           pending="Removing…"
           mutation={{ mutationFn: () => removeTeamRepository(team, repository.repository_id), onSuccess: onChange }}

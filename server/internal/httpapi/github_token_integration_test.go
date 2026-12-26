@@ -182,6 +182,8 @@ func TestGitHubAccessTokenRoute(t *testing.T) {
 		request(router, "POST", teamPath, token, cookies, "", http.StatusNoContent, "")
 	}
 	request(router, "GET", teamPath, nil, cookies, "", http.StatusOK, `"state":"connected"`)
+	request(router, "GET", teamPath, nil, nil, pb.AccessToken, http.StatusOK, `"access_token":true`)
+	request(router, "GET", teamPath, nil, stranger, "", http.StatusForbidden, "")
 
 	fake.Repos = nil
 	request(router, "POST", path, token, cookies, "", http.StatusBadRequest, "github_token_no_repositories")

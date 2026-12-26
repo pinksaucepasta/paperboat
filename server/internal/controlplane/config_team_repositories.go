@@ -51,7 +51,8 @@ type TeamConfigRepository struct {
 	DefaultBranch string    `json:"default_branch"`
 	ConnectedBy   string    `json:"connected_by,omitempty"`
 	ConnectedAt   time.Time `json:"connected_at"`
-	// State is connected, or ended when GitHub no longer lets Paperboat read it: connecting it again repairs it.
+	// State is connected, ended when GitHub no longer lets Paperboat read it, or sign_in_changed when the GitHub App it was
+	// connected through was removed: connecting it again repairs it.
 	State string `json:"state"`
 	// AccessToken: connected with an access token, not through the GitHub App.
 	AccessToken  bool `json:"access_token"`
@@ -91,7 +92,7 @@ func (s *ConfigAssignmentService) TeamRepositories(ctx context.Context, userID, 
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT c.external_repository_id,c.display_name,c.clone_url,c.default_branch,coalesce(nullif(u.display_name,''),u.primary_email,''),c.connected_at,
- CASE WHEN c.ended_at IS NULL THEN 'connected' ELSE 'ended' END,c.token_ciphertext IS NOT NULL,
+ CASE WHEN c.app_removed THEN 'sign_in_changed' WHEN c.ended_at IS NULL THEN 'connected' ELSE 'ended' END,c.token_ciphertext IS NOT NULL,
  (SELECT count(*) FROM control_config_assignments a JOIN control_config_repositories r ON r.id=a.repository_id JOIN live_user_machines m ON m.id=a.machine_id
   WHERE a.adopted_team_id=c.team_id AND a.revoked_at IS NULL AND r.external_repository_id=c.external_repository_id)::int
  FROM team_config_repositories c LEFT JOIN users u ON u.id=c.connected_by WHERE c.team_id=$1 ORDER BY lower(c.display_name),c.external_repository_id`, teamID)
@@ -136,7 +137,7 @@ func (s *ConfigAssignmentService) ConnectTeamRepository(ctx context.Context, use
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO team_config_repositories(team_id,external_repository_id,installation_id,display_name,clone_url,default_branch,connected_by,token_ciphertext,token_expires_at)
  VALUES($1,$2,nullif($3::bigint,0),$4,$5,$6,$7,$8,$9) ON CONFLICT(team_id,external_repository_id) DO UPDATE SET installation_id=EXCLUDED.installation_id,display_name=EXCLUDED.display_name,
- clone_url=EXCLUDED.clone_url,default_branch=EXCLUDED.default_branch,connected_by=EXCLUDED.connected_by,token_ciphertext=EXCLUDED.token_ciphertext,token_expires_at=EXCLUDED.token_expires_at,connected_at=now(),ended_at=NULL`,
+ clone_url=EXCLUDED.clone_url,default_branch=EXCLUDED.default_branch,connected_by=EXCLUDED.connected_by,token_ciphertext=EXCLUDED.token_ciphertext,token_expires_at=EXCLUDED.token_expires_at,connected_at=now(),ended_at=NULL,app_removed=false`,
 			teamID, grant.RepositoryID, grant.InstallationID, grant.DisplayName, grant.CloneURL, grant.Branch, userID, grant.SealedToken, sql.NullTime{Time: grant.TokenExpiresAt, Valid: !grant.TokenExpiresAt.IsZero()}); err != nil {
 			return err
 		}

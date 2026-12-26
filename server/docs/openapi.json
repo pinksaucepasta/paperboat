@@ -24760,9 +24760,10 @@
             "type": "string",
             "enum": [
               "connected",
-              "ended"
+              "ended",
+              "sign_in_changed"
             ],
-            "description": "ended: GitHub no longer gives Paperboat access; connecting it again repairs it."
+            "description": "ended: GitHub no longer gives Paperboat access. sign_in_changed: the GitHub App it was connected through was removed. Connecting it again repairs both."
           },
           "access_token": {
             "type": "boolean",
@@ -76259,7 +76260,13 @@
         "security": [
           {
             "cookieSession": []
+          },
+          {
+            "bearerAccess": []
           }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
         ],
         "responses": {
           "200": {

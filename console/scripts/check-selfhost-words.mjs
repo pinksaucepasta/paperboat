@@ -244,6 +244,22 @@ try {
   await team.getByLabel("Access token").waitFor()
   await team.context().close()
 
+  const keyed = await open("/config", "acme")
+  await keyed.getByRole("button", { name: "Actions for acme/dotfiles" }).click()
+  await keyed.getByRole("menuitem", { name: "Remove" }).click()
+  const tokens = keyed.getByRole("link", { name: "delete its key" })
+  if ((await tokens.getAttribute("href")) !== "https://github.example.test/settings/personal-access-tokens")
+    fail("GitHub token", "removing a repository does not lead to GitHub's tokens")
+  await keyed.context().close()
+  const leaving = await open("/team", "acme")
+  await leaving
+    .getByRole("button", { name: /^Actions for / })
+    .last()
+    .click()
+  await leaving.getByRole("menuitem", { name: "Remove from team" }).click()
+  await leaving.getByText("Their computer has the key to acme/dotfiles, acme/server-config.").waitFor()
+  await leaving.context().close()
+
   // The server got its GitHub App: what was connected with a token says so, with one button for GitHub.
   for (const [workspace, row] of [
     ["personal", '[data-github="broken"]'],

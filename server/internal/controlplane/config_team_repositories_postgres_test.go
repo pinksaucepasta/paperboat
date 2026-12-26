@@ -401,6 +401,10 @@ func teamConfigRepositoryFromConnectingToRemoving(t *testing.T, byToken bool) {
 	if state().AccessToken != byToken {
 		t.Fatalf("listed %+v", state())
 	}
+	exec(`UPDATE paperboat.team_config_repositories SET app_removed=true WHERE team_id=$1`, team)
+	if got := state(); got.State != "sign_in_changed" {
+		t.Fatalf("its app was removed: %+v", got)
+	}
 	byToken = !byToken
 	if err := service.ConnectTeamRepository(ctx, owner, team, "4242", ""); err != nil {
 		t.Fatal(err)

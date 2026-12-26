@@ -30,7 +30,9 @@ var (
 	ErrAppFromFile = errors.New("the github app is set in the settings file")
 	ErrAppExpired  = errors.New("the way back from github is not valid any more")
 	ErrAppRefused  = errors.New("github did not give the app's credentials")
-	ErrAppNone     = errors.New("this server has no github app from the panel")
+	// ErrAppSecond: another admin was faster, and the app this one made on GitHub is of no use.
+	ErrAppSecond = errors.New("another admin made this server's github app first")
+	ErrAppNone   = errors.New("this server has no github app from the panel")
 )
 
 // appSetupLifetime is as long as GitHub keeps the code of a new app.
@@ -205,7 +207,7 @@ func (s *Service) FinishApp(ctx context.Context, admin, session, state, code str
 			return err
 		}
 		if added.RowsAffected() != 1 {
-			return ErrAppExists
+			return ErrAppSecond
 		}
 		if err := s.tellAppChangeTx(ctx, tx, app.ID, true); err != nil {
 			return err
@@ -232,8 +234,46 @@ func (s *Service) RemoveApp(ctx context.Context, admin string) error {
 		if err := s.tellAppChangeTx(ctx, tx, id, false); err != nil {
 			return err
 		}
+		if err := s.endAppConnectionsTx(ctx, tx); err != nil {
+			return err
+		}
 		return s.appEventTx(ctx, tx, admin, "github_app.removed", slug)
 	})
+}
+
+// removedAppToken stands where the sign-in through a removed app was: that works with no other app.
+const removedAppToken = "app-removed"
+
+// endAppConnectionsTx forgets every sign-in through the removed app and marks the teams' repositories connected through it,
+// so that both ask to be connected again, also when the server gets another app first.
+func (s *Service) endAppConnectionsTx(ctx context.Context, tx *db.Tx) error {
+	if _, err := tx.Exec(ctx, `UPDATE team_config_repositories SET app_removed=true WHERE installation_id IS NOT NULL`); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT account_id,token_ciphertext FROM github_accounts ORDER BY account_id FOR UPDATE`)
+	if err != nil {
+		return err
+	}
+	type account struct {
+		ID     int64
+		Sealed []byte
+	}
+	accounts, err := pgx.CollectRows(rows, pgx.RowToStructByPos[account])
+	if err != nil {
+		return err
+	}
+	removed, err := secrets.Encrypt(s.cfg.Secrets.EncryptionKey, removedAppToken)
+	if err != nil {
+		return err
+	}
+	ended := []int64{}
+	for _, a := range accounts {
+		if token, err := secrets.Decrypt(s.cfg.Secrets.EncryptionKey, a.Sealed); err == nil && !strings.HasPrefix(token, accessTokenPrefix) {
+			ended = append(ended, a.ID)
+		}
+	}
+	_, err = tx.Exec(ctx, `UPDATE github_accounts SET token_ciphertext=$2,refresh_token_ciphertext=NULL,expires_at=NULL,refresh_expires_at=NULL WHERE account_id=ANY($1)`, ended, removed)
+	return err
 }
 
 func (s *Service) appEventTx(ctx context.Context, tx *db.Tx, admin, event, slug string) error {

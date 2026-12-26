@@ -88,7 +88,7 @@ func (s *Service) ConnectToken(ctx context.Context, userID, token string, link N
 	if account.ID <= 0 || account.Login == "" {
 		return Connection{}, errors.New("github named no account for the token")
 	}
-	if expires := account.TokenExpiresAt; !expires.IsZero() && !expires.After(s.now().UTC().Add(time.Minute)) {
+	if s.endsNow(account) {
 		return Connection{}, ErrTokenRefused
 	}
 	repositories, _, err := pager.ListReposPage(ctx, token, 1, 1, true)
@@ -114,6 +114,11 @@ func (s *Service) ConnectToken(ctx context.Context, userID, token string, link N
 	// No config repository is made: such a token reaches only the repositories the person chose.
 	status, err := s.Status(ctx, userID)
 	return Connection{Status: status, ConnectedAccountID: accountText(account.ID)}, err
+}
+
+// endsNow: the account's token has ended or does so within a minute.
+func (s *Service) endsNow(account GitHubUser) bool {
+	return !account.TokenExpiresAt.IsZero() && !account.TokenExpiresAt.After(s.now().UTC().Add(time.Minute))
 }
 
 // tokenRefusal keeps only GitHub's refusal of the token itself apart from an outage.

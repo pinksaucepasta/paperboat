@@ -258,8 +258,10 @@ Add the settings to the file, then run `pbh apply`.
 ### GitHub
 
 Config sync needs none of this. It works with any Git URL, and people connect their GitHub account with an access token
-they make on GitHub. A team's owner or admin connects its repository the same way, with a read-only token for only that
-repository. That token stops working when its maker loses access to the repository on GitHub; paste a new one then.
+they make on GitHub. A team's owner or admin connects its repository the same way, with a token for only that repository, with
+the Contents permission set to Read-only and nothing else. That token stops working when its maker loses access to the
+repository on GitHub; paste a new one then. Members' machines have the token, so when somebody leaves the team, delete it on
+GitHub and connect a new one.
 
 A GitHub App of your own replaces the tokens: people sign in to GitHub and pick a repository, and each machine gets access to
 one repository only. Make it in the admin panel under Settings, GitHub, with one button. There is nothing to copy and no

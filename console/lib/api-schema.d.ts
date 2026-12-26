@@ -18204,10 +18204,10 @@ export interface components {
             /** Format: date-time */
             connected_at: string;
             /**
-             * @description ended: GitHub no longer gives Paperboat access; connecting it again repairs it.
+             * @description ended: GitHub no longer gives Paperboat access. sign_in_changed: the GitHub App it was connected through was removed. Connecting it again repairs both.
              * @enum {string}
              */
-            state: "connected" | "ended";
+            state: "connected" | "ended" | "sign_in_changed";
             /** @description Connected with an access token, not through the GitHub App. Once the server uses the other way, it has to be connected again. */
             access_token: boolean;
             machine_count: number;

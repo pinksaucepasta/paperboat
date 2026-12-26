@@ -40,6 +40,13 @@ export function SignInChanged({ byToken, children }: { byToken: boolean; childre
   )
 }
 
+/** GitHub's list of the person's tokens, on the repository's own host. */
+export const GitHubTokensLink = ({ repository, children }: { repository: { url: string }; children: ReactNode }) => (
+  <a href={new URL("/settings/personal-access-tokens", repository.url).href} target="_blank" rel="noreferrer noopener">
+    {children}
+  </a>
+)
+
 /** Takes the access token a person made at `url`. `link` is the pb request this answers. */
 export function GitHubTokenDialog({
   url,
@@ -119,7 +126,7 @@ export function TokenDialog({
             Under <span className="font-medium text-foreground">Repository access</span>, choose{" "}
             <span className="font-medium text-foreground">Only select repositories</span>, then {choose}. The{" "}
             <span className="font-medium text-foreground">Contents</span> permission is{" "}
-            <span className="font-medium text-foreground">{contents}</span>.
+            <span className="font-medium text-foreground">{contents}</span>. Give it no other permission.
           </p>
           <Field className="gap-1.5">
             <FieldLabel htmlFor="github-token">Access token</FieldLabel>
