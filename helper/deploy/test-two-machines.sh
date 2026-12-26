@@ -3,6 +3,7 @@
 # container with its own systemd and Docker, that gets only the console with one line. The name stays here until the page answers there;
 # then a person opens the real console there and signs in. At the end the console comes back.
 set -euo pipefail
+exec </dev/null # as in test-one-machine.sh: nobody is there to confirm a new recovery key
 [ -n "${CIRCLECI:-}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd) work=$(mktemp -d) commit=$(git -C "$(dirname "$0")" rev-parse HEAD)
 domain=boat.example.test console=my.site.example.test settings=/etc/paperboat/paperboat.env state=/var/lib/paperboat-selfhost lib=/usr/local/lib/paperboat-selfhost version=2026.12.24.1
