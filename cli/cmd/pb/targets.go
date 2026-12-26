@@ -367,14 +367,15 @@ func resolveUserMachineIn(machines []api.UserMachine, requested string) (api.Use
 	}
 	missing := &unknownMachineError{requested: requested}
 	for _, machine := range machines {
-		if len(missing.similar) < 3 && requested != "" && strings.Contains(strings.ToLower(machine.Alias), strings.ToLower(requested)) {
+		name, typed := strings.ToLower(machine.Alias), strings.ToLower(requested)
+		if len(missing.similar) < 3 && len(typed) > 2 && (strings.Contains(name, typed) || strings.Contains(typed, name) || editDistance(name, typed) <= 2) {
 			missing.similar = append(missing.similar, machine.Alias)
 		}
 	}
 	return api.UserMachine{}, missing
 }
 
-// unknownMachineError is a name no machine has. similar are up to three whose name contains it.
+// unknownMachineError is a name no machine has. similar are up to three whose name contains it, is part of it or is at most two typing mistakes away.
 type unknownMachineError struct {
 	requested string
 	similar   []string
@@ -388,8 +389,11 @@ func (e *unknownMachineError) Unwrap() error { return resolver.ErrMachineNotFoun
 // unknownMachineMessage is what a person reads when no machine has the name they typed.
 func unknownMachineMessage(err error) string {
 	var missing *unknownMachineError
-	if errors.As(err, &missing) && len(missing.similar) > 0 {
-		return "No machine is called " + missing.requested + ". Did you mean " + strings.Join(missing.similar, " or ") + "?"
+	if errors.As(err, &missing) && missing.requested != "" {
+		if len(missing.similar) > 0 {
+			return "No machine is called " + missing.requested + ". Did you mean " + strings.Join(missing.similar, " or ") + "?"
+		}
+		return "No machine is called " + missing.requested + ". Run `pb machine list` to see your machines."
 	}
 	return "No machine has that name or ID. Run `pb machine list` to see your machines."
 }

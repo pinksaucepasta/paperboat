@@ -1060,6 +1060,7 @@ catalogue_ensure_failed
 catch-all
 catch_all
 cause
+cause_code
 causetext
 cbor
 center
@@ -1222,6 +1223,7 @@ cli_refresh_tokens
 cli_sessions
 cli_verification_url
 cli_version
+clidocs
 client
 client-credential-reference
 client-session
@@ -1261,6 +1263,7 @@ clientupdate
 cliout
 clip
 clipboard
+cliusage
 clock
 clock_sanity
 clock_skew
@@ -3214,6 +3217,7 @@ imported
 imported_at
 in
 in-memory
+in_app
 in_portal
 inbound
 inbox
@@ -3573,6 +3577,7 @@ issuance
 issuance_locked
 issuances
 issue
+issue_id
 issue_url
 issued
 issued_at
@@ -7343,6 +7348,7 @@ signinlinks
 signinrules
 signs
 signup_clicks
+sigv4
 since
 since_last_response_ms
 single

@@ -422,7 +422,8 @@ func applyCommand(ctx context.Context, o applyOptions, out io.Writer) error {
 	if err := applySettings(ctx, o, out); err != nil {
 		return err
 	}
-	if readErr != nil || os.Geteuid() != 0 || srcBool(o.src, "check") || srcBool(o.src, "no-service") || srcBool(o.src, "restoring") {
+	if readErr != nil || os.Geteuid() != 0 || srcBool(o.src, "check") || srcBool(o.src, "no-service") || srcBool(o.src, "restoring") ||
+		srcBool(o.src, "unattended") { // an update leaves some changes to a person
 		return nil
 	}
 	if err := os.WriteFile(appliedMark(defaultState), []byte(settingsHash(string(before))+"\n"), 0o600); err != nil {

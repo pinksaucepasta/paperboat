@@ -33,9 +33,16 @@ func TestUnknownAndAmbiguousMachinesAreExplained(t *testing.T) {
 // pb discover victus said to run pb bugreport, for a machine called victus-win (2026-12-26).
 func TestAMistypedMachineIsAnsweredWithTheRightName(t *testing.T) {
 	machines := []api.UserMachine{{ID: "m1", Alias: "victus-win"}, {ID: "m2", Alias: "homelab"}}
-	_, err := resolveUserMachineIn(machines, "Victus")
-	if message := commandFailureMessage(err, classifyCommandFailure(err)); !errors.Is(err, resolver.ErrMachineNotFound) || message != "No machine is called Victus. Did you mean victus-win?" {
-		t.Fatalf("message = %q, err = %v", message, err)
+	for typed, want := range map[string]string{
+		"Victus":    "Did you mean victus-win?",
+		"homelba":   "Did you mean homelab?",
+		"homelab-2": "Did you mean homelab?",
+		"printer":   "Run `pb machine list` to see your machines.",
+	} {
+		_, err := resolveUserMachineIn(machines, typed)
+		if message := commandFailureMessage(err, classifyCommandFailure(err)); !errors.Is(err, resolver.ErrMachineNotFound) || message != "No machine is called "+typed+". "+want {
+			t.Errorf("message = %q, err = %v", message, err)
+		}
 	}
 }
 

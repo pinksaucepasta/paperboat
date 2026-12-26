@@ -43,7 +43,7 @@ export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>
             </DialogHeader>
             <CommandBlock command={share.data.code} label="Copy the code" />
             <p className="text-sm text-muted-foreground">
-              It is entered under Network, Regions, Use a shared node. It works once, until{" "}
+              It is entered under Network, Regions, Add region. It works once, until{" "}
               <Time iso={share.data.expires_at} />.
             </p>
           </DialogContent>
@@ -71,7 +71,7 @@ export function UseSharedNode({ scope, close }: { scope: ReturnType<typeof scope
     <Dialog open onOpenChange={(open) => !open && !busy && close()}>
       <DialogContent className="gap-4 text-sm sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{offer ? `Use ${offer.node_name}?` : "Use a shared node"}</DialogTitle>
+          <DialogTitle>{offer ? `Use ${offer.node_name}?` : "Enter a node’s code"}</DialogTitle>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"

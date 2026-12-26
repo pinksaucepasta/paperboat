@@ -326,8 +326,8 @@ try {
   await page.goto(`${origin}/network/regions`, { timeout: 120_000 })
   await shown("Run your own nodes in a region you name").waitFor(slow)
   check(
-    "empty: a new region comes first, and a shared node has its own button",
-    (await page.getByRole("button", { name: "Use a shared node" }).isVisible()) &&
+    "empty: adding a region is the only way in",
+    (await page.getByRole("button", { name: "Add region" }).isVisible()) &&
       (await page.getByRole("button", { name: "Add node" }).count()) === 0,
   )
   await screen("1-no-regions")

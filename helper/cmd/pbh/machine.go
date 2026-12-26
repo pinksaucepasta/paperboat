@@ -107,6 +107,9 @@ func applyMachine(ctx context.Context, in machineInstall, out io.Writer) error {
 
 // applyPages starts the pages of a machine without the server, and its node too when it runs one.
 func applyPages(ctx context.Context, in machineInstall, m containers.Machine, ready bool, out io.Writer) error {
+	if in.removeNode {
+		in.pages.BehindEdge = true // the node is in front of the pages, until removeNode has taken it away
+	}
 	if !containers.PagesInstalled(in.dir) && !in.pages.BehindEdge {
 		for _, port := range []string{":80", ":443"} {
 			if err := portFree(port); err != nil {
@@ -139,10 +142,9 @@ func applyPages(ctx context.Context, in machineInstall, m containers.Machine, re
 		return err
 	}
 	switch {
+	case in.removeNode:
+		return removeNode(ctx, in.dir, out)
 	case !in.pages.BehindEdge:
-		if in.removeNode { // the settings file no longer names the node: take it off this machine
-			return removeNode(ctx, in.dir, out)
-		}
 		return nil
 	case ready:
 		return updateNodeImages(ctx, in, out)
@@ -363,7 +365,9 @@ func nodeRemoval(known *containers.Machine, here []installation.Part, unattended
 // files are deleted, and the machine record forgets it. The server (or the
 // pages) of this machine keeps running and serves port 443 itself again.
 // The proxy configuration is read first, so a failure there stops nothing;
-// once the service is stopped, it is started again even on failure.
+// once the service is stopped, it is started again even on failure. A node
+// that did not go completely stays in the record: the next pbh apply takes
+// it away again.
 func removeNode(ctx context.Context, dir string, out io.Writer) error {
 	if _, err := containers.LoadProxyConfig(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -371,13 +375,33 @@ func removeNode(ctx context.Context, dir string, out io.Writer) error {
 	if _, err := stopServices(ctx, systemctlCommand, systemUnitDir); err != nil {
 		return err
 	}
-	errs := []error{containers.Teardown(ctx, dir), hostNetworkRemover(ctx, dir, out), removeNodeFiles(dir)}
-	if m, err := containers.LoadMachine(dir); err == nil {
-		_, err = m.ForgetNode(dir)
-		errs = append(errs, err)
+	err := errors.Join(containers.Teardown(ctx, dir), hostNetworkRemover(ctx, dir, out))
+	if err == nil {
+		err = errors.Join(removeNodeFiles(dir), serveItself(dir))
 	}
-	errs = append(errs, installService(ctx))
-	return errors.Join(errs...)
+	if err == nil {
+		var m containers.Machine
+		if m, err = containers.LoadMachine(dir); err == nil {
+			_, err = m.ForgetNode(dir)
+		}
+	}
+	return errors.Join(err, installService(ctx))
+}
+
+// serveItself gives port 443 back to the server or the pages of this machine, which waited behind its node.
+func serveItself(dir string) error {
+	c, err := containers.LoadProxyConfig(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	c.BehindEdge = false
+	if c.PagesOnly {
+		return containers.SavePages(dir, c, "")
+	}
+	return containers.SaveServerConfig(dir, c)
 }
 
 // removeNodeFiles deletes only the node's own files in dir: its
@@ -414,20 +438,11 @@ func dropNode(ctx context.Context, dir string, out io.Writer) error {
 		return err
 	}
 	errs := []error{containers.Teardown(ctx, dir), removeHostNetwork(ctx, execCommander, defaultHostPaths(dir), out), discardFreshInstall(dir)}
-	c, err := containers.LoadProxyConfig(dir)
-	if errors.Is(err, fs.ErrNotExist) {
+	if _, err := containers.LoadProxyConfig(dir); errors.Is(err, fs.ErrNotExist) {
 		_, err := removeMainUnit(ctx, systemctlCommand, systemUnitDir) // nothing runs here any more
 		return errors.Join(append(errs, err)...)
 	}
-	if err == nil {
-		c.BehindEdge = false
-		if c.PagesOnly {
-			err = containers.SavePages(dir, c, "")
-		} else {
-			err = containers.SaveServerConfig(dir, c)
-		}
-	}
-	return errors.Join(append(errs, err, installService(ctx))...)
+	return errors.Join(append(errs, serveItself(dir), installService(ctx))...)
 }
 
 // installMachine is pbh install with the line of the admin panel's Servers: the parts and the server's address go into the

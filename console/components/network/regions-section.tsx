@@ -38,15 +38,10 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
   const noNode = edges.data?.length === 0 && relays.data?.length === 0
   const [sharing, setSharing] = useShellState("network/regions-section.tsx:sharing", false)
   const create = manage && (
-    <div className="flex gap-2">
-      <Button size="lg" variant="outline" onClick={() => setSharing(true)}>
-        Use a shared node
-      </Button>
-      <Button size="lg" onClick={() => setCreating(true)}>
-        <PlusIcon data-icon="inline-start" />
-        Add region
-      </Button>
-    </div>
+    <Button size="lg" onClick={() => setCreating(true)}>
+      <PlusIcon data-icon="inline-start" />
+      Add region
+    </Button>
   )
 
   return (
@@ -123,7 +118,17 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
           ]}
         />
       )}
-      {creating && <NewRegionDialog workspace={workspace?.id ?? ""} scope={scope} onClose={() => setCreating(false)} />}
+      {creating && (
+        <NewRegionDialog
+          workspace={workspace?.id ?? ""}
+          scope={scope}
+          onClose={() => setCreating(false)}
+          onCode={() => {
+            setCreating(false)
+            setSharing(true)
+          }}
+        />
+      )}
       {sharing && <UseSharedNode scope={scope} close={() => setSharing(false)} />}
     </section>
   )

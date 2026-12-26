@@ -42,6 +42,7 @@ type asker struct {
 	nameServers dnsrecords.NameServers
 	testKey     func(ctx context.Context, company string, fields map[string]string, zone, domain string) error
 	testPlace   func(context.Context, database.Backups) error
+	testStorage func(ctx context.Context, server map[string]string) error // the server's settings for the owner's S3
 	testMail    func(ctx context.Context, answers map[string]string, password, to string) error
 	hostKey     func(ctx context.Context, host string, port int) (key, fingerprint string, err error)
 	tryDatabase func(ctx context.Context, value string) error
@@ -104,9 +105,10 @@ func terminalAsker(ctx context.Context, out io.Writer) asker {
 			defer cancel()
 			return account.TestKey(ctx, zone, domain)
 		},
-		testPlace: tryPlace,
-		testMail:  tryMail,
-		hostKey:   database.HostKey,
+		testPlace:   tryPlace,
+		testStorage: tryStorage,
+		testMail:    tryMail,
+		hostKey:     database.HostKey,
 		tryDatabase: func(ctx context.Context, value string) error {
 			fmt.Fprintln(out, "Checking the database")
 			_, err := reachDatabase(ctx, value, true, func(string, []byte) (string, error) { return "", nil })
@@ -681,8 +683,10 @@ func (a asker) storage(ctx context.Context, file *settings.File) error {
 		if err := a.pathStyle(next, installation.StorageToS3Prefix); err != nil {
 			return err
 		}
-		if _, err = containers.OwnStorage(next.Value); err == nil {
-			err = a.tryStorage(ctx, next)
+		server, err := containers.OwnStorage(next.Value)
+		if err == nil {
+			fmt.Fprintln(a.out, "Checking the file storage")
+			err = a.testStorage(ctx, server)
 		}
 		if err == nil {
 			*file = *next
@@ -693,35 +697,6 @@ func (a asker) storage(ctx context.Context, file *settings.File) error {
 		}
 		a.refuse("The file storage does not work: " + sentence(err.Error()) + " Check the answers.")
 	}
-}
-
-// tryStorage tries the owner's S3 the way a backup place is tried, in a folder of its own that is empty again afterwards.
-func (a asker) tryStorage(ctx context.Context, file *settings.File) error {
-	if file.Get(installation.HTTPSProxy) != "" {
-		return nil // pgBackRest cannot use a proxy, the server can: a good storage would be refused
-	}
-	if !databaseIn(file) {
-		return nil // it would install PostgreSQL on a machine that is to have none; the admin panel checks the storage too
-	}
-	b, err := database.ParseBackups(func(name string) (string, error) {
-		switch field, ours := strings.CutPrefix(name, installation.BackupToPrefix); {
-		case name == installation.BackupSchedule:
-			return "daily", nil
-		case !ours:
-			return "", nil
-		case field == "TYPE":
-			return "s3", nil
-		case field == "PATH":
-			return "/paperboat-check", nil
-		default:
-			return file.Value(installation.StorageToS3Prefix + field)
-		}
-	})
-	if err != nil {
-		return err
-	}
-	fmt.Fprintln(a.out, "Checking the file storage")
-	return a.testPlace(ctx, b)
 }
 
 func (a asker) pathStyle(file *settings.File, prefix string) error {

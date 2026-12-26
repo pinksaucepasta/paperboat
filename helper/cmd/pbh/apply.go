@@ -235,8 +235,8 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 	if line != "" {
 		fmt.Fprintln(out, line)
 	}
-	if nodeStays {
-		c.BehindEdge = true // the node stays in front of the server
+	if nodeStays || removeNode {
+		c.BehindEdge = true // the node is in front of the server, until removeNode has taken it away
 	}
 	if err := checkProxy(ctx, file, out); err != nil {
 		return err

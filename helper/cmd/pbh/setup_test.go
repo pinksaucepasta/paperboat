@@ -113,6 +113,14 @@ func (a *answers) asker() asker {
 			}
 			return nil
 		},
+		testStorage: func(_ context.Context, server map[string]string) error {
+			a.places = append(a.places, server["PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET"])
+			if a.refusePlace > 0 {
+				a.refusePlace--
+				return errors.New("no such bucket")
+			}
+			return nil
+		},
 		testMail: func(_ context.Context, answers map[string]string, password, to string) error {
 			a.mails = append(a.mails, answers["PAPERBOAT_SMTP_PORT"]+" "+password+" "+to)
 			if a.refuseMail > 0 {
@@ -260,7 +268,7 @@ func TestSetupTakesTheProxyOfTheShell(t *testing.T) {
 	}
 }
 
-// The owner's S3 is tried like a backup place, in a folder of its own, and asked again when it is refused.
+// The owner's S3 is tried, also with a proxy or without a database here, and asked again when it is refused.
 func TestOwnStorageIsTried(t *testing.T) {
 	s3 := func(bucket string) [][2]string {
 		return [][2]string{{"What is the S3", "https://s3.example.com/"}, {"Which region", "eu"}, {"What is the bucket", bucket}, {"What is the access", "hidden-id"},
@@ -271,17 +279,14 @@ func TestOwnStorageIsTried(t *testing.T) {
 	if err := a.asker().storage(t.Context(), file); err != nil || len(a.given) != 0 || file.Get("PAPERBOAT_STORAGE_BUCKET") != "boat" || file.Get("PAPERBOAT_PARTS") != "database,server" {
 		t.Fatal(err, a.given)
 	}
-	if len(a.places) != 2 || a.places[0] == a.places[1] || !strings.Contains(a.places[1], "boat") {
+	if !slices.Equal(a.places, []string{"wrong", "boat"}) {
 		t.Errorf("tried %q", a.places)
 	}
-	if strings.Contains(file.Text(), "BACKUP") {
-		t.Error("the check left a backup place in the file")
-	}
-	for _, untried := range []string{"PAPERBOAT_PARTS=server,database\nPAPERBOAT_HTTPS_PROXY=http://proxy.example.test:3128\n", "PAPERBOAT_PARTS=server\n"} {
-		a = &answers{t: t, refusePlace: 1, given: s3("boat")}
-		file, _ = settings.Parse(untried)
-		if err := a.asker().storage(t.Context(), file); err != nil || len(a.places) != 0 {
-			t.Fatal(untried, err, a.places)
+	for _, other := range []string{"PAPERBOAT_PARTS=server,database\nPAPERBOAT_HTTPS_PROXY=http://proxy.example.test:3128\n", "PAPERBOAT_PARTS=server\n"} {
+		a = &answers{t: t, given: s3("boat")}
+		file, _ = settings.Parse(other)
+		if err := a.asker().storage(t.Context(), file); err != nil || !slices.Equal(a.places, []string{"boat"}) {
+			t.Fatal(other, err, a.places)
 		}
 	}
 }
