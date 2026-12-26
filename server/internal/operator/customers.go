@@ -176,7 +176,7 @@ const teamJoins = ` JOIN users o ON o.id=t.owner_account LEFT JOIN billing_works
  LEFT JOIN bans b ON b.subject_kind='team' AND b.subject_id=t.team_id AND b.lifted_at IS NULL`
 
 func (v *TeamSummary) fields() []any {
-	return []any{&v.ID, &v.Name, &v.Owner.ID, &v.Owner.Name, &v.Owner.Email, &v.Generation, &v.Suspended, &v.DeletedAt, &v.Plan, &v.BillingState, &v.Seats, &v.Members, &v.Machines, &v.CreatedAt, &v.BanReason, &v.BannedAt, &v.Operator}
+	return []any{&v.ID, &v.Name, &v.Owner.ID, &v.Owner.Name, &v.Owner.Email, &v.Generation, &v.Suspended, &v.DeletedAt, &v.Plan, &v.BillingState, &v.Seats, &v.Members, &v.Machines, &v.CreatedAt, &v.BanReason, &v.BannedAt}
 }
 
 // readTeams filters: q (name, id or the owner's email contains), state (active, banned, deleted).
