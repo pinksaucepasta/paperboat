@@ -1108,7 +1108,7 @@ void main() {
             id: 't4',
             name: '',
             url: 'https://f1.tunnel.example.test',
-            files: 1,
+            files: true,
             state: 'active',
             status: 'ready',
             machineId: 'm1',
@@ -1119,7 +1119,7 @@ void main() {
       expect(core.calls, contains('tunnels.list m1 "" '));
       await tab(tester, 'Tunnels');
       expect(find.text('localhost:3000'), findsOneWidget);
-      expect(find.text('Shared from nas'), findsOneWidget);
+      expect(find.text('Files shared from nas'), findsOneWidget);
       expect(dotSaying('Live'), findsNWidgets(3)); // the web and UDP tunnels, and the shared file
       expect(find.text('Only me'), findsOneWidget);
       expect(

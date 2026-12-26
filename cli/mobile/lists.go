@@ -192,11 +192,11 @@ func tunnelRow(t api.Tunnel, ended bool) map[string]any {
 	if strings.Contains(address, "://") {
 		address = publicURL(address)
 	}
-	port, files := false, 0
+	port, files := false, false
 	if t.Target != nil {
 		target, port = t.Target.Address, t.Target.Scheme == "tcp" || t.Target.Scheme == "udp"
-		if t.Target.Scheme == "file" { // files of the machine: the app says how many and from where, their ids say nothing
-			files, target = strings.Count(t.Target.Address, ",")+1, ""
+		if t.Target.Scheme == "file" { // files of the machine: the app says so, their ids say nothing
+			files, target = true, ""
 		}
 	}
 	if t.Lease != nil {
@@ -204,8 +204,8 @@ func tunnelRow(t api.Tunnel, ended bool) map[string]any {
 	}
 	row := map[string]any{"id": t.ID, "name": name, "url": address, "target": target, "state": t.DesiredState, "status": status, "machineId": t.CreatedByHostID,
 		"access": whoOpens(t.AccessMode, t.EffectiveAccess, t.AllowedViewers, t.OpenToAccessRules, port)}
-	if files > 0 {
-		row["files"] = files
+	if files {
+		row["files"] = true
 	}
 	if t.PausedByPlan {
 		row["pausedByPlan"] = true
