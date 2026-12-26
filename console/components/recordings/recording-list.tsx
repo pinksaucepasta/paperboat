@@ -6,6 +6,7 @@ import {
   LockSimpleIcon,
   PencilSimpleIcon,
   PlayIcon,
+  PlusIcon,
   RecordIcon,
   ShareNetworkIcon,
   TerminalIcon,
@@ -112,7 +113,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             {/* Settings belong to the selected team; a shared machine's team may not be the one selected. */}
             {!personal && !recordingTeam && ["owner", "admin", "auditor"].includes(workspace?.role ?? "") && (
               <Button
-                variant="outline"
+                variant={workspace?.role === "auditor" ? "outline" : "default"}
                 size="lg"
                 nativeButton={false}
                 // An auditor reads the policy file; only owners and admins get a rule written into it.
@@ -126,7 +127,14 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
                   />
                 }
               >
-                {workspace?.role === "auditor" ? "Open policy file" : "Add a recording rule"}
+                {workspace?.role === "auditor" ? (
+                  "Open policy file"
+                ) : (
+                  <>
+                    <PlusIcon data-icon="inline-start" />
+                    Add a recording rule
+                  </>
+                )}
               </Button>
             )}
             <Button

@@ -168,7 +168,7 @@ function Waiting({ workspace, machineId }: { workspace: string; machineId: strin
   return (
     <div className="flex flex-wrap items-center gap-3 surface rounded-lg p-4 text-sm" data-env-waiting>
       <span className="min-w-0 flex-1">This machine hasn’t been given all of these yet.</span>
-      <Button size="lg" disabled={send.isPending} onClick={() => send.mutate()}>
+      <Button variant="outline" size="lg" disabled={send.isPending} onClick={() => send.mutate()}>
         {send.isPending ? "Sending…" : "Send them"}
       </Button>
       {send.isError && (

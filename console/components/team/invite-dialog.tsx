@@ -259,7 +259,7 @@ function InviteForm({
       {outcomes.length > 0 && <Outcomes outcomes={outcomes} />}
       <DialogFooter>
         {seatShort || seatRequired ? (
-          <Button size="lg" nativeButton={false} render={<Link href="/billing" onClick={onDone} />}>
+          <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/billing" onClick={onDone} />}>
             Add seats
           </Button>
         ) : null}

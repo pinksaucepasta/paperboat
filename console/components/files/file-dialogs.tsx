@@ -61,18 +61,16 @@ export function SendFilesButton({
   machine,
   phone,
   choose,
-  variant,
 }: {
   machine?: Machine
   /** A phone to send to, already chosen. */
   phone?: PhoneMachine
   choose?: boolean
-  variant?: "secondary"
 }) {
   const [open, setOpen] = useShellState("files/file-dialogs.tsx:open", false)
   return (
     <>
-      <Button size="lg" variant={variant} onClick={() => setOpen(true)}>
+      <Button size="lg" onClick={() => setOpen(true)}>
         <UploadSimpleIcon data-icon="inline-start" />
         Send files
       </Button>

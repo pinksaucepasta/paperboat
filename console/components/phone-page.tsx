@@ -42,7 +42,7 @@ export function PhonePage({ phone }: { phone: PhoneMachine }) {
         <div className="flex min-w-0 flex-1 basis-60 flex-col">
           <PhoneTitle phone={phone} />
         </div>
-        <SendFilesButton phone={phone} variant="secondary" />
+        <SendFilesButton phone={phone} />
       </div>
       <Details>
         <Detail label="Name">{phone.alias}</Detail>
