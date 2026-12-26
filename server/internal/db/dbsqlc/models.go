@@ -490,6 +490,7 @@ type BillingWorkspace struct {
 	AddonUntil             sql.NullTime
 	TunnelBasis            sql.NullString
 	TunnelBasisNext        sql.NullString
+	TunnelsPausedAt        sql.NullTime
 }
 
 type BillingWorkspaceGrant struct {
