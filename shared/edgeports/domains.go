@@ -10,7 +10,7 @@ import (
 // the settings to change instead of crash-looping. Empty domains are not checked.
 func CheckRouteDomains(tunnel, runtime string) error {
 	if domainsOverlap(tunnel, runtime) {
-		return fmt.Errorf("route base domains must not overlap: the runtime domain %q and the tunnel domain %q are equal or one is inside the other; change --runtime-domain (a sibling such as a name under a different parent works)", runtime, tunnel)
+		return fmt.Errorf("the runtime domain %q and the tunnel domain %q must not overlap (be equal, or one inside the other): give them separate names, for example under different parents", runtime, tunnel)
 	}
 	return nil
 }

@@ -38,7 +38,7 @@ func Confirm(options ConfirmOptions) (bool, error) {
 	if err := selector.RequireTerminal(options.Stdin); err != nil {
 		return false, err
 	}
-	if err := canceledBeforeRun(options.Context, "run confirmation failed"); err != nil {
+	if err := canceledBeforeRun(options.Context, "could not read your answer to the question; run this in an interactive terminal"); err != nil {
 		return false, err
 	}
 	if options.Output == nil {
@@ -53,7 +53,7 @@ func Confirm(options ConfirmOptions) (bool, error) {
 	sized, _ := confirmModel{options: options, description: viewport.New()}.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	final, err := selector.RunScreen(options.Stdin, options.Output, sized, programOptions...)
 	if err != nil {
-		return false, runFailure(options.Context, err, "run confirmation failed")
+		return false, runFailure(options.Context, err, "could not read your answer to the question; run this in an interactive terminal")
 	}
 	result := final.(confirmModel)
 	return result.done && result.yes, nil
