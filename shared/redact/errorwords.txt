@@ -5347,6 +5347,7 @@ path_mode
 path_mtu
 path_name
 path_node_id
+path_node_name
 path_offset
 path_pagination
 path_prefix
