@@ -126,6 +126,27 @@ func TestTheDetailsOfOneIssueAndEvent(t *testing.T) {
 	}
 }
 
+func TestDetailKeepsRepoPathFromFrameAbsPath(t *testing.T) {
+	var d Detail
+	data := []byte(`{"values":[{"type":"internal_error","value":"boom","stacktrace":{"frames":[
+		{"function":"serve","filename":"http.go","absPath":"github.com/pinksaucepasta/paperboat/server/internal/httpapi/http.go","lineNo":306,"inApp":true},
+		{"function":"local","filename":"errors.go","absPath":"/home/alice/paperboat/server/internal/httpapi/errors.go","lineNo":42,"inApp":true},
+		{"function":"web","filename":"app:///_next/static/chunks/main.js","lineNo":9,"inApp":true}
+	]}}]}`)
+	if err := d.exception(data); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"app:///_next/static/chunks/main.js", "errors.go", "server/internal/httpapi/http.go"}
+	if len(d.Frames) != len(want) {
+		t.Fatalf("frames = %+v", d.Frames)
+	}
+	for i, w := range want {
+		if d.Frames[i].File != w {
+			t.Errorf("frame %d file = %q, want %q", i, d.Frames[i].File, w)
+		}
+	}
+}
+
 func second(_ Detail, err error) error { return err }
 
 func TestTheTrackersOwnAddressOfAnIssueIsTakenOnlyWhenItIsTheTrackers(t *testing.T) {

@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -485,7 +484,7 @@ func safeStack(skip int) *sentry.Stacktrace {
 		if slash := strings.LastIndex(function, "/"); slash >= 0 {
 			function = function[slash+1:]
 		}
-		result = append(result, sentry.Frame{Function: function, Filename: filepath.Base(frame.File), Lineno: frame.Line, InApp: true})
+		result = append(result, sentry.Frame{Function: function, Filename: reporting.SafeSourceFile(frame.File), Lineno: frame.Line, InApp: true})
 		if !more {
 			break
 		}
@@ -557,7 +556,7 @@ func sanitize(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 	var frames []sentry.Frame
 	if stack := event.Exception[0].Stacktrace; stack != nil {
 		for _, frame := range stack.Frames {
-			frames = append(frames, sentry.Frame{Function: frame.Function, Filename: filepath.Base(frame.Filename), Lineno: frame.Lineno, InApp: true})
+			frames = append(frames, sentry.Frame{Function: frame.Function, Filename: reporting.SafeSourceFile(frame.Filename), Lineno: frame.Lineno, InApp: true})
 		}
 	}
 	clean := &sentry.Event{EventID: event.EventID, Timestamp: event.Timestamp, Level: sentry.LevelError, Release: event.Release, Environment: event.Environment, Contexts: safeTraceContext(event.Contexts), Platform: "go", Tags: tags, Fingerprint: fingerprint, Exception: []sentry.Exception{{Type: event.Exception[0].Type, Value: cause, Stacktrace: &sentry.Stacktrace{Frames: frames}}}}
