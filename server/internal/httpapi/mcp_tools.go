@@ -28,9 +28,9 @@ const mcpReplayMaxBytes = 8 << 20
 // mcpReplayMaxBody bounds one replayed request body; the largest is a tunnel route with its rules.
 const mcpReplayMaxBody = 256 << 10
 
-// mcpReplayRefused are the routes no tool may replay: the agent's own consent and approvals, and the MCP endpoint.
+// mcpReplayRefused are the routes no tool may replay: the agent's own consent, and the MCP endpoint.
 // Their handlers refuse an MCP principal too; this keeps a tool bug from ever reaching them.
-var mcpReplayRefused = []string{mcpPath, "/v1/mcp-clients", "/v1/mcp-approvals", "/v1/mcp-tool-calls", "/v1/auth/", "/v1/api-tokens"}
+var mcpReplayRefused = []string{mcpPath, "/v1/mcp-clients", "/v1/mcp-tool-calls", "/v1/auth/", "/v1/api-tokens"}
 
 // mcpReplayRefusedSegment is a path segment no tool may reach under any prefix (the API tokens of a workspace live at
 // /v1/workspaces/{id}/api-tokens).
@@ -149,7 +149,7 @@ func (r *mcpReplayRecorder) Write(p []byte) (int, error) {
 }
 
 // mcpOrElse opens one console-only route to a hosted MCP call that holds scope. Such a principal exists only inside a
-// replay (mcpReplay): the person signed the agent in, allowed it the toolset and, where access widens, approved the call.
+// replay (mcpReplay): the person signed the agent in and allowed it the toolset.
 func mcpOrElse(scope string, next, others http.Handler) http.Handler {
 	scoped := requireScope(scope, next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

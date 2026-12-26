@@ -1,6 +1,8 @@
 import { CommandSearch } from "@/components/command-search"
+import { CopyText, copyShown } from "@/components/copy-button"
 import { Detail } from "@/components/detail"
 import { Crumb, CrumbLink, HeaderBar } from "@/components/header-bar"
+import { ProblemsBell } from "@/components/problems/bell"
 import { PageMain, PageTitle } from "@/components/page-main"
 import { PageTabs, tabPanelProps, type PageTab } from "@/components/page-tabs"
 import { SectionHeading } from "@/components/section"
@@ -20,7 +22,14 @@ export function Page({
 }) {
   return (
     <>
-      <HeaderBar actions={<CommandSearch />}>
+      <HeaderBar
+        actions={
+          <>
+            <ProblemsBell />
+            <CommandSearch />
+          </>
+        }
+      >
         {parent && <CrumbLink href={parent.href}>{parent.title}</CrumbLink>}
         <Crumb>{title ?? <Skeleton className="my-0.5 h-4 w-24" />}</Crumb>
       </HeaderBar>
@@ -43,7 +52,11 @@ export function RecordHeader({
   return (
     <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
       <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
-        <PageTitle>{title ?? <Skeleton className="my-1 h-6 w-48" />}</PageTitle>
+        {typeof title === "string" || !title ? (
+          <PageTitle>{title ?? <Skeleton className="my-1 h-6 w-48" />}</PageTitle>
+        ) : (
+          title
+        )}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
           {title === undefined ? (
             <Skeleton className="my-0.5 h-4 w-72 max-w-full" />
@@ -143,6 +156,11 @@ export function Panel({
     </section>
   )
 }
+
+/** An ID, a code or a path among the facts: one line, whole on hover, copied with a click. */
+export const Copied = ({ value }: { value: string }) => (
+  <CopyText value={value} title={value} className={`font-mono text-code ${copyShown}`} />
+)
 
 export type Fact = [label: string, value: React.ReactNode] | false | undefined | null
 

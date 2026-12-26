@@ -403,7 +403,7 @@ func receivesNow(m api.UserMachine) bool {
 func phoneRow(m api.UserMachine, own string) map[string]any {
 	row := map[string]any{
 		"id": m.ID, "alias": m.Alias, "online": m.Online, "state": m.State, "platform": m.Platform,
-		"deviceType": m.DeviceType, "canManage": m.CanManage, "version": m.Phone.AppVersion,
+		"deviceType": m.DeviceType, "canManage": m.CanManage, "version": m.Phone.AppVersion, "tags": m.Tags,
 		"phone": map[string]any{"own": m.ID == own, "model": m.Phone.Model, "osVersion": m.Phone.OSVersion},
 	}
 	if m.LastSeenAt != nil {
@@ -428,6 +428,7 @@ func machineRow(m api.UserMachine, domain string, routes map[string]splitdns.Bro
 		"terminalBlocked": blocked(m, m.Capabilities.TerminalHost, "terminal"),
 		"filesBlocked":    blocked(m, m.Capabilities.FileReceive, "files"),
 		"canManage":       m.CanManage,
+		"tags":            m.Tags,
 		"teamOwned":       m.OwnerTeamID != "",
 		"deviceType":      m.DeviceType, "deviceTypeDetected": m.DeviceTypeDetected, "deviceTypeOverride": m.DeviceTypeOverride,
 	}

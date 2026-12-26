@@ -435,6 +435,19 @@ const firstRow = async (page) => {
   await page.getByRole("dialog").waitFor();
 };
 
+/** The first agent's "…" menu, and what `name` in it opens. */
+const agentMenu = (name) => async (page) => {
+  await page.locator("[data-agent]").first().getByLabel("Actions").click();
+  if (!name) return page.getByRole("menu").waitFor();
+  await page.getByRole("menuitem", { name }).click();
+  await page.getByRole("alertdialog").waitFor();
+};
+const connectAgent = (then) => async (page) => {
+  await page.getByRole("button", { name: "Connect agent" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Codex" }).waitFor();
+  await then?.(page.getByRole("dialog"), page);
+};
+
 /** As in shots-selfhost.mjs, then the pages-stub's scenario; no server name is Paperboat's own cloud. */
 const lists = [
   ["machines", "/"],
@@ -443,6 +456,8 @@ const lists = [
   ["machines-recipes", "/?tab=recipes"],
   ["machines-services", "/?tab=services"],
   ["machines-team", "/", undefined, false, "acme"],
+  ["machine-app", "/machines/m5"],
+  ["machine-app-tags", "/machines/m5", opened("Edit tags")],
   ["add-machine", "/", opened("Add machine")],
   ...[
     "",
@@ -468,6 +483,7 @@ const lists = [
   ["tunnels-team", "/tunnels", undefined, false, "acme"],
   ["tunnels-nothing-found", "/tunnels?q=zzz"],
   ["tunnel", "/tunnels/tunnel_t1"],
+  ["tunnel-paused-by-plan", "/tunnels/tunnel_t7"],
   ["tunnel-requests", "/tunnels/tunnel_t1/inspect"],
   [
     "tunnel-request",
@@ -512,6 +528,91 @@ const lists = [
   ["access-tokens-team", "/access?tab=tokens", undefined, false, "acme"],
   ["access-token-new", "/access/tokens/new"],
   ["agents", "/settings/agents"],
+  ["agents-empty", "/settings/agents", undefined, false, "personal", "", "empty"],
+  ["agents-menu", "/settings/agents", agentMenu()],
+  ["agents-disconnect", "/settings/agents", agentMenu("Disconnect")],
+  [
+    "agents-permissions",
+    "/settings/agents",
+    async (page) => {
+      await page.getByRole("button", { name: "Claude Code" }).click();
+      await page.getByRole("checkbox", { name: /^Teams/ }).click();
+    },
+  ],
+  ["agents-connect", "/settings/agents", connectAgent()],
+  [
+    "agents-connect-all",
+    "/settings/agents",
+    connectAgent(async (dialog) => {
+      await dialog.getByRole("button", { name: "Show all" }).click();
+      await dialog.getByRole("button", { name: "Warp" }).waitFor();
+    }),
+  ],
+  [
+    "agents-connect-search",
+    "/settings/agents",
+    connectAgent((dialog) =>
+      dialog.getByPlaceholder("Search apps").fill("cursor"),
+    ),
+  ],
+  ...[
+    ["claude", "Claude"],
+    ["claude-code", "Claude Code"],
+    ["chatgpt", "ChatGPT"],
+    ["codex", "Codex"],
+    ["grok-build", "Grok Build"],
+    ["vscode", "VS Code"],
+    ["opencode", "OpenCode"],
+    ["other", "Another agent"],
+  ].map(([id, name]) => [
+    `agents-connect-${id}`,
+    "/settings/agents",
+    connectAgent(async (dialog) => {
+      await dialog.getByRole("button", { name, exact: true }).click();
+      await dialog.getByText(/^Waiting for .* to connect$/).waitFor();
+    }),
+  ]),
+  [
+    "agents-connect-local",
+    "/settings/agents",
+    connectAgent(async (dialog) => {
+      await dialog
+        .getByRole("button", { name: "Claude Code", exact: true })
+        .click();
+      await dialog.getByRole("button", { name: "On this computer" }).click();
+      await dialog.getByText("pb mcp install claude-code").waitFor();
+    }),
+  ],
+  [
+    "agents-connected",
+    "/settings/agents",
+    connectAgent(async (dialog, page) => {
+      await dialog.getByRole("button", { name: "Codex", exact: true }).click();
+      await dialog.getByText("Waiting for Codex to connect").waitFor();
+      await page.route("**/api/v1/mcp-clients", (route) =>
+        route.fulfill({
+          json: {
+            data: {
+              clients: [
+                {
+                  id: "agent_9",
+                  client_id: "client_9",
+                  client_name: "codex-mcp-client",
+                  connected_at: "2026-12-01T00:00:00Z",
+                  last_used_at: null,
+                  write_toolsets: [],
+                  write_updated_at: null,
+                },
+              ],
+            },
+          },
+        }),
+      );
+      await dialog.getByText("Connected", { exact: true }).waitFor();
+    }),
+  ],
+  ["agents-logs", "/logs?area=agents"],
+  ["agents-logs-event", "/logs?area=agents", firstRow],
   ["teams", "/team", undefined, false, "personal", "", "teams"],
   ["team", "/team", undefined, false, "acme"],
   ["team-invitations", "/team", click("tab", /^Invitations/), false, "acme"],
@@ -598,6 +699,33 @@ async function consoleStub() {
     details: {},
     ...over,
   });
+  const agentEvents = [
+    ["tool_called", { tool: "tunnel_create", outcome: "ok" }],
+    ["tool_called", { tool: "machine_revoke", outcome: "denied" }],
+    ["tool_called", { tool: "service_publish", outcome: "error" }],
+    ["permissions_changed", { gained: ["network"], lost: ["tunnels"] }],
+    ["sign_in_expired", {}],
+    ["disconnected", {}],
+    ["connected", { toolsets: ["machines", "tunnels", "network", "team"] }],
+  ].map(([action, details], i) => {
+    const called = action === "tool_called";
+    return event(i + 1, `agent.${action}`, "agents", "", {
+      actor: { kind: called ? "agent" : "user", ...ana },
+      target: { kind: "user", id: ana.id },
+      machine: undefined,
+      ...(details.outcome === "denied" && {
+        result: "denied",
+        reason: "toolset_not_granted",
+      }),
+      details: {
+        client_name: "claude-code",
+        client_id: "client_01HXYZ",
+        authorization_id: "agent_1",
+        ...(called && { source: "hosted", duration_ms: 412 }),
+        ...details,
+      },
+    });
+  });
   const flow = (n, protocol, over) => ({
     id: `flow_${n}`,
     started_at: ago(n * 2),
@@ -656,8 +784,8 @@ async function consoleStub() {
     ],
     [
       /^activity$/,
-      () => ({
-        items: [
+      (_, params) => ({
+        items: params.get("area") === "agents" ? agentEvents : [
           event(1, "machine.renamed", "machines", "Renamed a machine"),
           event(2, "terminal.opened", "sessions", "Opened a terminal"),
           event(
@@ -796,7 +924,10 @@ async function consoleStub() {
     response.end(
       JSON.stringify(
         complete(schemaOf(path), {
-          data: answer[1](url.searchParams.get("workspace") ?? "personal"),
+          data: answer[1](
+            url.searchParams.get("workspace") ?? "personal",
+            url.searchParams,
+          ),
         }),
       ),
     );

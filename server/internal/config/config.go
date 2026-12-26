@@ -41,10 +41,10 @@ const (
 )
 
 // DefaultTracesSampleRate is the share of the server's requests whose trace goes to GlitchTip (reporting.traces_sample_rate
-// overrides it). GlitchTip runs on 512 MB, CPU-capped, beside the server, and the budget is about 0.2 transactions a second
-// across every component: at the 135 requests a second the fleet makes today (PLAN.md PR-03) 0.05% is 0.07 a second, 5.8k
+// overrides it). GlitchTip runs on 512 MB, CPU-capped, beside the server, and the budget is about 0.3 transactions a second
+// across every component: at the 135 requests a second the fleet makes today (PLAN.md PR-03) 0.1% is 0.14 a second, 11.7k
 // a day. Traffic ten times higher needs a rate ten times lower.
-const DefaultTracesSampleRate float64 = 0.0005
+const DefaultTracesSampleRate float64 = 0.001
 
 type Reporting struct {
 	WorkerStallTimeout time.Duration `json:"worker_stall_timeout"`
@@ -128,6 +128,8 @@ type Config struct {
 	Recordings        Recordings       `json:"recordings"`
 	Providers         Providers        `json:"providers"`
 	MCP               MCP              `json:"mcp"`
+	replaceableKeys   bool             // see ReplaceableKeys
+	stateHeld         *os.File         // the state directory, held while this process runs
 	Secrets           Secrets          `json:"secrets"`
 	ReleaseDirectory  string           `json:"release_directory"`
 	ReleaseBaseURL    string           `json:"release_base_url"`
@@ -449,7 +451,6 @@ type Certificates struct {
 }
 
 type ConfigSync struct {
-	Mode                    string        `json:"mode"`
 	ManifestContract        string        `json:"manifest_contract"`
 	ManifestMaxBytes        int           `json:"manifest_max_bytes"`
 	ManifestMaxLines        int           `json:"manifest_max_lines"`
@@ -505,6 +506,11 @@ type GitHub struct {
 	ConfigRepoBranch string `json:"config_repo_branch"`
 }
 
+// GitHubTokens says that no GitHub app or sign-in client is configured, so people connect GitHub with an access token they make.
+func (c Config) GitHubTokens() bool {
+	return strings.TrimSpace(c.GitHub.AppID) == "" && strings.TrimSpace(c.Secrets.GitHubClientID) == ""
+}
+
 // MCP configures the hosted MCP endpoint (/v1/mcp). WorkOS AuthKit is its OAuth authorization server; this server
 // only checks the access tokens AuthKit issues for the endpoint (the resource server side, RFC 9728).
 type MCP struct {
@@ -514,11 +520,6 @@ type MCP struct {
 	// MaxAuthorizationAge ends a client's authorization this long after it first called the endpoint: WorkOS refresh
 	// tokens never expire, so this server revokes the authorization at WorkOS and the client signs in again.
 	MaxAuthorizationAge time.Duration `json:"max_authorization_age"`
-	// ApprovalTTL is how long the person has to decide a risky call's approval, and then to run the call: long enough to
-	// notice the agent's request and open the link, short enough that an approval nobody remembers cannot be used later.
-	ApprovalTTL time.Duration `json:"approval_ttl"`
-	// MaxPendingApprovals bounds the approvals one account has waiting, so an agent cannot bury the person in requests.
-	MaxPendingApprovals int `json:"max_pending_approvals"`
 	// MaxInFlightCalls bounds one account's hosted tool calls running at once on one server.
 	MaxInFlightCalls int `json:"max_in_flight_calls"`
 }
@@ -705,7 +706,7 @@ func Default() Config {
 			DSN:    "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable",
 		},
 		RateLimits:        RateLimits{SDKSessionPerMinute: 30, SDKSessionBurst: 10, SDKDescriptorPerMinute: 120, SDKDescriptorBurst: 32, SignInPerMinute: 30, SignInBurst: 10, TokenFailuresPerMinute: 20, TokenFailuresBurst: 10, MCPCallsPerMinute: 120, MCPCallsBurst: 30, MachinePeerNetworkConfigPerMinute: 30, MachinePeerNetworkConfigBurst: 20, MachineCarrierAttachmentPerMinute: 20, MachineCarrierAttachmentBurst: 60, MachineUsageUploadPerMinute: 30, MachineUsageUploadBurst: 300, DiagnosticUploadMachinePerHour: 6, DiagnosticUploadAccountPerHour: 20, DiagnosticUploadMachineBytesPerDay: 100 << 20, DiagnosticUploadAccountBytesPerDay: 1 << 30, PeerNetworkConfigMaxInflight: 64, AbuseReportsPerMinute: 5, AbuseReportsBurst: 10, PrivateNamesPerMinute: 120, PrivateNamesBurst: 300, BrowserBeginPerMinute: 60, BrowserBeginBurst: 20, BrowserBeginGlobalPerMinute: 3000, BrowserBeginGlobalBurst: 500, BrowserBeginMaxLive: 20000, TunnelAddressPerMinute: 6, TunnelAddressBurst: 10, SearchPerMinute: 300, SearchBurst: 60, SelfhostPortProbePerMinute: 6, SelfhostPortProbeBurst: 12, MaxClients: 100000},
-		MCP:               MCP{MaxAuthorizationAge: 30 * 24 * time.Hour, ApprovalTTL: 10 * time.Minute, MaxPendingApprovals: 20, MaxInFlightCalls: 4},
+		MCP:               MCP{MaxAuthorizationAge: 30 * 24 * time.Hour, MaxInFlightCalls: 4},
 		APITokens:         APITokens{MaxLifetimeDays: 365, DefaultLifetimeDays: 90, MaxPerMember: 100, RetrySeconds: 600},
 		Billing:           Billing{FairUse: FairUse{TerminalMbit: 10}, TopupMaxQuantity: 100, Limits: PlanLimits{SDK: SDKLimits{OperationsPerToken: 32, OperationsPerAccount: 128}}},
 		Business:          defaultBusiness(),
@@ -718,7 +719,6 @@ func Default() Config {
 		TerminalSessions:  TerminalSessions{OperationTimeout: 15 * time.Second, RetryBackoff: time.Second, WorkerInterval: time.Second, MaxAttemptsBeforeAlert: 10, OperationMaxAge: 30 * 24 * time.Hour},
 		Tunnel:            Tunnel{BaseDomain: "tunnel.localhost", SharedFileMaxBytes: 2 << 30, ReservedSubdomains: defaultReservedSubdomains(), AddressMoveTimeout: 5 * time.Minute, AddressCooldown: 24 * time.Hour},
 		ConfigSync: ConfigSync{
-			Mode:             "disabled",
 			ManifestContract: "paperboat-manifest-v1", ManifestMaxBytes: 256 << 10,
 			ManifestMaxLines: 4096, ManifestMaxPatternBytes: 1024,
 			MaxFileBytes: 5 << 20, MaxBatchBytes: 25 << 20,
@@ -990,9 +990,6 @@ func (c Config) Validate() error {
 		c.ConfigSync.ManifestMaxPatternBytes < 1 || c.ConfigSync.ManifestMaxPatternBytes > 8192 {
 		errs = append(errs, fmt.Errorf("config_sync manifest and size limits are invalid"))
 	}
-	if c.ConfigSync.Mode != "disabled" && c.ConfigSync.Mode != "read_only" && c.ConfigSync.Mode != "leased_writes" {
-		errs = append(errs, fmt.Errorf("config_sync.mode must be disabled, read_only, or leased_writes"))
-	}
 	if c.ConfigSync.Debounce < time.Second || c.ConfigSync.Debounce > 5*time.Minute ||
 		c.ConfigSync.MinPushInterval < c.ConfigSync.Debounce || c.ConfigSync.MinPushInterval > 24*time.Hour ||
 		c.ConfigSync.MaxDirtyDelay < c.ConfigSync.Debounce || c.ConfigSync.MaxDirtyDelay > 24*time.Hour ||
@@ -1124,8 +1121,8 @@ func (c Config) Validate() error {
 		if c.MCP.MaxAuthorizationAge < time.Hour {
 			errs = append(errs, errors.New("mcp.max_authorization_age must be at least one hour"))
 		}
-		if c.MCP.ApprovalTTL < time.Minute || c.MCP.ApprovalTTL > time.Hour || c.MCP.MaxPendingApprovals < 1 || c.MCP.MaxInFlightCalls < 1 {
-			errs = append(errs, errors.New("mcp.approval_ttl must be one minute to one hour; mcp.max_pending_approvals and mcp.max_in_flight_calls at least 1"))
+		if c.MCP.MaxInFlightCalls < 1 {
+			errs = append(errs, errors.New("mcp.max_in_flight_calls must be at least 1"))
 		}
 	}
 	// GitHub OAuth serves config sync, an optional feature: both or neither, in every environment.

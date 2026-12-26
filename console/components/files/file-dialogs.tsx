@@ -61,18 +61,16 @@ export function SendFilesButton({
   machine,
   phone,
   choose,
-  variant,
 }: {
   machine?: Machine
   /** A phone to send to, already chosen. */
   phone?: PhoneMachine
   choose?: boolean
-  variant?: "secondary"
 }) {
   const [open, setOpen] = useShellState("files/file-dialogs.tsx:open", false)
   return (
     <>
-      <Button size="lg" variant={variant} onClick={() => setOpen(true)}>
+      <Button size="lg" onClick={() => setOpen(true)}>
         <UploadSimpleIcon data-icon="inline-start" />
         Send files
       </Button>
@@ -438,7 +436,7 @@ export function SendFilesDialog({
             </p>
             {!busy && (
               <DialogFooter>
-                <Button size="lg" onClick={onClose}>
+                <Button variant="secondary" size="lg" onClick={onClose}>
                   Done
                 </Button>
               </DialogFooter>
@@ -494,7 +492,7 @@ export function SendFilesDialog({
             />
             {inbox && (
               <DialogFooter>
-                <Button variant="secondary" size="lg" onClick={onClose}>
+                <Button variant="outline" size="lg" onClick={onClose}>
                   Cancel
                 </Button>
                 <Button size="lg" onClick={startInbox} disabled={!ready}>
@@ -531,7 +529,7 @@ function laterNote({ offline, known, failed, holder, stored, notAllowed }: Later
   if (holder)
     return `${away}. ${holder} keeps the files, encrypted, for up to 7 days and sends them when ${back}. ${holder} must be on at that time.`
   return notAllowed
-    ? `${away}, and the team’s policy (hold_files) doesn’t let another machine keep the files. Send when ${back}.`
+    ? `${away}, and your team’s access rules don’t allow another machine to hold the files. Try again when ${back}.`
     : `${away}, and no machine that is on can keep the files. Turn on a machine signed in to pb, or send when ${back}.`
 }
 
@@ -555,7 +553,7 @@ function SendNote({
       ? undefined
       : "No machine can receive files right now. Bring a computer online to send."
     : closed.length && holder
-      ? `${closed.length === 1 ? `${closed[0].label} is` : "Some phones are"} offline. ${holder} keeps the files for up to 7 days and hands them over when you open Paperboat there. ${holder} must be on at that time.`
+      ? `${closed.length === 1 ? `${closed[0].label} is` : "Some app machines are"} offline. ${holder} keeps the files for up to 7 days and hands them over when you open Paperboat there. ${holder} must be on at that time.`
       : selected.length === 1 && selected[0].kind === "machine" && !later.offline.length
         ? `Files land in ${selected[0].machine.platform === "darwin" ? "~/Paperboat/Inbox" : "Downloads/Paperboat"} on ${selected[0].label}, unless another folder was chosen there.`
         : undefined

@@ -36,7 +36,14 @@ export function CommandBlock({
               : "overflow-x-auto whitespace-pre",
         )}
       >
-        {command}
+        {wrap === "words"
+          ? // A line ends between words, not at the hyphens of "--url"; only a word longer than the line breaks.
+            command.split(/(\s+)/).map((word, index) => (
+              <span key={index} className={index % 2 ? undefined : "inline-block max-w-full"}>
+                {word}
+              </span>
+            ))
+          : command}
       </code>
       <span
         className={cn(

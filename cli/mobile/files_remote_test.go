@@ -754,7 +754,7 @@ func TestTeamInboxTransfersFollowTheConsolesFilter(t *testing.T) {
 			return
 		}
 		if r.URL.Path == "/v1/machines" {
-			_, _ = fmt.Fprintf(w, `{"data":{"items":[{"id":"machine_2","alias":"Pixel","phone":{"waiting":[{"id":"delivery_1","machine_id":"mch_n","machine_name":"nas","file_count":3,"total_bytes":9,"expires_at":%q}]}}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`, future)
+			_, _ = fmt.Fprintf(w, `{"data":{"items":[{"id":"machine_2","alias":"Pixel","app":{"waiting":[{"id":"delivery_1","machine_id":"mch_n","machine_name":"nas","file_count":3,"total_bytes":9,"expires_at":%q}]}}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`, future)
 			return
 		}
 		page, known := map[string][]string{"approved": rows, "pending": pending, "consumed": consumed}[r.URL.Query().Get("state")]
@@ -768,7 +768,7 @@ func TestTeamInboxTransfersFollowTheConsolesFilter(t *testing.T) {
 	if len(transfers) != 7 {
 		t.Fatalf("teamInbox.transfers = %v", out)
 	}
-	for i, want := range [][3]string{{"held", "waiting_destination_offline", "nas"}, {"asked", "waiting_approval", "nas"}, {"in_storage", "waiting_storage", ""}, {"delivery_1", "waiting_phone", "nas"}} {
+	for i, want := range [][3]string{{"held", "waiting_destination_offline", "nas"}, {"asked", "waiting_approval", "nas"}, {"in_storage", "waiting_storage", ""}, {"delivery_1", "waiting_app", "nas"}} {
 		if got := transfers[3+i].(map[string]any); got["requestId"] != want[0] || got["state"] != "paused" || got["pauseReason"] != want[1] || got["holderName"] != want[2] {
 			t.Errorf("waiting send = %v, want %v", got, want)
 		}

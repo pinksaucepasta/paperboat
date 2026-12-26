@@ -10,24 +10,18 @@ pb-env-unlock - Unlock your variables on this machine
 
 
 .SH DESCRIPTION
-Unlock your variables on this machine
-
-.PP
 Asks for the password, or reads it with --password-stdin or --password-file. The keys stay in this computer's keychain; on Linux without one they stay in memory for 15 minutes, and a restart locks them. Team keys waiting for you are accepted.
 
 .PP
-Values are encrypted on your computer before they are sent; Paperboat stores only the encrypted form, and no command prints a value.
-
-.PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for unlock
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
@@ -35,25 +29,8 @@ JSON output is supported with --json.
 	read the raw environment password from an absolute owner-only file
 
 .PP
-\fB--password-stdin\fP[=false]
+\fB--password-stdin\fP
 	read the raw environment password from non-interactive stdin
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH SEE ALSO

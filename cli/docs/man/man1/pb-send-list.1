@@ -2,7 +2,7 @@
 .TH "PB-SEND-LIST" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-send-list - List sends that wait for a machine or phone, or with --on the file transfers to one
+pb-send-list - List sends that wait for a machine or app, or with --on the file transfers to one
 
 
 .SH SYNOPSIS
@@ -10,21 +10,21 @@ pb-send-list - List sends that wait for a machine or phone, or with --on the fil
 
 
 .SH DESCRIPTION
-List your sends that wait for an offline machine, an approval or a phone that has not collected them, where they are kept and what
+List your sends that wait for an offline machine, an approval or an app machine that has not collected them, where they are kept and what
 they wait for. With --on, list the outgoing transfers to that machine instead. Filter those with --q (file name or transfer ID), --state and --session; page
 with --limit (default 50) and --offset. Use a listed transfer ID with status or cancel. For
 sends to this computer the history is read from the local Inbox.
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for list
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
@@ -50,23 +50,6 @@ JSON output is supported with --json.
 .PP
 \fB--state\fP=""
 	filter by transfer state
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

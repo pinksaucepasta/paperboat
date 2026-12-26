@@ -52,7 +52,7 @@ WITH ended AS (
   FROM ended WHERE r.tunnel_id = ended.tunnel_id AND r.desired_state <> 'deleted'
 )
 UPDATE tunnels t
-SET desired_state = 'deleted', deleted_at = sqlc.arg(now), updated_at = sqlc.arg(now), generation = t.generation + 1
+SET desired_state = 'deleted', paused_by_plan = false, deleted_at = sqlc.arg(now), updated_at = sqlc.arg(now), generation = t.generation + 1
 FROM ended WHERE t.id = ended.tunnel_id
 RETURNING t.id;
 

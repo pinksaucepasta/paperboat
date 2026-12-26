@@ -33,7 +33,7 @@
   "enabled": true,
   "logs_enabled": false,
   "metrics_enabled": false,
-  "traces_sample_rate": 0.0005,
+  "traces_sample_rate": 0.001,
   "release": "paperboat-server:development",
   "issue_url": ""
  },
@@ -326,7 +326,6 @@
   "retry_max": 120000000000
  },
  "config_sync": {
-  "mode": "leased_writes",
   "home_override": "",
   "manifest_contract": "paperboat-manifest-v1",
   "manifest_max_bytes": 262144,
@@ -456,11 +455,9 @@
   }
  },
  "mcp": {
-  "approval_ttl": 600000000000,
   "authorization_server": "",
   "max_authorization_age": 2592000000000000,
-  "max_in_flight_calls": 4,
-  "max_pending_approvals": 20
+  "max_in_flight_calls": 4
  },
  "secrets": {
   "certificate_dns_settings": "{\"api_token\":\"dns-token\"}",

@@ -56,7 +56,6 @@ type Tool struct {
 
 	schema   *jsonschema.Schema
 	resolved *jsonschema.Resolved
-	ask      func(json.RawMessage, Names) string
 	run      func(context.Context, *Caller, json.RawMessage) (any, error)
 }
 
@@ -82,9 +81,9 @@ type Workspace struct {
 }
 
 // New completes a tool with its typed input: the input schema comes from In's json and jsonschema tags, and enum gives
-// the allowed values of a property (or of an array's items). ask returns why this exact call needs the person's own
-// approval, or "" when it does not; nil never asks. It panics on a broken definition, which every test run would hit.
-func New[In any](t Tool, enum map[string][]string, ask func(In, Names) string, run func(context.Context, *Caller, In) (any, error)) Tool {
+// the allowed values of a property (or of an array's items). It panics on a broken definition, which every test run
+// would hit.
+func New[In any](t Tool, enum map[string][]string, run func(context.Context, *Caller, In) (any, error)) Tool {
 	schema, err := jsonschema.For[In](nil)
 	if err != nil {
 		panic(fmt.Sprintf("mcp tool %s: %v", t.Name, err))
@@ -117,29 +116,10 @@ func New[In any](t Tool, enum map[string][]string, ask func(In, Names) string, r
 	if t.Timeout == 0 {
 		t.Timeout = time.Minute
 	}
-	decode := func(raw json.RawMessage) (in In, err error) {
-		if err = json.Unmarshal(raw, &in); err != nil {
-			err = fmt.Errorf("the arguments could not be read: %w", err)
-		}
-		return in, err
-	}
-	if ask != nil {
-		t.ask = func(raw json.RawMessage, names Names) string {
-			in, err := decode(raw)
-			if err != nil {
-				return err.Error()
-			}
-			why := ask(in, names)
-			if team := names.c.Workspace; why != "" && schema.Properties["workspace"] != nil && team != "" && team != "personal" {
-				why += " This is in " + names.team(team) + "."
-			}
-			return why
-		}
-	}
 	t.run = func(ctx context.Context, c *Caller, raw json.RawMessage) (any, error) {
-		in, err := decode(raw)
-		if err != nil {
-			return nil, err
+		var in In
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return nil, fmt.Errorf("the arguments could not be read: %w", err)
 		}
 		return run(ctx, c, in)
 	}
@@ -162,7 +142,7 @@ func (t Tool) MCP() *mcp.Tool {
 }
 
 // Arguments checks raw arguments against the input schema (the SDK does not for tools added with Server.AddTool) and
-// returns them in one canonical form, so two equal calls have equal bytes.
+// returns them without the values a model left out as null.
 func (t Tool) Arguments(raw json.RawMessage) (json.RawMessage, error) {
 	args := map[string]any{}
 	if trimmed := bytes.TrimSpace(raw); len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
@@ -182,44 +162,17 @@ func (t Tool) Arguments(raw json.RawMessage) (json.RawMessage, error) {
 	return json.Marshal(args)
 }
 
-// Ask says why this exact call needs the person's approval, or "". It is one line without hidden characters: the agent
-// chose the names in it, and they must not be able to change how the question reads. c looks up what the call is about.
-func (t Tool) Ask(ctx context.Context, c *Caller, arguments json.RawMessage) string {
-	if t.ask == nil {
-		return ""
-	}
-	scoped, err := c.scoped(arguments)
-	if err != nil {
-		return err.Error()
-	}
-	ctx, cancel := context.WithTimeout(ctx, namesWait)
-	defer cancel()
-	return strings.Join(strings.Fields(Clean(t.ask(arguments, Names{ctx, scoped}))), " ")
-}
-
-// scoped is c in the workspace the call names.
-func (c *Caller) scoped(arguments json.RawMessage) (*Caller, error) {
+// Run runs the tool with arguments that passed Arguments, in the workspace they name, and returns the text for the agent.
+func (t Tool) Run(ctx context.Context, c *Caller, arguments json.RawMessage) (string, error) {
 	var named Workspace
 	if err := json.Unmarshal(arguments, &named); err != nil {
-		return nil, err
-	}
-	out := *c
-	if named.InWorkspace != "" {
-		out.Workspace = named.InWorkspace
-	}
-	return &out, nil
-}
-
-// MaxQuestion bounds an approval question: a client cuts a long one, and what is cut cannot be approved.
-const MaxQuestion = 1000
-
-// Run runs the tool with arguments that passed Arguments and returns the text for the agent.
-func (t Tool) Run(ctx context.Context, c *Caller, arguments json.RawMessage) (string, error) {
-	scoped, err := c.scoped(arguments)
-	if err != nil {
 		return "", err
 	}
-	out, err := t.run(ctx, scoped, arguments)
+	scoped := *c
+	if named.InWorkspace != "" {
+		scoped.Workspace = named.InWorkspace
+	}
+	out, err := t.run(ctx, &scoped, arguments)
 	if err != nil {
 		return "", err
 	}

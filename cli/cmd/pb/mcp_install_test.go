@@ -80,7 +80,7 @@ func TestMCPInstallKeepsEverythingElse(t *testing.T) {
 				if !mcpIsPaperboat(hosted) {
 					t.Error("a hosted entry is not known as ours, so uninstall would refuse it")
 				}
-			} else if !slices.Contains([]string{"claude-desktop", "auggie", "lm-studio"}, agent.id) {
+			} else if !slices.Contains([]string{"claude-desktop", "auggie"}, agent.id) {
 				t.Error("no hosted entry")
 			}
 		})

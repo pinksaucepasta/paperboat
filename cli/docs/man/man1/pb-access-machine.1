@@ -22,15 +22,15 @@ service and its connection must be authorized. For a team machine that includes 
 private_access.
 
 .PP
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for machine
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
@@ -40,23 +40,6 @@ JSON output is supported with --json.
 .PP
 \fB--port\fP=0
 	TCP port on the machine (required, 1-65535)
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

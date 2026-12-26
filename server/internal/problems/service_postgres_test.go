@@ -236,4 +236,36 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 	if err != nil || !slices.ContainsFunc(list.Open, func(e Entry) bool { return e.Title == "New error SERVER-7" && e.Level == Later }) {
 		t.Fatalf("a new error: %+v %v", list.Open, err)
 	}
+
+	// A newer release reported by pbh appears as a neutral notice linking to Settings > Updates only when automatic updates are off.
+	t.Cleanup(func() {
+		execute(`DELETE FROM paperboat.installation_update_reports WHERE machine_id=$1`, machine)
+		execute(`DELETE FROM paperboat.installation_settings WHERE name='updates'`)
+	})
+	service.Version = "2026.12.30"
+	execute(`INSERT INTO paperboat.installation_update_reports(machine_id,version,checked_at,server) VALUES($1,'2026.12.30',$2,'{"available":"2027.01.06"}')`, machine, at)
+	mailsBefore := mails()
+	check()
+	list, err = service.List(ctx)
+	if err != nil || !slices.ContainsFunc(list.Open, func(e Entry) bool {
+		return e.Title == "Version 2027.01.06 is available" && e.Level == Later && e.Link == "/settings?tab=updates"
+	}) {
+		t.Fatalf("update notice missing when automatic updates are off: %+v %v", list.Open, err)
+	}
+	if mails() != mailsBefore {
+		t.Fatalf("update notice sent mail: %d -> %d", mailsBefore, mails())
+	}
+	execute(`INSERT INTO paperboat.installation_settings(name,value,updated_by) VALUES('updates','{"automatic":true,"hour":3}',$1) ON CONFLICT(name) DO UPDATE SET value=excluded.value`, operator)
+	check()
+	list, err = service.List(ctx)
+	if err != nil || slices.ContainsFunc(list.Open, func(e Entry) bool { return e.Title == "Version 2027.01.06 is available" }) {
+		t.Fatalf("update notice stayed open with automatic updates on: %+v %v", list.Open, err)
+	}
+	execute(`UPDATE paperboat.installation_settings SET value='{"automatic":false,"hour":3}' WHERE name='updates'`)
+	service.Version = "2027.01.06"
+	check()
+	list, err = service.List(ctx)
+	if err != nil || slices.ContainsFunc(list.Open, func(e Entry) bool { return e.Title == "Version 2027.01.06 is available" }) {
+		t.Fatalf("update notice stayed open after installing the version: %+v %v", list.Open, err)
+	}
 }

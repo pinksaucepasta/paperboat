@@ -79,7 +79,7 @@ this computer is off. The link shows the copy: later changes to your files are n
 It is public unless your workspace's policy sets another default (default_access). On the Free plan a
 public link is open only to you and the people you add, who sign in. --public, --private (only you)
 and --team (teammates you grant) choose for this one, and --allow adds people by email. The link ends
-after 24 hours, or sooner with --ttl.
+after 24 hours, or sooner with --ttl. Plan limits apply only on a server with plans.
 
 A link is a tunnel: pb tunnel list shows yours, pb tunnel delete stops one, and pb tunnel access
 changes who can open it. The files stay in the Inbox when the link ends.`,
@@ -104,13 +104,13 @@ files on it (pb policy explain). Sending to this computer copies into its own In
 
 Repeat --to to send to several machines. tag:<name> stands for every machine of the workspace with
 that tag, tag:<name>+<name> for the machines that have all of these tags, and all for every machine
-of the workspace; machines that take no files from you, phones and this computer are left out of
+of the workspace; machines that take no files from you, app machines and this computer are left out of
 them. Each machine gets the files once, however often it is named, as an ordinary send of its own:
 one that fails does not stop the others, each gets one line, and the command exits with an error
 when any failed. --json then lists every machine. In a terminal, more than 10 machines are only sent
 to after you confirm, or with --yes. A machine that is itself named "all" is reached by its ID.
 
-Your phones receive files too, by name or ID, from any machine of yours. A phone whose app is
+Your app machines receive files too, by name or ID, from any machine of yours. An app machine whose app is
 closed gets them when Paperboat is opened on it; the sending machine must be online then.
 
 Files for a computer that is offline, or whose Paperboat is starting, wait on this machine for up
@@ -157,7 +157,7 @@ already made and files already received are unaffected; later sends need --to ag
 		Example: `
   pb send destination clear`},
 	"pb send list": {
-		Long: `List your sends that wait for an offline machine, an approval or a phone that has not collected them, where they are kept and what
+		Long: `List your sends that wait for an offline machine, an approval or an app machine that has not collected them, where they are kept and what
 they wait for. With --on, list the outgoing transfers to that machine instead. Filter those with --q (file name or transfer ID), --state and --session; page
 with --limit (default 50) and --offset. Use a listed transfer ID with status or cancel. For
 sends to this computer the history is read from the local Inbox.`,
@@ -185,12 +185,15 @@ delivered are not deleted.`,
 attached to. Team recordings are made on the recorded machine and stay there, encrypted for the
 team; the team's bucket can hold an archived copy. Replay and export are audited by Paperboat
 before any data moves, come encrypted from the bucket, or from the machine when the bucket does
-not hold the whole recording, and are decrypted on your computer with your unlocked ENV vault (pb env unlock).`,
+not hold the whole recording, and are decrypted on your computer with your unlocked ENV vault (pb env unlock).
+
+The policy action record covers Paperboat terminals and pb exec, not ssh, scp, sftp or rsync. On a server without plans, a finished recording is copied to the server's own storage by itself,
+when that storage is set up, and it plays from there first.`,
 		Example: `
   pb recordings list
   pb recordings play rec_abc123 --speed 2
   pb recordings export rec_abc123 -o session.cast
-  pb recordings share rec_abc123 --allow ana@example.test`},
+  pb recordings share rec_abc123 --allow ana@example.com`},
 	"pb recordings list": {
 		Long: `List recordings you may replay, one per line: ID, machine, start time, length (or
 "recording" while it runs), kind (terminal or exec), trigger and state (with "shared" while a link
@@ -212,7 +215,9 @@ unless you pass --all.`,
 is audited and needs your ENV vault unlocked; if it is locked the command says to run
 pb env unlock. A whole copy in the bucket is played first, else the
 machine's. --archive plays what the bucket holds of a recording that is not all there, for when
-the machine is offline.`,
+the machine is offline.
+
+On a server without plans the bucket is the server's own storage.`,
 		Example: `
   pb recordings play rec_abc123
   pb recordings play rec_abc123 --speed 2 --idle-limit 1s
@@ -223,7 +228,9 @@ without it the recording goes to standard output. The file is created readable b
 an existing file is never overwritten; a partial file is removed if the export fails. Like a
 replay, the export is audited and needs your unlocked ENV vault. A whole copy
 in the bucket is read first, else the machine's. --archive reads what the bucket holds of a
-recording that is not all there, for when the machine is offline.`,
+recording that is not all there, for when the machine is offline.
+
+On a server without plans the bucket is the server's own storage.`,
 		Example: `
   pb recordings export rec_abc123 -o session.cast
   pb recordings export rec_abc123 --archive > session.cast`},
@@ -231,7 +238,7 @@ recording that is not all there, for when the machine is offline.`,
 		Long: `Share one finished recording by link. --allow lets the people you name open it after they sign in
 with that email address; --team lets the members of the recording's team open it after they sign in;
 --public lets anyone who has the link open it. The workspace's plan and policy (recording_sharing)
-may refuse some of these. The link works for 7 days unless --ttl says otherwise.
+may refuse some of these. The link works for 7 days unless --ttl says otherwise. Plan limits apply only on a server with plans.
 
 Without --public, --team, --allow, --remove or --ttl the command prints the link a shared recording already
 has. With them it changes who can open that link and until when: --allow and --remove add to and
@@ -241,7 +248,7 @@ The link opens this recording and nothing else of your account. The part after t
 it is made on your computer with your unlocked ENV vault (pb env unlock) and Paperboat never sees
 it, so send the whole link. Viewers see everything shown in the recording and can keep a copy.`,
 		Example: `
-  pb recordings share rec_abc123 --allow ana@example.test
+  pb recordings share rec_abc123 --allow ana@example.com
   pb recordings share rec_abc123 --public --ttl 24h
   pb recordings share rec_abc123`},
 	"pb recordings share stop": {

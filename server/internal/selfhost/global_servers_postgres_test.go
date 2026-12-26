@@ -290,14 +290,14 @@ func TestTheIDOfANodeForEveryoneIsItsName(t *testing.T) {
 	if _, err := line(id); !errors.Is(err, ErrServerExists) {
 		t.Fatalf("the ID of a node: %v", err)
 	}
-	// With another ID the node keeps its name, so no other gets it.
+	// The node's ID stays fixed, so a new line cannot reuse it.
 	v, _ := f.globalNode(operator, id)
-	renamed := region + "-2"
-	if _, err := f.service.ChangeServer(t.Context(), operator, Scope{}, v.ServerID, ServerChange{ID: &renamed}, true); err != nil {
-		t.Fatal(err)
+	renamed := "Renamed node"
+	if got, err := f.service.ChangeServer(t.Context(), operator, Scope{}, v.ServerID, ServerChange{Name: &renamed}, true); err != nil || got.ID != id || got.Name != renamed {
+		t.Fatalf("renamed: %+v %v", got, err)
 	}
-	if _, err := line(id); !errors.Is(err, ErrServerExists) || !strings.Contains(err.Error(), "nodes.example.test") {
-		t.Fatalf("the name of a node with another ID now: %v", err)
+	if _, err := line(id); !errors.Is(err, ErrServerExists) {
+		t.Fatalf("the ID of a renamed node: %v", err)
 	}
 	if err := f.service.RemoveServer(t.Context(), operator, Scope{}, v.ServerID, true); err != nil {
 		t.Fatal(err)

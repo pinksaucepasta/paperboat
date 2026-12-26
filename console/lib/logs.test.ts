@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import {
   actorName,
   changeLines,
+  detailLines,
   exportHref,
   flowParams,
   pathText,
@@ -139,4 +140,10 @@ test("the protocol list is the server's flow consumer set", () => {
       .filter((p) => p !== "all")
       .sort(),
   ).toEqual([...consumers].sort())
+})
+
+test("an agent's details leave out its ids and what the event already says", () => {
+  const details = { client_id: "client_1", client_name: "Codex", tool: "tunnel_list", source: "hosted" }
+  expect(detailLines({ action: "agent.tool_called", details })).toEqual([["Source", "hosted"]])
+  expect(detailLines({ action: "tunnel.created", details: { client_id: "x" } })).toEqual([["Client id", "x"]])
 })

@@ -89,8 +89,8 @@ function Value({ label, value, copyLabel = "Copy", file }: Secret) {
         {value}
       </code>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button type="button" size="lg" onClick={copy}>
-          <CopyIcons copied={copied} className="text-current" />
+        <Button type="button" size="lg" variant="outline" onClick={copy}>
+          <CopyIcons copied={copied} data-icon="inline-start" />
           {copied ? "Copied" : copyLabel}
         </Button>
         {file && (

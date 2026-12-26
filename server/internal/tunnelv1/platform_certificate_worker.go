@@ -459,7 +459,9 @@ func (w *PlatformCertificateWorker) Worker(interval time.Duration, limit int) wo
 					return err
 				}
 				if _, err := w.Reconcile(ctx, limit); err != nil && !errors.Is(err, context.Canceled) {
-					workers.IterationFailure(ctx, "platform_certificate_reconciliation", "platform_certificate_reconcile_failed", err)
+					if !errors.Is(err, ErrPlatformCertificateNoEdges) { // the server waits for its first node
+						workers.IterationFailure(ctx, "platform_certificate_reconciliation", "platform_certificate_reconcile_failed", err)
+					}
 					w.setLastError(err)
 				}
 

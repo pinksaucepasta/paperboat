@@ -169,7 +169,7 @@ func mcpAgents() []mcpAgent {
 		{id: "qwen-code", path: mcpUnder("QWEN_HOME", mcpHome(".qwen", "settings.json"), "settings.json"), keys: servers, entry: mcpEntryAs("httpUrl", "", false), next: session},
 		{id: "kimi-code", path: mcpUnder("KIMI_CODE_HOME", mcpHome(".kimi-code", "mcp.json"), "mcp.json"), keys: servers, entry: plain, next: session},
 		{id: "auggie", path: mcpHome(".augment", "settings.json"), keys: servers, entry: mcpLocalOnly(mcpLocalEntry), next: session},
-		{id: "lm-studio", path: mcpHome(".lmstudio", "mcp.json"), keys: servers, entry: mcpLocalOnly(mcpLocalEntry), next: "Turn Paperboat on in LM Studio's Program tab."},
+		{id: "lm-studio", path: mcpHome(".lmstudio", "mcp.json"), keys: servers, entry: plain, next: "Turn Paperboat on in LM Studio's Program tab."},
 		{id: "visual-studio", path: mcpVisualStudioPath, keys: []string{"servers"}, entry: mcpEntryAs("url", "http", true), next: "Turn Paperboat on in Copilot Chat's tool list."},
 	}
 	for i := range agents {

@@ -407,6 +407,9 @@ func tunnelViews(ctx context.Context, repository viewFactsReader, viewer string,
 		if facts.NavigationGated[views[i].ID] {
 			views[i].EffectiveAccess, views[i].UpgradeURL = tunnelshared.EffectiveAccessSignInFree, planlimits.BillingURL()
 		}
+		if views[i].PausedByPlan {
+			views[i].UpgradeURL = planlimits.BillingURL()
+		}
 		if change, ok := facts.AddressChanges[views[i].ID]; ok {
 			views[i].AddressChange = &change
 		}
@@ -564,7 +567,15 @@ func (s *Service) Status(ctx context.Context, request tunnelapi.RequestContext, 
 		return HealthView{}, err
 	}
 	now := s.now().UTC()
-	view := projectHealth(tunnel, request.CorrelationID, now)
+	var protocols []string
+	if tunnel.PausedByPlan {
+		found, err := s.repository.ViewFacts(ctx, []string{tunnel.AccountID}, []string{tunnel.ID})
+		if err != nil {
+			return HealthView{}, err
+		}
+		protocols = found.Targets[tunnel.ID].Protocols
+	}
+	view := projectHealth(tunnel, protocols, request.CorrelationID, now)
 	facts, err := s.repository.HealthFacts(ctx, request.Actor.AccountID, tunnelID, now)
 	if err != nil {
 		return HealthView{}, err
@@ -663,6 +674,7 @@ func tunnelView(row dbsqlc.Tunnel) TunnelView {
 		StableEndpoint: row.StableEndpoint, CreatedByHostID: row.CreatedByHostID,
 		CreatedByActorID: row.CreatedByActorID, SummaryCode: row.SummaryCode,
 		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(), OwnerTeamID: row.OwnerTeamID.String,
+		PausedByPlan: row.PausedByPlan,
 	}
 	if row.ExpiresAt.Valid {
 		expiresAt := row.ExpiresAt.Time.UTC()
@@ -671,7 +683,8 @@ func tunnelView(row dbsqlc.Tunnel) TunnelView {
 	return view
 }
 
-func projectHealth(tunnel dbsqlc.Tunnel, correlationID string, now time.Time) HealthView {
+// projectHealth describes the tunnel; protocols are its routes', needed only for one its plan paused.
+func projectHealth(tunnel dbsqlc.Tunnel, protocols []string, correlationID string, now time.Time) HealthView {
 	if correlationID == "" {
 		correlationID = "cor_unknown"
 	}
@@ -717,6 +730,13 @@ func projectHealth(tunnel dbsqlc.Tunnel, correlationID string, now time.Time) He
 		summary = "Tunnel is paused; existing identity and routes are preserved."
 		retrying = false
 		repairAction = "Resume the tunnel when it should accept new traffic."
+		if tunnel.PausedByPlan {
+			summary = "Paused: over the Free plan's limit."
+			repairAction = "It starts again by itself when you upgrade."
+			if tunnelshared.RunsOnFree(protocols) {
+				repairAction += " To run it on Free, pause another tunnel and resume this one."
+			}
+		}
 		dimensions.Edge = HealthDimension{Status: "degraded", Code: "traffic_paused"}
 		dimensions.Route = HealthDimension{Status: "degraded", Code: "route_paused"}
 	} else if tunnel.SummaryCode == "custom_domain_required" {

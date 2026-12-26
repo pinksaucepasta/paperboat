@@ -115,7 +115,7 @@ export function InvitationLinks({ made, onDone }: { made: Outcome[]; onDone: () 
         </ul>
         {failed.length > 0 && <Outcomes outcomes={failed} />}
         <DialogFooter>
-          <Button size="lg" onClick={onDone}>
+          <Button variant="secondary" size="lg" onClick={onDone}>
             Done
           </Button>
         </DialogFooter>
@@ -259,7 +259,7 @@ function InviteForm({
       {outcomes.length > 0 && <Outcomes outcomes={outcomes} />}
       <DialogFooter>
         {seatShort || seatRequired ? (
-          <Button size="lg" nativeButton={false} render={<Link href="/billing" onClick={onDone} />}>
+          <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/billing" onClick={onDone} />}>
             Add seats
           </Button>
         ) : null}

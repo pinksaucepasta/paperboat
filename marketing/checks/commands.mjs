@@ -1,7 +1,7 @@
 // Every pb and pbh command the site shows is checked against the real CLI, so a command that
 // would not run as written cannot be published. pb is asked for its own definition
 // (`pb --json` lists the commands, `pb <command> --help --json` gives usage and flags); pbh has
-// no such output, so its subcommands and flags are read from helper/cmd/pbh.
+// no such output, so its subcommands and flags are read from its generated reference, helper/docs/cli.
 //
 // Checked: the command exists, every flag exists, flags marked required are present, and enough
 // positional arguments are given for the usage line. Placeholders such as <tunnel> count as
@@ -96,23 +96,16 @@ export function checkCommands(pages, fail, { pb, repo }) {
   const help = (path) =>
     helps.get(path) ?? helps.set(path, ask([...path.split(" ").slice(1), "--help", "--json"])).get(path)
 
-  // pbh: `case "install":` names a subcommand, fs.String("name", …) a flag, takeFlag(args, "--name") and
-  // nameFlag = "--name" one that every command has.
-  const helper = readdirSync(join(repo, "helper/cmd/pbh"))
-    .filter((name) => name.endsWith(".go") && !name.endsWith("_test.go"))
-    .map((name) => readFileSync(join(repo, "helper/cmd/pbh", name), "utf8"))
-    .join("\n")
-  const helperCommands = new Set(
-    [...helper.matchAll(/\bcase ((?:"[a-z-]+",? ?)+):/g)].flatMap((match) =>
-      [...match[1].matchAll(/"([a-z-]+)"/g)].map((name) => name[1]),
-    ),
+  // pbh: its generated reference has one page per command (pbh_admin_link.md) with every flag under Options.
+  const helperPages = new Map(
+    readdirSync(join(repo, "helper/docs/cli"))
+      .filter((name) => /^pbh.*\.md$/.test(name))
+      .map((name) => [
+        name.slice(0, -3).replaceAll("_", " "),
+        readFileSync(join(repo, "helper/docs/cli", name), "utf8"),
+      ]),
   )
-  const helperFlags = new Set(
-    [
-      ...helper.matchAll(/\bfs\.(?:String|Bool|Int|Duration)\("([a-z-]+)"/g),
-      ...helper.matchAll(/\b(?:takeFlag\(args, |\w+Flag\s*=\s*)"--([a-z-]+)"/g),
-    ].map((match) => match[1]),
-  )
+  const flagsOf = (page) => [...page.matchAll(/^ +(?:-\w, )?--([a-z-]+)/gm)].map((match) => match[1])
 
   let count = 0
   for (const [page, html] of pages)
@@ -126,9 +119,12 @@ export function checkCommands(pages, fail, { pb, repo }) {
       const payload = end < 0 ? [] : argv.slice(end + 1)
 
       if (argv[0] === "pbh") {
-        if (!helperCommands.has(own[0])) wrong(`pbh has no "${own[0]}" command`)
+        const words = own.filter((item) => !item.startsWith("-"))
+        const name = [2, 1].map((n) => ["pbh", ...words.slice(0, n)].join(" ")).find((n) => helperPages.has(n))
+        if (!name || (name === "pbh" && words.length)) wrong(`pbh has no "${own[0]}" command`)
+        const flags = new Set([...flagsOf(helperPages.get(name ?? "pbh")), ...flagsOf(helperPages.get("pbh"))])
         for (const word of own.filter((item) => item.startsWith("--")))
-          if (!helperFlags.has(word.slice(2).split("=")[0])) wrong(`pbh has no flag ${word}`)
+          if (!flags.has(word.slice(2).split("=")[0])) wrong(`pbh has no flag ${word}`)
         continue
       }
 

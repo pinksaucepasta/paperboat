@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { InvitePerson } from "@/components/customers/accounts"
 import { Button } from "@/components/button"
-import { ProhibitIcon } from "@phosphor-icons/react"
+import { PlusIcon, ProhibitIcon } from "@phosphor-icons/react"
 import { BanDialog, UnbanDialog } from "@/components/customers/ban"
 import { CursorTable } from "@/components/cursor-table"
 import { Name } from "@/components/data-table"
@@ -27,6 +27,8 @@ const banAction = (a: Schemas["OperatorAccount"]): RowAction[] => {
     revision: a.version,
   } as const
   if (a.status === "deleted") return []
+  // Whoever can open this panel is shut out of it before a ban; the user's page says so.
+  if (a.operator) return []
   return a.status === "suspended"
     ? [{ key: "unban", label: "Lift ban", dialog: (c) => <UnbanDialog {...c} customer={customer} /> }]
     : [
@@ -85,6 +87,7 @@ export default function UsersPage() {
         >
           {own && admin && (
             <Button size="lg" onClick={() => setInviting(true)}>
+              <PlusIcon data-icon="inline-start" />
               Invite person
             </Button>
           )}

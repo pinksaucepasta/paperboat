@@ -590,7 +590,7 @@ class _Tabs extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Container(
-      height: 48,
+      height: 36,
       decoration: BoxDecoration(
         color: cs.surface,
         border: Border(bottom: BorderSide(color: cs.outlineVariant)),
@@ -650,7 +650,7 @@ class _TabChip extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          constraints: const BoxConstraints(minWidth: 48),
           padding: const EdgeInsets.symmetric(horizontal: Space.x3),
           decoration: BoxDecoration(
             border: selected

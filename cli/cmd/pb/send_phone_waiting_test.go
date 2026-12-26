@@ -18,7 +18,7 @@ func TestFilesThatWaitForAPhoneAreWaitingSends(t *testing.T) {
 			_, _ = fmt.Fprint(w, `{"data":{"requests":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
 			return
 		}
-		_, _ = fmt.Fprint(w, `{"data":{"items":[{"id":"machine_2","alias":"Pixel","phone":{"waiting":[{"id":"delivery_1","machine_id":"mch_n","machine_name":"nas","file_count":3,"total_bytes":9,"expires_at":"2099-01-01T00:00:00Z"}]}}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`)
+		_, _ = fmt.Fprint(w, `{"data":{"items":[{"id":"machine_2","alias":"Pixel","app":{"waiting":[{"id":"delivery_1","machine_id":"mch_n","machine_name":"nas","file_count":3,"total_bytes":9,"expires_at":"2099-01-01T00:00:00Z"}]}}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`)
 	}))
 	defer server.Close()
 	client := api.New(server.URL, config.Credential{AccessToken: "token", TokenType: "Bearer"}, server.Client())

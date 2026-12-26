@@ -35,6 +35,7 @@ import {
   AlertDialogTitle,
 } from "@/components/alert-dialog"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import {
   DropdownMenu,
@@ -227,15 +228,9 @@ function Share({
 
       <DialogFooter>
         {(shown.audience !== "owner" || codeInUse(code)) && (
-          <Button
-            variant="ghost"
-            size="lg"
-            className="text-destructive sm:mr-auto sm:-ml-2.5"
-            disabled={stop.isPending}
-            onClick={() => stop.mutate()}
-          >
+          <DangerButton className="sm:mr-auto sm:-ml-2.5" disabled={stop.isPending} onClick={() => stop.mutate()}>
             {stop.isPending ? "Stopping…" : "Stop sharing"}
-          </Button>
+          </DangerButton>
         )}
         <Button variant="secondary" size="lg" onClick={onDone}>
           Done
@@ -377,8 +372,8 @@ function JoiningInfo({
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
               {live ? "Made in another browser" : "Expired: nobody new can join"}
             </span>
-            <Button variant="ghost" onClick={() => change.mutate({ reset: true })}>
-              New code
+            <Button variant="outline" disabled={change.isPending} onClick={() => change.mutate({ reset: true })}>
+              {change.isPending ? "Creating…" : "New code"}
             </Button>
           </>
         ) : (

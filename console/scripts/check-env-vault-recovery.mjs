@@ -23,7 +23,7 @@ const context = await browser.newContext({ storageState: state, viewport: { widt
 const page = await context.newPage()
 page.on("request", (request) => seen.push(`${request.url()}\n${request.postData() ?? ""}`))
 const recoveryReplace = () =>
-  page.getByRole("button", { name: "Turn off…" }).locator("xpath=..").getByRole("button", { name: "Replace…" })
+  page.getByRole("button", { name: "Turn off" }).locator("xpath=..").getByRole("button", { name: "Replace" })
 const long = { timeout: 90000 }
 const button = (name) => page.getByRole("button", { name, exact: true })
 const body = () => page.locator("body").innerText()
@@ -179,7 +179,7 @@ try {
   secrets.push(third)
   await step("the password is changed on the Settings tab", async () => {
     await tab("Settings")
-    await button("Change…").click()
+    await button("Change").click()
     await fillPasswords(third)
     await page.getByRole("dialog").getByRole("button", { name: "Change password", exact: true }).click()
     await page.getByRole("dialog").waitFor({ state: "detached", ...long })
@@ -216,14 +216,14 @@ try {
 
   await step("turning the recovery code off asks first and leaves no recovery path", async () => {
     await tab("Settings")
-    await page.getByRole("button", { name: "Turn off…" }).click()
+    await page.getByRole("button", { name: "Turn off" }).click()
     await page.getByRole("alertdialog").getByText("can’t be recovered").waitFor()
     await page.getByRole("alertdialog").getByRole("button", { name: "Turn off", exact: true }).click()
-    await page.getByRole("button", { name: "Create…" }).waitFor(long)
+    await page.getByRole("button", { name: "Create" }).waitFor(long)
     await page.getByText("Off. If you forget your password").waitFor()
   })
   await step("a recovery code can be created again", async () => {
-    await page.getByRole("button", { name: "Create…" }).click()
+    await page.getByRole("button", { name: "Create" }).click()
     const created = await shownCode()
     secrets.push(created)
     await page.getByRole("dialog").getByRole("checkbox").check()
@@ -235,7 +235,7 @@ try {
     await tab("Variables")
     await page.locator(`[data-variable="PB_VAULT_RECOVERY_CHECK"]`).waitFor(long)
     await page.getByRole("button", { name: /^Actions for PB_VAULT_RECOVERY_CHECK/ }).click()
-    await page.getByRole("menuitem", { name: "Remove…" }).click()
+    await page.getByRole("menuitem", { name: "Remove" }).click()
     await page.getByRole("alertdialog").getByRole("button", { name: "Remove", exact: true }).click()
     await page.locator(`[data-variable="PB_VAULT_RECOVERY_CHECK"]`).waitFor({ state: "detached", ...long })
   })

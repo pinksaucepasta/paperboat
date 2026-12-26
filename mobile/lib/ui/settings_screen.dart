@@ -85,7 +85,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
               if (models.vpn.state.address != null)
                 CopyRow(
-                  label: 'Phone IP',
+                  label: 'App IP',
                   value: models.vpn.state.address!,
                   marks: [
                     phoneMark(vpnOn: models.vpn.state.phase == VpnPhase.on),
@@ -167,8 +167,8 @@ class SettingsScreen extends StatelessWidget {
                 icon: Icons.info_outline,
                 title: 'About Paperboat',
                 subtitle: info == null
-                    ? 'Version, privacy policy and licences'
-                    : 'Version ${info.version} (${info.build}), privacy policy and licences',
+                    ? 'Version, privacy policy and licenses'
+                    : 'Version ${info.version} (${info.build}), privacy policy and licenses',
                 onTap: () => _push(context, const AboutScreen()),
               ),
               const Divider(height: Space.x6),
@@ -293,7 +293,7 @@ class _Value extends StatelessWidget {
   }
 }
 
-/// System, Light, Dark as a segmented button; the choice applies at once. Wallpaper colours below it, on Android 12+.
+/// System, Light, Dark as a segmented button; the choice applies at once. Wallpaper colors below it, on Android 12+.
 class _ThemePicker extends StatelessWidget {
   const _ThemePicker({required this.settings, required this.models});
 
@@ -339,7 +339,7 @@ class _ThemePicker extends StatelessWidget {
             ),
           ),
         ),
-        // Hidden where the OS gives no wallpaper colours: before Android 12, and off Android.
+        // Hidden where the OS gives no wallpaper colors: before Android 12, and off Android.
         DynamicColorBuilder(
           builder: (light, dark) => light == null
               ? const SizedBox.shrink()
@@ -347,9 +347,9 @@ class _ThemePicker extends StatelessWidget {
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: Space.x4,
                   ),
-                  title: const Text('Use wallpaper colours'),
+                  title: const Text('Use wallpaper colors'),
                   subtitle: const Text(
-                    'Take the app’s colours from your wallpaper instead of Paperboat blue.',
+                    'Take the app’s colors from your wallpaper instead of Paperboat blue.',
                   ),
                   value: settings.dynamicColor,
                   onChanged: (on) {

@@ -122,7 +122,7 @@ export default function AuditPage() {
         >
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="outline" size="lg" />}>
-              <DownloadSimpleIcon />
+              <DownloadSimpleIcon data-icon="inline-start" />
               Export
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">

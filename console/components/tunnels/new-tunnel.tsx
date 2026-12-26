@@ -166,7 +166,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
                 <MorePorts />
               ) : (
                 <>
-                  <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={create.isPending}>
+                  <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={create.isPending}>
                     Cancel
                   </Button>
                   <Button type="submit" size="lg" disabled={settings.off || create.isPending}>

@@ -12,6 +12,8 @@ them), and an API key from that company. The key is required: Paperboat makes ev
 make one by hand. It uses `api.`, `app.`, `admin.`, `s3.`, `*.tunnel.` and `*.runtime.` below your domain, and a
 name for each node and region. It never touches a record it did not make.
 
+**Private names** of computers are under `ppr.boats` by default; `PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN` sets another one.
+
 **Open ports** in your provider's firewall, for a machine that runs everything:
 
 | Protocol | Ports |
@@ -28,7 +30,7 @@ curl -fsSL https://get.pprbt.dev/selfhost | sh
 ```
 
 It installs `pbh` and starts setup. Run the same command again to go on with a setup you did not finish.
-`pbh setup` changes an answer later.
+Later, `pbh` opens its home screen: what runs, updates, diagnostics, a sign-in link for the admin panel, and the settings.
 
 ## Setup
 
@@ -36,10 +38,11 @@ Choose **New installation**. Setup then asks:
 
 1. **What should run on this machine?** Everything, or tick the parts that run next to the server.
 2. **Which domain should Paperboat use?**
-3. **Where is its DNS managed?** Then that company's token, which setup checks.
-4. **What is your email address?** It is the first admin's address and the one certificates are made for.
-5. **How often should the database be backed up?** Then whether to save every change too, for how many days, and where.
-6. **Do you want to add a mail server?** You can skip it.
+3. **What is this region called?** Then **What is the region's ID?** (suggested from the name) and **What is this node's ID?** (suggested as `<region ID>-1`). Asked only when this machine runs the server and a node. They become the region and the node's address, such as `mumbai-1.<domain>`. The region ID and node ID are fixed once the node exists; the region's display name can be changed later in the admin panel.
+4. **Where is its DNS managed?** Then that company's token, which setup checks.
+5. **What is your email address?** It is the first admin's address and the one certificates are made for.
+6. **How often should the database be backed up?** Then whether to save every change too, for how many days, and where.
+7. **Do you want to add a mail server?** You can skip it.
 
 If your shell uses a proxy to reach the internet, setup takes it over. The list at the end shows it as **Internet proxy**, where you
 can change it or take it out.
@@ -61,7 +64,7 @@ somewhere else: nobody can restore a backup without it.
 For scripts and AI agents: no step here asks anything. You need the same machine, domain, DNS key and open ports as
 [above](#what-you-need). Run it as root, or as a user whose `sudo` asks for no password.
 
-**1.** Install `pbh`, and Docker when it is missing. Without a terminal the command stops there; `setsid` takes the terminal away:
+**1.** Install `pbh`, and Docker when it is missing. Without a terminal the command installs them, then stops and asks you to run `pbh setup` in a terminal. `setsid` takes the terminal away:
 
 ```sh
 setsid -w sh -c 'curl -fsSL https://get.pprbt.dev/selfhost | sh' </dev/null
@@ -86,7 +89,9 @@ EOF
 ```
 
 The token needs **Zone / DNS / Edit** and **Zone / Zone / Read**. The machine's public address is found by itself; to give
-another one, add `PAPERBOAT_ADDRESS`.
+another one, add `PAPERBOAT_ADDRESS`. When this machine runs the server and a node, also set `PAPERBOAT_REGION_NAME`
+(such as `Mumbai`), `PAPERBOAT_REGION_ID` (such as `mumbai`) and `PAPERBOAT_NODE_ID` (such as `mumbai-1`): `pbh apply`
+refuses a missing one instead of inventing a region or ID. The region ID and node ID are fixed once the node exists.
 
 **3.** Check the file. This downloads the images and reads your DNS records, but sets nothing up:
 
@@ -116,7 +121,7 @@ private and store the key somewhere else.
 
 ## First sign-in
 
-Open the link from the last screen. It works once, for one hour. Choose a password of 12 or more characters and set up the second factor in any authenticator app. The same
+Open the link from the last screen. It works once, for one hour. Enter your name (required, up to 80 characters), choose a password of 12 or more characters and set up the second factor in any authenticator app. The same
 account signs in to the console at `app.<your domain>` and to the admin panel at `admin.<your domain>`.
 
 At first only invited people can join. Change that, and add sign-in providers, in the admin panel under **Settings**,
@@ -126,16 +131,17 @@ admin panel shows the callback addresses to enter.
 Locked out, or the link ran out? Run `pbh admin link` on the server. It prints a new link that works once, for
 one hour.
 
-## Add a computer and your phone
+## Add a computer and the Paperboat app
 
 **A computer** (Linux, macOS or Windows): in the console, on **Machines**, choose **Add machine** and run the command it
-shows on that computer.
+shows on that computer. The command first drops any old enrollment on that computer (`pb reset`), so a computer that belongs
+to another server moves here. The machine on that other server stays there until you remove it.
 
-**The phone app**: on the sign-in screen choose **Use a different server**, enter `https://api.<your domain>`, then
+**The Paperboat app**: on the sign-in screen choose **Use a different server**, enter `https://api.<your domain>`, then
 **Use server**.
 
-When files are sent to a phone whose app is closed, your server wakes the app through Google's push service. There is
-nothing to set up, and no Google account or Firebase project is needed. The message is empty: Google learns that the phone
+When files are sent to an app machine while Paperboat is closed, your server wakes the app through Google's push service. There is
+nothing to set up, and no Google account or Firebase project is needed. The message is empty: Google learns that the app
 was woken, not for which files. The server must be able to reach `https://fcm.googleapis.com`. Without that, or on a phone
 without Google Play services, the files arrive when the app is opened.
 
@@ -156,8 +162,8 @@ pb tunnel 3000                  # a public address for port 3000 here, until you
 
 **More places for tunnels and relay**: in the admin panel open **Regions**, choose a region, then **Add node**.
 
-**The console, the admin panel or the watcher elsewhere**: in the admin panel open **Main
-servers**, choose **Add machine**, tick what it runs, and run the command it gives you on the new machine.
+**The console, the admin panel or the watcher elsewhere**: in the admin panel open
+**Servers**, choose **Add server**, tick what it runs, and run the command it gives you on the new machine.
 If the admin panel is to go there from the start, run `pbh admin machine console,admin` on the server's machine: it prints that command.
 
 **The database on its own machine**: run the install command there first, choose **Join my existing
@@ -197,14 +203,14 @@ shop.example.com {
 
 ## Updates
 
-Press **Update to** and the version on the **Updates** page of the admin panel, or run this on the server:
+Press **Update to** and the version under **Settings, Updates** in the admin panel, or run this on the server:
 
 ```sh
 pbh update
 ```
 
 Every machine is updated, one after the other, and terminals keep running. Automatic updates are off; you can turn on
-a weekly one on the same page.
+a daily one on the same page.
 
 On the server, the new version starts beside the old one and takes over step by step. If it does not stay healthy, the
 old one keeps serving and you see why. `pbh update --to VERSION` goes to a version you name, also an older one.
@@ -214,9 +220,19 @@ old one keeps serving and you see why. `pbh update --to VERSION` goes to a versi
 The backups hold the database: accounts, computers and settings. Recordings and other files are not in them, so copy
 the file storage yourself.
 
+Backups are set in the settings file. `PAPERBOAT_BACKUP_SCHEDULE` is `none` by default, which means off; it can be `hourly`,
+`daily`, `weekly` or a cron expression. `PAPERBOAT_BACKUP_TO_TYPE` names the place (`s3`, `azure`, `gcs`, `sftp` or `disk`), and
+the `PAPERBOAT_BACKUP_TO_*` settings for that type give the rest. `PAPERBOAT_BACKUP_ANY_SECOND=true` saves every change too, and
+`PAPERBOAT_BACKUP_KEEP_DAYS` sets how many days are kept (14 by default, 28 with ANY_SECOND). A second place goes in the
+`PAPERBOAT_BACKUP_ALSO_TO_*` settings. When backups are switched on, setup or `pbh apply` shows the **recovery key** once:
+store it somewhere else.
+
 **On a new machine**: switch the old one off, run the install command and choose **Restore from a backup**.
 Say where the backups are, give the recovery key and pick the newest state or a moment. It installs the version that
 made the backup and checks it before the new machine takes over. When it asks, copy the old machine's files over.
+
+Without questions, give a file with the backup place's `PAPERBOAT_BACKUP_TO_` settings (or `PAPERBOAT_DATABASE_DSN`) and
+the recovery key file: `pbh restore --from FILE --recovery-key-file FILE`.
 
 **Back in time** on a running server, with your own moment:
 
@@ -245,20 +261,19 @@ Add the settings to the file, then run `pbh apply`.
 
 ### GitHub
 
-Config sync works with any Git URL and needs none of this. A GitHub App of your own lets people pick their GitHub
-repositories, and lets teams connect theirs.
+Config sync needs none of this. It works with any Git URL, and people connect their GitHub account with an access token
+they make on GitHub. A team's owner or admin connects its repository the same way, with a token for only that repository, with
+the Contents permission set to Read-only and nothing else. That token stops working when its maker loses access to the
+repository on GitHub; paste a new one then. Members' machines have the token, so when somebody leaves the team, delete it on
+GitHub and connect a new one.
 
-Create the App on GitHub with the callback address `https://api.<your domain>/v1/github/oauth/callback` and, for
-repositories, read and write access to Contents and Administration. Then set:
+A GitHub App of your own replaces the tokens: people sign in to GitHub and pick a repository, and each machine gets access to
+one repository only. Make it in the admin panel under Settings, GitHub, with one button. There is nothing to copy and no
+restart. After that, everyone connects their account once more, and teams connect their repositories again. Paperboat tells them, and
+their repositories and the files on machines stay. Removing the app there goes back to tokens.
 
-```sh
-PAPERBOAT_GITHUB_CLIENT_ID=...
-PAPERBOAT_GITHUB_CLIENT_SECRET_FILE=/etc/paperboat/github-client-secret
-PAPERBOAT_GITHUB_APP_ID=...
-# the App's name as it appears in its GitHub address
-PAPERBOAT_GITHUB_APP_SLUG=...
-PAPERBOAT_GITHUB_APP_PRIVATE_KEY_FILE=/etc/paperboat/github-app.pem
-```
+An app that only its owner can install reaches the repositories of the GitHub account or organization that owns it. If people
+connect GitHub accounts of their own, choose **Any GitHub account** when you make it.
 
 ### Error tracker
 
@@ -272,8 +287,23 @@ PAPERBOAT_SENTRY_DSN=https://key@tracker.example.com/1
 Put it into the settings file of each machine and run `pbh apply` there. On a node that was added with an install command, taking the
 line out is not enough to stop the reports: run `pbh install --remove-sentry-dsn` too.
 
-`pb` and the phone app send no error reports to us either when they are used with your server. Someone who wants to help
-us can turn them on for a computer with `pb config set telemetry on`, or in the phone app's settings.
+The admin panel can also show what the tracker collected, under Errors, with a link to each error there. For that the server has to
+read from it. On the machine of the server add:
+
+```sh
+# the tracker's own address, as you open it in a browser
+PAPERBOAT_SENTRY_API_BASE_URL=https://tracker.example.com
+# the names in the tracker's addresses; several projects are separated by commas
+PAPERBOAT_SENTRY_ORGANIZATION=my-company
+PAPERBOAT_SENTRY_PROJECTS=paperboat
+# a token made in the tracker that may read organizations, projects and events, and nothing else
+PAPERBOAT_SENTRY_API_TOKEN_FILE=/etc/paperboat/tracker-token
+```
+
+Without these four the Errors page shows only what Paperboat itself recorded.
+
+`pb` and the Paperboat app send no error reports to us either when they are used with your server. Someone who wants to help
+us can turn them on for a computer with `pb config set telemetry on`, or in the app's settings.
 
 `pbh` itself is different: it reports its own errors to us, from installing and setup to updates and crashes. A report holds
 what failed and where in `pbh`, its version, and a random number for the machine that means nothing elsewhere. It holds no host

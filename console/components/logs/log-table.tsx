@@ -4,6 +4,7 @@ import { ClockCounterClockwiseIcon } from "@phosphor-icons/react"
 import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
+import { CopyButton } from "@/components/copy-button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/sheet"
 import { Table, type Column } from "@/components/data-table"
@@ -83,6 +84,7 @@ export function LogDrawer({
   rowId,
   title,
   fields,
+  json,
   children,
 }: {
   open: boolean
@@ -91,6 +93,8 @@ export function LogDrawer({
   rowId: string
   title: string
   fields: [label: string, value: React.ReactNode][]
+  /** What the row is made from, to copy. */
+  json?: object
   /** Actions, under the fields. */
   children: React.ReactNode
 }) {
@@ -104,9 +108,12 @@ export function LogDrawer({
         }
       >
         <SheetHeader>
-          <SheetTitle className="pr-6 text-base">{title}</SheetTitle>
+          <SheetTitle className="flex min-h-8 items-center gap-1 pr-6 text-base">
+            <span className="min-w-0">{title}</span>
+            {json && <CopyButton value={JSON.stringify(json, null, 2)} label="Copy JSON" className="shrink-0" />}
+          </SheetTitle>
         </SheetHeader>
-        <dl className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] gap-x-4 px-6">
+        <dl className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] gap-x-4 px-6 sm:grid-cols-[minmax(0,8rem)_minmax(0,1fr)]">
           {fields
             .filter(([, value]) => value !== undefined && value !== null && value !== "")
             .map(([label, value]) => (
@@ -116,7 +123,7 @@ export function LogDrawer({
               </div>
             ))}
         </dl>
-        <div className="flex flex-wrap gap-2 p-6">{children}</div>
+        <div className="grid auto-cols-fr gap-2 p-6 sm:grid-flow-col">{children}</div>
       </SheetContent>
     </Sheet>
   )

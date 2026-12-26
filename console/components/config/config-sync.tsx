@@ -39,6 +39,7 @@ import { SchemaHelp } from "@/components/schema-help"
 import { Section, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { TextButton } from "@/components/text-button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CommandBlock } from "@/components/command-block"
@@ -63,8 +64,9 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const personal = workspace?.kind !== "team"
   // A team's owners and admins connect its repositories with their own GitHub accounts, so they see them here too.
   const teamAdmin = workspace?.kind === "team" && (workspace.role === "owner" || workspace.role === "admin")
-  // Without the server's GitHub app a repository is added by its Git address only; team repositories are read through it.
+  // Without a GitHub app a person, and a team, connects with an access token.
   const github = useFeature("github")
+  const byToken = useFeature("github_token")
   const [search, setSearch] = useShellState("config/config-sync.tsx:search", "")
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${q}|${scope ?? ""}`)
@@ -144,9 +146,9 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
       ) : (
         <NotSetUp />
       )}
-      {github && teamAdmin && <TeamRepositories team={workspace.id} />}
+      {(github || byToken) && teamAdmin && <TeamRepositories team={workspace.id} />}
       {personal && <ConfigRepositories />}
-      {github && (personal || teamAdmin) && <GitHubConnection />}
+      {(github ? personal || teamAdmin : byToken && personal) && <GitHubConnection />}
     </div>
   )
 }
@@ -225,14 +227,13 @@ function AllMachines(props: {
       )}
       {idle.total > 0 && (
         <div className="flex flex-col gap-3">
-          <Button
-            variant="ghost"
-            className="self-start px-0 text-muted-foreground"
+          <TextButton
+            className="inline-flex items-center gap-1.5 self-start text-sm text-muted-foreground"
             onClick={() => setShowIdle(!showIdle)}
           >
             <CaretRightIcon data-icon="inline-start" className={showIdle ? "rotate-90" : undefined} />
             Not syncing · {idle.total}
-          </Button>
+          </TextButton>
           {showIdle && (
             <MachineTable
               loading={false}

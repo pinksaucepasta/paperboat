@@ -51,6 +51,7 @@ function ChangeDialog({ part, policy, ...control }: { part: Part; policy: Policy
       destructive={!none}
       reason
       submitLabel={none ? "Allow every version" : "Save"}
+      pendingLabel={none ? "Allowing…" : "Saving…"}
       valid={(none || isVersion(version)) && !Number.isNaN(at)}
       run={(h) =>
         operatorAction("PUT", pathOf(part), h, {

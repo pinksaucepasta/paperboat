@@ -88,7 +88,7 @@ function Notice({ maintenance, asking }: { maintenance: Maintenance; asking?: bo
         {back && <p className="text-base text-balance text-white/75">{back}</p>}
         {maintenance.text && <p className="text-base text-balance wrap-anywhere text-white/75">{maintenance.text}</p>}
         <Button data-try-again size="lg" className={`mt-3 ${brandPrimary}`} aria-disabled={asking}>
-          {asking ? "Trying…" : "Try again"}
+          {asking ? "Retrying…" : "Retry"}
         </Button>
       </div>
     </BrandScreen>

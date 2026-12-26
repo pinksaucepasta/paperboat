@@ -6,16 +6,16 @@ import { useParams } from "next/navigation"
 import { errorActions, errorColumns, errorWords } from "@/components/customers/errors"
 import { MachinesList } from "@/components/customers/machines"
 import { Table } from "@/components/data-table"
-import { Details } from "@/components/details"
 import { ErrorBlock } from "@/components/error-block"
 import { RecordLink, userHref } from "@/components/links"
-import { Facts, Page, Panel, RecordHeader } from "@/components/page"
+import { Copied, Facts, Page, Panel, RecordHeader } from "@/components/page"
 import { ActionMenu, copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
-import { Button } from "@/components/button"
+import { ErrorLoading, ErrorView, ShownTo, tagRows, TrackerLink, type TrackerDetail } from "@/components/error-view"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useApiQuery, type Data, type Schemas } from "@/lib/api"
+import { useApiQuery, useFeature, type Data, type Schemas } from "@/lib/api"
 import { count } from "@/lib/format"
+import { sourceFrames } from "@/lib/tracker"
 
 type Lookup = Data<"/v1/admin/support/{reference}">
 type Record = Lookup["records_by_owner"][string][number]
@@ -48,27 +48,13 @@ export default function ErrorPage() {
                 title={reference}
                 className={`max-w-[calc(100%-1.25rem)] ${copyShown}`}
               />,
-              latest && (
-                <>
-                  Last seen <Time key="t" iso={latest.group_last_seen ?? latest.at} relative />
-                </>
-              ),
-              latest?.release,
+              ...(latest ? people.map((id) => <ShownTo key={id} id={id} />) : []),
             ]}
           >
-            {e?.sentry_search_url && (
-              <Button
-                variant="outline"
-                size="lg"
-                nativeButton={false}
-                render={<a href={e.sentry_search_url} target="_blank" rel="noopener noreferrer" />}
-              >
-                Open error report
-              </Button>
-            )}
+            {e?.sentry_search_url && <TrackerLink href={e.sentry_search_url} />}
             <ActionMenu label="More" actions={[copyAction("reference", reference)]} />
           </RecordHeader>
-          {!e && <Skeleton className="h-40 w-full" />}
+          {!e && <ErrorLoading labels={["When", "Seen", "First seen", "Version"]} />}
           {e && records.length === 0 && !e.diagnostic_bundle_uploaded && (
             <p className="py-12 text-center text-sm text-muted-foreground">
               Nothing is recorded under this reference. Errors are kept for seven days.
@@ -101,29 +87,54 @@ export default function ErrorPage() {
   )
 }
 
-const unsent = { disabled: "Not sent, reports are off", filtered: "Not sent, it is a known kind", unconfirmed: "Sent" }
+const unsent = { disabled: "", filtered: "Not sent, it is a known kind", unconfirmed: "Sent" }
 
+/** The tags of the tracker's event that the record itself says. */
+const recorded = new Set([
+  ...["component", "operation", "stage", "name", "cause", "code", "error_type", "error_chain", "error_message"],
+  ...["errno", "http_status", "source_file", "source_function", "source_line"],
+  ...["outcome", "severity", "correlation_id", "support_reference"],
+])
+
+/** One record of ours; what the error tracker has of it joins when it answers, and the page never waits for that. */
 function Occurrence({ record: r, report }: { record: Record; report?: string }) {
+  const tracker = useFeature("error_tracker")
+  const event = tracker ? r.sentry_event_id : undefined
+  const query = useApiQuery<TrackerDetail>(
+    ["tracker-event", event],
+    event ? `/v1/admin/sentry/events/${encodeURIComponent(event)}` : null,
+  )
+  const d = query.data
   const seen = r.group_occurrences ?? 0
   return (
     <Panel title={`${errorWords(r.operation)}, in ${r.component}`}>
-      <Facts
-        rows={[
-          ["When", <Time key="t" iso={r.at} />],
+      <ErrorView
+        glance={[
+          ["When", <Time key="t" iso={r.at} relative />],
+          seen > 0 && ["Seen", count(seen, "time", "times")],
+          seen > 1 &&
+            Boolean(r.group_first_seen) && ["First seen", <Time key="f" iso={r.group_first_seen ?? r.at} relative />],
+          Boolean(r.release) && ["Version", r.release],
           ["What failed", errorWords(r.stage)],
-          ["Why", r.cause === "none" ? "Not known" : errorWords(r.cause)],
-          ["Version", r.release],
-          seen > 0 && [
-            "Seen",
-            <span key="s">
-              {count(seen, "time", "times")}
-              {seen > 1 && r.group_first_seen && (
-                <>
-                  , first <Time iso={r.group_first_seen} relative />
-                </>
-              )}
-            </span>,
-          ],
+          r.cause !== "none" && ["Why", errorWords(r.cause)],
+        ]}
+        said={[d?.tags.error_message ?? "", ...(r.error_chain ?? [])].filter(Boolean)}
+        frames={d?.frames.length ? d.frames : sourceFrames(r.source_file, r.source_line, r.source_function)}
+        breadcrumbs={d?.breadcrumbs}
+        pending={query.isLoading}
+        problem={
+          query.isError &&
+          query.error.status !== 404 && (
+            <ErrorBlock
+              what="the error tracker’s details"
+              error={query.error}
+              retry={() => query.refetch()}
+              // One line where it fits: the reference follows the sentence.
+              className="flex-row flex-wrap justify-start gap-x-4 py-0 *:justify-start"
+            />
+          )
+        }
+        rare={[
           Boolean(r.request_id) && [
             "Request",
             <span key="r" className="flex min-w-0 items-center gap-1">
@@ -133,34 +144,14 @@ function Occurrence({ record: r, report }: { record: Record; report?: string }) 
               <CopyButton value={r.request_id ?? ""} label="Copy request ID" className="-my-1.5 shrink-0" />
             </span>,
           ],
-          Boolean(r.error_chain?.length) && [
-            "Error",
-            <ul key="e" className="py-2 font-mono text-code">
-              {r.error_chain?.map((line, i) => (
-                <li key={i}>{line}</li>
-              ))}
-            </ul>,
-          ],
-          Boolean(r.source_file) && [
-            "Source",
-            <span key="f" className="font-mono text-code">
-              {[`${r.source_file}${r.source_line ? `:${r.source_line}` : ""}`, r.source_function]
-                .filter(Boolean)
-                .join(" ")}
-            </span>,
-          ],
-        ]}
-      />
-      <Details
-        rows={[
           ["Code", r.code],
           ["Outcome", errorWords(r.outcome)],
           ["Severity", errorWords(r.severity)],
           Boolean(r.error_type) && ["Error type", r.error_type],
           Boolean(r.http_status) && ["Answer", r.http_status],
           Boolean(r.errno) && ["System error", r.errno],
-          Boolean(r.correlation_id) && ["Operation", r.correlation_id],
-          [
+          Boolean(r.correlation_id) && ["Operation", <Copied key="o" value={r.correlation_id ?? ""} />],
+          Boolean(r.sentry_event_id || unsent[r.reporting]) && [
             "Report",
             r.sentry_event_id && report ? (
               <a
@@ -176,6 +167,8 @@ function Occurrence({ record: r, report }: { record: Record; report?: string }) 
               r.sentry_event_id || unsent[r.reporting]
             ),
           ],
+          Boolean(d?.environment) && ["Environment", d?.environment],
+          ...tagRows(d?.tags ?? {}, recorded),
         ]}
       />
     </Panel>

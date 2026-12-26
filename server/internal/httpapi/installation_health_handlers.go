@@ -40,7 +40,7 @@ func installationReport(service InstallationHealthAPI) http.Handler {
 		answer, err := service.Report(r.Context(), r, body)
 		switch {
 		case errors.Is(err, installation.ErrSignature):
-			writeError(w, r, http.StatusUnauthorized, "installation_signature_refused", "This machine is not part of the installation. Add it again from Main servers.")
+			writeError(w, r, http.StatusUnauthorized, "installation_signature_refused", "This machine is not part of the installation. Add it again under Servers.")
 		case errors.Is(err, installation.ErrClock):
 			writeError(w, r, http.StatusUnauthorized, "installation_clock_wrong", "This machine's clock is more than five minutes off. Set it to the right time.")
 		case errors.Is(err, installation.ErrBodyTooLarge):

@@ -378,23 +378,11 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 			t.Fatalf("%s: %d %s", path, listed.Code, listed.Body.String())
 		}
 	}
+	if rejected := request("PATCH", "/v1/admin/selfhost/servers/srv_"+nodeID, `{"id":"other-id"}`, true); rejected.Code != 400 {
+		t.Fatalf("changing a node's ID was not rejected: %d %s", rejected.Code, rejected.Body.String())
+	}
 	if listed := request("GET", "/v1/admin/nodes", "", false); listed.Code != 200 || !strings.Contains(listed.Body.String(), nodeID) || strings.Contains(listed.Body.String(), "credential") {
 		t.Fatal("node list", listed.Code, listed.Body.String())
-	}
-	infraHeaders["Operator-Target"] = nodeID
-	infraHeaders["Idempotency-Key"] = "node-site-" + user.ID
-	if response := request("POST", "/v1/admin/nodes/"+nodeID+"/site", `{"site":"Mumbai","region_id":"x"}`, true, infraHeaders); response.Code != 400 {
-		t.Fatalf("site action with region: %d %s", response.Code, response.Body.String())
-	}
-	if response := request("POST", "/v1/admin/nodes/"+nodeID+"/site", `{"site":"Mumbai","revision":1}`, true, infraHeaders); response.Code != 400 || !strings.Contains(response.Body.String(), "Only site is accepted") {
-		t.Fatalf("site action with revision: %d %s", response.Code, response.Body.String())
-	}
-	if response := request("POST", "/v1/admin/nodes/"+nodeID+"/site", `{"site":"Mumbai"}`, true, infraHeaders); response.Code != 200 {
-		t.Fatalf("site action %d %s", response.Code, response.Body.String())
-	}
-	var site string
-	if err = store.Pool().QueryRow(ctx, `SELECT coalesce(site,'') FROM control_tunnel_nodes WHERE id=$1`, nodeID).Scan(&site); err != nil || site != "Mumbai" {
-		t.Fatalf("stored site %q %v", site, err)
 	}
 	infraHeaders["Operator-Target"] = regionID
 	infraHeaders["Idempotency-Key"] = "region-disable-" + user.ID

@@ -22,9 +22,9 @@ import (
 )
 
 // Several accounts and teams can have one server, each for its own tunnels and relay traffic: whoever has it makes a code that works once,
-// and whoever uses the code has it too. All of them may do the same with it (serverScope): name, version, ports and address are the
-// server's, the two switches and removing it are each one's own. One of them is in the server's own row (selfhost_servers), the others in
-// selfhost_server_accounts; selfhost_server_scopes is all of them, and nothing but selfhost_hand_over_v1 depends on who is where. Traffic
+// and whoever uses the code has it too. All of them may do the same with it (serverScope): version, ports and address are the
+// server's; the name (node_name_v1, migration 1054), the region it is in (node_region_v1, migration 1052), its ID, the two
+// switches, when it was added and removing it are each one's own. One of them is in the server's own row (selfhost_servers), the others in selfhost_server_accounts; selfhost_server_scopes is all of them, and nothing but selfhost_hand_over_v1 depends on who is where. Traffic
 // passes one check (selfhost_node_usable_v1, migration 960). The machine itself is never told: it runs what any of them needs.
 //
 // Nobody learns who else has a server.
@@ -52,14 +52,6 @@ type ShareCode struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// ShareOffer is what a code gives, shown before it is used.
-type ShareOffer struct {
-	NodeName string `json:"node_name"`
-	Region   string `json:"region"`
-	// RegionInUse: the workspace has this region already, so its servers there and this one back each other up.
-	RegionInUse bool `json:"region_in_use"`
-}
-
 // normalShareCode is a code as it was made, however it was typed.
 func normalShareCode(typed string) string {
 	return strings.NewReplacer("-", "", " ", "", "O", "0", "I", "1", "L", "1").Replace(strings.ToUpper(typed))
@@ -85,8 +77,8 @@ func (s *Service) CreateShareCode(ctx context.Context, actor string, scope Scope
 		if _, err := tx.Exec(ctx, `DELETE FROM paperboat.selfhost_share_codes WHERE server_id=$1 AND expires_at<=$2`, id, s.now().UTC()); err != nil {
 			return err
 		}
-		var open int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM paperboat.selfhost_share_codes WHERE server_id=$1`, id).Scan(&open); err != nil {
+		var open int // of scope's alone: the others' would say that there are others
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM paperboat.selfhost_share_codes WHERE server_id=$1 AND scope_kind=$2 AND scope_id=$3`, id, scope.Kind, scope.ID).Scan(&open); err != nil {
 			return err
 		}
 		if open >= shareCodesOpen {
@@ -141,8 +133,8 @@ func lockServerRow(find finder, id string, scope Scope) error {
 
 // offered is the server an unused code is for. The maker's right to share it is checked again here, not only when the code was made.
 type offered struct {
-	server, maker, name, region string
-	by                          Scope // where it was made
+	server, maker string
+	by            Scope // where it was made
 }
 
 func (s *Service) openShareCode(ctx context.Context, typed string) (offered, []byte, error) {
@@ -152,9 +144,9 @@ func (s *Service) openShareCode(ctx context.Context, typed string) (offered, []b
 		return o, nil, ErrShareCode
 	}
 	hash := digest(code)
-	err := s.database.SQL().QueryRowContext(ctx, `SELECT v.server_id,c.created_by,v.name,v.region,c.scope_kind,c.scope_id FROM paperboat.selfhost_share_codes c
+	err := s.database.SQL().QueryRowContext(ctx, `SELECT v.server_id,c.created_by,c.scope_kind,c.scope_id FROM paperboat.selfhost_share_codes c
  JOIN paperboat.selfhost_servers v ON v.server_id=c.server_id JOIN paperboat.users u ON u.id=c.created_by AND u.status='active'
- WHERE c.code_hash=$1 AND c.expires_at>$2`, hash, s.now().UTC()).Scan(&o.server, &o.maker, &o.name, &o.region, &o.by.Kind, &o.by.ID)
+ WHERE c.code_hash=$1 AND c.expires_at>$2`, hash, s.now().UTC()).Scan(&o.server, &o.maker, &o.by.Kind, &o.by.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return o, nil, ErrShareCode
 	}
@@ -170,26 +162,54 @@ func (s *Service) openShareCode(ctx context.Context, typed string) (offered, []b
 	return o, hash, err
 }
 
-// InspectShareCode says what a code gives scope, and leaves it unused.
-func (s *Service) InspectShareCode(ctx context.Context, actor string, scope Scope, code string) (ShareOffer, error) {
+// lockSharer keeps the maker of a code one who may give it until the transaction ends.
+func lockSharer(find finder, o offered) error {
+	err := lockMaker(find, &joining{maker: o.maker, scope: o.by})
+	if err == nil {
+		err = lockTeamWrite(find, o.maker, o.by)
+	}
+	if err == nil && o.by.Kind == "team" {
+		err = find(`SELECT 1 FROM paperboat.teams WHERE team_id=$1 AND NOT suspended`, o.by.ID)
+	}
+	if errors.Is(err, ErrUnauthorized) || errors.Is(err, sql.ErrNoRows) {
+		return ErrShareCode
+	}
+	return err
+}
+
+// InspectShareCode says whether scope can use a code, and leaves it unused. It says nothing about the node: whoever made the code
+// calls it what they like.
+func (s *Service) InspectShareCode(ctx context.Context, actor string, scope Scope, code string) error {
 	scope, err := s.regionScope(ctx, actor, scope, true)
 	if err != nil {
-		return ShareOffer{}, err
+		return err
 	}
 	o, _, err := s.openShareCode(ctx, code)
 	if err != nil {
-		return ShareOffer{}, err
+		return err
 	}
-	out := ShareOffer{NodeName: o.name, Region: o.region}
-	err = s.database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_regions WHERE scope_kind=$1 AND scope_id=$2 AND slug=$3) OR EXISTS(SELECT 1 FROM (`+regionNodesSQL+`) x WHERE region=$3)`,
-		scope.Kind, scope.ID, o.region).Scan(&out.RegionInUse)
-	return out, err
+	var has bool
+	if err = s.database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_server_scopes WHERE server_id=$1 AND scope_kind=$2 AND scope_id=$3)`, o.server, scope.Kind, scope.ID).Scan(&has); err == nil && has {
+		err = ErrAlreadyShared
+	}
+	return err
 }
 
-// AddSharedServer uses a code: scope has the server too from now on. The code works once; a refusal
-// for any reason leaves it unused.
-func (s *Service) AddSharedServer(ctx context.Context, actor string, scope Scope, code string) (Server, error) {
+// AddSharedServer uses a code: scope has the server too from now on, called name, in region, which is one of its own, under the node
+// ID node there. The code works once; a refusal for any reason leaves it unused.
+func (s *Service) AddSharedServer(ctx context.Context, actor string, scope Scope, code, region, node, name string) (Server, error) {
+	name = strings.TrimSpace(name)
+	if !validLabel(name, serverNameMax) {
+		return Server{}, errServerName
+	}
 	scope, err := s.regionScope(ctx, actor, scope, true)
+	if err != nil {
+		return Server{}, err
+	}
+	if !validRegion(region) {
+		return Server{}, ErrRegionNotFound
+	}
+	slug, err := fullNodeID(NodePrefix(region, ""), node)
 	if err != nil {
 		return Server{}, err
 	}
@@ -197,8 +217,12 @@ func (s *Service) AddSharedServer(ctx context.Context, actor string, scope Scope
 	if err != nil {
 		return Server{}, err
 	}
-	err = s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	// lockScope's lock, as in nodeLine: the region is not removed meanwhile, and no two servers get one ID.
+	err = s.database.InTxUnderSessionLock(ctx, scope.lockKey(), scopeLockSeed, func(ctx context.Context, tx *db.Tx) error {
 		if err := requireTeamManager(ctx, tx, actor, scope); err != nil {
+			return err
+		}
+		if err := lockSharer(findTx(ctx, tx), o); err != nil {
 			return err
 		}
 		if err := lockServer(ctx, tx, o.server, o.by); errors.Is(err, ErrServerNotFound) {
@@ -213,7 +237,7 @@ func (s *Service) AddSharedServer(ctx context.Context, actor string, scope Scope
 		if used.RowsAffected() != 1 {
 			return ErrShareCode
 		}
-		return s.useServer(ctx, tx, actor, scope, o.server, o.name)
+		return s.useServer(ctx, tx, actor, scope, o.server, name, region, slug)
 	})
 	if err != nil {
 		return Server{}, portTaken(err)
@@ -222,9 +246,10 @@ func (s *Service) AddSharedServer(ctx context.Context, actor string, scope Scope
 	return s.readServer(ctx, scope, o.server)
 }
 
-// useServer adds scope to those who have server id, under its lock. ErrAlreadyShared changes nothing.
-func (s *Service) useServer(ctx context.Context, tx *db.Tx, actor string, scope Scope, id, name string) error {
-	var added bool
+// useServer adds scope to those who have server id, called name, in region under the ID slug, under the server's and the scope's
+// lock. ErrAlreadyShared changes nothing.
+func (s *Service) useServer(ctx context.Context, tx *db.Tx, actor string, scope Scope, id, name, region, slug string) error {
+	var added, known bool
 	var here, mine int
 	if err := tx.QueryRow(ctx, `SELECT coalesce(bool_or(server_id=$1 AND scope_kind=$2 AND scope_id=$3),false),count(*) FILTER (WHERE server_id=$1),count(*) FILTER (WHERE scope_kind=$2 AND scope_id=$3)
  FROM paperboat.selfhost_server_scopes WHERE server_id=$1 OR (scope_kind=$2 AND scope_id=$3)`, id, scope.Kind, scope.ID).Scan(&added, &here, &mine); err != nil {
@@ -236,7 +261,16 @@ func (s *Service) useServer(ctx context.Context, tx *db.Tx, actor string, scope 
 	if here >= sharesPerServer || mine >= sharesPerScope {
 		return &regionError{message: fmt.Sprintf("A node can serve at most %d accounts, and an account can use at most %d nodes.", sharesPerServer, sharesPerScope), base: ErrLimit}
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id) VALUES($1,$2,$3)`, id, scope.Kind, scope.ID); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT `+regionKnownSQL, scope.Kind, scope.ID, region).Scan(&known); err != nil {
+		return err
+	}
+	if !known {
+		return ErrRegionNotFound
+	}
+	if err := serverIDFree(findTx(ctx, tx), scope, slug, ""); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id,region,slug,name) VALUES($1,$2,$3,$4,$5,$6)`, id, scope.Kind, scope.ID, region, slug, name); err != nil {
 		return err
 	}
 	for _, capability := range bothRoles {
@@ -244,7 +278,7 @@ func (s *Service) useServer(ctx context.Context, tx *db.Tx, actor string, scope 
 			return err
 		}
 	}
-	return s.auditShare(ctx, tx, "server.shared_added", id, name, actor, scope)
+	return s.auditShare(ctx, tx, "server.shared_added", id, name, actor, scope, audit.Change{Field: "region", After: region})
 }
 
 // auditShare writes what actor did in scope about a server, in scope's own activity: the others see nothing of it.
@@ -371,6 +405,9 @@ func startUsing(ctx context.Context, tx *db.Tx, node, capability string, scope S
 	if capability == "tunnel" {
 		ws := edgeset.Scope{Kind: scope.Kind, ID: scope.ID}
 		if err := edgeset.LockWorkspace(ctx, tx, ws); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT paperboat.selfhost_follow_region_v1($1,$2,$3)`, node, scope.Kind, scope.ID); err != nil {
 			return err
 		}
 		if err := syncTunnelPool(ctx, tx, ws); err != nil {

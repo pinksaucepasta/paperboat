@@ -7,7 +7,6 @@ import { scopeQuery, type scopeOf, type Server } from "@/lib/network"
 // has the node among their own like any other.
 
 export type ShareCode = Data<"/v1/selfhost/servers/{serverID}/share-code", "post">
-export type ShareOffer = Data<"/v1/selfhost/share-codes/inspect", "post">
 type Scope = ReturnType<typeof scopeOf>
 
 const post = (body: object) => ({
@@ -19,6 +18,10 @@ const post = (body: object) => ({
 export const createShareCode = (scope: Scope, id: string) =>
   api<ShareCode>(`selfhost/servers/${encodeURIComponent(id)}/share-code?${scopeQuery(scope)}`, post({}))
 export const inspectShareCode = (scope: Scope, code: string) =>
-  api<ShareOffer>(`selfhost/share-codes/inspect?${scopeQuery(scope)}`, post({ code }))
-export const acceptShareCode = (scope: Scope, code: string) =>
-  api<Server>(`selfhost/shared-servers?${scopeQuery(scope)}`, post({ code }))
+  api<Data<"/v1/selfhost/share-codes/inspect", "post">>(
+    `selfhost/share-codes/inspect?${scopeQuery(scope)}`,
+    post({ code }),
+  )
+/** The region, node ID and name are this workspace's own; what the others have nobody is told. */
+export const acceptShareCode = (scope: Scope, code: string, as: { region: string; node_id: string; name: string }) =>
+  api<Server>(`selfhost/shared-servers?${scopeQuery(scope)}`, post({ code, ...as }))

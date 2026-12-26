@@ -3,13 +3,23 @@ package dnsrecords
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"log/slog"
 	"net/http"
+	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/libdns/dnsmadeeasy"
+	"github.com/libdns/googleclouddns"
+	"github.com/libdns/namedotcom"
+	"github.com/libdns/route53"
+	"github.com/libdns/timeweb"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
 )
 
 // fakeGoDaddy answers like GoDaddy: PUT replaces the records of a name and type, PATCH adds, DELETE deletes all of them.
@@ -93,5 +103,40 @@ func TestModulesStayOutOfOurLog(t *testing.T) {
 	log.Print("our own line")
 	if !strings.Contains(written.String(), "our own line") {
 		t.Errorf("our own line is lost: %q", written.String())
+	}
+}
+
+// Only the required settings are given: the module must have what it needs for its first question.
+func TestTheRequiredSettingsAreEnough(t *testing.T) {
+	if p := openers["route53"](map[string]string{"access_key_id": "1", "secret_access_key": "1"}).(*route53.Provider); p.Region == "" {
+		t.Error("Route 53 has no region, which AWS's kit refuses")
+	}
+	if p := openers["timeweb"](map[string]string{"api_token": "1"}).(*timeweb.Provider); p.ApiURL == "" {
+		t.Error("Timeweb has no address")
+	}
+	if p := openers["namedotcom"](map[string]string{"api_token": "1", "user": "1"}).(*namedotcom.Provider); p.Server == "" {
+		t.Error("Name.com has no address")
+	}
+	if p := openers["dnsmadeeasy"](map[string]string{"api_key": "1", "secret_key": "1"}).(*dnsmadeeasy.Provider); p.APIEndpoint == "" {
+		t.Error("DNS Made Easy has no address")
+	}
+	if _, err := Open("enum", map[string]string{"api_key": "1"}, nil); !errors.Is(err, companies.ErrSettings) {
+		t.Errorf("enum without its project: %v", err)
+	}
+}
+
+// Google's module reads its key from a file only, and the server has no file of the host: it gets the content.
+func TestGoogleGetsItsKeyAsAFile(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the server and pbh run on Linux")
+	}
+	a, err := Open("googleclouddns", map[string]string{"gcp_project": "p", "gcp_application_default": `{"type":"service_account"}`}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // each reader starts at the beginning
+		if got, err := os.ReadFile(a.provider.(*googleclouddns.Provider).ServiceAccountJSON); err != nil || string(got) != `{"type":"service_account"}` {
+			t.Fatalf("%q %v", got, err)
+		}
 	}
 }

@@ -15,6 +15,7 @@ import {
 } from "@/lib/accounts"
 import { useApiQuery } from "@/lib/api"
 import { Failed } from "@/components/error-reference"
+import { FormDialog } from "@/components/form-dialog"
 import { TextField } from "@/components/fields"
 import { NewPassword } from "@/components/new-password"
 import { SecondFactorSetup } from "@/components/accounts/second-factor"
@@ -155,59 +156,6 @@ export function SignInMethodsSection() {
   )
 }
 
-function FormDialog({
-  title,
-  action,
-  run,
-  close,
-  valid,
-  destructive,
-  children,
-}: {
-  title: string
-  action: string
-  run: () => Promise<unknown>
-  close: () => void
-  valid: boolean
-  destructive?: boolean
-  /** The fields; a code field needs to know what failed. */
-  children: (error: Error | null) => React.ReactNode
-}) {
-  const submit = useMutation({ mutationFn: run })
-  return (
-    <Dialog open onOpenChange={(next) => !next && !submit.isPending && close()}>
-      <DialogContent className="gap-4 sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault()
-            submit.mutate(undefined, { onSuccess: close })
-          }}
-        >
-          {children(submit.error)}
-          <Failed error={submit.error} />
-          <DialogFooter>
-            <Button type="button" size="lg" variant="outline" disabled={submit.isPending} onClick={close}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              size="lg"
-              variant={destructive ? "destructive" : "default"}
-              disabled={!valid || submit.isPending}
-            >
-              {action}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 /** A change asks for the present password; a first password, with the second factor on, for a code. */
 function PasswordDialog({ has, factor, close }: { has: boolean; factor: boolean; close: () => void }) {
   const [current, setCurrent] = useState("")
@@ -219,6 +167,7 @@ function PasswordDialog({ has, factor, close }: { has: boolean; factor: boolean;
     <FormDialog
       title={title}
       action={title}
+      pending={has ? "Changing password…" : "Setting a password…"}
       close={close}
       valid={proven && next !== ""}
       run={() =>
@@ -258,6 +207,7 @@ function CodeDialog({ what, close }: { what: "off" | "codes"; close: () => void 
       <FormDialog
         title="Turn off the second factor"
         action="Turn off"
+        pending="Turning off…"
         destructive
         close={close}
         valid={code !== ""}
@@ -297,7 +247,7 @@ function CodeDialog({ what, close }: { what: "off" | "codes"; close: () => void 
                 Cancel
               </Button>
               <Button type="submit" size="lg" disabled={!code || make.isPending}>
-                New codes
+                {make.isPending ? "Creating…" : "New codes"}
               </Button>
             </DialogFooter>
           </form>
@@ -336,14 +286,15 @@ export function SignInSessionsSection() {
             key={session.session_id}
             className="flex min-h-12 items-center justify-between gap-4 border-b border-divider text-sm"
           >
-            <div className="flex min-w-0 flex-1 items-baseline gap-3">
-              <span className="truncate font-medium">
-                {session.current ? `${session.client} (this one)` : session.client}
+            <div className="flex min-w-0 flex-1 items-baseline gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-0 max-sm:py-2">
+              <span className="max-w-full truncate font-medium">
+                {session.client || "Unknown browser"}
+                {session.current && " (this one)"}
               </span>
               {session.address && (
                 <span className="hidden truncate text-muted-foreground sm:inline">{session.address}</span>
               )}
-              <span className="ml-auto shrink-0 text-muted-foreground">
+              <span className="shrink-0 text-muted-foreground sm:ml-auto">
                 {session.last_seen_at ? "used " : "since "}
                 <Time iso={session.last_seen_at ?? session.created_at} relative />
               </span>
@@ -366,7 +317,7 @@ export function SignInSessionsSection() {
         <ConfirmAction
           open
           onOpenChange={(next) => !next && setEnding(undefined)}
-          title={ending === "others" ? "Sign out everywhere else?" : `Sign out ${ending.client}?`}
+          title={ending === "others" ? "Sign out everywhere else?" : `Sign out ${ending.client || "this browser"}?`}
           description="It has to sign in again."
           action="Sign out"
           pending="Signing out…"

@@ -17,22 +17,21 @@ public one without pb; a --private TCP tunnel is opened with pb access tunnel. A
 as DNS on port 53 or Memcached, are often abused to flood other people: pb asks once before it shares
 one, and --yes answers it.
 
-A tunnel is public unless your workspace's policy sets another default (default_access). On the
-Free plan a public tunnel is open only to you and the people you add, who sign in. --public,
---private (only you) and --team (teammates you grant) choose for this
-tunnel, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
-link stays up; without it the tunnel stays until you delete it, and pb tunnel extend moves the end later.
+The tunnel is public unless the workspace policy sets another default (default_access); on the
+Free plan a public tunnel is open only to you and the people you add, who sign in.
+--ttl sets how long the link stays up; without it the tunnel stays until you delete it, and
+pb tunnel extend moves the end later.
 --subdomain chooses the name a web address starts with; without it the address is random. --domain
 serves a web app at a name under your own verified domain too. A TCP or UDP tunnel has one address: its
 region and a port, or on your own edges your domain's name for the region, else the server's IP address.
 --host-header sends a different Host to the app, for servers that allow-list one (a bare name without a
-port).
+port). Plan limits apply only on a server with plans.
 
 A change returns once the request is accepted, and the tunnel may still be connecting. Pass
 --wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
 status.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb tunnel create [name] [port|url] [flags]
@@ -71,15 +70,6 @@ pb tunnel create [name] [port|url] [flags]
       --timeout duration     maximum time to wait for operation completion (default 2m0s)
       --json                 print canonical JSON
   -h, --help                 help for create
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

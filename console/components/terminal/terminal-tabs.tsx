@@ -248,8 +248,12 @@ function Problem({ title, detail, retry }: { title: string; detail: React.ReactN
       <p className="font-medium">{title}</p>
       <p className="max-w-sm text-sm text-muted-foreground">{detail}</p>
       <div className="mt-2 flex gap-2">
-        {retry && <Button onClick={retry}>Try again</Button>}
-        <Button variant="secondary" nativeButton={false} render={<Link href="/terminals" />}>
+        {retry && (
+          <Button variant="outline" size="lg" onClick={retry}>
+            Retry
+          </Button>
+        )}
+        <Button variant="outline" nativeButton={false} render={<Link href="/terminals" />}>
           All terminals
         </Button>
       </div>

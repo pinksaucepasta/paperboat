@@ -5,6 +5,7 @@
 package tunnelv1
 
 import (
+	"slices"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
@@ -35,9 +36,12 @@ type Tunnel struct {
 	AddressChange *AddressChange `json:"address_change,omitempty"`
 	// EffectiveAccess is who can open it: public, signin_required_free (a public tunnel on the Free
 	// plan: its owner and the people they add, signed in, or an access key), private or team. UpgradeURL is the console
-	// Billing page that lifts the Free gate, set only with signin_required_free.
+	// Billing page that lifts the Free gate or starts a tunnel PausedByPlan again, set only with one of them.
 	EffectiveAccess string `json:"effective_access,omitempty"`
 	UpgradeURL      string `json:"upgrade_url,omitempty"`
+	// PausedByPlan: it is paused because its workspace has more tunnels than the Free plan runs. It starts again by itself on
+	// Pro, or now when another one makes room for it.
+	PausedByPlan bool `json:"paused_by_plan,omitempty"`
 	// AllowedViewers is how many people and email domains its lists let in besides its owner; absent while no list
 	// limits it.
 	AllowedViewers *int `json:"allowed_viewers,omitempty"`
@@ -63,6 +67,12 @@ type Tunnel struct {
 	// Lease is set while the tunnel is temporary: it ends with its lease. Domains then lists its custom domains.
 	Lease   *Lease   `json:"lease,omitempty"`
 	Domains []Domain `json:"domains,omitempty"`
+}
+
+// RunsOnFree says that a tunnel its plan paused can run on the Free plan in another's place, by the Protocols of all its
+// routes: Free has room for web tunnels, not for public TCP and UDP ports.
+func RunsOnFree(protocols []string) bool {
+	return !slices.Contains(protocols, "tcp") && !slices.Contains(protocols, "udp")
 }
 
 // Region is a region of Paperboat's edges or of the workspace's own. Online: an edge of it serves now.

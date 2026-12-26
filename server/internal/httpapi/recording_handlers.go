@@ -18,7 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
-// Session recordings (shared/recording): a team's (Teams plan) or, for the workspace "personal", the caller's own on every plan. Team routes use the team route guards; the machine policy is read with
+// Session recordings (shared/recording): a team's (Team plan) or, for the workspace "personal", the caller's own on every plan. Team routes use the team route guards; the machine policy is read with
 // the machine's runtime credential and proof, like the audit backlog.
 func registerRecordingRoutes(mux *http.ServeMux, s *recordings.Service, gateway *browserterminal.Gateway, signer browserMachineSignerReader, read, write func(http.Handler) http.Handler) {
 	mux.Handle("GET /v1/teams/{team_id}/recordings", read(recordingHandler(s, "list")))
@@ -155,9 +155,9 @@ func writeRecordingResult(w http.ResponseWriter, r *http.Request, out any, err e
 	case errors.Is(err, teams.ErrSSORequired):
 		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case errors.Is(err, recordings.ErrNeedsTeam):
-		writeError(w, r, 409, recording.ErrorTeamPlanRequired, "Recordings of a team's terminals need the Teams plan. Your personal recordings are free.")
+		writeError(w, r, 409, recording.ErrorTeamPlanRequired, "This team needs the Team plan to record. Personal recordings are included on every plan.")
 	case errors.Is(err, recordings.ErrKeyUnavailable):
-		writeError(w, r, 409, recording.ErrorKeyUnavailable, "The team has no recording key yet. A team admin sets it up in Settings.")
+		writeError(w, r, 409, recording.ErrorKeyUnavailable, "This team has no recording key yet. A team owner or admin creates one by recording a terminal once.")
 	case errors.Is(err, recordings.ErrKeyPending):
 		writeError(w, r, 409, recording.ErrorKeyPending, "You have replay permission but no copy of the recording key yet. Ask a team member who can replay to open Paperboat once.")
 	case errors.Is(err, recordings.ErrKeyConflict):

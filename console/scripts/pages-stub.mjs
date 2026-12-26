@@ -9,7 +9,7 @@
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
 import { machineTicket } from "./machine-stub.mjs"
-import { selfhost, selfhostFeatures } from "./selfhost-stub.mjs"
+import { github, selfhost, selfhostFeatures, signInChanged } from "./selfhost-stub.mjs"
 
 const spec = JSON.parse(readFileSync(new URL("../../server/docs/openapi.json", import.meta.url), "utf8"))
 const now = Date.now()
@@ -75,6 +75,22 @@ const answerFor = (path) => {
   return body && "data" in body ? body.data : body
 }
 
+const agent = (n, client_name, write_toolsets, used) => ({
+  id: `agent_${n}`,
+  client_id: `client_01HXYZ${n}`,
+  client_name,
+  connected_at: ago(n * day),
+  last_used_at: used ? ago(used) : null,
+  write_toolsets,
+})
+/** Named as the apps name themselves. */
+export const agents = [
+  agent(1, "claude-code", ["machines", "tunnels"], 35 * minute),
+  agent(2, "opencode", [], 5 * hour),
+  agent(3, "Claude", ["machines", "tunnels", "network", "team", "account"], 3 * day),
+  agent(4, "An agent with a rather long name that somebody wrote", ["account"]),
+]
+
 const me = {
   id: "acc_0",
   email: "ana@example.test",
@@ -119,12 +135,13 @@ const machines = [
   machine("m3", "build-runner", "linux", true),
   machine("m4", "old-thinkpad", "windows", false),
 ]
-/** A phone signed in with the app: a machine of the same list. */
+/** An app machine: one machine running the Paperboat app, listed with the computers. */
 const phone = machine("m5", "Pixel 9", "android", true, {
   device_type: "phone",
   device_type_detected: "phone",
   assigned_ip: undefined,
-  phone: {
+  tags: ["tag:prod"],
+  app: {
     model: "Google Pixel 9",
     os_version: "16",
     app_version: "0.9.0",
@@ -245,6 +262,20 @@ const tunnels = [
     protocols: ["udp"],
     region: { id: "reg_eu", name: "Europe", online: true },
   }),
+  /** Paused by the server when Pro ended. */
+  ...["blog", "minecraft-old"].map((name, i) =>
+    tunnel(`t${7 + i}`, name, {
+      desired_state: "paused",
+      paused_by_plan: true,
+      upgrade_url: "http://127.0.0.1:3171/billing",
+      ...(i && {
+        stable_endpoint: "eu.tunnel.example.test:25570",
+        target: { scheme: "tcp", address: "localhost:25565" },
+        protocols: ["tcp"],
+        region: { id: "reg_eu", name: "Europe", online: true },
+      }),
+    }),
+  ),
 ]
 const route = (id, host, over = {}) =>
   named("TunnelRoute", {
@@ -1061,6 +1092,8 @@ function answer(path, url, scenario, wrote) {
             : []),
         ],
       }
+    case "mcp-clients":
+      return { clients: empty ? [] : agents }
     case "announcements":
       return { banner: null, notices: [], unread: 0 }
     case "client-configuration":
@@ -1104,9 +1137,9 @@ function answer(path, url, scenario, wrote) {
       }
     case "machines/overview":
       return {
-        machine_count: own.filter((row) => !row.phone).length,
+        machine_count: own.filter((row) => !row.app).length,
         machine_limit: 100,
-        available_machines: own.filter((row) => row.online && !row.phone).length,
+        available_machines: own.filter((row) => row.online && !row.app).length,
         bootstrap_command: "curl -fsSL https://get.example.test | sh",
       }
     case "machines/summary": {
@@ -1117,8 +1150,14 @@ function answer(path, url, scenario, wrote) {
         total,
         by_state: { online, offline: total - online, pending: 0 },
         by_platform: many
-          ? { linux: 3000, macos: 96, windows: 1000, android: 0 }
-          : { linux: on("linux"), macos: on("darwin"), windows: on("windows"), android: on("android") },
+          ? { linux: 3000, macos: 96, windows: 1000, android: 0, app: 0 }
+          : {
+              linux: on("linux"),
+              macos: on("darwin"),
+              windows: on("windows"),
+              android: on("android"),
+              app: on("android"),
+            },
       }
     }
     // What runs first, as server/internal/httpapi/publication_handlers.go lists it; `lifetime` narrows it to one kind.
@@ -1358,6 +1397,7 @@ function answer(path, url, scenario, wrote) {
                 connected_by,
                 connected_at: ago(age * day),
                 state,
+                access_token: false,
                 machine_count,
               }),
             ),
@@ -1395,6 +1435,8 @@ function answer(path, url, scenario, wrote) {
           synced_at: ago(hour),
         },
       })
+    case "workspaces/personal/tags":
+      return { tags: [{ name: "tag:prod", machines: [phone.id] }], can_edit: "all", policy_version: 3 }
     case "workspaces/acme/policy":
     case "workspaces/personal/policy":
       {
@@ -1579,6 +1621,16 @@ function answer(path, url, scenario, wrote) {
           expires_at: ahead(9 * minute),
           created_at: ago(minute),
         }
+  if ((m = path.match(/^machine-enrollments\/([^/]+)$/)))
+    return named("MachineEnrollment", {
+      id: m[1],
+      operation_id: "op_enr_stub",
+      state: "awaiting_bootstrap",
+      generation: 1,
+      expires_at: ahead(15 * minute),
+      created_at: ago(minute),
+      updated_at: ago(minute),
+    })
   return wrote ? {} : answerFor(path)
 }
 
@@ -1604,6 +1656,21 @@ const cidr = (entry) => (entry.includes("/") ? entry : `${entry}/32`)
 /** What a page's own actions change, kept in memory: the check scripts read it back. Undefined: not a known write. */
 function change(method, path, body) {
   let m
+  if (method === "POST" && path === "machine-enrollments") {
+    return named("MachineEnrollmentStart", {
+      id: "enr_stub",
+      operation_id: "op_enr_stub",
+      state: "awaiting_bootstrap",
+      generation: 1,
+      bootstrap_token: "stub-token",
+      bootstrap_command: "curl -fsSL https://get.example.test | PB_TOKEN='stub-token' sh",
+      server_url: "https://api.example.test",
+      expires_at: ahead(15 * minute),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+  }
+  if (method === "POST" && path.match(/^machine-enrollments\/[^/]+\/cancel$/)) return {}
   if (method === "POST" && path === "tunnels" && body.lease) {
     const created = temporary(`new${state.temporaries.length}`, `fresh-breeze-${state.temporaries.length}`, {
       created_by_host_id: body.lease.owner_machine_id,
@@ -1884,16 +1951,29 @@ export const server = createServer((request, response) => {
     const selfhosted = request.headers.cookie?.includes("pb-stub=selfhost")
     const mail = !request.headers.cookie?.includes("pb-stub=selfhost-nomail")
     const send = (status, body, headers = {}) => {
+      // A server without plans pauses nothing for one.
+      if (selfhosted && Array.isArray(body?.data?.items))
+        body.data.items = body.data.items.map((row) => (row.paused_by_plan ? { ...row, paused_by_plan: false } : row))
       response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers })
       // The billing role exists only where plans are sold.
       const text = JSON.stringify(body)
-      response.end(selfhosted ? text.replaceAll('"role":"billing"', '"role":"auditor"') : text)
+      response.end(
+        selfhosted
+          ? text
+              .replaceAll('"role":"billing"', '"role":"auditor"')
+              .replaceAll('"access_token":false', '"access_token":true')
+          : text,
+      )
     }
     const wrote = request.method !== "GET"
     if (selfhosted) {
-      const own = selfhost(request.method, path, raw ? JSON.parse(raw) : {}, mail)
+      const own = selfhost(request.method, path, raw ? JSON.parse(raw) : {}, mail, me.id)
       if (path === "auth/methods" && request.headers.cookie.includes("pb-stub=selfhost-nofactor"))
         own.second_factor.on = false
+      if (path === "github/status" && request.headers.cookie.includes("pb-stub=selfhost-nogithub"))
+        return send(200, { data: github() })
+      const newApp = request.headers.cookie.includes("pb-stub=selfhost-newapp")
+      if (newApp && !wrote && signInChanged[path]) return send(200, { data: signInChanged[path] })
       if (own?.refused) return send(own.refused, { error: { code: own.code, message: own.message } })
       if (own !== undefined) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: own }))
       // What such a server does not sell it does not have.
@@ -1905,7 +1985,9 @@ export const server = createServer((request, response) => {
           complete(schemaOf(path), {
             data: {
               ...answer(path, url, scenario, wrote),
-              features: mail ? selfhostFeatures : selfhostFeatures.filter((name) => name !== "mail"),
+              features: selfhostFeatures
+                .filter((name) => mail || name !== "mail")
+                .map((name) => (newApp && name === "github_token" ? "github" : name)),
             },
           }),
         )

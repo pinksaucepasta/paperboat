@@ -3,6 +3,7 @@
 import { StatusDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import {
+  PlusIcon,
   CaretDownIcon,
   CopyIcon,
   CrownSimpleIcon,
@@ -16,6 +17,8 @@ import { useSearchParams } from "next/navigation"
 import { useState } from "react"
 import { toast } from "sonner"
 import { useFeature } from "@/lib/features"
+import { GitHubTokensLink } from "@/components/github/github-token"
+import { teamRepositoriesQuery } from "@/lib/config-sync"
 import {
   clientConfigQuery,
   meQuery,
@@ -53,6 +56,7 @@ import { TeamSecurity } from "@/components/team/team-security"
 import { TeamStorage } from "@/components/team/team-storage"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
+import { DangerButton } from "@/components/danger-button"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { Time } from "@/components/time"
 import { MachineAccess } from "@/components/team/machine-access"
@@ -61,8 +65,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
-import { Input } from "@/components/input"
-import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
+import { TitleInPlace } from "@/components/in-place"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ListSkeleton } from "@/components/skeletons"
 import {
@@ -75,6 +78,8 @@ import {
 } from "@/components/dropdown-menu"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { helpLinks } from "@/lib/help-links"
+import { publicConfig } from "@/lib/runtime-config"
 import { PageTitle } from "@/components/page-main"
 import { Table, type Column } from "@/components/data-table"
 
@@ -164,6 +169,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   const actor = (team.data.members.find((m) => m.account_id === me.data!.id)?.role ?? "member") as TeamRole
   // Members and settings are managed by the owner and admins; billing admins and auditors only see them.
   const admin = actor === "owner" || actor === "admin"
+  const canManageBilling = billing.data?.can_manage ?? (actor === "owner" || actor === "billing")
   const query = search.trim().toLowerCase()
   const members = team.data.members
     .filter((m) => m.active)
@@ -186,9 +192,9 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
 
   return (
     <div className="flex flex-col gap-10">
-      <header className="flex items-center gap-3">
+      <header className="flex flex-wrap items-center gap-3">
         <TeamAvatar name={name} />
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-1 basis-44 flex-col">
           <TeamTitle team={team.data} canRename={admin && teamLive.rename} />
           <p className="flex min-w-0 items-center gap-x-1.5 text-xs whitespace-nowrap text-muted-foreground">
             <span className="truncate">
@@ -205,21 +211,24 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
             <TeamIdLine id={team.data.team_id} />
           </p>
         </div>
-        {admin && (
-          <Button disabled={team.data.suspended} onClick={() => setInviting(true)}>
-            Invite members
-          </Button>
-        )}
-        <TeamIdMenu id={team.data.team_id} />
+        <div className="flex items-center gap-3">
+          {admin && (
+            <Button size="lg" disabled={team.data.suspended} onClick={() => setInviting(true)}>
+              <PlusIcon data-icon="inline-start" />
+              Invite members
+            </Button>
+          )}
+          <TeamIdMenu id={team.data.team_id} />
+        </div>
       </header>
 
-      {team.data.suspended && <SuspendedNotice billing={actor === "owner" || actor === "billing"} />}
+      {team.data.suspended && <SuspendedNotice />}
 
       <TeamTabs team={team.data.team_id} role={actor} tab={tab} />
       {shows("security") ? (
-        <TeamSecurity team={team.data} names={names} />
+        <TeamSecurity team={team.data} names={names} canManageBilling={canManageBilling} />
       ) : shows("storage") ? (
-        <TeamStorage team={team.data.team_id} admin={admin} />
+        <TeamStorage team={team.data.team_id} admin={admin} canManageBilling={canManageBilling} />
       ) : (
         <>
           <MachineRequests team={team.data} admin={admin} me={me.data} />
@@ -263,63 +272,20 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   )
 }
 
-/** The team's name; an owner or admin edits it in place, like a machine's (machine-identity.tsx). */
+/** The team's name; an owner or admin edits it in place. */
 function TeamTitle({ team, canRename }: { team: Team; canRename: boolean }) {
-  const [editing, setEditing] = useShellState<boolean>("team/team-members.tsx:editing")
-  if (editing && canRename) return <TeamTitleEditor team={team} onDone={() => setEditing(false)} />
-  return (
-    <div className="group/title flex min-w-0 items-center gap-1">
-      <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">
-        {team.display_name || team.team_id}
-      </h1>
-      {canRename && <EditPencil label="Edit name" returned={editing === false} onClick={() => setEditing(true)} />}
-    </div>
-  )
-}
-
-function TeamTitleEditor({ team, onDone }: { team: Team; onDone: () => void }) {
   const refresh = useRefreshTeam(team.team_id)
   const queryClient = useQueryClient()
-  const current = team.display_name || team.team_id
-  const [name, setName] = useShellState("team/team-members.tsx:name", current)
-  const next = name.trim()
-  const rename = useMutation({
-    mutationFn: () => teamAction(team, "rename", { name: next }),
-    onSuccess: async () => {
-      await refresh()
-      await queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
-      onDone()
-    },
-  })
   return (
-    <form
-      className="flex min-w-0 flex-col gap-1"
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (next === current) onDone()
-        else if (next) rename.mutate()
+    <TitleInPlace
+      name={team.display_name || team.team_id}
+      canEdit={canRename}
+      save={async (name) => {
+        await teamAction(team, "rename", { name })
+        await refresh()
+        await queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
       }}
-      onKeyDown={(event) => event.key === "Escape" && !rename.isPending && onDone()}
-    >
-      <div className="flex min-w-0 items-center gap-1">
-        <Input
-          autoFocus
-          aria-label="Team name"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          size={Math.max(name.length, 4)}
-          className={`${inPlaceInput} font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <InPlaceButtons pending={rename.isPending} invalid={!next} onCancel={onDone} />
-      </div>
-      {rename.isError && (
-        <p className="text-xs text-destructive">
-          <ErrorMessage error={rename.error} />
-        </p>
-      )}
-    </form>
+    />
   )
 }
 
@@ -339,7 +305,7 @@ function TeamIdMenu({ id }: { id: string }) {
       <DropdownMenuTrigger
         render={<Button variant="ghost" size="icon-lg" aria-label="Team menu" className="-ml-2 lg:hidden" />}
       >
-        <DotsThreeVerticalIcon />
+        <DotsThreeVerticalIcon weight="bold" className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={async () => (await copyText(id)) && toast.success("Team ID copied")}>
@@ -352,22 +318,19 @@ function TeamIdMenu({ id }: { id: string }) {
 }
 
 /** A suspended team keeps its members but nothing else works (409 team_suspended on changes). */
-function SuspendedNotice({ billing }: { billing: boolean }) {
-  const sells = useFeature("billing")
+function SuspendedNotice() {
+  const supportHref = helpLinks(undefined, publicConfig().supportEmail).supportHref
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg bg-destructive/5 px-4 py-3 text-sm dark:bg-destructive/10">
-      <span className="text-destructive">
-        This team is suspended: members, machines and sharing are paused until it is restored.
-      </span>
-      {!sells ? (
-        <span className="text-muted-foreground">Ask your admin to restore it.</span>
-      ) : billing ? (
-        <Button nativeButton={false} render={<Link href="/billing" />}>
-          Restore billing
-        </Button>
+    <div className="rounded-lg bg-destructive/5 px-4 py-3 text-sm text-destructive dark:bg-destructive/10">
+      This team is suspended. Contact{" "}
+      {supportHref ? (
+        <a className="underline underline-offset-4" href={supportHref}>
+          support
+        </a>
       ) : (
-        <span className="text-muted-foreground">Ask the team’s owner or a billing admin to restore it.</span>
+        "support"
       )}
+      .
     </div>
   )
 }
@@ -378,16 +341,17 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
   const admin = role === "owner" || role === "admin"
   return (
     <div className="flex flex-col gap-10">
-      <header className="flex items-center gap-3">
+      <header className="flex flex-wrap items-center gap-3">
         <TeamAvatar name={workspace.name} />
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-1 basis-44 flex-col">
           <PageTitle>{workspace.name}</PageTitle>
           <p className="flex items-center gap-x-1.5 text-xs text-muted-foreground">
             {roleLabels[role]} · <Skeleton className="my-0.5 h-3 w-20" />
           </p>
         </div>
         {admin && (
-          <Button tabIndex={-1} aria-hidden className="pointer-events-none">
+          <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+            <PlusIcon data-icon="inline-start" />
             Invite members
           </Button>
         )}
@@ -565,6 +529,10 @@ function MemberMenu({
   )
   const refresh = useRefreshTeam(team.team_id)
   const sells = useFeature("billing")
+  const synced = [useFeature("github"), useFeature("github_token")].some(Boolean)
+  const repositories = useApiQuery({ ...teamRepositoriesQuery(team.team_id), enabled: confirm === "remove" && synced })
+  // The keys GitHub ends only when they are deleted there.
+  const keyed = repositories.data?.items.filter((each) => each.access_token) ?? []
   const can = permissions(actor, member, you, sells)
   const who = member.display_name || email || "this member"
   // The row's "…" and right-click menu (RowMenus), as on every table.
@@ -608,7 +576,18 @@ function MemberMenu({
         open={confirm === "remove"}
         onOpenChange={(open) => !open && setConfirm(null)}
         title={`Remove ${who}?`}
-        description={`${who} loses access to the team’s machines, environment and config now.${sells ? " The seat stays in the plan until its end date and can be reused." : ""}`}
+        description={
+          <>
+            {`${who} loses access to the team’s machines, environment and config now.${sells ? " The seat stays in the plan until its end date and can be reused." : ""}`}
+            {keyed.length > 0 && (
+              <>
+                {" "}
+                Their computer has the key to {keyed.map((each) => each.display_name).join(", ")}. You can{" "}
+                <GitHubTokensLink repository={keyed[0]}>replace it</GitHubTokensLink> on GitHub.
+              </>
+            )}
+          </>
+        }
         action="Remove"
         pending="Removing…"
         mutation={{
@@ -649,6 +628,7 @@ function InvitationsTable({
   const refresh = useRefreshTeam(team.team_id)
   const mailOff = useQuery(clientConfigQuery).data?.features.includes("mail") === false
   const [link, setLink] = useState<{ email: string; url: string }>()
+  const [revoking, setRevoking] = useState<string>()
   const revoke = useMutation({
     mutationFn: (id: string) => cancelInvitation(team, id),
     onSuccess: refresh,
@@ -704,7 +684,7 @@ function InvitationsTable({
             cell: (invitation) => (
               <>
                 <Button
-                  variant="ghost"
+                  variant="outline"
                   disabled={!teamLive.mail || resend.isPending}
                   title={
                     !teamLive.mail
@@ -717,19 +697,27 @@ function InvitationsTable({
                 >
                   {mailOff ? "New link" : "Resend"}
                 </Button>
-                <Button
-                  variant="ghost"
-                  disabled={revoke.isPending}
-                  onClick={() => revoke.mutate(invitation.invitation_id)}
-                >
+                <DangerButton disabled={revoke.isPending} onClick={() => setRevoking(invitation.invitation_id)}>
                   Revoke
-                </Button>
+                </DangerButton>
               </>
             ),
           },
         ]}
       />
       {link && <InvitationLinks made={[link]} onDone={() => setLink(undefined)} />}
+      <ConfirmAction
+        open={revoking !== undefined}
+        onOpenChange={(open) => !open && setRevoking(undefined)}
+        title="Revoke this invitation?"
+        description="Its link stops working."
+        action="Revoke"
+        pending="Revoking…"
+        mutation={{
+          mutationFn: () => cancelInvitation(team, revoking!),
+          onSuccess: refresh,
+        }}
+      />
     </>
   )
 }
@@ -807,6 +795,7 @@ function MachineRequests({ team, admin, me }: { team: Team; admin: boolean; me: 
                     Decline
                   </Button>
                   <Button
+                    variant="outline"
                     disabled={answer.isPending}
                     onClick={() => answer.mutate({ machineId: request.machine_id, action: "approve" })}
                   >

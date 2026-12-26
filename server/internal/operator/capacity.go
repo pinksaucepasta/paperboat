@@ -23,7 +23,6 @@ type NodeCapacity struct {
 	Kind                string        `json:"kind"` // edge, relay or server
 	State               string        `json:"state,omitempty"`
 	Region              string        `json:"region,omitempty"`
-	Site                string        `json:"site,omitempty"`
 	Version             string        `json:"version,omitempty"`
 	CPUPercent          *float64      `json:"cpu_percent,omitempty"`
 	CPUSustainedPercent *float64      `json:"cpu_sustained_percent,omitempty"`
@@ -128,7 +127,7 @@ func (s *Service) readCapacity(ctx context.Context, tx *db.Tx, after string, lim
  d AS (SELECT node_id,
    sum(bytes_in+bytes_out) FILTER (WHERE day=$1::date) AS today, sum(bytes_in+bytes_out) AS month
   FROM paperboat.node_capacity_daily WHERE day>=$2::date AND node_id IN (SELECT id FROM p) GROUP BY node_id)
- SELECT coalesce(n.id,c.node_id), coalesce(n.roles,'{}'), coalesce(c.role,''), coalesce(n.state,''), coalesce(n.region,''), coalesce(n.site,''),
+ SELECT coalesce(n.id,c.node_id), coalesce(n.roles,'{}'), coalesce(c.role,''), coalesce(n.state,''), coalesce(n.region,''),
    coalesce(c.version,''), c.cpu_percent, c.cpu_sustained_percent, c.rss_bytes, coalesce(c.connections, n.capacity_used),
    coalesce(d.today,0), coalesce(d.month,0), n.last_heartbeat_at, c.reported_at, (c.node_id IS NOT NULL)
  FROM paperboat.control_tunnel_nodes n
@@ -149,7 +148,7 @@ func (s *Service) readCapacity(ctx context.Context, tx *db.Tx, after string, lim
 		var today, month int64
 		var heartbeat, reported sql.NullTime
 		var reports bool
-		if err := rows.Scan(&v.ID, &roles, &role, &v.State, &v.Region, &v.Site, &v.Version, &cpu, &sustained, &rss, &connections, &today, &month, &heartbeat, &reported, &reports); err != nil {
+		if err := rows.Scan(&v.ID, &roles, &role, &v.State, &v.Region, &v.Version, &cpu, &sustained, &rss, &connections, &today, &month, &heartbeat, &reported, &reports); err != nil {
 			return page, err
 		}
 		v.Kind = role

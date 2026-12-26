@@ -1,5 +1,6 @@
 "use client"
 
+import { slug } from "@/lib/format"
 import { EnvelopeSimpleIcon, MinusIcon, PlusIcon, UsersThreeIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -169,6 +170,7 @@ function Teams() {
               Share machines, ENV and config with your team{sells && ", with roles and seats billed together"}.
             </p>
             <Button size="lg" onClick={() => setCreating(true)}>
+              <PlusIcon data-icon="inline-start" />
               Create team
             </Button>
           </div>
@@ -241,7 +243,7 @@ function InvitationCard({ id, team, role, expires }: { id: string; team: string;
       <Button variant="outline" size="lg" disabled={answer.isPending} onClick={() => answer.mutate("decline")}>
         Decline
       </Button>
-      <Button size="lg" disabled={answer.isPending} onClick={() => answer.mutate("accept")}>
+      <Button variant="outline" size="lg" disabled={answer.isPending} onClick={() => answer.mutate("accept")}>
         Join team
       </Button>
     </div>
@@ -255,16 +257,19 @@ function CreateTeamDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
         <DialogHeader>
           <DialogTitle>Create team</DialogTitle>
         </DialogHeader>
-        {open && <CreateTeamForm />}
+        {open && <CreateTeamForm onCancel={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
   )
 }
 
-/** Creating a team is paying first (NOTES.md "Teams"); on a server that sells no plans it takes just its ID. */
-function CreateTeamForm() {
+/** Creating a team is paying first (NOTES.md "Teams"); on a server that sells no plans it takes just its name and ID. */
+function CreateTeamForm({ onCancel }: { onCancel: () => void }) {
   const queryClient = useQueryClient()
-  const [id, setId] = useShellState("team/team-page.tsx:id", "")
+  const [name, setName] = useShellState("team/team-page.tsx:name", "")
+  const [ownId, setOwnId] = useShellState<string | null>("team/team-page.tsx:id", null)
+  // The ID follows the name until somebody writes their own.
+  const id = ownId ?? slug(name).slice(0, 63).replace(/-+$/, "")
   const [seats, setSeats] = useShellState("team/team-page.tsx:seats", 1)
   const [period, setPeriod] = useShellState<"month" | "year">("team/team-page.tsx:period", "month")
   const terms = usePurchaseTerms()
@@ -273,12 +278,12 @@ function CreateTeamForm() {
   const workspace = useWorkspace()
   const products = useApiQuery({ ...billingProductsQuery(workspace), enabled: paid && Boolean(workspace) })
   // One operation per distinct order: changing the team, seats or interval is a new order.
-  const key = useMemo(() => idempotencyKey(), [id, seats, period, terms]) // eslint-disable-line react-hooks/exhaustive-deps
-  const valid = teamIdPattern.test(id)
+  const key = useMemo(() => idempotencyKey(), [id, name, seats, period, terms]) // eslint-disable-line react-hooks/exhaustive-deps
+  const valid = teamIdPattern.test(id) && id !== "personal" && name.trim() !== ""
   const create = useMutation({
     mutationFn: async () => {
-      if (paid) return window.location.assign(await createPaidTeam(id, seats, period, key, terms!))
-      const team = await createTeam(id)
+      if (paid) return window.location.assign(await createPaidTeam(id, name.trim(), seats, period, key, terms!))
+      const team = await createTeam(id, name.trim())
       await queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
       setWorkspace(team.team_id)
     },
@@ -292,18 +297,29 @@ function CreateTeamForm() {
       }}
     >
       <Field className="gap-1.5">
+        <FieldLabel htmlFor="team-name">Name</FieldLabel>
+        <Input
+          id="team-name"
+          autoFocus
+          placeholder="Acme Inc"
+          maxLength={63}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          autoComplete="off"
+        />
+      </Field>
+      <Field className="gap-1.5">
         <FieldLabel htmlFor="team-id">Team ID</FieldLabel>
         <Input
           id="team-id"
-          autoFocus
-          placeholder="acme"
+          placeholder="acme-inc"
           value={id}
-          onChange={(event) => setId(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))}
+          onChange={(event) => setOwnId(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))}
           autoComplete="off"
           spellCheck={false}
         />
         <span className="text-xs text-muted-foreground">
-          Lowercase letters, numbers and dashes. It can&apos;t change later.
+          Used in commands and links. No other team has the same ID, and it can&apos;t change later.
         </span>
       </Field>
       {sells && (
@@ -357,6 +373,9 @@ function CreateTeamForm() {
         </p>
       )}
       <DialogFooter>
+        <Button type="button" size="lg" variant="outline" disabled={create.isPending} onClick={onCancel}>
+          Cancel
+        </Button>
         <Button type="submit" size="lg" disabled={!valid || (paid && !terms) || create.isPending}>
           {create.isPending ? "Creating…" : paid ? "Continue to payment" : "Create team"}
         </Button>

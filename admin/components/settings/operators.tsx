@@ -1,6 +1,6 @@
 "use client"
 
-import { LinkIcon } from "@phosphor-icons/react"
+import { LinkIcon, PlusIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { CursorTable } from "@/components/cursor-table"
@@ -35,16 +35,22 @@ const linkOf = (email: string, token: string) =>
 /** Invite an operator, or give one who has not signed in yet (`again`) a new link. */
 function InviteDialog({ again, ...control }: { again?: Operator } & DialogControl) {
   const [email, setEmail] = useState(again?.email ?? "")
-  const [role, setRole] = useState<string>(again?.role ?? "support")
+  const own = useFeature("own_accounts")
+  // Whoever runs their own server has admins and nobody else in here.
+  const [role, setRole] = useState<string>(again?.role ?? (own ? "admin" : "support"))
   const to = email.trim()
-  const sells = useFeature("billing")
   return (
     <ActionDialog<{ setup_token?: string }>
       {...control}
-      title={again ? `New link for ${again.email}` : "Invite an operator"}
-      description={`You get a link for them. It works once, for 3 days.${again ? " The old one stops working." : ""}`}
+      title={own ? "Add an admin" : again ? `New link for ${again.email}` : "Invite an operator"}
+      description={
+        own
+          ? "Somebody with an account on this server. They sign in to this panel with it and can do everything here."
+          : `You get a link for them. It works once, for 3 days.${again ? " The old one stops working." : ""}`
+      }
       target="operators"
-      submitLabel="Make the link"
+      submitLabel={own ? "Add" : "Make the link"}
+      pendingLabel={own ? "Adding…" : "Making the link…"}
       valid={/^[^@\s]+@[^@\s]+$/.test(to)}
       run={(h) => operatorAction("POST", "/v1/admin/operators", h, { email: to, role })}
       secrets={(r) => (r.setup_token ? [{ label: `Link for ${to}`, value: linkOf(to, r.setup_token) }] : [])}
@@ -52,14 +58,14 @@ function InviteDialog({ again, ...control }: { again?: Operator } & DialogContro
       {!again && (
         <>
           <TextField label="Email" type="email" value={email} onChange={setEmail} autoComplete="off" />
-          <ChoiceField
-            label="Role"
-            value={role}
-            onChange={setRole}
-            options={Object.entries(roles)
-              .filter(([value]) => value !== "billing" || sells)
-              .map(([value, r]) => ({ value, ...r }))}
-          />
+          {!own && (
+            <ChoiceField
+              label="Role"
+              value={role}
+              onChange={setRole}
+              options={Object.entries(roles).map(([value, r]) => ({ value, ...r }))}
+            />
+          )}
         </>
       )}
     </ActionDialog>
@@ -79,6 +85,7 @@ function EndSessionsDialog({ operator: o, ...control }: { operator: Operator } &
       destructive
       reason
       submitLabel="Sign out"
+      pendingLabel="Signing out…"
       run={(h) => operatorAction("POST", pathOf(o, "sessions/revoke"), h, { session_id: session })}
     >
       {sessions.isError ? (
@@ -116,6 +123,7 @@ function actionsFor(o: Operator, mine: boolean): RowAction[] {
             description="They can sign in again."
             target={o.id}
             submitLabel="Let in"
+            pendingLabel="Letting in…"
             run={(h) => operatorAction("POST", pathOf(o, "enable"), h, {})}
           />
         ),
@@ -159,6 +167,7 @@ function actionsFor(o: Operator, mine: boolean): RowAction[] {
                 reason
                 confirmName={o.email}
                 submitLabel="Reset"
+                pendingLabel="Resetting…"
                 run={(h) => operatorAction("POST", pathOf(o, "mfa-reset"), h, {})}
               />
             ),
@@ -179,6 +188,7 @@ function actionsFor(o: Operator, mine: boolean): RowAction[] {
           reason
           confirmName={o.email}
           submitLabel="Shut out"
+          pendingLabel="Shutting out…"
           run={(h) => operatorAction("POST", pathOf(o, "disable"), h, {})}
         />
       ),
@@ -189,13 +199,15 @@ function actionsFor(o: Operator, mine: boolean): RowAction[] {
 /** Who works in this panel. */
 export function Operators() {
   const me = useOperator()
+  const own = useFeature("own_accounts")
   const [inviting, setInviting] = useState(false)
   const list = useCursorList<Data<"/v1/admin/operators">>("/v1/admin/operators")
   return (
     <div className="flex flex-col gap-3">
       <ListToolbar>
         <Button size="lg" onClick={() => setInviting(true)}>
-          Invite operator
+          <PlusIcon data-icon="inline-start" />
+          {own ? "Add admin" : "Invite operator"}
         </Button>
       </ListToolbar>
       <CursorTable
@@ -229,7 +241,7 @@ export function Operators() {
             ),
           },
           { header: "Email", className: "hidden w-64 lg:table-cell", cell: (o) => o.email },
-          { header: "Role", className: "w-32", cell: (o) => roles[o.role].label },
+          ...(own ? [] : [{ header: "Role", className: "w-32", cell: (o: Operator) => roles[o.role].label }]),
           {
             header: "Signed in",
             className: "hidden w-32 md:table-cell",

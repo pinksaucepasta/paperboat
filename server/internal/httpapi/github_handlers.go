@@ -90,7 +90,7 @@ func githubOAuthCallback(authService *auth.Service, service *pbgithub.Service) h
 			return
 		}
 		if err := authService.ValidateOAuthState(r, body.State); err != nil {
-			writeError(w, r, http.StatusForbidden, "oauth_state_failed", "OAuth state validation failed.")
+			writeError(w, r, http.StatusForbidden, "oauth_state_failed", "This sign-in expired or didn’t start in this browser. Start signing in again.")
 			return
 		}
 		if body.RedirectURI == "" {
@@ -155,6 +155,61 @@ func gitHubReturnTo(r *http.Request) string {
 		return ""
 	}
 	return path
+}
+
+// githubConnectToken connects the GitHub account a pasted access token belongs to, on a server without a GitHub app. The
+// token is never answered, logged or put in an error.
+func githubConnectToken(service *pbgithub.Service) http.HandlerFunc {
+	type request struct {
+		Token string `json:"token"`
+		// LinkID and LinkToken answer pb's request, from its console link.
+		LinkID    string `json:"link_id"`
+		LinkToken string `json:"link_token"`
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		noStore(w)
+		p, ok := principalFromContext(r.Context())
+		if !ok {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
+			return
+		}
+		var body request
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil || body.Token == "" {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Request body must carry the access token.")
+			return
+		}
+		connection, err := service.ConnectToken(r.Context(), p.User.ID, body.Token, pbgithub.NativeLinkProof{ID: body.LinkID, Token: body.LinkToken})
+		switch {
+		case err == nil:
+			writeJSON(w, http.StatusOK, SuccessResponse{Data: connection})
+		case errors.Is(err, pbgithub.ErrClientNotConfigured):
+			NotOnThisServer(w, r)
+		case writeGitHubTokenRefusal(w, r, err, "Read and write"):
+		case expectedHTTPErrorOnly(err, pbgithub.ErrIdentityLinkedToAnotherUser):
+			writeGitHubOAuthFailure(w, r, err)
+		case errors.Is(err, pbgithub.ErrNativeLink), errors.Is(err, pbgithub.ErrNativeLinkOtherAccount), errors.Is(err, pbgithub.ErrNativeLinkExpired), errors.Is(err, pbgithub.ErrNativeLinkUsed):
+			writeNativeLinkFailure(w, r, err)
+		default:
+			writeError(w, r, http.StatusServiceUnavailable, "github_unavailable", "GitHub could not be asked. Try again in a moment.", err)
+		}
+	}
+}
+
+// writeGitHubTokenRefusal answers what is wrong with a pasted access token, a person's or a team's. It names the settings on
+// GitHub's page, for when that page does not come filled in; contents is the permission this token needs.
+func writeGitHubTokenRefusal(w http.ResponseWriter, r *http.Request, err error, contents string) bool {
+	settings := "set Repository access to Only select repositories with your private config repository, and the Contents permission to " + contents + "."
+	switch {
+	case errors.Is(err, pbgithub.ErrTokenClassic):
+		writeError(w, r, http.StatusBadRequest, "github_token_classic", "This is a classic token, which reaches everything in your GitHub account. Make a fine-grained token on GitHub: "+settings)
+	case errors.Is(err, pbgithub.ErrTokenRefused):
+		writeError(w, r, http.StatusBadRequest, "github_token_refused", "GitHub does not accept this token. Copy the whole token, which starts with github_pat_, or make a new one: "+settings)
+	case errors.Is(err, pbgithub.ErrTokenNoRepositories):
+		writeError(w, r, http.StatusBadRequest, "github_token_no_repositories", "This token reaches no private repository. On GitHub, "+settings+" An organization may have to approve the token first.")
+	default:
+		return false
+	}
+	return true
 }
 
 // githubDisconnect forgets one of the person's GitHub accounts. The OAuth grant itself stays listed in that account's

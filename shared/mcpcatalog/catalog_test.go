@@ -13,7 +13,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
@@ -112,66 +111,29 @@ func TestEveryToolIsWellFormed(t *testing.T) {
 	t.Logf("%d tools, %d bytes", len(seen), total)
 }
 
-// A call that lets more people in, or loses something for good, is never run without the person's approval.
-func TestCallsThatNeedApproval(t *testing.T) {
-	for _, c := range []struct {
-		tool, arguments string
-		asks            bool
-	}{
-		{"machine_update", `{"machine":"a","keep_awake":true}`, false},
-		{"machine_update", `{"machine":"a","offer_exit_node":false}`, false},
-		{"machine_update", `{"machine":"a","offer_exit_node":true}`, true},
-		{"machine_update", `{"machine":"a","name":"b"}`, true},
-		{"machine_revoke", `{"machine":"a"}`, true},
-		{"session_close", `{"machine":"a","session":"s"}`, true},
-		{"tunnel_create", `{"machine":"a","name":"n","target":"80"}`, false},
-		{"tunnel_create", `{"machine":"a","name":"n","target":"80","access":"private"}`, false},
-		{"tunnel_create", `{"machine":"a","name":"n","target":"80","access":"team"}`, true},
-		{"tunnel_create", `{"machine":"a","name":"n","target":"80","access":"public"}`, true},
-		{"tunnel_update", `{"tunnel":"a","state":"paused"}`, false},
-		{"tunnel_update", `{"tunnel":"a","state":"active"}`, true},
-		{"tunnel_update", `{"tunnel":"a","expires_in":"24h"}`, true},
-		{"tunnel_update", `{"tunnel":"a","name":"b"}`, true},
-		{"tunnel_delete", `{"tunnel":"a"}`, true},
-		{"access_set", `{"link":"a","access":"private"}`, false},
-		{"access_set", `{"link":"a","remove_people":["a@example.test"]}`, false},
-		{"access_set", `{"link":"a","access":"team"}`, true},
-		{"access_set", `{"link":"a","access":"public"}`, true},
-		{"access_set", `{"link":"a","access":"private","add_people":["a@example.test"]}`, true},
-		{"access_key_delete", `{"link":"a","key":"hook"}`, true},
-		{"service_publish", `{"machine":"a","target":"80","name":"n"}`, true},
-		{"team_invite", `{"team":"t","email":"a@example.test"}`, true},
-	} {
-		tool := tool(t, c.tool)
-		args, err := tool.Arguments(json.RawMessage(c.arguments))
-		if err != nil {
-			t.Fatalf("%s %s: %v", c.tool, c.arguments, err)
+// The AI app asks the person by these hints, so what opens or loses something says so; the toolsets are what the person
+// ticks (console/lib/mcp-agents.ts).
+func TestHintsAndToolsets(t *testing.T) {
+	var loses, opens []string
+	for _, tool := range Shared() {
+		if listed := tool.MCP().Annotations; *listed.DestructiveHint {
+			loses = append(loses, tool.Name)
+		} else if *listed.OpenWorldHint {
+			opens = append(opens, tool.Name)
 		}
-		f := &fakeAPI{}
-		if why := tool.Ask(t.Context(), &Caller{API: f.call, Workspace: "personal"}, args); (why != "") != c.asks {
-			t.Errorf("%s %s asks %q, want asking %v", c.tool, c.arguments, why, c.asks)
-		}
-		if !c.asks && len(f.got) > 0 {
-			t.Errorf("%s %s looked up names without asking", c.tool, c.arguments)
-		}
+	}
+	if want := []string{"machine_revoke", "session_close", "tunnel_delete", "access_key_delete", "access_set", "service_unpublish"}; !slices.Equal(loses, want) {
+		t.Errorf("destructive: %v", loses)
+	}
+	if want := []string{"machine_update", "tunnel_create", "tunnel_update", "service_publish", "team_invite"}; !slices.Equal(opens, want) {
+		t.Errorf("open world: %v", opens)
+	}
+	if want := []string{"overview", "machines", "tunnels", "network", "team", "policy", "account"}; !slices.Equal(Toolsets(Shared()), want) {
+		t.Errorf("toolsets: %v", Toolsets(Shared()))
 	}
 }
 
-// The person approves what is written, not a look-alike of it.
-func TestQuestionsShowWhatIsStored(t *testing.T) {
-	for _, c := range []struct{ tool, arguments, shows string }{
-		{"machine_update", `{"machine":"a","name":"p\u0430yroll"}`, `to "` + machinename.Sanitize("p\u0430yroll") + `".`},
-		{"access_set", `{"link":"a","add_people":["*@\u0435xample.test"]}`, "*@xn--"},
-	} {
-		tool := tool(t, c.tool)
-		args, err := tool.Arguments(json.RawMessage(c.arguments))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if why := tool.Ask(t.Context(), &Caller{API: (&fakeAPI{}).call, Workspace: "personal"}, args); !strings.Contains(why, c.shows) {
-			t.Errorf("%s asks %q, want %q in it", c.tool, why, c.shows)
-		}
-	}
+func TestOpenSession(t *testing.T) {
 	twins := []row{{"id": "s1", "name": "main"}, {"id": "s2", "name": "Main"}, {"id": "main", "name": "x"}}
 	if got, err := openSession(twins, "main"); err != nil || got["id"] != "main" {
 		t.Errorf("an ID loses to a name: %v %v", got, err)
@@ -189,11 +151,6 @@ func TestArgumentsAreChecked(t *testing.T) {
 		if _, err := tool(t, "machine_list").Arguments(json.RawMessage(arguments)); (err == nil) != ok {
 			t.Errorf("machine_list %s: %v", arguments, err)
 		}
-	}
-	a, _ := tool(t, "tunnel_create").Arguments(json.RawMessage(`{"name":"n","machine":"m","target":"80"}`))
-	b, _ := tool(t, "tunnel_create").Arguments(json.RawMessage(` {"target":"80", "machine":"m","name":"n","access":null}`))
-	if string(a) != string(b) {
-		t.Errorf("equal calls have different bytes, so an approval would not match: %s %s", a, b)
 	}
 }
 
@@ -287,8 +244,7 @@ func TestTunnelCreateOffersEveryKind(t *testing.T) {
 	}
 }
 
-// A temporary tunnel is stopped without a question, also when its machine reported on it meanwhile; a lasting one is
-// asked about and deleted once.
+// A temporary tunnel is stopped also when its machine reported on it meanwhile; a lasting one is deleted once.
 func TestTunnelDeleteKnowsATemporaryOne(t *testing.T) {
 	temporary := row{"id": "tunnel_1", "name": "calm-sea", "etag": `"1"`, "lease": row{"state": "ready"}}
 	lasting := row{"id": "tunnel_2", "name": "web", "etag": `"1"`}
@@ -304,16 +260,6 @@ func TestTunnelDeleteKnowsATemporaryOne(t *testing.T) {
 		},
 		"DELETE /tunnels/tunnel_2": conflict,
 	}}
-	ask := func(name string) string {
-		args, err := tool(t, "tunnel_delete").Arguments(json.RawMessage(`{"tunnel":"` + name + `"}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return tool(t, "tunnel_delete").Ask(t.Context(), &Caller{API: f.call, Workspace: "personal"}, args)
-	}
-	if temporary, lasting := ask("calm-sea"), ask("web"); temporary != "" || lasting == "" {
-		t.Errorf("asked %q and %q", temporary, lasting)
-	}
 	if out, err := run(t, f, "tunnel_delete", `{"tunnel":"calm-sea"}`); err != nil || !strings.Contains(out, `"stopped"`) || len(f.writes()) != 2 {
 		t.Errorf("%s %v, wrote %v", out, err, f.writes())
 	}
@@ -549,6 +495,15 @@ func TestSessionListSaysWhatRunsOnlyOnThePersonsComputer(t *testing.T) {
 	for _, want := range []string{"Fixing auth", "claude", "/srv", "attached_count"} {
 		if !strings.Contains(local, want) {
 			t.Errorf("pb mcp left out %q: %s", want, local)
+		}
+	}
+}
+
+func TestTunnelRowOffersFreeOnlyToAWebTunnelItsPlanPaused(t *testing.T) {
+	for protocol, offered := range map[string]bool{"http": true, "udp": false} {
+		because, _ := tunnelRow(row{"paused_by_plan": true, "protocols": []any{"http", protocol}})["paused_because"].(string)
+		if !strings.Contains(because, "after an upgrade") || strings.Contains(because, "another web tunnel") != offered {
+			t.Errorf("%s: %q", protocol, because)
 		}
 	}
 }

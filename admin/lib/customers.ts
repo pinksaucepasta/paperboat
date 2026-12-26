@@ -57,7 +57,7 @@ export const mails = {
   blocked: (address: string, reason: string) => ({
     subject: `Paperboat: ${address} was disabled`,
     paragraphs: [
-      `Paperboat disabled ${address} because it violated Paperboat's acceptable use policy. Visitors now see a notice instead of your app, and the address stays disabled.`,
+      `This address was disabled because it broke the acceptable use policy. Visitors now see a notice instead of your app.`,
       `Reason: ${reason}`,
     ],
   }),

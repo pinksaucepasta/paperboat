@@ -126,7 +126,8 @@
     )
     pass(
       "the drawer offers Copy JSON, events like this and connections",
-      ["Copy JSON", "Show events like this", "Show connections"].every((label) => body.includes(label)),
+      ["Show events like this", "Show connections"].every((label) => body.includes(label)) &&
+        Boolean(drawer.querySelector('[aria-label="Copy JSON"]')),
     )
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
     const closed = await until(() => (document.querySelector("[data-log-drawer]") ? null : true))

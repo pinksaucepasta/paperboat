@@ -30,7 +30,7 @@ const oldEventsSQL = `WITH events AS (SELECT * FROM audit_reference WHERE activi
   AND ($3::bigint=0 OR cursor_sequence<$3)
   AND ($4='' OR activity_machine_id=$4)
   AND ($5='' OR ($5='other')<>(event_type=ANY($14::text[])))
-  AND ($6='' OR strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||CASE WHEN actor_type='admin' THEN 'Paperboat' ELSE coalesce(actor_email,'') END),lower($6))>0)
+  AND ($6='' OR event_type=ANY($15::text[]) OR strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||CASE WHEN actor_type='admin' THEN 'Paperboat' ELSE coalesce(actor_email,'') END),lower($6))>0)
   AND ($7='' OR actor_type<>'admin' AND (actor_user_id=$7 OR lower(actor_email)=lower($7) OR actor_token_id=$7))
   AND ($8='' OR EXISTS(SELECT 1 FROM unnest(string_to_array($8,',')) a WHERE event_type=a OR starts_with(event_type,a||'.')))
   AND ($9='' OR resource_id=$9 OR activity_machine_id=$9 OR actor_type<>'admin' AND EXISTS(SELECT 1 FROM jsonb_array_elements(targets) t WHERE t->>'id'=$9))
@@ -104,7 +104,7 @@ func (f *packedFixture) old(ws string, retention time.Duration, before int64, q 
 		}
 		return t
 	}
-	return f.oldRows(ws, oldEventsSQL, ws, retention.Seconds(), before, q.MachineID, q.Area, q.Search, q.Actor, q.Action, q.Target, q.Result, when(q.Since), when(q.Until), limit, types)
+	return f.oldRows(ws, oldEventsSQL, ws, retention.Seconds(), before, q.MachineID, q.Area, q.Search, q.Actor, q.Action, q.Target, q.Result, when(q.Since), when(q.Until), limit, types, append([]string{}, audit.TypesSaying(q.Search)...))
 }
 
 func (f *packedFixture) oldRows(ws, query string, args ...any) []Event {

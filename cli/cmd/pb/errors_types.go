@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
+	"github.com/pinksaucepasta/paperboat/shared/cliusage"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/spf13/cobra"
 )
@@ -47,7 +48,7 @@ type execCommandFailure struct {
 }
 
 func (execCommandFailure) Error() string {
-	return "Remote execution did not finish. Check the machine connection and retry; the remote outcome may be unknown."
+	return "The command on the machine did not finish, so it may or may not have run. Check the machine with `pb status` before trying again."
 }
 
 func (e execCommandFailure) Unwrap() error { return e.cause }
@@ -289,28 +290,6 @@ func commandExample(command *cobra.Command) string {
 	return fmt.Sprintf(" Run `%s --help` for its form.", path)
 }
 
-var (
-	cobraUnknownFlag      = lazyre.New(`^unknown flag: --([a-z][a-z0-9-]{0,39})$`)
-	cobraUnknownShorthand = lazyre.New(`^unknown shorthand flag: '([A-Za-z0-9])' in -`)
-	cobraNeedsValue       = lazyre.New(`^flag needs an argument: (?:(--[A-Za-z0-9][A-Za-z0-9_-]*)|'([A-Za-z0-9])' in -)`)
-	cobraInvalidValue     = lazyre.New(`^invalid argument ".*" for "(?:-[A-Za-z0-9], )?(--[A-Za-z0-9][A-Za-z0-9_-]*)" flag`)
-	// A subcommand or flag name is a short lowercase word: tokens (pbat_…, pbr_…), keys and mixed-case or long values
-	// never match.
-	cobraUnknownCommand = lazyre.New(`^unknown command "([a-z][a-z0-9-]{0,23})" for "`)
-)
-
-// subcommandLike reports whether word can be echoed as a mistyped subcommand or flag name: also at most 5 digits, so
-// a short numeric or hex secret pasted there is not.
-func subcommandLike(word string) bool {
-	digits := 0
-	for _, r := range word {
-		if r >= '0' && r <= '9' {
-			digits++
-		}
-	}
-	return digits <= 5
-}
-
 // commandInvocationError is invocationError that names what failed (P-04): an unknown flag, a flag missing its value
 // or holding an invalid one (the flag's name only, never the value), or an unknown subcommand word of a command group.
 // A positional argument of a command that takes none is not echoed: it may be a value, such as a pasted token.
@@ -321,35 +300,16 @@ func commandInvocationError(command *cobra.Command, err error) error {
 	if public := (usageError{}); errors.As(err, &public) || command == nil {
 		return invocationError(err)
 	}
-	path := command.CommandPath()
-	help := fmt.Sprintf("Run `%s --help` to list them.", path)
-	first, _, _ := strings.Cut(err.Error(), "\n")
-	var message string
-	if match := cobraUnknownFlag.FindStringSubmatch(first); match != nil && subcommandLike(match[1]) {
-		message = fmt.Sprintf("--%s is not a flag of %s. %s", match[1], path, help)
-	} else if match := cobraUnknownShorthand.FindStringSubmatch(first); match != nil {
-		message = fmt.Sprintf("-%s is not a flag of %s. %s", match[1], path, help)
-	} else if match := cobraNeedsValue.FindStringSubmatch(first); match != nil {
-		flag := match[1]
-		if flag == "" {
-			flag = "-" + match[2]
-		}
-		message = fmt.Sprintf("%s needs a value. Run `%s --help` for its form.", flag, path)
-	} else if match := cobraInvalidValue.FindStringSubmatch(first); match != nil {
-		message = fmt.Sprintf("The value of %s is not valid. Run `%s --help` for its form.", match[1], path)
-	} else if match := cobraUnknownCommand.FindStringSubmatch(first); match != nil && command.HasAvailableSubCommands() && subcommandLike(match[1]) {
-		message = fmt.Sprintf("%s is not a command of %s. Run `%s --help` to list them.", match[1], path, path)
+	if message, ok := cliusage.Message(command.CommandPath(), command.HasAvailableSubCommands(), err); ok {
+		return usageError{err: err, publicMessage: message}
 	}
-	if message == "" {
-		return invocationError(err)
-	}
-	return usageError{err: err, publicMessage: message}
+	return invocationError(err)
 }
 
 func terminalArgs(minimum int) cobra.PositionalArgs {
 	return func(_ *cobra.Command, values []string) error {
 		if len(values) < minimum || len(values) > 2 {
-			return fmt.Errorf("accepts between %d and 2 arg(s), received %d", minimum, len(values))
+			return fmt.Errorf("Expected between %d and 2 arguments, got %d.", minimum, len(values))
 		}
 		if len(values) == 2 && values[1] != "new" {
 			return fmt.Errorf("second argument must be `new`")

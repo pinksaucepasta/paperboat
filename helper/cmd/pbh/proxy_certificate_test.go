@@ -45,7 +45,7 @@ func TestTheServiceAsksForTheProxysCertificate(t *testing.T) {
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := containers.JoinInstallation(t.Context(), dir, containers.Machine{ServerURL: server.URL, ControlCA: ca}, "pbm_1", "a", "203.0.113.7", "1"); err != nil {
+	if _, err := containers.JoinInstallation(t.Context(), dir, containers.Machine{ServerURL: server.URL, ControlCA: ca}, "pbm_1", "a", "203.0.113.7", "1", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := containers.SaveServerConfig(dir, containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME, OverDNS: true,

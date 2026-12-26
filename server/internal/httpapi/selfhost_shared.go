@@ -20,14 +20,19 @@ func (h *SelfhostHandlers) registerShared(mux *http.ServeMux, write func(http.Ha
 		if err := selfhostBody(w, r, &in); err != nil {
 			return nil, err
 		}
-		return h.Service.InspectShareCode(r.Context(), actor, scope, in.Code)
+		return struct{}{}, h.Service.InspectShareCode(r.Context(), actor, scope, in.Code)
 	})))
 	mux.Handle("POST /v1/selfhost/shared-servers", write(h.serverRoute(201, func(w http.ResponseWriter, r *http.Request, actor string, scope selfhost.Scope) (any, error) {
-		var in code
+		var in struct {
+			code
+			Region string `json:"region"`
+			NodeID string `json:"node_id"`
+			Name   string `json:"name"`
+		}
 		if err := selfhostBody(w, r, &in); err != nil {
 			return nil, err
 		}
-		v, err := h.Service.AddSharedServer(r.Context(), actor, scope, in.Code)
+		v, err := h.Service.AddSharedServer(r.Context(), actor, scope, in.Code, in.Region, in.NodeID, in.Name)
 		return h.markServer(r, v), err
 	})))
 }

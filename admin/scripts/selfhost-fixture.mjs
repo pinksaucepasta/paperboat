@@ -63,9 +63,13 @@ export const selfhostReads = {
   },
   "/v1/admin/settings/sign-in": { rules, your_address: "203.0.113.24", mail: true, password_only: 3 },
   "/v1/admin/settings/sign-in/providers": [provider],
+  "/v1/admin/settings/github": { source: "none", people: 3, teams: 1 },
   "/v1/admin/settings/file": {
     settings: [
       { name: "PAPERBOAT_DOMAIN", value: "boat.example.test", secret: false },
+      { name: "PAPERBOAT_REGION_NAME", value: "Mumbai", secret: false },
+      { name: "PAPERBOAT_REGION_ID", value: "mumbai", secret: false },
+      { name: "PAPERBOAT_NODE_ID", value: "mumbai-1", secret: false },
       { name: "PAPERBOAT_DNS_PROVIDER", value: "cloudflare", secret: false },
       { name: "PAPERBOAT_DNS_CLOUDFLARE_TOKEN", secret: true },
       { name: "PAPERBOAT_BACKUP_SCHEDULE", value: "0 1 * * *", secret: false },
@@ -133,9 +137,9 @@ export const selfhostReads = {
       },
       {
         problem_id: "p2",
-        title: "Mumbai is one version behind",
-        detail: "Update it before the next release.",
-        link: "/releases",
+        title: "Version 2027.01.06 is available",
+        detail: "Automatic updates are off. Open Settings, Updates to install it.",
+        link: "/settings?tab=updates",
         level: "later",
         since: ago(hour),
       },

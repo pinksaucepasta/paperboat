@@ -146,7 +146,7 @@ func DelegatedChallengeTarget(domainID, accountID, tunnelID, challengeReference,
 }
 
 // WorkspaceChallengeTarget is the server-owned name a workspace domain's
-// _acme-challenge CNAME points at. Only whoever controls the domain's DNS can
+// _acme-challenge CNAME points at. Only whoever controls the domain’s DNS can
 // create that CNAME, so its presence is also the domain's ownership proof. It
 // depends only on the workspace (scopeKey) and the hostname, so removing and
 // adding the domain again keeps the DNS record valid, and another workspace

@@ -30,7 +30,14 @@ export function useProblems() {
   return useApiQuery<Problems>(["problems"], useCan("operate") && watched ? "/status/problems" : null, 60_000)
 }
 
-export type OpenProblem = { key: string; title: string; detail: string; level: Problem["level"]; since: number }
+export type OpenProblem = {
+  key: string
+  title: string
+  detail: string
+  link?: string
+  level: Problem["level"]
+  since: number
+}
 
 /** What is open now, newest first: from the status service where one watches the server, else the server's own list. */
 export function useOpenProblems() {
@@ -58,6 +65,7 @@ export function useOpenProblems() {
         key: p.problem_id,
         title: p.title,
         detail: p.detail,
+        link: p.link,
         level: p.level,
         since: Date.parse(p.since),
       }))

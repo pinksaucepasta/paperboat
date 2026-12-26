@@ -326,6 +326,11 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 	if err = rows.Err(); err != nil {
 		return err
 	}
+	if w.TeamID == "" {
+		if err = policyAppsTx(ctx, tx, w.Owner, inv); err != nil {
+			return err
+		}
+	}
 	// Services published on those machines, for service: rules (a name list per machine: scope machine only).
 	if w.TeamID != "" {
 		rows, err = tx.Query(ctx, `SELECT n.id,n.name,n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id
@@ -383,6 +388,24 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 			return err
 		}
 		inv.Resources = append(inv.Resources, r)
+	}
+	return rows.Err()
+}
+
+// policyAppsTx adds the account's signed-in apps, those its machine list shows: they can be tagged.
+func policyAppsTx(ctx context.Context, tx *db.Tx, owner string, inv *policy.Inventory) error {
+	rows, err := tx.Query(ctx, `SELECT p.id,p.name FROM phones p JOIN cli_client_sessions s ON s.id=p.session_id AND s.user_id=p.user_id
+	 WHERE p.user_id=$1 AND s.device_type='app' AND s.state='active' AND s.revoked_at IS NULL ORDER BY p.id`, owner)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		a := policy.Machine{PersonalOwner: owner}
+		if err := rows.Scan(&a.ID, &a.Alias); err != nil {
+			return err
+		}
+		inv.Apps = append(inv.Apps, a)
 	}
 	return rows.Err()
 }
@@ -648,13 +671,13 @@ func changeCounts(changes []policy.Change, others map[string]int) (gained, lost 
 	return gained, lost
 }
 
-// recordingEntitlementTx refuses allow rules for session recordings in a team without the Teams plan (a system
+// recordingEntitlementTx refuses allow rules for session recordings in a team without the Team plan (a system
 // rewrite after a downgrade keeps them; machines then record nothing, shared/recording Policy.Enabled).
 func recordingEntitlementTx(ctx context.Context, tx *db.Tx, team string, next policy.Compiled) (policy.Errors, error) {
 	var errs policy.Errors
 	for _, r := range next.Store().Rows {
 		if !r.Deny && slices.Contains(policy.RecordingActions, r.Action) {
-			errs = append(errs, policy.Error{Path: fmt.Sprintf("/rules/%d", r.Rule), Code: "team_plan_required", Message: "session recordings (record, recording_view) are part of the Teams plan"})
+			errs = append(errs, policy.Error{Path: fmt.Sprintf("/rules/%d", r.Rule), Code: "team_plan_required", Message: "session recordings (record, recording_view) are part of the Team plan"})
 			break
 		}
 	}
@@ -730,5 +753,10 @@ func publishTagChangesTx(ctx context.Context, tx *db.Tx, policyID int64, before 
 	for m := range changed {
 		machines = append(machines, m)
 	}
-	return machineevents.PublishAudience(ctx, tx, machines, machineevents.TopicInventory)
+	if err := machineevents.PublishAudience(ctx, tx, machines, machineevents.TopicInventory); err != nil {
+		return err
+	}
+	// An app is in no machine audience; only its own account lists it.
+	_, err = tx.Exec(ctx, `SELECT paperboat.publish_account_topic(ARRAY(SELECT DISTINCT user_id FROM phones WHERE id=ANY($1::text[])),$2)`, machines, machineevents.TopicInventory)
+	return err
 }

@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,24 +60,36 @@ func TestMistypedCommandLineIsAUsageError(t *testing.T) {
 	for _, args := range cases {
 		name := strings.Join(args[:len(args)-1], " ")
 		code, seen := terminal(t, args...)
-		if want := "pbh: " + name + ": unknown flag --bogus; run pbh " + name + " --help\n"; code != 2 || seen != want {
+		if want := "pbh: --bogus is not a flag of pbh " + name + ". Run `pbh " + name + " --help` to list them.\n"; code != 2 || seen != want {
 			t.Errorf("%v: exit %d, stderr %q, want exit 2 and %q", args, code, seen, want)
+		}
+	}
+	// An unknown command is named before its flags are even looked at, and a
+	// mistyped subcommand word is not echoed when it could be a secret.
+	for args, want := range map[string]string{
+		"pbh bogus --bad":       "pbh: bogus is not a command of pbh. Run `pbh --help` to list them.\n",
+		"pbh logs --lines many": "not valid",
+		"pbh apply ---bad":      "The command arguments are invalid.",
+	} {
+		code, seen := terminal(t, strings.Fields(args)[1:]...)
+		if code != 2 || !strings.Contains(seen, want) || strings.Count(seen, "\n") != 1 {
+			t.Errorf("%s: exit %d, stderr %q, want exit 2 and one line with %q", args, code, seen, want)
 		}
 	}
 	for _, c := range []struct {
 		args []string
 		want string
 	}{
-		{[]string{"logs", "--lines", "many"}, `invalid value "many" for flag -lines`},
-		{[]string{"restart", "--state-dir"}, "flag needs an argument: -state-dir"},
-		{[]string{"install", "--no-service=perhaps"}, `invalid boolean value "perhaps" for -no-service`},
+		{[]string{"logs", "--lines", "many"}, "The value of --lines is not valid. Run `pbh logs --help` for its form."},
+		{[]string{"restart", "--state-dir"}, "--state-dir needs a value. Run `pbh restart --help` for its form."},
+		{[]string{"install", "--no-service=perhaps"}, "The value of --no-service is not valid."},
 		{[]string{"logs", "--lines", "0"}, "--lines must be 1 to"},
 		{[]string{"logs", "relay", "edge"}, "at most one part"},
 		{[]string{"uninstall", "--remove-data"}, "add --yes"},
 		{[]string{"doctor", "extra"}, "unexpected doctor arguments"},
-		{[]string{"status", "--bogus"}, "status accepts no arguments"},
-		{[]string{"--bogus"}, "unknown flag --bogus; run pbh help"},
-		{[]string{"bogus"}, "unknown command; run pbh help"},
+		{[]string{"status", "--bogus"}, "--bogus is not a flag of pbh status."},
+		{[]string{"--bogus"}, "--bogus is not a flag of pbh. Run `pbh --help` to list them."},
+		{[]string{"bogus"}, "bogus is not a command of pbh. Run `pbh --help` to list them."},
 		{nil, "pbh help lists every command"},
 	} {
 		code, seen := terminal(t, c.args...)
@@ -88,15 +103,27 @@ func TestRefusalPrintsOnlyItsMessage(t *testing.T) {
 	// pbh logs on an installation without the named component refuses with an authored message and no cause.
 	dir := installationState(t, "relay")
 	code, seen := terminal(t, "logs", "--state-dir", dir, "edge")
-	if want := "pbh: this installation does not run the edge; it runs relay\n"; code != 1 || seen != want {
+	if want := "pbh: this node does not run the edge; it runs the relay\n"; code != 1 || seen != want {
 		t.Fatalf("exit %d, stderr %q, want exit 1 and %q", code, seen, want)
+	}
+}
+
+// A step's message and the reason pbh wrote inside it are both said, each once.
+func TestOwnWordsOfAFailure(t *testing.T) {
+	inner := commandError("port 443 is in use")
+	err := errors.Join(withMessage("the server did not start", fmt.Errorf("wrapped: %w", inner)), withMessage("nothing changed: port 443 is in use", inner), errors.New("private"))
+	if got := ownWords(err, nil); !slices.Equal(got, []string{"the server did not start", "port 443 is in use", "nothing changed: port 443 is in use"}) {
+		t.Fatalf("%q", got)
+	}
+	if got := ownWords(withMessage("nothing changed: port 443 is in use", inner), nil); len(got) != 1 {
+		t.Fatalf("%q", got)
 	}
 }
 
 func TestFailureOnATerminalPrintsNoStructuredRecord(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
 	code, seen := terminal(t, "logs", "--state-dir", missing)
-	if code != 1 || !strings.HasPrefix(seen, "pbh: ") || !strings.Contains(seen, "support reference ") || strings.Count(seen, "\n") != 1 || strings.Contains(seen, `"schema"`) {
+	if code != 1 || !strings.HasPrefix(seen, "pbh: ") || strings.Contains(seen, "support reference ") || strings.Count(seen, "\n") != 1 || strings.Contains(seen, `"schema"`) {
 		t.Fatalf("exit %d, stderr %q", code, seen)
 	}
 	if _, seen = terminal(t, "--debug", "logs", "--state-dir", missing); !strings.Contains(seen, `"schema":"paperboat.edge_event.v1"`) {

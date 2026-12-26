@@ -77,7 +77,7 @@ function Port({ tunnel, route, udp }: PortRow & { tunnel: Tunnel }) {
     <RowMenus
       label={`Actions for ${name} (${protocol})`}
       entries={[
-        { kind: "item", label: "Edit…", icon: PencilSimpleIcon, onSelect: () => setEditing(true) },
+        { kind: "item", label: "Edit", icon: PencilSimpleIcon, onSelect: () => setEditing(true) },
         { kind: "item", label: off ? "Turn on" : "Turn off", icon: PowerIcon, onSelect: () => toggle.mutate() },
         { kind: "separator" },
         { kind: "item", label: "Remove port", icon: TrashIcon, destructive: true, onSelect: () => setDeleting(true) },

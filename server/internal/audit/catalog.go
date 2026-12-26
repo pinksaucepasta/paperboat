@@ -61,17 +61,12 @@ func init() {
 			"user.session_ended":           "ended one sign-in of",
 		},
 		// "agents" is the person's AI agents (hosted MCP clients and `pb mcp`): connecting, what they may change,
-		// the approvals they ask for, and every tool call they make. Tool calls would drown the account events.
+		// and every tool call they make. Tool calls would drown the account events.
 		"agents": {
 			"agent.connected":           "connected an AI agent",
 			"agent.sign_in_expired":     "an AI agent's sign-in expired",
 			"agent.disconnected":        "disconnected an AI agent",
 			"agent.permissions_changed": "changed what an AI agent may do",
-			"agent_approval.requested":  "an AI agent asked for approval of a call",
-			"agent_approval.approved":   "approved an AI agent's call",
-			"agent_approval.denied":     "denied an AI agent's call",
-			"agent_approval.used":       "an AI agent ran an approved call",
-			"agent_approval.expired":    "an approval for an AI agent's call expired",
 			"agent.tool_called":         "an AI agent called a tool",
 		},
 		"machines": {
@@ -296,6 +291,8 @@ func init() {
 			"signing_key.revoked":              "revoked the signing key",
 			"node.went_silent":                 "stopped hearing from the server",
 			"node.drained":                     "finished emptying the server",
+			"emergency.keys_added":             "made new keys for this server",
+			"emergency.keys_removed":           "removed the old keys of this server",
 			"emergency.started":                "started an emergency run",
 			"emergency.cancelled":              "cancelled an emergency run",
 			"emergency.finished":               "finished an emergency run",
@@ -317,6 +314,8 @@ func init() {
 			"sign_in.provider_added":           "added the sign-in provider",
 			"sign_in.provider_changed":         "changed the sign-in provider",
 			"sign_in.provider_removed":         "removed the sign-in provider",
+			"github_app.connected":             "made the GitHub App",
+			"github_app.removed":               "removed the GitHub App",
 			"sign_in.admin_link_created":       "made a sign-in link for an admin on the server",
 			"user.invited":                     "invited to the server",
 			"user.reset_link_created":          "made a link for a new password of",
@@ -347,7 +346,6 @@ func init() {
 			"region.emptied":                   "emptied the region",
 			"region.deleted":                   "removed the region",
 			"node.address_checked":             "checked the public address of",
-			"node.city_set":                    "set the city of",
 			"node.draining":                    "started emptying",
 			"node.emptied":                     "moved everything off",
 			"node.resumed":                     "used again",
@@ -401,6 +399,19 @@ func TypesUnder(action string) []string {
 	var out []string
 	for eventType := range catalog {
 		if eventType == action || strings.HasPrefix(eventType, action+".") {
+			out = append(out, eventType)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// TypesSaying lists the event types whose name or phrase holds word, sorted: "access policy" finds what changed one.
+func TypesSaying(word string) []string {
+	var out []string
+	word = strings.ToLower(strings.TrimSpace(word))
+	for eventType, kind := range catalog {
+		if len(word) >= 3 && (strings.Contains(eventType, word) || strings.Contains(strings.ToLower(kind.Phrase), word)) {
 			out = append(out, eventType)
 		}
 	}

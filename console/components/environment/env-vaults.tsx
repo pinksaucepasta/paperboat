@@ -175,7 +175,7 @@ function CreateDialog({
               )}
             </Field>
             <DialogFooter>
-              <Button type="button" variant="ghost" size="lg" onClick={onClose} disabled={create.isPending}>
+              <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={create.isPending}>
                 Cancel
               </Button>
               <Button type="submit" size="lg" disabled={!valid || create.isPending}>
@@ -278,7 +278,7 @@ function VaultVariables({ place }: { place: VaultPlace }) {
         title="Variables"
         action={
           <span className="flex flex-wrap items-center justify-end gap-2">
-            <Button variant="ghost" size="lg" className="text-muted-foreground" onClick={lockVault}>
+            <Button variant="secondary" size="lg" className="text-muted-foreground" onClick={lockVault}>
               <LockSimpleIcon data-icon="inline-start" />
               Lock
             </Button>

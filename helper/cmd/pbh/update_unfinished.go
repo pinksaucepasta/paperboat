@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
+	"github.com/spf13/cobra"
 )
 
 // An update that changed something is unfinished until the new containers serve or the previous files are back. What it needs for
@@ -103,7 +103,7 @@ func beginUpdate(dir string) (unlock func(), err error) {
 	}
 	u, err := readUnfinished(dir)
 	if err == nil && u != nil {
-		err = commandError("the update to " + u.To + " stopped halfway; pbh finishes it or goes back to " + u.From + " by itself within a few minutes (pbh logs shows it). Try again after that")
+		err = commandError("the update to " + u.To + " stopped halfway; pbh finishes it or goes back to " + u.From + " by itself within a few minutes (sudo journalctl -u paperboat-selfhost-update shows it). Try again after that")
 	}
 	if err != nil {
 		unlock()
@@ -218,22 +218,33 @@ func restorePrevious(dir string) error {
 	return forgetUpdate(dir)
 }
 
+func updateSettleCommandC() *cobra.Command {
+	command := &cobra.Command{
+		Use:    "update-settle",
+		Short:  "Finish or roll back an update that stopped halfway (started by the service)",
+		Long:   `End an update that stopped halfway, inside the update unit: finish what the interrupted update left, or report it failed and keep the serving version. The service starts this after a crash or power cut during an update; run pbh status to see the result afterwards.`,
+		Hidden: true,
+		Args:   noArgsUsage("usage: pbh update-settle"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, _ := cmd.Flags().GetString("state-dir")
+			return updateSettle(cmd.Context(), dir, cmd.OutOrStdout())
+		},
+	}
+	command.Flags().String("state-dir", defaultState, "installation state directory")
+	return command
+}
+
 // updateSettle ends an update that stopped halfway (pbh update-settle, inside updateUnit).
-func updateSettle(ctx context.Context, args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("update-settle", flag.ContinueOnError)
-	dir := fs.String("state-dir", defaultState, "installation state directory")
-	if done, err := parseFlags(fs, args, out); done {
-		return err
+func updateSettle(ctx context.Context, dir string, out io.Writer) error {
+	if dir == "" {
+		dir = defaultState
 	}
-	if fs.NArg() != 0 {
-		return usage("usage: pbh update-settle")
-	}
-	unlock, err := lockUpdate(*dir)
+	unlock, err := lockUpdate(dir)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	u, err := readUnfinished(*dir)
+	u, err := readUnfinished(dir)
 	if err != nil || u == nil {
 		return err
 	}
@@ -242,15 +253,15 @@ func updateSettle(ctx context.Context, args []string, out io.Writer) error {
 	}
 	switch {
 	case u.Task != "":
-		report = taskReport(*dir, u.Task, u.To, out)
+		report = taskReport(dir, u.Task, u.To, out)
 	case u.Request != "":
-		node, err := containers.OpenUpdateNode(*dir)
+		node, err := containers.OpenUpdateNode(dir)
 		if err != nil {
 			return err
 		}
 		report = requestReport(node, u.Request, u.To, out)
 	}
-	return settleUpdate(ctx, *dir, *u, report, func(ctx context.Context) error { return takeOver(ctx, u.Args, u.Limit) })
+	return settleUpdate(ctx, dir, *u, report, func(ctx context.Context) error { return takeOver(ctx, u.Args, u.Limit) })
 }
 
 // settleUpdate goes on with u when the new pbh is in place: takeOver compares what the containers run with what they should run, so

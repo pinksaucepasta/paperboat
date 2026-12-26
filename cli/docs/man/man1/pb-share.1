@@ -23,26 +23,26 @@ this computer is off. The link shows the copy: later changes to your files are n
 It is public unless your workspace's policy sets another default (default_access). On the Free plan a
 public link is open only to you and the people you add, who sign in. --public, --private (only you)
 and --team (teammates you grant) choose for this one, and --allow adds people by email. The link ends
-after 24 hours, or sooner with --ttl.
+after 24 hours, or sooner with --ttl. Plan limits apply only on a server with plans.
 
 .PP
 A link is a tunnel: pb tunnel list shows yours, pb tunnel delete stops one, and pb tunnel access
 changes who can open it. The files stay in the Inbox when the link ends.
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB--public\fP[=false]
+\fB--public\fP
 	let anyone with the link open it (on Free, only you and the people you add)
 
 .PP
-\fB--private\fP[=false]
+\fB--private\fP
 	only you can open it
 
 .PP
-\fB--team\fP[=false]
+\fB--team\fP
 	teammates you grant access can open it
 
 .PP
@@ -58,29 +58,12 @@ JSON output is supported with --json.
 	machine of yours that gets the files and serves the link (default: this computer)
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print the link as JSON to stdout and progress events to stderr
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for share
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

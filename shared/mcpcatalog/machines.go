@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -46,9 +45,9 @@ func machineTools() []Tool {
 	return []Tool{
 		New(Tool{Name: "machine_list", Title: "List machines", Toolset: "machines",
 			Description: "List machines with their state, platform and tags. Every filter takes several values, so one call covers many machines."},
-			map[string][]string{"state": {"online", "offline", "pending"}, "platform": {"linux", "macos", "windows"}}, nil, listMachines),
+			map[string][]string{"state": {"online", "offline", "pending"}, "platform": {"linux", "macos", "windows"}}, listMachines),
 		New(Tool{Name: "machine_get", Title: "Show machines", Toolset: "machines",
-			Description: "Show machines in full: versions, health, availability, SSH, updates and what the person may do on them."}, nil, nil,
+			Description: "Show machines in full: versions, health, availability, SSH, updates and what the person may do on them."}, nil,
 			func(ctx context.Context, c *Caller, in struct {
 				Workspace
 				Machines []string `json:"machines" jsonschema:"machine names or IDs, up to 10"`
@@ -63,28 +62,9 @@ func machineTools() []Tool {
 				return found, err
 			}),
 		New(Tool{Name: "machine_update", Title: "Change a machine", Toolset: "machines", Kind: Change, Idempotent: true, OpenWorld: true, Scope: connectScope,
-			Description: "Rename a machine, keep it awake or let it sleep, or offer it as an exit node. Renaming and offering need the person's approval."}, nil,
-			func(in machineUpdateInput, names Names) string {
-				offers := in.OfferExitNode != nil && *in.OfferExitNode
-				if in.Name == "" && !offers {
-					return ""
-				}
-				machine := names.Machine(in.Machine)
-				var changes []string
-				if in.Name != "" {
-					// Policy rules name machines, so a new name can bring a machine under another rule.
-					changes = append(changes, "Rename "+machine+" to "+strconv.Quote(machinename.Sanitize(in.Name))+". Access rules that use the new name then apply to it.")
-				}
-				if offers {
-					changes = append(changes, "Offer "+machine+" as an exit node: people your policy allows can then send their browser traffic through it.")
-				}
-				return strings.Join(changes, " ")
-			}, updateMachine),
+			Description: "Rename a machine, keep it awake or let it sleep, or offer it as an exit node. Access rules that use the new name then apply to it."}, nil, updateMachine),
 		New(Tool{Name: "machine_revoke", Title: "Remove a machine", Toolset: "machines", Kind: Destroy, Idempotent: true, Scope: connectScope,
-			Description: "Disconnect a machine from Paperboat for good: its sessions and tunnels end, and it must be paired again to come back. Needs the person's approval."}, nil,
-			func(in machineInput, names Names) string {
-				return "Remove " + names.Machine(in.Machine) + " from Paperboat. Its sessions and tunnels end, and it must be paired again to come back."
-			},
+			Description: "Disconnect a machine from Paperboat for good: its sessions and tunnels end, and it must be paired again to come back."}, nil,
 			func(ctx context.Context, c *Caller, in machineInput) (any, error) {
 				machine, err := c.machine(ctx, in.Machine)
 				if err != nil {
@@ -235,9 +215,9 @@ type sessionInput struct {
 
 func sessionTools() []Tool {
 	return []Tool{
-		New(Tool{Name: "session_list", Title: "List terminal sessions", Toolset: "sessions",
+		New(Tool{Name: "session_list", Title: "List terminal sessions", Toolset: "machines",
 			Description: "List the terminal sessions on machines: name, state and last activity. pb mcp on the person's computer also gives what runs in each, its title, folder and how many are attached; a hosted server cannot, as only the machine knows."},
-			map[string][]string{"state": {"running", "closed", "unavailable"}}, nil,
+			map[string][]string{"state": {"running", "closed", "unavailable"}},
 			func(ctx context.Context, c *Caller, in struct {
 				Workspace
 				Machines []string `json:"machines" jsonschema:"machine names or IDs, up to 10"`
@@ -276,11 +256,8 @@ func sessionTools() []Tool {
 				}
 				return page, nil
 			}),
-		New(Tool{Name: "session_close", Title: "Close a terminal session", Toolset: "sessions", Kind: Destroy, Idempotent: true, Scope: connectScope,
-			Description: "Close a terminal session and end the programs running in it. Needs the person's approval."}, nil,
-			func(in sessionInput, names Names) string {
-				return "Close " + names.session(in) + " and end every program running in it."
-			},
+		New(Tool{Name: "session_close", Title: "Close a terminal session", Toolset: "machines", Kind: Destroy, Idempotent: true, Scope: connectScope,
+			Description: "Close a terminal session and end the programs running in it."}, nil,
 			func(ctx context.Context, c *Caller, in sessionInput) (any, error) {
 				machine, err := c.machine(ctx, in.Machine)
 				if err != nil {

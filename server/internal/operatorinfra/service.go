@@ -16,8 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -108,7 +106,6 @@ type Node struct {
 	IngressVerified bool `json:"ingress_verified"`
 	// What the region's page shows about the server: its city, version, traffic since the first of the month (UTC), the last
 	// update asked for, and the installation that update and removal name.
-	Site           string `json:"site,omitempty"`
 	Version        string `json:"version,omitempty"`
 	BytesMonth     int64  `json:"bytes_month"`
 	InstallationID string `json:"installation_id,omitempty"`
@@ -123,7 +120,6 @@ type NodeMutation struct {
 	NodeID   string `json:"node_id"`
 	Reason   string `json:"reason"`
 	Revision int64  `json:"revision"`
-	Site     string `json:"site,omitempty"` // city or site shown next to the region; only the site action takes it
 }
 type NodeMutationResult struct {
 	Node Node `json:"node"`
@@ -215,7 +211,7 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 	return out, nil
 }
 
-var nodeEvents = map[string]string{"verify-ingress": "node.address_checked", "site": "node.city_set", "drain": "node.draining", "drain-move": "node.emptied", "resume": "node.resumed", "retire": "node.removed"}
+var nodeEvents = map[string]string{"verify-ingress": "node.address_checked", "drain": "node.draining", "drain-move": "node.emptied", "resume": "node.resumed", "retire": "node.removed"}
 
 func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMutation) (NodeMutationResult, error) {
 	var out NodeMutationResult
@@ -255,20 +251,6 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 			if err := recordNodeIngress(ctx, tx, probe); err != nil {
 				return err
 			}
-		case "site":
-			// Any non-retired node, managed or a workspace's own.
-			if !validSite(in.Site) {
-				return ErrInvalid
-			}
-			var before string
-			err := tx.QueryRow(ctx, `UPDATE control_tunnel_nodes n SET site=$2 FROM (SELECT id,coalesce(site,'') site FROM control_tunnel_nodes WHERE id=$1 AND state<>'retired' FOR UPDATE) old WHERE n.id=old.id RETURNING old.site`, in.NodeID, in.Site).Scan(&before)
-			if err == pgx.ErrNoRows {
-				return ErrNotFound
-			}
-			if err != nil {
-				return err
-			}
-			event.Changes = audit.Changed(audit.Change{Field: "city", Before: before, After: in.Site})
 		case "drain", "drain-move", "resume", "retire":
 			if in.Revision < 1 {
 				return ErrInvalid
@@ -402,7 +384,7 @@ func (s *Service) ListNodes(ctx context.Context, actor, region, after string, li
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT n.id,n.protocol_version,coalesce(m.region_id,n.region,''),n.edge_pool,n.failure_domain,n.state,n.endpoint_host,n.endpoint_tcp_port,n.endpoint_quic_port,n.roles,n.transports,m.revision,n.node_generation,n.last_heartbeat_at,n.registry_expires_at,(n.ready AND n.registry_expires_at>now() AND n.last_heartbeat_at>$4 AND r.enabled AND m.retired_at IS NULL),(SELECT count(DISTINCT a.machine_id) FROM runtime_carrier_attachments a WHERE a.edge_node_id=n.id AND a.expires_at>now()),node_load_percent(n.id)::float8,(SELECT NOT w.out_for_load FROM node_load_out w WHERE w.node_id=n.id),n.public_ingress_verified_at IS NOT NULL,coalesce(n.observation->'forward',n.observation->'mesh'),
- coalesce(n.site,''),coalesce(c.version,''),coalesce((SELECT sum(d.bytes_in+d.bytes_out) FROM node_capacity_daily d WHERE d.node_id=n.id AND d.day>=date_trunc('month',now() AT TIME ZONE 'UTC')::date),0)::bigint,
+ coalesce(c.version,''),coalesce((SELECT sum(d.bytes_in+d.bytes_out) FROM node_capacity_daily d WHERE d.node_id=n.id AND d.day>=date_trunc('month',now() AT TIME ZONE 'UTC')::date),0)::bigint,
  coalesce((SELECT i.id FROM selfhost_installations i WHERE i.node_id=n.id AND i.state='active' LIMIT 1),''),coalesce(u.target_version,''),coalesce(u.state,''),coalesce(u.detail,'')
  FROM control_tunnel_nodes n JOIN managed_node_authority m ON m.node_id=n.id JOIN operator_regions r ON r.id=m.region_id
  LEFT JOIN node_capacity c ON c.node_id=n.id LEFT JOIN selfhost_update_requests u ON u.node_id=n.id
@@ -415,7 +397,7 @@ func (s *Service) ListNodes(ctx context.Context, actor, region, after string, li
 			var v Node
 			var forward []byte
 			if err = rows.Scan(&v.ID, &v.ProtocolVersion, &v.RegionID, &v.EdgePool, &v.FailureDomain, &v.State, &v.EndpointHost, &v.EndpointTCPPort, &v.EndpointQUICPort, &v.Roles, &v.Transports, &v.Revision, &v.NodeGeneration, &v.ObservedAt, &v.RegistryExpiresAt, &v.Ready, &v.Carriers, &v.LoadPercent, &v.InRotation, &v.IngressVerified, &forward,
-				&v.Site, &v.Version, &v.BytesMonth, &v.InstallationID, &v.UpdateTarget, &v.UpdateState, &v.UpdateDetail); err != nil {
+				&v.Version, &v.BytesMonth, &v.InstallationID, &v.UpdateTarget, &v.UpdateState, &v.UpdateDetail); err != nil {
 				rows.Close()
 				return errors.Join(err, rows.Err())
 			}
@@ -520,11 +502,6 @@ func forwardStats(raw []byte) *nodemesh.Stats {
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
 var regionIdentifier = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
-
-// validSite: a short display name (a city), printable, no surrounding space.
-func validSite(v string) bool {
-	return len(v) <= 80 && strings.TrimSpace(v) == v && v != "" && utf8.ValidString(v) && !strings.ContainsFunc(v, unicode.IsControl)
-}
 
 func validCommon(actor, key, target, reason string) bool {
 	return identifier.MatchString(actor) && len(key) >= 8 && len(key) <= 200 && identifier.MatchString(key) && identifier.MatchString(target) && len(reason) <= audit.MaxText

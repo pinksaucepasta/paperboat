@@ -63,7 +63,7 @@ of their team key at once; the team key itself is replaced with `pb env team rot
 - Recordings: machine, people, system user, times, size, exit code, and who a shared one is for.
 - Config sync: the repository, revisions, and the paths and sizes of files that were skipped, conflict or need review.
 - The audit log, with IP address and program.
-- For up to 24 hours: the result of a LAN scan, and the arguments of an AI agent's request that waits for approval.
+- For up to 24 hours: the result of a LAN scan.
 
 They never receive private keys, vault passwords, ENV values, terminal content, a terminal's title, folder or program,
 `pb exec` commands in readable form, SSH traffic, file names or contents, Inbox listings, or recordings.

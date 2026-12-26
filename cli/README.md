@@ -311,7 +311,7 @@ N, M free) ... Nothing was delivered"; JSON code `destination_storage_full`, not
 not retryable): free space there or move its Inbox with `pb inbox set`, then send again.
 
 `--to` can be repeated and takes `tag:<name>` (every machine of the workspace with the tag),
-`tag:<name>+<name>` (machines with all of them) and `all`, without this computer, phones and
+`tag:<name>+<name>` (machines with all of them) and `all`, without this computer, app machines and
 machines that take no files from you. Files are hashed once and every machine gets its own ordinary
 send, eight at a time; a machine that fails does not stop the others. `--json` answers
 `data.machines[]` with `machine_id`, `machine`, `status` (`sent`, `waiting`, `failed`) and that

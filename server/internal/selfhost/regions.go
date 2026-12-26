@@ -13,6 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // A region is where users see the owner's servers: servers of one region back each other up, and a workspace's pair
@@ -32,7 +34,7 @@ const (
 	// regionLimit bounds the explicit regions of one scope (the implicit ones are bounded by the 256 installations).
 	regionLimit = 64
 	// regionSlugMax bounds a derived slug before its collision suffix.
-	regionSlugMax = 40
+	regionSlugMax = installation.NodeIDMax
 	// defaultRegion is the region pbh enrols with when none is named: reserved so that a derived slug never takes it.
 	defaultRegion = "selfhost"
 )
@@ -67,13 +69,13 @@ type Region struct {
 }
 
 // regionNodesSQL (args: scope kind, scope id) is the distinct machines of the scope (one installation key, however many
-// components, each with its own node) per region with their readiness, over non-retired nodes; managed nodes never count, a node
-// another account shares with the scope does.
-const regionNodesSQL = `SELECT coalesce(n.region,'') AS region, i.installation_public_key AS machine, bool_or(` + installationReadySQL + `) AS ready, bool_or(i.claim_complete) AS complete
+// components, each with its own node) per region the scope has them in with their readiness, over non-retired nodes; managed nodes never
+// count, a node another account shares with the scope does.
+const regionNodesSQL = `SELECT u.region AS region, i.installation_public_key AS machine, bool_or(` + installationReadySQL + `) AS ready, bool_or(i.claim_complete) AS complete
  FROM paperboat.selfhost_node_scopes u JOIN paperboat.selfhost_installations i ON i.id=u.installation_id JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
- WHERE u.scope_kind=$1 AND u.scope_id=$2 AND i.state='active' AND n.state<>'retired' AND coalesce(n.region,'')<>''
+ WHERE u.scope_kind=$1 AND u.scope_id=$2 AND i.state='active' AND n.state<>'retired' AND coalesce(u.region,'')<>''
   AND NOT EXISTS(SELECT 1 FROM paperboat.managed_node_authority m WHERE m.node_id=n.id)
- GROUP BY n.region, i.installation_public_key`
+ GROUP BY u.region, i.installation_public_key`
 
 const listRegionsSQL = `WITH nodes AS (` + regionNodesSQL + `), counts AS (
  SELECT region AS slug, count(*)::int AS machines, (count(*) FILTER (WHERE ready))::int AS ready FROM nodes WHERE complete GROUP BY region
@@ -182,37 +184,8 @@ func validRegionName(name string) (string, error) {
 }
 
 // regionSlugBase derives a slug from a display name: NFKD, combining marks dropped, lowercase, runs of anything but
-// [a-z0-9] become one '-', trimmed of '-'; a result that is empty or does not start with a letter gets the prefix "r-"
-// (so "123" is "r-123"); cut to 40 characters. The result always satisfies validRegion (for an empty result, "r").
-func regionSlugBase(name string) string {
-	var b strings.Builder
-	dash := false
-	for _, r := range norm.NFKD.String(name) {
-		switch {
-		case r >= 'A' && r <= 'Z':
-			r += 'a' - 'A'
-			fallthrough
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-			dash = false
-		case unicode.Is(unicode.Mn, r):
-			// Combining marks are dropped, not separators: "Ünïcode" is "unicode"; "Lab—West" is "lab-west".
-		default:
-			if !dash && b.Len() > 0 {
-				b.WriteByte('-')
-				dash = true
-			}
-		}
-	}
-	slug := strings.Trim(b.String(), "-")
-	if slug == "" || slug[0] < 'a' || slug[0] > 'z' {
-		slug = "r-" + slug
-	}
-	if len(slug) > regionSlugMax {
-		slug = slug[:regionSlugMax]
-	}
-	return strings.TrimRight(slug, "-")
-}
+// regionSlugBase turns a display name into a lowercase DNS label base capped at regionSlugMax.
+func regionSlugBase(name string) string { return installation.SlugBase(name, regionSlugMax) }
 
 const nodePrefixMax = 24 // leaves 15 characters for the node ID
 
@@ -490,9 +463,9 @@ func (s *Service) DeleteRegion(ctx context.Context, actor string, scope Scope, i
  EXISTS(SELECT 1 FROM paperboat.workspace_edge_sets s WHERE s.scope_kind=$1 AND s.scope_id=$2 AND $3=ANY(s.regions))
   OR ($1='team' AND EXISTS(SELECT 1 FROM paperboat.workspace_edge_sets s WHERE s.scope_kind='account' AND s.mode='self-hosted-only' AND $3=ANY(s.regions) AND paperboat.selfhost_scope_visible($1,$2,s.scope_id)
    AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_regions o WHERE o.scope_kind='account' AND o.scope_id=s.scope_id AND o.slug=$3)
-   AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.scope_kind='account' AND i.scope_id=s.scope_id AND n.region=$3)))
-  OR EXISTS(SELECT 1 FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id JOIN paperboat.selfhost_pool_policies p ON i.id=ANY(p.installation_ids)
-   WHERE i.scope_kind=$1 AND i.scope_id=$2 AND n.region=$3)`,
+   AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_node_scopes u WHERE u.scope_kind='account' AND u.scope_id=s.scope_id AND u.region=$3)))
+  OR EXISTS(SELECT 1 FROM paperboat.selfhost_node_scopes u JOIN paperboat.selfhost_pool_policies p ON u.installation_id=ANY(p.installation_ids)
+   WHERE u.scope_kind=$1 AND u.scope_id=$2 AND u.region=$3)`,
 			scope.Kind, scope.ID, id).Scan(&machines, &pairs); err != nil {
 			return err
 		}

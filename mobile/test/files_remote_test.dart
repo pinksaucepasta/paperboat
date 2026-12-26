@@ -159,7 +159,7 @@ void main() {
           destinationName: 'Pixel',
           holderName: 'pi',
           state: ServerTransferState.paused,
-          pauseReason: 'waiting_phone',
+          pauseReason: 'waiting_app',
           canCancel: true,
         ),
       ]
@@ -388,12 +388,12 @@ void main() {
     await tester.tap(find.text('project'));
     await settle(tester);
     expect(find.text('Links aren’t listed.'), findsOneWidget);
-    expect(find.byTooltip('Share link…'), findsOneWidget);
+    expect(find.byTooltip('Share link'), findsOneWidget);
 
     await tester.longPress(find.text('src'));
     await settle(tester);
     // Only the selection's own actions are left.
-    expect(find.byTooltip('Share link…'), findsNothing);
+    expect(find.byTooltip('Share link'), findsNothing);
     expect(find.byTooltip('Download'), findsNothing);
     await tester.tap(find.text('readme.md'));
     await settle(tester);
@@ -483,7 +483,7 @@ void main() {
     expect(core.calls, contains('machines.inboxSend m1 f2 ${studio.id} s1'));
     expect(
       find.text(
-        '1 of 2 not sent. nas couldn’t send it. Run pb send there to see why.',
+        '1 of 2 not sent. nas couldn’t send the file. Check the file on nas or run pb send there to see why.',
       ),
       findsOneWidget,
     );
@@ -501,7 +501,7 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
     await openNasInbox(tester);
-    await pickAction(tester, 'notes.txt', 'Send to…');
+    await pickAction(tester, 'notes.txt', 'Send to');
     Finder inSheet(String text) => find.descendant(
       of: find.byType(BottomSheet),
       matching: find.text(text),
@@ -547,7 +547,7 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
     await openNasInbox(tester);
-    await pickAction(tester, 'project', 'Send to…');
+    await pickAction(tester, 'project', 'Send to');
     await tester.tap(find.text('Pixel 9'));
     await settle(tester);
     await tester.tap(find.text('Send to Pixel 9'));
@@ -648,7 +648,7 @@ void main() {
     await openFiles(tester);
     await openNasInbox(tester);
 
-    await pickAction(tester, 'backup.tar', 'Share link…');
+    await pickAction(tester, 'backup.tar', 'Share link');
     await tester.tap(find.text('Only me'));
     await tester.tap(find.text('In 8 hours'));
     await tester.tap(find.text('Create link'));

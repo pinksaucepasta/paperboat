@@ -238,7 +238,7 @@ func (s *Service) wake(ctx context.Context, phoneID, address string) {
 		_, err = s.db.SQL().ExecContext(ctx, `UPDATE phones SET push_address=NULL WHERE id=$1 AND push_address=$2`, phoneID, address)
 	}
 	if err != nil {
-		slog.WarnContext(ctx, "wake a phone for its files", "phone_id", phoneID, "error", err)
+		slog.WarnContext(ctx, "wake the app for its files", "phone_id", phoneID, "error", err)
 	}
 }
 

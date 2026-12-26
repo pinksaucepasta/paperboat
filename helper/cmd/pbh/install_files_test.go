@@ -7,7 +7,6 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
-	"flag"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -87,11 +86,7 @@ func TestStageInstallFilesPointsConfigurationAtCopies(t *testing.T) {
 	source := t.TempDir()
 	cert := filepath.Join(source, "fullchain.pem")
 	writeTestCertificate(t, cert, 0644)
-	fs := flag.NewFlagSet("install", flag.ContinueOnError)
-	fs.String("control-ca", "", "")
-	if err := fs.Parse([]string{"--control-ca", cert}); err != nil {
-		t.Fatal(err)
-	}
+	fs := valuesFlags{"control-ca": cert}
 	state := filepath.Join(t.TempDir(), "state")
 	c, err := stageInstallFiles(state, fs, selfhost.Config{})
 	if err != nil {
@@ -103,11 +98,7 @@ func TestStageInstallFilesPointsConfigurationAtCopies(t *testing.T) {
 }
 
 func TestStageInstallFilesDefaultsToPublicRoots(t *testing.T) {
-	fs := flag.NewFlagSet("install", flag.ContinueOnError)
-	fs.String("control-ca", "", "")
-	if err := fs.Parse(nil); err != nil {
-		t.Fatal(err)
-	}
+	fs := emptyFlags
 	c, err := stageInstallFiles(filepath.Join(t.TempDir(), "state"), fs, selfhost.Config{})
 	if err != nil || c.ControlCA != "" {
 		t.Fatalf("without --control-ca the control plane must use public roots: %q %v", c.ControlCA, err)
@@ -119,11 +110,7 @@ func TestStageInstallFilesRefusesControlCAThatIsNotACertificate(t *testing.T) {
 	if err := os.WriteFile(bad, []byte("not a certificate"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	fs := flag.NewFlagSet("install", flag.ContinueOnError)
-	fs.String("control-ca", "", "")
-	if err := fs.Parse([]string{"--control-ca", bad}); err != nil {
-		t.Fatal(err)
-	}
+	fs := valuesFlags{"control-ca": bad}
 	_, err := stageInstallFiles(filepath.Join(t.TempDir(), "state"), fs, selfhost.Config{})
 	if err == nil || !strings.Contains(err.Error(), bad) || !strings.Contains(err.Error(), "PEM certificate") {
 		t.Fatalf("invalid control CA error does not name the file: %v", err)

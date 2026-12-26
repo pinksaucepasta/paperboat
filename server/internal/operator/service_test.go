@@ -135,7 +135,7 @@ func TestReadUsesCurrentDatabaseRole(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		store.Pool().Exec(context.Background(), `DELETE FROM audit_events WHERE actor_user_id=$1 OR resource_id=$2`, actorID, accountID)
-		store.Pool().Exec(context.Background(), `DELETE FROM operator_accounts WHERE id=$1`, actorID)
+		store.Pool().Exec(context.Background(), `DELETE FROM operator_accounts WHERE id=$1 OR user_id=$2`, actorID, accountID)
 		store.Pool().Exec(context.Background(), `DELETE FROM users WHERE id=$1`, accountID)
 	})
 	service := NewService(store)
@@ -147,6 +147,24 @@ func TestReadUsesCurrentDatabaseRole(t *testing.T) {
 	account, ok := value.(AccountRecord)
 	if !ok || account.ID != accountID || account.PrimaryEmail != accountID+"@example.test" {
 		t.Fatalf("account=%#v", value)
+	}
+	// On a server with its own accounts an admin's authenticator is their account's.
+	if _, err := store.Pool().Exec(ctx, `INSERT INTO operator_accounts(id,email,password_hash,role,user_id) VALUES($1,$2,'unused test login','admin',$3)`, "own_"+actorID, accountID+"@example.test", accountID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Pool().Exec(ctx, `INSERT INTO user_totp(user_id,secret_cipher,confirmed_at) VALUES($1,'\x00',now())`, accountID); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := service.Read(ctx, actor, "operators", "", "", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enrolled := map[string]bool{}
+	for _, o := range listed.(OperatorPage).Operators {
+		enrolled[o.ID] = o.MFAEnrolled
+	}
+	if on, found := enrolled["own_"+actorID]; !on || !found || enrolled[actorID] {
+		t.Fatalf("authenticators: %v", enrolled)
 	}
 	missing := "usr_missing_" + suffix
 	if _, err := service.Read(ctx, actor, "account", missing, "", 1); !errors.Is(err, ErrNotFound) {

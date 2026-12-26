@@ -151,7 +151,7 @@ func otherAdminTx(ctx context.Context, tx *db.Tx, target string) error {
 	return nil
 }
 
-// AccountEndsTx is called before an account is suspended, banned or deleted: the last admin cannot be (ErrConflict), and an
+// AccountEndsTx is called before an account is deleted: the last admin cannot be (ErrConflict), and an
 // admin's sessions end with the account.
 func AccountEndsTx(ctx context.Context, tx *db.Tx, userID string) error {
 	var id, role, status string
@@ -172,6 +172,15 @@ func AccountEndsTx(ctx context.Context, tx *db.Tx, userID string) error {
 	}
 	_, err = revokeAll(ctx, tx, id)
 	return err
+}
+
+// StaffTx says whether the account can open the admin panel, and keeps that so until tx ends.
+func StaffTx(ctx context.Context, tx *db.Tx, userID string) (staff bool, err error) {
+	if _, err = tx.Exec(ctx, adminsLock); err != nil {
+		return false, err
+	}
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM operator_accounts WHERE user_id=$1 AND status='active')`, userID).Scan(&staff)
+	return staff, err
 }
 
 // EndSessionsTx ends the admin panel sessions of an account; most accounts have none.

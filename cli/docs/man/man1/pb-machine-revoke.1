@@ -18,44 +18,27 @@ In a terminal pb asks you to type the machine's name. Pass --yes in scripts; wit
 the command needs --yes.
 
 .PP
-Revoking a phone signs its Paperboat app out and drops the files waiting for it.
+Revoking an app machine signs its Paperboat app out and drops the files waiting for it.
 
 .PP
 Revoking a machine that is already disconnected reports success. If the machine was lost or
 compromised, rotate your ENV keys afterwards.
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for revoke
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
-\fB--yes\fP[=false]
+\fB--yes\fP
 	do not ask for confirmation
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

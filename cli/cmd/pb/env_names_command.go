@@ -25,7 +25,7 @@ func addEnvironmentNamesCommand(root *cobra.Command) {
 			"for the active workspace: your team's, your own and this machine's, merged the way they are delivered. " +
 			"Values, their length and their hash are never printed, so a person or an AI agent can see which secret to use " +
 			"(for example STRIPE_API_KEY) without seeing it. --json adds the layer each name comes from: team, personal " +
-			"or machine.\n\nA workspace owner can turn this off (\"Commands on machines can list ENV names\" on the Environment page); " +
+			"or machine.\n\nA workspace owner or admin can turn this off (\"Commands on machines can list ENV names\" on the Environment page); " +
 			"then this command says so and prints nothing.\n\n" + envNamesAgentGuide,
 		Example: "  pb env names\n  pb env names --json\n  pb env names | grep -q '^STRIPE_API_KEY$' && pb env run -- ./charge.sh",
 		Args:    commandArgs(cobra.NoArgs),
@@ -43,7 +43,7 @@ func envNamesAccessCommand() *cobra.Command {
 		Long: "Show, or with on|off set, \"Commands on machines can list ENV names\" for the active workspace (--workspace, " +
 			"default personal). It is on by default. Off, `pb env names` on the workspace's machines is refused; " +
 			"`pb env run` still gives commands their values, so this is a policy for the listing, not a lock. " +
-			"For a team only an owner or admin may change it.",
+			"For a team only the owner or an admin may change it.",
 		Example: "  pb env names access\n  pb env names access off\n  pb env names access on --workspace my-team",
 		Args:    commandArgs(cobra.MaximumNArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
@@ -120,7 +120,7 @@ func writeEnvironmentNames(command *cobra.Command, workspace string, result envH
 		return fail("this machine belongs to another Paperboat account")
 	case result.disabled:
 		return &envCommandFailure{message: "Listing ENV names from commands on this machine is turned off for this workspace. " +
-			"A workspace owner can turn on \"Commands on machines can list ENV names\" on the Environment page of the console; " +
+			"The workspace owner or an admin can turn on \"Commands on machines can list ENV names\" on the Environment page of the console; " +
 			"`pb env run -- <command>` still gives a command its values."}
 	case result.reason != "":
 		return fail(result.reason)

@@ -47,7 +47,7 @@ var (
 	ErrMaintenance = errors.New("the server is under maintenance")
 	// ErrUpdateRequired: the server answered 426, this release is below the minimum supported version. The edge
 	// keeps serving; the response excerpt carries the server's reason.
-	ErrUpdateRequired = errors.New("this Paperboat edge release is below the minimum supported version: press Update for this node in the console (self-hosted) or admin (Paperboat-managed), or run the pbh install command on the host again")
+	ErrUpdateRequired = errors.New("this Paperboat edge release is below the minimum supported version: press Update for this node in the console (self-hosted) or admin panel (Paperboat-managed), or run pbh update on the machine")
 	// ErrCertificateNotIssuedYet: the on-demand certificate request got 409. The server has no
 	// leaf to give for that host now: not one it issues (a stray name, a revoked or changed domain),
 	// or one still being issued, not ready, or waiting for DNS. The handshake falls back to the

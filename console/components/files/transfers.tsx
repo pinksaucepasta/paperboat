@@ -29,7 +29,7 @@ export function Transfers({ scope }: { scope?: string | null }) {
   })
   const phones = usePhones(workspace?.kind === "personal")
   const waiting = (phones.data ?? []).flatMap((phone) =>
-    phone.phone.waiting
+    phone.app.waiting
       .filter((send) => !scope || phone.id === scope || send.machine_id === scope)
       .map((send) => ({ phone, send })),
   )
@@ -111,7 +111,7 @@ function TransferRow({ request, from, to, mine }: { request: InboxRequest; from:
 }
 
 /** Files the phone has not collected yet, on the machine that keeps them. */
-function PhoneRow({ phone, send }: { phone: PhoneMachine; send: PhoneMachine["phone"]["waiting"][number] }) {
+function PhoneRow({ phone, send }: { phone: PhoneMachine; send: PhoneMachine["app"]["waiting"][number] }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 text-sm">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -149,7 +149,7 @@ function Cancel({ call, changed, to }: { call: () => Promise<unknown>; changed: 
     onError: (error) => errorToast("Couldn’t cancel the send", error),
   })
   return (
-    <Button variant="secondary" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+    <Button variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
       Cancel
     </Button>
   )

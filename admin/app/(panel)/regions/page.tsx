@@ -1,5 +1,6 @@
 "use client"
 
+import { PlusIcon } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { Name, Table } from "@/components/data-table"
@@ -24,6 +25,7 @@ export default function RegionsPage() {
         action={
           admin && (
             <Button size="lg" onClick={() => setAdding(true)}>
+              <PlusIcon data-icon="inline-start" />
               Add region
             </Button>
           )
@@ -66,7 +68,11 @@ export default function RegionsPage() {
                     r.servers
                   ),
               },
-              { header: "Machines", className: "w-28", cell: (r) => formatCount(r.machines) },
+              {
+                header: "Machines connected",
+                className: "hidden w-44 sm:table-cell",
+                cell: (r) => formatCount(r.machines),
+              },
               {
                 header: "Traffic this month",
                 className: "hidden w-40 md:table-cell",

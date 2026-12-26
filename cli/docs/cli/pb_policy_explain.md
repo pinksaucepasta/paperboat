@@ -12,7 +12,7 @@ policy and --api-token narrows the answer to one of your API tokens. Members
 can explain their own access under the saved policy, without rule numbers;
 owners, admins and auditors anyone's.
 
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 ```
 pb policy explain [flags]
@@ -38,15 +38,6 @@ pb policy explain [flags]
       --json               print JSON
       --port int           the port, for private_access
       --src string         who: user:<email>
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

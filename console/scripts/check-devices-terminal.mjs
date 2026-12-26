@@ -1,5 +1,5 @@
 // Machines list and terminal tabs check, against scripts/flow-state-mock.mjs (see check-flow-state.mjs for how to
-// start the mock and the console). Phones are rows of the machines list with the actions that apply to them;
+// start the mock and the console). App machines are rows of the machines list with the actions that apply to them;
 // "New terminal" replaces Quick terminal; the terminal page holds terminals as tabs.
 //   CONSOLE_ORIGIN=http://127.0.0.1:3101 CHROME=/path/to/chrome [PW_MODULE=.../playwright-core/index.mjs] [SHOTS=/tmp/shots] \
 //     node scripts/check-devices-terminal.mjs
@@ -35,7 +35,7 @@ for (const [name, viewport] of [
   // Item 6: one machines list.
   await goto("/")
   pass(
-    `${name} / computers and phones are rows of one list`,
+    `${name} / computers and app machines are rows of one list`,
     (await visible("flow-alpha").count()) > 0 &&
       (await visible("Pixel 9").count()) > 0 &&
       (await visible("Spare phone").count()) > 0,
@@ -45,7 +45,7 @@ for (const [name, viewport] of [
   await page.getByRole("button", { name: "Actions for Pixel 9" }).filter({ visible: true }).first().click()
   await sleep(400)
   pass(
-    `${name} / a phone offers Send files, not a terminal`,
+    `${name} / an app machine offers Send files, not a terminal`,
     (await page.getByRole("menuitem", { name: /Send files/ }).count()) === 1 &&
       (await page.getByRole("menuitem", { name: /terminal/i }).count()) === 0,
   )
@@ -54,7 +54,7 @@ for (const [name, viewport] of [
   await sleep(800)
   const send = page.getByRole("dialog")
   pass(
-    `${name} / the send dialog has the phone chosen and names a holding machine`,
+    `${name} / the send dialog has the app machine chosen and names a holding machine`,
     (await send.locator("[data-destination]", { hasText: "Pixel 9" }).count()) === 1 &&
       (await send.getByText("Machine that keeps the files until then").count()) === 1,
   )

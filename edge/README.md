@@ -87,7 +87,7 @@ The container contains one executable, `paperboat-edge`; there are no external
 proxy or signaling binaries to provision.
 
 For native relay-only, tunnel-only, or combined installation, see
-[self-host installation](../helper/deploy/README.md). The `pbh` helper generates the
+[self-host installation](../docs/self-hosting.md). The `pbh` helper generates the
 strict deployment document after an authenticated dashboard claim. Installation
 and claim need no DNS domains; configured browser/public routes need domain and
 certificate readiness before publication. The checked-in JSON is a field and path

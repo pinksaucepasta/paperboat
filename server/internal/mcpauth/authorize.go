@@ -37,10 +37,6 @@ type Authorizer struct {
 	Revoker Revoker
 	MaxAge  time.Duration
 	Now     func() time.Time
-	// ApprovalTTL is how long a risky call's approval can be decided and used; MaxPendingApprovals bounds the approvals
-	// one account has waiting (approvals.go).
-	ApprovalTTL         time.Duration
-	MaxPendingApprovals int
 
 	revokeFailing atomic.Bool
 }
@@ -67,7 +63,7 @@ type Grant struct {
 // Authorize returns the account c acts for, ErrNoAccount, ErrAuthorizationEnded, ErrInvalidToken (a consent that
 // belongs to another account or client), or a database error.
 func (a *Authorizer) Authorize(ctx context.Context, c Claims) (auth.User, error) {
-	g, err := a.Grant(ctx, c)
+	g, err := a.Grant(ctx, c, "")
 	return g.User, err
 }
 
@@ -78,8 +74,12 @@ func (a *Authorizer) now() time.Time {
 	return time.Now()
 }
 
-// Grant is Authorize returning the whole grant.
-func (a *Authorizer) Grant(ctx context.Context, c Claims) (Grant, error) {
+// Grant is Authorize returning the whole grant. clientName is what the client calls itself in this request. The first name
+// stays for the whole authorization: a client cannot take another agent's name after the person allowed it something. Where
+// the person signed the agent in on this server (agenttokens), that is the name they saw, and what they ticked there is
+// what the agent starts with; elsewhere it starts with reading only.
+func (a *Authorizer) Grant(ctx context.Context, c Claims, clientName string) (Grant, error) {
+	clientName = CleanClientName(clientName)
 	now := a.now()
 	var user auth.User
 	var row authorizationRow
@@ -97,8 +97,10 @@ func (a *Authorizer) Grant(ctx context.Context, c Claims) (Grant, error) {
 		if err != nil {
 			return fmt.Errorf("read the MCP caller's account: %w", err)
 		}
-		inserted, err := tx.Exec(ctx, `INSERT INTO paperboat.mcp_authorizations (consent_id, user_id, subject, client_id, created_at, last_used_at)
- VALUES ($1, $2, $3, $4, $5, $5) ON CONFLICT (consent_id) DO NOTHING`, c.ConsentID, user.ID, c.Subject, c.ClientID, now)
+		inserted, err := tx.Exec(ctx, `INSERT INTO paperboat.mcp_authorizations (consent_id, user_id, subject, client_id, client_name, write_toolsets, created_at, last_used_at)
+ SELECT $1::text, $2::text, $3::text, $4::text, coalesce(signed_in.name, nullif($5::text, '')), coalesce(signed_in.write_toolsets, '{}'), $6::timestamptz, $6::timestamptz
+ FROM (SELECT 1) AS always LEFT JOIN (SELECT c.name, r.write_toolsets FROM paperboat.agent_consents r JOIN paperboat.agent_clients c USING (client_id) WHERE r.id=$1::text) AS signed_in ON true
+ ON CONFLICT (consent_id) DO NOTHING`, c.ConsentID, user.ID, c.Subject, c.ClientID, clientName, now)
 		if err != nil {
 			return fmt.Errorf("record the MCP authorization: %w", err)
 		}
@@ -109,6 +111,7 @@ func (a *Authorizer) Grant(ctx context.Context, c Claims) (Grant, error) {
 		if row.userID != user.ID || row.clientID != c.ClientID {
 			return ErrInvalidToken
 		}
+		client := Client{ID: c.ConsentID, ClientID: c.ClientID, ClientName: row.clientName}
 		if inserted.RowsAffected() == 1 {
 			// Old rows of this account go now, so the table stays bounded without a sweeper. Only rows WorkOS confirmed
 			// revoked: a deleted row whose refresh token still worked would come back as a new authorization.
@@ -117,7 +120,7 @@ func (a *Authorizer) Grant(ctx context.Context, c Claims) (Grant, error) {
 			}
 			return a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: user.ID, ActorType: audit.ActorUser, EventType: "agent.connected",
 				ResourceType: "user", ResourceID: user.ID, IdempotencyKey: "agent.connected:" + c.ConsentID,
-				Metadata: map[string]any{"authorization_id": c.ConsentID, "client_id": c.ClientID}})
+				Metadata: clientDetails(client, map[string]any{"toolsets": row.writeToolsets})})
 		}
 		if !row.revoked && now.Sub(row.createdAt) > a.MaxAge {
 			if _, err := tx.Exec(ctx, `UPDATE paperboat.mcp_authorizations SET revoked_at=$2 WHERE consent_id=$1`, c.ConsentID, now); err != nil {
@@ -126,7 +129,7 @@ func (a *Authorizer) Grant(ctx context.Context, c Claims) (Grant, error) {
 			row.revoked = true
 			if err := a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: user.ID, ActorType: audit.ActorSystem, EventType: "agent.sign_in_expired",
 				ResourceType: "user", ResourceID: user.ID, IdempotencyKey: "agent.sign_in_expired:" + c.ConsentID,
-				Metadata: map[string]any{"authorization_id": c.ConsentID, "client_id": c.ClientID}}); err != nil {
+				Metadata: clientDetails(client, nil)}); err != nil {
 				return err
 			}
 		}
@@ -134,8 +137,12 @@ func (a *Authorizer) Grant(ctx context.Context, c Claims) (Grant, error) {
 			ended = true
 			return nil
 		}
-		if now.Sub(row.lastUsedAt) >= touchInterval {
-			if _, err := tx.Exec(ctx, `UPDATE paperboat.mcp_authorizations SET last_used_at=$2 WHERE consent_id=$1`, c.ConsentID, now); err != nil {
+		named := row.clientName == nil && clientName != ""
+		if named {
+			row.clientName = &clientName
+		}
+		if named || now.Sub(row.lastUsedAt) >= touchInterval {
+			if _, err := tx.Exec(ctx, `UPDATE paperboat.mcp_authorizations SET last_used_at=$2, client_name=$3 WHERE consent_id=$1`, c.ConsentID, now, row.clientName); err != nil {
 				return fmt.Errorf("touch the MCP authorization: %w", err)
 			}
 		}

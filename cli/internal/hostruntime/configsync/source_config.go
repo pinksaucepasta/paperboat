@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/bmatcuk/doublestar/v4"
+	wire "github.com/pinksaucepasta/paperboat/shared/configsync"
 	"github.com/tailscale/hujson"
 	"os"
 	"path/filepath"
@@ -15,7 +16,7 @@ import (
 	"strings"
 )
 
-const SharedSourceConfigPath = ".paperboat/config-sync.jsonc"
+const SharedSourceConfigPath = wire.SharedFilePath
 
 var ErrSourceConfigInvalid = errors.New("invalid config sync source configuration")
 var ErrMachineNameUnavailable = errors.New("config sync shared file has [machine.<name>] sections but this machine's Paperboat name is not known yet; update pb on every machine and run pb config sync apply again")

@@ -1,5 +1,6 @@
 "use client"
 
+import { PlusIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { AnnouncementDialog, EditDialog, type Announcement } from "@/components/announcements/announcement-dialog"
@@ -79,6 +80,7 @@ const actionsFor = ({ item }: Row): RowAction[] =>
               target={item.id}
               destructive
               submitLabel="Take back"
+              pendingLabel="Taking back…"
               run={(h) =>
                 operatorAction("POST", `/v1/admin/announcements/${encodeURIComponent(item.id)}/retract`, h, {})
               }
@@ -123,6 +125,7 @@ export default function AnnouncementsPage() {
           ]}
         >
           <Button size="lg" onClick={() => setAdding(true)}>
+            <PlusIcon data-icon="inline-start" />
             New announcement
           </Button>
         </ListToolbar>

@@ -56,7 +56,7 @@ func TestRawTunnelsOnFreeNeedPro(t *testing.T) {
 	if limit, ok := body.Error.Details["limit"].(float64); !ok || limit != 0 || body.Error.Details["plan"] != "free" || body.Error.Details["kind"] != string(planlimits.RawTunnels) {
 		t.Fatalf("details=%#v (want plan free, limit 0)", body.Error.Details)
 	}
-	if body.Error.Code != "raw_tunnels_limit_reached" || !strings.HasPrefix(body.Error.Message, "Public TCP and UDP tunnels need Pro or your own edge (`pb edge --help`). Privately it works already, with nothing to create: `pb resolve <machine>` shows the address, add the port.") || strings.Contains(body.Error.Message, "limit of 0") {
+	if body.Error.Code != "raw_tunnels_limit_reached" || !strings.HasPrefix(body.Error.Message, "Public TCP and UDP tunnels need Pro or your own edge (add one under Network, Regions). Private access works already, with nothing to create.") || strings.Contains(body.Error.Message, "limit of 0") {
 		t.Fatalf("error=%+v", body.Error)
 	}
 }
@@ -71,7 +71,7 @@ func TestBrowserPublicOnFreeNamesSelfHostedEdge(t *testing.T) {
 	if recorder.Code != http.StatusConflict || json.Unmarshal(recorder.Body.Bytes(), &body) != nil {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
-	if body.Error.Code != "browser_public_needs_pro" || body.Error.Message != "On the free plan, a link is open only to you and the people you add. Upgrade to Pro to open it to anyone. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)." {
+	if body.Error.Code != "browser_public_needs_pro" || body.Error.Message != "On the Free plan, only you and people you add can open a link. Upgrade to Pro to make it public, or add your own edge under Network, Regions." {
 		t.Fatalf("error=%+v", body.Error)
 	}
 }

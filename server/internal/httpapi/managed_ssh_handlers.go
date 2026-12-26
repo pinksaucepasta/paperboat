@@ -235,6 +235,9 @@ func managedSSHHostKeysGet(service managedSSHService) http.HandlerFunc {
 		var value managedssh.HostKeySet
 		if state := r.URL.Query().Get("state"); state == "pending" {
 			value, err = service.GetPendingHost(r.Context(), request)
+			if errors.Is(err, managedssh.ErrUnavailable) {
+				r = quietly(r) // no changed key is waiting: the usual answer
+			}
 		} else if state == "" || state == "active" {
 			value, err = service.GetActiveHost(r.Context(), request)
 		} else {
@@ -361,7 +364,7 @@ func managedSSHError(w http.ResponseWriter, r *http.Request, err error) bool {
 		writeError(w, r, http.StatusForbidden, "outside_token_scope", "This API token's scope does not cover SSH to this machine.")
 		return true
 	case errors.Is(err, auth.ErrOutsideReach):
-		writeError(w, r, http.StatusForbidden, "outside_recipe_reach", "This machine's recipe does not reach that machine with SSH. Add it to [[reach]] and run pb recipe update.")
+		writeError(w, r, http.StatusForbidden, "outside_recipe_reach", "This machine’s recipe doesn’t allow SSH to that machine. Add it to `reach` in the recipe file and run `pb recipe update -f <file>`.")
 		return true
 	default:
 		writeError(w, r, http.StatusServiceUnavailable, "managed_ssh_unavailable", "Managed SSH is temporarily unavailable. Retry shortly.", err)

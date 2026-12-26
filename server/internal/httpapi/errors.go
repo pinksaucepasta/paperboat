@@ -223,12 +223,12 @@ func writeErrorDetails(w http.ResponseWriter, r *http.Request, status int, code,
 			break
 		}
 		if errors.Is(cause, auth.ErrOutsideReach) {
-			status, code, message, causes = http.StatusForbidden, "outside_recipe_reach", "This machine's recipe does not reach that machine or action. Add it to [[reach]] and run pb recipe update.", nil
+			status, code, message, causes = http.StatusForbidden, "outside_recipe_reach", "This machine’s recipe doesn’t allow that action on that machine. Add it to `reach` in the recipe file and run `pb recipe update -f <file>`.", nil
 			break
 		}
 	}
 	if refusal := phoneRefusal(r, status, code); refusal != "" {
-		status, code, message = http.StatusConflict, "machine_is_a_phone", refusal
+		status, code, message = http.StatusConflict, "machine_is_an_app", refusal
 	}
 	if ssoRefusal(r, status, code, causes...) {
 		status, code, message, causes = http.StatusForbidden, "team_sso_required", ssoRequiredMessage, nil

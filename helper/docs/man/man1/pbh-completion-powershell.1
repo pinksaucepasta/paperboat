@@ -1,0 +1,40 @@
+.nh
+.TH "PBH-COMPLETION-POWERSHELL" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pbh-completion-powershell - Generate the autocompletion script for powershell
+
+
+.SH SYNOPSIS
+\fBpbh completion powershell [flags]\fP
+
+
+.SH DESCRIPTION
+Generate the autocompletion script for powershell.
+
+.PP
+To load completions in your current shell session:
+
+.EX
+pbh completion powershell | Out-String | Invoke-Expression
+.EE
+
+.PP
+To load completions for every new session, add the output of the above command
+to your powershell profile.
+
+.PP
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for powershell
+
+.PP
+\fB--no-descriptions\fP
+	disable completion descriptions
+
+
+.SH SEE ALSO
+\fBpbh-completion(1)\fP

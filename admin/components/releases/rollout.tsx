@@ -78,6 +78,7 @@ function DecideDialog({
   title,
   description,
   submitLabel,
+  pendingLabel,
   share: start = 100,
   signed,
   ...control
@@ -87,6 +88,7 @@ function DecideDialog({
   title: string
   description: string
   submitLabel: string
+  pendingLabel: string
   share?: number
   signed: SignedDecision[]
 } & DialogControl) {
@@ -101,6 +103,7 @@ function DecideDialog({
       target={`rel_${version}`}
       destructive={action === "revoke" || action === "quarantine"}
       submitLabel={submitLabel}
+      pendingLabel={pendingLabel}
       valid={on.length > 0 && (action !== "promote" || share !== undefined)}
       run={(h) =>
         ask(
@@ -133,6 +136,7 @@ export function RollOutDialog({
       description={signNote}
       target={`rel_${version}`}
       submitLabel="Ask for signatures"
+      pendingLabel="Asking for signatures…"
       valid={isVersion(version) && share !== undefined}
       run={(h) =>
         ask(
@@ -173,6 +177,7 @@ export function SignedFileDialog(control: DialogControl) {
       description="Machines act on it at once. Only a newer signed decision replaces it."
       target={files?.[0].release_id ?? "release"}
       submitLabel="Add"
+      pendingLabel="Adding…"
       valid={files !== undefined}
       // One at a time, each with its own retry key: trying again after a failure repeats none of those already taken.
       run={async (h) => {
@@ -288,6 +293,7 @@ function decisions(r: Rollout, signed: SignedDecision[]): RowAction[] {
               title={`Pause ${r.version}?`}
               description="No more machines get it. Who has it keeps it."
               submitLabel="Ask for signatures"
+              pendingLabel="Asking for signatures…"
             />
           ),
         }
@@ -303,6 +309,7 @@ function decisions(r: Rollout, signed: SignedDecision[]): RowAction[] {
               title={`Continue ${r.version}?`}
               description="Machines get it again."
               submitLabel="Ask for signatures"
+              pendingLabel="Asking for signatures…"
             />
           ),
         },
@@ -320,6 +327,7 @@ function decisions(r: Rollout, signed: SignedDecision[]): RowAction[] {
                 title={`Who gets ${r.version}`}
                 description="A larger share sends it to more machines."
                 submitLabel="Ask for signatures"
+                pendingLabel="Asking for signatures…"
               />
             ),
           } satisfies RowAction,
@@ -340,6 +348,7 @@ function decisions(r: Rollout, signed: SignedDecision[]): RowAction[] {
                 title={`Stop ${r.version}?`}
                 description="Nobody can install it while you look into it. You can continue it."
                 submitLabel="Ask for signatures"
+                pendingLabel="Asking for signatures…"
               />
             ),
           } satisfies RowAction,
@@ -359,6 +368,7 @@ function decisions(r: Rollout, signed: SignedDecision[]): RowAction[] {
                 title={`Withdraw ${r.version}?`}
                 description="It counts as unsafe for good. Send out a newer version instead."
                 submitLabel="Ask for signatures"
+                pendingLabel="Asking for signatures…"
               />
             ),
           } satisfies RowAction,

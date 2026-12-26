@@ -67,7 +67,7 @@ func TestOwnRegionAddressesOnPostgres(t *testing.T) {
 		if got := p.text(`SELECT paperboat.tunnel_region_host_v1('team',$1,$2,true,'example.test')`, p.team, p.own); got != host {
 			t.Fatalf("%s: a new tunnel is announced at %q, want %q", what, got, host)
 		}
-		if got := p.pools(p.tteam, 28801); got != "team:"+p.team+":"+p.own {
+		if got := p.pools(p.tteam, 28801); got != "node:"+p.teamServer+",node:shi_ports_spare_"+p.suffix+",team:"+p.team+":"+p.own {
 			t.Fatalf("%s: the number is claimed in %q", what, got)
 		}
 	}

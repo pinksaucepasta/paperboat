@@ -167,7 +167,7 @@ func ValidateTunnelTarget(target TunnelTarget) error {
 
 func validTunnelLeaseState(value string) bool {
 	switch value {
-	case "connecting", "ready", "origin_unavailable", "owner_disconnected", "expired", "stopped":
+	case "connecting", "ready", "origin_unavailable", "paused", "owner_disconnected", "expired", "stopped":
 		return true
 	default:
 		return false

@@ -2,17 +2,19 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { refreshNetwork, type Region, type scopeOf } from "@/lib/network"
-import { acceptShareCode, createShareCode, inspectShareCode, type ShareOffer } from "@/lib/node-sharing"
+import { refreshNetwork, type scopeOf } from "@/lib/network"
+import { acceptShareCode, createShareCode, inspectShareCode } from "@/lib/node-sharing"
+import { validNodeId, type Server } from "@/lib/selfhost"
 import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
 import { PanelSection } from "@/components/panel-section"
+import { nextNumber } from "@/components/selfhost/add-dialog"
+import { ServerLabelFields } from "@/components/selfhost/server-panel"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
-import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 
 const Failed = ({ error }: { error: Error | null }) =>
   error && (
@@ -27,7 +29,7 @@ export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>
   return (
     <PanelSection title="Accounts">
       <Button
-        variant="secondary"
+        variant="outline"
         size="lg"
         className="self-start"
         disabled={share.isPending}
@@ -44,7 +46,8 @@ export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>
             </DialogHeader>
             <CommandBlock command={share.data.code} label="Copy the code" />
             <p className="text-sm text-muted-foreground">
-              It is entered under Network, Regions, Add node. It works once, until <Time iso={share.data.expires_at} />.
+              They enter it under Network, Regions: in Add region, or in Add node of a region they have. It works once,
+              until <Time iso={share.data.expires_at} />.
             </p>
           </DialogContent>
         </Dialog>
@@ -53,110 +56,95 @@ export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>
   )
 }
 
-/** Add node: the install line for a new machine, or the code of a node that exists. */
-export function AddNode({
+/**
+ * Add a node that runs already to this account too, with a code made for it, into a region of this account. Nobody owns a node: every
+ * account that has it can make a code.
+ */
+export function UseSharedNode({
   scope,
-  regions,
-  onMachine,
-  onRegion,
+  title,
+  region,
+  servers = [],
+  into,
+  ready = true,
   close,
+  children,
 }: {
   scope: ReturnType<typeof scopeOf>
-  regions: Region[]
-  onMachine: (region: Region) => void
-  onRegion: () => void
+  title: string
+  /** This account's region the node goes into, which the name and node ID are suggested from. */
+  region: { name: string; node_prefix: string }
+  servers?: Server[]
+  /** Called once the code is known to work: uses it with the ID of the region the node goes into. */
+  into: (accept: (region: string) => Promise<unknown>) => Promise<unknown>
+  ready?: boolean
   close: () => void
+  /** What is asked beside the code. */
+  children?: React.ReactNode
 }) {
   const queryClient = useQueryClient()
-  const [way, setWay] = useState<"machine" | "code">("machine")
   const [code, setCode] = useState("")
-  const [offer, setOffer] = useState<ShareOffer>()
-  const look = useMutation({ mutationFn: () => inspectShareCode(scope, code.trim()), onSuccess: setOffer })
+  // Suggested until typed, as in Add node.
+  const [typedName, setName] = useState<string>()
+  const [typedId, setId] = useState<string>()
+  const suggested = nextNumber(region.node_prefix, servers)
+  const name = typedName ?? (region.name && `${region.name} ${suggested}`)
+  const id = typedId ?? String(suggested)
+  const named = Boolean(name.trim()) && validNodeId(region.node_prefix, id)
   const use = useMutation({
-    mutationFn: () => acceptShareCode(scope, code.trim()),
-    onSuccess: async () => {
-      await refreshNetwork(queryClient)
-      close()
+    mutationFn: async () => {
+      await inspectShareCode(scope, code.trim()) // first, so a code that does not work makes no region
+      return into((region) => acceptShareCode(scope, code.trim(), { region, node_id: id, name: name.trim() }))
     },
+    onSuccess: close,
+    onSettled: () => refreshNetwork(queryClient),
   })
-  const busy = look.isPending || use.isPending
+  const busy = use.isPending
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && close()}>
       <DialogContent className="gap-4 text-sm sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{offer ? `Use ${offer.node_name}?` : "Add node"}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
-        {!offer && (
-          <ToggleGroup
-            value={[way]}
-            onValueChange={(next) => next[0] && setWay(next[0] as "machine" | "code")}
-            variant="segmented"
-          >
-            <ToggleGroupItem value="machine">New machine</ToggleGroupItem>
-            <ToggleGroupItem value="code">Code</ToggleGroupItem>
-          </ToggleGroup>
-        )}
-        {way === "machine" ? (
-          <div className="flex flex-col gap-2">
-            <p className="text-muted-foreground">
-              {regions.length ? "In which region?" : "Make a region first, then add the machine to it."}
-            </p>
-            {regions.map((region) => (
-              <Button
-                key={region.id}
-                variant="outline"
-                size="lg"
-                className="justify-start"
-                onClick={() => onMachine(region)}
-              >
-                {region.name}
-              </Button>
-            ))}
-            <Button variant="secondary" size="lg" className="self-start" onClick={onRegion}>
-              New region
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            use.mutate()
+          }}
+        >
+          {children}
+          <Field className="gap-1.5">
+            <FieldLabel htmlFor="share-code">Code</FieldLabel>
+            <Input
+              id="share-code"
+              autoFocus={!children}
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={64}
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">Get it on the node’s page, in an account that has the node.</p>
+          </Field>
+          <ServerLabelFields
+            nameLabel={children ? "Node name" : undefined}
+            name={name}
+            id={id}
+            prefix={region.node_prefix}
+            onName={setName}
+            onId={setId}
+          />
+          <Failed error={use.error} />
+          <DialogFooter>
+            <Button type="button" size="lg" variant="outline" disabled={busy} onClick={close}>
+              Cancel
             </Button>
-          </div>
-        ) : (
-          <form
-            className="flex flex-col gap-4"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (offer) use.mutate()
-              else look.mutate()
-            }}
-          >
-            {offer ? (
-              <div className="flex flex-col gap-2">
-                <p>Whoever runs this node can read the web traffic of your tunnels on it.</p>
-                {offer.region_in_use && (
-                  <p>You already have the region {offer.region}. The two will back each other up.</p>
-                )}
-              </div>
-            ) : (
-              <Field className="gap-1.5">
-                <FieldLabel htmlFor="share-code">Code</FieldLabel>
-                <Input
-                  id="share-code"
-                  autoFocus
-                  autoComplete="off"
-                  spellCheck={false}
-                  maxLength={64}
-                  value={code}
-                  onChange={(event) => setCode(event.target.value)}
-                />
-              </Field>
-            )}
-            <Failed error={look.error ?? use.error} />
-            <DialogFooter>
-              <Button type="button" size="lg" variant="outline" disabled={busy} onClick={close}>
-                Cancel
-              </Button>
-              <Button type="submit" size="lg" disabled={!code.trim() || busy}>
-                {offer ? "Use it" : "Continue"}
-              </Button>
-            </DialogFooter>
-          </form>
-        )}
+            <Button type="submit" size="lg" disabled={!code.trim() || !named || !ready || busy}>
+              {busy ? "Adding…" : "Add node"}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )

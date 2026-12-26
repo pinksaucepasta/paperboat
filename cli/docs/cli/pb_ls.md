@@ -4,7 +4,7 @@ List your machines (short for pb machine list)
 
 ### Synopsis
 
-The same as pb machine list. List your machines, phones included, online ones first, one per line: name,
+The same as pb machine list. List your machines and app machines, online ones first, one per line: name,
 state, when it was last seen and its system. Owner, tags and what you may do show when they differ between
 machines; --wide always shows them, with the IDs. Filter with --tag (repeat it to require several tags),
 --owner, --q and --state. The list stops at --limit unless you pass --all, and says how many
@@ -12,7 +12,7 @@ more exist.
 
 With --json the output is {"version", "machines", "total"}.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb ls [flags]
@@ -38,15 +38,6 @@ pb ls [flags]
       --state string      filter by resource state
       --tag stringArray   only machines with this tag (repeat for several)
       --wide              add IDs and what you may do on each machine
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

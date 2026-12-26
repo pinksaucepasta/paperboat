@@ -38,6 +38,8 @@ func (e *RefusedError) Error() string {
 		return "Paperboat on the machine could not connect to its SSH server; check that Remote Login or sshd is running there, then retry"
 	case RefusedServerClosed:
 		return "the machine's SSH server closed the connection before answering; check its SSH server log, then retry"
+	case RefusedLogin:
+		return "the machine's SSH server refused the login; the reason is in its message above, if it sent one, or in its log"
 	case RefusedInterrupted:
 		return "the machine's Paperboat service stopped this connection before its SSH server answered (it is restarting or its network changed); retry"
 	default:

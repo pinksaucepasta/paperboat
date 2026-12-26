@@ -56,18 +56,20 @@ func (o InventoryOptions) normalized() (InventoryOptions, error) {
 // installationMineSQL joins, as mine, the workspace through which the reader has installation i: every account that has a node lists it as
 // its own. $1 is operator, $2 the reader; $3 says whether only the workspace $4,$5 is wanted.
 const (
-	installationMineSQL = ` LEFT JOIN (SELECT DISTINCT ON (s.installation_id) s.installation_id,s.scope_kind,s.scope_id FROM paperboat.selfhost_node_scopes s
+	installationMineSQL = ` LEFT JOIN (SELECT DISTINCT ON (s.installation_id) s.installation_id,s.scope_kind,s.scope_id,s.region,s.name,s.created_at FROM paperboat.selfhost_node_scopes s
  WHERE s.scope_id IS DISTINCT FROM s.server_id AND (NOT $3::boolean OR (s.scope_kind=$4::text AND s.scope_id=$5::text))
   AND ($1::boolean OR paperboat.selfhost_scope_visible(s.scope_kind,s.scope_id,$2::text))
   AND ($1::boolean OR $3::boolean OR s.scope_kind<>'team' OR paperboat.team_member_sso_ok(s.scope_id,$2::text))
  ORDER BY s.installation_id,s.owner DESC,s.scope_kind,s.scope_id) mine ON mine.installation_id=i.id`
 	installationWorkspaceSQL = `coalesce(mine.scope_kind,i.scope_kind) AS scope_kind,coalesce(mine.scope_id,i.scope_id) AS scope_id`
+	installationRegionSQL    = `coalesce(mine.region,n.region,'')`
+	installationNameSQL      = `coalesce(mine.name,i.name)` // i's own only where mine is none: a node for everyone
 	installationListedSQL    = `i.state='active' AND CASE WHEN $1::boolean AND (NOT $3::boolean OR $4::text='global') THEN NOT $3::boolean OR i.scope_kind='global'
  ELSE mine.installation_id IS NOT NULL END`
 )
 
 const installationInventorySQL = `WITH visible AS (
- SELECT i.id,i.node_id,coalesce(n.endpoint_host,'') AS endpoint_host,coalesce(n.region,'') AS region,i.name,i.capability,` + installationWorkspaceSQL + `,i.claim_complete,i.created_at,n.last_heartbeat_at,
+ SELECT i.id,i.node_id,coalesce(n.endpoint_host,'') AS endpoint_host,` + installationRegionSQL + ` AS region,` + installationNameSQL + ` AS name,i.capability,` + installationWorkspaceSQL + `,i.claim_complete,coalesce(mine.created_at,i.created_at) AS created_at,n.last_heartbeat_at,
  (n.state='draining' OR (n.state='offline' AND n.drain_deadline IS NOT NULL)) AS draining,CASE WHEN (n.state='draining' OR (n.state='offline' AND n.drain_deadline IS NOT NULL)) THEN n.drain_deadline END AS drain_deadline,
  coalesce(c.version,'') AS version,
  u.id AS update_id,u.target_version AS update_target,u.state AS update_state,u.detail AS update_detail,u.support_reference AS update_reference,u.updated_at AS update_at,
@@ -183,7 +185,7 @@ func (s *Service) GetInstallation(ctx context.Context, actor, id string, operato
 		return i, ErrInvalid
 	}
 	var complete bool
-	err := s.database.SQL().QueryRowContext(ctx, `SELECT i.id,i.node_id,coalesce(n.endpoint_host,''),coalesce(n.region,''),i.name,i.capability,`+installationWorkspaceSQL+`,i.claim_complete,
+	err := s.database.SQL().QueryRowContext(ctx, `SELECT i.id,i.node_id,coalesce(n.endpoint_host,''),`+installationRegionSQL+`,`+installationNameSQL+`,i.capability,`+installationWorkspaceSQL+`,i.claim_complete,
  `+installationReadySQL+`,n.last_heartbeat_at,`+installationDrainSQL+`
  FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id`+installationMineSQL+`
  WHERE i.id=$6 AND i.state='active' AND CASE WHEN $1::boolean THEN i.scope_kind='global' ELSE mine.installation_id IS NOT NULL END`, operator, actor, false, "", "", id).Scan(&i.InstallationID, &i.NodeID, &i.EndpointHost, &i.Region, &i.Name, &i.Capability, &i.ScopeKind, &i.ScopeID, &complete, &i.Ready, &i.LastHeartbeat, &i.Draining, &i.DrainDeadline)

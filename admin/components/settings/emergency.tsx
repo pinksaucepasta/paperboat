@@ -1,6 +1,7 @@
 "use client"
 
 import { CheckCircleIcon, CircleIcon, CircleNotchIcon, WarningCircleIcon } from "@phosphor-icons/react"
+import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
@@ -13,6 +14,7 @@ import { DangerRow, DangerZone } from "@/components/section"
 import { CodeField, isCode } from "@/components/code-field"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Label } from "@/components/label"
@@ -123,46 +125,89 @@ function Before({ cancelled }: { cancelled?: Run }) {
     <>
       <Panel title="After a break-in">
         <p className="max-w-prose text-sm text-muted-foreground">
-          Replaces every key we hold and signs everyone out. First the new keys must be on the server, beside the old
-          ones.
+          If somebody got into this server, they may have copied its secret keys, and a new password does not stop
+          those. This replaces every key and signs everyone out.{" "}
+          {p?.own_keys
+            ? "First the server makes the new keys, then you replace the old ones."
+            : "First the new keys must be on the server, beside the old ones."}
         </p>
         {cancelled && (
           <p className="text-sm text-muted-foreground">
             The last run was cancelled <Time iso={cancelled.updated_at} relative />. A new one finishes what it left.
           </p>
         )}
-        <ul className="border-t border-divider text-sm" data-emergency-checks>
-          {!p &&
-            [0, 1, 2].map((n) => (
-              <li key={n} className="flex min-h-14 items-center border-b border-divider">
-                <Skeleton className="h-4 w-64" />
+        {/* A server that makes its keys itself has nothing to prepare by hand. */}
+        {!p?.own_keys && (
+          <ul className="border-t border-divider text-sm" data-emergency-checks>
+            {!p &&
+              [0, 1, 2].map((n) => (
+                <li key={n} className="flex min-h-14 items-center border-b border-divider">
+                  <Skeleton className="h-4 w-64" />
+                </li>
+              ))}
+            {p?.checks.map((c) => (
+              <li
+                key={c.name}
+                className="flex min-h-14 items-center gap-3 border-b border-divider py-2.5"
+                data-check={c.name}
+                data-ok={c.ok}
+              >
+                {c.ok ? (
+                  <CheckCircleIcon weight="fill" className="size-5 shrink-0 text-success" />
+                ) : (
+                  <CircleIcon className="size-5 shrink-0 text-muted-foreground" />
+                )}
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="font-medium">{keys[c.name]?.title ?? c.name}</span>
+                  <span className="wrap-anywhere text-muted-foreground">
+                    {c.ok ? "The new one is on the server." : (keys[c.name]?.step ?? c.detail)}
+                  </span>
+                </span>
               </li>
             ))}
-          {p?.checks.map((c) => (
-            <li
-              key={c.name}
-              className="flex min-h-14 items-center gap-3 border-b border-divider py-2.5"
-              data-check={c.name}
-              data-ok={c.ok}
-            >
-              {c.ok ? (
-                <CheckCircleIcon weight="fill" className="size-5 shrink-0 text-success" />
-              ) : (
-                <CircleIcon className="size-5 shrink-0 text-muted-foreground" />
-              )}
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="font-medium">{keys[c.name]?.title ?? c.name}</span>
-                <span className="wrap-anywhere text-muted-foreground">
-                  {c.ok ? "The new one is on the server." : (keys[c.name]?.step ?? c.detail)}
-                </span>
-              </span>
-            </li>
-          ))}
-        </ul>
+          </ul>
+        )}
       </Panel>
+      {p && missing.length > 0 && p.own_keys && <MakeKeys />}
       {p && missing.length === 0 && <Start preview={p} />}
     </>
   )
+}
+
+/** The server's first step where it made its keys itself. */
+function MakeKeys() {
+  const queryClient = useQueryClient()
+  const [code, setCode] = useState("")
+  return (
+    <DangerZone>
+      <ActionDialog
+        title="Make new keys?"
+        description="The server makes them beside the old ones and starts again, which takes a few seconds. Nobody is signed out yet."
+        target="breakglass"
+        submitLabel="Make new keys"
+        pendingLabel="Making new keys…"
+        valid={isCode(code)}
+        trigger={(open) => (
+          <DangerRow
+            title="1. Make the new keys"
+            description="Nothing changes for anybody. After this you can replace the old ones."
+            action="Make new keys"
+            onAction={open}
+          />
+        )}
+        run={(h) => operatorAction("POST", "/v1/admin/breakglass/keys", h, { totp_code: code })}
+        onDone={() => startsAgain(queryClient)}
+      >
+        {(error) => <CodeField value={code} onChange={setCode} error={error} />}
+      </ActionDialog>
+    </DangerZone>
+  )
+}
+
+/** The server answers again a few seconds after its keys changed. */
+const startsAgain = (queryClient: QueryClient) => {
+  for (const wait of [5000, 10_000, 20_000])
+    setTimeout(() => void queryClient.invalidateQueries({ queryKey: ["emergency"] }), wait)
 }
 
 function Start({ preview: p }: { preview: Preview }) {
@@ -187,6 +232,7 @@ function StartRow({ description }: { description: string }) {
       destructive
       confirmName={phrase}
       submitLabel="Replace the keys"
+      pendingLabel="Replacing the keys…"
       valid={reason.trim().length >= 8 && isCode(code) && (oldest === "" || isVersion(oldest))}
       trigger={(open) => (
         <DangerRow title="Replace the keys now" description={description} action="Replace the keys" onAction={open} />
@@ -242,11 +288,8 @@ function Running({ run }: { run: Run }) {
             destructive
             reason
             submitLabel="Stop"
-            trigger={(open) => (
-              <Button size="lg" variant="outline" onClick={open}>
-                Stop
-              </Button>
-            )}
+            pendingLabel="Stopping…"
+            trigger={(open) => <DangerButton onClick={open}>Stop</DangerButton>}
             run={(h) => operatorAction("POST", `/v1/admin/breakglass/runs/${encodeURIComponent(run.id)}/cancel`, h)}
           />
         }
@@ -327,13 +370,17 @@ function Steps({ run }: { run: Run }) {
 
 /** What only people can do once the server is done, to tick off. */
 function After({ run, close }: { run: Run; close: () => void }) {
+  const queryClient = useQueryClient()
   const [stored, setStored] = useStored(`emergency-${run.id}`)
   const done = new Set(stored.split("|").filter(Boolean))
+  const ownKeys = run.preview.own_keys
   const items: { id: string; title: string; detail: React.ReactNode; link?: string }[] = [
     {
       id: "old-keys",
       title: "Take the old keys off the server",
-      detail: "Leave only the new ones in its settings, then deploy.",
+      detail: ownKeys
+        ? "The server removes them and starts again, which takes a few seconds."
+        : "Leave only the new ones in its settings, then deploy.",
     },
     ...run.preview.third_party_checklist.map((p) => ({
       id: p.name,
@@ -383,11 +430,32 @@ function After({ run, close }: { run: Run; close: () => void }) {
         {items.map((i) => (
           <li key={i.id} className="border-b border-divider">
             <div className="flex min-h-14 items-center gap-3 py-2.5">
-              <Checkbox id={`after-${i.id}`} checked={done.has(i.id)} onCheckedChange={(v) => tick(i.id, v === true)} />
+              <Checkbox
+                id={`after-${i.id}`}
+                checked={done.has(i.id)}
+                disabled={ownKeys && i.id === "old-keys"}
+                onCheckedChange={(v) => tick(i.id, v === true)}
+              />
               <Label htmlFor={`after-${i.id}`} className="min-w-0 flex-1 flex-col items-stretch gap-0.5">
                 <span className={done.has(i.id) ? "text-muted-foreground line-through" : "font-medium"}>{i.title}</span>
                 <span className="text-muted-foreground">{i.detail}</span>
               </Label>
+              {ownKeys && i.id === "old-keys" && !done.has(i.id) && (
+                <ActionDialog
+                  title="Remove the old keys?"
+                  description="The server starts again with the new ones only."
+                  target="breakglass"
+                  destructive
+                  submitLabel="Remove"
+                  pendingLabel="Removing…"
+                  trigger={(open) => <DangerButton onClick={open}>Remove</DangerButton>}
+                  run={(h) => operatorAction("POST", "/v1/admin/breakglass/keys/drop-old", h)}
+                  onDone={() => {
+                    tick("old-keys", true)
+                    startsAgain(queryClient)
+                  }}
+                />
+              )}
               {i.link && (
                 <a
                   className="shrink-0 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
@@ -412,6 +480,8 @@ function SigningKeys() {
     ["signing-keys"],
     "/v1/admin/mint/signing-keys",
   )
+  // Only the key in use: nothing here can be revoked.
+  if (signing.data && signing.data.items.every((k) => k.active)) return null
   return (
     <Panel
       title="Keys that sign machine credentials"
@@ -443,6 +513,7 @@ function SigningKeys() {
                         reason
                         confirmName={k.key_id}
                         submitLabel="Revoke"
+                        pendingLabel="Revoking…"
                         run={(h) =>
                           operatorAction(
                             "POST",

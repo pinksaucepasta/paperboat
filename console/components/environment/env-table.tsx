@@ -168,20 +168,20 @@ function VariableMenu({
   const entries: Entry[] = [
     !readOnly && {
       kind: "item" as const,
-      label: "Change value…",
+      label: "Change value",
       icon: PencilSimpleIcon,
       onSelect: () => onOpen({ kind: "change", item: row }),
     },
     !vault &&
       !place.machine && {
         kind: "item" as const,
-        label: "Set differently on a machine…",
+        label: "Set differently on a machine",
         icon: DesktopIcon,
         onSelect: () => onOpen({ kind: "add", name, machine: null }),
       },
     {
       kind: "item" as const,
-      label: "Copy or move…",
+      label: "Copy or move",
       icon: ArrowsLeftRightIcon,
       onSelect: () => onOpen({ kind: "copy", item: row }),
     },
@@ -199,7 +199,7 @@ function VariableMenu({
     !readOnly && { kind: "separator" as const },
     !readOnly && {
       kind: "item" as const,
-      label: "Remove…",
+      label: "Remove",
       icon: TrashIcon,
       destructive: true,
       onSelect: () => setRemoving(true),

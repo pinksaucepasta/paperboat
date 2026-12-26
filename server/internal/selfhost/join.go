@@ -8,16 +8,17 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // An owner adds a server to a region of theirs, and an admin a node for everyone (scope global), with one install line. The line carries a join token: pbh sends it with its address and its own claim code, and
@@ -59,7 +60,7 @@ var (
 	errJoinExpired   = &JoinError{"join_expired", "This install command has expired: it is good for one hour. " + joinAgain}
 	errJoinRegion    = &JoinError{"join_region_removed", "The region this node was meant for was removed. Create it again. " + joinAgain}
 	errJoinRight     = &JoinError{"join_not_allowed", "Whoever made this install command may no longer add nodes to this workspace. Ask an admin of the workspace for a new one."}
-	errJoinSuspended = &JoinError{"join_not_allowed", "This team is suspended and takes no new nodes. Ask its owner to restore billing or resume the team, then run the command again."}
+	errJoinSuspended = &JoinError{"join_not_allowed", "This team is suspended. Contact support."}
 )
 
 // Join is a server that is being added, as the console follows it.
@@ -74,18 +75,12 @@ type Join struct {
 	Ports *ServerPorts `json:"ports,omitempty"`
 }
 
-var nodePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
-
 // fullNodeID is the region part of the address (NodePrefix), "-" and the node ID that was typed.
 func fullNodeID(prefix, node string) (string, error) {
-	id := prefix + "-" + node
-	switch {
-	case !nodePattern.MatchString(node):
-		return "", invalidRegion("The node ID takes lowercase letters, digits and dashes, and does not begin or end with a dash.")
-	case node == prefix || strings.HasPrefix(node, prefix+"-"):
-		return "", invalidRegion("The address begins with %q already. Type only the node ID, without the region.", prefix+"-")
-	case len(id) > regionSlugMax:
-		return "", invalidRegion("%q is longer than %d characters. Choose a shorter node ID.", id, regionSlugMax)
+	id, err := installation.FullNodeID(prefix, node)
+	if err != nil {
+		text := err.Error()
+		return "", invalidRegion("%s", strings.ToUpper(text[:1])+text[1:]+".")
 	}
 	return id, nil
 }
@@ -212,7 +207,7 @@ func (s *Service) openJoin(ctx context.Context, token string) (*joining, error) 
 	var expired, used, region, active bool
 	err := s.database.SQL().QueryRowContext(ctx, `SELECT t.id,coalesce(t.created_by,t.operator_id),t.region,t.slug,t.name,t.scope_kind,t.scope_id,t.expires_at<=$2,t.used_at IS NOT NULL,
  EXISTS(SELECT 1 FROM paperboat.selfhost_regions r WHERE r.scope_kind=t.scope_kind AND r.scope_id=t.scope_id AND r.slug=t.region)
-  OR t.scope_kind<>'global' AND EXISTS(SELECT 1 FROM paperboat.selfhost_servers v WHERE v.scope_kind=t.scope_kind AND v.scope_id=t.scope_id AND v.region=t.region)
+  OR t.scope_kind<>'global' AND EXISTS(SELECT 1 FROM paperboat.selfhost_server_scopes v WHERE v.scope_kind=t.scope_kind AND v.scope_id=t.scope_id AND v.region=t.region)
   OR t.scope_kind='global' AND EXISTS(SELECT 1 FROM paperboat.operator_regions r WHERE r.id=t.region),
  coalesce(u.status='active',o.status='active' AND o.role='admin',false)
  FROM paperboat.selfhost_join_tokens t LEFT JOIN paperboat.users u ON u.id=t.created_by LEFT JOIN paperboat.operator_accounts o ON o.id=t.operator_id WHERE t.token_hash=$1`, digest(token), s.now().UTC()).
@@ -302,6 +297,13 @@ func (s *Service) nodeNameFree(ctx context.Context, tx *sql.Tx, scope Scope, id 
 		return err
 	}
 	err := s.hostFree(ctx, tx, s.Names.NodeName(id), []byte{})
+	if err == nil {
+		var taken bool
+		taken, err = s.machineSlugTaken(ctx, tx, id)
+		if err == nil && taken {
+			err = errMachineName
+		}
+	}
 	if errors.Is(err, errMachineName) {
 		err = &regionError{message: fmt.Sprintf("Another node still has the address %s. Choose another node ID.", s.Names.NodeName(id)), base: ErrServerExists}
 	}
@@ -344,7 +346,7 @@ func (s *Service) joinEnded(ctx context.Context, j *joining, tried error, addres
 	ports, _ := json.Marshal(seen)
 	store, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	_, storeErr := s.database.SQL().ExecContext(store, `UPDATE paperboat.selfhost_join_tokens SET failure=$2,ports=$3::jsonb WHERE id=$1 AND (failure<>$2 OR ports<>$3::jsonb) AND used_at IS NULL`, j.id, clip(failure, 400), string(ports))
+	_, storeErr := s.database.SQL().ExecContext(store, `UPDATE paperboat.selfhost_join_tokens SET failure=$2,ports=$3::jsonb WHERE id=$1 AND (failure<>$2 OR ports<>$3::jsonb) AND used_at IS NULL`, j.id, announcements.Clip(failure, 400), string(ports))
 	return errors.Join(err, storeErr)
 }
 
@@ -429,10 +431,9 @@ func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server st
 	if err != nil {
 		return err
 	}
-	var name, region string
 	var nobodys bool
-	if err = tx.QueryRow(ctx, `SELECT name,region,scope_id=server_id AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_server_accounts a WHERE a.server_id=v.server_id)
- FROM paperboat.selfhost_servers v WHERE server_id=$1 FOR UPDATE`, server).Scan(&name, &region, &nobodys); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT scope_id=server_id AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_server_accounts a WHERE a.server_id=v.server_id)
+ FROM paperboat.selfhost_servers v WHERE server_id=$1 FOR UPDATE`, server).Scan(&nobodys); err != nil {
 		return err
 	}
 	used, err := tx.Exec(ctx, `UPDATE paperboat.selfhost_join_tokens SET used_at=$2,server_id=$3 WHERE id=$1 AND used_at IS NULL AND expires_at>$2 AND installation_public_key IS NULL`, j.id, s.now().UTC(), server)
@@ -443,16 +444,20 @@ func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server st
 		return errJoinUsed
 	}
 	if !nobodys {
-		if err = s.useServer(ctx, tx, j.maker, j.scope, server, name); errors.Is(err, ErrAlreadyShared) {
+		err = s.useServer(ctx, tx, j.maker, j.scope, server, j.name, j.region, j.slug)
+		switch {
+		case errors.Is(err, ErrAlreadyShared):
 			return nil
+		case errors.Is(err, ErrRegionNotFound):
+			return errJoinRegion
 		}
 		return err
 	}
-	if err = mayTakeOver(ctx, tx, j, region); err != nil {
+	if err = mayTakeOver(ctx, tx, j); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_servers SET scope_kind=$2,scope_id=$3,slug=$4,name=$5,runs_tunnels=true,runs_relay=true,ports_requested_at=now() WHERE server_id=$1`,
-		server, j.scope.Kind, j.scope.ID, j.slug, j.name); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_servers SET scope_kind=$2,scope_id=$3,slug=$4,name=$5,region=$6,runs_tunnels=true,runs_relay=true,ports_requested_at=now(),created_at=now() WHERE server_id=$1`,
+		server, j.scope.Kind, j.scope.ID, j.slug, j.name, j.region); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_installations SET scope_kind=$2,scope_id=$3,name=$4 WHERE server_id=$1`, server, j.scope.Kind, j.scope.ID, j.name); err != nil {
@@ -466,11 +471,8 @@ func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server st
 	return s.auditShare(ctx, tx, "server.enrolled", server, j.name, j.maker, j.scope)
 }
 
-// mayTakeOver checks what adding a new node checks, for a node in region that nobody has any more.
-func mayTakeOver(ctx context.Context, tx *db.Tx, j *joining, region string) error {
-	if region != j.region {
-		return &JoinError{"join_refused", fmt.Sprintf("This machine is a node in region %s, and this install command is for region %s. Run `pbh uninstall --remove-data` on it, then the install command again.", region, j.region)}
-	}
+// mayTakeOver checks what adding a new node checks, for a node that nobody has any more.
+func mayTakeOver(ctx context.Context, tx *db.Tx, j *joining) error {
 	var known bool
 	var has int
 	if err := tx.QueryRow(ctx, `SELECT `+regionKnownSQL+`,(SELECT count(*) FROM paperboat.selfhost_server_scopes WHERE scope_kind=$1 AND scope_id=$2)`, j.scope.Kind, j.scope.ID, j.region).Scan(&known, &has); err != nil {

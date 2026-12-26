@@ -139,7 +139,7 @@ export function PlaceField({
           value={vault ? [vault] : []}
           onValueChange={(next) => next[0] && choice.setVault(next[0])}
           variant="outline"
-          spacing={2}
+          spacing={0}
           className="flex-wrap"
         >
           {others.map((entry) => (

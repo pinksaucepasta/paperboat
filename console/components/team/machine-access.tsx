@@ -239,6 +239,9 @@ export function AccessForm({
         </p>
       )}
       <DialogFooter>
+        <Button type="button" size="lg" variant="outline" disabled={save.isPending} onClick={onDone}>
+          Cancel
+        </Button>
         <Button type="submit" size="lg" disabled={save.isPending || unchanged || nothingToRemove}>
           {save.isPending ? "Saving…" : "Save access"}
         </Button>

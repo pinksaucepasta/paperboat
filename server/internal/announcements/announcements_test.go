@@ -14,6 +14,24 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/retention"
 )
 
+func TestClipCutsOnRuneBoundary(t *testing.T) {
+	if got := Clip("hello", 5); got != "hello" {
+		t.Fatalf("exact length = %q", got)
+	}
+	if got := Clip("hello!", 5); got != "hell…" {
+		t.Fatalf("ascii clip = %q", got)
+	}
+	if got := Clip("日本語チーム名", 5); got != "日本語チ…" {
+		t.Fatalf("rune clip = %q", got)
+	}
+	if got := Clip("abc", 0); got != "" {
+		t.Fatalf("zero bound = %q", got)
+	}
+	if got := Clip("abc", 1); got != "…" {
+		t.Fatalf("one bound = %q", got)
+	}
+}
+
 func TestNormalizeRefusesWhatTheConsoleCannotShow(t *testing.T) {
 	ok := Input{Kind: KindNotice, Title: "Hello", AudienceKind: AudienceAll}
 	bad := map[string]func(*Input){

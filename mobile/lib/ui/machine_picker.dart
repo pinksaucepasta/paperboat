@@ -216,8 +216,9 @@ class _PickerState extends State<_Picker> {
     ];
     final shownPhones = [
       for (final p in phones)
-        // A phone has no tags.
-        if (_tags.isEmpty && p.name.toLowerCase().contains(needle)) p,
+        if (p.name.toLowerCase().contains(needle) &&
+            _tags.every(p.tags.contains))
+          p,
     ];
     // What is sent to a phone or an offline computer goes to one of the person's own machines first.
     final canHold = widget.from != null || model.canHold;
@@ -234,7 +235,11 @@ class _PickerState extends State<_Picker> {
         : 'No machines yet. Add one first.';
     final tags = widget.onSend == null
         ? const <String>[]
-        : ({for (final m in others) ...m.tags, ..._tags}.toList()..sort());
+        : ({
+            for (final m in others) ...m.tags,
+            for (final p in phones) ...p.tags,
+            ..._tags,
+          }.toList()..sort());
     final addable = widget.onSend == null
         ? const <String>[]
         : [

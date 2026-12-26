@@ -93,6 +93,22 @@ func (m loadingModel) render() string {
 	return boatPage(m.ctx, m.width, m.height, m.title, []string{"  " + m.spin.View() + " " + styles.subtitle.Render(detail)}, loadingFooter(m.ctx, viewWidth(m.width)))
 }
 
+// Brand is the boat with a line of text beside each of its lines, for the top of a home screen.
+func Brand(details ...string) string {
+	width := 0
+	for _, line := range Boat {
+		width = max(width, ansi.StringWidth(line))
+	}
+	lines := make([]string, len(Boat))
+	for index, line := range Boat {
+		lines[index] = line
+		if index < len(details) && details[index] != "" {
+			lines[index] += strings.Repeat(" ", width-ansi.StringWidth(line)+3) + details[index]
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // boatPage is a title, the boat, some lines about what happens, and the keys.
 func boatPage(ctx context.Context, width, height int, title string, about []string, footer string) string {
 	width, height = viewWidth(width), viewHeight(height)

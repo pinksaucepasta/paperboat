@@ -117,7 +117,7 @@
               "type": "string",
               "maxLength": 64
             },
-            "description": "Toolsets (shared MCP catalog areas such as machines, tunnels, sessions, teams, domains) whose write tools this agent may call. Empty when connected: read only."
+            "description": "What this agent may change, by area: machines (with their terminal sessions), tunnels (with who can open them), network, team; account lets it read activity and recipes. Empty: it only reads."
           },
           "write_updated_at": {
             "type": [
@@ -132,71 +132,6 @@
               "null"
             ],
             "description": "The name the client gave (MCP clientInfo), when known."
-          }
-        }
-      },
-      "McpApproval": {
-        "type": "object",
-        "additionalProperties": false,
-        "description": "One risky hosted MCP tool call waiting for, or carrying, the person's approval. One use; expires.",
-        "required": [
-          "id",
-          "mcp_client_id",
-          "client_id",
-          "tool",
-          "question",
-          "arguments",
-          "created_at",
-          "expires_at",
-          "state"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "mcp_client_id": {
-            "type": "string"
-          },
-          "client_id": {
-            "type": "string"
-          },
-          "tool": {
-            "type": "string",
-            "description": "The MCP tool name (shared catalog)."
-          },
-          "question": {
-            "type": "string",
-            "description": "What the person decides, in words. Empty when the tool no longer exists."
-          },
-          "arguments": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "The exact tool arguments the approval is for."
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "decided_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "approved",
-              "denied",
-              "expired",
-              "used"
-            ]
           }
         }
       },
@@ -3352,7 +3287,7 @@
           },
           "push_public_key": {
             "type": "string",
-            "description": "The key a phone app registers with at Google Play services, so that this server can wake it when files wait for it: an uncompressed P-256 public key in base64url."
+            "description": "The key the Paperboat app registers with Google Play services, so that this server can wake it when files wait: an uncompressed P-256 public key in base64url."
           },
           "features": {
             "type": "array",
@@ -4816,7 +4751,11 @@
           "upgrade_url": {
             "type": "string",
             "format": "uri",
-            "description": "Console Billing page that makes it fully public. Only with effective_access signin_required_free."
+            "description": "Console Billing page that makes it fully public, or runs a tunnel again that paused_by_plan names. Only with effective_access signin_required_free or paused_by_plan."
+          },
+          "paused_by_plan": {
+            "type": "boolean",
+            "description": "True for a tunnel that is paused because Pro ended and its workspace has more tunnels than Free runs. It starts again by itself on Pro. On Free, pause another tunnel and resume this one. Absent otherwise."
           },
           "region": {
             "type": "object",
@@ -4988,6 +4927,7 @@
               "connecting",
               "ready",
               "origin_unavailable",
+              "paused",
               "owner_disconnected",
               "expired",
               "stopped"
@@ -5754,7 +5694,7 @@
           },
           "machine_id": {
             "type": "string",
-            "description": "A phone's machine id. It belongs to the app's installation and the account, so it is the same after signing out and in again; a computer gets its id when it enrolls."
+            "description": "An app machine's ID. It belongs to the app's installation and the account, so it is the same after signing out and in again; a computer gets its ID when it enrolls."
           },
           "enrollment": {
             "type": "object",
@@ -6524,7 +6464,6 @@
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "mode",
               "revision",
               "max_file_bytes",
               "max_batch_bytes",
@@ -6535,14 +6474,6 @@
               "manifest_max_pattern_bytes"
             ],
             "properties": {
-              "mode": {
-                "type": "string",
-                "enum": [
-                  "disabled",
-                  "read_only",
-                  "leased_writes"
-                ]
-              },
               "revision": {
                 "type": "string"
               },
@@ -9673,7 +9604,7 @@
           "name": {
             "type": "string",
             "maxLength": 160,
-            "description": "Only on a server with its own accounts."
+            "description": "What people see. The team ID when it is not given."
           }
         },
         "required": [
@@ -11761,7 +11692,8 @@
           "session_key_ids",
           "client_update_floor_now",
           "checks",
-          "third_party_checklist"
+          "third_party_checklist",
+          "own_keys"
         ],
         "properties": {
           "accounts_with_ssh_ca": {
@@ -11841,6 +11773,10 @@
             "items": {
               "$ref": "#/components/schemas/BreakGlassProvider"
             }
+          },
+          "own_keys": {
+            "type": "boolean",
+            "description": "The server makes the next keys itself (POST /v1/admin/breakglass/keys)."
           }
         }
       },
@@ -12024,7 +11960,8 @@
           "billing_state",
           "machines",
           "last_seen_at",
-          "created_at"
+          "created_at",
+          "operator"
         ],
         "properties": {
           "id": {
@@ -12074,6 +12011,10 @@
           "banned_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "operator": {
+            "type": "boolean",
+            "description": "They can open the admin panel, so they cannot be banned."
           }
         }
       },
@@ -12671,10 +12612,29 @@
           "teams": {
             "$ref": "#/components/schemas/OperatorOverviewCustomers"
           },
-          "traffic_month_bytes": {
-            "type": "integer",
-            "format": "int64",
-            "description": "What our own servers carried since the first UTC day of this month."
+          "traffic_month": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Bytes carried since the first UTC day of this month, by path.",
+            "required": [
+              "direct_bytes",
+              "relay_bytes",
+              "edge_bytes"
+            ],
+            "properties": {
+              "direct_bytes": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "relay_bytes": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "edge_bytes": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
           },
           "release": {
             "type": "object",
@@ -13126,6 +13086,11 @@
           "short_id": {
             "type": "string"
           },
+          "title": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "The error's own words."
+          },
           "url": {
             "type": "string",
             "description": "The issue in the error tracker."
@@ -13166,6 +13131,135 @@
           },
           "next_cursor": {
             "type": "string"
+          }
+        }
+      },
+      "SentryDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "id",
+          "url",
+          "status",
+          "count",
+          "first_seen",
+          "last_seen",
+          "frames",
+          "tags",
+          "breadcrumbs"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "short_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "The error's own words."
+          },
+          "url": {
+            "type": "string",
+            "description": "The issue in the error tracker."
+          },
+          "level": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "first_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "type": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "release": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "environment": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "frames": {
+            "type": "array",
+            "maxItems": 50,
+            "description": "The newest call first.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "in_app"
+              ],
+              "properties": {
+                "function": {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                "file": {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                "line": {
+                  "type": "integer"
+                },
+                "in_app": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "tags": {
+            "type": "object",
+            "description": "Only the tags Paperboat's reporters set.",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          "breadcrumbs": {
+            "type": "array",
+            "maxItems": 30,
+            "description": "The oldest first.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "time": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "category": {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                "message": {
+                  "type": "string",
+                  "maxLength": 512
+                }
+              }
+            }
           }
         }
       },
@@ -13449,12 +13543,9 @@
               }
             }
           },
-          "site": {
-            "type": "string",
-            "description": "What the region's page shows about the server: its city, version, traffic since the first of the month (UTC), the last update asked for, and the installation that update and removal name."
-          },
           "version": {
-            "type": "string"
+            "type": "string",
+            "description": "What the region's page shows about the server: its version, traffic since the first of the month (UTC), the last update asked for, and the installation that update and removal name."
           },
           "bytes_month": {
             "type": "integer"
@@ -13954,6 +14045,25 @@
           "expires_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "shared_config": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Instead of a credential (username and password are empty), for a GitHub account connected with an access token: .paperboat/config-sync.jsonc as the server read it.",
+            "required": [
+              "revision",
+              "content"
+            ],
+            "properties": {
+              "revision": {
+                "type": "string",
+                "description": "The branch's newest commit; empty when the branch has none."
+              },
+              "content": {
+                "type": "string",
+                "description": "Empty when the file does not exist."
+              }
+            }
           }
         }
       },
@@ -14153,7 +14263,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The domains the workspace's machine names work under, all at the same time: <machine>.<domain>, on its own computers and phones. Show the first one. It is the workspace's own domain, else the default of the server's admin, else the server's local_access_base_domain, which is always listed. Only domains whose DNS records are in place are."
+            "description": "The domains the workspace's machine names work under, all at the same time: <machine>.<domain>, on its own computers and app machines. Show the first one. It is the workspace's own domain, else the default of the server's admin, else the server's local_access_base_domain, which is always listed. Only domains whose DNS records are in place are."
           },
           "default_access": {
             "type": "object",
@@ -15888,10 +15998,10 @@
             "type": "boolean",
             "description": "A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node)."
           },
-          "phone": {
+          "app": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Present on a phone, and only there: the Paperboat app on it receives files and hosts no terminal, command, port or tunnel. Every route that needs one of those answers 409 machine_is_a_phone for a phone of the caller's account.",
+            "description": "Present only on a machine running the Paperboat app: the app receives files and hosts no terminal, command, port or tunnel. Every route that needs one of those answers 409 machine_is_an_app for an app machine of the caller's account.",
             "required": [
               "signed_in_at",
               "waiting_files",
@@ -17240,7 +17350,7 @@
           "terminal_theme": {
             "type": "string",
             "pattern": "^[a-z0-9-]{1,40}$",
-            "description": "The account's default terminal theme: a theme's id, or automatic (Paperboat Dark or Light to suit the console's or app's appearance). A browser or phone with a choice of its own shows that instead; one that does not have the theme shows automatic."
+            "description": "The account's default terminal theme: a theme's id, or automatic (Paperboat Dark or Light to suit the console's or app's appearance). A browser or Paperboat app with a choice of its own shows that instead; one that does not have the theme shows automatic."
           }
         }
       },
@@ -17319,7 +17429,7 @@
               "tunnels",
               "private"
             ],
-            "description": "tunnels: public names of tunnels. private: private names of the workspace's machines, answered only by its own computers and phones."
+            "description": "tunnels: public names of tunnels. private: private names of the workspace's machines, answered only by its own computers and app machines."
           },
           "state": {
             "type": "string",
@@ -17452,7 +17562,7 @@
                   "failed",
                   "not_applicable"
                 ],
-                "description": "not_applicable: a private domain; each computer and phone makes its own certificate."
+                "description": "not_applicable: a private domain; each computer and app machine makes its own certificate."
               },
               "expires_at": {
                 "type": "string",
@@ -18662,6 +18772,14 @@
           },
           "config_repo_branch": {
             "type": "string"
+          },
+          "token_url": {
+            "type": "string",
+            "description": "Only on a server without a GitHub app (feature github_token): GitHub's page for a new access token, filled in. POST /v1/github/accounts takes the token."
+          },
+          "team_token_url": {
+            "type": "string",
+            "description": "The same page for a team's repository, to read it. POST /v1/teams/{team_id}/config-repositories takes the token."
           }
         },
         "required": [
@@ -19533,6 +19651,7 @@
                 "billing",
                 "error_tracker",
                 "github",
+                "github_token",
                 "mail",
                 "own_accounts",
                 "personal_bucket",
@@ -19655,9 +19774,6 @@
             "type": "string"
           },
           "region": {
-            "type": "string"
-          },
-          "site": {
             "type": "string"
           },
           "version": {
@@ -22540,9 +22656,9 @@
                           "request_id": {
                             "type": "string"
                           },
-                          "phone_id": {
+                          "app_id": {
                             "type": "string",
-                            "description": "The phone request_id waits for: the machine names the files it keeps, and there is nothing sealed to open."
+                            "description": "The app machine waiting for this delivery; its sending machine names the files it keeps, and there is nothing sealed to open."
                           },
                           "manifest_digest": {
                             "type": "string"
@@ -22704,7 +22820,8 @@
           "created_at",
           "email_verified",
           "teams",
-          "open_abuse_reports"
+          "open_abuse_reports",
+          "operator"
         ],
         "properties": {
           "id": {
@@ -22771,6 +22888,10 @@
           "open_abuse_reports": {
             "type": "integer",
             "description": "OpenAbuseReports counts unanswered reports about addresses they serve now."
+          },
+          "operator": {
+            "type": "boolean",
+            "description": "They can open the admin panel, so they cannot be banned."
           }
         }
       },
@@ -23035,6 +23156,10 @@
               "active",
               "paused"
             ]
+          },
+          "paused_by_plan": {
+            "type": "boolean",
+            "description": "Paused because its workspace is over the Free plan's limit, not by a person. Absent otherwise."
           },
           "access": {
             "type": "string",
@@ -23609,7 +23734,7 @@
           "client": {
             "type": "string",
             "maxLength": 200,
-            "description": "Browser and system, or pb and the phone app by name."
+            "description": "Browser and system, or pb and the Paperboat app by name."
           },
           "address": {
             "type": "string",
@@ -23916,12 +24041,6 @@
         "properties": {
           "automatic": {
             "type": "boolean"
-          },
-          "weekday": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 6,
-            "description": "0 is Sunday."
           },
           "hour": {
             "type": "integer",
@@ -24568,6 +24687,7 @@
           "default_branch",
           "connected_at",
           "state",
+          "access_token",
           "machine_count"
         ],
         "properties": {
@@ -24597,9 +24717,14 @@
             "type": "string",
             "enum": [
               "connected",
-              "ended"
+              "ended",
+              "sign_in_changed"
             ],
-            "description": "ended: GitHub no longer gives Paperboat access; connecting it again repairs it."
+            "description": "ended: GitHub no longer gives Paperboat access. sign_in_changed: the GitHub App it was connected through was removed. Connecting it again repairs both."
+          },
+          "access_token": {
+            "type": "boolean",
+            "description": "Connected with an access token, not through the GitHub App. Once the server uses the other way, it has to be connected again."
           },
           "machine_count": {
             "type": "integer"
@@ -24734,7 +24859,7 @@
             "minLength": 1,
             "maxLength": 40,
             "pattern": "^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$",
-            "description": "The ID as it was typed; the same for everyone who has the server, can change at any time."
+            "description": "The node ID, as this workspace has it; can change at any time."
           },
           "name": {
             "type": "string",
@@ -24797,12 +24922,6 @@
         "additionalProperties": false,
         "minProperties": 1,
         "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 40,
-            "pattern": "^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$"
-          },
           "name": {
             "type": "string",
             "minLength": 1,
@@ -25051,6 +25170,10 @@
           "reconnect_required": {
             "type": "boolean",
             "description": "GitHub refuses the stored credential (account suspended or deleted, or access revoked or expired). Start OAuth with its account_id to connect it again. The other accounts are not affected."
+          },
+          "sign_in_changed": {
+            "type": "boolean",
+            "description": "With reconnect_required: the server's GitHub App was added or removed after this account was connected. Connecting it again keeps its repositories and machines."
           }
         },
         "required": [
@@ -25349,7 +25472,7 @@
     "/v1/mcp-clients/{id}": {
       "patch": {
         "operationId": "patch_v1_mcp_client",
-        "summary": "Choose which toolsets a connected AI agent may change",
+        "summary": "Choose what a connected AI agent may change",
         "description": "Browser session only (never a CLI or API token, so an agent cannot grant itself writes).",
         "security": [
           {
@@ -25504,207 +25627,6 @@
         }
       }
     },
-    "/v1/mcp-approvals/{id}": {
-      "get": {
-        "operationId": "get_v1_mcp_approval",
-        "summary": "Show an AI agent's call waiting for approval",
-        "description": "Browser session only.",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 200
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "approval": {
-                          "$ref": "#/components/schemas/McpApproval"
-                        }
-                      },
-                      "required": [
-                        "approval"
-                      ]
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/mcp-approvals/{id}/approve": {
-      "post": {
-        "operationId": "post_v1_mcp_approval_approve",
-        "summary": "Approve an AI agent's call",
-        "description": "Browser session only; a pending, unexpired approval of the signed-in person.",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 200
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "approval": {
-                          "$ref": "#/components/schemas/McpApproval"
-                        }
-                      },
-                      "required": [
-                        "approval"
-                      ]
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/mcp-approvals/{id}/deny": {
-      "post": {
-        "operationId": "post_v1_mcp_approval_deny",
-        "summary": "Deny an AI agent's call",
-        "description": "Browser session only; a pending, unexpired approval of the signed-in person.",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 200
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "approval": {
-                          "$ref": "#/components/schemas/McpApproval"
-                        }
-                      },
-                      "required": [
-                        "approval"
-                      ]
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/mcp-tool-calls": {
       "post": {
         "operationId": "post_v1_mcp_tool_call",
@@ -25744,7 +25666,6 @@
                     "enum": [
                       "ok",
                       "error",
-                      "denied",
                       "timeout"
                     ]
                   },
@@ -25929,7 +25850,7 @@
             }
           },
           "409": {
-            "description": "team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan).",
+            "description": "team_plan_required: the team is not on the Team plan (the workspace `personal` needs no plan).",
             "content": {
               "application/json": {
                 "schema": {
@@ -26028,7 +25949,7 @@
             }
           },
           "409": {
-            "description": "team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan).",
+            "description": "team_plan_required: the team is not on the Team plan (the workspace `personal` needs no plan).",
             "content": {
               "application/json": {
                 "schema": {
@@ -26146,7 +26067,7 @@
             }
           },
           "409": {
-            "description": "team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan). recording_key_conflict: the generation is not current+1, the rotation signature is invalid, or a viewer's vault changed; reload and retry.",
+            "description": "team_plan_required: the team is not on the Team plan (the workspace `personal` needs no plan). recording_key_conflict: the generation is not current+1, the rotation signature is invalid, or a viewer's vault changed; reload and retry.",
             "content": {
               "application/json": {
                 "schema": {
@@ -26266,7 +26187,7 @@
             }
           },
           "409": {
-            "description": "team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan). recording_key_unavailable: no key yet. recording_key_conflict: the generation is not current or a viewer's vault changed; reload and retry.",
+            "description": "team_plan_required: the team is not on the Team plan (the workspace `personal` needs no plan). recording_key_unavailable: no key yet. recording_key_conflict: the generation is not current or a viewer's vault changed; reload and retry.",
             "content": {
               "application/json": {
                 "schema": {
@@ -26387,7 +26308,7 @@
             }
           },
           "409": {
-            "description": "team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan).",
+            "description": "team_plan_required: the team is not on the Team plan (the workspace `personal` needs no plan).",
             "content": {
               "application/json": {
                 "schema": {
@@ -26745,7 +26666,7 @@
             }
           },
           "409": {
-            "description": "team_plan_required: the team is not on the Teams plan; recording_active: the recording has not ended; recording_not_shareable: its machine did not report its key.",
+            "description": "team_plan_required: the team is not on the Team plan; recording_active: the recording has not ended; recording_not_shareable: its machine did not report its key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -26863,7 +26784,7 @@
             }
           },
           "409": {
-            "description": "team_plan_required: the team is not on the Teams plan; recording_active: the recording has not ended; recording_not_shareable: its machine did not report its key.",
+            "description": "team_plan_required: the team is not on the Team plan; recording_active: the recording has not ended; recording_not_shareable: its machine did not report its key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -27114,7 +27035,7 @@
             }
           },
           "409": {
-            "description": "team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan). recording_key_unavailable: the team has no key. recording_key_pending: you may replay but hold no key copy yet. machine_unavailable: the recording's machine is offline (browser form).",
+            "description": "team_plan_required: the team is not on the Team plan (the workspace `personal` needs no plan). recording_key_unavailable: the team has no key. recording_key_pending: you may replay but hold no key copy yet. machine_unavailable: the recording's machine is offline (browser form).",
             "content": {
               "application/json": {
                 "schema": {
@@ -36022,9 +35943,11 @@
                 "linux",
                 "macos",
                 "windows",
-                "android"
+                "android",
+                "app"
               ]
-            }
+            },
+            "description": "Operating system, or app for all Paperboat app platforms."
           },
           {
             "name": "tag",
@@ -36050,7 +35973,7 @@
             "description": "recipe lists only machines paired from a recipe, direct only the others; omitted lists both."
           }
         ],
-        "description": "Computers and phones in one list: online machines first, then offline ones, by name in each. A phone (a signed-in Paperboat app) carries phone, belongs to its account and is listed in that account's personal workspace only."
+        "description": "Computers and app machines in one list: online machines first, then offline ones, by name in each. An app machine (a signed-in Paperboat app) carries app, belongs to its account and is listed in that account's personal workspace only."
       }
     },
     "/v1/machine-enrollments": {
@@ -36391,7 +36314,8 @@
                             "linux",
                             "macos",
                             "windows",
-                            "android"
+                            "android",
+                            "app"
                           ],
                           "properties": {
                             "linux": {
@@ -36407,6 +36331,10 @@
                               "minimum": 0
                             },
                             "android": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "app": {
                               "type": "integer",
                               "minimum": 0
                             }
@@ -36434,7 +36362,7 @@
     "/v1/machines/events": {
       "get": {
         "summary": "Wait for a change to the signed-in person's machine list",
-        "description": "The console holds one long poll per tab. generation is opaque: send back the last one. The answer comes at once when it is missing or no longer current, otherwise when any machine the person can list in any workspace (their own machines and phones, their teams' machines, machines shared with them) goes online or offline, is added, renamed or removed, or changes its update state, or when the list itself changes with a membership or policy, or one of the person's preferences changes, or after 25 seconds with the same generation. It never contains machine data: the client reads the list again. A phone's online state is derived from its last use and does not wake the wait. A browser session holds at most 6 waits at once and an account 24. A session that ended while it waited is answered 401.",
+        "description": "The console holds one long poll per tab. generation is opaque: send back the last one. The answer comes at once when it is missing or no longer current, otherwise when any machine the person can list in any workspace (their own machines and app machines, their teams' machines, machines shared with them) goes online or offline, is added, renamed or removed, or changes its update state, or when the list itself changes with a membership or policy, or one of the person's preferences changes, or after 25 seconds with the same generation. It never contains machine data: the client reads the list again. An app machine's online state is derived from its last use and does not wake the wait. A browser session holds at most 6 waits at once and an account 24. A session that ended while it waited is answered 401.",
         "security": [
           {
             "cookieSession": []
@@ -36854,7 +36782,7 @@
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ],
-        "description": "A computer, or a phone of the account."
+        "description": "A computer or an app machine of the account."
       },
       "patch": {
         "summary": "Rename machine or set its device type",
@@ -36942,7 +36870,7 @@
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ],
-        "description": "A phone's name is shown, never an address: any text without control characters, trimmed, at most 120 bytes. Its device type is fixed."
+        "description": "An app machine's name is shown, never an address: any text without control characters, trimmed, at most 120 bytes. Its device type is fixed."
       },
       "delete": {
         "summary": "Delete machine",
@@ -36975,7 +36903,7 @@
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ],
-        "description": "Removing a phone signs it out at once and forgets the files waiting for it; a bearer needs clients:revoke for that."
+        "description": "Removing an app machine signs out the Paperboat app at once and forgets the files waiting for it; a bearer needs clients:revoke for that."
       }
     },
     "/v1/machines/{machine_id}/update-status": {
@@ -38428,8 +38356,8 @@
     "/v1/apps/{app_id}/deliveries/{delivery_id}": {
       "delete": {
         "operationId": "cancel_app_delivery",
-        "summary": "Cancel a send that waits for a phone",
-        "description": "Forgets a delivery the phone has not collected; the machine that keeps its files deletes them. 404 when the phone is not one of the caller's signed-in phones, or nothing of that id waits for it.",
+        "summary": "Cancel a send that waits for an app machine",
+        "description": "Forgets a delivery the Paperboat app has not collected; the machine that keeps its files deletes them. 404 when the app machine is not one of the caller's signed-in app machines, or nothing of that ID waits for it.",
         "security": [
           {
             "cookieSession": []
@@ -38545,7 +38473,7 @@
     "/v1/apps/{app_id}/device": {
       "put": {
         "operationId": "set_app_device",
-        "summary": "Report what the calling phone runs on",
+        "summary": "Report the calling app's device and OS",
         "description": "The Paperboat app sends this for its own machine each time it starts; machine lists and pages show it. 404 for any other session.",
         "security": [
           {
@@ -38598,7 +38526,7 @@
                   "push_address": {
                     "type": "string",
                     "maxLength": 1024,
-                    "description": "Where the server wakes this phone when files wait for it and its app is closed: the Web Push address Google Play services gave the app for push_public_key (GET /v1/client-configuration). It starts with https://fcm.googleapis.com/fcm/send/. Left out, the one reported before stays."
+                    "description": "Where the server wakes this app when files wait and it is closed: the Web Push address Google Play services gave the app for push_public_key (GET /v1/client-configuration). It starts with https://fcm.googleapis.com/fcm/send/. Left out, the one reported before stays."
                   }
                 }
               }
@@ -43557,7 +43485,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team.",
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -43644,7 +43572,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team.",
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -43853,7 +43781,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team.",
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -43937,7 +43865,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team.",
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -44029,7 +43957,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team.",
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -44529,7 +44457,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team.",
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -51056,7 +50984,7 @@
                               "role",
                               "region",
                               "region_name",
-                              "site",
+                              "name",
                               "host",
                               "tcp_port"
                             ],
@@ -51077,7 +51005,7 @@
                               "region_name": {
                                 "type": "string"
                               },
-                              "site": {
+                              "name": {
                                 "type": "string"
                               },
                               "host": {
@@ -51179,6 +51107,18 @@
           }
         },
         "parameters": [
+          {
+            "name": "failures",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Leaves out what was refused as it should be, such as a missing sign-in or a wrong address"
+          },
           {
             "name": "limit",
             "in": "query",
@@ -51325,6 +51265,203 @@
                   "properties": {
                     "data": {
                       "$ref": "#/components/schemas/SentryIssuePage"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/sentry/issues/{project}/{issue_id}": {
+      "get": {
+        "operationId": "get_v1_admin_sentry_issue",
+        "summary": "One issue of the error tracker and its latest event",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "support",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "issue_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,19}$"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The error tracker doesn't have it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Audited result. Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SentryDetail"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/sentry/events/{event_id}": {
+      "get": {
+        "operationId": "get_v1_admin_sentry_event",
+        "summary": "One event of the error tracker and its issue",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "support",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The error tracker doesn't have it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Audited result. Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SentryDetail"
                     }
                   }
                 }
@@ -52414,117 +52551,6 @@
         "responses": {
           "200": {
             "description": "Retired node or exact idempotent replay.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorNodeMutationResult"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/admin/nodes/{node_id}/site": {
-      "post": {
-        "operationId": "set_admin_node_site",
-        "summary": "Set the city or site a node shows next to its region",
-        "security": [
-          {
-            "csrfHeader": [],
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "admin",
-        "parameters": [
-          {
-            "name": "node_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "Operator-Target",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "name": "Operator-Reason",
-            "in": "header",
-            "required": true,
-            "description": "Opaque incident, ticket, or change reference; do not send prose or secrets.",
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "site"
-                ],
-                "properties": {
-                  "site": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80,
-                    "description": "A short display name, for example a city. Applies to any non-retired node, with no revision, and without restarting it."
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The node with its site set, or an exact idempotent replay.",
             "content": {
               "application/json": {
                 "schema": {
@@ -57272,7 +57298,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team.",
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -58916,7 +58942,7 @@
             }
           },
           "409": {
-            "description": "invitation_unavailable for accepted/cancelled/reused operation; seat_required if expired revival has no purchased seat. Refresh team state. team_suspended requires restoring team access before resending.",
+            "description": "invitation_unavailable for accepted/cancelled/reused operation; seat_required if expired revival has no purchased seat. Refresh team state. team_suspended: This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -59743,7 +59769,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict, including team_suspended after team or invitation authorization. Ask the team owner to restore billing or resume the team.",
+            "description": "Conflict, including team_suspended after team or invitation authorization. This team is suspended. Contact support.",
             "content": {
               "application/json": {
                 "schema": {
@@ -59948,7 +59974,7 @@
       "get": {
         "operationId": "get_v1_search",
         "summary": "Search everything the reader can open in a workspace",
-        "description": "One search across machines (phones too), running terminals, active tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.",
+        "description": "One search across machines (including app machines), running terminals, active tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.",
         "security": [
           {
             "cookieSession": []
@@ -62481,6 +62507,10 @@
                         "expires_at": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "token_url": {
+                          "type": "string",
+                          "description": "Only on a server without a GitHub app: answer the request with POST /v1/github/accounts instead of approve. The same address as in GitHubStatus."
                         }
                       },
                       "required": [
@@ -62677,6 +62707,110 @@
             "$ref": "#/components/responses/Error"
           },
           "410": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/github/accounts": {
+      "post": {
+        "summary": "Connect a GitHub account with an access token",
+        "description": "Only on a server without a GitHub app (feature github_token), else 404 not_on_this_server. Takes a fine-grained personal access token and adds the account it belongs to, or replaces that account's token. 400 github_token_classic, github_token_refused or github_token_no_repositories; 409 github_identity_conflict. With link_id and link_token it also completes that pb request.",
+        "operationId": "post_v1_github_accounts",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "description": "The token, starting with github_pat_. It is never answered."
+                  },
+                  "link_id": {
+                    "type": "string",
+                    "description": "The pb request this answers."
+                  },
+                  "link_token": {
+                    "type": "string",
+                    "description": "The token from that request's console link."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/GitHubStatus"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": true,
+                          "properties": {
+                            "connected_account_id": {
+                              "type": "string",
+                              "description": "The account this added or renewed."
+                            }
+                          },
+                          "required": [
+                            "connected_account_id"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -65518,6 +65652,170 @@
           },
           "403": {
             "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Break-glass unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/breakglass/keys": {
+      "post": {
+        "summary": "Make the next keys",
+        "description": "A server that made its keys itself puts a new one beside each old one and starts again with them. Refused (409) on a server that was given its keys, and while servers are updated or a run is running.",
+        "operationId": "post_v1_admin_breakglass_keys",
+        "security": [
+          {
+            "csrfHeader": [],
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "description": "Opaque incident, ticket, or change reference; do not send prose or secrets.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Made; the server starts again with them."
+          },
+          "409": {
+            "description": "The server was given its keys, servers are being updated, or a run is running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Break-glass unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The authenticator code is wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "totp_code"
+                ],
+                "properties": {
+                  "totp_code": {
+                    "type": "string",
+                    "description": "A current six-digit authenticator code; spent by this request."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/breakglass/keys/drop-old": {
+      "post": {
+        "summary": "Remove the old keys",
+        "description": "Removes the keys a finished run replaced and starts the server again without them. Refused (409) until such a run is done and no stored secret needs an old key.",
+        "operationId": "post_v1_admin_breakglass_keys_drop_old",
+        "security": [
+          {
+            "csrfHeader": [],
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "description": "Opaque incident, ticket, or change reference; do not send prose or secrets.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed; the server starts again without them."
+          },
+          "409": {
+            "description": "The old keys are still needed, servers are being updated, or a run is running",
             "content": {
               "application/json": {
                 "schema": {
@@ -71425,6 +71723,346 @@
         }
       }
     },
+    "/v1/admin/settings/github": {
+      "get": {
+        "operationId": "get_v1_admin_settings_github",
+        "summary": "The server's GitHub App",
+        "description": "Only on a server with its own accounts.",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "source",
+                        "people",
+                        "teams"
+                      ],
+                      "properties": {
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "panel",
+                            "file"
+                          ],
+                          "description": "Where the app in use comes from: none, made in the panel, or the settings file, which wins."
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string",
+                          "description": "The app on GitHub."
+                        },
+                        "people": {
+                          "type": "integer",
+                          "description": "How many people connected a GitHub account. They connect it again after a change."
+                        },
+                        "teams": {
+                          "type": "integer",
+                          "description": "How many teams connected a repository. They connect it again after a change."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/admin/settings/github/setups": {
+      "post": {
+        "operationId": "post_v1_admin_settings_github_setups",
+        "summary": "Begin making a GitHub App",
+        "description": "Answers the page on GitHub to post the manifest to, in a form field named manifest. It comes back to the panel with a code, valid for an hour and for this session only. Error codes: github_app_exists, github_app_in_settings_file, github_app_unavailable.",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "organization": {
+                    "type": "string",
+                    "maxLength": 39,
+                    "description": "The organization that owns the app; empty for the admin's own GitHub account."
+                  },
+                  "everyone": {
+                    "type": "boolean",
+                    "description": "Other GitHub accounts can install it too. Otherwise only the account that owns it can."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "url",
+                        "manifest"
+                      ],
+                      "properties": {
+                        "url": {
+                          "type": "string"
+                        },
+                        "manifest": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/admin/settings/github/app": {
+      "post": {
+        "operationId": "post_v1_admin_settings_github_app",
+        "summary": "Finish making the GitHub App",
+        "description": "Exchanges the code GitHub gave for the app's credentials and stores them encrypted. They are never answered. Error codes: github_app_expired, github_app_exists, github_app_in_settings_file, github_app_refused.",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "state"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "state": {
+                    "type": "string",
+                    "maxLength": 512
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Stored; the server uses it from now on."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_v1_admin_settings_github_app",
+        "summary": "Remove the GitHub App made in the panel",
+        "description": "People and teams connect with an access token from then on. The app stays on GitHub until it is deleted there. Error codes: github_app_not_found, github_app_in_settings_file.",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/admin/settings/sign-in": {
       "get": {
         "operationId": "get_v1_admin_settings_sign_in",
@@ -73037,8 +73675,8 @@
     "/v1/selfhost/share-codes/inspect": {
       "post": {
         "operationId": "post_v1_selfhost_share_codes_inspect",
-        "summary": "What a share code gives",
-        "description": "Error codes: share_code_invalid.",
+        "summary": "Check a share code",
+        "description": "Whether the workspace can use the code, which stays unused. Nothing is said about the node. Error codes: share_code_invalid, already_shared.",
         "security": [
           {
             "cookieSession": [],
@@ -73078,26 +73716,7 @@
                   "properties": {
                     "data": {
                       "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "node_name",
-                        "region",
-                        "region_in_use"
-                      ],
-                      "properties": {
-                        "node_name": {
-                          "type": "string",
-                          "maxLength": 80
-                        },
-                        "region": {
-                          "type": "string",
-                          "maxLength": 63
-                        },
-                        "region_in_use": {
-                          "type": "boolean",
-                          "description": "You already have this region: the two back each other up."
-                        }
-                      }
+                      "additionalProperties": false
                     }
                   }
                 }
@@ -73155,7 +73774,7 @@
       "post": {
         "operationId": "post_v1_selfhost_shared_servers",
         "summary": "Add a server with a code",
-        "description": "The workspace has the server from now on, like everyone else who has it. Error codes: share_code_invalid, already_shared.",
+        "description": "The workspace has the server from now on, like everyone else who has it, under a name of its own, in a region of its own and under a node ID of its own there. Error codes: share_code_invalid, already_shared, region_not_found, server_exists, invalid_request.",
         "security": [
           {
             "cookieSession": [],
@@ -73170,12 +73789,33 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "code"
+                  "code",
+                  "region",
+                  "node_id",
+                  "name"
                 ],
                 "properties": {
                   "code": {
                     "type": "string",
                     "maxLength": 32
+                  },
+                  "region": {
+                    "type": "string",
+                    "maxLength": 63,
+                    "description": "The ID of the workspace's own region the server goes into. Whoever made the code has it in a region of theirs."
+                  },
+                  "node_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 38,
+                    "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                    "description": "The node ID as the person types it, without the region, as for a join."
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "description": "What the workspace calls the node. Others who have it see their own name."
                   }
                 }
               }
@@ -75378,7 +76018,13 @@
         "security": [
           {
             "cookieSession": []
+          },
+          {
+            "bearerAccess": []
           }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
         ],
         "responses": {
           "200": {
@@ -75425,6 +76071,71 @@
             }
           }
         ]
+      },
+      "post": {
+        "summary": "Connect the GitHub repository an access token reads",
+        "description": "Only on a server without a GitHub app (feature github_token), else 404 not_on_this_server. The person must be an owner or admin of the team. Takes a fine-grained personal access token that reaches exactly one private repository and cannot change it; the team's machines get it to read that repository. Also replaces the token of a connected repository. 400 github_token_classic, github_token_refused, github_token_no_repositories, github_token_many_repositories, github_token_other_repository or github_token_writes.",
+        "operationId": "post_v1_teams_team_id_config_repositories",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "description": "The token, starting with github_pat_. It is never answered."
+                  },
+                  "repository_id": {
+                    "type": "string",
+                    "description": "The connected repository this is a new token for. A token for another one is refused."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Connected."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
       }
     },
     "/v1/teams/{team_id}/config-repositories/{repository_id}": {
@@ -75736,7 +76447,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "ID and name are the server's, for everyone who has it. tunnels and relay are the workspace's own switches: turning one off moves its work to its other servers, and when nobody else needs the role the server stops it at until. pbh follows at its next check-in.",
+        "description": "The name is the server's, for everyone who has it. The ID and the switches tunnels and relay are the workspace's own: turning one off moves its work to its other servers, and when nobody else needs the role the server stops it at until. pbh follows at its next check-in.",
         "requestBody": {
           "required": true,
           "content": {
@@ -76305,6 +77016,18 @@
                   "version": {
                     "type": "string",
                     "maxLength": 64
+                  },
+                  "region_name": {
+                    "type": "string",
+                    "maxLength": 48
+                  },
+                  "region_id": {
+                    "type": "string",
+                    "maxLength": 38
+                  },
+                  "node_id": {
+                    "type": "string",
+                    "maxLength": 40
                   }
                 }
               }
@@ -76965,6 +77688,31 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "write_toolsets"
+                ],
+                "properties": {
+                  "write_toolsets": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "description": "What the agent may change from its first call on (McpClient.write_toolsets). Empty: it only reads."
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Result in a data envelope.",
@@ -76993,6 +77741,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
           },
           "401": {
             "$ref": "#/components/responses/Error"
@@ -77782,7 +78533,7 @@
       "post": {
         "operationId": "post_v1_admin_private_domains",
         "summary": "Add a private access domain for every workspace",
-        "description": "purpose must be private. It works once its DNS records are in place; computers and phones pick it up by themselves. Error codes: domain_reserved, domain_conflict, too_many_private_domains.",
+        "description": "purpose must be private. It works once its DNS records are in place; computers and app machines pick it up by themselves. Error codes: domain_reserved, domain_conflict, too_many_private_domains.",
         "security": [
           {
             "operatorCookie": [],
