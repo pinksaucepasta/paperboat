@@ -25,7 +25,7 @@ export function ProblemsBell() {
               <LevelDot tone={p.level} />
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <Link
-                  href="/overview?tab=problems"
+                  href={p.link || "/overview?tab=problems"}
                   className="rounded-sm font-medium wrap-anywhere outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
                 >
                   {p.title}

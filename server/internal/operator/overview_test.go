@@ -22,8 +22,19 @@ func TestOverviewCountsWhatTheListsShowOnPostgres(t *testing.T) {
 		exec(`INSERT INTO user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,alias,online,last_seen_at,created_at)
  SELECT 'host_'||n||$1::text,'usr_1'||$1::text,'host_'||n||$1::text,'linux','amd64','/w',CASE WHEN n=3 THEN 'offline' ELSE 'online' END,'occupied','m'||n,n<3,now(),now()-n*interval '3 days' FROM generate_series(1,3) n`, x)
 		exec(`INSERT INTO selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
- SELECT n||'_'||$1::text,n||'_'||$1::text,sha256((n||$1::text)::bytea),sha256((n||$1::text)::bytea),'test',n,'tunnel',scope,'',n||'_'||$1::text,true FROM (VALUES('node','global'),('own','account')) v(n,scope)`, x)
-		exec(`INSERT INTO node_capacity_daily(node_id,day,bytes_in,bytes_out) VALUES('node_'||$1::text,(now() AT TIME ZONE 'UTC')::date,30,12),('node_'||$1::text,(now() AT TIME ZONE 'UTC')::date-40,1000,1000),('own_'||$1::text,(now() AT TIME ZONE 'UTC')::date,500,500)`, x)
+ SELECT n||'_'||$1::text,n||'_'||$1::text,sha256((n||$1::text)::bytea),sha256((n||$1::text)::bytea),'test',n,cap,scope,'',n||'_'||$1::text,true
+ FROM (VALUES('relay','relay','global'),('edge','tunnel','global'),('own','tunnel','account')) v(n,cap,scope)`, x)
+		exec(`INSERT INTO node_capacity_daily(node_id,day,bytes_in,bytes_out)
+ VALUES('relay_'||$1::text,(now() AT TIME ZONE 'UTC')::date,30,12),('relay_'||$1::text,(now() AT TIME ZONE 'UTC')::date-40,1000,1000),
+       ('edge_'||$1::text,(now() AT TIME ZONE 'UTC')::date,20,5),('own_'||$1::text,(now() AT TIME ZONE 'UTC')::date,500,500)`, x)
+		// Migration 1090 triggers count direct bandwidth growth into traffic_hourly, skipping relay rows and unpacking.
+		hourStart := time.Now().UTC().Truncate(time.Hour)
+		exec(`SELECT paperboat.record_bandwidth('direct:'||$1::text,'personal:usr_1'||$1::text,'ssh','r1','r1','','m1','m1','direct','none','','',100,40,$2,$3,'')`, x, hourStart, hourStart.Add(time.Minute))
+		exec(`SELECT paperboat.record_bandwidth('direct:'||$1::text,'personal:usr_1'||$1::text,'ssh','r1','r1','','m1','m1','direct','none','','',160,60,$2,$3,'')`, x, hourStart, hourStart.Add(2*time.Minute))
+		exec(`SELECT paperboat.record_bandwidth('relay:'||$1::text,'personal:usr_1'||$1::text,'ssh','r1','r1','','m1','m1','relay','managed','relay_'||$1::text,'r',900,900,$2,$3,'')`, x, hourStart, hourStart.Add(time.Minute))
+		exec(`SELECT set_config('paperboat.unpacking','on',true)`)
+		exec(`SELECT paperboat.record_bandwidth('direct-unpack:'||$1::text,'personal:usr_1'||$1::text,'ssh','r1','r1','','m1','m1','direct','none','','',777,777,$2,$3,'')`, x, hourStart, hourStart.Add(time.Minute))
+		exec(`SELECT set_config('paperboat.unpacking','',true)`)
 
 		after := read("admin", "overview", "", "", 1).(Overview)
 		for _, c := range []struct {
@@ -33,7 +44,9 @@ func TestOverviewCountsWhatTheListsShowOnPostgres(t *testing.T) {
 			{"users", after.Users.Total - before.Users.Total, 3}, {"new users", after.Users.NewWeek - before.Users.NewWeek, 2}, {"unpaid users", after.Users.Unpaid - before.Users.Unpaid, 1},
 			{"teams", after.Teams.Total - before.Teams.Total, 1}, {"new teams", after.Teams.NewWeek - before.Teams.NewWeek, 0}, {"unpaid teams", after.Teams.Unpaid - before.Teams.Unpaid, 1},
 			{"machines", after.Machines.Total - before.Machines.Total, 3}, {"online machines", after.Machines.Online - before.Machines.Online, 2}, {"new machines", after.Machines.NewWeek - before.Machines.NewWeek, 2},
-			{"traffic of our own servers this month", *after.TrafficMonthBytes - *before.TrafficMonthBytes, 42},
+			{"direct traffic this month", after.TrafficMonth.DirectBytes - before.TrafficMonth.DirectBytes, 220},
+			{"relay traffic this month", after.TrafficMonth.RelayBytes - before.TrafficMonth.RelayBytes, 42},
+			{"edge traffic this month", after.TrafficMonth.EdgeBytes - before.TrafficMonth.EdgeBytes, 25},
 			{"the users' list of unpaid", read("support", "accounts", "state=unpaid", "", 1).(AccountPage).Total, after.Users.Unpaid},
 			{"the teams' list of unpaid", read("support", "teams", "state=unpaid", "", 1).(TeamPage).Total, after.Teams.Unpaid},
 			{"the list of online machines", read("support", "machines", "state=online", "", 1).(MachinePage).Total, after.Machines.Online},
@@ -42,10 +55,10 @@ func TestOverviewCountsWhatTheListsShowOnPostgres(t *testing.T) {
 				t.Errorf("%s: %d, want %d", c.what, c.got, c.want)
 			}
 		}
-		if v := read("support", "overview", "", "", 1).(Overview); v.Users == nil || v.TrafficMonthBytes != nil || v.Release != nil {
+		if v := read("support", "overview", "", "", 1).(Overview); v.Users == nil || v.TrafficMonth != nil || v.Release != nil {
 			t.Errorf("support reads %+v", v)
 		}
-		if v := read("operations", "overview", "", "", 1).(Overview); v.Users != nil || v.Teams != nil || v.TrafficMonthBytes == nil {
+		if v := read("operations", "overview", "", "", 1).(Overview); v.Users != nil || v.Teams != nil || v.TrafficMonth == nil {
 			t.Errorf("operations reads %+v", v)
 		}
 	})

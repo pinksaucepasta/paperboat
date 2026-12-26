@@ -14743,11 +14743,15 @@ export interface components {
             };
             users?: components["schemas"]["OperatorOverviewCustomers"];
             teams?: components["schemas"]["OperatorOverviewCustomers"];
-            /**
-             * Format: int64
-             * @description What our own servers carried since the first UTC day of this month.
-             */
-            traffic_month_bytes?: number;
+            /** @description Bytes carried since the first UTC day of this month, by path. */
+            traffic_month?: {
+                /** Format: int64 */
+                direct_bytes: number;
+                /** Format: int64 */
+                relay_bytes: number;
+                /** Format: int64 */
+                edge_bytes: number;
+            };
             /** @description The current release, and how many of its machines run it or a newer one. */
             release?: {
                 version: string;

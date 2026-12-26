@@ -177,10 +177,10 @@ func TestOneAddressHasManySpellings(t *testing.T) {
 	}
 }
 
-// A new machine's node takes the next free number in its region (by NodePrefix), concurrent allocations never collide,
-// an open panel install line cannot take a number held by an unclaimed machine, gaps are reused, and an existing node
-// keeps its old random host.
-func TestMachineNodeNumberingOnPostgres(t *testing.T) {
+// A new machine's node uses <region prefix>-<name slug> (with a -2 suffix on collision), concurrent joins never
+// collide, an open panel install line cannot take a slug held by an unclaimed machine, and an existing node keeps its
+// old random host.
+func TestMachineNodeSlugFromNameOnPostgres(t *testing.T) {
 	f := newEnrollFixture(t)
 	operator, region := f.operator(), f.globalRegion()
 	f.exec(`UPDATE paperboat.operator_regions SET display_name='Main Hub' WHERE id=$1`, region)
@@ -188,7 +188,7 @@ func TestMachineNodeNumberingOnPostgres(t *testing.T) {
 	f.service.Names = &NodeNames{DB: f.service.database, Domain: domain, Publisher: &recordedNames{published: map[string][]string{}, reconciled: map[string][]string{}}}
 	f.service.PortProbeDial = func(context.Context, string, string) (net.Conn, error) { return nil, syscall.ECONNREFUSED }
 
-	// Existing claimed node with a random suffix keeps its host and does not block -1.
+	// Existing claimed node with a random suffix keeps its host.
 	legacyID := f.mainMachine("old-host", "93.184.216.34", region)
 	legacy := newFakeClaimNode(t, "old-host", fakeRelay(region), fakeEdge(region))
 	legacyHost := "main-hub-bf34a369." + domain
@@ -214,9 +214,9 @@ func TestMachineNodeNumberingOnPostgres(t *testing.T) {
 		t.Fatalf("existing node host = %q, err = %v; want %q", kept, err, legacyHost)
 	}
 
-	// Two new machines allocating concurrently in the same region get distinct numbers -1 and -2.
+	// Two new machines named "anvit" allocating concurrently get main-hub-anvit and main-hub-anvit-2.
 	firstID := f.mainMachine("anvit", "93.184.216.35", region)
-	secondID := f.mainMachine("second", "93.184.216.36", region)
+	secondID := f.mainMachine("anvit", "93.184.216.36", region)
 	ids := []string{firstID, secondID}
 	hosts := make([]string, 2)
 	errs := make([]error, 2)
@@ -248,47 +248,27 @@ func TestMachineNodeNumberingOnPostgres(t *testing.T) {
 		t.Fatalf("concurrent NextMachineHost errors: %v", errs)
 	}
 	byHost := map[string]string{hosts[0]: ids[0], hosts[1]: ids[1]}
-	oneID, twoID := byHost["main-hub-1."+domain], byHost["main-hub-2."+domain]
+	oneID, twoID := byHost["main-hub-anvit."+domain], byHost["main-hub-anvit-2."+domain]
 	if oneID == "" || twoID == "" || oneID == twoID {
-		t.Fatalf("concurrent hosts = %v; want main-hub-1 and main-hub-2", hosts)
+		t.Fatalf("concurrent hosts = %v; want main-hub-anvit and main-hub-anvit-2", hosts)
 	}
 
 	// A panel install line cannot take the ID held by an unclaimed machine.
-	if _, _, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, "1", "panel", true); !errors.Is(err, ErrServerExists) {
-		t.Fatalf("CreateJoin for main-hub-1 succeeded or gave wrong error: %v", err)
+	if _, _, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, "anvit", "panel", true); !errors.Is(err, ErrServerExists) {
+		t.Fatalf("CreateJoin for main-hub-anvit succeeded or gave wrong error: %v", err)
 	}
 
-	// Claiming the machine assigned -1 stores slug main-hub-1 and keeps its host name as its display name.
+	// Claiming the machine assigned main-hub-anvit stores that slug and keeps the host name as its display name.
 	oneNode := newFakeClaimNode(t, "anvit", fakeRelay(region), fakeEdge(region))
-	oneNode.host = "main-hub-1." + domain
+	oneNode.host = "main-hub-anvit." + domain
 	if err := f.claimMachine(oneID, oneNode); err != nil {
 		t.Fatal(err)
 	}
 	var slug, name string
-	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT slug,name FROM paperboat.selfhost_servers WHERE scope_kind='global' AND region=$1 AND slug='main-hub-1'`, region).Scan(&slug, &name); err != nil || slug != "main-hub-1" {
-		t.Fatalf("server row = (%q, %q), err = %v; want slug main-hub-1", slug, name, err)
+	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT slug,name FROM paperboat.selfhost_servers WHERE scope_kind='global' AND region=$1 AND slug='main-hub-anvit'`, region).Scan(&slug, &name); err != nil || slug != "main-hub-anvit" || name != "anvit" {
+		t.Fatalf("server row = (%q, %q), err = %v; want (main-hub-anvit, anvit)", slug, name, err)
 	}
-	wantName := "anvit"
-	if oneID == secondID {
-		wantName = "second"
-	}
-	if name != wantName {
-		t.Fatalf("server name = %q, want %q", name, wantName)
-	}
-
-	// Removing the -2 machine leaves a gap when main-hub-3 exists; the next machine takes main-hub-2.
 	if err := f.service.RemoveMachine(t.Context(), operator, twoID); err != nil {
 		t.Fatal(err)
-	}
-	f.exec(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES($1,'global','global','main-hub-3','three',$2,'93.184.216.38')`, "srv_"+randomIdentity(), region)
-	thirdID := f.mainMachine("third", "93.184.216.37", region)
-	txThird, err := f.store.SQL().BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	thirdHost, err := f.service.NextMachineHost(t.Context(), txThird, region, thirdID)
-	_ = txThird.Rollback()
-	if err != nil || thirdHost != "main-hub-2."+domain {
-		t.Fatalf("gap fill host = %q, err = %v; want main-hub-2.%s", thirdHost, err, domain)
 	}
 }

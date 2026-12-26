@@ -83,8 +83,8 @@ func (s *Service) machineHost(ctx context.Context, q sqlQuerier, region, id stri
 	return s.Names.NodeName(slug), nil
 }
 
-// assignUnclaimedSlugs assigns the next free <prefix>-<n> slug to each unclaimed node machine in region, ordered by
-// (joined_at, machine_id) so retries and concurrent joins agree without a migration.
+// assignUnclaimedSlugs assigns <prefix>-<name> (or <prefix>-<name>-2, ...) to each unclaimed node machine in region,
+// ordered by (joined_at, machine_id) so retries and concurrent joins agree without a migration.
 func (s *Service) assignUnclaimedSlugs(ctx context.Context, q sqlQuerier, region string) (map[string]string, error) {
 	if region == "" {
 		return map[string]string{}, nil
@@ -94,6 +94,7 @@ func (s *Service) assignUnclaimedSlugs(ctx context.Context, q sqlQuerier, region
 		return nil, err
 	}
 	prefix := NodePrefix(region, regionName)
+	maxName := max(1, regionSlugMax-len(prefix)-5) // room for "-" and a collision suffix
 	taken := map[string]bool{}
 	rows, err := q.QueryContext(ctx, `SELECT slug FROM paperboat.selfhost_servers WHERE scope_kind='global' AND scope_id='global'
  UNION SELECT slug FROM paperboat.selfhost_join_tokens WHERE scope_kind='global' AND scope_id='global' AND used_at IS NULL AND expires_at>now()
@@ -113,27 +114,29 @@ func (s *Service) assignUnclaimedSlugs(ctx context.Context, q sqlQuerier, region
 	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, err
 	}
-	rows, err = q.QueryContext(ctx, `SELECT machine_id FROM paperboat.installation_machines
+	rows, err = q.QueryContext(ctx, `SELECT machine_id,name FROM paperboat.installation_machines
  WHERE 'node'=ANY(parts) AND node_region=$1 AND node_public_key IS NULL ORDER BY joined_at,machine_id`, region)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]string{}
 	for rows.Next() {
-		var machineID string
-		if err = rows.Scan(&machineID); err != nil {
+		var machineID, name string
+		if err = rows.Scan(&machineID, &name); err != nil {
 			return nil, errors.Join(err, rows.Close())
 		}
-		n := 1
-		for {
-			slug := prefix + "-" + strconv.Itoa(n)
-			if !taken[slug] && s.Names.ownName(s.Names.NodeName(slug)) {
-				taken[slug] = true
-				out[machineID] = slug
-				break
-			}
-			n++
+		base := regionSlugBase(name)
+		base = strings.TrimRight(base[:min(len(base), maxName)], "-")
+		if base == "" {
+			base = "node"
 		}
+		candidate := prefix + "-" + base
+		slug := candidate
+		for n := 2; taken[slug] || !s.Names.ownName(s.Names.NodeName(slug)); n++ {
+			slug = candidate + "-" + strconv.Itoa(n)
+		}
+		taken[slug] = true
+		out[machineID] = slug
 	}
 	return out, errors.Join(rows.Err(), rows.Close())
 }
@@ -254,7 +257,7 @@ func (s *Service) bindMachine(ctx context.Context, tx *sql.Tx, m *machineNode, k
 }
 
 // addMachineServer stores the server the panel shows for the node of a machine, or finds it on a retry. When the server
-// assigns DNS names its ID matches the node's host label so the panel's nextNumber skips it; otherwise it comes from its name.
+// assigns DNS names its ID matches the node's host label so panel install lines skip it; otherwise it comes from its name.
 func (s *Service) addMachineServer(ctx context.Context, tx *sql.Tx, m *machineNode, key []byte, scope Scope) (string, error) {
 	if s.Names != nil {
 		if slug, ok := strings.CutSuffix(m.host, "."+s.Names.Domain); ok && slug != "" {

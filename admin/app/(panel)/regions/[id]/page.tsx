@@ -203,9 +203,26 @@ export default function RegionPage() {
                     },
                   },
                   {
-                    header: "Traffic this month",
-                    className: "hidden w-40 md:table-cell",
-                    cell: (s) => formatBytes(sum(s.nodes, (n) => n.bytes_month)),
+                    header: "Relay traffic",
+                    className: "hidden w-32 md:table-cell",
+                    cell: (s) =>
+                      formatBytes(
+                        sum(
+                          s.nodes.filter((n) => n.roles.includes("relay")),
+                          (n) => n.bytes_month,
+                        ),
+                      ),
+                  },
+                  {
+                    header: "Edge traffic",
+                    className: "hidden w-32 md:table-cell",
+                    cell: (s) =>
+                      formatBytes(
+                        sum(
+                          s.nodes.filter((n) => n.roles.includes("edge")),
+                          (n) => n.bytes_month,
+                        ),
+                      ),
                   },
                 ]}
               />

@@ -1570,7 +1570,11 @@ function read(w: World, url: URL, session: string): unknown {
           },
         }),
         ...(allowed(role, "operations") && {
-          traffic_month_bytes: has ? w.regions.reduce((sum, r) => sum + (r.bytes_month ?? 0), 0) : 0,
+          traffic_month: {
+            direct_bytes: has ? 4.2e12 : 0,
+            relay_bytes: has ? Math.round(w.regions.reduce((sum, r) => sum + (r.bytes_month ?? 0), 0) * 0.35) : 0,
+            edge_bytes: has ? Math.round(w.regions.reduce((sum, r) => sum + (r.bytes_month ?? 0), 0) * 0.65) : 0,
+          },
           ...(has && { release: { version: versions[0], machines: 1349, updated: 1077 } }),
         }),
       } satisfies S["OperatorOverview"]

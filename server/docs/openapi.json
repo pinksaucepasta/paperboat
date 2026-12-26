@@ -12672,10 +12672,29 @@
           "teams": {
             "$ref": "#/components/schemas/OperatorOverviewCustomers"
           },
-          "traffic_month_bytes": {
-            "type": "integer",
-            "format": "int64",
-            "description": "What our own servers carried since the first UTC day of this month."
+          "traffic_month": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Bytes carried since the first UTC day of this month, by path.",
+            "required": [
+              "direct_bytes",
+              "relay_bytes",
+              "edge_bytes"
+            ],
+            "properties": {
+              "direct_bytes": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "relay_bytes": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "edge_bytes": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
           },
           "release": {
             "type": "object",

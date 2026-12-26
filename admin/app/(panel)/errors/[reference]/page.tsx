@@ -87,7 +87,11 @@ export default function ErrorPage() {
   )
 }
 
-const unsent = { disabled: "Not sent, reports are off", filtered: "Not sent, it is a known kind", unconfirmed: "Sent" }
+const unsent = {
+  disabled: "Saved here; no error tracker is set",
+  filtered: "Not sent, it is a known kind",
+  unconfirmed: "Sent",
+}
 
 /** The tags of the tracker's event that the record itself says. */
 const recorded = new Set([

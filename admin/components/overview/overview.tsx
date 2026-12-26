@@ -55,7 +55,7 @@ function NewestProblems() {
           <li key={p.key} className={row}>
             <LevelDot tone={p.level} />
             <span className="flex min-w-0 flex-1 flex-col">
-              <Link href="/overview?tab=problems" className={whole}>
+              <Link href={p.link || "/overview?tab=problems"} className={whole}>
                 {p.title}
               </Link>
               <span className="text-xs wrap-anywhere text-muted-foreground">{p.detail}</span>
@@ -217,13 +217,25 @@ function Numbers() {
         newOnes(d.machines.new_week),
       ],
     },
-    ...(d.traffic_month_bytes !== undefined
+    ...(d.traffic_month !== undefined
       ? [
           {
-            title: "Traffic this month",
+            title: "Direct traffic",
+            href: "/machines",
+            value: formatBytes(d.traffic_month.direct_bytes),
+            notes: ["This month, between machines"],
+          },
+          {
+            title: "Relay traffic",
             href: "/regions",
-            value: formatBytes(d.traffic_month_bytes),
-            notes: ["Through your nodes. Direct traffic between machines is not counted."],
+            value: formatBytes(d.traffic_month.relay_bytes),
+            notes: ["This month, through your relays"],
+          },
+          {
+            title: "Edge traffic",
+            href: "/regions",
+            value: formatBytes(d.traffic_month.edge_bytes),
+            notes: ["This month, through your tunnels"],
           },
         ]
       : []),

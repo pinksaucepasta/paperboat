@@ -134,8 +134,8 @@ export const selfhostReads = {
       },
       {
         problem_id: "p2",
-        title: "Mumbai is one version behind",
-        detail: "Update it before the next release.",
+        title: "Version 2027.01.06 is available",
+        detail: "Automatic updates are off. Open Settings, Updates to install it.",
         link: "/settings?tab=updates",
         level: "later",
         since: ago(hour),
