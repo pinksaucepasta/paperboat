@@ -290,7 +290,7 @@ function machineColumns({
     },
     {
       header: "Address",
-      className: recipeTab ? "hidden w-[30%] md:table-cell xl:w-[24%]" : "hidden w-[36%] md:table-cell xl:w-[32%]",
+      className: recipeTab ? "hidden w-[30%] md:table-cell xl:w-[27%]" : "hidden w-[36%] md:table-cell xl:w-[32%]",
       cellClassName: "text-foreground",
       bar: "w-40",
       cell: (machine) => !isPhone(machine) && <MachineAddressStack machine={machine} />,
