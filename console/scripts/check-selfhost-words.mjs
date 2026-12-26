@@ -98,7 +98,7 @@ const dialogs = [
         .filter({ visible: true })
         .nth(1)
         .click()
-      await page.getByRole("menuitem", { name: "Share…" }).click()
+      await page.getByRole("menuitem", { name: "Share" }).click()
     },
   ],
 ]

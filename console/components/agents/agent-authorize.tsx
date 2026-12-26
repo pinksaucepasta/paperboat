@@ -82,20 +82,20 @@ function Request({ path }: { path: string }) {
       <div className="flex gap-2">
         <Button
           size="lg"
-          className={`flex-1 ${brandPrimary}`}
-          disabled={answer.isPending}
-          onClick={() => answer.mutate("approve")}
-        >
-          Allow
-        </Button>
-        <Button
-          size="lg"
-          variant="secondary"
+          variant="outline"
           className={`flex-1 ${brandSecondary}`}
           disabled={answer.isPending}
           onClick={() => answer.mutate("deny")}
         >
           Deny
+        </Button>
+        <Button
+          size="lg"
+          className={`flex-1 ${brandPrimary}`}
+          disabled={answer.isPending}
+          onClick={() => answer.mutate("approve")}
+        >
+          Allow
         </Button>
       </div>
     </div>

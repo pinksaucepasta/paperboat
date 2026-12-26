@@ -111,7 +111,7 @@ export function useTunnelActions(tunnel: Tunnel, { onDeleted }: { onDeleted?: ()
     ...(temporary
       ? []
       : [
-          { kind: "item" as const, label: "Rename…", icon: PencilSimpleIcon, onSelect: () => setRenaming(true) },
+          { kind: "item" as const, label: "Rename", icon: PencilSimpleIcon, onSelect: () => setRenaming(true) },
           {
             kind: "item" as const,
             label: paused ? "Resume" : "Pause",
@@ -123,7 +123,7 @@ export function useTunnelActions(tunnel: Tunnel, { onDeleted }: { onDeleted?: ()
       ? [
           {
             kind: "item" as const,
-            label: temporary ? "Make permanent…" : "Make permanent",
+            label: temporary ? "Make permanent" : "Make permanent",
             icon: PushPinIcon,
             onSelect: makePermanent,
           },

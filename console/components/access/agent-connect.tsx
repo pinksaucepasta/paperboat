@@ -99,7 +99,7 @@ function Steps({ setup, onBack }: { setup: Setup; onBack: () => void }) {
       </ol>
       {setup.note && <p className="text-muted-foreground">{setup.note}</p>}
       <div className="flex items-center justify-between">
-        <Button variant="ghost" className="px-0 text-muted-foreground" onClick={onBack}>
+        <Button variant="outline" className="px-0 text-muted-foreground" onClick={onBack}>
           <ArrowLeftIcon data-icon="inline-start" />
           All agents
         </Button>

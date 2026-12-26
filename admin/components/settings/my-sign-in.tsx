@@ -25,6 +25,7 @@ function NameDialog({ present, ...control }: { present: string } & DialogControl
       description="Your colleagues see it."
       target="me"
       submitLabel="Change name"
+      pendingLabel="Changing name…"
       valid={name.trim() !== "" && name.trim() !== present}
       run={() => post("/v1/operator/name", { name })}
     >
@@ -44,6 +45,7 @@ function PasswordDialog(control: DialogControl) {
       description="You are signed out everywhere else."
       target="me"
       submitLabel="Change password"
+      pendingLabel="Changing password…"
       valid={present !== "" && next.length >= passwordMin && isCode(code)}
       run={() => post("/v1/operator/password", { password: present, new_password: next, code })}
     >
@@ -73,6 +75,7 @@ function CodesDialog(control: DialogControl) {
       description="Your present codes stop working."
       target="me"
       submitLabel="Make new codes"
+      pendingLabel="Making new codes…"
       valid={isCode(code)}
       run={() => post("/v1/operator/mfa/recovery-codes", { code })}
       secrets={codesOf}
@@ -95,6 +98,7 @@ function AuthenticatorDialog(control: DialogControl) {
         description="The present one keeps working until the new one is set up."
         target="me"
         submitLabel="Continue"
+        pendingLabel="Continuing…"
         keepOpen
         valid={isCode(code)}
         run={async () => {
@@ -115,6 +119,7 @@ function AuthenticatorDialog(control: DialogControl) {
       description="Scan this with the app, or type the key. You are signed out everywhere else and get new recovery codes."
       target="me"
       submitLabel="Replace"
+      pendingLabel="Replacing…"
       valid={isCode(code)}
       run={() => post("/v1/operator/mfa/replace/confirm", { code })}
       secrets={codesOf}

@@ -80,11 +80,11 @@ export function McpApprovalPage({ id }: { id: string }) {
       {state === "pending" ? (
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-2 sm:flex-row">
-            <Button size="lg" disabled={decide.isPending} onClick={() => decide.mutate("approve")}>
-              Approve once
-            </Button>
             <Button size="lg" variant="outline" disabled={decide.isPending} onClick={() => decide.mutate("deny")}>
               Deny
+            </Button>
+            <Button size="lg" disabled={decide.isPending} onClick={() => decide.mutate("approve")}>
+              Approve once
             </Button>
           </div>
           <p className="text-sm text-muted-foreground">

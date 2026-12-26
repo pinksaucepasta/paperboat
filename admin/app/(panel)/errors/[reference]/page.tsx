@@ -16,6 +16,7 @@ import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useApiQuery, type Data, type Schemas } from "@/lib/api"
 import { count } from "@/lib/format"
+import { ArrowSquareOutIcon } from "@phosphor-icons/react"
 
 type Lookup = Data<"/v1/admin/support/{reference}">
 type Record = Lookup["records_by_owner"][string][number]
@@ -63,6 +64,7 @@ export default function ErrorPage() {
                 nativeButton={false}
                 render={<a href={e.sentry_search_url} target="_blank" rel="noopener noreferrer" />}
               >
+                <ArrowSquareOutIcon data-icon="inline-start" />
                 Open error report
               </Button>
             )}

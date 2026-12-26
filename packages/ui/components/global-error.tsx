@@ -26,7 +26,7 @@ export function GlobalError({ error }: { error: Error & { digest?: string } }) {
             {reference ? "; if it keeps happening, send us the reference below." : "."}
           </p>
           <button onClick={() => window.location.reload()} style={{ padding: "6px 14px", marginBottom: 12 }}>
-            Try again
+            Retry
           </button>
           {reference && (
             <p style={{ fontSize: 12, color: "#666" }}>

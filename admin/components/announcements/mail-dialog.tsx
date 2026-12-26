@@ -12,7 +12,10 @@ import { idempotencyKey } from "@/lib/request"
 import { count } from "@/lib/format"
 
 /** What the announcement dialog shows and does for one place. */
-export type Announcing = Pick<ActionDialogProps<unknown>, "target" | "submitLabel" | "valid" | "run"> & {
+export type Announcing = Pick<
+  ActionDialogProps<unknown>,
+  "target" | "submitLabel" | "pendingLabel" | "valid" | "run"
+> & {
   fields: React.ReactNode
 }
 
@@ -105,6 +108,7 @@ export function useMail(): Announcing {
   return {
     target: "notices",
     submitLabel: mail ? `Send to ${count(mail.recipients, "person", "people")}` : "Send",
+    pendingLabel: "Sending…",
     valid: mail !== undefined && mail.recipients > 0,
     run: (h) => operatorAction("POST", "/v1/admin/notices", h, JSON.parse(input) as object),
     fields: (

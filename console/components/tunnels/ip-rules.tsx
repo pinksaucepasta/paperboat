@@ -79,7 +79,7 @@ function RulesForm({ id, saved }: { id: string; saved: SavedRules }) {
       <Section
         title="IP rules"
         action={
-          <Button size="lg" variant="secondary" onClick={() => setEditing(true)}>
+          <Button size="lg" variant="outline" onClick={() => setEditing(true)}>
             Edit
           </Button>
         }

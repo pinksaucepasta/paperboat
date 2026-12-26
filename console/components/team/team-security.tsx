@@ -98,7 +98,7 @@ function PortalButton({ team, intent, children }: { team: Team; intent: PortalIn
       )}
       <Button variant="outline" disabled={portal.isPending} onClick={() => portal.mutate(intent)}>
         {children}
-        <ArrowSquareOutIcon data-icon="inline-end" />
+        <ArrowSquareOutIcon data-icon="inline-start" />
       </Button>
     </span>
   )
@@ -379,7 +379,7 @@ function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdent
         <div key={account} className="flex items-center justify-between gap-4 pl-1">
           <span>{name(account)}</span>
           {identity.can_manage && (
-            <Button variant="ghost" disabled={change.isPending} onClick={() => change.mutate({ account, on: false })}>
+            <Button variant="outline" disabled={change.isPending} onClick={() => change.mutate({ account, on: false })}>
               Remove
             </Button>
           )}

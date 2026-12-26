@@ -293,7 +293,7 @@ function NoRows({
     <div className="flex flex-col items-center gap-3 py-12 text-center text-sm text-muted-foreground">
       <p>{q ? `No tunnels match “${q}”` : state ? `No ${state} tunnels` : "No tunnels running"}</p>
       {!state && ended !== 0 && (
-        <Button variant="outline" onClick={showEnded}>
+        <Button variant="secondary" onClick={showEnded}>
           Show {ended === undefined ? "" : `${formatCount(ended)} `}ended
         </Button>
       )}

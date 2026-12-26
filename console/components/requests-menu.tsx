@@ -276,7 +276,12 @@ function Notices({ notices, unread }: { notices: AnnouncementNotice[]; unread: n
   return (
     <div data-announcements>
       {unread > 0 && (
-        <Button variant="ghost" className="self-start" disabled={read.isPending} onClick={() => read.mutate(unreadIds)}>
+        <Button
+          variant="secondary"
+          className="self-start"
+          disabled={read.isPending}
+          onClick={() => read.mutate(unreadIds)}
+        >
           Mark all as read
         </Button>
       )}
@@ -302,7 +307,7 @@ function Notices({ notices, unread }: { notices: AnnouncementNotice[]; unread: n
             )}
             {!notice.read && (
               <Button
-                variant="ghost"
+                variant="secondary"
                 className="ml-auto"
                 disabled={read.isPending}
                 onClick={() => read.mutate([notice.id])}

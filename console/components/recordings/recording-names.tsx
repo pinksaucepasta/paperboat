@@ -135,7 +135,7 @@ function RenameForm({ recording, keys, names, onClose, onRenamed }: Rename) {
             )}
           </Field>
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={save.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={save.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={save.isPending || Boolean(problem)}>

@@ -140,13 +140,8 @@ export function ServerPortsSection({ source, server }: { source: Selfhost; serve
             "Not checked yet"
           )}
         </p>
-        <Button
-          variant="secondary"
-          size="lg"
-          disabled={check.isPending || !source.manage}
-          onClick={() => check.mutate()}
-        >
-          Check again
+        <Button variant="outline" size="lg" disabled={check.isPending || !source.manage} onClick={() => check.mutate()}>
+          {check.isPending ? "Checking…" : "Check again"}
         </Button>
       </div>
       {check.isError && (

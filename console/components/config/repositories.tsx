@@ -243,7 +243,7 @@ export function GitHubPicker({
       )}
       {next && (
         <Button
-          variant="outline"
+          variant="secondary"
           className="self-start"
           disabled={last.isFetching}
           onClick={() => setCursors([...cursors, next])}
@@ -267,7 +267,7 @@ function FailedAccounts({ accounts }: { accounts: Schemas["GitHubAccountFailure"
             <span className="font-medium">{account.login}</span>: {account.message}
           </p>
           {account.code !== "provider_unavailable" && (
-            <Button disabled={leaving} onClick={() => connect.mutate(account.account_id)}>
+            <Button variant="outline" disabled={leaving} onClick={() => connect.mutate(account.account_id)}>
               {leaving && connect.variables === account.account_id
                 ? "Opening GitHub…"
                 : account.code === "github_app_not_installed"

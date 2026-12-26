@@ -14,6 +14,7 @@ import { S3Fields } from "@/components/s3-fields"
 import { Row, Section, SettingRow } from "@/components/section"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
@@ -61,11 +62,7 @@ function Bucket({ team, admin, title }: { team?: string; admin: boolean; title: 
         action={
           admin && bucket.data !== undefined ? (
             <span className="flex gap-2">
-              {bucket.data && (
-                <Button variant="ghost" className="text-destructive" onClick={() => setRemoving(true)}>
-                  Disconnect bucket
-                </Button>
-              )}
+              {bucket.data && <DangerButton onClick={() => setRemoving(true)}>Disconnect bucket</DangerButton>}
               <Button variant={bucket.data ? "outline" : "default"} onClick={() => setEditing(true)}>
                 {bucket.data ? "Edit" : "Connect"}
               </Button>
@@ -196,8 +193,11 @@ function BucketDialog({ team, bucket, onClose }: { team?: string; bucket?: TeamB
             </p>
           )}
           <DialogFooter>
+            <Button type="button" size="lg" variant="outline" disabled={save.isPending} onClick={onClose}>
+              Cancel
+            </Button>
             <Button type="submit" size="lg" disabled={save.isPending}>
-              {save.isPending ? "Checking…" : bucket ? "Save" : "Connect"}
+              {save.isPending ? (bucket ? "Saving…" : "Connecting…") : bucket ? "Save" : "Connect"}
             </Button>
           </DialogFooter>
         </form>

@@ -14,6 +14,7 @@ import { Facts } from "@/components/page"
 import { copyAction, type DialogControl, type RowAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { operatorAction, useCan, type Data, type Schemas } from "@/lib/api"
 import { useCursorList } from "@/lib/paging"
@@ -43,6 +44,7 @@ function NotAbuse({ report: r, ...control }: { report: Report } & DialogControl)
       description={`${r.hostname} stays reachable. You can open the report again.`}
       target={r.id}
       submitLabel="Not abuse"
+      pendingLabel="Marking…"
       run={(h) =>
         operatorAction("POST", `/v1/admin/abuse-reports/${encodeURIComponent(r.id)}/triage`, h, {
           status: "dismissed",
@@ -86,6 +88,7 @@ function actionsFor(r: Report): RowAction[] {
                 description={r.status === "actioned" ? "The address stays blocked." : undefined}
                 target={r.id}
                 submitLabel="Open again"
+                pendingLabel="Opening again…"
                 run={(h) =>
                   operatorAction("POST", `/v1/admin/abuse-reports/${encodeURIComponent(r.id)}/triage`, h, {
                     status: "open",
@@ -191,6 +194,7 @@ function ReportDialog({ report: r, close }: { report: Report; close: () => void 
         />
         <DialogFooter>
           <Button variant="outline" size="lg" onClick={() => openSafely(r)}>
+            <ArrowSquareOutIcon data-icon="inline-start" />
             Open the page
           </Button>
           {r.status === "open" && (
@@ -198,9 +202,7 @@ function ReportDialog({ report: r, close }: { report: Report; close: () => void 
               <Button variant="outline" size="lg" onClick={() => setNext("dismiss")}>
                 Not abuse
               </Button>
-              <Button variant="destructive" size="lg" onClick={() => setNext("block")}>
-                Block
-              </Button>
+              <DangerButton onClick={() => setNext("block")}>Block</DangerButton>
             </>
           )}
         </DialogFooter>

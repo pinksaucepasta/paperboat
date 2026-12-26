@@ -44,7 +44,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
       </Button>
       <Button size="lg" onClick={() => setCreating(true)}>
         <PlusIcon data-icon="inline-start" />
-        New region
+        Add region
       </Button>
     </div>
   )

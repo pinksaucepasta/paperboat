@@ -217,7 +217,7 @@ async function run(name, options) {
     await page.getByText("Couldn’t start a shell on homelab").waitFor()
     await shot("refused")
     refuse = false
-    await page.getByRole("button", { name: "Try again" }).click()
+    await page.getByRole("button", { name: "Retry" }).click()
     await page.waitForURL(/\/terminals\/term_new/)
     return starts.at(-1).key !== starts.at(-2).key
   })

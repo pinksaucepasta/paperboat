@@ -124,23 +124,25 @@ function Footer({
   pending,
   ready,
   action,
+  pendingLabel,
   onClose,
   children,
 }: {
   pending: boolean
   ready: boolean
   action: string
+  pendingLabel: string
   onClose: () => void
   children?: React.ReactNode
 }) {
   return (
     <DialogFooter>
-      <Button type="button" variant="ghost" size="lg" onClick={onClose} disabled={pending}>
+      <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={pending}>
         Cancel
       </Button>
       {children}
       <Button type="submit" size="lg" disabled={!ready || pending}>
-        {pending ? "Saving…" : action}
+        {pending ? pendingLabel : action}
       </Button>
     </DialogFooter>
   )
@@ -264,7 +266,13 @@ function Add({
         </SecretField>
         {!fixed && <PlaceField choice={choice} />}
         <Failure error={save.error} />
-        <Footer pending={save.isPending} ready={valid && Boolean(place)} action="Save" onClose={onClose} />
+        <Footer
+          pending={save.isPending}
+          ready={valid && Boolean(place)}
+          action="Save"
+          pendingLabel="Saving…"
+          onClose={onClose}
+        />
       </form>
     </>
   )
@@ -297,7 +305,7 @@ function Change({ item, label, onClose }: { item: Item; label: (place: Place) =>
           </p>
         </SecretField>
         <Failure error={save.error} />
-        <Footer pending={save.isPending} ready action="Save" onClose={onClose} />
+        <Footer pending={save.isPending} ready action="Save" pendingLabel="Saving…" onClose={onClose} />
       </form>
     </>
   )
@@ -396,6 +404,7 @@ function Import({
           pending={save.isPending}
           ready={names.length > 0 && Boolean(place)}
           action={names.length ? `Import ${count(names.length, "variable", "variables")}` : "Import"}
+          pendingLabel="Importing…"
           onClose={onClose}
         />
       </form>
@@ -443,7 +452,7 @@ function Copy({
         {same && <p className="text-xs text-muted-foreground">It’s already set there.</p>}
         {replaces && <p className="text-xs text-muted-foreground">Already set there. This replaces its value.</p>}
         <Failure error={save.error} />
-        <Footer pending={save.isPending} ready={ready} action="Copy" onClose={onClose}>
+        <Footer pending={save.isPending} ready={ready} action="Copy" pendingLabel="Copying…" onClose={onClose}>
           {!locked && (
             <Button
               type="button"

@@ -35,6 +35,7 @@ function unblock(b: Block): RowAction {
           description="People can sign up and sign in from it again."
           target={b.id}
           submitLabel="Unblock"
+          pendingLabel="Unblocking…"
           run={(h) => operatorAction("POST", `/v1/admin/ip-blocks/${encodeURIComponent(b.id)}/remove`, h, {})}
         />
       ) : (
@@ -44,6 +45,7 @@ function unblock(b: Block): RowAction {
           description="Visitors reach the app again."
           target={b.value}
           submitLabel="Unblock"
+          pendingLabel="Unblocking…"
           run={(h) =>
             operatorAction("POST", `/v1/admin/publications/${encodeURIComponent(b.value)}/unblock`, h, {
               revision: b.revision,

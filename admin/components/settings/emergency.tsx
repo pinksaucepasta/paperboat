@@ -14,6 +14,7 @@ import { DangerRow, DangerZone } from "@/components/section"
 import { CodeField, isCode } from "@/components/code-field"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Label } from "@/components/label"
@@ -183,6 +184,7 @@ function MakeKeys() {
         description="The server makes them beside the old ones and starts again, which takes a few seconds. Nobody is signed out yet."
         target="breakglass"
         submitLabel="Make new keys"
+        pendingLabel="Making new keys…"
         valid={isCode(code)}
         trigger={(open) => (
           <DangerRow
@@ -229,6 +231,7 @@ function StartRow({ description }: { description: string }) {
       destructive
       confirmName={phrase}
       submitLabel="Replace the keys"
+      pendingLabel="Replacing the keys…"
       valid={reason.trim().length >= 8 && isCode(code) && (oldest === "" || isVersion(oldest))}
       trigger={(open) => (
         <DangerRow title="Replace the keys now" description={description} action="Replace the keys" onAction={open} />
@@ -284,11 +287,8 @@ function Running({ run }: { run: Run }) {
             destructive
             reason
             submitLabel="Stop"
-            trigger={(open) => (
-              <Button size="lg" variant="outline" onClick={open}>
-                Stop
-              </Button>
-            )}
+            pendingLabel="Stopping…"
+            trigger={(open) => <DangerButton onClick={open}>Stop</DangerButton>}
             run={(h) => operatorAction("POST", `/v1/admin/breakglass/runs/${encodeURIComponent(run.id)}/cancel`, h)}
           />
         }
@@ -446,11 +446,8 @@ function After({ run, close }: { run: Run; close: () => void }) {
                   target="breakglass"
                   destructive
                   submitLabel="Remove"
-                  trigger={(open) => (
-                    <Button size="lg" variant="outline" onClick={open}>
-                      Remove
-                    </Button>
-                  )}
+                  pendingLabel="Removing…"
+                  trigger={(open) => <DangerButton onClick={open}>Remove</DangerButton>}
                   run={(h) => operatorAction("POST", "/v1/admin/breakglass/keys/drop-old", h)}
                   onDone={() => {
                     tick("old-keys", true)
@@ -513,6 +510,7 @@ function SigningKeys() {
                         reason
                         confirmName={k.key_id}
                         submitLabel="Revoke"
+                        pendingLabel="Revoking…"
                         run={(h) =>
                           operatorAction(
                             "POST",

@@ -96,6 +96,7 @@ function useConsole(kind: Announcement["kind"], start?: Start, existing?: Announ
   return {
     target: existing?.id ?? "announcements",
     submitLabel: existing ? "Save" : from && Date.parse(from) > now ? "Schedule" : "Show it",
+    pendingLabel: existing ? "Saving…" : from && Date.parse(from) > now ? "Scheduling…" : "Showing it…",
     valid: shown.title !== "" && linkOk && timesOk && audienceReady(audience),
     run: (h) =>
       existing

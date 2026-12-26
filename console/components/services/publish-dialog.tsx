@@ -321,7 +321,7 @@ export function PublishDialog({
           )}
           {failure && !nameTaken && !targetRefused && <p className="text-sm text-destructive">{failure}</p>}
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={publish.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={publish.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={!ready || publish.isPending}>

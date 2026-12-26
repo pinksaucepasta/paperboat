@@ -47,6 +47,7 @@ import { RenewalFailed, TunnelHostnames } from "@/components/tunnels/tunnel-host
 import { portRows, portService, PortTarget, TunnelPorts } from "@/components/tunnels/tunnel-ports"
 import { endedAt, TunnelDot, tunnelWords, tunnelState } from "@/components/tunnels/tunnel-status"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DangerRow, DangerZone, Section, SectionHeading } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
@@ -157,25 +158,25 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
         {!gone && (
           <>
             {temporary ? (
-              <Button variant="secondary" size="lg" onClick={openDelete}>
+              <DangerButton onClick={openDelete}>
                 <StopIcon data-icon="inline-start" />
                 Stop
-              </Button>
+              </DangerButton>
             ) : (
-              <Button variant="secondary" size="lg" onClick={() => toggle.mutate()} disabled={toggle.isPending}>
+              <Button variant="outline" size="lg" onClick={() => toggle.mutate()} disabled={toggle.isPending}>
                 {paused ? <PlayIcon data-icon="inline-start" /> : <PauseIcon data-icon="inline-start" />}
                 {paused ? "Resume" : "Pause"}
               </Button>
             )}
             {makePermanent && (
-              <Button variant="secondary" size="lg" onClick={makePermanent} disabled={keeping}>
+              <Button variant="outline" size="lg" onClick={makePermanent} disabled={keeping}>
                 <PushPinIcon data-icon="inline-start" />
                 Make permanent
               </Button>
             )}
             {isWebAddress(address) && (
               <Button
-                variant="secondary"
+                variant="outline"
                 size="lg"
                 render={<Link href={`/tunnels/${encodeURIComponent(tunnel.id)}/inspect`} />}
                 nativeButton={false}

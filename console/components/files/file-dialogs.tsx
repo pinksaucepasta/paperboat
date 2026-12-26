@@ -438,7 +438,7 @@ export function SendFilesDialog({
             </p>
             {!busy && (
               <DialogFooter>
-                <Button size="lg" onClick={onClose}>
+                <Button variant="secondary" size="lg" onClick={onClose}>
                   Done
                 </Button>
               </DialogFooter>
@@ -494,7 +494,7 @@ export function SendFilesDialog({
             />
             {inbox && (
               <DialogFooter>
-                <Button variant="secondary" size="lg" onClick={onClose}>
+                <Button variant="outline" size="lg" onClick={onClose}>
                   Cancel
                 </Button>
                 <Button size="lg" onClick={startInbox} disabled={!ready}>

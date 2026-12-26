@@ -161,7 +161,7 @@ export function FileDropZone({
                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatBytes(file.size)}</span>
                 <Button
                   variant="ghost"
-                  size="icon"
+                  size="icon-lg"
                   aria-label={`Remove ${file.name}`}
                   onClick={() => setChosen(chosen.filter((other) => other !== file))}
                 >

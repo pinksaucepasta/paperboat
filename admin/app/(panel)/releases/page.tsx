@@ -1,6 +1,6 @@
 "use client"
 
-import { PlusIcon } from "@phosphor-icons/react"
+import { PlusIcon, DownloadSimpleIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { Name, Table } from "@/components/data-table"
 import { MachinesList } from "@/components/customers/machines"
@@ -75,6 +75,7 @@ function Releases() {
                 variant="outline"
                 onClick={() => save(`release-request-${group[0].version}-${group[0].action}.json`, requestFile(group))}
               >
+                <DownloadSimpleIcon data-icon="inline-start" />
                 Download request
               </Button>
               <Button size="lg" onClick={() => setDialog("sign")}>

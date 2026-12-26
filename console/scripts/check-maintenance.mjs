@@ -156,7 +156,7 @@ await step(
     await page.keyboard.press("Escape")
     await page.keyboard.press("Escape")
     const before = state.refused.length
-    await page.getByRole("button", { name: "Try again" }).click()
+    await page.getByRole("button", { name: "Retry" }).click()
     await until(() => state.refused.length === before + 1, "Try again did not ask")
     await page.keyboard.press("Enter")
     await until(() => state.refused.length === before + 2, "Enter on Try again did not ask")
@@ -189,7 +189,7 @@ await step("a change that is refused keeps its form and says that nothing was ch
     .click()
   await page.goto(`${ORIGIN}/account`)
   state.on = false
-  await page.getByRole("button", { name: "Try again" }).click()
+  await page.getByRole("button", { name: "Retry" }).click()
   await cover(page).waitFor({ state: "detached" })
   await page.context().close()
 })

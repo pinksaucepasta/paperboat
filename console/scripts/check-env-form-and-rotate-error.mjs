@@ -112,7 +112,7 @@ try {
     await page
       .getByText("Encryption key", { exact: true })
       .locator("xpath=ancestor::div[contains(@class,'border-b')][1]")
-      .getByRole("button", { name: "Replace…" })
+      .getByRole("button", { name: "Replace" })
       .click()
     const dialog = page.locator("[data-slot=dialog-content], [data-slot=alert-dialog-content]")
     await page.locator("#confirm-name").fill("ROTATE ENV")

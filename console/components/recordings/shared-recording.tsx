@@ -211,7 +211,7 @@ function Notice({
         <p className="text-sm text-muted-foreground">{children}</p>
       </div>
       {action && (
-        <Button size="lg" onClick={onAction}>
+        <Button variant="outline" size="lg" onClick={onAction}>
           {action}
         </Button>
       )}

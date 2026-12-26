@@ -129,7 +129,6 @@ function Teams() {
         <header className="flex items-center justify-end gap-2">
           <Button size="lg" onClick={() => setCreating(true)}>
             <PlusIcon data-icon="inline-start" />
-            <PlusIcon data-icon="inline-start" />
             Create team
           </Button>
         </header>
@@ -244,7 +243,7 @@ function InvitationCard({ id, team, role, expires }: { id: string; team: string;
       <Button variant="outline" size="lg" disabled={answer.isPending} onClick={() => answer.mutate("decline")}>
         Decline
       </Button>
-      <Button size="lg" disabled={answer.isPending} onClick={() => answer.mutate("accept")}>
+      <Button variant="outline" size="lg" disabled={answer.isPending} onClick={() => answer.mutate("accept")}>
         Join team
       </Button>
     </div>
@@ -258,14 +257,14 @@ function CreateTeamDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
         <DialogHeader>
           <DialogTitle>Create team</DialogTitle>
         </DialogHeader>
-        {open && <CreateTeamForm />}
+        {open && <CreateTeamForm onCancel={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
   )
 }
 
 /** Creating a team is paying first (NOTES.md "Teams"); on a server that sells no plans it takes just its name and ID. */
-function CreateTeamForm() {
+function CreateTeamForm({ onCancel }: { onCancel: () => void }) {
   const queryClient = useQueryClient()
   const [name, setName] = useShellState("team/team-page.tsx:name", "")
   const [ownId, setOwnId] = useShellState<string | null>("team/team-page.tsx:id", null)
@@ -374,6 +373,9 @@ function CreateTeamForm() {
         </p>
       )}
       <DialogFooter>
+        <Button type="button" size="lg" variant="outline" disabled={create.isPending} onClick={onCancel}>
+          Cancel
+        </Button>
         <Button type="submit" size="lg" disabled={!valid || (paid && !terms) || create.isPending}>
           {create.isPending ? "Creating…" : paid ? "Continue to payment" : "Create team"}
         </Button>
@@ -409,7 +411,6 @@ export function TeamsSkeleton() {
     <div className="flex flex-col gap-10">
       <header className="flex items-center justify-end gap-2">
         <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
-          <PlusIcon data-icon="inline-start" />
           <PlusIcon data-icon="inline-start" />
           Create team
         </Button>

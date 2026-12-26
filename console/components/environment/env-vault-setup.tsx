@@ -49,6 +49,7 @@ export function EnvVaultSetup() {
         ) : (
           <PasswordForm
             submitLabel="Continue"
+            pendingLabel="Continuing…"
             pending={prepare.isPending}
             error={prepare.error}
             onSubmit={(password) => prepare.mutate(password)}

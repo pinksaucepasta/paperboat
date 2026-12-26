@@ -90,7 +90,7 @@ function useMachineMenu(machine: Machine) {
   if (machine.can_manage) {
     entries.push(
       { kind: "separator" },
-      { kind: "item", label: "Edit…", icon: PencilSimpleIcon, onSelect: () => setDialog("edit") },
+      { kind: "item", label: "Edit", icon: PencilSimpleIcon, onSelect: () => setDialog("edit") },
     )
     if (machine.availability) {
       entries.push({

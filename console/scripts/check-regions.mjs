@@ -346,7 +346,7 @@ try {
   )
 
   // 2. New region: the ID is suggested from the name and shown where it will stand.
-  await page.getByRole("button", { name: "New region" }).first().click()
+  await page.getByRole("button", { name: "Add region" }).first().click()
   let dialog = page.getByRole("dialog")
   await dialog.getByLabel("Name").fill("Home lab")
   check(
@@ -379,7 +379,7 @@ try {
       (await listRow.locator("[data-region-status]").getAttribute("data-region-status")) === "Empty",
     await text(listRow),
   )
-  await page.getByRole("button", { name: "New region" }).first().click()
+  await page.getByRole("button", { name: "Add region" }).first().click()
   await dialog.getByLabel("Name").fill("home LAB")
   await dialog.getByRole("button", { name: "Create region" }).click()
   await dialog.getByText("A region called “Home lab” already exists.").waitFor(slow)

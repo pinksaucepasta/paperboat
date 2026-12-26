@@ -5,6 +5,7 @@ import { ChoiceField, optionsOf } from "@/components/fields"
 import { RecordLink, teamHref, teamName, userHref } from "@/components/links"
 import { SearchField } from "@/components/list-toolbar"
 import { Button } from "@/components/button"
+import { TextButton } from "@/components/text-button"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useApiQuery, useFeature, type Data, type Schemas } from "@/lib/api"
 import { planName } from "@/lib/customers"
@@ -107,9 +108,9 @@ function PersonField({ kind, value, onChange }: { kind: string; value: string; o
               ? "Couldn’t load who it is"
               : "Loading…"}
         </span>
-        <Button type="button" variant="ghost" onClick={() => onChange("")}>
+        <TextButton type="button" onClick={() => onChange("")}>
           Change
-        </Button>
+        </TextButton>
       </div>
     )
   }

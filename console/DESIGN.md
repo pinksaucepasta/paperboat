@@ -78,7 +78,13 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   toggle group (outer height), input, select and search field, on a page, in a row or in a dialog; icon
   buttons are 32 px too. The exceptions are a control inside another (a field's clear button, a key
   hint) and text edited where it stands. `variant="outline"` for secondary, `secondary` for a quiet one, the `destructive` variant for
-  a destructive submit (never a red className). One primary per view. No height overrides. The picture
+  a destructive submit (never a red className). One primary per view. No height overrides. Cancel and Back are
+  `outline`, left of the submit; a dialog with only a submit gets a Cancel; Done or Close alone is `secondary`.
+  Submit is the default variant, last, and shows its `<Verb>ing…` while it runs. Secondary actions in toolbars,
+  headers, cards and attention lines are `outline`; Load more and Show all are `secondary`; text in a sentence is
+  `TextButton`. A destructive opener outside a Danger zone is `DangerButton`, inside one `DangerRow`; its confirm
+  is the `destructive` variant. Retry is `outline` (primary only as the sole action of a full page). No "…" on
+  buttons or menu items. Deny left, Allow right. Icons beside text carry `data-icon="inline-start"`. The picture
   checks of both apps fail on another height or a label on two lines.
 - **shadcn's files are never edited** (`packages/ui/components/ui`). What we add is a thin wrapper of the same name in
   `packages/ui/components`, which everything imports; a size is chosen where it is used (`lg` by default, `icon-lg` for a square button).

@@ -104,6 +104,7 @@ function actionsFor(t: Tunnel): RowAction[] {
               description="It serves visitors again."
               target={t.id}
               submitLabel="Resume"
+              pendingLabel="Resuming…"
               run={(h) => operatorAction("POST", `${path}/enable`, h, { revision: t.generation })}
             />
           ),
@@ -122,6 +123,7 @@ function actionsFor(t: Tunnel): RowAction[] {
               destructive
               reason
               submitLabel="Pause"
+              pendingLabel="Pausing…"
               run={(h) => operatorAction("POST", `${path}/disable`, h, { revision: t.generation })}
             />
           ),

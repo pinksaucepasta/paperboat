@@ -50,6 +50,7 @@ function InviteDialog({ again, ...control }: { again?: Operator } & DialogContro
       }
       target="operators"
       submitLabel={own ? "Add" : "Make the link"}
+      pendingLabel={own ? "Adding…" : "Making the link…"}
       valid={/^[^@\s]+@[^@\s]+$/.test(to)}
       run={(h) => operatorAction("POST", "/v1/admin/operators", h, { email: to, role })}
       secrets={(r) => (r.setup_token ? [{ label: `Link for ${to}`, value: linkOf(to, r.setup_token) }] : [])}
@@ -84,6 +85,7 @@ function EndSessionsDialog({ operator: o, ...control }: { operator: Operator } &
       destructive
       reason
       submitLabel="Sign out"
+      pendingLabel="Signing out…"
       run={(h) => operatorAction("POST", pathOf(o, "sessions/revoke"), h, { session_id: session })}
     >
       {sessions.isError ? (
@@ -121,6 +123,7 @@ function actionsFor(o: Operator, mine: boolean): RowAction[] {
             description="They can sign in again."
             target={o.id}
             submitLabel="Let in"
+            pendingLabel="Letting in…"
             run={(h) => operatorAction("POST", pathOf(o, "enable"), h, {})}
           />
         ),
@@ -164,6 +167,7 @@ function actionsFor(o: Operator, mine: boolean): RowAction[] {
                 reason
                 confirmName={o.email}
                 submitLabel="Reset"
+                pendingLabel="Resetting…"
                 run={(h) => operatorAction("POST", pathOf(o, "mfa-reset"), h, {})}
               />
             ),
@@ -184,6 +188,7 @@ function actionsFor(o: Operator, mine: boolean): RowAction[] {
           reason
           confirmName={o.email}
           submitLabel="Shut out"
+          pendingLabel="Shutting out…"
           run={(h) => operatorAction("POST", pathOf(o, "disable"), h, {})}
         />
       ),

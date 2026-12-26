@@ -158,6 +158,7 @@ export function SignInMethodsSection() {
 function FormDialog({
   title,
   action,
+  pending,
   run,
   close,
   valid,
@@ -166,6 +167,7 @@ function FormDialog({
 }: {
   title: string
   action: string
+  pending: string
   run: () => Promise<unknown>
   close: () => void
   valid: boolean
@@ -199,7 +201,7 @@ function FormDialog({
               variant={destructive ? "destructive" : "default"}
               disabled={!valid || submit.isPending}
             >
-              {action}
+              {submit.isPending ? pending : action}
             </Button>
           </DialogFooter>
         </form>
@@ -219,6 +221,7 @@ function PasswordDialog({ has, factor, close }: { has: boolean; factor: boolean;
     <FormDialog
       title={title}
       action={title}
+      pending={has ? "Changing password…" : "Setting a password…"}
       close={close}
       valid={proven && next !== ""}
       run={() =>
@@ -258,6 +261,7 @@ function CodeDialog({ what, close }: { what: "off" | "codes"; close: () => void 
       <FormDialog
         title="Turn off the second factor"
         action="Turn off"
+        pending="Turning off…"
         destructive
         close={close}
         valid={code !== ""}
@@ -297,7 +301,7 @@ function CodeDialog({ what, close }: { what: "off" | "codes"; close: () => void 
                 Cancel
               </Button>
               <Button type="submit" size="lg" disabled={!code || make.isPending}>
-                New codes
+                {make.isPending ? "Creating…" : "New codes"}
               </Button>
             </DialogFooter>
           </form>

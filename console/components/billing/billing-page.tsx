@@ -447,7 +447,7 @@ function Buy({
       )}
       <Button size="lg" className="w-full" disabled={!terms || checkout.isPending} onClick={() => checkout.mutate()}>
         {checkout.isPending && <CircleNotchIcon className="animate-spin" />}
-        {checkout.isError && (checkout.error as ApiError).code === "provider_outcome_unknown" ? "Try again" : verb}
+        {checkout.isError && (checkout.error as ApiError).code === "provider_outcome_unknown" ? "Retry" : verb}
       </Button>
     </div>
   )

@@ -140,7 +140,7 @@ export function SwitchedEdges({
           )}
         </div>
       )}
-      <Button size="lg" onClick={onClose}>
+      <Button variant="secondary" size="lg" onClick={onClose}>
         Done
       </Button>
     </div>

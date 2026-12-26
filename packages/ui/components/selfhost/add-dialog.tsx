@@ -105,7 +105,7 @@ export function AddServerDialog({
               </p>
             )}
             <DialogFooter className={pinned}>
-              <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={create.isPending}>
+              <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={create.isPending}>
                 Cancel
               </Button>
               <Button type="submit" size="lg" disabled={!ready || create.isPending}>
@@ -154,7 +154,7 @@ function Adding({
         <ServerRuns source={source} server={server} servers={servers} />
         <ServerPortsSection source={source} server={server} />
         <DialogFooter className={pinned}>
-          <Button size="lg" onClick={onClose}>
+          <Button variant="secondary" size="lg" onClick={onClose}>
             Done
           </Button>
         </DialogFooter>

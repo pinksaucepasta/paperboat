@@ -95,7 +95,7 @@ export function RenameTunnelDialog({ tunnel, onClose }: { tunnel: Tunnel; onClos
             )}
           </Field>
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={edit.save.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={edit.save.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={edit.save.isPending}>

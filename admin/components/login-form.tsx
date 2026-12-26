@@ -234,15 +234,23 @@ export function LoginForm() {
       )}
       {step !== "codes" && (
         <Button type="submit" size="lg" disabled={busy}>
-          {step === "email"
-            ? "Continue"
-            : choosing
-              ? "Set password and continue"
-              : step === "password"
-                ? "Continue"
-                : step === "enroll"
-                  ? "Confirm and finish"
-                  : "Sign in"}
+          {busy
+            ? step === "email" || step === "password"
+              ? "Continuing…"
+              : step === "enroll"
+                ? "Confirming…"
+                : choosing
+                  ? "Setting password…"
+                  : "Signing in…"
+            : step === "email"
+              ? "Continue"
+              : choosing
+                ? "Set password and continue"
+                : step === "password"
+                  ? "Continue"
+                  : step === "enroll"
+                    ? "Confirm and finish"
+                    : "Sign in"}
         </Button>
       )}
       {(step === "email" || step === "password") && <Providers />}

@@ -80,6 +80,7 @@ const actionsFor = ({ item }: Row): RowAction[] =>
               target={item.id}
               destructive
               submitLabel="Take back"
+              pendingLabel="Taking back…"
               run={(h) =>
                 operatorAction("POST", `/v1/admin/announcements/${encodeURIComponent(item.id)}/retract`, h, {})
               }

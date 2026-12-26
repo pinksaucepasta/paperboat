@@ -54,6 +54,7 @@ import { TeamSecurity } from "@/components/team/team-security"
 import { TeamStorage } from "@/components/team/team-storage"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
+import { DangerButton } from "@/components/danger-button"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { Time } from "@/components/time"
 import { MachineAccess } from "@/components/team/machine-access"
@@ -297,7 +298,7 @@ function TeamIdMenu({ id }: { id: string }) {
       <DropdownMenuTrigger
         render={<Button variant="ghost" size="icon-lg" aria-label="Team menu" className="-ml-2 lg:hidden" />}
       >
-        <DotsThreeVerticalIcon />
+        <DotsThreeVerticalIcon weight="bold" className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={async () => (await copyText(id)) && toast.success("Team ID copied")}>
@@ -608,6 +609,7 @@ function InvitationsTable({
   const refresh = useRefreshTeam(team.team_id)
   const mailOff = useQuery(clientConfigQuery).data?.features.includes("mail") === false
   const [link, setLink] = useState<{ email: string; url: string }>()
+  const [revoking, setRevoking] = useState<string>()
   const revoke = useMutation({
     mutationFn: (id: string) => cancelInvitation(team, id),
     onSuccess: refresh,
@@ -663,7 +665,7 @@ function InvitationsTable({
             cell: (invitation) => (
               <>
                 <Button
-                  variant="ghost"
+                  variant="outline"
                   disabled={!teamLive.mail || resend.isPending}
                   title={
                     !teamLive.mail
@@ -676,19 +678,27 @@ function InvitationsTable({
                 >
                   {mailOff ? "New link" : "Resend"}
                 </Button>
-                <Button
-                  variant="ghost"
-                  disabled={revoke.isPending}
-                  onClick={() => revoke.mutate(invitation.invitation_id)}
-                >
+                <DangerButton disabled={revoke.isPending} onClick={() => setRevoking(invitation.invitation_id)}>
                   Revoke
-                </Button>
+                </DangerButton>
               </>
             ),
           },
         ]}
       />
       {link && <InvitationLinks made={[link]} onDone={() => setLink(undefined)} />}
+      <ConfirmAction
+        open={revoking !== undefined}
+        onOpenChange={(open) => !open && setRevoking(undefined)}
+        title="Revoke this invitation?"
+        description="Its link stops working."
+        action="Revoke"
+        pending="Revoking…"
+        mutation={{
+          mutationFn: () => cancelInvitation(team, revoking!),
+          onSuccess: refresh,
+        }}
+      />
     </>
   )
 }
@@ -766,6 +776,7 @@ function MachineRequests({ team, admin, me }: { team: Team; admin: boolean; me: 
                     Decline
                   </Button>
                   <Button
+                    variant="outline"
                     disabled={answer.isPending}
                     onClick={() => answer.mutate({ machineId: request.machine_id, action: "approve" })}
                   >
