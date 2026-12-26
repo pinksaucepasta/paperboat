@@ -3,6 +3,7 @@
 import { PlusIcon } from "@phosphor-icons/react"
 import { WorkspacePicker } from "@/components/workspace-picker"
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { toast } from "sonner"
@@ -145,7 +146,6 @@ export function ShareMachineDialog({
 
 function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) {
   const queryClient = useQueryClient()
-  const router = useRouter()
   const share = useShareMachine(onDone)
   const workspaces = useApiQuery(workspacesQuery)
   const teams = (workspaces.data ?? []).filter((workspace) => workspace.kind === "team")
@@ -177,13 +177,7 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
       <>
         <p className="text-sm text-muted-foreground">Sharing a machine needs a team.</p>
         <DialogFooter>
-          <Button
-            size="lg"
-            onClick={() => {
-              onDone()
-              router.push("/team?create=1")
-            }}
-          >
+          <Button size="lg" nativeButton={false} render={<Link href="/team?create=1" onClick={onDone} />}>
             <PlusIcon data-icon="inline-start" />
             Create a team
           </Button>
