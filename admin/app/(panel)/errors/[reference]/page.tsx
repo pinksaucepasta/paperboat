@@ -87,11 +87,7 @@ export default function ErrorPage() {
   )
 }
 
-const unsent = {
-  disabled: "Saved here; no error tracker is set",
-  filtered: "Not sent, it is a known kind",
-  unconfirmed: "Sent",
-}
+const unsent = { disabled: "", filtered: "Not sent, it is a known kind", unconfirmed: "Sent" }
 
 /** The tags of the tracker's event that the record itself says. */
 const recorded = new Set([
@@ -155,7 +151,7 @@ function Occurrence({ record: r, report }: { record: Record; report?: string }) 
           Boolean(r.http_status) && ["Answer", r.http_status],
           Boolean(r.errno) && ["System error", r.errno],
           Boolean(r.correlation_id) && ["Operation", <Copied key="o" value={r.correlation_id ?? ""} />],
-          [
+          Boolean(r.sentry_event_id || unsent[r.reporting]) && [
             "Report",
             r.sentry_event_id && report ? (
               <a
