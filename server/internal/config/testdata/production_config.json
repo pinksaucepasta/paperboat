@@ -33,7 +33,7 @@
   "enabled": true,
   "logs_enabled": false,
   "metrics_enabled": false,
-  "traces_sample_rate": 0.0005,
+  "traces_sample_rate": 0.001,
   "release": "paperboat-server:development",
   "issue_url": ""
  },
