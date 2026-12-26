@@ -13,6 +13,7 @@ import 'format.dart';
 import 'lists.dart';
 import 'machine_actions.dart';
 import 'machine_info.dart';
+import 'service_sheet.dart';
 import 'services_list.dart';
 
 /// One machine's page, as the console's: its name and status on top; send files, browser and details as app-bar icons;
@@ -62,6 +63,7 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
   /// comes with their list, which is the tab this page opens on.
   int? _terminals, _tunnels;
   late final PageCache _pages;
+  late final ServicesModel _services;
 
   Machine get _m => widget.machine;
 
@@ -71,6 +73,9 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
     final models = AppScope.read(context);
     final core = models.core;
     _pages = models.pages;
+    _services = ServicesModel(core, _pages, _m)
+      ..addListener(() => setState(() {}))
+      ..read();
     // The counts seen last show at once, and are read again behind them.
     _tunnels = _seen('tunnels');
     _count(
@@ -78,6 +83,13 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
       core.tunnelsList(machineId: _m.id, limit: 1),
       (n) => _tunnels = n,
     );
+  }
+
+  @override
+  void didUpdateWidget(_Detail old) {
+    super.didUpdateWidget(old);
+    // The account changed: a machine came or went, or a service was published.
+    if (!identical(old.machine, _m)) _services.update(_m);
   }
 
   int? _seen(String kind) =>
@@ -98,6 +110,7 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    _services.dispose();
     _tabs.dispose();
     super.dispose();
   }
@@ -113,8 +126,7 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final m = _m;
     final canTerminal = m.terminalReady;
-    final serviceCount =
-        m.apps.length + m.lanServices.length + m.udpAddresses.length;
+    final serviceCount = _services.services?.length;
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 64,
@@ -178,7 +190,7 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
                   padding: const EdgeInsets.all(Space.x4),
                   children: [WhyBlocked(machine: m, files: false)],
                 ),
-              ServicesList(machine: m),
+              ServicesList(model: _services),
               TunnelsList(
                 machine: m,
                 onTotal: (n) => setState(() => _tunnels = n),

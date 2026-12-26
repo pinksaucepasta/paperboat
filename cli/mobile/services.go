@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 // Published LAN hosts work in every app on the device: each has the laptop's 127.100.128.x address as 100.127.128.x,
@@ -106,52 +108,6 @@ func (i *inventory) lanServices() []lanroute.Service {
 	return i.lan
 }
 
-// lanRows are each machine's published hosts and subnets as the app shows them.
-func (i *inventory) lanRows() map[string][]map[string]any {
-	i.mu.RLock()
-	defer i.mu.RUnlock()
-	rows := map[string][]map[string]any{}
-	row := func(name, address, target, ports string) map[string]any {
-		out := map[string]any{"name": name, "target": target, "ports": ports}
-		if addr, ok := serviceAddress(address); ok {
-			out["address"], out["localAddress"], out["host"] = addr.String(), address, i.names.BrowserHost(i.lanHosts[addr].name)
-		}
-		return out
-	}
-	for _, machine := range i.services {
-		for _, service := range machine.LANServices {
-			out := row(service.Name, service.Address, service.Target, service.Ports)
-			out["id"], out["kind"] = service.ID, service.Kind
-			if service.Kind == wire.KindSubnet {
-				hosts := make([]map[string]any, 0, len(service.Hosts))
-				for _, h := range service.Hosts {
-					hosts = append(hosts, row(h.Name, h.Address, h.IP, h.Ports))
-				}
-				out["hosts"] = hosts
-			}
-			rows[machine.MachineID] = append(rows[machine.MachineID], out)
-		}
-	}
-	return rows
-}
-
-// appRows are each machine's published ports that have a name (<name>.<machine>.<domain>), listening yet or not.
-func (i *inventory) appRows() map[string][]map[string]any {
-	i.mu.RLock()
-	defer i.mu.RUnlock()
-	rows := map[string][]map[string]any{}
-	if i.domain == "" {
-		return rows
-	}
-	for _, machine := range i.services {
-		for _, n := range machine.PortNames {
-			host := i.names.BrowserHost(n.Name + "." + strings.ToLower(machine.Alias) + "." + i.domain)
-			rows[machine.MachineID] = append(rows[machine.MachineID], map[string]any{"name": n.Name, "port": n.Port, "host": host})
-		}
-	}
-	return rows
-}
-
 // useSubnetHost gives a host of a published subnet its address the first time its name is asked for.
 func (c *Core) useSubnetHost(ctx context.Context, ip netip.Addr, alias string) (netip.Addr, bool) {
 	name := lanaddr.HostLabels(ip) + "." + alias + "." + c.inventory.localDomain()
@@ -202,28 +158,94 @@ func (c *Core) wakeService(a arguments) (any, error) {
 	return nil, nil
 }
 
-// wakeStatus is what the console's Wake section shows for each host a machine publishes: its network card ("" until
-// the machine has seen it on) and what became of the last wake.
-func (c *Core) wakeStatus(a arguments) (any, error) {
+// servicesList is the Services list of a machine's page as the console shows it (console services-view.tsx): the
+// published services of GET /v1/services?machine_id=, under the names this device shows, and after them the machine
+// itself when it is offered as an exit node.
+func (c *Core) servicesList(a arguments) (any, error) {
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, err
+	}
 	client, ctx, cancel, done, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
 	defer cancel()
-	services, err := client.ListServices(ctx, a.str("machineId"))
+	machineID := a.str("machineId")
+	services, err := client.ListServices(ctx, machineID)
 	if err != nil {
-		return nil, apiFailure("Paperboat could not check Wake-on-LAN", err)
+		return nil, apiFailure("Paperboat could not load the services", err)
 	}
+	machines, listings, _ := c.inventory.snapshot()
+	var machine api.UserMachine
+	for _, m := range machines {
+		if m.ID == machineID {
+			machine = m
+		}
+	}
+	names := c.inventory.endings()
 	rows := []map[string]any{}
-	for _, s := range services {
-		if s.Kind != wire.KindHost {
-			continue
+	for _, service := range services {
+		rows = append(rows, serviceRow(service, machine, listings, names))
+	}
+	if machine.ExitNodeOffered {
+		command := "pb exit use " + machine.Alias
+		if w, _ := s.selected(); w.Kind == "team" {
+			command += " --workspace " + w.ID
 		}
-		row := map[string]any{"id": s.ID, "mac": s.MAC}
-		if s.Wake != nil {
-			row["state"], row["error"] = s.Wake.State, s.Wake.Error
-		}
-		rows = append(rows, row)
+		rows = append(rows, map[string]any{"id": "exit:" + machine.ID, "kind": "exit", "name": machine.Alias, "command": command})
 	}
 	return map[string]any{"items": rows}, done()
+}
+
+// serviceRow is one published service. A machine's own port is reached at the machine's address; a host has one of its
+// own, and a published subnet lists the devices that have one.
+func serviceRow(s api.Service, machine api.UserMachine, listings []api.MachineServicesMachine, names sshnames.Endings) map[string]any {
+	row := map[string]any{
+		"id": s.ID, "name": s.Name, "kind": s.Kind, "host": strings.Replace(names.BrowserHost(s.FQDN), ".*.", ".<any machine>.", 1),
+		"target": s.Target, "ports": s.Ports, "portsChecking": s.PortsChecking, "shadowed": s.Shadowed, "hostCount": s.HostCount, "mac": s.MAC,
+		"noAccess": s.Scope != wire.ScopeAllMachines && !s.ReachableByYou, "everyMachine": s.Scope == wire.ScopeAllMachines,
+	}
+	if s.Wake != nil {
+		row["wakeState"], row["wakeError"] = s.Wake.State, s.Wake.Error
+	}
+	switch {
+	case s.Kind == wire.KindPort:
+		port := strconv.Itoa(s.Port)
+		row["ports"] = port
+		if addr, ok := deviceAddress(machine.AssignedIP); ok {
+			row["address"], row["localAddress"] = addr.String()+":"+port, machine.AssignedIP+":"+port
+		}
+	case s.Kind == wire.KindHost:
+		if addr, ok := serviceAddress(s.Address); ok {
+			row["address"], row["localAddress"] = addr.String(), s.Address
+		}
+	default:
+		row["devices"] = subnetDevices(s.ID, listings, names)
+	}
+	return row
+}
+
+// subnetDevices are the hosts of the published subnet id that have an address, from the last listing.
+func subnetDevices(id string, listings []api.MachineServicesMachine, names sshnames.Endings) []map[string]any {
+	devices := []map[string]any{}
+	for _, listing := range listings {
+		for _, service := range listing.LANServices {
+			if service.ID != id {
+				continue
+			}
+			for _, h := range service.Hosts {
+				device := map[string]any{"name": h.Name, "kind": wire.KindHost, "target": h.IP, "ports": h.Ports}
+				if addr, ok := serviceAddress(h.Address); ok {
+					device["address"], device["localAddress"] = addr.String(), h.Address
+					if ip, err := netip.ParseAddr(h.IP); err == nil {
+						device["host"] = names.BrowserHost(lanaddr.HostLabels(ip) + "." + strings.ToLower(listing.Alias) + "." + names.Canonical())
+					}
+				}
+				devices = append(devices, device)
+			}
+			return devices
+		}
+	}
+	return devices
 }

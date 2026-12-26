@@ -417,10 +417,25 @@ Future<List<String>> screensFlow(
   ]) {
     await step(() async {
       core = home()
-        ..wake = {
-          's1': WakeStatus(mac: mac, state: state),
-          's2': const WakeStatus(),
-        }
+        ..services = [
+          PublishedService(
+            id: 's1',
+            name: 'desk-pc',
+            target: '192.168.1.30',
+            ports: '22,3389',
+            host: named ? 'desk-pc.nas.example.test' : '',
+            localAddress: '127.100.128.7',
+            address: '100.127.128.7',
+            mac: mac,
+            wakeState: state,
+          ),
+          const PublishedService(
+            id: 's2',
+            name: 'printer',
+            target: '192.168.1.20',
+            ports: '80',
+          ),
+        ]
         ..onMachines = () async => MachineList([
           Machine.fromJson({
             'id': 'm1',
@@ -429,25 +444,6 @@ Future<List<String>> screensFlow(
             'platform': 'linux',
             'deviceType': 'server',
             'canTerminal': true,
-            'lanServices': [
-              {
-                'id': 's1',
-                'name': 'desk-pc',
-                'kind': 'host',
-                'target': '192.168.1.30',
-                'ports': '22,3389',
-                if (named) 'host': 'desk-pc.nas.example.test',
-                'localAddress': '127.100.128.7',
-                'address': '100.127.128.7',
-              },
-              {
-                'id': 's2',
-                'name': 'printer',
-                'kind': 'host',
-                'target': '192.168.1.20',
-                'ports': '80',
-              },
-            ],
           }),
         ], localDomain: 'example.test');
       final phone = tester.view.physicalSize;
@@ -473,7 +469,41 @@ Future<List<String>> screensFlow(
   await step(() async {
     const mac = '3c:5a:b4:12:9f:01';
     core = home()
-      ..wake = {'s1': const WakeStatus(mac: mac), 's2': const WakeStatus()}
+      ..services = const [
+        PublishedService(
+          id: 'a1',
+          name: 'jellyfin',
+          kind: 'port',
+          ports: '8096',
+          host: 'jellyfin.nas.example.test',
+          address: '100.127.0.5:8096',
+          localAddress: '127.100.0.5:8096',
+        ),
+        PublishedService(
+          id: 's1',
+          name: 'printer',
+          target: '192.168.1.20',
+          ports: '80',
+          address: '100.127.128.5',
+          host: 'printer.nas.example.test',
+          mac: mac,
+        ),
+        PublishedService(
+          id: 'n1',
+          name: 'office',
+          kind: 'subnet',
+          target: '192.168.1.0/24',
+          hostCount: 2,
+          host: 'office.nas.example.test',
+          noAccess: true,
+        ),
+        PublishedService(
+          id: 'exit:m1',
+          name: 'nas',
+          kind: 'exit',
+          command: 'pb exit use nas',
+        ),
+      ]
       ..onMachines = () async => MachineList([
         Machine.fromJson({
           'id': 'm1',
@@ -483,33 +513,6 @@ Future<List<String>> screensFlow(
           'deviceType': 'server',
           'canManage': true,
           'canTerminal': true,
-          'apps': [
-            {
-              'name': 'jellyfin',
-              'port': 8096,
-              'host': 'jellyfin.nas.example.test',
-            },
-          ],
-          'lanServices': [
-            {
-              'id': 's1',
-              'name': 'printer',
-              'kind': 'host',
-              'target': '192.168.1.20',
-              'ports': '80',
-              'address': '100.127.128.5',
-              'host': 'printer.nas.example.test',
-            },
-            {
-              'id': 's2',
-              'name': 'desk-pc',
-              'kind': 'host',
-              'target': '192.168.1.30',
-              'ports': '22,3389',
-              'address': '100.127.128.7',
-              'host': 'desk-pc.nas.example.test',
-            },
-          ],
         }),
         laptop,
       ], localDomain: 'example.test');
@@ -519,6 +522,7 @@ Future<List<String>> screensFlow(
     await shot('36-services');
     await tester.pageBack();
     await settle();
+    core.services = const [];
     await tap(machineNamed('laptop'));
     await tap(find.textContaining('Services').first);
     await shot('36b-services-empty');

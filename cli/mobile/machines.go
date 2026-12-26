@@ -277,22 +277,6 @@ func (i *inventory) lists(machineID string, port int, ports func(api.MachineServ
 	return false, false
 }
 
-// udpPorts lists a machine's announced UDP ports, empty without a live listing.
-func (i *inventory) udpPorts(machineID string) []int {
-	i.mu.RLock()
-	defer i.mu.RUnlock()
-	ports := []int{}
-	for _, s := range i.services {
-		if s.MachineID == machineID && s.ExpiresAt.After(serverclock.Now()) {
-			for _, p := range s.UDPServices {
-				ports = append(ports, p.Port)
-			}
-		}
-	}
-	slices.Sort(ports)
-	return slices.Compact(ports)
-}
-
 func (i *inventory) localDomain() string {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
@@ -313,8 +297,7 @@ func (c *Core) listMachines(arguments) (any, error) {
 		return nil, err
 	}
 	out := make([]map[string]any, 0, len(machines))
-	routes, hosts, names := c.inventory.browserRoutes(), c.inventory.lanRows(), shownNames{c.inventory.endings()}
-	apps := c.inventory.appRows()
+	routes, names := c.inventory.browserRoutes(), shownNames{c.inventory.endings()}
 	for _, m := range machines {
 		if m.State == "deleted" {
 			continue
@@ -325,13 +308,6 @@ func (c *Core) listMachines(arguments) (any, error) {
 		}
 		row := machineRow(m, domain, routes)
 		names.show(row)
-		row["udpPorts"] = c.inventory.udpPorts(m.ID)
-		if lan := hosts[m.ID]; len(lan) > 0 {
-			row["lanServices"] = lan
-		}
-		if named := apps[m.ID]; len(named) > 0 {
-			row["apps"] = named
-		}
 		out = append(out, row)
 	}
 	result := map[string]any{"machines": out, "workspace": w.ID}

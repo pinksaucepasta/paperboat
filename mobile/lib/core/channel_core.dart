@@ -167,14 +167,13 @@ class ChannelCore implements Core {
       _call('service.wake', {'serviceId': serviceId});
 
   @override
-  Future<Map<String, WakeStatus>> wakeStatus(String machineId) async {
+  Future<List<PublishedService>> servicesList(String machineId) async {
     final result = asJson(
-      await _call('service.wakeStatus', {'machineId': machineId}),
+      await _call('services.list', {'machineId': machineId}),
     );
-    return {
-      for (final j in asJsonList(result['items']))
-        asText(j['id']) ?? '': WakeStatus.fromJson(j),
-    };
+    return [
+      for (final j in asJsonList(result['items'])) PublishedService.fromJson(j),
+    ];
   }
 
   @override

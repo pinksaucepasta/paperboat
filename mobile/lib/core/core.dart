@@ -54,8 +54,8 @@ abstract class Core {
   /// Asks the publishing machine to send a published host a Wake-on-LAN packet.
   Future<void> wakeService(String serviceId);
 
-  /// Each published host of [machineId] by service id.
-  Future<Map<String, WakeStatus>> wakeStatus(String machineId);
+  /// The console's Services list of a machine, in its order.
+  Future<List<PublishedService>> servicesList(String machineId);
 
   Future<ExitNodes> exitNodes();
 

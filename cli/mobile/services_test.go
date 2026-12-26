@@ -92,9 +92,6 @@ func TestAServiceOfAMachineNotListedAnswers(t *testing.T) {
 	if host, ok := x.c.inventory.lanAt(netip.MustParseAddr("100.127.128.5")); !ok || !host.online || host.name != "nas.lab.example.test" {
 		t.Errorf("the service is %+v, %v", host, ok)
 	}
-	if row := x.c.inventory.lanRows()["mch_team"][0]; row["address"] != "100.127.128.5" || row["localAddress"] != "127.100.128.5" {
-		t.Errorf("the service's row = %v, want its phone and computer IPs", row)
-	}
 	_, routes, _ := x.c.inventory.routeSnapshot()
 	if len(routes) != 1 || routes["nas.lab.example.test"].ServiceID != "svc_nas" {
 		t.Errorf("routes = %+v, want the service alone", routes)
@@ -104,30 +101,44 @@ func TestAServiceOfAMachineNotListedAnswers(t *testing.T) {
 	}
 }
 
-// Wake's page: the hosts' network cards and last wakes; a refusal the app words itself keeps its code.
-func TestWakeStatusAndRefusals(t *testing.T) {
+// The Services list is the server's, as the console's: its names under the shown domain, a machine's port at the
+// machine's addresses, a subnet's devices from the listing, and the machine last when it is an exit node. A Wake refusal
+// the app words itself keeps its code.
+func TestServicesListAndWakeRefusals(t *testing.T) {
 	refusal := "machine_offline"
 	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			refuse(w, http.StatusConflict, refusal)
 			return
 		}
-		if r.URL.Query().Get("machine_id") != "mch_nas" {
-			t.Errorf("listed %q", r.URL.RawQuery)
+		if r.URL.Path != "/v1/services" || r.URL.Query().Get("machine_id") != "mch_nas" {
+			t.Errorf("listed %s", r.URL)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"data":{"items":[{"id":"svc_a","kind":"host","mac":"3c:5a:b4:12:9f:01","wake":{"state":"not_sent","error":"no route"}},`+
-			`{"id":"svc_b","kind":"host"},{"id":"svc_net","kind":"subnet"}]}}`)
+		_, _ = io.WriteString(w, `{"data":{"items":[`+
+			`{"id":"svc_app","name":"apple","kind":"port","scope":"machine","port":5000,"fqdn":"apple.nas.example.test","reachable_by_you":true},`+
+			`{"id":"svc_a","name":"printer","kind":"host","scope":"machine","fqdn":"printer.nas.example.test","target":"192.168.1.20","ports":"80","address":"127.100.128.5","mac":"3c:5a:b4:12:9f:01","wake":{"state":"not_sent","error":"no route"}},`+
+			`{"id":"svc_net","name":"office","kind":"subnet","scope":"machine","fqdn":"office.nas.example.test","target":"192.168.1.0/24","host_count":1,"reachable_by_you":true}]}}`)
 	})
-	items := call(t, c, "service.wakeStatus", `{"machineId":"mch_nas"}`)["items"].([]any)
-	if len(items) != 2 {
-		t.Fatalf("items = %v, want the two hosts", items)
+	c.inventory.set(0, []api.UserMachine{{ID: "mch_nas", Alias: "nas", AssignedIP: "127.100.1.7", ExitNodeOffered: true}}, []api.MachineServicesMachine{{MachineID: "mch_nas", Alias: "nas",
+		LANServices: []api.LANService{{ID: "svc_net", Kind: "subnet", Hosts: []api.SubnetHost{{IP: "192.168.1.50", Address: "127.100.128.6", Ports: "22"}}}}}}, "example.test")
+	items := call(t, c, "services.list", `{"machineId":"mch_nas"}`)["items"].([]any)
+	if len(items) != 4 {
+		t.Fatalf("items = %v, want three services and the exit node", items)
 	}
-	if got := items[0].(map[string]any); got["mac"] != "3c:5a:b4:12:9f:01" || got["state"] != "not_sent" || got["error"] != "no route" {
-		t.Errorf("first = %v", got)
+	row := func(i int) map[string]any { return items[i].(map[string]any) }
+	if got := row(0); got["host"] != "apple.nas.example.test" || got["ports"] != "5000" || got["address"] != "100.127.1.7:5000" || got["localAddress"] != "127.100.1.7:5000" || got["noAccess"] != false {
+		t.Errorf("port = %v", got)
 	}
-	if got := items[1].(map[string]any); got["mac"] != "" || got["state"] != nil {
-		t.Errorf("second = %v", got)
+	if got := row(1); got["address"] != "100.127.128.5" || got["mac"] != "3c:5a:b4:12:9f:01" || got["wakeState"] != "not_sent" || got["wakeError"] != "no route" || got["noAccess"] != true {
+		t.Errorf("host = %v", got)
+	}
+	device := row(2)["devices"].([]any)[0].(map[string]any)
+	if device["target"] != "192.168.1.50" || device["address"] != "100.127.128.6" || device["host"] != "192.168.1.50.nas.example.test" {
+		t.Errorf("device = %v", device)
+	}
+	if got := row(3); got["kind"] != "exit" || got["command"] != "pb exit use nas" {
+		t.Errorf("exit = %v", got)
 	}
 	for _, refusal = range []string{"machine_offline", "no_mac"} {
 		if got := callCode(c, "service.wake", `{"serviceId":"svc_a"}`); got != refusal {

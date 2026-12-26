@@ -392,12 +392,13 @@ class FakeCore implements Core {
   Future<void> wakeService(String serviceId) async =>
       calls.add('service.wake $serviceId');
 
-  Map<String, WakeStatus> wake = {};
+  /// What the console's Services list holds, for every machine.
+  List<PublishedService> services = const [];
 
   @override
-  Future<Map<String, WakeStatus>> wakeStatus(String machineId) async {
-    calls.add('service.wakeStatus $machineId');
-    return wake;
+  Future<List<PublishedService>> servicesList(String machineId) async {
+    calls.add('services.list $machineId');
+    return services;
   }
 
   ExitNodes exits = const ExitNodes([]);
