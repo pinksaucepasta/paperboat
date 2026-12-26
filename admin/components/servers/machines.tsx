@@ -79,7 +79,7 @@ export function InstallationMachines() {
             },
             {
               header: "Runs",
-              className: "hidden lg:table-cell",
+              className: "hidden lg:table-cell xl:w-[25%]",
               cell: (m) => {
                 const text = runs(m.parts)
                 return (
@@ -90,8 +90,8 @@ export function InstallationMachines() {
               },
             },
             {
-              header: "Processor",
-              className: "hidden w-20 tabular-nums md:table-cell",
+              header: "CPU",
+              className: "hidden w-16 tabular-nums md:table-cell",
               cell: (m) => (m.cpu_percent !== undefined ? `${Math.round(m.cpu_percent)}%` : "—"),
             },
             {
@@ -107,10 +107,10 @@ export function InstallationMachines() {
                 )
               },
             },
-            { header: "Disk", className: "w-16 tabular-nums sm:w-20", cell: (m) => fullestDisk(m.disks) },
+            { header: "Disk", className: "w-16 tabular-nums", cell: (m) => fullestDisk(m.disks) },
             {
               header: "Version",
-              className: "hidden w-32 sm:table-cell xl:w-[13%]",
+              className: "hidden w-32 sm:table-cell xl:w-[12%]",
               cell: (m) => (
                 <span className="block truncate font-mono text-code" title={m.version}>
                   {m.version}

@@ -731,7 +731,7 @@ try {
         dialog().locator(`[data-load="${node}"] > div`).filter({ hasText: label }).locator("dd")
       expect(
         (await marked.count()) === 2 &&
-          (await value("edge_2", "Processor").getByRole("img", { name: "Warning" }).count()) === 1,
+          (await value("edge_2", "CPU").getByRole("img", { name: "Warning" }).count()) === 1,
         "the processor is not marked",
       )
       expect(
