@@ -196,7 +196,7 @@ export const pages = [
       await press("Code")(p)
       await p.locator("#share-code").fill("Q4M2-7KXA")
       await press("Continue")(p)
-      await p.getByText("Whoever runs this node").waitFor()
+      await p.getByText("Anyone who can sign in to this node").waitFor()
     }),
   ],
   [

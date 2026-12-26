@@ -53,7 +53,7 @@ export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>
   )
 }
 
-/** Use a node that somebody else runs, with the code they made for it. */
+/** Add a node that runs already to this account too, with a code made for it. Nobody owns a node: every account that has it can make one. */
 export function UseSharedNode({ scope, close }: { scope: ReturnType<typeof scopeOf>; close: () => void }) {
   const queryClient = useQueryClient()
   const [code, setCode] = useState("")
@@ -83,14 +83,14 @@ export function UseSharedNode({ scope, close }: { scope: ReturnType<typeof scope
         >
           {offer ? (
             <div className="flex flex-col gap-2">
-              <p>Whoever runs this node can read the web traffic of your tunnels on it.</p>
+              <p>Anyone who can sign in to this node’s machine can read the web traffic of your tunnels on it.</p>
               {offer.region_in_use && (
                 <p>You already have the region {offer.region}. The two will back each other up.</p>
               )}
             </div>
           ) : (
             <Field className="gap-1.5">
-              <FieldLabel htmlFor="share-code">Code from the person who runs the node</FieldLabel>
+              <FieldLabel htmlFor="share-code">Code</FieldLabel>
               <Input
                 id="share-code"
                 autoFocus
@@ -101,8 +101,8 @@ export function UseSharedNode({ scope, close }: { scope: ReturnType<typeof scope
                 onChange={(event) => setCode(event.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                Their node already runs, and the code says which one it is. There is nothing to install and no address
-                to enter.
+                Any account that has the node can make a code for it, on the node’s page. The code says which node it
+                is: there is nothing to install and no address to enter.
               </p>
             </Field>
           )}
