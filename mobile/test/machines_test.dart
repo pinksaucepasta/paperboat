@@ -835,32 +835,61 @@ void main() {
     expect(find.text('Open in browser'), findsOneWidget);
   });
 
-  for (final scale in [1.0, 1.3]) {
-    testWidgets(
-      'details open with Rename and Change icon in sight on a small phone, text $scale',
-      (tester) async {
-        final core = FakeCore()..onMachines = () async => MachineList([nas]);
-        await pumpApp(
-          tester,
-          core,
-          size: const Size(360, 640),
-          textScale: scale,
-        );
-        await tester.tap(find.byTooltip('Actions for nas'));
-        await settle(tester);
-        await tester.tap(find.text('Details'));
-        await settle(tester);
-        for (final item in ['Rename', 'Change icon']) {
-          expect(find.text(item).hitTestable(), findsOneWidget, reason: item);
-          expect(
-            tester.getBottomLeft(find.text(item)).dy,
-            lessThanOrEqualTo(640),
-            reason: item,
-          );
-        }
-      },
+  /// The details of a computer that says everything about itself, at [size].
+  Future<Finder> openFullDetails(WidgetTester tester, Size size) async {
+    final full = Machine(
+      id: nas.id,
+      alias: 'nas',
+      online: true,
+      platform: 'linux',
+      canManage: true,
+      address: nas.address,
+      localAddress: nas.localAddress,
+      dnsName: nas.dnsName,
+      version: '2026.12.26.1',
+      workspaceRoot: '/home/ada',
+      enrolledAt: DateTime(2026, 12),
+      tags: nas.tags,
+    );
+    final core = FakeCore()..onMachines = () async => MachineList([full]);
+    await pumpApp(tester, core, size: size);
+    await tester.tap(find.byTooltip('Actions for nas'));
+    await settle(tester);
+    await tester.tap(find.text('Details'));
+    await settle(tester);
+    return find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.byType(ListView),
     );
   }
+
+  testWidgets('details open with everything in sight on a normal phone', (
+    tester,
+  ) async {
+    final list = await openFullDetails(tester, const Size(412, 915));
+    final scrollable = find.descendant(
+      of: list,
+      matching: find.byType(Scrollable),
+    );
+    expect(
+      tester.state<ScrollableState>(scrollable.first).position.maxScrollExtent,
+      0,
+    );
+    for (final item in ['Name', 'Machine ID', 'Rename', 'Change icon']) {
+      expect(find.text(item).hitTestable(), findsOneWidget, reason: item);
+    }
+    expect(
+      tester.getTopLeft(find.text('Machine ID')).dy,
+      lessThan(tester.getTopLeft(find.text('Rename')).dy),
+    );
+  });
+
+  testWidgets('details are as tall as a small screen allows', (tester) async {
+    final list = await openFullDetails(tester, const Size(360, 640));
+    // Only the drag handle is above the list, and it reaches the bottom.
+    expect(tester.getTopLeft(list).dy, lessThanOrEqualTo(60));
+    expect(tester.getBottomLeft(list).dy, 640);
+  });
 
   group('terminals and tunnels on a machine', () {
     Future<void> openDetails(WidgetTester tester, FakeCore core) async {
