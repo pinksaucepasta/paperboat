@@ -149,9 +149,36 @@ func TestE2EConsoleTunnel(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			endpoint, _ := data["stable_endpoint"].(string)
-			if status != http.StatusOK || endpoint == "" {
+			var endpoint string
+			switch status {
+			case http.StatusOK:
+				endpoint, _ = data["stable_endpoint"].(string)
+			case http.StatusAccepted:
+				tunnelID, _ := data["resource_id"].(string)
+				if data["kind"] != "operation" || tunnelID == "" {
+					return fmt.Errorf("POST %s: status 202 without operation resource_id: %v", path, data)
+				}
+				if err := waitFor(time.Minute, func() error {
+					getStatus, tunnel, getCode, getMessage, err := e.consoleJSON(owner, http.MethodGet, "/v1/tunnels/"+tunnelID, nil)
+					if err != nil {
+						return err
+					}
+					if getStatus != http.StatusOK {
+						return fmt.Errorf("GET /v1/tunnels/%s: status %d code=%q message=%q", tunnelID, getStatus, getCode, getMessage)
+					}
+					endpoint, _ = tunnel["stable_endpoint"].(string)
+					if endpoint == "" {
+						return fmt.Errorf("tunnel %s has no stable_endpoint yet: %v", tunnelID, tunnel)
+					}
+					return nil
+				}); err != nil {
+					return err
+				}
+			default:
 				return fmt.Errorf("POST %s: status %d code=%q message=%q data=%v", path, status, code, message, data)
+			}
+			if endpoint == "" {
+				return fmt.Errorf("POST %s: status %d had no stable_endpoint: %v", path, status, data)
 			}
 			return e.openPrivateAsOwner(ownerAPI, endpoint, target.content)
 		})
