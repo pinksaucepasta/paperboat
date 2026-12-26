@@ -14,18 +14,33 @@ export const fixture = JSON.parse(readFileSync(fixturePath, "utf8")) as {
   vault: Vault
 }
 
-const wasm = (json: string) =>
-  (globalThis as unknown as { paperboatEnvironmentVault: (json: string) => Promise<string> }).paperboatEnvironmentVault(
-    json,
-  )
+const wasm = (json: string, name: "" | "Keep" | "Restore" = "") =>
+  (globalThis as unknown as Record<string, (json: string) => Promise<string>>)[`paperboatEnvironmentVault${name}`](json)
 
 /** A Worker that runs the module in this process; terminating it is the lock, as in a browser. */
 export class WasmWorker {
-  onmessage?: (event: { data: { id: number; reply: string } }) => void
+  onmessage?: (event: { data: { id: number; reply: string; kept?: string } }) => void
   onerror?: () => void
   constructor(readonly url: string) {}
-  postMessage({ id, request }: { id: number; request: string }) {
-    void wasm(request).then((reply) => this.onmessage?.({ data: { id, reply } }))
+  postMessage(message: { id: number; request: string; keep?: Vault; vault?: Vault; kept?: string }) {
+    void this.answer(message).then((data) => this.onmessage?.({ data: { id: message.id, ...data } }))
+  }
+  /** As worker.js, but the keys are kept unsealed: this process has no IndexedDB to hold a browser's own key. */
+  private async answer({
+    request,
+    keep,
+    vault,
+    kept,
+  }: {
+    request: string
+    keep?: Vault
+    vault?: Vault
+    kept?: string
+  }) {
+    if (kept) return { reply: await wasm(JSON.stringify({ vault, keys: kept }), "Restore") }
+    const reply = await wasm(request)
+    const opened = keep && !JSON.parse(reply).error
+    return { reply, kept: opened ? (JSON.parse(await wasm("", "Keep")).data as string) : undefined }
   }
   terminate() {
     void wasm(JSON.stringify({ action: "lock" }))

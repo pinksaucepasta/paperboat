@@ -48,6 +48,8 @@ import type { TerminalTheme } from "@/lib/terminal/themes"
 import { Logo } from "@/components/logo"
 import { RecChip, TerminalSurface } from "@/components/terminal/terminal-surface"
 import { TerminalThemeChoices, TerminalThemeMenu, themeMenuClass } from "@/components/terminal/terminal-theme-menu"
+import { Dialog, DialogContent } from "@/components/dialog"
+import { EnvVaultSetup } from "@/components/environment/env-vault-setup"
 import { TerminalShareDialog } from "@/components/terminal/terminal-share-dialog"
 import { searchShortcutName, TerminalSearch, useSearchShortcut } from "@/components/terminal/terminal-search"
 import { UploadDialog } from "@/components/terminal/upload-dialog"
@@ -350,6 +352,7 @@ export function TerminalRoom({
   if (connection.recording && connection.recording.id !== recordingId) setRecordingId(connection.recording.id)
   // One request at a time: the button waits, and stays waiting for a moment after a start, so an impatient second click
   // cannot land on the Stop that takes its place.
+  const [choosingPassword, setChoosingPassword] = useState(false)
   const record = useMutation({
     mutationFn: async (want: "start" | "stop") => {
       const code =
@@ -363,18 +366,14 @@ export function TerminalRoom({
       if (code) toast.error(recordingControlSentence(code))
     },
     onError: (error) => {
-      // No ENV vault yet: the recording can't be encrypted, so the message links to the page that sets it up.
+      // No environment password yet: it is chosen here, and the recording starts.
+      if (error.message === recordingNeedsEnv) return setChoosingPassword(true)
       // Nobody may replay: it opens the policy file of the machine's team, where the rules are.
       const openPolicy = () => {
         if (recordingWorkspace) setWorkspace(recordingWorkspace)
         router.push("/access")
       }
-      const fix =
-        error.message === recordingNeedsEnv
-          ? { label: "Choose password", onClick: () => router.push("/environment") }
-          : error.message === recordingNeedsViewer
-            ? { label: "Allow replay", onClick: openPolicy }
-            : undefined
+      const fix = error.message === recordingNeedsViewer ? { label: "Allow replay", onClick: openPolicy } : undefined
       toast.error(recordingMessage(error), fix && { action: fix })
     },
   })
@@ -620,6 +619,16 @@ export function TerminalRoom({
       {isOwner && (
         <TerminalShareDialog session={session} attached={attached} open={shareOpen} onOpenChange={setShareOpen} />
       )}
+      <Dialog open={choosingPassword} onOpenChange={setChoosingPassword}>
+        <DialogContent className="sm:max-w-md" aria-label="Choose an environment password">
+          <EnvVaultSetup
+            onDone={() => {
+              setChoosingPassword(false)
+              record.mutate("start")
+            }}
+          />
+        </DialogContent>
+      </Dialog>
       {closing && <CloseTerminal session={session} name={name} onClose={() => setClosing(false)} onEnded={onEnded} />}
     </Frame>
   )

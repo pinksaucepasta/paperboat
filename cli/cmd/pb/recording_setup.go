@@ -39,10 +39,10 @@ var recordingRefusals = map[string]string{
 	wire.ErrorActive:           "This session is already being recorded.",
 	wire.ErrorInactive:         "This session is not being recorded.",
 	recordingSessionGone:       "The session is gone or you are no longer attached to it.",
-	recordingNeedsVault:        "Recordings are end-to-end encrypted and need a vault password. Run `pb env init` in a terminal, then try again.",
+	recordingNeedsVault:        "Recordings are end-to-end encrypted and need an environment password. Run `pb env init` in a terminal, then try again.",
 	recordingNeedsAdmin:        "This machine's team has no recording key yet. A team owner or admin creates it by recording once.",
 	recordingNeedsViewer:       "Nobody in this team can replay recordings yet. Under Access in the console, add a rule allowing \"Replay recordings\", then try again.",
-	recordingNeedsViewerVault:  "Nobody who may replay this team's recordings has a vault password yet. One of them runs `pb env init`, then try again.",
+	recordingNeedsViewerVault:  "Nobody who may replay this team's recordings has an environment password yet. One of them runs `pb env init`, then try again.",
 }
 
 // addRecordFlag adds --record to a command that opens a terminal.
@@ -203,8 +203,8 @@ func createRecordingVault(command *cobra.Command, state wire.KeyState) error {
 	if jsonOutputRequested(command) || !envDependenciesOf(command.Context()).promptTerminal(command) {
 		return recordingRefused(recordingNeedsVault)
 	}
-	fmt.Fprintln(command.ErrOrStderr(), "Recordings are end-to-end encrypted. Choose a vault password to open them.")
-	password, err := vaultPasswordForOperation(command, "Vault password", true)
+	fmt.Fprintln(command.ErrOrStderr(), "Recordings are end-to-end encrypted. Choose an environment password to open them.")
+	password, err := vaultPasswordForOperation(command, "Environment password", true)
 	if err != nil {
 		return err
 	}

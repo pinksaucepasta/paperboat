@@ -17,7 +17,7 @@ await drive(async (h) => {
   const record = page.getByRole("button", { name: "Start recording", exact: true })
   await see(page, record, "the Start recording button", 60000)
   await record.click()
-  const vault = page.getByLabel("Vault password")
+  const vault = page.getByLabel("Environment password")
   if (await vault.isVisible().catch(() => false)) {
     await vault.fill(vaultPassword)
     await page.getByRole("button", { name: "Unlock" }).click()

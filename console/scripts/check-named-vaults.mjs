@@ -55,7 +55,7 @@ async function step(name, run) {
 const check = (ok, message) => {
   if (!ok) throw new Error(message)
 }
-/** Opens one of the page's tabs without a page load, which would lock the variables. */
+/** Opens one of the page's tabs without a page load. */
 const tab = (name) => page.locator("main").getByRole("link", { name, exact: true }).click()
 const row = (name) => page.locator(`[data-variable="${name}"]`)
 

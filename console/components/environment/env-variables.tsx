@@ -84,6 +84,12 @@ function VariableList({
   const shown = query
     ? rows.filter((row) => row.name.toLowerCase().includes(query) || label(row.place).toLowerCase().includes(query))
     : rows
+  const lock = (
+    <Button variant="secondary" size="lg" className="text-muted-foreground" onClick={lockVault}>
+      <LockSimpleIcon data-icon="inline-start" />
+      Lock
+    </Button>
+  )
   const add = () => setDialog({ kind: "add", machine: machineId ?? undefined })
   const actions = (
     <>
@@ -106,10 +112,7 @@ function VariableList({
   const table = (
     <>
       <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search variables" }}>
-        <Button variant="secondary" size="lg" className="text-muted-foreground" onClick={lockVault}>
-          <LockSimpleIcon data-icon="inline-start" />
-          Lock
-        </Button>
+        {lock}
         {actions}
       </ListToolbar>
       <EnvTable
@@ -135,7 +138,10 @@ function VariableList({
             <EmptyTitle>{machineId ? "No variables on this machine" : "No variables yet"}</EmptyTitle>
             <EmptyDescription>Set one for {team && "your team, "}all your machines or just one.</EmptyDescription>
           </EmptyHeader>
-          <div className="flex flex-wrap justify-center gap-2">{actions}</div>
+          <div className="flex flex-wrap justify-center gap-2">
+            {lock}
+            {actions}
+          </div>
         </Empty>
       ) : (
         table

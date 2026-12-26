@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { api, clientConfigQuery, meQuery, useApiQuery, type Me } from "@/lib/api"
 import { accountDeletionLive } from "@/lib/account-deletion"
+import { setVaultLockAfter, useVaultLockAfter } from "@/lib/envvault/crypto"
 import { setAnalyticsOff, setHideEmail, useAnalyticsOff, useHideEmail } from "@/lib/privacy"
 import { SignInMethodsSection, SignInSessionsSection } from "@/components/accounts/account-sign-in"
 import { PersonalStorage } from "@/components/team/team-storage"
@@ -18,6 +19,7 @@ import { TerminalThemeSection } from "@/components/terminal/terminal-theme-setti
 import { DangerRow, DangerZone, Section, SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
 import { Input } from "@/components/input"
+import { NativeSelect } from "@/components/native-select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
 
@@ -27,6 +29,7 @@ export function Account() {
   const me = profile.data
   const hideEmail = useHideEmail()
   const analyticsOff = useAnalyticsOff()
+  const lockAfter = useVaultLockAfter()
   const ownAccounts = useFeature("own_accounts")
   const ownBucket = useFeature("personal_bucket")
   // Offered only where statistics go somewhere: the hosted service, or a server whose owner connected their PostHog.
@@ -73,6 +76,23 @@ export function Account() {
           description="Blurs your email in this browser, for screen sharing and screenshots."
         >
           <Switch id="hide-email" checked={hideEmail} onCheckedChange={setHideEmail} />
+        </SettingRow>
+        <SettingRow
+          label="Lock automatically"
+          htmlFor="lock-after"
+          description="Asks for your environment password again before showing variables and recordings in this browser."
+        >
+          <NativeSelect
+            id="lock-after"
+            className="w-48"
+            value={lockAfter}
+            onChange={(event) => setVaultLockAfter(Number(event.target.value))}
+          >
+            <option value={0}>Never</option>
+            <option value={15}>After 15 minutes unused</option>
+            <option value={60}>After 1 hour unused</option>
+            <option value={480}>After 8 hours unused</option>
+          </NativeSelect>
         </SettingRow>
         {statistics && (
           <SettingRow

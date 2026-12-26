@@ -477,7 +477,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 			terminalSessionID, createdSessionID = "", ""
 			createSession.IdempotencyKey = newIdempotencyKey()
 		}
-		releaseInput() // a vault password is typed, not held for the shell
+		releaseInput() // an environment password is typed, not held for the shell
 		releaseInput = func() {}
 	}, func() error {
 		releaseInput()

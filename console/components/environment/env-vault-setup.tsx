@@ -8,7 +8,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { useShellState } from "@/lib/use-shell-state"
 
 /** No vault yet: a password and a recovery code create one in this browser, the same vault `pb env init` makes. */
-export function EnvVaultSetup() {
+export function EnvVaultSetup({ onDone }: { onDone?: () => void }) {
   const client = useQueryClient()
   const [made, setMade] = useShellState<{ password: string; code: string }>("environment/env-vault-setup.tsx:made")
   const prepare = useMutation({
@@ -17,14 +17,16 @@ export function EnvVaultSetup() {
   })
   const create = useMutation({
     mutationFn: () => setUpVault(made!.password, made!.code),
-    onSuccess: () =>
-      Promise.all([
+    onSuccess: async () => {
+      await Promise.all([
         client.invalidateQueries({ queryKey: ["env-names"] }),
         client.invalidateQueries({ queryKey: ["env-vault"] }),
-      ]),
+      ])
+      onDone?.()
+    },
   })
   return (
-    <Empty className="py-16">
+    <Empty className="py-16 in-[[role=dialog]]:p-0">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <KeyIcon />
@@ -32,8 +34,8 @@ export function EnvVaultSetup() {
         <EmptyTitle>{made ? "Save your recovery code" : "Choose an environment password"}</EmptyTitle>
         <EmptyDescription>
           {made
-            ? "It opens your variables if you forget the password."
-            : "It encrypts your variables. Paperboat can’t read them or reset it."}
+            ? "It opens your variables and recordings if you forget the password."
+            : "It encrypts your variables and recordings. Paperboat can’t read them or reset it."}
         </EmptyDescription>
       </EmptyHeader>
       <div className="mx-auto flex w-full max-w-md flex-col gap-2 text-left">

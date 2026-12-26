@@ -141,7 +141,7 @@ func writeEnvironmentNames(command *cobra.Command, workspace string, result envH
 }
 
 // withNamesHint points a person or agent who hit the owner's vault (locked, or never set up on this
-// computer) at the listing that needs no vault password.
+// computer) at the listing that needs no environment password.
 func withNamesHint(err error) error {
 	var failure *envCommandFailure
 	if errors.As(err, &failure) && (errors.Is(failure.cause, environmentmanager.ErrVaultLocked) || errors.Is(failure.cause, environmentmanager.ErrVaultNotSetUp)) {

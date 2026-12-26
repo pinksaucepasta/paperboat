@@ -65,7 +65,7 @@ of their team key at once; the team key itself is replaced with `pb env team rot
 - The audit log, with IP address and program.
 - For up to 24 hours: the result of a LAN scan.
 
-They never receive private keys, vault passwords, ENV values, terminal content, a terminal's title, folder or program,
+They never receive private keys, environment passwords, ENV values, terminal content, a terminal's title, folder or program,
 `pb exec` commands in readable form, SSH traffic, file names or contents, Inbox listings, or recordings.
 
 ## Threats and controls

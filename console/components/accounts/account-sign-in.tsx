@@ -13,6 +13,7 @@ import {
   type RecoveryCodes as Codes,
   type SignInSession,
 } from "@/lib/accounts"
+import { lockVault } from "@/lib/envvault/crypto"
 import { useApiQuery } from "@/lib/api"
 import { Failed } from "@/components/error-reference"
 import { FormDialog } from "@/components/form-dialog"
@@ -300,7 +301,7 @@ export function SignInSessionsSection() {
               </span>
             </div>
             {session.current ? (
-              <form action="/auth/sign-out" method="post">
+              <form action="/auth/sign-out" method="post" onSubmit={lockVault}>
                 <Button type="submit" variant="outline">
                   Sign out
                 </Button>
