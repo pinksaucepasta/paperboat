@@ -18,6 +18,9 @@ import {
   policyTarget,
   serviceAddress,
   serviceNamePattern,
+  servicesPoll,
+  shouldDropFreshService,
+  subnetHostsPoll,
   targetProblem,
   type Neighbor,
   type Service,
@@ -245,4 +248,27 @@ test("a team repository's config_sync rule is added by its id only, with or with
   expect(JSON.parse(add(JSON.stringify({ config_sync: [older], rules: [] })) ?? "").config_sync).toEqual([rule, older])
   // A link cannot bring a repository of its own.
   expect(add('{"rules": []}', "team-a:config_sync@https://evil.example.test/x.git")).toBeUndefined()
+})
+
+test("services and subnet host lists refresh while idle, during scans after the first host, and fastest while awaiting a machine", () => {
+  const idle = service()
+  const checking = service({ ports_checking: true })
+  const waking = service({ wake: { state: "waiting" } as Service["wake"] })
+  expect(servicesPoll(undefined)).toBe(15_000)
+  expect(servicesPoll([idle])).toBe(15_000)
+  expect(servicesPoll([idle, checking])).toBe(2_000)
+  expect(servicesPoll([waking])).toBe(2_000)
+
+  // Keeps polling every 3 s through the 2-minute scan even after the first host is found.
+  expect(subnetHostsPoll([], true)).toBe(3_000)
+  expect(subnetHostsPoll([idle], true)).toBe(3_000)
+  expect(subnetHostsPoll([checking], true)).toBe(2_000)
+  expect(subnetHostsPoll([idle], false)).toBe(15_000)
+})
+
+test("a just-published service snapshot is dropped once the list has it, answers without it, or the sheet closes", () => {
+  expect(shouldDropFreshService({ freshId: "s1", openId: "s1", foundInList: false, settled: false })).toBe(false)
+  expect(shouldDropFreshService({ freshId: "s1", openId: "s1", foundInList: true, settled: false })).toBe(true)
+  expect(shouldDropFreshService({ freshId: "s1", openId: "s1", foundInList: false, settled: true })).toBe(true)
+  expect(shouldDropFreshService({ freshId: "s1", openId: "", foundInList: false, settled: false })).toBe(true)
 })

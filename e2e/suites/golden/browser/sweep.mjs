@@ -88,7 +88,7 @@ export const POLLS = [
   poll("domains", 5, "lib/workspace-domains.ts", ["/network/domains", "/tunnels/[id]"]), // 60 s unless one is settling
   poll("config-sync/status", 15, "lib/config-sync.ts", ["/config", "/machines/<machine>/config"], 2), // machines that sync + conflicts
   poll("config-sync/status", 60, "components/config/config-sync.tsx", ["/config"]), // machines that don't sync
-  poll("services", 2, "lib/services.ts", []), // only while a published host's ports are checked, as the next one
+  poll("services", 2, "lib/services.ts", ["/", "/machines/<machine>/services"]), // 15 s idle, 2 s while checking/waking
   poll("services/:id/hosts", 2, "lib/services.ts", []),
   poll("machines/:id/discovered", 2, "lib/services.ts", []), // only while a scan runs
   poll("machines/:id/inbox", 30, "lib/files.ts", ["/files", "/machines/<machine>/files"]),

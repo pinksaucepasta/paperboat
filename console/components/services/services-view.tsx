@@ -27,6 +27,7 @@ import {
   exitId,
   readableName,
   servicesQuery,
+  shouldDropFreshService,
   unpublishService,
   type Service,
 } from "@/lib/services"
@@ -90,8 +91,11 @@ export function ServicesView({ machine }: { machine?: Machine }) {
       : []
   const count = items && items.length + shownExits.length
   const lastRows = useLastCount(`services:${ws}:${machine?.id ?? ""}`, q || type ? undefined : count)
-  const selected =
-    list.data?.items.find((service) => service.id === openId) ?? (fresh?.id === openId ? fresh : undefined)
+  const found = list.data?.items.find((service) => service.id === openId)
+  const settled = q === search.trim() && list.isSuccess && !list.isPlaceholderData && !list.isFetching
+  if (fresh && shouldDropFreshService({ freshId: fresh.id, openId, foundInList: Boolean(found), settled }))
+    setFresh(null)
+  const selected = found ?? (fresh?.id === openId ? fresh : undefined)
   const selectedExit = offered.find((each) => exitId(each.id) === openId)
   const team = workspace?.kind === "team"
   const none = paged.isSuccess && !paged.isPlaceholderData ? paged.data.total === 0 && !offered.length : undefined
