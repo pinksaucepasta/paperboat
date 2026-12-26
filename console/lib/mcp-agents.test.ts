@@ -193,7 +193,8 @@ test("every setup says how to connect, cites its docs, and ChatGPT has no local 
   // The dialog is read while doing: one short line per step, on Unix, Windows, and when unknown.
   for (const variant of [all, setups(url, { windows: false }), setups(url, { windows: true })]) {
     for (const { steps, note = "", localNote = "" } of variant) {
-      for (const line of [...steps.map((step) => step.text), note, localNote]) expect(line.length).toBeLessThanOrEqual(90)
+      for (const line of [...steps.map((step) => step.text), note, localNote])
+        expect(line.length).toBeLessThanOrEqual(90)
     }
   }
   expect(all.find((setup) => setup.id === "chatgpt")?.local).toBeUndefined()
@@ -205,7 +206,9 @@ test("every setup says how to connect, cites its docs, and ChatGPT has no local 
     "Install the plugin.",
   ])
   expect(all.find((setup) => setup.id === "claude-desktop")?.steps[0].text).toContain("Customize (or Plugins)")
-  expect(all.find((setup) => setup.id === "claude-desktop")?.note).toBe("On Team and Enterprise, an owner adds it first.")
+  expect(all.find((setup) => setup.id === "claude-desktop")?.note).toBe(
+    "On Team and Enterprise, an owner adds it first.",
+  )
   expect(all.find((setup) => setup.id === "antigravity")?.note).toBeUndefined()
   expect(all.find((setup) => setup.id === "antigravity")?.steps.map((step) => step.text)).toEqual([
     "Add this to ~/.gemini/config/mcp_config.json.",
@@ -228,7 +231,9 @@ test("every setup says how to connect, cites its docs, and ChatGPT has no local 
   ])
   expect(all.find((setup) => setup.id === "cursor")?.note).toContain("Formerly Cursor")
   expect(all.find((setup) => setup.id === "devin-desktop")?.steps[0].text).toContain("~/.config/devin/mcp_config.json")
-  expect(all.find((setup) => setup.id === "devin-desktop")?.steps[0].text).toContain("%APPDATA%\\devin\\mcp_config.json")
+  expect(all.find((setup) => setup.id === "devin-desktop")?.steps[0].text).toContain(
+    "%APPDATA%\\devin\\mcp_config.json",
+  )
   expect(all.find((setup) => setup.id === "zed")?.steps[0].text).toContain("~/.config/zed/settings.json")
   expect(all.find((setup) => setup.id === "zed")?.steps[0].text).toContain("%APPDATA%\\Zed\\settings.json")
   expect(all.find((setup) => setup.id === "goose")?.steps[0].text).toContain("~/.config/goose/config.yaml")
