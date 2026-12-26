@@ -178,9 +178,11 @@ function Watch({ w, now }: { w: Watched; now: number }) {
         {w.rows.map((r) => (
           <li key={r.name} className="flex gap-3 py-1">
             <LevelDot tone={r.ok ? "ok" : "now"} />
-            <span className="flex min-w-0 flex-1 flex-col wrap-anywhere">
-              {r.name}
-              {r.note && <span className="text-xs text-muted-foreground">{r.note}</span>}
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate" title={r.name}>
+                {r.name}
+              </span>
+              {r.note && <span className="text-xs wrap-anywhere text-muted-foreground">{r.note}</span>}
             </span>
             <span className="shrink-0 text-xs text-muted-foreground">
               {r.seen === null ? "Never" : now - r.seen < 60_000 ? "Now" : <Time iso={iso(r.seen)} relative />}

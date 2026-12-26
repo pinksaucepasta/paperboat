@@ -26,6 +26,7 @@ type Servers = Data<"/v1/admin/main-servers">
 type Elsewhere = Servers["elsewhere"][number]
 
 const elsewhereNames = { database: "Database", storage: "File storage" }
+const used = (bytes: number, of: number) => `${formatBytes(bytes)} of ${formatBytes(of)}`
 
 /** Every machine that runs a part of this installation, as its pbh reports it. */
 export function InstallationMachines() {
@@ -76,16 +77,49 @@ export function InstallationMachines() {
                 />
               ),
             },
-            { header: "Runs", className: "hidden truncate md:table-cell", cell: (m) => runs(m.parts) },
+            {
+              header: "Runs",
+              className: "hidden lg:table-cell",
+              cell: (m) => {
+                const text = runs(m.parts)
+                return (
+                  <span className="block truncate" title={text}>
+                    {text}
+                  </span>
+                )
+              },
+            },
+            {
+              header: "Processor",
+              className: "hidden w-20 tabular-nums md:table-cell",
+              cell: (m) => (m.cpu_percent !== undefined ? `${Math.round(m.cpu_percent)}%` : "—"),
+            },
+            {
+              header: "Memory",
+              className: "hidden w-36 tabular-nums xl:table-cell",
+              cell: (m) => {
+                if (m.memory_bytes === undefined) return "—"
+                const text = used(m.memory_used_bytes ?? 0, m.memory_bytes)
+                return (
+                  <span className="block truncate" title={text}>
+                    {text}
+                  </span>
+                )
+              },
+            },
+            { header: "Disk", className: "w-16 tabular-nums sm:w-20", cell: (m) => fullestDisk(m.disks) },
             {
               header: "Version",
               className: "hidden w-32 sm:table-cell",
-              cell: (m) => <span className="font-mono text-code">{m.version}</span>,
+              cell: (m) => (
+                <span className="block truncate font-mono text-code" title={m.version}>
+                  {m.version}
+                </span>
+              ),
             },
-            { header: "Disk", className: "w-20", cell: (m) => fullestDisk(m.disks) },
             {
               header: "Last report",
-              className: "w-32",
+              className: "w-28",
               cell: (m) => (m.last_report_at ? <Time iso={m.last_report_at} relative /> : "Never"),
             },
           ]}
@@ -136,12 +170,13 @@ function ElsewhereList({ items }: { items: Elsewhere[] }) {
 
 function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: boolean; close: () => void }) {
   const [removing, setRemoving] = useState(false)
-  const used = (bytes: number, of: number) => `${formatBytes(bytes)} of ${formatBytes(of)}`
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle className="wrap-anywhere">{m.name}</DialogTitle>
+          <DialogTitle className="truncate" title={m.name}>
+            {m.name}
+          </DialogTitle>
         </DialogHeader>
         <Facts
           single
@@ -167,7 +202,7 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
                 {m.certificates.map((cert) => (
                   // One line from a tablet up; a phone breaks between the name and when it expires.
                   <span key={cert.name} className="flex min-w-0 flex-wrap gap-x-1 sm:flex-nowrap">
-                    <span className="min-w-0 wrap-anywhere sm:truncate" title={cert.name}>
+                    <span className="min-w-0 truncate" title={cert.name}>
                       {cert.name},
                     </span>
                     <span className="shrink-0">
@@ -188,6 +223,7 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
               <span key="m" className="wrap-anywhere text-destructive">
                 {m.backup.message}
               </span>,
+              true,
             ],
             m.storage_folder !== undefined && [
               "Folder to back up files",

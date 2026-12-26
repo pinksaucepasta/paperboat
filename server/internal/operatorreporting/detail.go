@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 const (
@@ -80,9 +82,9 @@ type trackerException struct {
 	Type, Value string
 	Stacktrace  struct {
 		Frames []struct {
-			Function, Filename, Module string
-			LineNo                     int
-			InApp                      bool
+			Function, Filename, AbsPath, Module string
+			LineNo                              int
+			InApp                               bool
 		}
 	}
 }
@@ -195,8 +197,13 @@ func (d *Detail) exception(data json.RawMessage) error {
 	frames := thrown.Stacktrace.Frames
 	for i := len(frames) - 1; i >= 0 && len(d.Frames) < maxFrames; i-- {
 		file := frames[i].Filename
+		if frames[i].AbsPath != "" && (file == "" || !strings.ContainsAny(file, `/\`) && strings.ContainsAny(frames[i].AbsPath, `/\`)) {
+			file = frames[i].AbsPath
+		}
 		if file == "" {
 			file = frames[i].Module
+		} else if !strings.Contains(file, "://") {
+			file = reporting.SafeSourceFile(file)
 		}
 		d.Frames = append(d.Frames, Frame{Function: text(frames[i].Function), File: text(file), Line: max(frames[i].LineNo, 0), InApp: frames[i].InApp})
 	}

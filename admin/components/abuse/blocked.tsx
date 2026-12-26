@@ -19,8 +19,18 @@ import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 type Block = Schemas["OperatorBlock"]
 
 const reasonOf = (b: Block) => (b.legal ? `${b.reason} (asked for by a court or authority)` : b.reason)
-const ownerOf = (b: Block, people: boolean) =>
-  b.kind === "ip" ? "Anyone using it" : b.owner ? people ? <Owner person={b.owner} /> : personName(b.owner) : "Nobody"
+const ownerOf = (b: Block, people: boolean, withEmail?: boolean) =>
+  b.kind === "ip" ? (
+    "Anyone using it"
+  ) : b.owner ? (
+    people ? (
+      <Owner person={b.owner} withEmail={withEmail} />
+    ) : (
+      personName(b.owner)
+    )
+  ) : (
+    "Nobody"
+  )
 const untilOf = (b: Block) => (b.expires_at ? <Time iso={b.expires_at} relative /> : b.running ? "No end" : "Ended")
 
 function unblock(b: Block): RowAction {
@@ -106,13 +116,15 @@ export function Blocked() {
         <Dialog open onOpenChange={(shown) => !shown && setOpen(undefined)}>
           <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-lg">
             <DialogHeader>
-              <DialogTitle className="wrap-anywhere">{open.value}</DialogTitle>
+              <DialogTitle className="truncate" title={open.value}>
+                {open.value}
+              </DialogTitle>
             </DialogHeader>
             <Facts
               single
               rows={[
                 ["Reason", reasonOf(open)],
-                ["Owner", ownerOf(open, people)],
+                ["Owner", ownerOf(open, people, true)],
                 ["By", open.blocked_by || "Paperboat"],
                 ["Since", <Time key="s" iso={open.created_at} />],
                 ["Until", untilOf(open)],

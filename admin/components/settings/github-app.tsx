@@ -1,7 +1,7 @@
 "use client"
 
 import { ArrowSquareOutIcon } from "@phosphor-icons/react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
@@ -9,9 +9,7 @@ import { ActionDialog } from "@/components/action-dialog"
 import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { ErrorMessage } from "@/components/error-reference"
-import { ChoiceField, optionsOf, TextField } from "@/components/fields"
 import { Facts, Page, Panel } from "@/components/page"
-import type { DialogControl } from "@/components/row-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { act, operatorAction, useApiQuery, type Data } from "@/lib/api"
 
@@ -22,9 +20,6 @@ const target = "github-app"
 const section = "/settings?tab=github"
 /** The manifest on its way to the page that may post it to GitHub (proxy.ts). */
 const kept = "github-app-setup"
-
-const owners = { me: "My GitHub account", organization: "An organization" }
-const installers = { owner: "Only the account that owns it", everyone: "Any GitHub account" }
 
 /** Who has to connect again when the app comes or goes, or nothing when nobody has connected. */
 function again({ people, teams }: App) {
@@ -40,20 +35,27 @@ function again({ people, teams }: App) {
 /** The GitHub App of this server, made on GitHub from here. */
 export function GitHubApp() {
   const query = useApiQuery<App>(["github-app"], "/v1/admin/settings/github")
-  const [dialog, setDialog] = useState<"make" | "remove">()
-  const control = { open: true, onOpenChange: () => setDialog(undefined) }
+  const [removing, setRemoving] = useState(false)
+  const make = useMutation({
+    mutationFn: () => act<Setup>("POST", "/v1/admin/settings/github/setups", target),
+    onSuccess: (setup) => {
+      sessionStorage.setItem(kept, JSON.stringify(setup))
+      // A whole page load: only that page's policy lets a form go to GitHub.
+      window.location.assign("/settings/github")
+    },
+  })
   const app = query.data
   return (
     <Panel
       title="GitHub App"
       action={
         app?.source === "none" ? (
-          <Button size="lg" onClick={() => setDialog("make")}>
+          <Button size="lg" disabled={make.isPending} onClick={() => make.mutate()}>
             Make GitHub App
           </Button>
         ) : (
           app?.source === "panel" && (
-            <Button size="lg" variant="outline" onClick={() => setDialog("remove")}>
+            <Button size="lg" variant="outline" onClick={() => setRemoving(true)}>
               Remove
             </Button>
           )
@@ -63,6 +65,11 @@ export function GitHubApp() {
       <p className="text-sm text-muted-foreground">
         With an app, people sign in to GitHub and pick a repository for config sync, instead of pasting an access token.
       </p>
+      {make.isError && (
+        <div role="alert" className="text-sm text-destructive">
+          <ErrorMessage error={make.error} />
+        </div>
+      )}
       {query.isError && !app ? (
         <ErrorBlock what="the GitHub App" error={query.error} retry={() => query.refetch()} />
       ) : !app ? (
@@ -93,10 +100,10 @@ export function GitHubApp() {
           ]}
         />
       )}
-      {app && dialog === "make" && <MakeDialog {...control} app={app} />}
-      {app && dialog === "remove" && (
+      {app && removing && (
         <ActionDialog
-          {...control}
+          open
+          onOpenChange={setRemoving}
           title={`Remove ${app.name}?`}
           description="Everybody then connects GitHub with an access token again. The app stays on GitHub until you delete it there."
           target={target}
@@ -109,60 +116,6 @@ export function GitHubApp() {
         </ActionDialog>
       )}
     </Panel>
-  )
-}
-
-function MakeDialog({ app, ...control }: { app: App } & DialogControl) {
-  const [owner, setOwner] = useState("me")
-  const [organization, setOrganization] = useState("")
-  const [installer, setInstaller] = useState("owner")
-  const named = organization.trim()
-  return (
-    <ActionDialog<Setup>
-      {...control}
-      title="Make a GitHub App"
-      description="GitHub opens and asks you to create the app. Then you come back here."
-      target={target}
-      submitLabel="Continue on GitHub"
-      pendingLabel="Opening GitHub…"
-      valid={owner === "me" || named !== ""}
-      run={(h) =>
-        operatorAction<Setup>("POST", "/v1/admin/settings/github/setups", h, {
-          organization: owner === "me" ? "" : named,
-          everyone: installer === "everyone",
-        })
-      }
-      onDone={(setup) => {
-        sessionStorage.setItem(kept, JSON.stringify(setup))
-        // A whole page load: only that page's policy lets a form go to GitHub.
-        window.location.assign("/settings/github")
-      }}
-    >
-      {again(app) && <p className="text-sm">{again(app)}</p>}
-      <ChoiceField label="Owner" value={owner} onChange={setOwner} options={optionsOf(owners)} />
-      {owner === "organization" && (
-        <TextField
-          label="Organization"
-          value={organization}
-          onChange={setOrganization}
-          maxLength={39}
-          autoComplete="off"
-          spellCheck={false}
-          hint="Its name as in its GitHub address."
-        />
-      )}
-      <ChoiceField
-        label="Who can install it"
-        value={installer}
-        onChange={setInstaller}
-        options={optionsOf(installers)}
-        hint={
-          installer === "owner"
-            ? "Config sync then reaches only repositories of that account."
-            : "Choose this when people connect GitHub accounts of their own."
-        }
-      />
-    </ActionDialog>
   )
 }
 

@@ -272,9 +272,6 @@ one repository only. Make it in the admin panel under Settings, GitHub, with one
 restart. After that, everyone connects their account once more, and teams connect their repositories again. Paperboat tells them, and
 their repositories and the files on machines stay. Removing the app there goes back to tokens.
 
-An app that only its owner can install reaches the repositories of the GitHub account or organization that owns it. If people
-connect GitHub accounts of their own, choose **Any GitHub account** when you make it.
-
 ### Error tracker
 
 Your server, relays and edges send no error reports unless you give it an address of your own, from Sentry or anything that speaks

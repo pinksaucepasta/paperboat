@@ -287,7 +287,7 @@ try {
   await step("Overview: the parts of the service, and numbers that open their lists", async () => {
     await open("/overview")
     await has("3 open problems")
-    await main().locator("[data-service] li").filter({ hasText: "Europe" }).getByText("1 of 3 not answering").waitFor()
+    await main().locator("[data-regions] li").filter({ hasText: "Europe" }).getByText("1 of 3 not answering").waitFor()
     for (const [figure, value, path] of [
       ["Users", "120", "/users"],
       ["Machines", "120", "/machines"],
@@ -1300,7 +1300,7 @@ try {
   await step("a GitHub App is made on GitHub and comes back to its section", async () => {
     await p.route("**/v1/admin/settings/github/setups", (route) =>
       route.fulfill({
-        json: { data: { url: "https://github.example.test/settings/apps/new?state=s1", manifest: '{"public":false}' } },
+        json: { data: { url: "https://github.example.test/settings/apps/new?state=s1", manifest: '{"public":true}' } },
       }),
     )
     let posted
@@ -1310,10 +1310,8 @@ try {
     })
     await open("/settings?tab=github")
     await p.getByRole("button", { name: "Make GitHub App" }).click()
-    await dialog().getByText("3 people and 1 team connected GitHub already.").waitFor()
-    await dialog().getByRole("button", { name: "Continue on GitHub" }).click()
     await p.getByRole("heading", { name: "GitHub", exact: true }).waitFor()
-    expect(new URLSearchParams(posted).get("manifest") === '{"public":false}', `posted ${posted}`)
+    expect(new URLSearchParams(posted).get("manifest") === '{"public":true}', `posted ${posted}`)
     await p.goto(new URL("/settings/github?code=c1&state=s1", ORIGIN).href)
     await p.getByRole("button", { name: "Make GitHub App" }).waitFor()
     expect(
