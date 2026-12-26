@@ -365,7 +365,33 @@ func resolveUserMachineIn(machines []api.UserMachine, requested string) (api.Use
 		}
 		return api.UserMachine{}, fmt.Errorf("%w: %q matches machine IDs %s; use an exact ID", resolver.ErrMachineAmbiguous, requested, strings.Join(ids, ", "))
 	}
-	return api.UserMachine{}, fmt.Errorf("%w: %q", resolver.ErrMachineNotFound, requested)
+	missing := &unknownMachineError{requested: requested}
+	for _, machine := range machines {
+		if len(missing.similar) < 3 && requested != "" && strings.Contains(strings.ToLower(machine.Alias), strings.ToLower(requested)) {
+			missing.similar = append(missing.similar, machine.Alias)
+		}
+	}
+	return api.UserMachine{}, missing
+}
+
+// unknownMachineError is a name no machine has. similar are up to three whose name contains it.
+type unknownMachineError struct {
+	requested string
+	similar   []string
+}
+
+func (e *unknownMachineError) Error() string {
+	return fmt.Sprintf("%v: %q", resolver.ErrMachineNotFound, e.requested)
+}
+func (e *unknownMachineError) Unwrap() error { return resolver.ErrMachineNotFound }
+
+// unknownMachineMessage is what a person reads when no machine has the name they typed.
+func unknownMachineMessage(err error) string {
+	var missing *unknownMachineError
+	if errors.As(err, &missing) && len(missing.similar) > 0 {
+		return "No machine is called " + missing.requested + ". Did you mean " + strings.Join(missing.similar, " or ") + "?"
+	}
+	return "No machine has that name or ID. Run `pb machine list` to see your machines."
 }
 
 // workspaceSnapshotMachines selects the daemon snapshot's machines that belong to the

@@ -379,15 +379,15 @@ func (a asker) applyHere(ctx context.Context, title string) error {
 	return goOn(ctx, a.out)
 }
 
-// shownSettings are the settings the questions of setup own, as names or beginnings of names.
-var shownSettings = []string{installation.PartsHere, "PAPERBOAT_DOMAIN", installation.DNSPrefix, "PAPERBOAT_OPERATOR_EMAIL", databaseSetting, installation.StorageToS3Prefix, installation.Address,
+// askedSettings are the settings the questions of setup own, as names or beginnings of names.
+var askedSettings = []string{installation.PartsHere, "PAPERBOAT_DOMAIN", installation.DNSPrefix, "PAPERBOAT_OPERATOR_EMAIL", databaseSetting, installation.StorageToS3Prefix, installation.Address,
 	installation.DatabaseClients, backupPrefix, "PAPERBOAT_SMTP_", "PAPERBOAT_MAIL_FROM", installation.SupportEmail, installation.HTTPProxy, installation.HTTPSProxy}
 
 // otherSettings are the names in the file that no row shows. Their values may be secrets and are never shown.
 func otherSettings(file *settings.File) []string {
 	var names []string
 	for _, s := range file.All() {
-		if !slices.ContainsFunc(shownSettings, func(begin string) bool { return strings.HasPrefix(s.Name, begin) }) {
+		if !slices.ContainsFunc(askedSettings, func(begin string) bool { return strings.HasPrefix(s.Name, begin) }) {
 			names = append(names, s.Name)
 		}
 	}

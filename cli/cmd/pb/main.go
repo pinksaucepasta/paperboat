@@ -382,6 +382,9 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	if message := commandFailureMessage(err, failure); message != "" {
 		// failure.supportReference is set only when a remote answer carried the reference.
 		message = withGenericCause(message, setupFault)
+		if errors.Is(err, resolver.ErrMachineNotFound) || errors.Is(err, resolver.ErrMachineAmbiguous) {
+			diagnosticReference = "" // a mistyped name: there is nothing to send to support
+		}
 		fmt.Fprintln(stderr, cliout.Paint(cliout.Color(stderr), "1", "pb:"), commandhint.Rewrite(withSupportReference(message, diagnosticReference, supportref.Valid(failure.supportReference))))
 		if cause != "" && !causeShown {
 			fmt.Fprintln(stderr, "pb: cause:", commandhint.Rewrite(cause))
