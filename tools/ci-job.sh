@@ -353,7 +353,7 @@ console_browser() { # against stub servers, no real one
   mkdir -p /tmp/ci-output/shots; ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-inbox-folders.mjs
   local terminal
   for terminal in size panes tabs; do # against the same stub and console
-    ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node "scripts/check-terminal-$terminal.mjs"
+    OUT=/tmp/ci-output/shots/terminal ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node "scripts/check-terminal-$terminal.mjs"
   done
   SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-shared-page.mjs # the page is made by cli's Go code
 }

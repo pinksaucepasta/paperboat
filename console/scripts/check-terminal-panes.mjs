@@ -553,7 +553,7 @@ async function dragging() {
   const strip = page.locator('[role="tablist"]').locator("..")
   const menuOf = async (tab, ...items) => {
     await tab.click({ button: "right" })
-    for (const item of items) await page.getByRole("menuitem", { name: item }).click()
+    for (const item of items) await page.getByRole("menuitem", { name: item, exact: true }).click()
     await page.getByRole("menuitem").first().waitFor({ state: "detached" })
     await settle(page)
   }
@@ -597,6 +597,34 @@ async function dragging() {
     await ready(page, 2)
     expect(JSON.stringify(await beside()) === '["term_2","term_1"]', await panes(page))
   })
+  await step("the half a drop would take is marked, and a pane takes no drop from itself", async () => {
+    const title2 = await title("term_2").boundingBox()
+    await page.mouse.move(title2.x + 40, title2.y + title2.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(title2.x + 52, title2.y + title2.height / 2, { steps: 4 })
+    await page.waitForTimeout(150)
+    for (const [target, side] of [
+      ["term_2", null],
+      ["term_1", "down"],
+    ]) {
+      const at = await within(pane(target), 0.5, 0.9)()
+      await page.mouse.move(at.x, at.y, { steps: 10 })
+      await page.mouse.move(at.x + 1, at.y)
+      await page.waitForTimeout(200)
+      const marked = await page
+        .locator("[data-drop-side]")
+        .evaluateAll((list) => list.map((one) => one.dataset.dropSide))
+      expect(JSON.stringify(marked) === JSON.stringify(side ? [side] : []), { target, marked })
+    }
+    if (out) await page.screenshot({ path: `${out}/light-1440-drop.png` })
+    // Back onto itself, where letting go changes nothing.
+    const own = await within(pane("term_2"), 0.5, 0.5)()
+    await page.mouse.move(own.x, own.y, { steps: 10 })
+    await page.mouse.up()
+    await settle(page)
+    expect((await page.locator("[data-drop-zones]").count()) === 0, "the drop places stayed")
+    expect(JSON.stringify(await beside()) === '["term_2","term_1"]', await panes(page))
+  })
   await step("a pane dragged to the strip has its own tab", async () => {
     await carry(page, title("term_2"), [within(strip, 0.8, 0.5)])
     await ready(page, 1)
@@ -613,6 +641,13 @@ async function dragging() {
     await menuOf(tabs.nth(0), "Move pane to new tab")
     await ready(page, 1)
     expect((await tabs.count()) === 2, await order())
+    await tabs.nth(0).click({ button: "right" })
+    await page.getByRole("menuitem", { name: "Move into split" }).click()
+    await page.getByRole("menuitem", { name: "Right", exact: true }).waitFor()
+    if (out) await page.screenshot({ path: `${out}/light-1440-move-menu.png` })
+    await page.keyboard.press("Escape")
+    await page.keyboard.press("Escape")
+    await page.getByRole("menuitem").first().waitFor({ state: "detached" })
     await menuOf(tabs.nth(0), "Move into split", "Right")
     await ready(page, 2)
     expect((await tabs.count()) === 1, await order())
