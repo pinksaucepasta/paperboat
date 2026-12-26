@@ -283,7 +283,7 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		outcome = "rejected"
 	}
 	diagnosticReference := ""
-	setupFault := errorreport.Fault{}
+	setupFault, observed := errorreport.Fault{}, errorreport.Fault{}
 	refusedRecording := false // a normal state with its own next step: nothing to report or refer to
 	if remote, ok := failure.owner.(*localapi.RemoteError); ok {
 		refusedRecording = recordingRefusals[remote.Code] != ""
@@ -294,18 +294,20 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			faultCtx = supportref.WithContext(ctx, failure.supportReference)
 		}
 		if failure.kind == commandUnexpected {
-			diagnosticReference = reporter.CaptureFailure(faultCtx, processComponent(args), operation, "command", "unexpected_cli_failure", err).SupportReference
+			observed = reporter.CaptureFailure(faultCtx, processComponent(args), operation, "command", "unexpected_cli_failure", err)
+			diagnosticReference = observed.SupportReference
 			if directory, dirErr := processDiagnosticsDirectory(ctx, executed); dirErr == nil {
 				_ = recordUnexpectedFailureCause(directory, operation, diagnosticReference, err)
 			}
 		} else if capturesSetupFailure(failure.kind, operation, failure.owner) {
 			setupFault = reporter.CaptureSetupFailure(faultCtx, processComponent(args), operation, "command", "command_failed", err)
-			diagnosticReference = setupFault.SupportReference
+			observed, diagnosticReference = setupFault, setupFault.SupportReference
 			if directory, dirErr := processDiagnosticsDirectory(ctx, executed); dirErr == nil {
 				_ = recordSetupFailure(directory, setupFault, time.Now())
 			}
 		} else if failure.kind == commandOperational || failure.kind == commandDeadline || failure.kind == commandRejected {
-			diagnosticReference = reporter.ObserveFailure(faultCtx, processComponent(args), operation, "command", "command_failed", err).SupportReference
+			observed = reporter.ObserveFailure(faultCtx, processComponent(args), operation, "command", "command_failed", err)
+			diagnosticReference = observed.SupportReference
 		}
 	}
 
@@ -382,8 +384,8 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	if message := commandFailureMessage(err, failure); message != "" {
 		// failure.supportReference is set only when a remote answer carried the reference.
 		message = withGenericCause(message, setupFault)
-		if errors.Is(err, resolver.ErrMachineNotFound) || errors.Is(err, resolver.ErrMachineAmbiguous) {
-			diagnosticReference = "" // a mistyped name: there is nothing to send to support
+		if !supportNeeded(failure, observed) {
+			diagnosticReference = ""
 		}
 		fmt.Fprintln(stderr, cliout.Paint(cliout.Color(stderr), "1", "pb:"), commandhint.Rewrite(withSupportReference(message, diagnosticReference, supportref.Valid(failure.supportReference))))
 		if cause != "" && !causeShown {

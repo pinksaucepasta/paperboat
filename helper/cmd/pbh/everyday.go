@@ -139,8 +139,8 @@ func serverComponentContainers(dir, component string) (map[string]string, error)
 	return found, nil
 }
 
-// withMessage keeps err for typed consumers but shows the operator only message: pbh prints commandError text
-// and nothing else, so every failure of these commands names the step and what to do.
+// withMessage keeps err for typed consumers and our error report but shows the operator only message, and the messages pbh
+// wrote itself inside err (ownWords): so every failure of these commands names the step and what to do.
 func withMessage(message string, err error) error {
 	return fmt.Errorf("%w: %w", commandError(message), err)
 }
