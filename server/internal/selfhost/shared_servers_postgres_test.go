@@ -357,7 +357,7 @@ func TestEveryAccountOfANodeMayDoTheSame(t *testing.T) {
 			t.Fatal(err)
 		}
 		all, _ := json.Marshal([]any{servers, regions, tunnels})
-		servers[0].ID, servers[0].Region = "", "" // each one's own
+		servers[0].ID, servers[0].Region, servers[0].Name, servers[0].CreatedAt = "", "", "", time.Time{} // each one's own
 		node, _ := json.Marshal(servers)
 		seen[account], seen[account+" all"] = string(node), string(all)
 	}
@@ -372,7 +372,7 @@ func TestEveryAccountOfANodeMayDoTheSame(t *testing.T) {
 		}
 	}
 	// Her name for the region is hers alone.
-	if _, err := f.service.RenameRegion(ctx, f.lisa, Scope{}, "eu", "Holiday"); err != nil {
+	if _, err := f.service.RenameRegion(ctx, f.lisa, Scope{}, f.regionOf(f.lisa), "Holiday"); err != nil {
 		t.Fatal(err)
 	}
 	if list, err := f.service.ListRegions(ctx, f.bob, Scope{}); err != nil || len(list) != 1 || list[0].Name != "Bobs secret lair" {
