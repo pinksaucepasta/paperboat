@@ -136,7 +136,7 @@ function destination(flow: Flow, withMachine = true) {
 }
 
 function Result({ flow }: { flow: Flow }) {
-  const times = flow.count > 1 && <span className="ml-2 text-muted-foreground tabular-nums">×{flow.count}</span>
+  const times = flow.count > 1 && <span className="ml-2 text-muted-foreground tabular-nums max-sm:hidden">×{flow.count}</span>
   if (flow.outcome !== "denied")
     return (
       <span className="text-muted-foreground">
