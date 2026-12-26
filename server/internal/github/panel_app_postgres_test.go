@@ -41,6 +41,10 @@ func panelTestStore(t *testing.T) *db.DB {
 	if err := db.Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
+	// The admin the audit log names.
+	if _, err := store.SQL().ExecContext(context.Background(), `INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES('operator_test','operator_test','operator_test@example.test','active') ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
 	return store
 }
 
