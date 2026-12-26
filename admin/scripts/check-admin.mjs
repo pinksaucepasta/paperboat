@@ -69,7 +69,9 @@ async function signedIn(session) {
     if (
       new URL(r.url()).origin !== new URL(ORIGIN).origin &&
       !r.url().startsWith("data:") &&
-      !r.url().startsWith("blob:")
+      !r.url().startsWith("blob:") &&
+      // Making the GitHub App sends the browser there.
+      !r.url().startsWith("https://github.example.test/settings/apps/new")
     )
       noise.push(`asked ${new URL(r.url()).origin}`)
   })
@@ -1295,6 +1297,35 @@ try {
     await p.getByRole("switch", { name: "Sign in with a password" }).click()
     await dialog().getByText("could not sign in any more").waitFor()
   })
+  await step("a GitHub App is made on GitHub and comes back to its section", async () => {
+    await p.route("**/v1/admin/settings/github/setups", (route) =>
+      route.fulfill({
+        json: { data: { url: "https://github.example.test/settings/apps/new?state=s1", manifest: '{"public":false}' } },
+      }),
+    )
+    let posted
+    await p.context().route("https://github.example.test/**", (route) => {
+      posted = route.request().postData()
+      return route.fulfill({ contentType: "text/html", body: "<h1>GitHub</h1>" })
+    })
+    await open("/settings?tab=github")
+    await p.getByRole("button", { name: "Make GitHub App" }).click()
+    await dialog().getByText("3 people and 1 team connected GitHub already.").waitFor()
+    await dialog().getByRole("button", { name: "Continue on GitHub" }).click()
+    await p.getByRole("heading", { name: "GitHub", exact: true }).waitFor()
+    expect(new URLSearchParams(posted).get("manifest") === '{"public":false}', `posted ${posted}`)
+    await p.goto(new URL("/settings/github?code=c1&state=s1", ORIGIN).href)
+    await p.getByRole("button", { name: "Make GitHub App" }).waitFor()
+    expect(
+      sentLast().path === "/v1/admin/settings/github/app" &&
+        sentLast().body.code === "c1" &&
+        sentLast().body.state === "s1",
+      JSON.stringify(sentLast()),
+    )
+    await p.goto(new URL("/settings/github", ORIGIN).href)
+    await p.getByRole("button", { name: "Back to settings" }).waitFor()
+    await p.unroute("**/v1/admin/settings/github/setups")
+  })
   await step("a new announcement keeps its dialog when the place changes", async () => {
     await open("/announcements")
     await p.getByRole("button", { name: "New announcement" }).click()
@@ -1334,6 +1365,7 @@ try {
       "/announcements",
       "/audit",
       "/settings?tab=sign-in",
+      "/settings?tab=github",
       "/settings?tab=file",
       "/settings?tab=domains",
       "/settings?tab=me",

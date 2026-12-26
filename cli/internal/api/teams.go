@@ -185,6 +185,21 @@ func allTeamRows[T any](ctx context.Context, c *Client, id, list string) ([]T, e
 func (c *Client) ListTeamMembers(ctx context.Context, id string) ([]TeamMember, error) {
 	return allTeamRows[TeamMember](ctx, c, id, "members")
 }
+
+// TeamRepository is a config repository the team connected; AccessToken: machines read it with a key the team pasted.
+type TeamRepository struct {
+	DisplayName string `json:"display_name"`
+	AccessToken bool   `json:"access_token"`
+}
+
+// TeamRepositories is for owners and admins.
+func (c *Client) TeamRepositories(ctx context.Context, id string) ([]TeamRepository, error) {
+	var out struct {
+		Items []TeamRepository `json:"items"`
+	}
+	err := c.do(ctx, http.MethodGet, "/v1/teams/"+url.PathEscape(id)+"/config-repositories", nil, &out)
+	return out.Items, err
+}
 func (c *Client) ListTeamGrants(ctx context.Context, id string) ([]TeamGrant, error) {
 	return allTeamRows[TeamGrant](ctx, c, id, "grants")
 }

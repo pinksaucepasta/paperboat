@@ -47,7 +47,7 @@ type ConfigAssignmentService struct {
 	repositoryResolver ConfigRepositoryResolver
 	repositoryCatalog  ConfigRepositoryCatalog
 	// teamRepositoryCheck asks the provider whether the person may give their team this repository.
-	teamRepositoryCheck func(ctx context.Context, userID, repositoryID string) (TeamRepositoryGrant, error)
+	teamRepositoryCheck func(ctx context.Context, userID, repositoryID, token string) (TeamRepositoryGrant, error)
 }
 
 type ConfigRepositoryCandidate struct {
