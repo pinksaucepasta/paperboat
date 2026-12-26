@@ -607,8 +607,8 @@ class _InboxRow extends StatelessWidget {
           actions: [
             ('Open', open),
             ('Share', () => shareReceived(context, [listed])),
-            ('Share link…', () => shareReceivedLink(context, [listed])),
-            ('Send to…', () => sendReceived(context, [listed])),
+            ('Share link', () => shareReceivedLink(context, [listed])),
+            ('Send to', () => sendReceived(context, [listed])),
             ('Delete', () => _deleteReceived(context, [file])),
           ],
         ),

@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'app.dart';
 import 'core/channel_core.dart';
-import 'core/licences.dart';
+import 'core/licenses.dart';
 import 'core/reporting.dart';
 import 'state/app_models.dart';
 import 'state/settings.dart';

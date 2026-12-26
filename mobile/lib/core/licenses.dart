@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// Adds the licences of what the app bundles outside pub packages (fonts, OS marks) to the licences page.
+/// Adds the licenses of what the app bundles outside pub packages (fonts, OS marks) to the licenses page.
 void registerLicences() {
   const files = {
     'Figtree (font)': 'assets/fonts/OFL-Figtree.txt',
