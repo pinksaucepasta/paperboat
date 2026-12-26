@@ -131,7 +131,7 @@ String _pauseText(ServerTransfer t) => switch (t.pauseReason) {
   'waiting_holder_offline' =>
     '${t.holderName} keeps the files and is offline. They arrive when both machines are on.',
   'waiting_holder_signed_out' =>
-    'Nobody allowed to send to ${t.destinationName} is signed in on ${t.holderName}. Run `pb login` there.',
+    'Nobody allowed to send to ${t.destinationName} is signed in on ${t.holderName}. Run pb login there.',
   'waiting_destination_offline' =>
     'Waiting on ${t.holderName} for ${t.destinationName}. ${t.holderName} must be on when ${t.destinationName} comes back.',
   'waiting_destination_starting' =>

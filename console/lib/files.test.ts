@@ -496,7 +496,7 @@ test("a waiting send says what it waits for", () => {
     "Waiting on nas for laptop. nas must be on when laptop comes back.",
   )
   expect(request({ waiting: "destination_starting" })).toBe("Waiting on nas until Paperboat has started on laptop.")
-  expect(request({ waiting: "holder_signed_out" })).toContain("Run `pb login` there.")
+  expect(request({ waiting: "holder_signed_out" })).toContain("Run pb login there.")
   expect(request({ stored: true })).toBe("Waiting in storage for laptop.")
   expect(request({ stored: true, status: "completed" })).toBeUndefined()
   expect(request({})).toBeUndefined()

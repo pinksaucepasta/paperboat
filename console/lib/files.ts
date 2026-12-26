@@ -293,7 +293,7 @@ export function waitingText(request: InboxRequest, to: string): string | undefin
     case "holder_offline":
       return `${holder} keeps the files and is offline. They arrive when both machines are on.`
     case "holder_signed_out":
-      return `Nobody allowed to send to ${to} is signed in on ${holder}. Run \`pb login\` there.`
+      return `Nobody allowed to send to ${to} is signed in on ${holder}. Run pb login there.`
     case "destination_offline":
       return `Waiting on ${holder} for ${to}. ${holder} must be on when ${to} comes back.`
     case "destination_starting":
@@ -311,7 +311,7 @@ export function waitingText(request: InboxRequest, to: string): string | undefin
 function inboxSendFailure(code: string | undefined, from: string, to: string) {
   switch (code) {
     case "holder_unavailable":
-      return "The backup machine can’t hold these files anymore. Send again."
+      return "The machine chosen to hold these files can’t anymore. Send again."
     case "receiver_key_missing":
       return `${to} has not registered the key that waiting files are encrypted for. It does that when Paperboat starts there. Send again then.`
     case "machine_offline":
@@ -325,7 +325,7 @@ function inboxSendFailure(code: string | undefined, from: string, to: string) {
     case "destination_busy":
       return `${to} is receiving too many files. Try again in a moment.`
     default:
-      return `${from} couldn’t send the file. Check the file on ${from} or run \`pb send\` there to see why.`
+      return `${from} couldn’t send the file. Check the file on ${from} or run pb send there to see why.`
   }
 }
 

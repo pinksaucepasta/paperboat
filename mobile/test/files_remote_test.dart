@@ -483,7 +483,7 @@ void main() {
     expect(core.calls, contains('machines.inboxSend m1 f2 ${studio.id} s1'));
     expect(
       find.text(
-        '1 of 2 not sent. nas couldn’t send the file. Check the file on nas or run `pb send` there to see why.',
+        '1 of 2 not sent. nas couldn’t send the file. Check the file on nas or run pb send there to see why.',
       ),
       findsOneWidget,
     );
