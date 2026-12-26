@@ -284,6 +284,21 @@ PAPERBOAT_SENTRY_DSN=https://key@tracker.example.com/1
 Put it into the settings file of each machine and run `pbh apply` there. On a node that was added with an install command, taking the
 line out is not enough to stop the reports: run `pbh install --remove-sentry-dsn` too.
 
+The admin panel can also show what the tracker collected, under Errors, with a link to each error there. For that the server has to
+read from it. On the machine of the server add:
+
+```sh
+# the tracker's own address, as you open it in a browser
+PAPERBOAT_SENTRY_API_BASE_URL=https://tracker.example.com
+# the names in the tracker's addresses; several projects are separated by commas
+PAPERBOAT_SENTRY_ORGANIZATION=my-company
+PAPERBOAT_SENTRY_PROJECTS=paperboat
+# a token made in the tracker that may read organizations, projects and events, and nothing else
+PAPERBOAT_SENTRY_API_TOKEN_FILE=/etc/paperboat/tracker-token
+```
+
+Without these four the Errors page shows only what Paperboat itself recorded.
+
 `pb` and the phone app send no error reports to us either when they are used with your server. Someone who wants to help
 us can turn them on for a computer with `pb config set telemetry on`, or in the phone app's settings.
 
