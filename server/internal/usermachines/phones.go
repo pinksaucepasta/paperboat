@@ -193,8 +193,21 @@ func (s *Service) SetPhoneDevice(ctx context.Context, userID, session, machineID
 	if address := device.PushAddress; address != "" && !phonewake.ValidAddress(address) {
 		return ErrInvalidPhoneDevice
 	}
-	return s.updatePhone(ctx, `UPDATE phones SET model=nullif($3,''),os_version=nullif($4,''),app_version=nullif($5,''),push_address=coalesce(nullif($7,''),push_address)
- WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2 AND s.id=$6)`, machineID, userID, device.Model, device.OSVersion, device.AppVersion, session, device.PushAddress)
+	if auth.ScopedToken(ctx).Valid {
+		return ErrNotFound
+	}
+	var wake bool // a new address while files wait for it
+	err := s.db.SQL().QueryRowContext(ctx, `WITH was AS (SELECT id,push_address FROM phones WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2 AND s.id=$6) FOR UPDATE)
+ UPDATE phones SET model=nullif($3,''),os_version=nullif($4,''),app_version=nullif($5,''),push_address=coalesce(nullif($7,''),phones.push_address) FROM was WHERE phones.id=was.id
+ RETURNING $7<>'' AND was.push_address IS DISTINCT FROM $7 AND EXISTS(SELECT 1 FROM phone_deliveries d WHERE d.phone_id=was.id AND d.kept_at IS NOT NULL AND d.expires_at>now())`,
+		machineID, userID, device.Model, device.OSVersion, device.AppVersion, session, device.PushAddress).Scan(&wake)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err == nil && wake && s.wakePhone != nil {
+		go s.wake(context.WithoutCancel(ctx), machineID, device.PushAddress)
+	}
+	return err
 }
 
 // phoneGoodbye: the app left the screen with its VPN off. The offline sweep takes the phone phoneGoodbyeGrace from now,

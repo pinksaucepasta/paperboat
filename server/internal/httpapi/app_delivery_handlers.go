@@ -177,7 +177,15 @@ func appDeliveryList(service *usermachines.Service) http.HandlerFunc {
 		if writeAppDeliveryError(w, r, err) {
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"deliveries": deliveries}})
+		missing, err := service.PushAddressMissing(r.Context(), p.User.ID, p.Client.SessionID)
+		if writeAppDeliveryError(w, r, err) {
+			return
+		}
+		data := map[string]any{"deliveries": deliveries}
+		if missing {
+			data["push_address_missing"] = true
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: data})
 	}
 }
 

@@ -231,17 +231,35 @@ func (s *Service) KeepAppDelivery(ctx context.Context, userID, appID, deliveryID
 // wakeBudget is the most time one wake-up takes, retries included.
 const wakeBudget = time.Minute
 
-// wake starts the app on a phone. One that cannot be woken collects its files when the app is opened.
+// wake starts the app on a phone. One that cannot be woken collects its files when the app is opened. An address the
+// push service no longer knows is forgotten, and the app that is open hears it has none (PushAddressMissing). Nothing
+// logged names the address, the files or a name.
 func (s *Service) wake(ctx context.Context, phoneID, address string) {
 	ctx, cancel := context.WithTimeout(ctx, wakeBudget)
 	defer cancel()
 	gone, err := s.wakePhone(ctx, phoneID, address)
 	if gone {
-		_, err = s.db.SQL().ExecContext(ctx, `UPDATE phones SET push_address=NULL WHERE id=$1 AND push_address=$2`, phoneID, address)
+		slog.InfoContext(ctx, "the push service no longer knows the app's address", "phone_id", phoneID)
+		_, err = s.db.SQL().ExecContext(ctx, `WITH forgot AS (UPDATE phones SET push_address=NULL WHERE id=$1 AND push_address=$2 RETURNING user_id)
+ SELECT paperboat.publish_account_topic(ARRAY[user_id],'inventory') FROM forgot`, phoneID, address)
 	}
 	if err != nil {
 		slog.WarnContext(ctx, "wake the app for its files", "phone_id", phoneID, "error", err)
 	}
+}
+
+// PushAddressMissing is whether the server could wake the phone session is signed in on but has no address for it:
+// the app then registers with the push service again.
+func (s *Service) PushAddressMissing(ctx context.Context, userID, session string) (bool, error) {
+	if s.wakePhone == nil {
+		return false, nil
+	}
+	var missing bool
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT p.push_address IS NULL FROM`+signedInPhone+`WHERE s.id=$1 AND s.user_id=$2`, session, userID).Scan(&missing)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	return missing, err
 }
 
 // ConfigurePhoneWaker sets what wakes a phone whose app is closed (phonewake.Waker.Wake).

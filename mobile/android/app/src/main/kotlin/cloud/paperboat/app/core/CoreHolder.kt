@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import cloud.paperboat.app.notify.Notices
+import cloud.paperboat.app.notify.Wake
 import cloud.paperboat.app.terminal.TerminalRegistry
 import cloud.paperboat.app.terminal.TerminalSink
 import cloud.paperboat.core.mobile.Core
@@ -16,6 +17,7 @@ import java.io.File
 import java.net.NetworkInterface
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArraySet
+import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -27,6 +29,7 @@ object CoreHolder {
     @Volatile private var core: Core? = null
     private lateinit var secrets: KeystoreSecrets
     private lateinit var picked: PickedFiles
+    private lateinit var appContext: Context
     private val main = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArraySet<(String) -> Unit>()
 
@@ -35,6 +38,7 @@ object CoreHolder {
     fun open(context: Context, serverUrl: String, reportingDsn: String, release: String): Core {
         core?.let { return it }
         val app = context.applicationContext
+        appContext = app
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(SERVER_URL, serverUrl).putString(REPORTING_DSN, reportingDsn).putString(RELEASE, release).apply()
         Mobile.startErrorReporting(reportingDsn, release, app.filesDir.absolutePath)
@@ -108,7 +112,10 @@ object CoreHolder {
         override fun secretSet(ref: String, value: String) = secrets.set(ref, value)
         override fun secretDelete(ref: String) = secrets.delete(ref)
         override fun openFile(uri: String): Long = picked.open(Uri.parse(uri)).detachFd().toLong()
-        override fun event(json: String) = emit(json)
+        override fun event(json: String) {
+            // The server has no address to wake this phone at (cli/mobile/wake.go): a new one, not Play services' copy.
+            if (json == """{"type":"push.missing"}""") thread(name = "push-register") { runCatching { Wake.register(appContext, fresh = true) } } else emit(json)
+        }
         override fun terminalOutput(handle: String, data: ByteArray) = TerminalRegistry.model(handle).feed(data)
         override fun terminalReset(handle: String) = TerminalRegistry.model(handle).reset()
         override fun terminalHistory(handle: String, data: ByteArray) = TerminalRegistry.model(handle).history(data)

@@ -38596,6 +38596,10 @@
                         "deliveries"
                       ],
                       "properties": {
+                        "push_address_missing": {
+                          "type": "boolean",
+                          "description": "The server wakes closed apps but has no address for this one: the app registers with the push service again, as a new address."
+                        },
                         "deliveries": {
                           "type": "array",
                           "items": {
