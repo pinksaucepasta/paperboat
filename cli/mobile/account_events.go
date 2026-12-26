@@ -21,8 +21,8 @@ import (
 // the app reads those lists again (the `data.changed` event) instead of polling each list on a timer.
 //
 // The wait is also what says the phone is online, so it is held while the app is on screen and, off screen, while the
-// VPN is on: then for the inventory alone, which moves when a file waits for this phone. Off screen with the VPN off
-// nothing is held, and the phone says goodbye.
+// VPN is on or a file is arriving: then for the inventory alone, which moves when a file waits for this phone. Off screen
+// with neither, nothing is held, and the phone says goodbye.
 const (
 	// waitRequestTimeout is above the 55 s the server holds a wait (machineevents.MaxWait), with room for the round trip.
 	waitRequestTimeout = 70 * time.Second
@@ -67,14 +67,15 @@ type accountEvents struct {
 	filesOnly bool                    // the wait in flight began off screen
 }
 
-// presence is whether the app is on screen, and whether the phone is to be online (on screen, or its VPN on).
+// presence is whether the app is on screen, and whether the phone is to be online: on screen, its VPN on, or a file
+// arriving, which also covers the app a push woke.
 func (c *Core) presence() (shown, online bool) {
 	if !c.background.Load() {
 		return true, true
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return false, c.vpn != nil
+	return false, c.vpn != nil || c.session != nil && c.session.receiver.arriving()
 }
 
 // startAccountEvents starts s's loop.

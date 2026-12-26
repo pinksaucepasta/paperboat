@@ -50,9 +50,11 @@ describe("phones in the machine list", () => {
 
   test("a send says it is on its way, then that it waits for the phone or the machine that keeps it", () => {
     const send = phone.app.waiting[0]!
-    expect(phoneSendWords("Pixel", send)).toBe("Sending to Pixel")
-    expect(phoneSendWords("Pixel", { ...send, overdue: true })).toBe("Waiting for Pixel")
-    expect(phoneSendWords("Pixel", { ...send, overdue: true, machine_online: false })).toBe(
+    const pixel = { alias: "Pixel", online: true }
+    expect(phoneSendWords(pixel, send)).toBe("Sending to Pixel")
+    expect(phoneSendWords({ ...pixel, online: false }, send)).toBe("Waiting for Pixel")
+    expect(phoneSendWords(pixel, { ...send, overdue: true })).toBe("Waiting for Pixel")
+    expect(phoneSendWords(pixel, { ...send, overdue: true, machine_online: false })).toBe(
       "Waiting for nas to come online",
     )
   })

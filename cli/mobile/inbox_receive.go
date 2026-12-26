@@ -50,6 +50,7 @@ type receiver struct {
 	active atomic.Int32
 	look   chan chan struct{} // push.wake: list now, and close this once what waits is being collected
 	now    chan struct{}      // one token (nudge): list now
+	moving atomic.Int32       // collections the holding machine has answered (arriving)
 }
 
 func (c *Core) startReceiving(s *session) *receiver {
@@ -58,7 +59,9 @@ func (c *Core) startReceiving(s *session) *receiver {
 	go func() {
 		defer close(r.done)
 		c.receiveLoop(ctx, r, func(ctx context.Context) ([]api.AppDelivery, error) { return c.listDeliveries(ctx, s) },
-			func(ctx context.Context, d api.AppDelivery, p *deliveryProgress) bool { return c.collect(ctx, s, d, p) })
+			func(ctx context.Context, d api.AppDelivery, p *deliveryProgress) bool {
+				return c.collect(ctx, s, r, d, p)
+			})
 	}()
 	return r
 }
@@ -83,6 +86,22 @@ func (r *receiver) nudge() {
 	select {
 	case r.now <- struct{}{}:
 	default:
+	}
+}
+
+// arriving is whether files are on their way in. A collection that cannot reach its machine does not count.
+func (r *receiver) arriving() bool { return r != nil && r.moving.Load() > 0 }
+
+// arrives counts a collection that began, until the returned func; the phone reads online meanwhile.
+func (c *Core) arrives(r *receiver) func() {
+	if r == nil {
+		return func() {}
+	}
+	r.moving.Add(1)
+	c.presenceChanged()
+	return func() {
+		r.moving.Add(-1)
+		c.presenceChanged()
 	}
 }
 
@@ -248,7 +267,7 @@ func (c *Core) listDeliveries(ctx context.Context, s *session) ([]api.AppDeliver
 // collect downloads one delivery into the Inbox until every file of it has a receipt or it expires, then tells the
 // server it is done. Failures leave it listed, so the next poll tries again. It reports a delivery left idle (nothing
 // ready for collectionIdle), which rests before the next try.
-func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p *deliveryProgress) (idle bool) {
+func (c *Core) collect(parent context.Context, s *session, r *receiver, d api.AppDelivery, p *deliveryProgress) (idle bool) {
 	ctx, cancel := context.WithDeadline(parent, d.ExpiresAt)
 	defer cancel()
 	appID := s.profile.MachineID
@@ -289,6 +308,7 @@ func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p 
 		return false
 	}
 	c.receiveFailed(parent, nil)
+	defer c.arrives(r)()
 	native, err := filetransfer.NewRenewableNativeClient(initial, grantFor)
 	if err != nil {
 		_ = initial.Lease.Close()

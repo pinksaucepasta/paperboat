@@ -16,9 +16,12 @@ export const waitingFiles = ({ app }: PhoneMachine) =>
   `${app.waiting_files} ${app.waiting_files === 1 ? "file" : "files"}`
 
 /** What a send to a phone waits for, one line, as `pb` and the app say it. */
-export function phoneSendWords(alias: string, send: PhoneMachine["app"]["waiting"][number]) {
+export function phoneSendWords(
+  { alias, online }: Pick<PhoneMachine, "alias" | "online">,
+  send: PhoneMachine["app"]["waiting"][number],
+) {
   if (!send.machine_online) return `Waiting for ${send.machine_name} to come online`
-  return send.overdue ? `Waiting for ${alias}` : `Sending to ${alias}`
+  return send.overdue || !online ? `Waiting for ${alias}` : `Sending to ${alias}`
 }
 
 /** Nothing tells of a send being collected, so while one waits the phones are read often: its row goes by itself. */
