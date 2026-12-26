@@ -42,70 +42,10 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Choose which toolsets a connected AI agent may change
+         * Choose what a connected AI agent may change
          * @description Browser session only (never a CLI or API token, so an agent cannot grant itself writes).
          */
         patch: operations["patch_v1_mcp_client"];
-        trace?: never;
-    };
-    "/v1/mcp-approvals/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Show an AI agent's call waiting for approval
-         * @description Browser session only.
-         */
-        get: operations["get_v1_mcp_approval"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/mcp-approvals/{id}/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Approve an AI agent's call
-         * @description Browser session only; a pending, unexpired approval of the signed-in person.
-         */
-        post: operations["post_v1_mcp_approval_approve"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/mcp-approvals/{id}/deny": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Deny an AI agent's call
-         * @description Browser session only; a pending, unexpired approval of the signed-in person.
-         */
-        post: operations["post_v1_mcp_approval_deny"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/v1/mcp-tool-calls": {
@@ -11325,34 +11265,12 @@ export interface components {
             connected_at: string;
             /** Format: date-time */
             last_used_at?: string | null;
-            /** @description Toolsets (shared MCP catalog areas such as machines, tunnels, sessions, teams, domains) whose write tools this agent may call. Empty when connected: read only. */
+            /** @description What this agent may change, by area: machines (with their terminal sessions), tunnels (with who can open them), network, team; account lets it read activity and recipes. Empty: it only reads. */
             write_toolsets: string[];
             /** Format: date-time */
             write_updated_at?: string | null;
             /** @description The name the client gave (MCP clientInfo), when known. */
             client_name?: string | null;
-        };
-        /** @description One risky hosted MCP tool call waiting for, or carrying, the person's approval. One use; expires. */
-        McpApproval: {
-            id: string;
-            mcp_client_id: string;
-            client_id: string;
-            /** @description The MCP tool name (shared catalog). */
-            tool: string;
-            /** @description What the person decides, in words. Empty when the tool no longer exists. */
-            question: string;
-            /** @description The exact tool arguments the approval is for. */
-            arguments: {
-                [key: string]: unknown;
-            };
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            expires_at: string;
-            /** Format: date-time */
-            decided_at?: string | null;
-            /** @enum {string} */
-            state: "pending" | "approved" | "denied" | "expired" | "used";
         };
         /** @description Public half of one generation of the team recording key. */
         RecordingKey: {
@@ -18520,98 +18438,6 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_v1_mcp_approval: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            approval: components["schemas"]["McpApproval"];
-                        };
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_v1_mcp_approval_approve: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            approval: components["schemas"]["McpApproval"];
-                        };
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_v1_mcp_approval_deny: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            approval: components["schemas"]["McpApproval"];
-                        };
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     post_v1_mcp_tool_call: {
         parameters: {
             query?: never;
@@ -18625,7 +18451,7 @@ export interface operations {
                     tool: string;
                     client_name?: string;
                     /** @enum {string} */
-                    outcome: "ok" | "error" | "denied" | "timeout";
+                    outcome: "ok" | "error" | "timeout";
                     duration_ms: number;
                     /** @description The machine of the terminal the call read or typed into. */
                     machine_id?: string;
@@ -45294,7 +45120,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description What the agent may change from its first call on (McpClient.write_toolsets). Empty: it only reads. */
+                    write_toolsets: string[];
+                };
+            };
+        };
         responses: {
             /** @description Result in a data envelope. */
             200: {
@@ -45310,6 +45143,7 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];

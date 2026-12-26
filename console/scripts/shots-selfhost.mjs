@@ -103,7 +103,20 @@ export const pages = [
   [
     "agent-authorize",
     "/agents/authorize?request=req_1",
-    (p) => p.getByRole("heading", { name: "Connect this AI agent?" }).waitFor(),
+    async (p) => {
+      await p.getByRole("heading", { name: "Connect Claude Code?" }).waitFor()
+      await p.getByRole("checkbox", { name: /^Tunnels/ }).click()
+    },
+  ],
+  [
+    "agent-authorize-site",
+    "/agents/authorize?request=req_2",
+    (p) => p.getByText("Returns to claude.example.test").waitFor(),
+  ],
+  [
+    "agent-authorize-closed",
+    "/agents/authorize",
+    (p) => p.getByRole("heading", { name: "This request is closed" }).waitFor(),
   ],
   ["machine-page", "/machines/m1"],
   [

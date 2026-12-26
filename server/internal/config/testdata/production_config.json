@@ -455,11 +455,9 @@
   }
  },
  "mcp": {
-  "approval_ttl": 600000000000,
   "authorization_server": "",
   "max_authorization_age": 2592000000000000,
-  "max_in_flight_calls": 4,
-  "max_pending_approvals": 20
+  "max_in_flight_calls": 4
  },
  "secrets": {
   "certificate_dns_settings": "{\"api_token\":\"dns-token\"}",

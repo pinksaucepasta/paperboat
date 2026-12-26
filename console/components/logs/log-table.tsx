@@ -113,7 +113,7 @@ export function LogDrawer({
             {json && <CopyButton value={JSON.stringify(json, null, 2)} label="Copy JSON" className="shrink-0" />}
           </SheetTitle>
         </SheetHeader>
-        <dl className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] gap-x-4 px-6">
+        <dl className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] gap-x-4 px-6 sm:grid-cols-[minmax(0,8rem)_minmax(0,1fr)]">
           {fields
             .filter(([, value]) => value !== undefined && value !== null && value !== "")
             .map(([label, value]) => (

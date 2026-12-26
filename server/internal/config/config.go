@@ -520,11 +520,6 @@ type MCP struct {
 	// MaxAuthorizationAge ends a client's authorization this long after it first called the endpoint: WorkOS refresh
 	// tokens never expire, so this server revokes the authorization at WorkOS and the client signs in again.
 	MaxAuthorizationAge time.Duration `json:"max_authorization_age"`
-	// ApprovalTTL is how long the person has to decide a risky call's approval, and then to run the call: long enough to
-	// notice the agent's request and open the link, short enough that an approval nobody remembers cannot be used later.
-	ApprovalTTL time.Duration `json:"approval_ttl"`
-	// MaxPendingApprovals bounds the approvals one account has waiting, so an agent cannot bury the person in requests.
-	MaxPendingApprovals int `json:"max_pending_approvals"`
 	// MaxInFlightCalls bounds one account's hosted tool calls running at once on one server.
 	MaxInFlightCalls int `json:"max_in_flight_calls"`
 }
@@ -711,7 +706,7 @@ func Default() Config {
 			DSN:    "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable",
 		},
 		RateLimits:        RateLimits{SDKSessionPerMinute: 30, SDKSessionBurst: 10, SDKDescriptorPerMinute: 120, SDKDescriptorBurst: 32, SignInPerMinute: 30, SignInBurst: 10, TokenFailuresPerMinute: 20, TokenFailuresBurst: 10, MCPCallsPerMinute: 120, MCPCallsBurst: 30, MachinePeerNetworkConfigPerMinute: 30, MachinePeerNetworkConfigBurst: 20, MachineCarrierAttachmentPerMinute: 20, MachineCarrierAttachmentBurst: 60, MachineUsageUploadPerMinute: 30, MachineUsageUploadBurst: 300, DiagnosticUploadMachinePerHour: 6, DiagnosticUploadAccountPerHour: 20, DiagnosticUploadMachineBytesPerDay: 100 << 20, DiagnosticUploadAccountBytesPerDay: 1 << 30, PeerNetworkConfigMaxInflight: 64, AbuseReportsPerMinute: 5, AbuseReportsBurst: 10, PrivateNamesPerMinute: 120, PrivateNamesBurst: 300, BrowserBeginPerMinute: 60, BrowserBeginBurst: 20, BrowserBeginGlobalPerMinute: 3000, BrowserBeginGlobalBurst: 500, BrowserBeginMaxLive: 20000, TunnelAddressPerMinute: 6, TunnelAddressBurst: 10, SearchPerMinute: 300, SearchBurst: 60, SelfhostPortProbePerMinute: 6, SelfhostPortProbeBurst: 12, MaxClients: 100000},
-		MCP:               MCP{MaxAuthorizationAge: 30 * 24 * time.Hour, ApprovalTTL: 10 * time.Minute, MaxPendingApprovals: 20, MaxInFlightCalls: 4},
+		MCP:               MCP{MaxAuthorizationAge: 30 * 24 * time.Hour, MaxInFlightCalls: 4},
 		APITokens:         APITokens{MaxLifetimeDays: 365, DefaultLifetimeDays: 90, MaxPerMember: 100, RetrySeconds: 600},
 		Billing:           Billing{FairUse: FairUse{TerminalMbit: 10}, TopupMaxQuantity: 100, Limits: PlanLimits{SDK: SDKLimits{OperationsPerToken: 32, OperationsPerAccount: 128}}},
 		Business:          defaultBusiness(),
@@ -1126,8 +1121,8 @@ func (c Config) Validate() error {
 		if c.MCP.MaxAuthorizationAge < time.Hour {
 			errs = append(errs, errors.New("mcp.max_authorization_age must be at least one hour"))
 		}
-		if c.MCP.ApprovalTTL < time.Minute || c.MCP.ApprovalTTL > time.Hour || c.MCP.MaxPendingApprovals < 1 || c.MCP.MaxInFlightCalls < 1 {
-			errs = append(errs, errors.New("mcp.approval_ttl must be one minute to one hour; mcp.max_pending_approvals and mcp.max_in_flight_calls at least 1"))
+		if c.MCP.MaxInFlightCalls < 1 {
+			errs = append(errs, errors.New("mcp.max_in_flight_calls must be at least 1"))
 		}
 	}
 	// GitHub OAuth serves config sync, an optional feature: both or neither, in every environment.

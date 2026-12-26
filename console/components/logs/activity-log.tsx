@@ -52,7 +52,9 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
       ? name
       : name === "You"
         ? undefined
-        : ({ "You (API token)": "API token", "You (recipe)": "Recipe" }[name] ?? name)
+        : event.actor.kind === "agent"
+          ? undefined // the event names it
+          : ({ "You (API token)": "API token", "You (recipe)": "Recipe" }[name] ?? name)
   }
   return (
     <>
@@ -71,7 +73,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
         columns={[
           {
             header: "Time",
-            className: "w-36",
+            className: "w-28 sm:w-36",
             cellClassName: "whitespace-nowrap text-muted-foreground tabular-nums",
             bar: "w-24",
             info,
@@ -90,14 +92,15 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
           },
           {
             header: "Event",
-            cellClassName: "text-foreground",
+            // On a phone the whole event, over as many lines as it needs.
+            cellClassName: "py-2 text-foreground whitespace-normal wrap-anywhere sm:py-0 sm:truncate",
             bar: "w-48",
             cell: (event) => (
               <>
                 {/* The whole row opens the details; links in other cells sit above this button. */}
                 <button
                   type="button"
-                  className="text-left after:absolute after:inset-0"
+                  className="mr-2 text-left after:absolute after:inset-0"
                   aria-label={[eventPhrase(event), actor(event), event.target?.name, time.relative(event.occurred_at)]
                     .filter(Boolean)
                     .join(", ")}
@@ -105,13 +108,13 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
                 >
                   {eventPhrase(event)}
                 </button>
-                {place.personal && actor(event) && <span className="text-muted-foreground"> · {actor(event)}</span>}
+                {place.personal && actor(event) && <span className="mr-2 text-muted-foreground">· {actor(event)}</span>}
                 {event.result === "denied" && (
                   <>
-                    <Badge variant="destructive" className="ml-2 font-normal">
+                    <Badge variant="destructive" className="mr-2 font-normal">
                       Denied
                     </Badge>
-                    {event.reason && <span className="ml-2 text-muted-foreground">{reasonText(event.reason)}</span>}
+                    {event.reason && <span className="text-muted-foreground">{reasonText(event.reason)}</span>}
                   </>
                 )}
               </>
@@ -213,7 +216,7 @@ function EventDrawer({
         ["IP address", event.ip],
         ["User agent", oneLine(event.user_agent)],
         ["Request ID", oneLine(event.request_id, "font-mono text-code")],
-        ...detailLines(event.details ?? {}).map(([key, value]): [string, React.ReactNode] => [key, mono(value)]),
+        ...detailLines(event).map(([key, value]): [string, React.ReactNode] => [key, mono(value)]),
       ]}
     >
       <Button variant="outline" onClick={() => done({ ...place.filters, view: "activity", action: event.action })}>

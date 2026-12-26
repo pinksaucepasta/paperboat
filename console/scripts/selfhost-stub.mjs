@@ -134,8 +134,13 @@ export function selfhost(method, path, body, mail = true, me = "") {
       checked_at: ago(hour),
     },
     "auth/agent-requests/req_1": {
-      client_name: "Claude Code",
+      client_name: "Claude Code (paperboat)",
       redirect_address: "http://127.0.0.1:52817",
+      expires_at: ahead(10 * 60_000),
+    },
+    "auth/agent-requests/req_2": {
+      client_name: "Claude",
+      redirect_address: "https://claude.example.test",
       expires_at: ahead(10 * 60_000),
     },
     // No GitHub app: accounts connected with an access token, one of them ended.

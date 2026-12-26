@@ -56,7 +56,7 @@ type runInput struct {
 // addSearch serves tools behind tool_search. Reading and changing have a runner each, so the client's own rules for
 // read-only tools stay right (a single runner would have to be marked destructive, or lie).
 func addSearch(server *mcp.Server, tools []Tool, handle func(Tool) mcp.ToolHandler) {
-	search := New(Tool{Name: "tool_search", Title: "Find tools", Description: "Find the Paperboat tools for a task, with their input schemas. Run one with run_read_tool or run_change_tool."}, nil, nil,
+	search := New(Tool{Name: "tool_search", Title: "Find tools", Description: "Find the Paperboat tools for a task, with their input schemas. Run one with run_read_tool or run_change_tool."}, nil,
 		func(_ context.Context, _ *Caller, in searchInput) (any, error) {
 			return searchTools(tools, in.Query), nil
 		})
@@ -75,7 +75,7 @@ func addSearch(server *mcp.Server, tools []Tool, handle func(Tool) mcp.ToolHandl
 		if !slices.ContainsFunc(tools, accepts) {
 			return
 		}
-		run := New(Tool{Name: name, Title: title, Description: description, Kind: kind, OpenWorld: kind != Read}, nil, nil,
+		run := New(Tool{Name: name, Title: title, Description: description, Kind: kind, OpenWorld: kind != Read}, nil,
 			func(context.Context, *Caller, runInput) (any, error) { return nil, nil })
 		server.AddTool(run.MCP(), func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			arguments, err := run.Arguments(request.Params.Arguments)

@@ -7,6 +7,7 @@
 package agenttokens
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -60,12 +61,8 @@ type Service struct {
 // Register stores an agent that introduced itself. Nobody has said yes to it, so it can do nothing yet; one that nobody
 // connects within a day is deleted.
 func (s *Service) Register(ctx context.Context, name string, redirects []string) (clientID string, err error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		name = "Unnamed agent"
-	}
 	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > 128 || strings.ContainsFunc(name, unicode.IsControl) {
-		return "", &Error{"invalid_client_metadata", "client_name is 1 to 128 characters"}
+		return "", &Error{"invalid_client_metadata", "client_name is up to 128 characters"}
 	}
 	if len(redirects) == 0 || len(redirects) > maxRedirects {
 		return "", &Error{"invalid_redirect_uri", "give 1 to 10 redirect_uris"}
@@ -75,6 +72,7 @@ func (s *Service) Register(ctx context.Context, name string, redirects []string)
 			return "", &Error{"invalid_redirect_uri", "use HTTPS, HTTP on this computer, or the agent's own scheme, without a fragment"}
 		}
 	}
+	name = cmp.Or(mcpauth.CleanClientName(name), "Unnamed agent") // the person reads it when they decide
 	clientID = "agent_" + uuid.NewString()
 	return clientID, s.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM agent_clients WHERE connected_at IS NULL AND created_at<now()-interval '1 day'`); err != nil {
@@ -150,7 +148,7 @@ func (s *Service) Authorize(ctx context.Context, in Ask) (address string, err er
 	}
 	id := credentials.Token()
 	err = s.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if _, err := tx.Exec(ctx, `DELETE FROM agent_consents WHERE expires_at<now()-interval '1 day'`); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM agent_consents r WHERE expires_at<now()-interval '1 day' AND NOT EXISTS(SELECT 1 FROM agent_tokens t WHERE t.consent_id=r.id)`); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO agent_consents(id,client_id,redirect_uri,state,code_challenge,expires_at) VALUES($1,$2,$3,$4,$5,$6)`, id, in.ClientID, in.RedirectURI, in.State, in.Challenge, time.Now().Add(requestLifetime))
@@ -202,9 +200,11 @@ func (s *Service) Request(ctx context.Context, id string) (Request, error) {
 	return out, err
 }
 
-// Decide answers the agent for the signed-in person, once: with a code, or that they said no.
-func (s *Service) Decide(ctx context.Context, id, userID string, yes bool) (address string, err error) {
+// Decide answers the agent for the signed-in person, once: with a code, or that they said no. toolsets are what they
+// allowed it to change; its first call takes them over (mcpauth.Authorizer.Grant).
+func (s *Service) Decide(ctx context.Context, id, userID string, yes bool, toolsets []string) (address string, err error) {
 	code := credentials.Token()
+	toolsets = append([]string{}, slices.Compact(slices.Sorted(slices.Values(toolsets)))...) // none is an empty list, never NULL
 	err = s.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var name, redirect, state, client string
 		var expires time.Time
@@ -223,7 +223,7 @@ func (s *Service) Decide(ctx context.Context, id, userID string, yes bool) (addr
 		if err = signinrules.CheckAddress(ctx, tx); err != nil {
 			return err // a new token, like an API token
 		}
-		if _, err = tx.Exec(ctx, `UPDATE agent_consents SET user_id=$2,code_hash=$3,expires_at=$4 WHERE id=$1`, id, userID, credentials.Hash(code), time.Now().Add(codeLifetime)); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE agent_consents SET user_id=$2,code_hash=$3,expires_at=$4,write_toolsets=$5 WHERE id=$1`, id, userID, credentials.Hash(code), time.Now().Add(codeLifetime), toolsets); err != nil {
 			return err
 		}
 		address = s.back(redirect, state, url.Values{"code": {code}})

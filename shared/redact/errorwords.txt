@@ -411,17 +411,10 @@ apply_configuration
 apply_state
 applying
 approval
-approval_denied
 approval_id
-approval_needs_sign_in
-approval_not_pending
 approval_pending
 approval_required
-approval_too_long
-approval_ttl
-approval_unavailable
 approval_url
-approvals
 approve
 approve_new_machines
 approved
@@ -1760,7 +1753,6 @@ deadlock
 debian
 debit
 debug
-decided_at
 decided_machine_requests
 decision
 decision_generation
@@ -1773,7 +1765,6 @@ declared_bytes
 declares
 decline
 declined
-declined_by_person
 decode
 decode_failures
 decoded_bytes
@@ -2592,7 +2583,6 @@ fetch_current_tunnel
 fetched
 fetched_at
 few
-fewer
 field
 fields
 figures
@@ -4294,7 +4284,6 @@ max_key_generations
 max_lifetime_days
 max_machines
 max_ms
-max_pending_approvals
 max_pending_spool_bytes
 max_per_member
 max_pred_locks_per_transaction
@@ -4315,12 +4304,9 @@ may
 mb
 mbit_s
 mcp
-mcp_approvals
 mcp_auth
 mcp_calls_burst
 mcp_calls_per_minute
-mcp_client_id
-mcp_client_name_failed
 mcp_jwks_unavailable
 mcp_servers
 mcp_tool_audit_failed
@@ -8136,7 +8122,6 @@ toml
 too
 too-long
 too_large
-too_many_approvals
 too_many_calls
 too_many_pending
 too_many_pending_tickets

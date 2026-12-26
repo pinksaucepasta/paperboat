@@ -1669,8 +1669,9 @@ This section is design only; implementation and acceptance rows go in CHECKLIST 
 **Product phases (each has its own CHECKLIST acceptance rows before implementation).**
 0. `pb mcp` and the hosted `/v1/mcp` (built 2026-12, CHECKLIST F30): one catalog, `shared/mcpcatalog`, served on
    the person's computer over stdio or loopback HTTP with the pb login, and by the server for cloud agents through
-   WorkOS AuthKit. Commands, files, local previews and ENV names are local only. Calls that let more people in or lose
-   something for good need the person's approval. Publishing other people's MCP servers (the gateway) is after launch.
+   WorkOS AuthKit. Commands, files, local previews and ENV names are local only. Every tool says whether it
+   reads, changes or removes for good; the agent asks by itself and Paperboat does not ask again. Publishing other
+   people's MCP servers (the gateway) is after launch.
 1. maintainer deploys one session-bound source model for exec, native private-access grants and
    file descriptors, with destination admission enforced by maintainer. Each capability is a
    separate explicit scope granted by the token creator; no widening scopes to make an SDK

@@ -55,17 +55,17 @@ func (s *mcpServer) localTools() []mcpcatalog.Tool {
 	return []mcpcatalog.Tool{
 		mcpcatalog.New(mcpcatalog.Tool{Name: "exec", Title: "Run a command", Toolset: "exec", Kind: destroy, OpenWorld: true, Timeout: 90 * time.Second,
 			Description: "Run a shell command on one or many machines. A command that takes longer than wait_seconds keeps running and answers with a run ID for exec_continue."},
-			nil, nil, s.exec),
+			nil, s.exec),
 		mcpcatalog.New(mcpcatalog.Tool{Name: "exec_continue", Title: "Continue a command", Toolset: "exec", Kind: destroy, OpenWorld: true, Timeout: 90 * time.Second,
-			Description: "Read more output of a running command, wait for it to end, send it input or stop it."}, nil, nil, s.execContinue),
+			Description: "Read more output of a running command, wait for it to end, send it input or stop it."}, nil, s.execContinue),
 		mcpcatalog.New(mcpcatalog.Tool{Name: "file_read", Title: "Read a file", Toolset: "files", OpenWorld: true, Timeout: 2 * time.Minute,
-			Description: "Read a text file on a machine, or list a folder. Long files come in parts. Values that look like secrets are shown as [REDACTED]."}, nil, nil, s.readFile),
+			Description: "Read a text file on a machine, or list a folder. Long files come in parts. Values that look like secrets are shown as [REDACTED]."}, nil, s.readFile),
 		mcpcatalog.New(mcpcatalog.Tool{Name: "file_write", Title: "Write a file", Toolset: "files", Kind: destroy, OpenWorld: true, Timeout: 2 * time.Minute,
-			Description: "Create, replace or append to a text file on a machine. To change part of a file use file_edit, which keeps what file_read hides."}, nil, nil, s.writeFile),
+			Description: "Create, replace or append to a text file on a machine. To change part of a file use file_edit, which keeps what file_read hides."}, nil, s.writeFile),
 		mcpcatalog.New(mcpcatalog.Tool{Name: "file_edit", Title: "Edit a file", Toolset: "files", Kind: destroy, OpenWorld: true, Timeout: 2 * time.Minute,
-			Description: "Replace exact text in a file on a machine and leave the rest as it is."}, nil, nil, s.editFile),
+			Description: "Replace exact text in a file on a machine and leave the rest as it is."}, nil, s.editFile),
 		mcpcatalog.New(mcpcatalog.Tool{Name: "file_send", Title: "Send files", Toolset: "files", Kind: change, OpenWorld: true, Timeout: 30 * time.Minute,
-			Description: "Send files or folders from this computer to a machine's Paperboat Inbox."}, nil, nil,
+			Description: "Send files or folders from this computer to a machine's Paperboat Inbox."}, nil,
 			func(ctx context.Context, caller *mcpcatalog.Caller, in struct {
 				mcpcatalog.Workspace
 				Paths   []string `json:"paths" jsonschema:"absolute paths on this computer"`
@@ -86,17 +86,8 @@ func (s *mcpServer) localTools() []mcpcatalog.Tool {
 				return s.pbJSON(ctx, caller.Workspace, append([]string{"send", "--json", fmt.Sprintf("--to=%v", machine["id"]), "--"}, in.Paths...)...)
 			}),
 		mcpcatalog.New(mcpcatalog.Tool{Name: "tunnel_share", Title: "Share a local app", Toolset: "tunnels", Kind: change, OpenWorld: true, Timeout: 2 * time.Minute,
-			Description: "Give something running on this computer a temporary tunnel: it ends when it is stopped or its time is up. Private by default; team or public needs the person's approval."},
+			Description: "Give something running on this computer a temporary tunnel: it ends when it is stopped or its time is up. Private by default."},
 			map[string][]string{"access": {"private", "team", "public"}},
-			func(in mcpShareInput, _ mcpcatalog.Names) string {
-				switch in.Access {
-				case "team":
-					return "Let teammates with access open " + strconv.Quote(in.Target) + " on this computer."
-				case "public":
-					return "Let anyone with the link open " + strconv.Quote(in.Target) + " on this computer."
-				}
-				return ""
-			},
 			func(ctx context.Context, caller *mcpcatalog.Caller, in mcpShareInput) (any, error) {
 				if in.Access == "" {
 					in.Access = "private"
@@ -112,13 +103,7 @@ func (s *mcpServer) localTools() []mcpcatalog.Tool {
 				return answer, err
 			}),
 		mcpcatalog.New(mcpcatalog.Tool{Name: "exit_node_use", Title: "Use an exit node", Toolset: "network", Kind: change, Idempotent: true, OpenWorld: true,
-			Description: "Send this computer's browser traffic through a machine, or stop doing so. Needs the person's approval to start."}, nil,
-			func(in mcpExitInput, names mcpcatalog.Names) string {
-				if in.Machine == "" {
-					return ""
-				}
-				return "Send this computer's browser traffic to the internet through " + names.Machine(in.Machine) + "."
-			},
+			Description: "Send this computer's browser traffic through a machine, or stop doing so."}, nil,
 			func(ctx context.Context, caller *mcpcatalog.Caller, in mcpExitInput) (any, error) {
 				if in.Machine == "" {
 					return s.pbJSON(ctx, caller.Workspace, "exit", "off", "--json")
@@ -130,7 +115,7 @@ func (s *mcpServer) localTools() []mcpcatalog.Tool {
 				return s.pbJSON(ctx, caller.Workspace, "exit", "use", "--json", "--", fmt.Sprint(machine["id"]))
 			}),
 		mcpcatalog.New(mcpcatalog.Tool{Name: "diagnose", Title: "Find what is wrong", Toolset: "machines", Timeout: 2 * time.Minute,
-			Description: "Check Paperboat on this computer, and the connection to a machine if you name one. It only looks and says what to do."}, nil, nil,
+			Description: "Check Paperboat on this computer, and the connection to a machine if you name one. It only looks and says what to do."}, nil,
 			func(ctx context.Context, caller *mcpcatalog.Caller, in struct {
 				mcpcatalog.Workspace
 				Machine string `json:"machine,omitempty" jsonschema:"machine name or ID"`
@@ -146,7 +131,7 @@ func (s *mcpServer) localTools() []mcpcatalog.Tool {
 				return s.pbJSON(ctx, caller.Workspace, args...)
 			}),
 		mcpcatalog.New(mcpcatalog.Tool{Name: "env_names", Title: "List ENV names", Toolset: "env",
-			Description: "List the names of the ENV variables commands on this computer can get, never their values. `pb env run -- <command>` gives them to a program without showing them."}, nil, nil,
+			Description: "List the names of the ENV variables commands on this computer can get, never their values. `pb env run -- <command>` gives them to a program without showing them."}, nil,
 			func(ctx context.Context, caller *mcpcatalog.Caller, _ mcpcatalog.Workspace) (any, error) {
 				return s.pbJSON(ctx, caller.Workspace, "env", "names", "--json")
 			}),

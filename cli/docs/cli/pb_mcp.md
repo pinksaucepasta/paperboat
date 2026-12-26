@@ -9,9 +9,8 @@ The agent uses this computer's pb sign-in, so it can do what you can do with pb 
 pb mcp install; you do not need to run pb mcp yourself.
 
 The agent gets tools to run commands on your machines, read and write files, see and use your terminals, and
-look at or change machines, tunnels, temporary tunnels, services, access and teams. Calls that let more people in, or
-lose something for good, ask you first in the agent's own window. A client that cannot ask you gets those calls
-refused. Running commands, writing files and typing into terminals follow your agent's own approval settings.
+look at or change machines, tunnels, temporary tunnels, services, access and teams. Which calls ask you first is set in
+your agent: pb tells it which tools only read and which can lose something.
 
 In a terminal the agent sees the screen as you do and types only where you could. It never changes the
 terminal's size, and People in the console shows it as an AI agent. A terminal it opens stays open for you.
