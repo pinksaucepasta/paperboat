@@ -153,6 +153,7 @@ export function ShownTo({ id }: { id: string }) {
     <>
       Shown to{" "}
       <RecordLink href={userHref(id)}>{u ? u.display_name || u.primary_email || "Deleted user" : "a user"}</RecordLink>
+      {u?.display_name && u.primary_email && <span className="text-muted-foreground"> ({u.primary_email})</span>}
     </>
   )
 }

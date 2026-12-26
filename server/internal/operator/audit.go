@@ -3,6 +3,7 @@ package operator
 import (
 	"context"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -126,30 +127,153 @@ func auditPage(ctx context.Context, tx *db.Tx, read audit.Read, limit int) ([]ac
 	if err = activity.NameUsersTx(ctx, tx, events); err != nil {
 		return nil, err
 	}
-	return events, nameOperators(ctx, tx, events)
+	return events, nameTargets(ctx, tx, events)
 }
 
-// nameOperators adds what operators are called, which only this log shows.
-func nameOperators(ctx context.Context, tx *db.Tx, events []activity.Event) error {
-	rows, err := tx.Query(ctx, `SELECT id,display_name FROM operator_accounts WHERE display_name<>''`)
-	if err != nil {
-		return err
-	}
-	names := map[string]string{}
-	var id, name string
-	if _, err = pgx.ForEachRow(rows, []any{&id, &name}, func() error { names[id] = name; return nil }); err != nil {
-		return err
+// nameTargets resolves the target and actor kinds only the operator log shows: sessions to their
+// person, teams, machines, regions, members, and operators (with email).
+func nameTargets(ctx context.Context, tx *db.Tx, events []activity.Event) error {
+	sessions := map[string][]*activity.Target{}
+	users := map[string][]*activity.Target{}
+	teams := map[string][]*activity.Target{}
+	machines := map[string][]*activity.Target{}
+	regions := map[string][]*activity.Target{}
+	opTargets := map[string][]*activity.Target{}
+	opActors := map[string][]*activity.Actor{}
+	add := func(m map[string][]*activity.Target, id string, t *activity.Target) {
+		if id != "" {
+			m[id] = append(m[id], t)
+		}
 	}
 	for i := range events {
 		e := &events[i]
-		if e.Actor.Kind == "operator" {
-			e.Actor.DisplayName = names[e.Actor.ID]
+		if e.Actor.Kind == "operator" && e.Actor.ID != "" {
+			opActors[e.Actor.ID] = append(opActors[e.Actor.ID], &e.Actor)
 		}
-		if e.Target.Kind == "operator" {
-			e.Target.DisplayName = names[e.Target.ID]
+		about := []*activity.Target{&e.Target}
+		for j := range e.Targets {
+			about = append(about, &e.Targets[j])
+		}
+		for _, t := range about {
+			switch t.Kind {
+			case "client_session", "session":
+				add(sessions, t.ID, t)
+			case "member":
+				if t.Name == "" {
+					add(users, t.ID, t)
+				}
+			case "team":
+				if t.Name == "" {
+					add(teams, t.ID, t)
+				}
+			case "billing_workspace":
+				if id, ok := strings.CutPrefix(t.ID, "team:"); ok && t.Name == "" {
+					add(teams, id, t)
+				}
+			case "machine", "user_machine", "machine_access":
+				t.Kind = "machine"
+				if t.Name == "" {
+					add(machines, t.ID, t)
+				}
+			case "region":
+				if t.Name == "" {
+					add(regions, t.ID, t)
+				}
+			case "operator":
+				add(opTargets, t.ID, t)
+			}
+		}
+	}
+	if len(sessions) > 0 {
+		ids := slices.Collect(maps.Keys(sessions))
+		rows, err := tx.Query(ctx, `SELECT s.id,u.id,u.primary_email,u.display_name FROM cli_client_sessions s JOIN users u ON u.id=s.user_id AND u.status<>'deleted' WHERE s.id=ANY($1::text[])
+ UNION ALL SELECT s.id,u.id,u.primary_email,u.display_name FROM sessions s JOIN users u ON u.id=s.user_id AND u.status<>'deleted' WHERE s.id=ANY($1::text[])`, ids)
+		if err != nil {
+			return err
+		}
+		var sid, uid, email, name string
+		if _, err = pgx.ForEachRow(rows, []any{&sid, &uid, &email, &name}, func() error {
+			for _, t := range sessions[sid] {
+				t.Kind, t.ID, t.Name, t.DisplayName = "user", uid, email, name
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	if len(users) > 0 {
+		ids := slices.Collect(maps.Keys(users))
+		rows, err := tx.Query(ctx, `SELECT id,primary_email,display_name FROM users WHERE id=ANY($1::text[]) AND status<>'deleted'`, ids)
+		if err != nil {
+			return err
+		}
+		var id, email, name string
+		if _, err = pgx.ForEachRow(rows, []any{&id, &email, &name}, func() error {
+			for _, t := range users[id] {
+				t.Name, t.DisplayName = email, name
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	if err := fillNames(ctx, tx, teams, `SELECT team_id,display_name FROM teams WHERE team_id=ANY($1::text[]) AND display_name<>''`); err != nil {
+		return err
+	}
+	if err := fillNames(ctx, tx, machines, `SELECT id,alias FROM user_machines WHERE id=ANY($1::text[]) AND alias<>''`); err != nil {
+		return err
+	}
+	if err := fillNames(ctx, tx, regions, `SELECT id,display_name FROM operator_regions WHERE id=ANY($1::text[]) AND display_name<>''`); err != nil {
+		return err
+	}
+	if len(opActors) > 0 || len(opTargets) > 0 {
+		ids := slices.AppendSeq(slices.Collect(maps.Keys(opActors)), maps.Keys(opTargets))
+		rows, err := tx.Query(ctx, `SELECT id,email,display_name FROM operator_accounts WHERE id=ANY($1::text[])`, ids)
+		if err != nil {
+			return err
+		}
+		var id, email, name string
+		if _, err = pgx.ForEachRow(rows, []any{&id, &email, &name}, func() error {
+			for _, a := range opActors[id] {
+				if name != "" {
+					a.DisplayName = name
+				}
+				if a.Email == "" {
+					a.Email = email
+				}
+			}
+			for _, t := range opTargets[id] {
+				if name != "" {
+					t.DisplayName = name
+				}
+				if t.Name == "" {
+					t.Name = email
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func fillNames(ctx context.Context, tx *db.Tx, targets map[string][]*activity.Target, query string) error {
+	if len(targets) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, query, slices.Collect(maps.Keys(targets)))
+	if err != nil {
+		return err
+	}
+	var id, name string
+	_, err = pgx.ForEachRow(rows, []any{&id, &name}, func() error {
+		for _, t := range targets[id] {
+			t.Name = name
+		}
+		return nil
+	})
+	return err
 }
 
 // readAudit is one page of the events the filters in target select. The cursor is the last event's sequence.

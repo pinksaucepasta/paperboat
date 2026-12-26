@@ -4,14 +4,14 @@ import { useState } from "react"
 import { CopyIcons, CopyText, copyShown, useCopy } from "@/components/copy-button"
 import { CursorTable } from "@/components/cursor-table"
 import { Name } from "@/components/data-table"
-import { machineHref, RecordLink, regionHref, teamHref, userHref } from "@/components/links"
+import { machineHref, RecordLink, regionHref, teamHref, userHref, workspaceHref } from "@/components/links"
 import { Copied, Facts } from "@/components/page"
 import { Time } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { ListTable } from "@/components/list-table"
-import type { Data, Schemas } from "@/lib/api"
+import { useCan, type Data, type Schemas } from "@/lib/api"
 import { capital } from "@/lib/format"
 import { useCursorList } from "@/lib/paging"
 
@@ -44,16 +44,46 @@ function targetHref(target: Target): string | undefined {
   if (target.kind === "team") return teamHref(target.id)
   if (target.kind === "machine") return machineHref(target.id)
   if (target.kind === "region") return regionHref(target.id)
+  if (target.kind === "billing_workspace" && (target.id.startsWith("personal:") || target.id.startsWith("team:")))
+    return workspaceHref(target.id)
+}
+
+function ActorLabel({ event, withEmail }: { event: AuditEvent; withEmail?: boolean }) {
+  const people = useCan("people")
+  const { actor } = event
+  if (actor.kind === "system" || actor.kind === "directory" || actor.kind === "deleted_user") return actorName(event)
+  const suffix =
+    actor.kind === "api_token"
+      ? ", API token"
+      : actor.kind === "recipe"
+        ? ", recipe"
+        : actor.kind === "agent"
+          ? ", AI agent"
+          : ""
+  const who = actor.display_name || actor.email
+  if (!who) return actor.id ? <Copied value={actor.id} /> : "Deleted user"
+  const email = withEmail && actor.display_name && actor.email ? actor.email : ""
+  const label = `${who}${email ? ` (${email})` : ""}${suffix}`
+  const link = people && actor.kind !== "operator" && actor.id ? userHref(actor.id) : undefined
+  return (
+    <span className="block truncate" title={label}>
+      {link ? <RecordLink href={link}>{who}</RecordLink> : who}
+      {email && <span className="text-muted-foreground"> ({email})</span>}
+      {suffix}
+    </span>
+  )
 }
 
 function TargetName({ target }: { target: Target }) {
   const href = targetHref(target)
-  const name = target.display_name || target.name || target.id
+  const label = target.display_name || target.name
+  if (!label) return <Copied value={target.id} />
+  const shown = target.display_name && target.name ? `${target.display_name} (${target.name})` : label
   return (
-    <>
-      {href ? <RecordLink href={href}>{name}</RecordLink> : name}
+    <span className="block truncate" title={shown}>
+      {href ? <RecordLink href={href}>{label}</RecordLink> : label}
       {target.display_name && target.name && <span className="text-muted-foreground"> ({target.name})</span>}
-    </>
+    </span>
   )
 }
 
@@ -86,7 +116,7 @@ export function AuditList({ filters, empty = "Nothing yet." }: { filters: Record
               />
             ),
           },
-          { header: "Who", className: "hidden w-1/4 sm:table-cell", cell: actorName },
+          { header: "Who", className: "hidden w-1/4 sm:table-cell", cell: (e) => <ActorLabel event={e} /> },
           { header: "When", className: "w-36", cell: (e) => <Time iso={e.occurred_at} relative /> },
         ]}
       />
@@ -115,8 +145,7 @@ function EventDialog({ event: e, close }: { event: AuditEvent; close: () => void
         <Facts
           single
           rows={[
-            ["Who", actorName(e)],
-            Boolean(e.actor.display_name && e.actor.email) && ["Email", e.actor.email],
+            ["Who", <ActorLabel key="w" event={e} withEmail />],
             ["When", <Time key="t" iso={e.occurred_at} />],
             e.result === "denied" && ["Result", "Refused, nothing changed"],
             e.result === "failed" && ["Result", "Failed. Check whether it changed."],

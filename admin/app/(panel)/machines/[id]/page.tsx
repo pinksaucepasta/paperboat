@@ -55,7 +55,7 @@ export default function MachinePage() {
             facts={
               m
                 ? [
-                    <Owner key="o" person={m.owner} team={{ id: m.team_id, name: m.team_name }} />,
+                    <Owner key="o" person={m.owner} team={{ id: m.team_id, name: m.team_name }} withEmail />,
                     !m.ready && (
                       <>
                         Last seen <LastSeen key="s" machine={m} />
@@ -94,7 +94,7 @@ export default function MachinePage() {
                 <>
                   <Facts
                     rows={[
-                      Boolean(m.team_id) && ["Added by", <Owner key="p" person={m.owner} />],
+                      Boolean(m.team_id) && ["Added by", <Owner key="p" person={m.owner} withEmail />],
                       ["System", systemOf(m)],
                       ["Version", m.version || "Unknown"],
                       ["Added", <Time key="a" iso={m.enrolled_at ?? m.created_at} day />],
