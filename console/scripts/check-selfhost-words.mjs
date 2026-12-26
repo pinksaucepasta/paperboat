@@ -4,6 +4,8 @@
 //   PAPERBOAT_POSTHOG_KEY=phc_check PAPERBOAT_POSTHOG_HOST=https://stats.example.test
 // (the run on the hosted feature list at the end proves they are set), then:
 //   ORIGIN=<console on the stub> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] node scripts/check-selfhost-words.mjs
+import { longMachine } from "./pages-stub.mjs"
+
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
 
@@ -31,6 +33,10 @@ const machineTabs = [
 const personal = [
   "/",
   ...machineTabs.map((tab) => `/machines/m4${tab}`),
+  // The machine with a real length of name and ID (scripts/pages-stub.mjs).
+  ...machineTabs.map((tab) => `/machines/${longMachine}${tab}`),
+  "/logs?view=network",
+  "/settings/agents",
   "/terminals",
   "/tunnels",
   "/files",
@@ -46,7 +52,6 @@ const personal = [
   "/team",
   "/access",
   "/access?tab=tokens",
-  "/settings/agents",
   "/account",
   "/account/delete",
   "/billing",
@@ -78,7 +83,22 @@ const inside = async (page) => {
   }
   return seen
 }
+const row = (page) => page.locator("[data-log-row] button").first().click()
 const dialogs = [
+  ["activity event", "/logs", "personal", row],
+  ["connection", "/logs?view=network", "personal", row],
+  [
+    "publish a device",
+    `/machines/${longMachine}/services`,
+    "personal",
+    async (page) => {
+      await button(page, "New service").click()
+      await button(page.getByRole("dialog"), "Device").click()
+    },
+  ],
+  ["add region", "/network/regions", "personal", async (page) => button(page, "Add region").click()],
+  ["add node", "/network/regions/eu", "personal", async (page) => button(page, "Add node").click()],
+  ["new vault", "/environment/vaults", "personal", async (page) => button(page, "New vault").click()],
   ["add machine", "/", "personal", async (page) => button(page, "Add machine").click()],
   ["new tunnel", "/tunnels", "personal", async (page) => button(page, "New tunnel").click()],
   ["new team tunnel", "/tunnels", "acme", async (page) => button(page, "New tunnel").click()],
@@ -109,20 +129,49 @@ const fail = (where, what) => {
   failed++
   console.log(`FAIL  ${where}: ${what}`)
 }
-/** Labels of details lists higher than one line, wide and on a phone. */
-const wrappedLabels = async (page) => {
+/**
+ * Text of a details list, table cell, heading or button on more than one line, at 1280 and 360 px: in the open dialog
+ * where there is one. Sentences people read whole say so with data-sentence.
+ */
+const wrappedLines = async (page) => {
   const found = []
-  for (const width of [1440, 390]) {
+  for (const width of [1280, 360]) {
     await page.setViewportSize({ width, height: 1000 })
-    const tall = await page.evaluate(() =>
-      [...document.querySelectorAll("dl dt")]
-        .filter(
-          (dt) =>
-            dt.offsetParent && dt.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(dt).lineHeight),
-        )
-        .map((dt) => dt.textContent),
-    )
-    found.push(...tall.map((label) => `label "${label}" wraps at ${width}`))
+    await page.waitForTimeout(300)
+    const wrapped = await page.evaluate(() => {
+      const open = [...document.querySelectorAll("[role=dialog], [role=alertdialog]")].filter((d) =>
+        d.checkVisibility(),
+      )
+      const root = open.at(-1) ?? document.body
+      /** The text rectangles of each box that lays out lines: stacked names and addresses are boxes of their own. */
+      const boxes = new Map()
+      for (const target of root.querySelectorAll("dt, dd, th, td, h1, h2, h3, button")) {
+        const texts = document.createTreeWalker(target, NodeFilter.SHOW_TEXT)
+        for (let node; (node = texts.nextNode());) {
+          const parent = node.parentElement
+          if (!node.data.trim() || !parent.checkVisibility() || parent.closest("[data-sentence], .sr-only")) continue
+          let box = parent
+          while (/^(inline|contents)/.test(getComputedStyle(box).display)) box = box.parentElement
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          const rects = boxes.get(box) ?? []
+          rects.push(...[...range.getClientRects()].filter((r) => r.width > 1 && r.height > 1))
+          boxes.set(box, rects)
+        }
+      }
+      return [...boxes]
+        .filter(([, rects]) => {
+          let lines = 0
+          let bottom = -Infinity
+          for (const r of rects.sort((a, b) => a.top - b.top)) {
+            if (r.top > bottom - r.height / 2) lines++
+            bottom = Math.max(bottom, r.bottom)
+          }
+          return lines > 1
+        })
+        .map(([box]) => box.textContent.trim().slice(0, 80))
+    })
+    found.push(...new Set(wrapped.map((text) => `"${text}" wraps at ${width}`)))
   }
   await page.setViewportSize({ width: 1440, height: 1000 })
   return found
@@ -159,7 +208,7 @@ const look = async (where, path, workspace, act) => {
     texts.push(await page.locator("body").innerText())
     if (texts.at(-1).trim().length < 20) fail(where, "the page is empty")
     read(where, texts.join("\n"))
-    if (!act) for (const what of await wrappedLabels(page)) fail(where, what)
+    for (const what of await wrappedLines(page)) fail(where, what)
     await page.context().close()
   } catch (error) {
     fail(where, `did not open: ${error.message.split("\n")[0]}`)
