@@ -289,7 +289,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
               toolbarHeight: low ? 48 : null,
               titleSpacing: 0,
               title: _Title(
-                machine?.alias ?? '',
+                machine?.alias ?? tab?.machine ?? '',
                 tab?.phase == TerminalPhase.attached && !low ? tab?.path : null,
               ),
               actions: tab == null ? null : _actions(tab, models),

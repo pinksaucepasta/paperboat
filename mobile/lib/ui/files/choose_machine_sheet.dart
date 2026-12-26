@@ -52,7 +52,11 @@ Future<void> shareNew(
       context,
       machine == null
           ? 'No machine can host files right now. Bring a machine online to share.'
-          : '${machine.alias} cannot host files right now. Bring it online to share.',
+          : !machine.online
+          ? '${machine.alias} cannot host files right now. Bring it online to share.'
+          : machine.filesWhy == Blocked.none
+          ? '${machine.alias} cannot host files right now.'
+          : filesReason(machine, AppScope.of(context).workspace.current),
     );
   }
   final List<LocalFile> chosen;
