@@ -50,11 +50,15 @@ export function ErrorsList({
   /** Leave out what was refused as it should be: a missing sign-in, a wrong address. */
   failures?: boolean
 }) {
-  const list = useCursorList<Data<"/v1/admin/support">>("/v1/admin/support", {
-    account,
-    q,
-    failures: failures ? "1" : "",
-  })
+  const list = useCursorList<Data<"/v1/admin/support">>(
+    "/v1/admin/support",
+    {
+      account,
+      q,
+      failures: failures ? "1" : "",
+    },
+    { refetchMs: 60_000 },
+  )
   return (
     <CursorTable
       what="the errors"

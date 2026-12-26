@@ -201,7 +201,7 @@ export function Operators() {
   const me = useOperator()
   const own = useFeature("own_accounts")
   const [inviting, setInviting] = useState(false)
-  const list = useCursorList<Data<"/v1/admin/operators">>("/v1/admin/operators")
+  const list = useCursorList<Data<"/v1/admin/operators">>("/v1/admin/operators", {}, { refetchMs: 60_000 })
   return (
     <div className="flex flex-col gap-3">
       <ListToolbar>

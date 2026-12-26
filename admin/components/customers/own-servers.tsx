@@ -18,7 +18,7 @@ export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
   const list = useCursorList<Data<"/v1/admin/accounts/{account_id}/servers">>(
     `/v1/admin/${scope === "team" ? "teams" : "accounts"}/${encodeURIComponent(id)}/servers`,
     { sort: "newest" },
-    { cursor: "cursor" },
+    { cursor: "cursor", refetchMs: 30_000 },
   )
   return (
     <CursorTable

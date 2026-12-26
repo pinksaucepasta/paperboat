@@ -24,9 +24,13 @@ const kinds: Record<Session["kind"], string> = {
 /** Where a user is signed in, and from which addresses lately. */
 export function SignIns({ id, name, version }: { id: string; name: string; version: number }) {
   const path = `/v1/admin/accounts/${encodeURIComponent(id)}`
-  const list = useCursorList<Data<"/v1/admin/accounts/{account_id}/sessions">>(`${path}/sessions`)
+  const list = useCursorList<Data<"/v1/admin/accounts/{account_id}/sessions">>(
+    `${path}/sessions`,
+    {},
+    { refetchMs: 60_000 },
+  )
   const ips =
-    useApiQuery<Data<"/v1/admin/accounts/{account_id}/ips">>(["account-ips", id], `${path}/ips`).data?.ips ?? []
+    useApiQuery<Data<"/v1/admin/accounts/{account_id}/ips">>(["account-ips", id], `${path}/ips`, 60_000).data?.ips ?? []
   return (
     <>
       <Panel title="Signed in now">

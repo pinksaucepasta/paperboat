@@ -1,5 +1,6 @@
 "use client"
 
+import { useSearchParams } from "next/navigation"
 import { useState } from "react"
 import { CopyIcons, CopyText, copyShown, useCopy } from "@/components/copy-button"
 import { CursorTable } from "@/components/cursor-table"
@@ -102,8 +103,11 @@ function TargetName({ target }: { target: Target }) {
 
 /** The audit log, or the part of it that is about one record: a sentence a row, and everything else in the open row. */
 export function AuditList({ filters, empty = "Nothing yet." }: { filters: Record<string, string>; empty?: string }) {
-  const list = useCursorList<Data<"/v1/admin/audit">>("/v1/admin/audit", filters)
+  const page1 = !(useSearchParams().get("after") ?? "").split(",").some(Boolean)
   const [open, setOpen] = useState<AuditEvent>()
+  const list = useCursorList<Data<"/v1/admin/audit">>("/v1/admin/audit", filters, {
+    refetchMs: page1 && !open ? 30_000 : undefined,
+  })
   return (
     <>
       <CursorTable

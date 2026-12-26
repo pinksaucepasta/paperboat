@@ -74,7 +74,7 @@ export function Blocked() {
   const [state, setState] = useUrlParam("state")
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<Block>()
-  const list = useCursorList<Data<"/v1/admin/blocks">>("/v1/admin/blocks", { q, state })
+  const list = useCursorList<Data<"/v1/admin/blocks">>("/v1/admin/blocks", { q, state }, { refetchMs: 60_000 })
   return (
     <div className="flex flex-col gap-3">
       <ListToolbar

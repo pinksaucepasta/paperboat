@@ -50,7 +50,11 @@ export default function UsersPage() {
   const [typed, setQ, q] = useUrlSearch("q")
   const [plan, setPlan] = useUrlParam("plan")
   const [state, setState] = useUrlParam("state")
-  const list = useCursorList<Data<"/v1/admin/accounts">>("/v1/admin/accounts", { q, plan, state })
+  const list = useCursorList<Data<"/v1/admin/accounts">>(
+    "/v1/admin/accounts",
+    { q, plan, state },
+    { refetchMs: 60_000 },
+  )
   const filtered = Boolean(q || plan || state)
   return (
     <Page title="Users">
