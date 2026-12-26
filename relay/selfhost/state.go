@@ -59,7 +59,7 @@ func (s state) installs(capability string) bool {
 }
 
 // ErrClaimed means the installation belongs to someone already.
-var ErrClaimed = errors.New("installation is already claimed; manage it in the dashboard")
+var ErrClaimed = errors.New("this node is already added; manage it in the console or the admin panel")
 
 func validateConfig(c Config) error {
 	if strings.TrimSpace(c.Name) == "" || c.Name != strings.TrimSpace(c.Name) || len(c.Name) > 80 || strings.ContainsAny(c.Name, "\r\n\x00") {

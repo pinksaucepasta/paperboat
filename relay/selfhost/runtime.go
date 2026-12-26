@@ -103,10 +103,10 @@ func RuntimeArgs(args []string) ([]string, bool, error) {
 		e = json.Unmarshal(b, &out)
 	}
 	if e != nil {
-		return nil, true, fmt.Errorf("cannot read generated runtime arguments; finish claiming this installation in the dashboard: %w", e)
+		return nil, true, fmt.Errorf("cannot read the node's startup settings; finish adding this node in the console or the admin panel: %w", e)
 	}
 	if len(out) == 0 {
-		return nil, true, errors.New("cannot read generated runtime arguments; finish claiming this installation in the dashboard")
+		return nil, true, errors.New("cannot read the node's startup settings; finish adding this node in the console or the admin panel")
 	}
 	return out, true, nil
 }
