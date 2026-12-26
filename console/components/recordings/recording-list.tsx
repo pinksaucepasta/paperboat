@@ -218,13 +218,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
               header: "Result",
               className: "hidden w-32 xl:table-cell",
               bar: "w-20",
-              cell: (recording) =>
-                [
-                  recording.run_as && `as ${recording.run_as}`,
-                  recording.exit_code != null && `exit ${recording.exit_code}`,
-                ]
-                  .filter(Boolean)
-                  .join(" · "),
+              cell: (recording) => recording.exit_code != null && `Exit ${recording.exit_code}`,
             },
             {
               header: "Started",
