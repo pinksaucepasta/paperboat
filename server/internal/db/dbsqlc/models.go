@@ -1789,6 +1789,8 @@ type InstallationMachine struct {
 	NodeRegion     sql.NullString
 	Standby        []string
 	ReportSignedAt sql.NullTime
+	NodeSlug       sql.NullString
+	NodeRegionName sql.NullString
 }
 
 type InstallationProblem struct {

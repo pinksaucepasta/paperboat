@@ -313,6 +313,7 @@ alternate_screen
 always
 always_invoice
 ambiguous
+ambiguous_app
 ambiguous_machine
 ambiguous_team_access
 amd
@@ -681,6 +682,7 @@ before_sequence
 began
 begin
 begin_update
+begins
 behind
 being
 belong
@@ -1724,6 +1726,7 @@ daily
 daily_active
 damaged
 dark
+dash
 dashes
 data
 data-carrier
@@ -4304,6 +4307,7 @@ may
 mb
 mbit_s
 mcp
+mcp_approvals
 mcp_auth
 mcp_calls_burst
 mcp_calls_per_minute
