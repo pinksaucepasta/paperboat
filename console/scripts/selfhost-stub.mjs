@@ -81,7 +81,7 @@ const invited = (email) => ({
 })
 
 /** By method and path (after /v1/). Without mail (cookie pb-stub=selfhost-nomail) an invitation comes with its link. A password sign-in's answer follows its email, to reach every step. */
-export function selfhost(method, path, body, mail = true) {
+export function selfhost(method, path, body, mail = true, me = "") {
   const gets = {
     "auth/options": {
       password: true,
@@ -194,6 +194,22 @@ export function selfhost(method, path, body, mail = true) {
       requested_at: ago(60_000),
       expires_at: ahead(9 * 60_000),
       token_url: github().token_url,
+    }
+  // GitHub's answer to a connect that was for a team's repository; the code picks which.
+  if (path === "github/oauth/callback")
+    return {
+      ...signInChanged["github/status"],
+      accounts: github("lisa-kern").accounts,
+      connected_account_id: "1",
+      return_to: `/config?workspace=acme&repository=${body.code === "invisible" ? 102 : 101}&person=${me}`,
+    }
+  if (path === "teams/acme/config-repositories/101" && method === "PUT") return {}
+  if (path === "teams/acme/config-repositories/102" && method === "PUT")
+    return {
+      refused: 409,
+      code: "repository_unavailable",
+      message:
+        "GitHub does not give the Paperboat app access to this repository. Add it to the app on GitHub, then try again.",
     }
   if (path === "github/oauth/start") return { authorization_url: "https://github.example.test/login/oauth/authorize" }
   if (path === "teams/acme/config-repositories" && body.token === "github_pat_writes")

@@ -4,19 +4,20 @@ import { DotsThreeVerticalIcon, KeyIcon, PlusIcon, TrashIcon } from "@phosphor-i
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
-import { useApiQuery } from "@/lib/api"
+import { meQuery, useApiQuery } from "@/lib/api"
 import {
   connectTeamRepository,
   connectTeamToken,
   machinesStop,
   removeTeamRepository,
+  teamReconnectPath,
   teamRepositoriesQuery,
   type TeamRepository,
 } from "@/lib/config-sync"
-import { githubStatusQuery } from "@/lib/github"
+import { githubStatusQuery, useGitHubConnect } from "@/lib/github"
 import { allowRuleHref } from "@/lib/policy-rule"
 import { ConnectGitHubPrompt, GitHubPicker } from "@/components/config/repositories"
-import { SignInChanged, TokenDialog, useConnectGitHub } from "@/components/github/github-token"
+import { SignInChanged, TokenDialog } from "@/components/github/github-token"
 import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
@@ -37,7 +38,6 @@ export function TeamRepositories({ team }: { team: string }) {
   // Connected before the server got its GitHub app, or lost it.
   const changed = (repository: TeamRepository) => Boolean(github) && repository.access_token !== Boolean(tokenUrl)
   // With the app one of your own accounts shows that the repository is yours to give, so that one comes first.
-  const connect = useConnectGitHub("/config")
   const usable = github?.accounts.some((account) => !account.reconnect_required && !account.install_required)
   const [connecting, setConnecting] = useState<true | TeamRepository>()
   const again = connecting === true ? undefined : connecting
@@ -65,11 +65,6 @@ export function TeamRepositories({ team }: { team: string }) {
             Connect the team’s repositories again so that they go on syncing. The files on machines stay.
           </SignInChanged>
         )}
-        {connect.error && (
-          <p className="py-2 text-sm text-destructive">
-            <ErrorMessage error={connect.error} />
-          </p>
-        )}
         {query.isError ? (
           <LoadError what="team repositories" error={query.error} retry={() => query.refetch()} />
         ) : !query.data ? (
@@ -85,10 +80,7 @@ export function TeamRepositories({ team }: { team: string }) {
           items.map((repository) => (
             <Repository
               changed={changed(repository)}
-              connectFirst={
-                changed(repository) && !tokenUrl && !usable ? () => connect.start(github?.accounts[0]?.id) : undefined
-              }
-              leaving={connect.leaving}
+              connectFirst={changed(repository) && !tokenUrl && !usable}
               key={repository.repository_id}
               team={team}
               repository={repository}
@@ -129,7 +121,6 @@ function Repository({
   repository,
   changed,
   connectFirst,
-  leaving,
   newToken,
   onChange,
 }: {
@@ -137,9 +128,8 @@ function Repository({
   repository: TeamRepository
   /** The server's way to GitHub is another one since. */
   changed: boolean
-  /** Leaves for GitHub to connect your own account, when that has to come first. */
-  connectFirst?: () => void
-  leaving: boolean
+  /** Your own GitHub account has to be connected first; coming back from GitHub goes on with this repository. */
+  connectFirst: boolean
   /** Asks for a new access token; undefined with a GitHub app. */
   newToken?: () => void
   onChange: () => unknown
@@ -149,6 +139,10 @@ function Repository({
     mutationFn: () => connectTeamRepository(team, repository.repository_id),
     onSuccess: onChange,
   })
+  const me = useApiQuery(meQuery).data?.id ?? ""
+  const own = useApiQuery(githubStatusQuery).data?.accounts[0]?.id
+  const connect = useGitHubConnect(teamReconnectPath(team, repository.repository_id, me))
+  const leaving = connect.isPending || connect.isSuccess
   const ended = changed || repository.state === "ended"
   return (
     <div className="flex flex-col gap-2 border-b border-divider py-2 text-sm" data-team-repository={repository.state}>
@@ -178,7 +172,7 @@ function Repository({
           <Button
             variant="outline"
             disabled={again.isPending || leaving}
-            onClick={newToken ?? connectFirst ?? (() => again.mutate())}
+            onClick={newToken ?? (() => (connectFirst ? connect.mutate(own) : again.mutate()))}
           >
             {leaving
               ? "Opening GitHub…"
@@ -217,9 +211,9 @@ function Repository({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      {again.isError && (
+      {(again.error ?? connect.error) && (
         <p className="text-destructive">
-          <ErrorMessage error={again.error} />
+          <ErrorMessage error={again.error ?? connect.error} />
         </p>
       )}
       {removing && (

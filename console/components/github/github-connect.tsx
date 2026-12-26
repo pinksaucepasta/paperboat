@@ -4,7 +4,8 @@ import { CheckCircleIcon, CircleNotchIcon, GithubLogoIcon, XCircleIcon } from "@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
-import { ApiError } from "@/lib/api"
+import { ApiError, meQuery, useApiQuery } from "@/lib/api"
+import { teamReconnect, teamReconnectQuery } from "@/lib/config-sync"
 import {
   approveLink,
   cancelLink,
@@ -146,10 +147,27 @@ function Review({ link, token }: { link: string; token: string }) {
   )
 }
 
-function Connected({ login, byPb }: { login?: string; byPb: boolean }) {
+function Connected({
+  login,
+  byPb,
+  team,
+}: {
+  login?: string
+  byPb: boolean
+  /** The team's repository it was for, connected again or refused. */
+  team?: { name: string; error?: Error } | null
+}) {
+  if (team?.error)
+    return (
+      <Outcome icon={<XCircleIcon className="size-8 text-white" />} title={`${team.name} is not connected yet`}>
+        Your GitHub account <span className="font-medium text-white">{login}</span> is connected.{" "}
+        <ErrorMessage error={team.error} /> Then use Connect again in Config sync.
+      </Outcome>
+    )
   return (
     <Outcome icon={<CheckCircleIcon className="size-8 text-white" />} title="GitHub connected">
       Connected as <span className="font-medium text-white">{login ?? "your GitHub account"}</span>.
+      {team && ` The team’s repository ${team.name} is connected again.`}
       {byPb && " If you started this from pb, return to your terminal."}
     </Outcome>
   )
@@ -296,6 +314,11 @@ export function GitHubCallback() {
     declined ?? (finish.error instanceof ApiError ? finish.error.code : finish.error ? "provider_unavailable" : "")
   const account = finish.data?.accounts.find((each) => each.id === finish.data.connected_account_id)
   const returnTo = safeReturnPath(finish.data?.return_to) ?? "/config"
+  const me = useApiQuery(meQuery)
+  // Connected for a team's repository: that one goes on by itself.
+  const target = account && !account.install_required ? teamReconnect(finish.data?.return_to, me.data?.id) : undefined
+  const team = useQuery(teamReconnectQuery(target))
+  const goingOn = Boolean(finish.data?.return_to?.includes("repository=")) && (me.isPending || team.isLoading)
   return (
     <BrandScreen>
       <div
@@ -305,8 +328,10 @@ export function GitHubCallback() {
         {account?.install_required ? (
           // Coming back from an installation (setup_action) it is still missing, so it was put elsewhere: no loop.
           <InstallApp account={account} returnTo={returnTo} auto={!setup} />
+        ) : goingOn ? (
+          <CircleNotchIcon className="mx-auto size-5 animate-spin text-white/75" />
         ) : finish.data ? (
-          <Connected login={account?.login} byPb={!finish.data.return_to} />
+          <Connected login={account?.login} byPb={!finish.data.return_to} team={team.data} />
         ) : installed ? (
           <InstallReturn requested={setup === "request"} />
         ) : errorCode || !code || !state ? (
@@ -318,7 +343,7 @@ export function GitHubCallback() {
         ) : (
           <CircleNotchIcon className="mx-auto size-5 animate-spin text-white/75" />
         )}
-        {(finish.data || errorCode || !code || !state) && (
+        {((finish.data && !goingOn) || errorCode || !code || !state) && (
           <Button size="lg" className={brandPrimary} nativeButton={false} render={<a href={returnTo} />}>
             Back to Config sync
           </Button>

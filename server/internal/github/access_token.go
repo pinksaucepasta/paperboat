@@ -43,13 +43,14 @@ func (s *Service) teamTokenURL() string {
 	return s.tokenPage("Paperboat team config", "Lets the team's machines read its config repository.", "read")
 }
 
+// tokenPage asks for a token without an end; whoever's company forbids that chooses one on the page.
 func (s *Service) tokenPage(name, description, contents string) string {
 	host := s.webOrigin()
 	if host == "" || !s.cfg.GitHubTokens() {
 		return ""
 	}
 	return host + "/settings/personal-access-tokens/new?" + url.Values{
-		"name": {name}, "description": {description}, "contents": {contents}, "expires_in": {"none"}, // a company that forbids this has its maker choose an end there
+		"name": {name}, "description": {description}, "contents": {contents}, "expires_in": {"none"},
 	}.Encode()
 }
 

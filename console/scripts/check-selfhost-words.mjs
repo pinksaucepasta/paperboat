@@ -258,6 +258,15 @@ try {
     await changed.context().close()
   }
 
+  // Back from GitHub it goes on with the team's repository by itself, or says why it could not.
+  const onward = await open("/github/callback?code=ok&state=s", "acme", "selfhost-newapp")
+  await onward.getByText("The team’s repository acme/dotfiles is connected again.").waitFor()
+  await onward.context().close()
+  const refused = await open("/github/callback?code=invisible&state=s", "acme", "selfhost-newapp")
+  await refused.getByRole("heading", { name: "acme/server-config is not connected yet" }).waitFor()
+  await refused.getByText("GitHub does not give the Paperboat app access to this repository.").waitFor()
+  await refused.context().close()
+
   const pb = await open("/github/connect?link=link_1#fixture", "personal")
   await button(pb, "Approve").click()
   await connect(pb, "github_pat_fixture")

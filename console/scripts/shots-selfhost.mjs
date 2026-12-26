@@ -140,6 +140,8 @@ export const pages = [
   ],
   ["config-new-app", "/config", undefined, false, "personal", "selfhost-newapp"],
   ["config-team-new-app", "/config", undefined, false, "acme", "selfhost-newapp"],
+  ["config-team-back", "/github/callback?code=ok&state=s", undefined, false, "acme", "selfhost-newapp"],
+  ["config-team-back-refused", "/github/callback?code=invisible&state=s", undefined, false, "acme", "selfhost-newapp"],
   ["config-team-token", "/config", undefined, false, "acme"],
   ["config-team-token-new", "/config", inDialog("Connect a repository"), false, "acme"],
   [

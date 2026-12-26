@@ -1898,7 +1898,7 @@ export const server = createServer((request, response) => {
     }
     const wrote = request.method !== "GET"
     if (selfhosted) {
-      const own = selfhost(request.method, path, raw ? JSON.parse(raw) : {}, mail)
+      const own = selfhost(request.method, path, raw ? JSON.parse(raw) : {}, mail, me.id)
       if (path === "auth/methods" && request.headers.cookie.includes("pb-stub=selfhost-nofactor"))
         own.second_factor.on = false
       if (path === "github/status" && request.headers.cookie.includes("pb-stub=selfhost-nogithub"))
