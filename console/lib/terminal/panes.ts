@@ -1,6 +1,6 @@
 /**
  * The panes of a terminal tab: a tree of splits whose leaves are terminals. Pure, so it can be tested: what a split,
- * a close and a move between panes do, the shortcuts for them, and the form a browser remembers.
+ * a close, a move between panes and tabs, and a drop do, the shortcuts for them, and the form a browser remembers.
  */
 
 /** "row": side by side (split right). "column": one above the other (split down). */
@@ -26,11 +26,33 @@ function tidy({ direction, children, sizes }: Split): Tree {
   return { direction, children: flat.map((one) => one.child), sizes: flat.map((one) => one.size) }
 }
 
+/** `added` takes half of `pane`'s room, on that side of it. */
+export function insertPanes(tree: Tree, pane: string, side: Side, added: Tree): Tree {
+  if (!("pane" in tree))
+    return tidy({ ...tree, children: tree.children.map((child) => insertPanes(child, pane, side, added)) })
+  if (tree.pane !== pane) return tree
+  const before = side === "left" || side === "up"
+  return tidy({
+    direction: side === "left" || side === "right" ? "row" : "column",
+    children: before ? [added, tree] : [tree, added],
+    sizes: [50, 50],
+  })
+}
+
 /** `added` takes half of `pane`'s room, to its right or below it. */
-export function splitPane(tree: Tree, pane: string, direction: Direction, added: string): Tree {
-  if ("pane" in tree)
-    return tree.pane === pane ? { direction, children: [tree, { pane: added }], sizes: [50, 50] } : tree
-  return tidy({ ...tree, children: tree.children.map((child) => splitPane(child, pane, direction, added)) })
+export const splitPane = (tree: Tree, pane: string, direction: Direction, added: string) =>
+  insertPanes(tree, pane, direction === "row" ? "right" : "down", { pane: added })
+
+/** Which panes are where, without the sizes. */
+export const shape = (tree: Tree): string =>
+  "pane" in tree ? tree.pane : `${tree.direction}(${tree.children.map(shape).join(" ")})`
+
+/** `pane` on that side of `target`, in the same tree; a tree it would leave as it is keeps its sizes. */
+export function movePane(tree: Tree, pane: string, target: string, side: Side): Tree {
+  const rest = pane === target ? undefined : removePane(tree, pane)
+  if (!rest) return tree
+  const next = insertPanes(rest, target, side, { pane })
+  return shape(next) === shape(tree) ? tree : next
 }
 
 /** The tree without `pane`, whose room its neighbour takes; undefined when it was the only one. */
@@ -103,6 +125,92 @@ export function withSizes(tree: Tree, path: number[], sizes: number[]): Tree {
     children: tree.children.map((child, index) => (index === head ? withSizes(child, rest, sizes) : child)),
   }
 }
+
+export type Tab = {
+  key: string
+  tree: Tree
+  /** The pane with the keyboard. */
+  pane: string
+  /** That pane is shown alone for now. */
+  zoomed?: boolean
+}
+type Tabs = { tabs: Tab[]; active: string }
+
+const holding = (tabs: Tab[], pane: string) => tabs.find((tab) => paneIds(tab.tree).includes(pane))
+const changed = <T extends Tabs>(open: T, key: string, change: Partial<Tab>): T => ({
+  ...open,
+  tabs: open.tabs.map((tab) => (tab.key === key ? { ...tab, ...change } : tab)),
+  active: key,
+})
+
+/** The tab's neighbour takes its place when it was the shown one. */
+function without<T extends Tabs>(open: T, key: string): T {
+  const at = open.tabs.findIndex((tab) => tab.key === key)
+  const tabs = open.tabs.filter((tab) => tab.key !== key)
+  const active = open.active === key ? (tabs[Math.min(at, tabs.length - 1)]?.key ?? "") : open.active
+  return { ...open, tabs, active }
+}
+
+/** Without that pane: its neighbour takes the room and the keyboard, and a tab's last pane takes the tab with it. */
+export function takePane<T extends Tabs>(open: T, pane: string): T {
+  const tab = holding(open.tabs, pane)
+  if (!tab) return open
+  const tree = removePane(tab.tree, pane)
+  if (!tree) return without(open, tab.key)
+  const next = paneIds(tree)[Math.max(0, paneIds(tab.tree).indexOf(pane) - 1)]
+  return {
+    ...changed(open, tab.key, { tree, pane: tab.pane === pane ? next : tab.pane, zoomed: false }),
+    active: open.active,
+  }
+}
+
+/** A pane dropped on that side of another, of its own tab or of another; the tab it lands in is shown. */
+export function dropPane<T extends Tabs>(open: T, pane: string, target: string, side: Side): T {
+  const from = holding(open.tabs, pane)
+  const to = holding(open.tabs, target)
+  if (!from || !to || pane === target) return open
+  if (from === to) return changed(open, to.key, { tree: movePane(to.tree, pane, target, side), pane, zoomed: false })
+  const tree = insertPanes(to.tree, target, side, { pane })
+  return changed(takePane(open, pane), to.key, { tree, pane, zoomed: false })
+}
+
+/** A tab's panes, as they are arranged, on that side of a pane of another tab. */
+export function dropTab<T extends Tabs>(open: T, key: string, target: string, side: Side): T {
+  const from = open.tabs.find((tab) => tab.key === key)
+  const to = holding(open.tabs, target)
+  if (!from || !to || from === to) return open
+  const tree = insertPanes(to.tree, target, side, from.tree)
+  return changed(without(open, key), to.key, { tree, pane: from.pane, zoomed: false })
+}
+
+/** The tab moved to before the tab now at `at`; `at` one past the last puts it at the end. */
+export function moveTab<T extends Tabs>(open: T, key: string, at: number): T {
+  const from = open.tabs.findIndex((tab) => tab.key === key)
+  if (from < 0 || at === from || at === from + 1) return open
+  const tabs = open.tabs.filter((tab) => tab.key !== key)
+  tabs.splice(at > from ? at - 1 : at, 0, open.tabs[from])
+  return { ...open, tabs }
+}
+
+/** A pane in a tab of its own, `added`: at `at`, else after the tab it leaves. A pane alone in its tab moves it. */
+export function paneToTab<T extends Tabs>(open: T, pane: string, added: string, at?: number): T {
+  const from = holding(open.tabs, pane)
+  if (!from) return open
+  if (paneIds(from.tree).length < 2) return at === undefined ? open : moveTab(open, from.key, at)
+  const next = takePane(open, pane)
+  const tabs = [...next.tabs]
+  tabs.splice(at ?? open.tabs.indexOf(from) + 1, 0, { key: added, tree: { pane }, pane })
+  return { ...next, tabs, active: added }
+}
+
+/** The edge of a box of that size nearest to a point in it: where a drop there puts what is dragged. */
+export function dropSide(x: number, y: number, width: number, height: number): Side {
+  const near = { left: x / width, right: 1 - x / width, up: y / height, down: 1 - y / height }
+  return (Object.keys(near) as Side[]).reduce((best, side) => (near[side] < near[best] ? side : best))
+}
+
+/** The smallest a pane gets, in pixels. */
+export const paneMinSize = 48
 
 export type PaneShortcut = { split: Direction } | { move: Side } | { zoom: true }
 type Key = Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">
