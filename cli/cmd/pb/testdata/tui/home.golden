@@ -15,7 +15,7 @@
  [2mMore[m
    Share a port             [2mGet a link to an app on this computer[m
    Send files               [2mTo one of your machines[m
-   Services                 [2mNames for ports, and hosts on your machines' networks[m
+   Services                 [2mNames for ports, and hosts on their networks[m
    Exit node                [2mUse the internet through a machine[m
    All sessions             [2mClosed ones and those shared with you too[m
    Environment variables    [2mEncrypted, delivered to your machines[m

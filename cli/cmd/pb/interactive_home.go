@@ -29,7 +29,7 @@ func homeItems() []selector.Item {
 		{ID: "machines", Title: "Machines"},
 		{ID: "share", Group: group, Title: "Share a port", Description: "Get a link to an app on this computer", Search: "tunnel link url expose"},
 		{ID: "send", Group: group, Title: "Send files", Description: "To one of your machines", Search: "upload copy transfer"},
-		{ID: "services", Group: group, Title: "Services", Description: "Names for ports, and hosts on your machines' networks", Search: "name port local private access front desk nas printer lan network publish discover wake 127.100"},
+		{ID: "services", Group: group, Title: "Services", Description: "Names for ports, and hosts on their networks", Search: "name port local private access front desk nas printer lan network publish discover wake 127.100"},
 		{ID: "exit-node", Group: group, Title: "Exit node", Description: "Use the internet through a machine", Search: "proxy socks internet"},
 		{ID: "all-sessions", Group: group, Title: "All sessions", Description: "Closed ones and those shared with you too", Search: "terminal"},
 		{ID: "environment-variables", Group: group, Title: "Environment variables", Description: "Encrypted, delivered to your machines", Search: "env secret"},

@@ -202,7 +202,7 @@ await Promise.all([
     const entries = (await page.getByRole("menuitem").allInnerTexts()).map((text) => text.trim())
     pass(
       "a nested file's menu is a file's",
-      entries.join("|") === "Download|Share link…|Send to…|Delete",
+      entries.join("|") === "Download|Share link|Send to|Delete",
       entries.join("|"),
     )
     await page.getByRole("menuitem", { name: "Delete", exact: true }).click()
