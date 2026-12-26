@@ -522,12 +522,16 @@ void main() {
           tags: tags,
         );
     final core = FakeCore()
-      ..onMachines = () async => MachineList([
-        machine('a', ['tag:ci']),
-        machine('b', ['tag:ci', 'tag:web']),
-        machine('c', ['tag:web']),
-        machine('d', ['tag:ci'], online: false),
-      ]);
+      ..onMachines = () async =>
+          MachineList([
+              machine('a', ['tag:ci']),
+              machine('b', ['tag:ci', 'tag:web']),
+              machine('c', ['tag:web']),
+              machine('d', ['tag:ci'], online: false),
+            ])
+            ..otherPhones = const [
+              Phone(id: 'p1', name: 'Pixel', online: true, tags: ['tag:web']),
+            ];
     await pumpApp(tester, core);
     await openFiles(tester);
     await tester.tap(find.text('Send files'));
@@ -535,7 +539,15 @@ void main() {
     await tester.tap(find.text('Choose files'));
     await settle(tester);
     expect(find.text('Choose a machine'), findsOneWidget);
+    expect(find.text('Add all 4'), findsOneWidget);
+
+    // An app is in its tags like a machine.
+    await tester.tap(find.widgetWithText(FilterChip, 'web'));
+    await settle(tester);
+    expect(find.text('Pixel'), findsOneWidget);
     expect(find.text('Add all 3'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilterChip, 'web'));
+    await settle(tester);
 
     // Two tags are the machines with both; one is every machine with it, the offline one not counted.
     await tester.tap(find.widgetWithText(FilterChip, 'ci'));

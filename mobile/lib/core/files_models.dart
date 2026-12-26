@@ -10,6 +10,7 @@ class Phone {
     required this.name,
     this.online = false,
     this.lastSeenAt,
+    this.tags = const [],
   });
 
   factory Phone.fromJson(Json j) => Phone(
@@ -17,10 +18,12 @@ class Phone {
     name: asText(j['name']) ?? '',
     online: j['online'] == true,
     lastSeenAt: DateTime.tryParse(asText(j['lastSeenAt']) ?? ''),
+    tags: asTags(j['tags']),
   );
 
   final String id;
   final String name;
+  final List<String> tags;
 
   /// Paperboat is open on it.
   final bool online;

@@ -17,6 +17,11 @@ int asInt(Object? value, [int fallback = 0]) =>
 String? asText(Object? value) =>
     value is String && value.isNotEmpty ? value : null;
 
+List<String> asTags(Object? value) => [
+  for (final t in value is List ? value : const [])
+    if (t is String && t.isNotEmpty) t,
+];
+
 T _named<T extends Enum>(List<T> values, Object? name, T fallback) {
   for (final v in values) {
     if (v.name == name) return v;
@@ -266,10 +271,7 @@ class Machine {
     version: asText(j['version']),
     workspaceRoot: asText(j['workspaceRoot']),
     enrolledAt: DateTime.tryParse(asText(j['enrolledAt']) ?? ''),
-    tags: [
-      for (final t in j['tags'] is List ? j['tags'] as List : const [])
-        if (t is String && t.isNotEmpty) t,
-    ],
+    tags: asTags(j['tags']),
     phone: j['phone'] is Map ? PhoneInfo.fromJson(asJson(j['phone'])) : null,
   );
 
