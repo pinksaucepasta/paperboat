@@ -23,7 +23,7 @@ export function TunnelsList({
   onMachine?: boolean
 }) {
   const operate = useCan("operate")
-  const list = useCursorList<Data<"/v1/admin/tunnels">>("/v1/admin/tunnels", filters)
+  const list = useCursorList<Data<"/v1/admin/tunnels">>("/v1/admin/tunnels", filters, { refetchMs: 30_000 })
   return (
     <CursorTable
       what="tunnels"

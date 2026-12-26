@@ -113,6 +113,12 @@ function billingPath(workspace: Workspace) {
 
 export const billingKey = queryKeys.billing
 
+/** Whether Checkout confirmation is still waiting for the workspace's plan (or for a grant to be replaced). */
+export const isCheckoutPending = (
+  since: number | null,
+  billing: Pick<BillingWorkspace, "product_code" | "granted"> | undefined,
+) => since !== null && (!billing?.product_code || Boolean(billing.granted))
+
 /** The workspace's plan and its hosted relay + edge allowance for the current period. */
 export const billingQuery = (workspace: Workspace | undefined) =>
   queryOptions({

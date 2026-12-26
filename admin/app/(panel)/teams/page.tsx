@@ -43,7 +43,7 @@ export default function TeamsPage() {
   const [creating, setCreating] = useState(false)
   const [typed, setQ, q] = useUrlSearch("q")
   const [state, setState] = useUrlParam("state")
-  const list = useCursorList<Data<"/v1/admin/teams">>("/v1/admin/teams", { q, state })
+  const list = useCursorList<Data<"/v1/admin/teams">>("/v1/admin/teams", { q, state }, { refetchMs: 60_000 })
   return (
     <Page title="Teams">
       <div className="flex flex-col gap-3">

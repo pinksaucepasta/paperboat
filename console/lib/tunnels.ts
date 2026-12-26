@@ -113,22 +113,49 @@ export const tunnelQuery = (id: string) =>
     refetchInterval: tunnelPoll(10_000),
   })
 
+/** Stopped, expired, owner lost (`owner_disconnected` is terminal), past its deadline, or the server says its lease ended. */
+export const ended = ({ lease, expires_at }: TemporaryTunnel, now: number) =>
+  lease.endpoint_state === "ended" ||
+  lease.state === "expired" ||
+  lease.state === "stopped" ||
+  lease.state === "owner_disconnected" ||
+  Date.parse(expires_at ?? lease.deadline) < now
+
+/** Whether a lasting tunnel's summary says it has ended or lost its machine. */
+export const isTunnelEnded = (tunnel: Pick<Tunnel, "summary_code">) =>
+  ["stopped", "expired", "tunnel_expired", "owner_disconnected"].includes(tunnel.summary_code)
+
 /** Whether a temporary tunnel's address routes: ready, or ready while its app does not answer yet. */
 export const isRouting = ({ lease }: TemporaryTunnel) => lease.state === "ready" || lease.state === "origin_unavailable"
 
 /**
  * How often to re-read a tunnel: closely while its address moves, which settles within seconds, and `false` once a
- * temporary one ended (expired, stopped) and, with `untilReady`, once it is ready. A page that is not shown never
- * polls: the query client leaves refetchIntervalInBackground off.
+ * temporary one ended (stopped, expired, owner lost, past its deadline) and, with `untilReady`, once it is ready.
+ * Waiting on an unreachable app slows to 3 s so starting it clears the warning without reloading. A page that is not
+ * shown never polls: the query client leaves refetchIntervalInBackground off.
  */
 export function tunnelPoll(ms: number, untilReady = false) {
   return (query: { state: { data?: Tunnel } }) => {
     const tunnel = query.state.data
     if (tunnel?.address_change?.state === "moving") return 3_000
     if (!tunnel || !isTemporary(tunnel)) return ms
-    const settled = ["expired", "stopped"].includes(tunnel.lease.state) || (untilReady && isRouting(tunnel))
-    return settled ? false : ms
+    const settled = ended(tunnel, Date.now()) || (untilReady && tunnel.lease.state === "ready")
+    if (settled) return false
+    return untilReady && tunnel.lease.state === "origin_unavailable" ? Math.max(ms, 3_000) : ms
   }
+}
+
+/**
+ * How often the new-tunnel dialog re-reads a lasting tunnel: 1 s while connecting or waiting for a node address, 3 s
+ * while waiting for the app on the port, 10 s once live (so stopping/pausing updates the dialog), and `false` once ended
+ * or waiting on a custom domain.
+ */
+export function connectingPoll(tunnel: Tunnel | undefined): number | false {
+  if (!tunnel) return 1_000
+  if (["pending", "route_unavailable", "address_pending", "connecting"].includes(tunnel.summary_code)) return 1_000
+  if (["origin_unreachable", "origin_unavailable"].includes(tunnel.summary_code)) return 3_000
+  if (isTunnelEnded(tunnel) || tunnel.summary_code === "custom_domain_required") return false
+  return 10_000
 }
 
 export const tunnelHealthQuery = (id: string) =>

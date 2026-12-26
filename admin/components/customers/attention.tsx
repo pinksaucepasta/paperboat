@@ -47,6 +47,7 @@ export function CustomerAttention({
     billing
       ? `/v1/admin/billing/workspace-operations?state=uncertain&limit=20&workspace=${encodeURIComponent(`${scope}:${id}`)}`
       : null,
+    60_000,
   ).data?.operations
   const stripe = stripeUrl(c.billing?.provider_customer_id)
   const over = entitlements?.limits.filter((l) => l.limit !== null && l.used > l.limit) ?? []

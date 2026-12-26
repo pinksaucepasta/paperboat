@@ -5,6 +5,7 @@ import {
   detailLines,
   exportHref,
   flowParams,
+  logPoll,
   pathText,
   rangeWindow,
   readLogFilters,
@@ -157,4 +158,11 @@ test("an agent's details leave out its ids and what the event already says", () 
   const details = { client_id: "client_1", client_name: "Codex", tool: "tunnel_list", source: "hosted" }
   expect(detailLines({ action: "agent.tool_called", details })).toEqual([["Source", "hosted"]])
   expect(detailLines({ action: "tunnel.created", details: { client_id: "x" } })).toEqual([["Client id", "x"]])
+})
+
+test("logs refresh only on the first page and pause while paging or reading a row", () => {
+  expect(logPoll(undefined)).toBe(15_000)
+  expect(logPoll(1)).toBe(15_000)
+  expect(logPoll(2)).toBe(false)
+  expect(logPoll(1, true)).toBe(false)
 })

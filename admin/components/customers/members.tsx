@@ -12,6 +12,8 @@ import { useCursorList } from "@/lib/paging"
 export function MembersList({ team }: { team: string }) {
   const list = useCursorList<Data<"/v1/admin/teams/{team_id}/members">>(
     `/v1/admin/teams/${encodeURIComponent(team)}/members`,
+    {},
+    { refetchMs: 60_000 },
   )
   return (
     <CursorTable

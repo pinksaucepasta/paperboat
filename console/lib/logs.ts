@@ -110,6 +110,10 @@ export function exportHref(scope: LogScope, format: "csv" | "jsonl") {
   return `/api/v1/${network ? "flows" : "activity"}/export?${params}`
 }
 
+/** Refresh only while on the first page and no row drawer is open, so rows never shift under someone reading. */
+export const logPoll = (pages: number | undefined, readingRow = false) =>
+  readingRow || (pages ?? 0) > 1 ? false : 15_000
+
 export const activityQuery = (scope: LogScope) =>
   infiniteQueryOptions({
     queryKey: queryKeys.activity(activityParams(scope).toString()),
@@ -121,6 +125,8 @@ export const activityQuery = (scope: LogScope) =>
     },
     initialPageParam: "",
     getNextPageParam: (page) => page.next_cursor || undefined,
+    refetchInterval: (query) => logPoll(query.state.data?.pages.length),
+    refetchOnWindowFocus: (query) => (query.state.data?.pages.length ?? 0) <= 1,
     retry: 1,
   })
 
@@ -135,6 +141,8 @@ export const flowsQuery = (scope: LogScope) =>
     },
     initialPageParam: "",
     getNextPageParam: (page) => page.next_cursor || undefined,
+    refetchInterval: (query) => logPoll(query.state.data?.pages.length),
+    refetchOnWindowFocus: (query) => (query.state.data?.pages.length ?? 0) <= 1,
     retry: 1,
   })
 

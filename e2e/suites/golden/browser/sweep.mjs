@@ -88,7 +88,7 @@ export const POLLS = [
   poll("domains", 5, "lib/workspace-domains.ts", ["/network/domains", "/tunnels/[id]"]), // 60 s unless one is settling
   poll("config-sync/status", 15, "lib/config-sync.ts", ["/config", "/machines/<machine>/config"], 2), // machines that sync + conflicts
   poll("config-sync/status", 60, "components/config/config-sync.tsx", ["/config"]), // machines that don't sync
-  poll("services", 2, "lib/services.ts", []), // only while a published host's ports are checked, as the next one
+  poll("services", 2, "lib/services.ts", ["/", "/machines/<machine>/services"]), // 15 s idle, 2 s while checking/waking
   poll("services/:id/hosts", 2, "lib/services.ts", []),
   poll("machines/:id/discovered", 2, "lib/services.ts", []), // only while a scan runs
   poll("machines/:id/inbox", 30, "lib/files.ts", ["/files", "/machines/<machine>/files"]),
@@ -101,6 +101,11 @@ export const POLLS = [
   poll("mcp-clients", 3, "components/access/agent-connect.tsx", []), // the dialog that connects an agent, until it is there
   poll("billing/workspaces/personal", 2, "components/billing/billing-page.tsx", []), // /billing?checkout=done, 60 s
   poll("workspaces", 2, "components/team/team-page.tsx", []), // /team?created=, 60 s
+  poll("activity", 15, "lib/logs.ts", ["/logs", "/machines/<machine>/logs"]),
+  poll("flows", 15, "lib/logs.ts", ["/logs", "/machines/<machine>/logs"]),
+  poll("teams/:id/audit-streams", 15, "lib/audit-streams.ts", ["/logs"]),
+  poll("teams/:id/recordings", 3, "lib/recordings.ts", ["/terminals", "/machines/<machine>/terminals", "/machines/<machine>/recordings"]), // 15 s idle, 3 s while recording
+  poll("announcements", 300, "lib/announcements.ts", "all"),
   poll("inspector/credentials/:id/renew", 15, "lib/inspector/channel.ts", ["/tunnels/[id]/inspect"]),
 ]
 // timers that make no HTTP request; request-files.tsx asks the sender's machine over the page's encrypted channel

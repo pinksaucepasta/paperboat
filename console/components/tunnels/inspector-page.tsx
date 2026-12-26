@@ -8,6 +8,7 @@ import { captureMatcher, type ReplayEdit } from "@/lib/inspector/capture"
 import { pageFailure, useInspectorChannel, type ChannelPhase, type InspectorScope } from "@/lib/inspector/channel"
 import { useCaptureFeed, type Capture, type OpenRequest } from "@/lib/inspector/feed"
 import {
+  ended,
   hostOf,
   isRouting,
   isTemporary,
@@ -26,7 +27,6 @@ import { DangerButton } from "@/components/danger-button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
-import { ended } from "@/components/tunnels/tunnel-status"
 import { routeHost } from "@/components/tunnels/tunnel-hostnames"
 import { useNow } from "@/lib/use-now"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
