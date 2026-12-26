@@ -109,7 +109,8 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
                 >
                   {eventPhrase(event)}
                 </button>
-                <Target target={event.target} />
+                {/* What someone did to their own account needs no name: it is theirs. */}
+                {event.target?.id !== event.actor.id && <Target target={event.target} />}
                 {place.personal && actor(event) && actor(event) !== "Paperboat" && (
                   <span className="shrink-0 text-muted-foreground">by {actor(event)}</span>
                 )}
