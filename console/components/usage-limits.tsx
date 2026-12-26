@@ -1,12 +1,13 @@
 "use client"
 
+import type { ComponentType } from "react"
 import {
   AppleLogoIcon,
   CaretDownIcon,
   CaretRightIcon,
   LinuxLogoIcon,
   WindowsLogoIcon,
-  type Icon,
+  type IconProps,
 } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useFeatures } from "@/lib/features"
@@ -101,7 +102,7 @@ export function UsageLimits() {
   )
 }
 
-const systems: { key: keyof typeof filterKeys.os.options; icon: Icon }[] = [
+const systems: { key: keyof typeof filterKeys.os.options; icon: ComponentType<IconProps> }[] = [
   { key: "linux", icon: LinuxLogoIcon },
   { key: "macos", icon: AppleLogoIcon },
   { key: "windows", icon: WindowsLogoIcon },
