@@ -81,7 +81,7 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 		installation.Sign(req, id, keys[id], body)
 		return req, body
 	}
-	full := installation.Report{Version: "2026.12.30", MemoryBytes: 8 << 30, MemoryUsedBytes: 1 << 30, Disks: []installation.Disk{{Path: "/", UsedBytes: 95, Bytes: 100}}}
+	full := installation.Report{Version: "2026.12.30.1", MemoryBytes: 8 << 30, MemoryUsedBytes: 1 << 30, Disks: []installation.Disk{{Path: "/", UsedBytes: 95, Bytes: 100}}}
 
 	// The signature is the only credential: an unknown machine, another key and a repeated report are refused.
 	req, body := request(machine, full)
@@ -96,12 +96,12 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 	if _, err := service.Report(ctx, req, body); !errors.Is(err, installation.ErrSignature) {
 		t.Fatalf("unknown machine: %v", err)
 	}
-	req, body = request(watcher, installation.Report{Version: "2026.12.30"})
+	req, body = request(watcher, installation.Report{Version: "2026.12.30.1"})
 	installation.Sign(req, watcher, keys[machine], body)
 	if _, err := service.Report(ctx, req, body); !errors.Is(err, installation.ErrSignature) {
 		t.Fatalf("another machine's key: %v", err)
 	}
-	req, body = request(watcher, installation.Report{Version: "2026.12.30"})
+	req, body = request(watcher, installation.Report{Version: "2026.12.30.1"})
 	answer, err := service.Report(ctx, req, body)
 	if err != nil || answer.Watch == nil || answer.Watch.Mail.Password != "not-a-real-password" || !slices.Contains(answer.Watch.To, address) {
 		t.Fatalf("watcher: %+v %v", answer.Watch, err)
@@ -109,12 +109,12 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 	// Without a mail server the watcher is told that, not left with nothing to go by.
 	execute(`UPDATE paperboat.installation_machines SET report_signed_at=NULL WHERE machine_id=$1`, watcher)
 	service.Mail.SMTPHost = ""
-	req, body = request(watcher, installation.Report{Version: "2026.12.30"})
+	req, body = request(watcher, installation.Report{Version: "2026.12.30.1"})
 	if answer, err = service.Report(ctx, req, body); err != nil || answer.Watch == nil || answer.Watch.Mail.Host != "" {
 		t.Fatalf("watcher without mail: %+v %v", answer.Watch, err)
 	}
 	service.Mail.SMTPHost = "smtp.example.test"
-	req, body = request(watcher, installation.Report{Version: "2026.12.30", Disks: []installation.Disk{{Path: "/", UsedBytes: 2, Bytes: 1}}})
+	req, body = request(watcher, installation.Report{Version: "2026.12.30.1", Disks: []installation.Disk{{Path: "/", UsedBytes: 2, Bytes: 1}}})
 	if _, err := service.Report(ctx, req, body); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("an impossible disk: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 			execute(`UPDATE paperboat.installation_machines SET node_public_key=public_key WHERE machine_id=$1`, watcher)
 		}
 		execute(`UPDATE paperboat.installation_machines SET report_signed_at=NULL WHERE machine_id=$1`, watcher)
-		req, body = request(watcher, installation.Report{Version: "2026.12.30", Address: step.says})
+		req, body = request(watcher, installation.Report{Version: "2026.12.30.1", Address: step.says})
 		if _, err := service.Report(ctx, req, body); err != nil {
 			t.Fatal(err)
 		}
@@ -134,7 +134,7 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 			t.Fatalf("said %s, stored %s: %v", step.says, stored, err)
 		}
 	}
-	req, body = request(watcher, installation.Report{Version: "2026.12.30", Address: "a b/c"})
+	req, body = request(watcher, installation.Report{Version: "2026.12.30.1", Address: "a b/c"})
 	if _, err := service.Report(ctx, req, body); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("an impossible address: %v", err)
 	}
@@ -189,7 +189,7 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	i := slices.IndexFunc(servers.Machines, func(m MainServer) bool { return m.ID == machine })
-	if i < 0 || servers.Machines[i].Problems != 1 || servers.Machines[i].Silent || servers.Machines[i].Version != "2026.12.30" || len(servers.Machines[i].Disks) != 1 {
+	if i < 0 || servers.Machines[i].Problems != 1 || servers.Machines[i].Silent || servers.Machines[i].Version != "2026.12.30.1" || len(servers.Machines[i].Disks) != 1 {
 		t.Fatalf("main servers: %+v", servers.Machines)
 	}
 	if len(servers.Elsewhere) != 0 {
@@ -243,13 +243,13 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 		execute(`DELETE FROM paperboat.installation_update_reports WHERE machine_id=$1`, machine)
 		execute(`DELETE FROM paperboat.installation_settings WHERE name='updates'`)
 	})
-	service.Version = "2026.12.30"
-	execute(`INSERT INTO paperboat.installation_update_reports(machine_id,version,checked_at,server) VALUES($1,'2026.12.30',$2,'{"available":"2027.01.06"}')`, machine, at)
+	service.Version = "2026.12.30.1"
+	execute(`INSERT INTO paperboat.installation_update_reports(machine_id,version,checked_at,server) VALUES($1,'2026.12.30.1',$2,'{"available":"2027.01.06.1"}')`, machine, at)
 	mailsBefore := mails()
 	check()
 	list, err = service.List(ctx)
 	if err != nil || !slices.ContainsFunc(list.Open, func(e Entry) bool {
-		return e.Title == "Version 2027.01.06 is available" && e.Level == Later && e.Link == "/settings?tab=updates"
+		return e.Title == "Version 2027.01.06.1 is available" && e.Level == Later && e.Link == "/settings?tab=updates"
 	}) {
 		t.Fatalf("update notice missing when automatic updates are off: %+v %v", list.Open, err)
 	}
@@ -259,14 +259,14 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 	execute(`INSERT INTO paperboat.installation_settings(name,value,updated_by) VALUES('updates','{"automatic":true,"hour":3}',$1) ON CONFLICT(name) DO UPDATE SET value=excluded.value`, operator)
 	check()
 	list, err = service.List(ctx)
-	if err != nil || slices.ContainsFunc(list.Open, func(e Entry) bool { return e.Title == "Version 2027.01.06 is available" }) {
+	if err != nil || slices.ContainsFunc(list.Open, func(e Entry) bool { return e.Title == "Version 2027.01.06.1 is available" }) {
 		t.Fatalf("update notice stayed open with automatic updates on: %+v %v", list.Open, err)
 	}
 	execute(`UPDATE paperboat.installation_settings SET value='{"automatic":false,"hour":3}' WHERE name='updates'`)
-	service.Version = "2027.01.06"
+	service.Version = "2027.01.06.1"
 	check()
 	list, err = service.List(ctx)
-	if err != nil || slices.ContainsFunc(list.Open, func(e Entry) bool { return e.Title == "Version 2027.01.06 is available" }) {
+	if err != nil || slices.ContainsFunc(list.Open, func(e Entry) bool { return e.Title == "Version 2027.01.06.1 is available" }) {
 		t.Fatalf("update notice stayed open after installing the version: %+v %v", list.Open, err)
 	}
 }

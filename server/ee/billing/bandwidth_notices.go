@@ -87,8 +87,8 @@ FROM paperboat.users u WHERE u.id=$1 AND u.status='active'`
 		query = `SELECT u.id,u.primary_email,coalesce(nullif(t.display_name,''),t.team_id),u.email_verified,
  team_role_allows(CASE WHEN t.owner_account=u.id THEN 'owner' ELSE m.role END,'billing.manage')
 FROM paperboat.teams t
-JOIN (SELECT account_id FROM paperboat.team_member_ids_with_permission($1,'settings.manage')
-      UNION SELECT account_id FROM paperboat.team_member_ids_with_permission($1,'billing.manage')) recipients ON true
+JOIN (SELECT recipient.account_id FROM paperboat.team_member_ids_with_permission($1,'settings.manage') recipient(account_id)
+      UNION SELECT recipient.account_id FROM paperboat.team_member_ids_with_permission($1,'billing.manage') recipient(account_id)) recipients ON true
 JOIN paperboat.users u ON u.id=recipients.account_id AND u.status='active'
 LEFT JOIN paperboat.team_members m ON m.team_id=t.team_id AND m.account_id=u.id AND m.active
 WHERE t.team_id=$1 AND t.deleted_at IS NULL ORDER BY u.id`

@@ -95,7 +95,7 @@ func TestTeamMemberIDsWithPermissionOnPostgres(t *testing.T) {
 
 	recipients := func(permission string) []string {
 		t.Helper()
-		rows, err := store.SQL().QueryContext(ctx, `SELECT account_id FROM paperboat.team_member_ids_with_permission($1,$2) ORDER BY 1`, team, permission)
+		rows, err := store.SQL().QueryContext(ctx, `SELECT recipient.account_id FROM paperboat.team_member_ids_with_permission($1,$2) recipient(account_id) ORDER BY 1`, team, permission)
 		if err != nil {
 			t.Fatal(err)
 		}

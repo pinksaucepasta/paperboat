@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 // Edge abuse plan 3.6.3: an operator takes one hostname down and restores it with revision checks;
@@ -111,7 +112,7 @@ func TestPublicationBlockMailsActiveTeamCreatorAndAdminsOnce(t *testing.T) {
 	actor := "operator_" + uuid.NewString()
 	team, host := "block-team-"+x, "block-team-"+x+".example.test"
 	creator, owner, admin, billing, member, suspended, removed := "block_creator_"+x, "block_owner_"+x, "block_admin_"+x, "block_billing_"+x, "block_member_"+x, "block_suspended_"+x, "block_removed_"+x
-	endpoint, machine := "end_"+x, "machine_"+x
+	endpoint, machine, tunnel := "end_"+x, "machine_"+x, "tunnel_"+x
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
@@ -135,7 +136,8 @@ func TestPublicationBlockMailsActiveTeamCreatorAndAdminsOnce(t *testing.T) {
 		exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,$3,$4)`, team, membership.account, membership.role, membership.active)
 	}
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root) VALUES($1,$2,$3,'linux','amd64','/workspace')`, machine, creator, "env_"+x)
-	exec(`INSERT INTO paperboat.endpoints(id,kind,account_id,owner_team_id,agent_machine_id,access_mode,lifetime) VALUES($1,'tunnel',$2,$3,$4,'public','persistent')`, endpoint, creator, team, machine)
+	exec(`INSERT INTO paperboat.tunnels(id,account_id,owner_team_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$3,'blocked','public',$4,$5,$6,$2)`, tunnel, creator, team, testutil.EndpointID(tunnel), "https://"+testutil.EndpointLabel(testutil.EndpointID(tunnel))+".example.test", machine)
+	exec(`INSERT INTO paperboat.endpoints(id,kind,account_id,owner_team_id,agent_machine_id,access_mode,lifetime,tunnel_id) VALUES($1,'tunnel',$2,$3,$4,'public','persistent',$5)`, endpoint, creator, team, machine, tunnel)
 	exec(`INSERT INTO paperboat.endpoint_routes(id,endpoint_id,hostname,protocol) VALUES('route_'||$1,$2,$3,'http')`, x, endpoint, host)
 	t.Cleanup(func() {
 		bg := context.Background()
@@ -149,6 +151,7 @@ func TestPublicationBlockMailsActiveTeamCreatorAndAdminsOnce(t *testing.T) {
 			{`DELETE FROM paperboat.publication_blocks WHERE hostname=$1`, []any{host}},
 			{`DELETE FROM paperboat.endpoint_routes WHERE endpoint_id=$1`, []any{endpoint}},
 			{`DELETE FROM paperboat.endpoints WHERE id=$1`, []any{endpoint}},
+			{`DELETE FROM paperboat.tunnels WHERE id=$1`, []any{tunnel}},
 			{`DELETE FROM paperboat.user_machines WHERE id=$1`, []any{machine}},
 			{`DELETE FROM paperboat.team_members WHERE team_id=$1`, []any{team}},
 			{`DELETE FROM paperboat.teams WHERE team_id=$1`, []any{team}},
