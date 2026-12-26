@@ -203,6 +203,7 @@ func (e *e2eCore) openPrivateAsOwner(ownerAPI e2eAPI, endpoint, marker string) e
 		if err != nil {
 			return backoffStop{err}
 		}
+		request.Header.Set("Sec-Fetch-Site", "none")
 		request.Header.Set("Sec-Fetch-Mode", "navigate")
 		request.Header.Set("Sec-Fetch-Dest", "document")
 		response, err := client.Do(request)
