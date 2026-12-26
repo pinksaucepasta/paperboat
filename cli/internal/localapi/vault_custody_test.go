@@ -141,21 +141,15 @@ func TestVaultCustodyAuthenticatedSocketSequentialClientsAndLockFence(t *testing
 		t.Fatal("fresh daemon contained custody")
 	}
 	begin := mustCustody(t, first, VaultCustodyRequest{Reference: ref, Operation: "begin", SessionID: request.SessionID})
-	saved := mustCustody(t, first, VaultCustodyRequest{Reference: ref, Operation: "put", SessionID: request.SessionID, Generation: begin.Generation, Lease: begin.Lease, Value: raw, Unlock: true})
-	if saved.ExpiresAt.IsZero() || saved.ExpiresAt.After(time.Now().Add(VaultCustodyLifetime)) {
-		t.Fatal("unlock did not establish bounded lifetime")
-	}
+	mustCustody(t, first, VaultCustodyRequest{Reference: ref, Operation: "put", SessionID: request.SessionID, Generation: begin.Generation, Lease: begin.Lease, Value: raw, Unlock: true})
 	mustCustody(t, first, VaultCustodyRequest{Reference: ref, Operation: "end", SessionID: request.SessionID, Lease: begin.Lease})
 	read := mustCustody(t, second, request)
 	record := decodedCustody(t, read.Value)
 	defer record.Clear()
-	if len(record.Payload) == 0 || record.Pending == nil || len(record.Pending.Payload) == 0 || read.Lease != "" || !read.ExpiresAt.Equal(saved.ExpiresAt) {
+	if len(record.Payload) == 0 || record.Pending == nil || len(record.Pending.Payload) == 0 || read.Lease != "" {
 		t.Fatal("second client did not receive same unlocked custody")
 	}
-	edit := mustCustody(t, second, VaultCustodyRequest{Reference: ref, Operation: "put", SessionID: request.SessionID, Generation: read.Generation, Value: raw})
-	if !edit.ExpiresAt.Equal(saved.ExpiresAt) {
-		t.Fatal("ordinary save extended unlock lifetime")
-	}
+	mustCustody(t, second, VaultCustodyRequest{Reference: ref, Operation: "put", SessionID: request.SessionID, Generation: read.Generation, Value: raw})
 	stale := VaultCustodyRequest{Reference: ref, Operation: "put", SessionID: request.SessionID, Generation: read.Generation, Value: raw}
 	if _, err := first.VaultCustody(context.Background(), stale); !errors.Is(err, ErrVaultCustodyStale) {
 		t.Fatalf("old generation error=%v", err)
@@ -170,7 +164,7 @@ func TestVaultCustodyAuthenticatedSocketSequentialClientsAndLockFence(t *testing
 	lockedRead := mustCustody(t, first, request)
 	lockedRecord := decodedCustody(t, lockedRead.Value)
 	defer lockedRecord.Clear()
-	if len(lockedRecord.Payload) != 0 || len(lockedRecord.Pending.Payload) != 0 || lockedRecord.Operation == nil || len(lockedRecord.Envelope) == 0 || len(lockedRecord.Pending.Envelope) == 0 || lockedRead.Generation != locked.Generation || !lockedRead.ExpiresAt.IsZero() {
+	if len(lockedRecord.Payload) != 0 || len(lockedRecord.Pending.Payload) != 0 || lockedRecord.Operation == nil || len(lockedRecord.Envelope) == 0 || len(lockedRecord.Pending.Envelope) == 0 || lockedRead.Generation != locked.Generation {
 		t.Fatal("lock did not retain only encrypted/reconciliation state")
 	}
 	stale.Generation = lockedRead.Generation
@@ -196,9 +190,9 @@ func TestVaultCustodyAuthenticatedSocketSequentialClientsAndLockFence(t *testing
 		t.Fatal("old session changed current session custody")
 	}
 }
-func TestVaultCustodyTimerErasesKeysAndShutdownDropsAllState(t *testing.T) {
+func TestVaultCustodyLockErasesKeysAndShutdownDropsAllState(t *testing.T) {
 	ref, raw := vaultCustodyFixture(t)
-	store := newVaultCustodyStore(40*time.Millisecond, time.Second)
+	store := newVaultCustodyStore(40 * time.Millisecond)
 	defer store.Close()
 	request := VaultCustodyRequest{Reference: ref, Operation: "get", SessionID: "session_1"}
 	initial, err := store.Handle(context.Background(), request)
@@ -213,25 +207,25 @@ func TestVaultCustodyTimerErasesKeysAndShutdownDropsAllState(t *testing.T) {
 	entry := store.entries[ref]
 	heldPayload, heldPending := entry.record.Payload, entry.record.Pending.Payload
 	store.mu.Unlock()
-	deadline := time.Now().Add(time.Second)
-	for {
-		store.mu.Lock()
-		erased := len(entry.record.Payload) == 0 && len(entry.record.Pending.Payload) == 0 && entry.generation > unlocked.Generation
-		zeroed := bytes.Equal(heldPayload, make([]byte, len(heldPayload))) && bytes.Equal(heldPending, make([]byte, len(heldPending)))
-		store.mu.Unlock()
-		if erased {
-			if !zeroed {
-				t.Fatal("timer detached keys without zeroing owned buffers")
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("keys did not expire without a client request")
-		}
-		time.Sleep(time.Millisecond)
+	// An abandoned edit ends by itself, and the keys stay: only a lock, a sign-out or the end of the daemon takes them.
+	if _, err := store.Handle(context.Background(), VaultCustodyRequest{Reference: ref, Operation: "begin", SessionID: request.SessionID}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	store.mu.Lock()
+	held, lease := len(entry.record.Payload) > 0 && entry.open, entry.lease
+	store.mu.Unlock()
+	if !held || lease != "" {
+		t.Fatalf("after an abandoned edit: unlocked %v, lease %v", held, lease != "")
+	}
+	if _, err := store.Handle(context.Background(), VaultCustodyRequest{Reference: ref, Operation: "lock", SessionID: request.SessionID}); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(heldPayload, make([]byte, len(heldPayload))) || !bytes.Equal(heldPending, make([]byte, len(heldPending))) {
+		t.Fatal("the lock detached keys without zeroing owned buffers")
 	}
 	if _, err := store.Handle(context.Background(), VaultCustodyRequest{Reference: ref, Operation: "put", SessionID: request.SessionID, Generation: unlocked.Generation, Value: raw}); !errors.Is(err, ErrVaultCustodyStale) {
-		t.Fatal("save crossed timer expiry")
+		t.Fatal("save crossed the lock")
 	}
 	current, err := store.Handle(context.Background(), request)
 	if err != nil {
@@ -239,7 +233,7 @@ func TestVaultCustodyTimerErasesKeysAndShutdownDropsAllState(t *testing.T) {
 	}
 	clear(current.Value)
 	if _, err := store.Handle(context.Background(), VaultCustodyRequest{Reference: ref, Operation: "put", SessionID: request.SessionID, Generation: current.Generation, Value: raw}); !errors.Is(err, ErrVaultCustodyStale) {
-		t.Fatal("ordinary current-generation save resurrected expired keys")
+		t.Fatal("ordinary current-generation save resurrected locked keys")
 	}
 	if _, err := store.Handle(context.Background(), VaultCustodyRequest{Reference: ref, Operation: "put", SessionID: request.SessionID, Generation: current.Generation, Value: raw, Unlock: true}); err != nil {
 		t.Fatal(err)
@@ -311,7 +305,7 @@ func TestVaultCustodyCarriesTheNewKeyOfALargeTeam(t *testing.T) {
 }
 
 func TestVaultCustodyLeaseRenewal(t *testing.T) {
-	store := newVaultCustodyStore(time.Hour, time.Hour)
+	store := newVaultCustodyStore(time.Hour)
 	defer store.Close()
 	request := VaultCustodyRequest{Reference: vaultCustodyReferencePrefix + strings.Repeat("a", 32), Operation: "begin", SessionID: "session_1"}
 	begin, err := store.Handle(context.Background(), request)
@@ -339,7 +333,7 @@ func TestVaultCustodyLeaseRenewal(t *testing.T) {
 	}
 }
 func TestVaultCustodyLeaseCancellationExpiryAndBounds(t *testing.T) {
-	store := newVaultCustodyStore(time.Second, 40*time.Millisecond)
+	store := newVaultCustodyStore(40 * time.Millisecond)
 	defer store.Close()
 	ref := vaultCustodyReferencePrefix + strings.Repeat("a", 32)
 	begin, err := store.Handle(context.Background(), VaultCustodyRequest{Reference: ref, Operation: "begin", SessionID: "session_1"})
@@ -382,8 +376,8 @@ func TestVaultCustodyLeaseCancellationExpiryAndBounds(t *testing.T) {
 
 // Only unlocked vaults use up the room: the fifth vault gets the room of the one locked longest, whose keys and record are
 // wiped and never come back.
-func TestVaultCustodyExpiredVaultsMakeRoom(t *testing.T) {
-	store := newVaultCustodyStore(time.Hour, time.Hour)
+func TestVaultCustodyLockedVaultsMakeRoom(t *testing.T) {
+	store := newVaultCustodyStore(time.Hour)
 	defer store.Close()
 	handle := func(request VaultCustodyRequest) (VaultCustodyResponse, error) {
 		request.SessionID = "session_1"
@@ -417,8 +411,7 @@ func TestVaultCustodyExpiredVaultsMakeRoom(t *testing.T) {
 	store.mu.Lock()
 	payload, envelope := store.entries[refs[0]].record.Payload, store.entries[refs[0]].record.Envelope
 	for _, ref := range refs[:last] {
-		store.entries[ref].expires = time.Now()
-		store.expireLocked(time.Now())
+		store.lockEntryLocked(store.entries[ref])
 		time.Sleep(20 * time.Millisecond) // Windows' clock moves in steps
 	}
 	store.mu.Unlock()
@@ -470,7 +463,7 @@ func TestVaultCustodyHandoffMovesCustodyToReplacementDaemon(t *testing.T) {
 	oldStore, newStore := NewVaultCustodyStore(), NewVaultCustodyStore()
 	old, replacement := startVaultCustodySocket(t, oldStore), startVaultCustodySocket(t, newStore)
 	begin := mustCustody(t, old, VaultCustodyRequest{Reference: ref, Operation: "begin", SessionID: "session_1"})
-	saved := mustCustody(t, old, VaultCustodyRequest{Reference: ref, Operation: "put", SessionID: "session_1", Generation: begin.Generation, Lease: begin.Lease, Value: raw, Unlock: true})
+	mustCustody(t, old, VaultCustodyRequest{Reference: ref, Operation: "put", SessionID: "session_1", Generation: begin.Generation, Lease: begin.Lease, Value: raw, Unlock: true})
 	mustCustody(t, old, VaultCustodyRequest{Reference: ref, Operation: "end", SessionID: "session_1", Lease: begin.Lease})
 	oldOwner, err := NewOwnerClient(old.socket, time.Second, os.Geteuid())
 	if err != nil {
@@ -496,8 +489,8 @@ func TestVaultCustodyHandoffMovesCustodyToReplacementDaemon(t *testing.T) {
 	read := mustCustody(t, replacement, VaultCustodyRequest{Reference: ref, Operation: "get", SessionID: "session_1"})
 	record := decodedCustody(t, read.Value)
 	defer record.Clear()
-	if len(record.Payload) == 0 || !read.ExpiresAt.Equal(saved.ExpiresAt) {
-		t.Fatal("replacement daemon did not receive the unlocked custody with its expiry")
+	if len(record.Payload) == 0 {
+		t.Fatal("replacement daemon did not receive the unlocked custody")
 	}
 	if _, err := newOwner.VaultCustodyHandoff(context.Background(), handoff); !errors.Is(err, ErrVaultCustodyStale) {
 		t.Fatalf("second import err=%v", err)

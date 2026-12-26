@@ -39,7 +39,12 @@ Recovery needs a normal sign-in and cannot grant team membership or restore a re
 
 Unlocked keys are kept in Secret Service on Linux and with DPAPI on Windows. On macOS the Keychain holds a small
 wrapping key, and an owner-only file holds the encrypted record. Where no credential store is available, the daemon
-holds the keys in memory for 15 minutes and never writes them to disk.
+holds the keys in memory until `pb env lock`, a sign-out or a restart, and never writes them to disk.
+
+In a browser the opened keys are held by a worker, and sealed with a non-extractable key of that browser so that a page
+load does not ask for the password again. Locking, signing out or an ended session removes them. Someone who controls
+the browser profile of a signed-in person can use an unlocked vault; "Lock automatically" on the Account page limits how
+long.
 
 A machine receives a key for each scope it is authorized for (the person's values, its own, a team's), sealed to its
 own key with the hybrid of ML-KEM-768 and X25519 (`shared/hybridkem`). That key opens the whole scope and nothing
