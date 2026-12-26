@@ -277,9 +277,6 @@ class FakeCore implements Core {
     return onSetServer(url);
   }
 
-  @override
-  Future<String> deviceName() async => ownPhone.alias;
-
   /// The phone in hand, which the server lists with the account's machines.
   Machine ownPhone = const Machine(
     id: 'machine_own',

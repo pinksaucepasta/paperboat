@@ -108,8 +108,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `browser.open` | `{url}` | `null` (ACTION_VIEW). https anywhere; plain http only to a machine: a name under `localDomain` or a 100.127.x.y address. The page `signIn.start` returned opens in a Custom Tab in the app's task, and when `signIn.wait` succeeds the app comes back over it (as Tailscale's login) |
 | `share.pending` | `{}` | `{files: [LocalFile]}` files shared into the app from another app, then cleared |
 | `app.info` | `{}` | `{version, build, serverUrl, deviceName}` |
-| `device.name` | `{}` | `{name}`: this device's name as the server has it (`GET /v1/machines/{own machine id}`; the console may have renamed it). Go core (`cli/mobile/device_name.go`), passes through Kotlin's default branch |
-| `device.rename` | `{deviceName}` | `{name}`: `PATCH /v1/machines/{own machine id}` with `{alias}`; a blank or too long name is `invalid_request` and never sent. Same file and branch |
+| `device.rename` | `{deviceName}` | `{name}`: `PATCH /v1/machines/{own machine id}` with `{alias}`; a blank or too long name is `invalid_request` and never sent. Go core (`cli/mobile/device_name.go`), passes through Kotlin's default branch |
 | `push.key` | `{}` | `{key: String}`: the server's key the app registers with at Google Play services, `""` when the server wakes no app machines. Kotlin only (`Wake.kt`), as the next two |
 | `push.address` | `{address, key}` | `null`: reports the address Play services gave the app for `key` (`PUT /v1/apps/{own id}/device`); ignored when `key` is not the open server's. After a failed try it goes on in the background |
 | `push.wake` | `{}` | `null`: looks for files sent to this device at once; answers when they are being collected (the `transfers` event came before), or after 45 seconds without the server |

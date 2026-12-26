@@ -141,7 +141,6 @@ class AppModels {
     unawaited(
       core.appInfo().then(session.setAppInfo).catchError((Object _) {}),
     );
-    unawaited(loadDeviceName());
     unawaited(loadFeatures());
   }
 
@@ -151,16 +150,6 @@ class AppModels {
     try {
       final names = await core.serverFeatures();
       if (starts == session.starts) session.setFeatures(names);
-    } catch (_) {}
-  }
-
-  /// Reads this device's name, which the console can change too. The one shown stays when it cannot be read.
-  Future<void> loadDeviceName() async {
-    final starts = session.starts;
-    try {
-      final name = await core.deviceName();
-      // Not the answer for an account that is no longer the one in use.
-      if (starts == session.starts) session.setDeviceName(name);
     } catch (_) {}
   }
 
@@ -262,7 +251,6 @@ class AppModels {
     unawaited(core.setForeground(true).catchError((Object _) {}));
     if (session.phase != SessionPhase.signedIn) return;
     unawaited(machines.load(silent: true));
-    unawaited(loadDeviceName());
     unawaited(loadFeatures());
     unawaited(files.loadInbox());
     unawaited(files.loadShared());

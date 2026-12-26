@@ -18,9 +18,6 @@ abstract class Core {
   /// [deviceName] is the name the person gave this device (the console lists it); null or blank keeps the model name.
   Future<SignInStart> signInStart({String? deviceName});
 
-  /// This device's name as the server has it (the console may have renamed it).
-  Future<String> deviceName();
-
   /// Renames this device on the server; returns the name it kept.
   Future<String> renameDevice(String name);
 

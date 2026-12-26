@@ -34,18 +34,18 @@ Future<void> showRenameMachine(BuildContext context, Machine machine) {
   );
 }
 
-/// Renames a phone of the account, the one in hand without [phone]. Its name is no address, so it stays as typed.
-Future<void> showRenamePhone(BuildContext context, [Machine? phone]) {
+/// Renames a phone of the account, the one in hand too. Its name is no address, so it stays as typed.
+Future<void> showRenamePhone(BuildContext context, Machine phone) {
   final models = AppScope.of(context);
   return showAppDialog<void>(
     context,
     builder: (_) => _RenameDialog(
       title: 'Rename machine',
-      current: phone?.alias ?? models.session.deviceName,
+      current: phone.alias,
       formatters: [LengthLimitingTextInputFormatter(120)],
       save: (name) async {
-        if (phone == null || phone.phone!.own) {
-          models.session.setDeviceName(await models.core.renameDevice(name));
+        if (phone.phone!.own) {
+          await models.core.renameDevice(name);
         } else {
           await models.core.renameMachine(phone.id, name, phone: true);
         }

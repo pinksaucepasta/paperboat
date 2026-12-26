@@ -14,11 +14,9 @@ import '../widgets/copy.dart';
 import '../widgets/nav_row.dart';
 import '../widgets/section_header.dart';
 import '../widgets/sheets.dart';
-import '../widgets/tap_row.dart';
 import 'about_screen.dart';
 import 'ca_tutorial_screen.dart';
 import 'permissions_screen.dart';
-import 'rename_dialog.dart';
 import 'report_problem_screen.dart';
 import 'terminal/terminal_settings_screen.dart';
 import 'workspace_switcher.dart';
@@ -77,12 +75,6 @@ class SettingsScreen extends StatelessWidget {
             padding: Space.screen(context),
             children: [
               if (account != null) _AccountCard(account: account),
-              if (models.session.deviceName.isNotEmpty)
-                _Value(
-                  label: 'This phone',
-                  value: models.session.deviceName,
-                  onTap: () => showRenamePhone(context),
-                ),
               if (models.vpn.state.address != null)
                 CopyRow(
                   label: 'App IP',
@@ -254,41 +246,6 @@ class _CertRow extends StatelessWidget {
         );
         await models.cert.refresh();
       },
-    );
-  }
-}
-
-class _Value extends StatelessWidget {
-  const _Value({required this.label, required this.value, this.onTap});
-
-  final String label;
-  final String value;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return TapRow(
-      onTap: onTap,
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
-                Text(value, style: text.bodyLarge),
-              ],
-            ),
-          ),
-          if (onTap != null)
-            Icon(Icons.edit_outlined, size: 20, color: cs.onSurfaceVariant),
-        ],
-      ),
     );
   }
 }

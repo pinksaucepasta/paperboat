@@ -51,10 +51,6 @@ class ChannelCore implements Core {
       );
 
   @override
-  Future<String> deviceName() async =>
-      asText((await _call('device.name'))['name']) ?? '';
-
-  @override
   Future<String> renameDevice(String name) async =>
       asText((await _call('device.rename', {'deviceName': name}))['name']) ??
       name;

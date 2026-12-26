@@ -287,7 +287,6 @@ func (c *Core) methods() map[string]handler {
 		"ca.info":                c.caInfo,
 		"report.send":            c.reportSend, // diagnostics.go
 		"about.info":             c.aboutInfo,
-		"device.name":            c.deviceNameRead,
 		"device.rename":          c.deviceRename,
 		"push.key":               c.pushKey, // wake.go
 		"push.address":           c.pushAddress,
