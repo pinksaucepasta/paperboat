@@ -653,14 +653,11 @@ func userMachineRename(service *usermachines.Service, devices *auth.DeviceServic
 		}
 		id := r.PathValue("machine_id")
 		// A phone first: its name is not a hostname, so the rules for a computer's would refuse it.
-		name, err := service.PhoneName(r.Context(), p.User.ID, id)
+		_, err := service.PhoneName(r.Context(), p.User.ID, id)
 		var machine usermachines.UserMachine
 		switch {
-		case err == nil && deviceType != nil:
-			writeError(w, r, http.StatusConflict, "machine_is_an_app", name+" runs the Paperboat app, so its type cannot be changed.")
-			return
 		case err == nil:
-			machine, err = service.RenamePhone(r.Context(), p.User.ID, id, *alias, devices.MaxClientLabelLength())
+			machine, err = service.UpdatePhone(r.Context(), p.User.ID, id, alias, deviceType, devices.MaxClientLabelLength())
 		case errors.Is(err, usermachines.ErrNotFound):
 			machine, err = service.Update(r.Context(), p.User.ID, id, alias, deviceType)
 		}

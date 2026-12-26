@@ -28,7 +28,13 @@ void main() {
     expect(find.text('Rename'), findsNothing); // it is in the details
     await tester.tap(find.text('Details'));
     await settle(tester);
-    expect(find.text('Change icon'), findsNothing); // a phone's icon is a phone
+    // Its icon is chosen as a computer's is.
+    await tester.tap(find.text('Change icon'));
+    await settle(tester);
+    expect(find.text('Automatic (Phone)'), findsOneWidget);
+    await tester.tap(find.text('Laptop'));
+    await settle(tester);
+    expect(core.calls, contains('machine.setDeviceType machine_own laptop'));
     await tester.tap(find.text('Rename'));
     await settle(tester);
     await tester.enterText(find.byType(TextField).last, 'Kitchen phone');
@@ -89,7 +95,7 @@ void main() {
     }
     await tester.tap(find.text('Details'));
     await settle(tester);
-    expect(find.text('Change icon'), findsNothing);
+    expect(find.text('Change icon'), findsOneWidget);
     await tester.tap(find.text('Rename'));
     await settle(tester);
     await tester.enterText(find.byType(TextField).last, 'Spare Phone');

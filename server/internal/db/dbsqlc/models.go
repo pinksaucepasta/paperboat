@@ -2593,17 +2593,18 @@ type PersonalBucket struct {
 }
 
 type Phone struct {
-	ID               string
-	UserID           string
-	InstallationHash string
-	SessionID        sql.NullString
-	Name             string
-	Os               string
-	Model            sql.NullString
-	OsVersion        sql.NullString
-	AppVersion       sql.NullString
-	CreatedAt        time.Time
-	PushAddress      sql.NullString
+	ID                 string
+	UserID             string
+	InstallationHash   string
+	SessionID          sql.NullString
+	Name               string
+	Os                 string
+	Model              sql.NullString
+	OsVersion          sql.NullString
+	AppVersion         sql.NullString
+	CreatedAt          time.Time
+	PushAddress        sql.NullString
+	DeviceTypeOverride sql.NullString
 }
 
 type PhoneDelivery struct {

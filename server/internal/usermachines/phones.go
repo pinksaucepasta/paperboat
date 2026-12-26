@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/phonewake"
+	"github.com/pinksaucepasta/paperboat/shared/devicetype"
 )
 
 // A phone is a machine of the account: it is in the machine list, has a machine id and is addressed by it. It hosts
@@ -93,7 +94,7 @@ func phones(ctx context.Context, tx *db.Tx, userID string, ids []string, seen ti
 	}
 	rows, err := tx.Query(ctx, `SELECT p.id,p.name,p.os,coalesce(s.last_used_at>$3,false),s.last_used_at,s.approved_at,
  coalesce(p.model,''),coalesce(p.os_version,''),coalesce(p.app_version,''),coalesce(w.files,0),coalesce(w.bytes,0),coalesce(w.machines,''),coalesce(w.waiting,'[]'),
- coalesce((SELECT json_agg(t.tag ORDER BY t.tag) FROM workspace_policy_tags t JOIN workspace_policies o ON o.id=t.policy_id WHERE o.owner_account=p.user_id AND t.machine_id=p.id),'[]') FROM`+signedInPhone+`
+ coalesce((SELECT json_agg(t.tag ORDER BY t.tag) FROM workspace_policy_tags t JOIN workspace_policies o ON o.id=t.policy_id WHERE o.owner_account=p.user_id AND t.machine_id=p.id),'[]'),p.device_type_override FROM`+signedInPhone+`
  LEFT JOIN LATERAL (SELECT sum(d.file_count)::bigint AS files,sum(d.total_bytes)::bigint AS bytes,string_agg(DISTINCT m.alias,',') AS machines,
    json_agg(json_build_object('id',d.id,'machine_id',m.id,'machine_name',m.alias,'file_count',d.file_count,'total_bytes',d.total_bytes,'expires_at',d.expires_at,'machine_online',m.online,
     'overdue',coalesce(d.kept_at<$4 AND (d.collected_at IS NULL OR NOT coalesce(s.last_used_at>$3,false)),false)) ORDER BY d.created_at,d.id) AS waiting
@@ -106,7 +107,7 @@ func phones(ctx context.Context, tx *db.Tx, userID string, ids []string, seen ti
 	out := []UserMachine{}
 	for rows.Next() {
 		// The schema's fixed values of what a phone does not have: a host service, a worker, a seat.
-		m := UserMachine{Ownership: "personal", OwnerAccount: userID, CanManage: true, Permissions: []string{"files"}, DeviceType: "phone", DeviceTypeDetected: "phone",
+		m := UserMachine{Ownership: "personal", OwnerAccount: userID, CanManage: true, Permissions: []string{"files"}, DeviceType: devicetype.Phone, DeviceTypeDetected: devicetype.Phone,
 			State: "offline", SeatState: "none", RuntimeVersions: json.RawMessage(`{}`), Capabilities: mapCapabilities([]string{"file_receive"}, []string{"file_receive"}),
 			Availability:       AvailabilityPolicy{Schema: AvailabilityPolicySchemaV1, DesiredMode: "allow_sleep", Status: "unsupported", UpdateHealth: "unknown"},
 			RuntimeDiagnostics: RuntimeDiagnostics{WorkerGeneration: 1, WorkerServiceScope: "unknown", ConnectorState: "unavailable"},
@@ -115,8 +116,11 @@ func phones(ctx context.Context, tx *db.Tx, userID string, ids []string, seen ti
 		var lastUsed sql.NullTime
 		var machines string // comma-separated: a machine's name has none
 		if err := rows.Scan(&m.ID, &m.Alias, &m.Platform, &m.Online, &lastUsed, &m.Phone.SignedInAt, &m.Phone.Model, &m.Phone.OSVersion, &m.Phone.AppVersion,
-			&m.Phone.WaitingFiles, &m.Phone.WaitingBytes, &machines, &waiting, &tags); err != nil {
+			&m.Phone.WaitingFiles, &m.Phone.WaitingBytes, &machines, &waiting, &tags, &m.DeviceTypeOverride); err != nil {
 			return nil, err
+		}
+		if m.DeviceTypeOverride != nil {
+			m.DeviceType = *m.DeviceTypeOverride
 		}
 		if err := json.Unmarshal(waiting, &m.Phone.Waiting); err != nil {
 			return nil, err
@@ -181,16 +185,29 @@ func (s *Service) SetPhoneDevice(ctx context.Context, userID, session, machineID
  WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2 AND s.id=$6)`, machineID, userID, device.Model, device.OSVersion, device.AppVersion, session, device.PushAddress)
 }
 
-// RenamePhone names one of the account's phones. The name is shown, not addressed (a phone has no hostname), so it keeps
-// its spaces and capitals; it is trimmed, not blank, free of control characters and at most maxBytes long, as the
-// label a phone sends when it signs in (auth.DeviceService.Authorize).
 func (s *Service) RenamePhone(ctx context.Context, userID, machineID, name string, maxBytes int) (UserMachine, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || len(name) > maxBytes || !utf8.ValidString(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 {
-		return UserMachine{}, ErrInvalidPhoneName
+	return s.UpdatePhone(ctx, userID, machineID, &name, nil, maxBytes)
+}
+
+// UpdatePhone names one of the account's phones and/or sets the icon chosen for it (devicetype.Valid; "" = Automatic),
+// all of it or none. The name is shown, not addressed (a phone has no hostname), so it keeps its spaces and capitals; it
+// is trimmed, not blank, free of control characters and at most maxBytes long, as the label a phone sends when it signs
+// in (auth.DeviceService.Authorize).
+func (s *Service) UpdatePhone(ctx context.Context, userID, machineID string, name, deviceType *string, maxBytes int) (UserMachine, error) {
+	if name != nil {
+		clean := strings.TrimSpace(*name)
+		if clean == "" || len(clean) > maxBytes || !utf8.ValidString(clean) || strings.IndexFunc(clean, unicode.IsControl) >= 0 {
+			return UserMachine{}, ErrInvalidPhoneName
+		}
+		name = &clean
 	}
-	if err := s.updatePhone(ctx, `WITH renamed AS (UPDATE phones SET name=$3 WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2) RETURNING user_id)
- SELECT paperboat.publish_account_topic(ARRAY[user_id],'inventory') FROM renamed`, machineID, userID, name); err != nil {
+	if deviceType != nil && *deviceType != "" && !devicetype.Valid(*deviceType) {
+		return UserMachine{}, ErrInvalidDeviceType
+	}
+	if err := s.updatePhone(ctx, `WITH changed AS (UPDATE phones SET name=coalesce($3,name),
+ device_type_override=CASE WHEN $4::text IS NULL THEN device_type_override ELSE nullif($4,'') END
+ WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2) RETURNING user_id)
+ SELECT paperboat.publish_account_topic(ARRAY[user_id],'inventory') FROM changed`, machineID, userID, name, deviceType); err != nil {
 		return UserMachine{}, err
 	}
 	return s.Phone(ctx, userID, machineID)

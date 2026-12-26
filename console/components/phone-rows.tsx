@@ -1,34 +1,29 @@
 "use client"
 
 import { PencilSimpleIcon, TrashIcon, UploadSimpleIcon } from "@phosphor-icons/react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { machineQuery, removeMachine, updateMachine } from "@/lib/api"
+import { removeMachine } from "@/lib/api"
 import { type PhoneMachine } from "@/lib/phones"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useShellState } from "@/lib/use-shell-state"
-import { ErrorMessage } from "@/components/error-reference"
 import { SendFilesDialog } from "@/components/files/file-dialogs"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { HoverTip } from "@/components/hover-tip"
 import { StatusDot, type Letters } from "@/components/status-dot"
 import { RowMenus, type Entry } from "@/components/row-menus"
-import { Button } from "@/components/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
-import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/input"
+import { EditMachineDialog } from "@/components/machine-edit"
 
 /**
  * A phone's actions: "Send files", then what a machine's menu has that applies to a phone.
  */
 function usePhoneMenu(phone: PhoneMachine) {
-  const [dialog, setDialog] = useShellState<"send" | "rename" | "remove" | null>(`phone-rows.tsx:${phone.id}`, null)
+  const [dialog, setDialog] = useShellState<"send" | "edit" | "remove" | null>(`phone-rows.tsx:${phone.id}`, null)
   const close = () => setDialog(null)
   const entries: Entry[] = [
     { kind: "item", label: "Send files", icon: UploadSimpleIcon, onSelect: () => setDialog("send") },
     { kind: "separator" },
-    { kind: "item", label: "Rename", icon: PencilSimpleIcon, onSelect: () => setDialog("rename") },
+    { kind: "item", label: "Edit", icon: PencilSimpleIcon, onSelect: () => setDialog("edit") },
     { kind: "separator" },
     { kind: "item", label: "Remove machine", icon: TrashIcon, destructive: true, onSelect: () => setDialog("remove") },
   ]
@@ -36,7 +31,7 @@ function usePhoneMenu(phone: PhoneMachine) {
   const dialogs = (
     <>
       {dialog === "send" && <SendFilesDialog phone={phone} onClose={close} />}
-      {dialog === "rename" && <RenamePhoneDialog phone={phone} onClose={close} />}
+      {dialog === "edit" && <EditMachineDialog machine={phone} onClose={close} />}
       {dialog === "remove" && <RemovePhone phone={phone} onClose={close} />}
     </>
   )
@@ -78,71 +73,6 @@ export function PhoneDot({
       className={className}
       content={<StatusDot online={phone.online} letters={letters} />}
     />
-  )
-}
-
-/** Names the phone as typed (the server trims it) and refreshes its page and every list of machines. */
-export function useRenamePhone(phone: PhoneMachine, onDone?: () => void) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (alias: string) => updateMachine(phone.id, { alias }),
-    onSuccess: async (renamed) => {
-      queryClient.setQueryData(machineQuery(phone.id).queryKey, renamed)
-      await queryClient.invalidateQueries({ queryKey: ["machines"] })
-      onDone?.()
-    },
-  })
-}
-
-function RenamePhoneDialog({ phone, onClose }: { phone: PhoneMachine; onClose: () => void }) {
-  const [name, setName] = useState(phone.alias)
-  const final = name.trim()
-  const save = useRenamePhone(phone, onClose)
-  const ready = final.length > 0 && final !== phone.alias && !save.isPending
-  return (
-    <Dialog open onOpenChange={(open) => !open && !save.isPending && onClose()}>
-      <DialogContent className="gap-4 sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Rename {phone.alias}</DialogTitle>
-        </DialogHeader>
-        <form
-          className="flex min-w-0 flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (ready) save.mutate(final)
-          }}
-        >
-          <Field className="gap-1.5">
-            <FieldLabel htmlFor="phone-name">Name</FieldLabel>
-            <Input
-              id="phone-name"
-              autoFocus
-              maxLength={120}
-              value={name}
-              onChange={(event) => {
-                save.reset()
-                setName(event.target.value)
-              }}
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </Field>
-          {save.isError && (
-            <p className="text-sm text-destructive">
-              <ErrorMessage error={save.error} />
-            </p>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={save.isPending}>
-              Cancel
-            </Button>
-            <Button type="submit" size="lg" disabled={!ready}>
-              {save.isPending ? "Saving…" : "Rename"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   )
 }
 

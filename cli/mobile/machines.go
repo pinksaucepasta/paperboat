@@ -379,7 +379,8 @@ func receivesNow(m api.UserMachine) bool {
 func phoneRow(m api.UserMachine, own string) map[string]any {
 	row := map[string]any{
 		"id": m.ID, "alias": m.Alias, "online": m.Online, "state": m.State, "platform": m.Platform,
-		"deviceType": m.DeviceType, "canManage": m.CanManage, "version": m.Phone.AppVersion, "tags": m.Tags,
+		"deviceType": m.DeviceType, "deviceTypeDetected": m.DeviceTypeDetected, "deviceTypeOverride": m.DeviceTypeOverride,
+		"canManage": m.CanManage, "version": m.Phone.AppVersion, "tags": m.Tags,
 		"phone": map[string]any{"own": m.ID == own, "model": m.Phone.Model, "osVersion": m.Phone.OSVersion},
 	}
 	if m.LastSeenAt != nil {

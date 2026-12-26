@@ -16,14 +16,21 @@ import 'rename_dialog.dart';
 /// Details. A field the core did not send is left out.
 Future<void> showMachineDetails(BuildContext context, Machine machine) {
   final models = AppScope.of(context);
-  return showDetailsSheet(
+  // As tall as what it shows, up to the screen, so nothing in it has to be scrolled to.
+  return showSheet<void>(
     context,
-    listenable: Listenable.merge([models.machines, models.vpn]),
-    details: (sheet) {
-      final m = models.machines.byId(machine.id) ?? machine;
-      final team = models.workspace.current?.name;
-      return _details(sheet, m, models.vpn.state, team);
-    },
+    builder: (_) => ListenableBuilder(
+      listenable: Listenable.merge([models.machines, models.vpn]),
+      builder: (sheet, _) {
+        final m = models.machines.byId(machine.id) ?? machine;
+        final team = models.workspace.current?.name;
+        return ListView(
+          shrinkWrap: true,
+          padding: Space.list(sheet),
+          children: _details(sheet, m, models.vpn.state, team),
+        );
+      },
+    ),
   );
 }
 
@@ -62,21 +69,6 @@ List<Widget> _details(
   final phone = phoneMark(vpnOn: vpnOn);
   return [
     DetailField('Name', m.alias),
-    // Right under the name, so the sheet shows them as it opens: the ⋮ menu does not offer them.
-    if (m.canManage) ...[
-      NavRow(
-        icon: Icons.edit_outlined,
-        title: 'Rename',
-        opens: false,
-        onTap: () => showRenameMachine(context, m),
-      ),
-      if (m.phone == null)
-        NavRow(
-          icon: Icons.category_outlined,
-          title: 'Change icon',
-          onTap: () => showMachineIconSheet(context, m),
-        ),
-    ],
     DetailField('Status', machineStatus(m, now, seen: false), dot: m.online),
     DetailField(
       'Owner',
@@ -114,6 +106,19 @@ List<Widget> _details(
       DetailField('Last seen', relativeTime(m.lastSeenAt!, now)),
     if (m.tags.isNotEmpty) DetailField('Tags', m.tags.join(', ')),
     CopyRow(label: 'Machine ID', value: m.id),
+    if (m.canManage) ...[
+      NavRow(
+        icon: Icons.edit_outlined,
+        title: 'Rename',
+        opens: false,
+        onTap: () => showRenameMachine(context, m),
+      ),
+      NavRow(
+        icon: Icons.category_outlined,
+        title: 'Change icon',
+        onTap: () => showMachineIconSheet(context, m),
+      ),
+    ],
   ];
 }
 

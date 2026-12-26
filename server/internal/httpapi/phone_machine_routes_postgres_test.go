@@ -66,8 +66,25 @@ VALUES($1,$2,'paperboat','Pocket','app','android','{machines:connect}','active',
 	if inventory() <= before {
 		t.Error("renaming a phone did not move the account's inventory")
 	}
-	if code, body := do("PATCH", "/v1/machines/"+phone, `{"device_type":"laptop"}`, mine, ""); code != 409 || !strings.Contains(body, "My Pixel runs the Paperboat app, so its type cannot be changed.") {
+	// A phone's icon is chosen like a computer's: the same request and values, and "" returns to a phone.
+	before = inventory()
+	if code, body := do("PATCH", "/v1/machines/"+phone, `{"device_type":"laptop"}`, mine, ""); code != 200 || !strings.Contains(body, `"device_type":"laptop","device_type_detected":"phone","device_type_override":"laptop"`) {
 		t.Fatalf("device type = %d %s", code, body)
+	}
+	if inventory() <= before {
+		t.Error("changing a phone's icon did not move the account's inventory")
+	}
+	if code, body := do("GET", "/v1/machines", "", mine, ""); code != 200 || !strings.Contains(body, `"device_type_override":"laptop"`) {
+		t.Errorf("machine list after a chosen icon = %d %s", code, body)
+	}
+	if code, body := do("PATCH", "/v1/machines/"+phone, `{"device_type":""}`, mine, ""); code != 200 || !strings.Contains(body, `"device_type":"phone","device_type_detected":"phone","device_type_override":null`) || !strings.Contains(body, `"alias":"My Pixel"`) {
+		t.Fatalf("back to Automatic = %d %s", code, body)
+	}
+	if code, body := do("PATCH", "/v1/machines/"+phone, `{"device_type":"toaster"}`, mine, ""); code != 400 || !strings.Contains(body, `"invalid_device_type"`) {
+		t.Fatalf("unlisted type = %d %s", code, body)
+	}
+	if code, _ := do("PATCH", "/v1/machines/"+foreign, `{"device_type":"laptop"}`, mine, ""); code != 404 {
+		t.Errorf("another account's phone icon = %d, want 404", code)
 	}
 	for _, route := range []struct{ method, path, body, says string }{
 		{"GET", "/terminal-sessions", "", "it has no terminal"},
