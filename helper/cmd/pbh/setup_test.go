@@ -130,8 +130,8 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 	}
 	a := &answers{t: t, refuse: 1, given: [][2]string{
 		{"Which domain", "boat.example.com"},
-		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-wrong"}, {"Cloudflare Second", ""}, // refused by the company: asked again
-		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"}, {"Cloudflare Second", ""},
+		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-wrong"}, // refused by the company: asked again
+		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"},
 		{"What is your email", "you@example.com"},
 		{"What should run", "some"}, {"Which parts", "console,admin"},
 		{"What is the S3", "s3.example.com"}, {"Which region", "eu"}, {"What is the bucket", "boat"}, {"What is the access", "hidden-id"}, {"What is the secret", "hidden-secret"}, {"Does your storage", "ENTER"},
@@ -204,8 +204,8 @@ func TestNothingNextToTheServer(t *testing.T) {
 // Esc goes back to the question before, whose answer can change; on the first one it leaves.
 func TestEscGoesBackOneQuestion(t *testing.T) {
 	file, _ := settings.Parse("PAPERBOAT_PARTS=server,database,storage\nPAPERBOAT_DOMAIN=boat.example.com\nPAPERBOAT_BACKUP_SCHEDULE=none\n")
-	a := &answers{t: t, given: [][2]string{{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-one"}, {"Cloudflare Second", ""}, {"What is your email", "ESC"},
-		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-two"}, {"Cloudflare Second", ""}, {"What is your email", "you@example.com"}, {"Ready to install", "save"}}}
+	a := &answers{t: t, given: [][2]string{{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-one"}, {"What is your email", "ESC"},
+		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-two"}, {"What is your email", "you@example.com"}, {"Ready to install", "save"}}}
 	if _, err := a.asker().setup(t.Context(), file); err != nil || file.Get("PAPERBOAT_DNS_API_TOKEN") != "hidden-two" || len(a.given) != 0 {
 		t.Fatal(err, a.given)
 	}
@@ -230,7 +230,7 @@ func TestSetupTakesTheProxyOfTheShell(t *testing.T) {
 	before := shellProxy
 	t.Cleanup(func() { shellProxy = before })
 	shellProxy = proxy
-	first := [][2]string{{"What should run", "all"}, {"Which domain", "boat.example.com"}, {"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"}, {"Cloudflare Second", ""},
+	first := [][2]string{{"What should run", "all"}, {"Which domain", "boat.example.com"}, {"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"},
 		{"What is your email", "you@example.com"}, {"How often", "none"}, {"Do you want to add", "no"}}
 	file, _ := newSettings(false)
 	a := &answers{t: t, given: append(slices.Clone(first), [2]string{"Ready to install", "save"})}
