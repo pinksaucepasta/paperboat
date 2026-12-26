@@ -25,8 +25,8 @@ export function Page({
       <HeaderBar
         actions={
           <>
-            <CommandSearch />
             <ProblemsBell />
+            <CommandSearch />
           </>
         }
       >

@@ -169,3 +169,6 @@ export const count = (n: number, one: string, many: string) => `${formatCount(n)
 
 /** "12,480". */
 export const formatCount = (n: number) => n.toLocaleString("en-US")
+
+/** The text with a capital to start with. */
+export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)

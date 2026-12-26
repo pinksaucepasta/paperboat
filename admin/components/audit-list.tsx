@@ -12,12 +12,11 @@ import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { ListTable } from "@/components/list-table"
 import type { Data, Schemas } from "@/lib/api"
+import { capital } from "@/lib/format"
 import { useCursorList } from "@/lib/paging"
 
 export type AuditEvent = Schemas["OperatorAuditEvent"]
 type Target = AuditEvent["target"]
-
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** What happened, as a sentence without its subject: "Banned spam@example.net". */
 export const sentence = (e: AuditEvent) =>

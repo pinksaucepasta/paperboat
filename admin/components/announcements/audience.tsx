@@ -86,7 +86,7 @@ function PersonField({ kind, value, onChange }: { kind: string; value: string; o
   const path = team ? "/v1/admin/teams" : "/v1/admin/accounts"
   const found = useApiQuery<Partial<Data<"/v1/admin/teams"> & Data<"/v1/admin/accounts">>>(
     ["audience", kind, q],
-    value ? null : `${path}?${q && `q=${encodeURIComponent(q)}&`}limit=5`,
+    value ? null : `${path}?${q && `q=${encodeURIComponent(q)}&`}limit=3`,
   )
   const one = useApiQuery<Schemas["OperatorTeam"] & Schemas["OperatorAccount"]>(
     ["audience", kind, "one", value],
