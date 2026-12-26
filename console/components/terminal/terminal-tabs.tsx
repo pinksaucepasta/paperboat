@@ -213,7 +213,7 @@ function PaneView({
   const several = paneIds(tab.tree).length > 1
   const active = tab === current && tab.pane === pane.key
   const controls: PaneControls = {
-    split: active && !narrow ? (direction, on) => terminals.split(tab.key, direction, on) : undefined,
+    split: narrow ? undefined : (direction, on) => terminals.split(tab.key, direction, on),
     machine: terminals.here?.id,
     blocked: terminals.blocked,
     toTab: several ? () => terminals.toTab(pane.key) : undefined,

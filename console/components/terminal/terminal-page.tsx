@@ -10,8 +10,6 @@ import {
   PowerIcon,
   RecordIcon,
   SquareIcon,
-  SquareSplitHorizontalIcon,
-  SquareSplitVerticalIcon,
   StopIcon,
   UploadSimpleIcon,
   UsersIcon,
@@ -47,8 +45,8 @@ import { useTerminalTheme } from "@/lib/terminal/use-terminal-theme"
 import type { TerminalTheme } from "@/lib/terminal/themes"
 import { Logo } from "@/components/logo"
 import type { DragSource } from "@/components/terminal/drag"
-import { MachineCaret } from "@/components/terminal/new-terminal"
 import type { Target } from "@/components/terminal/pane-state"
+import { SplitItems } from "@/components/terminal/split-menu"
 import { RecChip, TerminalSurface } from "@/components/terminal/terminal-surface"
 import { TerminalThemeChoices, TerminalThemeMenu, themeMenuClass } from "@/components/terminal/terminal-theme-menu"
 import { Dialog, DialogContent } from "@/components/dialog"
@@ -87,7 +85,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/context-menu"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/context-menu"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ErrorMessage } from "@/components/error-reference"
 import { TextButton } from "@/components/text-button"
@@ -194,57 +198,20 @@ export type PaneControls = {
 /** Under the terminal tabs: the place above the strip where the bar of the pane with the keyboard goes. */
 export const TabHeader = createContext<{ slot: HTMLElement | null; shown: boolean; pane: PaneControls } | null>(null)
 
-/** Splitting the shown pane and showing it alone. */
+/** Showing the pane with the keyboard alone. Splitting is in the menus of tabs and panes, on keys and by dragging. */
 function PaneActions() {
   const pane = useContext(TabHeader)?.pane
-  if (!pane?.split && !pane?.zoom) return null
-  const names = shortcutNames(/^Mac/i.test(navigator.platform))
+  if (!pane?.zoom) return null
   return (
-    <div className="flex items-center gap-1">
-      {pane.split && (
-        <>
-          <SplitAction direction="row" hint={names.row} pane={pane} />
-          <SplitAction direction="column" hint={names.column} pane={pane} />
-        </>
-      )}
-      {pane.zoom && (
-        <Action
-          tool={{
-            label: "Zoom pane",
-            hint: names.zoom,
-            pressed: !!pane.zoomed,
-            icon: <SquareIcon />,
-            onClick: pane.zoom,
-          }}
-        />
-      )}
-    </div>
-  )
-}
-
-/** A split on this pane's machine at once, and the arrow beside it for any other machine. */
-function SplitAction({ direction, hint, pane }: { direction: Direction; hint: string; pane: PaneControls }) {
-  const [open, setOpen] = useState(false)
-  const label = direction === "row" ? "Split right" : "Split down"
-  return (
-    <div className="flex items-center">
-      <Action
-        tool={{
-          label,
-          hint,
-          icon: direction === "row" ? <SquareSplitHorizontalIcon /> : <SquareSplitVerticalIcon />,
-          onClick: () => (pane.blocked ? setOpen(true) : pane.split!(direction)),
-        }}
-      />
-      <MachineCaret
-        label={`${label} on another machine`}
-        listLabel={`${label} on`}
-        current={pane.machine}
-        open={open}
-        onOpenChange={setOpen}
-        onChoose={(machine) => pane.split!(direction, { id: machine.id, name: machine.alias })}
-      />
-    </div>
+    <Action
+      tool={{
+        label: "Zoom pane",
+        hint: shortcutNames(/^Mac/i.test(navigator.platform)).zoom,
+        pressed: !!pane.zoomed,
+        icon: <SquareIcon />,
+        onClick: pane.zoom,
+      }}
+    />
   )
 }
 
@@ -599,14 +566,7 @@ export function TerminalRoom({
       <div className="relative flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
           {pane?.titled && pane.close && (
-            <PaneTitle
-              name={name}
-              watching={connection.role === "viewer"}
-              theme={theme}
-              onClose={pane.close}
-              onToTab={pane.toTab}
-              drag={pane.drag}
-            />
+            <PaneTitle name={name} watching={connection.role === "viewer"} theme={theme} pane={pane} />
           )}
           <div className="relative flex min-h-0 flex-1 flex-col">
             {searching > 0 && !over && (
@@ -669,19 +629,19 @@ function PaneTitle({
   name,
   watching,
   theme,
-  onClose,
-  onToTab,
-  drag,
+  pane: { close, split, machine, blocked, toTab, drag },
 }: {
   name: string
   watching: boolean
   theme: TerminalTheme
-  onClose: () => void
-  onToTab?: () => void
-  drag?: DragSource
+  pane: PaneControls
 }) {
-  // The moved pane takes the keyboard; leaving the menu without a choice returns it.
+  // What is chosen takes the keyboard; leaving the menu without a choice returns it.
   const chosen = useRef(false)
+  const choose = (action: () => void) => () => {
+    chosen.current = true
+    action()
+  }
   return (
     <ContextMenu>
       <ContextMenuTrigger
@@ -698,7 +658,7 @@ function PaneTitle({
         <TextButton
           aria-label={`Close ${name} pane`}
           title="Close pane. The shell keeps running."
-          onClick={onClose}
+          onClick={close}
           className="shrink-0 rounded-sm p-1 outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring/30"
         >
           <XIcon className="size-3" />
@@ -711,13 +671,18 @@ function PaneTitle({
           return !acted
         }}
       >
-        <ContextMenuItem
-          disabled={!onToTab}
-          onClick={() => {
-            chosen.current = true
-            onToTab?.()
-          }}
-        >
+        {/* A right click or a long press gave this pane the keyboard first, so the split is its own. */}
+        {split && (
+          <>
+            <SplitItems
+              current={machine}
+              here={!!machine && !blocked}
+              onSplit={(direction, on) => choose(() => split(direction, on))()}
+            />
+            <ContextMenuSeparator />
+          </>
+        )}
+        <ContextMenuItem inset disabled={!toTab} onClick={toTab && choose(toTab)}>
           Move pane to new tab
         </ContextMenuItem>
       </ContextMenuContent>
