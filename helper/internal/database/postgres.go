@@ -564,7 +564,7 @@ func CheckExisting(ctx context.Context, connection string) error {
 	out, err := run(bounded, command{stdin: existingQuery, env: append(given.env, "PGPASSFILE="+passfile)},
 		pgBin+"/psql", "-X", "-Atq", "-w", "-v", "ON_ERROR_STOP=1", "-F", " ")
 	if err != nil {
-		return fmt.Errorf("connect to the database: %w", err)
+		return err
 	}
 	return judgeExisting(out)
 }
