@@ -40,13 +40,17 @@ func parseSSHMachineOperand(value string, names func() sshnames.Endings) (target
 }
 
 func actionSSH(command *cobra.Command, args []string) error {
-	dash := command.ArgsLenAtDash()
+	return connectSSH(command, args, command.ArgsLenAtDash())
+}
+
+// connectSSH connects to args[0]; dash is how many arguments stood before --, less than 0 without one.
+func connectSSH(command *cobra.Command, args []string, dash int) error {
 	if len(args) == 0 && dash < 0 && !jsonOutputRequested(command) && hostDependenciesOf(command.Context()).isTerminal() {
 		name, err := chooseTerminalMachine(command, "Connect with SSH")
 		if err != nil {
 			return err
 		}
-		return actionSSH(command, []string{name})
+		return connectSSH(command, []string{name}, -1)
 	}
 	if len(args) == 0 || dash == 0 {
 		return missingOperand(command, nil)
