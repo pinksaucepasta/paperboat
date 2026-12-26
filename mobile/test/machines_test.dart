@@ -97,6 +97,8 @@ void main() {
     Future<void> openPicker(WidgetTester tester, String alias) async {
       await tester.tap(find.byTooltip('Actions for $alias'));
       await settle(tester);
+      await tester.tap(find.text('Details'));
+      await settle(tester);
       await tester.tap(find.text('Change icon'));
       await settle(tester);
     }
@@ -204,7 +206,9 @@ void main() {
         await pumpApp(tester, core);
         await tester.tap(find.byTooltip('Actions for shared-box'));
         await settle(tester);
-        expect(find.text('Details'), findsOneWidget);
+        await tester.tap(find.text('Details'));
+        await settle(tester);
+        expect(find.text('Machine ID'), findsOneWidget);
         expect(find.text('Rename'), findsNothing);
         expect(find.text('Change icon'), findsNothing);
       },
@@ -809,7 +813,6 @@ void main() {
       'Send files',
       'Share a file or folder',
       'Details',
-      'Rename',
       'Copy address',
       'Copy computer IP',
       'Copy app IP',
@@ -819,6 +822,9 @@ void main() {
     // One way to start a new shell: the machine page's New terminal, not a second entry here.
     expect(find.text('New terminal'), findsNothing);
     expect(find.text('Quick terminal'), findsNothing);
+    // Both are in the details, which the menu opens.
+    expect(find.text('Rename'), findsNothing);
+    expect(find.text('Change icon'), findsNothing);
     await tester.tapAt(const Offset(5, 5));
     await settle(tester);
     expect(find.text('Open in browser'), findsNothing);
@@ -827,6 +833,33 @@ void main() {
     await settle(tester);
     expect(find.text('Open in browser'), findsOneWidget);
   });
+
+  for (final scale in [1.0, 1.3]) {
+    testWidgets(
+      'details open with Rename and Change icon in sight on a small phone, text $scale',
+      (tester) async {
+        final core = FakeCore()..onMachines = () async => MachineList([nas]);
+        await pumpApp(
+          tester,
+          core,
+          size: const Size(360, 640),
+          textScale: scale,
+        );
+        await tester.tap(find.byTooltip('Actions for nas'));
+        await settle(tester);
+        await tester.tap(find.text('Details'));
+        await settle(tester);
+        for (final item in ['Rename', 'Change icon']) {
+          expect(find.text(item).hitTestable(), findsOneWidget, reason: item);
+          expect(
+            tester.getBottomLeft(find.text(item)).dy,
+            lessThanOrEqualTo(640),
+            reason: item,
+          );
+        }
+      },
+    );
+  }
 
   group('terminals and tunnels on a machine', () {
     Future<void> openDetails(WidgetTester tester, FakeCore core) async {

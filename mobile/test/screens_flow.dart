@@ -258,11 +258,12 @@ Future<List<String>> screensFlow(
     await settle();
     await tap(find.byTooltip('Actions for nas'));
     await shot('09-machine-menu');
+    await tap(find.text('Details'));
+    await shot('09a-machine-details');
     await tap(find.text('Change icon'));
     await shot('09b-machine-icon-picker');
     await tester.tapAt(const Offset(10, 10)); // the scrim closes it
     await settle();
-    await tap(find.byTooltip('Actions for nas'));
     await tap(find.text('Rename'));
     await shot('09c-machine-rename');
     core.renameError = failure(
@@ -273,6 +274,8 @@ Future<List<String>> screensFlow(
     await tap(find.text('Save'));
     await shot('09d-machine-rename-taken');
     await tap(find.text('Cancel'));
+    await tester.tapAt(const Offset(10, 10));
+    await settle();
     await tap(find.byTooltip('Actions for nas'));
     await tap(find.text('Open in browser'));
     await shot('10-browser-http');

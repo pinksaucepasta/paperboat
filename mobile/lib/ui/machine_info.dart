@@ -62,6 +62,21 @@ List<Widget> _details(
   final phone = phoneMark(vpnOn: vpnOn);
   return [
     DetailField('Name', m.alias),
+    // Right under the name, so the sheet shows them as it opens: the ⋮ menu does not offer them.
+    if (m.canManage) ...[
+      NavRow(
+        icon: Icons.edit_outlined,
+        title: 'Rename',
+        opens: false,
+        onTap: () => showRenameMachine(context, m),
+      ),
+      if (m.phone == null)
+        NavRow(
+          icon: Icons.category_outlined,
+          title: 'Change icon',
+          onTap: () => showMachineIconSheet(context, m),
+        ),
+    ],
     DetailField('Status', machineStatus(m, now, seen: false), dot: m.online),
     DetailField(
       'Owner',
@@ -99,20 +114,6 @@ List<Widget> _details(
       DetailField('Last seen', relativeTime(m.lastSeenAt!, now)),
     if (m.tags.isNotEmpty) DetailField('Tags', m.tags.join(', ')),
     CopyRow(label: 'Machine ID', value: m.id),
-    if (m.canManage) ...[
-      NavRow(
-        icon: Icons.edit_outlined,
-        title: 'Rename',
-        opens: false,
-        onTap: () => showRenameMachine(context, m),
-      ),
-      if (m.phone == null)
-        NavRow(
-          icon: Icons.category_outlined,
-          title: 'Change icon',
-          onTap: () => showMachineIconSheet(context, m),
-        ),
-    ],
   ];
 }
 
