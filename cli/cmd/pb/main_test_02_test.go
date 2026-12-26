@@ -338,7 +338,7 @@ func TestUserFacingErrorSanitizesInfrastructureFailures(t *testing.T) {
 		{
 			name:   "local permission failure",
 			err:    fmt.Errorf("start local daemon: %w", syscall.EACCES),
-			want:   "could not access a local resource",
+			want:   "does not have permission to use a local file or socket",
 			forbid: []string{"unreachable", "network connection"},
 		},
 		{

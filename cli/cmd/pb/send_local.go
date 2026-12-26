@@ -142,7 +142,7 @@ func (t thisComputerTransfers) Status(_ context.Context, id string) (filetransfe
 func (thisComputerTransfers) Close() error { return nil }
 
 func (thisComputerTransfers) Cancel(context.Context, string) error {
-	return errors.New("a file sent to this computer is delivered at once; there is nothing to cancel (remove it with `pb inbox`)")
+	return errors.New("Files sent to this computer arrive right away, so there is nothing to cancel. Delete the file from the folder shown by `pb inbox path`.")
 }
 
 // noopCloser stands in for the transfer lease when there is no transfer connection to release.

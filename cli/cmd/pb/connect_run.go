@@ -1064,16 +1064,16 @@ func friendlyAPIError(err error) string {
 	case "machine_offline":
 		message := offlineMachineError(cmp.Or(apiErr.Machine, "the machine")).Error()
 		if apiErr.Details["no_team_storage"] == true { // a teammate's machine
-			message += "; or ask a team admin to connect storage (`pb team bucket set`): files then wait there for offline machines"
+			message += "; or ask a team admin to connect storage (`pb team bucket set <team>`) so files wait for offline machines"
 		}
 		if apiErr.Details["hold_not_allowed"] == true {
-			message += "; the team's policy (hold_files) does not allow this machine to hold files for it"
+			message += "; your team's policy does not allow this machine to hold files for it"
 		}
 		return message
 	case "holder_unavailable", "receiver_key_missing": // the server's sentence says what the machine needs
 		return cmp.Or(apiErr.ServerMessage, apiErr.Message)
 	case "machine_revoked":
-		return "this machine has been disconnected or revoked; repair or reconnect it in the Paperboat dashboard"
+		return "this machine has been disconnected or revoked; reconnect it from Machines in the console"
 	case "workspace_unavailable", "invalid_workspace":
 		if apiErr.Workspace == "" {
 			return api.PublicMessage(apiErr.Code)

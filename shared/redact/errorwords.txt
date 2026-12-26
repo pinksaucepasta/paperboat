@@ -440,7 +440,6 @@ archived_segments
 archiving
 are
 aren't
-arg
 args
 argument
 arguments
@@ -3092,6 +3091,7 @@ hosted_zone_id
 hostinstall
 hostname
 hostname_not_available
+hostnames
 hostruntimecmd
 hostruntimeentry
 hosts
@@ -6035,6 +6035,7 @@ re-authentication
 re-enrol
 re-pairing
 re-place
+re-run
 reach
 reachable
 reachable_by_you

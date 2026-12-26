@@ -344,7 +344,7 @@ func heldSendText(r api.TeamInboxRequest, destination api.UserMachine) string {
 	}
 	until := r.ExpiresAt.Local().Format("Jan 2 15:04")
 	if r.Status == "pending" {
-		return fmt.Sprintf("Waiting on %s for %s's owner to accept (%s). The files arrive when they did and %s is online; %s must be online then. They are kept until %s.", holder, destination.Alias, r.RequestID, destination.Alias, holder, until)
+		return fmt.Sprintf("Waiting on %s for %s's owner to accept (%s). The files arrive once they accept and both %s and %s are online. They are kept until %s.", holder, destination.Alias, r.RequestID, destination.Alias, holder, until)
 	}
 	return fmt.Sprintf("Waiting on %s for %s (%s). The files arrive when %s; %s must be online then. They are kept until %s.", holder, destination.Alias, r.RequestID, backWords(destination), holder, until)
 }

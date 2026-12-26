@@ -134,7 +134,7 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	}
 	// A fixed sentence, no response content: the real cause must not vanish behind the generic text (L264).
 	if boundedErrorWalk(err, func(cause error) bool { return cause == api.ErrUnsafeTunnelResponse }) {
-		return "This pb rejected the tunnel answer from the server as unsafe or unexpected, so nothing was changed or shown. Run `pb update`; if it continues, run `pb doctor` and report the support reference."
+		return "This `pb` rejected an unexpected tunnel answer from the server, so nothing changed. Run `pb update`; if it keeps failing, run `pb doctor`."
 	}
 	var sshNotReady *sshTargetNotReadyError
 	if failure.kind == commandRejected && errors.As(err, &sshNotReady) {
@@ -161,11 +161,11 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	}
 	if remote, ok := failure.owner.(interface{ windowsUninstallFailureOwnership() (string, bool) }); ok {
 		if _, reported := remote.windowsUninstallFailureOwnership(); reported {
-			return "The Windows uninstall helper could not confirm completion. Check the current installation before retrying uninstall; run pb doctor if this continues."
+			return "The Windows uninstall helper could not confirm that removal finished. Check the installation before running `pb uninstall` again; run `pb doctor` if it keeps failing."
 		}
 		return failure.owner.Error()
 	}
-	const generic = "Paperboat could not finish the command. Check the current state before retrying; run `pb doctor` if this continues."
+	const generic = "The command did not finish. Check the current state and try again; run `pb doctor` if it keeps failing."
 	if failure.kind == commandRejected {
 		if signInCredentialsMissing(err) {
 			return "Paperboat sign-in credentials are unavailable. " + dashboardEnrollmentGuidance + " Then retry."
@@ -187,17 +187,13 @@ func commandFailureMessage(err error, failure commandFailure) string {
 		case ErrAccessTunnelAuthentication:
 			return "Paperboat authentication is required. Sign in to Paperboat, then retry."
 		case ErrAccessTunnelForbidden:
-			return "Private access was denied. `pb access tunnel` needs a tcp_private route on a tunnel this account can access (`pb tunnel route add <tunnel> --protocol tcp_private`); check the name, then retry."
+			return "Private access was denied. Add a `tcp_private` route with `pb tunnel route add <tunnel> --name <name> --protocol tcp_private --to tcp://<host:port>`, check the name, and try again."
 		case ErrAccessTunnelRuntimeRPCUnavailable:
 			return "The installed Paperboat service does not support private TCP access. Update Paperboat, then retry."
 		case ErrAccessTunnelUnavailable:
 			return "Paperboat private access is unavailable. Check the local Paperboat service and target machine, then retry; run `pb doctor` if this continues."
 		case ErrAccessTunnelInvalid:
-			answer := "an answer this pb does not understand"
-			if status, ok := owned.cause.(accessTunnelHTTPStatus); ok {
-				answer = fmt.Sprintf("HTTP %d", status.status)
-			}
-			return "The local Paperboat service answered the private access request with " + answer + ". Run `pb update` so pb and the service match, then retry; run `pb doctor` if this continues."
+			return "The local Paperboat service gave an unexpected answer to the private access request. Run `pb update` so `pb` and the service match, then try again; run `pb doctor` if it keeps failing."
 		}
 	case *envCommandFailure:
 		return owned.Error()
@@ -210,7 +206,7 @@ func commandFailureMessage(err error, failure commandFailure) string {
 			return owned.Error()
 		}
 		if message := owned.Error(); message != "" {
-			return "Paperboat could not finish: " + message + ". Check the current state before retrying; run `pb doctor` if this continues."
+			return sentence(message) + " Check the current state and try again; run `pb doctor` if it keeps failing."
 		}
 	case setupFailureError:
 		return owned.Error()
@@ -237,7 +233,7 @@ func commandFailureMessage(err error, failure commandFailure) string {
 			return localFilesMessage(pathErr)
 		}
 		if failure.owner == syscall.EACCES || failure.owner == syscall.EPERM {
-			return "Paperboat could not access a local resource. Check permissions and the local Paperboat service, then retry; run `pb doctor` if this continues."
+			return "Paperboat does not have permission to use a local file or socket. Check permissions and run `pb doctor`, then try again."
 		}
 		return generic
 	}
@@ -262,7 +258,7 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	case commandDeadline:
 		return "The operation timed out. Check the current state before retrying; run `pb doctor` if this continues."
 	case commandNativeExit:
-		return "The native command did not finish successfully."
+		return "The command exited with an error. Check its output above and try again."
 	}
 	switch failure.owner {
 	case tunnelrouterules.ErrInvalid: // names the rule and what to change (the blocked header, the bad redirect)
@@ -288,10 +284,10 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	case config.ErrNoCredentials:
 		return "Not signed in to Paperboat. " + dashboardEnrollmentGuidance + " Then retry."
 	case config.ErrSecretNotFound:
-		return "This CLI is signed in but not paired for private transport. Run the enrollment command from the Paperboat dashboard."
+		return "This computer is signed in, but not paired yet. Run `pb setup`, or copy the install command from Add machine in the console."
 	}
 	if message, ok := hostruntimecmd.FailureMessage(err); ok && failure.kind != commandOperational {
-		return "Paperboat could not finish: " + message + ". Check the current state before retrying; run `pb doctor` if this continues."
+		return sentence(message) + " Check the current state and try again; run `pb doctor` if it keeps failing."
 	}
 	if failure.kind == commandOperational {
 		return "Paperboat is unreachable. Check your network connection and retry; if the service is recovering, retry in a moment."
@@ -300,7 +296,7 @@ func commandFailureMessage(err error, failure commandFailure) string {
 }
 
 func typedCommandOwnerMessage(owner error, failure commandFailure) string {
-	const generic = "Paperboat could not finish the command. Check the current state before retrying; run `pb doctor` if this continues."
+	const generic = "The command did not finish. Check the current state and try again; run `pb doctor` if it keeps failing."
 	switch owner := owner.(type) {
 	case *adminclient.Refusal: // the service's or the escalation's own sentence
 		return owner.Error()
@@ -369,7 +365,7 @@ func typedCommandOwnerMessage(owner error, failure commandFailure) string {
 		}
 		return "The tunnel was created, but a later step failed; the tunnel was preserved. Inspect it with `pb tunnel status` using the tunnel ID shown in the command output before retrying."
 	case *TunnelOperationOutcomeError:
-		return "The tunnel operation failed. Inspect its current state with `pb tunnel status <tunnel>` before retrying."
+		return "The tunnel change did not finish. Check `pb tunnel status <tunnel>` before trying again."
 	case *TunnelOperationWaitTimeoutError:
 		return "The wait for the tunnel operation timed out. The operation remains active; inspect it with `pb tunnel status <tunnel>`."
 	}
@@ -494,14 +490,14 @@ func nativeLaunchMessage(launch managedssh.NativeLaunchError) string {
 	var missing *exec.Error
 	if errors.As(launch.Err, &missing) && errors.Is(missing.Err, exec.ErrNotFound) {
 		tool := strings.TrimSuffix(filepath.Base(missing.Name), ".exe")
-		return fmt.Sprintf("%s was not found on this computer, so this command cannot run. Install %s (or use pb scp or pb sftp, which Paperboat can run with the tools Windows, macOS and Linux ship), then retry; run `pb ssh doctor` to check SSH setup.", tool, tool)
+		return fmt.Sprintf("%s was not found on this computer, so this command cannot run. Install %s (or use pb scp or pb sftp, which Paperboat can run with the tools Windows, macOS and Linux ship), then retry; run `pb ssh doctor <machine>` to check SSH setup.", tool, tool)
 	}
-	return "The native SSH or transfer tool could not start. Check that the required tool is installed and executable, then retry; run `pb ssh doctor` to check SSH setup."
+	return "The native SSH or transfer tool could not start. Check that the required tool is installed and executable, then retry; run `pb ssh doctor <machine>` to check SSH setup."
 }
 
 // temporarySessionLimitMessage names the limit the local service hit: temporary tunnels this computer keeps open (the daemon's own
 // cap, separate from the plan limit the server enforces), so a user at the cap is not told the service is restarting.
-const temporarySessionLimitMessage = "This computer already keeps the most temporary tunnels open that its Paperboat service allows. Stop one you no longer need (pb tunnel delete), then retry."
+const temporarySessionLimitMessage = "This computer has reached its limit of open temporary tunnels. Stop one with `pb tunnel delete <tunnel>`, then try again."
 
 // Commands that `pb exec` runs on a Mac have no login session, so the login keychain reads as locked to them.
 const credentialStoreRecovery = "On macOS the login keychain is locked or out of reach here (commands run by `pb exec` cannot use it): run the command in the Mac's own Terminal or in an SSH session whose keychain is unlocked (`security unlock-keychain`)."
