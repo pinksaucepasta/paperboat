@@ -448,6 +448,18 @@ const connectAgent = (then) => async (page) => {
   await then?.(page.getByRole("dialog"), page);
 };
 
+/** A machine row's "…" menu, and what `name` in it opens. */
+const rowMenu = (alias, name) => async (page) => {
+  await page.getByRole("button", { name: `Actions for ${alias}` }).first().click();
+  if (!name) return page.getByRole("menu").waitFor();
+  await page.getByRole("menuitem", { name }).click();
+  await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor();
+};
+const removeFromPage = async (page) => {
+  await page.getByRole("button", { name: "Remove machine" }).first().click();
+  await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor();
+};
+
 /** As in shots-selfhost.mjs, then the pages-stub's scenario; no server name is Paperboat's own cloud. */
 const lists = [
   ["machines", "/"],
@@ -456,6 +468,15 @@ const lists = [
   ["machines-recipes", "/?tab=recipes"],
   ["machines-services", "/?tab=services"],
   ["machines-team", "/", undefined, false, "acme"],
+  // An app machine (a phone), connected and away: its page, its row's menu and both remove dialogs.
+  ...["rows", "away"].flatMap((state) =>
+    [
+      ["page", "/machines/m5"],
+      ["menu", "/", rowMenu("Pixel 9")],
+      ["menu-remove", "/", rowMenu("Pixel 9", "Remove machine")],
+      ["page-remove", "/machines/m5", removeFromPage],
+    ].map(([name, path, act]) => [`phone-${state}-${name}`, path, act, false, "personal", "", state]),
+  ),
   // The machine with a real length of name and ID, and the dialogs that carry it.
   ["long-machine", "/machines/machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272"],
   ["long-config", "/machines/machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272/config"],

@@ -2,7 +2,7 @@
 // Files, Config sync, Team, Usage, Billing, Account and CLI approval. Nothing real is read or sent.
 //   node scripts/pages-stub.mjs            # listens on 127.0.0.1:$STUB_PORT (default 4171)
 //   PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback bunx next dev -p 3171
-// The pb-dev-session cookie picks the scenario: "rows" (default), "empty" (a new account), "many" (long names, several
+// The pb-dev-session cookie picks the scenario: "rows" (default), "away" (rows, the phone not connected), "empty" (a new account), "many" (long names, several
 // pages), "large" (1000 machines, terminals and the like), "failing" (every list answers 503), "slow" (reads never answer), "teams" (several teams: long name, needs approval, SSO, suspended,
 // at its limit), "noteam", "slowed" (past the included traffic), "own" (on its own edges), "member" (may not see the policy; in Acme a member), "admin", "billing", "auditor" (that role in Acme). Selecting the workspace works as in production
 // (pb-workspace: "personal" or "acme").
@@ -156,6 +156,7 @@ const phone = machine("m5", "Pixel 9", "android", true, {
     waiting: [],
   },
 })
+const awayPhone = { ...phone, online: false, state: "offline", last_seen_at: ago(26 * hour) }
 const alias = (id) => machines.find((m) => m.id === id).alias
 
 /** Two edges and four relays, for "many"; the other scenarios have no regions. */
@@ -1050,7 +1051,8 @@ function answer(path, url, scenario, wrote) {
     (empty ? [] : many || big ? longer : rows).filter(
       (row) => (!at || machineOf(row) === at) && (!q || text(row).toLowerCase().includes(q)),
     )
-  const own = empty ? [] : scenario === "rows" ? [...machines, phone] : (big?.machines ?? machines)
+  const phones = { rows: phone, away: awayPhone }
+  const own = empty ? [] : phones[scenario] ? [...machines, phones[scenario]] : (big?.machines ?? machines)
   // On Free a public link is gated in browsers; one resource read also says which teams it is attached to.
   const gate = (row) =>
     row.access_mode === "public" && scenario !== "pro" ? { ...row, effective_access: "signin_required_free" } : row
