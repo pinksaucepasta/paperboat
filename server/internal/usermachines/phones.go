@@ -217,10 +217,6 @@ func (s *Service) phoneGoodbye(ctx context.Context, userID, session, machineID s
  WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2 AND s.id=$3)`, machineID, userID, session, s.now().UTC().Add(phoneGoodbyeGrace-s.policy.OfflineAfter))
 }
 
-func (s *Service) RenamePhone(ctx context.Context, userID, machineID, name string, maxBytes int) (UserMachine, error) {
-	return s.UpdatePhone(ctx, userID, machineID, &name, nil, maxBytes)
-}
-
 // UpdatePhone names one of the account's phones and/or sets the icon chosen for it (devicetype.Valid; "" = Automatic),
 // all of it or none. The name is shown, not addressed (a phone has no hostname), so it keeps its spaces and capitals; it
 // is trimmed, not blank, free of control characters and at most maxBytes long, as the label a phone sends when it signs

@@ -9,45 +9,34 @@ import '../state/errors.dart';
 import '../theme/space.dart';
 import '../widgets/sheets.dart';
 
-/// Renames [machine] as the console does: the name is made a valid one as it is typed, and its address follows it.
+/// Renames [machine] as the console does: a computer's name is made a valid one as it is typed, and its address follows
+/// it. A phone's name, the one in hand too, is no address, so it stays as typed.
 Future<void> showRenameMachine(BuildContext context, Machine machine) {
-  if (machine.phone != null) return showRenamePhone(context, machine);
+  final phone = machine.phone;
   final models = AppScope.of(context);
-  final domain = models.machines.localDomain;
+  final domain = phone == null ? models.machines.localDomain : null;
   return showAppDialog<void>(
     context,
     builder: (_) => _RenameDialog(
       title: 'Rename machine',
       current: machine.alias,
       formatters: [
-        TextInputFormatter.withFunction((_, typed) => _machineName(typed)),
-        LengthLimitingTextInputFormatter(63),
+        if (phone == null)
+          TextInputFormatter.withFunction((_, typed) => _machineName(typed)),
+        LengthLimitingTextInputFormatter(phone == null ? 63 : 120),
       ],
       hint: (name) => domain == null || !_ascii.hasMatch(name)
           ? null
           : 'Reachable as ${name.replaceFirst(RegExp(r'-+$'), '')}.$domain',
       save: (name) async {
-        await models.core.renameMachine(machine.id, name);
-        unawaited(models.machines.load(silent: true));
-      },
-    ),
-  );
-}
-
-/// Renames a phone of the account, the one in hand too. Its name is no address, so it stays as typed.
-Future<void> showRenamePhone(BuildContext context, Machine phone) {
-  final models = AppScope.of(context);
-  return showAppDialog<void>(
-    context,
-    builder: (_) => _RenameDialog(
-      title: 'Rename machine',
-      current: phone.alias,
-      formatters: [LengthLimitingTextInputFormatter(120)],
-      save: (name) async {
-        if (phone.phone!.own) {
+        if (phone?.own ?? false) {
           await models.core.renameDevice(name);
         } else {
-          await models.core.renameMachine(phone.id, name, phone: true);
+          await models.core.renameMachine(
+            machine.id,
+            name,
+            phone: phone != null,
+          );
         }
         unawaited(models.machines.load(silent: true));
       },

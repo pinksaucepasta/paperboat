@@ -1,16 +1,25 @@
 "use client"
 
-import { CoffeeIcon, CopyIcon, PencilSimpleIcon, TerminalIcon, TrashIcon } from "@phosphor-icons/react"
+import {
+  CoffeeIcon,
+  CopyIcon,
+  PencilSimpleIcon,
+  TerminalIcon,
+  TrashIcon,
+  UploadSimpleIcon,
+} from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { api, idempotencyKey, useWorkspace, type Machine } from "@/lib/api"
 import { canHostTerminal, openNewTerminal } from "@/components/terminal/new-terminal"
 import { useMachineHostnames } from "@/lib/machine-domains"
+import { SendFilesDialog } from "@/components/files/file-dialogs"
 import { EditMachineDialog } from "@/components/machine-edit"
 import { RemoveMachineDialog } from "@/components/machine-remove"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { copyWithToast } from "@/lib/clipboard"
 import { phoneAddress } from "@/lib/machine-addresses"
+import { isPhone } from "@/lib/phones"
 import { useShellState } from "@/lib/use-shell-state"
 import { errorToastOf } from "@/components/error-reference"
 
@@ -39,10 +48,15 @@ export function useKeepAwake(machine: Machine) {
 /**
  * A machine's menu: only what its row cannot do itself (opening and tabs live on the row);
  * copying the address and IP is here too, so right-clicking anywhere on the row reaches them. Defined once, shown both as the "…" menu and on
- * right-click, sharing the same dialogs.
+ * right-click, sharing the same dialogs. A phone hosts nothing: it has "Send files" in place of what a computer's starts
+ * with, and no Keep awake.
  */
 function useMachineMenu(machine: Machine) {
-  const [dialog, setDialog] = useShellState<"edit" | "remove" | null>(`machine-actions.tsx:${machine.id}`, null)
+  const [dialog, setDialog] = useShellState<"send" | "edit" | "remove" | null>(
+    `machine-actions.tsx:${machine.id}`,
+    null,
+  )
+  const app = isPhone(machine) ? machine : undefined
 
   const availability = useKeepAwake(machine)
   const workspace = useWorkspace()
@@ -51,7 +65,7 @@ function useMachineMenu(machine: Machine) {
   const [hostname] = useMachineHostnames(machine.alias)
   const phone = phoneAddress(machine.assigned_ip)
 
-  const entries: Entry[] = [
+  const computer: Entry[] = [
     {
       kind: "item",
       label: "New terminal",
@@ -87,12 +101,15 @@ function useMachineMenu(machine: Machine) {
           },
         ]),
   ]
+  const entries: Entry[] = app
+    ? [{ kind: "item", label: "Send files", icon: UploadSimpleIcon, onSelect: () => setDialog("send") }]
+    : computer
   if (machine.can_manage) {
     entries.push(
       { kind: "separator" },
       { kind: "item", label: "Edit", icon: PencilSimpleIcon, onSelect: () => setDialog("edit") },
     )
-    if (machine.availability) {
+    if (machine.availability && !app) {
       entries.push({
         kind: "check",
         label: "Keep awake",
@@ -117,6 +134,7 @@ function useMachineMenu(machine: Machine) {
   // Mounted only while open, so each opening starts from the machine's current values.
   const dialogs = (
     <>
+      {dialog === "send" && app && <SendFilesDialog phone={app} onClose={() => setDialog(null)} />}
       {dialog === "edit" && <EditMachineDialog machine={machine} onClose={() => setDialog(null)} />}
       {dialog === "remove" && <RemoveMachineDialog machine={machine} onClose={() => setDialog(null)} />}
     </>

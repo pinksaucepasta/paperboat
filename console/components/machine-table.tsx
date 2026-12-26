@@ -35,7 +35,6 @@ import { MachineRowMenus } from "@/components/machine-actions"
 import { MachineQueryProvider, useMachineQuery, useMachineUrl } from "@/components/machine-query"
 import { MachineAddressStack } from "@/components/machine-address"
 import { ListToolbar, openedUrl, UrlValues } from "@/components/list-toolbar"
-import { PhoneDot, PhoneRowMenus } from "@/components/phone-rows"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { MachineUpdate } from "@/components/machine-update"
 import { MachineDot, machineVersion } from "@/components/machine-status"
@@ -160,13 +159,7 @@ export function MachineTable() {
         <Table
           items={isPending ? undefined : (shown ?? [])}
           rowKey={(machine) => machine.id}
-          menu={(machine, draw) =>
-            isPhone(machine) ? (
-              <PhoneRowMenus phone={machine} row={draw} />
-            ) : (
-              <MachineRowMenus machine={machine} row={draw} />
-            )
-          }
+          menu={(machine, draw) => <MachineRowMenus machine={machine} row={draw} />}
           placeholders={lastRows ?? Math.min(summary.data?.total ?? 5, cursorPageSize)}
           countKey={`machines:{workspace}:${tab}:{q}:{page}`}
           columns={machineColumns({
@@ -253,15 +246,9 @@ function machineColumns({
           <Link href={`/machines/${machine.id}`} className="min-w-0 font-medium after:absolute after:inset-0">
             <span className="block truncate-x trim-cap">{machine.alias}</span>
           </Link>
-          {isPhone(machine) ? (
-            <PhoneDot phone={machine} letters="mixed" className="relative z-10" />
-          ) : (
-            <>
-              <MachineDot machine={machine} letters={letters} />
-              {machineOwner(machine, me) === "shared" && (
-                <span className="shrink-0 text-xs text-muted-foreground">Shared with you</span>
-              )}
-            </>
+          <MachineDot machine={machine} letters={letters} />
+          {machineOwner(machine, me) === "shared" && (
+            <span className="shrink-0 text-xs text-muted-foreground">Shared with you</span>
           )}
           {/* Above the row's link overlay, so a tag filters instead of opening the machine. */}
           <TagChips
