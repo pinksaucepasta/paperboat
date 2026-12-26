@@ -20,7 +20,7 @@ email. On a private tunnel they are the only ones who get in besides you. On a p
 to you and them. The list holds for every hostname and path of the tunnel.
 
 .PP
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 
 .SH OPTIONS
@@ -28,33 +28,16 @@ JSON output is supported with --json.
 	also let these people in, after signing in: email addresses or *@domain (comma-separated or repeatable)
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for access
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print who can open it as JSON
 
 .PP
 \fB--remove\fP=[]
 	take these people off the list (comma-separated or repeatable)
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

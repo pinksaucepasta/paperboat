@@ -21,7 +21,7 @@ pb keeps a skill for AI agents (Claude Code, Codex, Cursor and others) in ~/.age
 the folders of Claude Code, Antigravity and Kiro when they are used here. It teaches them to use pb and gives them no
 access of its own. agent-skill off removes it and keeps it away. A copy you changed is yours: pb neither updates nor removes it.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config set <key> <value> [flags]
@@ -42,15 +42,6 @@ pb config set <key> <value> [flags]
 ```
   -h, --help   help for set
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

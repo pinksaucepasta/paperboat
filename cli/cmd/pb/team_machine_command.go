@@ -57,7 +57,7 @@ func confirmTeamMachine(c *cobra.Command, action, team, machine string) error {
 }
 
 func teamMachineActionCommand(action string) *cobra.Command {
-	descriptions := map[string]string{"share": "Share your personal machine with a team; grants are separate. A team that approves new machines holds it until an owner or admin accepts it", "unshare": "Withdraw the team's grants while retaining personal ownership", "transfer-to-team": "Explicitly transfer your enrollment to team ownership", "transfer-to-personal": "Return a team-owned machine to the personal account that enrolled it", "remove": "Revoke a team-owned machine without personal takeover"}
+	descriptions := map[string]string{"share": "Share your personal machine with a team (grants are separate)", "unshare": "Withdraw the team's grants while retaining personal ownership", "transfer-to-team": "Transfer your machine's enrollment to team ownership", "transfer-to-personal": "Return a team-owned machine to the personal account that enrolled it", "remove": "Revoke a team-owned machine's enrollment"}
 	c := &cobra.Command{Use: action + " <team> <machine-id>", Short: descriptions[action], Args: commandArgs(cobra.ExactArgs(2)), RunE: func(c *cobra.Command, args []string) error {
 		if !validTeamCLIIdentifier(args[0]) || !validTeamCLIIdentifier(args[1]) {
 			return localArgumentError("team and machine must be valid identifiers")

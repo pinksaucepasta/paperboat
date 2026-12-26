@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"math/big"
@@ -24,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
+	"github.com/spf13/cobra"
 )
 
 // doctorDeps are the host and control-plane calls the checks make; tests replace them.
@@ -45,31 +45,46 @@ func (d doctorDeps) open(name string) string {
 	return name + " is reachable from the control plane"
 }
 
-func doctor(ctx context.Context, args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
-	dir := fs.String("state-dir", defaultState, "installation state directory")
-	if done, err := parseFlags(fs, args, out); done {
-		return err
+func doctorCommandC() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "doctor",
+		Short: "Check that the parts here run and that tunnel ports are reachable",
+		Long: `Check that each part on this machine runs (` + partWords + `), and on a machine
+with a tunnel edge or relay that it can serve public tunnel ports: the outgoing port range, the host firewall for
+the ports this node listens on (carrier, relay, claim, TCP and UDP 443) and the public port range, per-address connection limits, and a reachability test of a
+test port from the control plane. Each failed check names the fix. Installations without a tunnel
+need no host setup and report so. Fails when nothing is installed in --state-dir.`,
+		Example: "  pbh doctor",
+		Args:    noArgsUsage("unexpected doctor arguments"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, _ := cmd.Flags().GetString("state-dir")
+			return doctor(cmd.Context(), dir, cmd.OutOrStdout())
+		},
 	}
-	if fs.NArg() != 0 {
-		return usage("unexpected doctor arguments")
+	command.Flags().String("state-dir", defaultState, "installation state directory")
+	return command
+}
+
+func doctor(ctx context.Context, dir string, out io.Writer) error {
+	if dir == "" {
+		dir = defaultState
 	}
-	if os.Geteuid() != 0 && *dir == defaultState {
-		return elevated(ctx, append([]string{"doctor"}, args...), out)
+	if os.Geteuid() != 0 && dir == defaultState {
+		return elevatedHere(ctx, out)
 	}
-	server, node, db := containers.ServerInstalled(*dir), nodeInstalled(*dir), databaseIsOurs()
-	pages := containers.PagesInstalled(*dir)
-	m, _ := containers.LoadMachine(*dir) // none before this machine joined
+	server, node, db := containers.ServerInstalled(dir), nodeInstalled(dir), databaseIsOurs()
+	pages := containers.PagesInstalled(dir)
+	m, _ := containers.LoadMachine(dir) // none before this machine joined
 	watcher := slices.Contains(m.Parts, installation.Watcher)
 	if !server && !node && !db && !pages && !watcher {
-		return commandError("nothing of Paperboat is installed in " + *dir + "; run pbh to set this machine up, or paste the install command from the console")
+		return commandError("nothing of Paperboat is installed in " + dir + "; run pbh to set this machine up, or paste the install command from the console")
 	}
-	found, err := componentContainers(*dir, "")
+	found, err := componentContainers(dir, "")
 	if err != nil && (server || db || pages) {
 		return err // a node alone with both turned off has no part to check
 	}
-	problems := checkParts(ctx, *dir, found, execCommander, database.Running, out)
-	if watcher && report.CannotTell(*dir) {
+	problems := checkParts(ctx, dir, found, execCommander, database.Running, out)
+	if watcher && report.CannotTell(dir) {
 		problems++
 		fmt.Fprintln(out, "FIX  "+report.NoMail)
 	}
@@ -79,33 +94,33 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 		}
 		return commandError(fmt.Sprintf("%d problem(s) found; fix them and rerun pbh doctor", problems))
 	}
-	if c, err := containers.LoadServerConfig(*dir); server && err == nil {
+	if c, err := containers.LoadServerConfig(dir); server && err == nil {
 		problems += checkNames(ctx, c.Hosts(), pbhSetting(installation.Address), lookupHost, out)
 	}
 	if !node {
 		fmt.Fprintln(out, "This machine runs no relay or edge; public tunnel ports need no host setup.")
 		return broken()
 	}
-	c, err := selfhost.ReadConfig(*dir)
+	c, err := selfhost.ReadConfig(dir)
 	if err != nil {
-		return withMessage("read the node's installation in "+*dir+" failed", err)
+		return withMessage("read the node's installation in "+dir+" failed", err)
 	}
-	running, err := selfhost.ComponentDirectories(*dir)
+	running, err := selfhost.ComponentDirectories(dir)
 	if err != nil {
 		return err
 	}
 	c.Components = slices.DeleteFunc(c.Components, func(component selfhost.Component) bool { // turned off in the console
-		return !slices.Contains(running, filepath.Join(*dir, component.Capability))
+		return !slices.Contains(running, filepath.Join(dir, component.Capability))
 	})
 	if err := runDoctor(ctx, c, doctorDeps{
 		run:   execCommander,
-		paths: defaultHostPaths(*dir),
+		paths: defaultHostPaths(dir),
 		probe: func(ctx context.Context, transport string, port int, nonce string) (containers.PortProbe, error) {
-			return containers.ProbePort(ctx, *dir, transport, port, nonce)
+			return containers.ProbePort(ctx, dir, transport, port, nonce)
 		},
 		listen: listenTestPort,
 		ingress: func(ctx context.Context, host string) (containers.IngressState, error) {
-			return containers.CheckIngress(ctx, *dir, host)
+			return containers.CheckIngress(ctx, dir, host)
 		},
 		ownServer: server,
 	}, out); err != nil {

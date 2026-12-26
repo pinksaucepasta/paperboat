@@ -9,7 +9,7 @@ unchanged; pb parses no flags of its own. The destination is the first argument 
 option (after -- if present), written [user@]machine with an optional :path, and it is replaced
 with the machine's managed SSH address. Host identity checks stay on.
 
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb sftp <standard sftp arguments...> [flags]
@@ -27,16 +27,6 @@ pb sftp <standard sftp arguments...> [flags]
 
 ```
   -h, --help   help for sftp
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

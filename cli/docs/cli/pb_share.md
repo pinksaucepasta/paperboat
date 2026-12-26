@@ -20,7 +20,7 @@ after 24 hours, or sooner with --ttl. Plan limits apply only on a server with pl
 A link is a tunnel: pb tunnel list shows yours, pb tunnel delete stops one, and pb tunnel access
 changes who can open it. The files stay in the Inbox when the link ends.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb share <path...> [--on <machine>] [flags]
@@ -48,15 +48,6 @@ pb share <path...> [--on <machine>] [flags]
       --on string       machine of yours that gets the files and serves the link (default: this computer)
       --json            print the link as JSON to stdout and progress events to stderr
   -h, --help            help for share
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

@@ -12,7 +12,7 @@ heartbeating.
 --listen is an IP address with an optional port; the default 127.0.0.1:0 picks a free
 loopback port. 0.0.0.0 or a LAN address opens it to your network (with a warning).
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb access tunnel <tunnel-or-route> [flags]
@@ -31,15 +31,6 @@ pb access tunnel <tunnel-or-route> [flags]
   -h, --help            help for tunnel
       --json            print canonical JSON
       --listen string   IP address and port to listen on (default: loopback, a free port); 0.0.0.0 opens it to your network (default "127.0.0.1:0")
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

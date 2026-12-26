@@ -10,7 +10,7 @@ A variable is set for one of these:
   everyone in a team   pb env set <name> --team
 The closest value wins: one machine, then all your machines, then the team. pb env list --machine <machine> shows which one a machine uses.
 
-Values are encrypted on this computer; Paperboat stores only the encrypted form. A vault (pb env vault) is a separate set of variables for machines made from a recipe.
+Values are encrypted on this computer; Paperboat stores only the encrypted form, and no command prints a value. A vault (pb env vault) is a separate set of variables for machines made from a recipe.
 
 How an AI agent finds and uses a secret:
   pb env names                       which ENV names commands here receive (never values)
@@ -19,7 +19,7 @@ How an AI agent finds and uses a secret:
 Never print, echo or write a value to a file or log: let the program that needs it read it from its environment.
 `pb env run` gives a command the whole workspace set; there is no per-name scoping.
 
-With --json, this command group lists its available commands.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env [flags]
@@ -29,16 +29,6 @@ pb env [flags]
 
 ```
   -h, --help   help for env
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

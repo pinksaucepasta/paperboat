@@ -8,7 +8,7 @@ Show recent events of a tunnel, 1 to 200 per page (--limit, default 100; --curso
 --follow waits for new entries every --interval (250ms to 1m, default 1s). Logs explain what
 happened; for the current state use pb tunnel status.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb tunnel logs <tunnel> [flags]
@@ -31,15 +31,6 @@ pb tunnel logs <tunnel> [flags]
       --interval duration   follow polling interval (250ms-1m) (default 1s)
       --json                print canonical JSON
       --limit int           maximum entries per request (1-200) (default 100)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

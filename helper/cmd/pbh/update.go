@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,6 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/tufroot"
+	"github.com/spf13/cobra"
 )
 
 // updateUnit is the transient systemd unit an update runs in: it outlives the service restart the update causes.
@@ -97,34 +97,56 @@ func runUpdate(ctx context.Context, s updateSteps) error {
 	return nil
 }
 
-// updateApply runs one requested update (pbh update-apply, inside updateUnit).
-func updateApply(ctx context.Context, args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("update-apply", flag.ContinueOnError)
-	dir := fs.String("state-dir", defaultState, "installation state directory")
-	request := fs.String("request", "", "update request id")
-	target := fs.String("to", "", "release version")
-	if done, err := parseFlags(fs, args, out); done {
-		return err
+func updateApplyCommandC() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "update-apply",
+		Short: "Run an update the dashboard requested (its Update button starts this)",
+		Long: `Run the update the dashboard requested for this node, reporting each step to it. The service starts this in
+its own systemd unit; run pbh update to update by hand.`,
+		Example: "  pbh update-apply --request REQUEST --to VERSION",
+		Args:    noArgsUsage("unexpected update-apply arguments"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, _ := cmd.Flags().GetString("state-dir")
+			request, _ := cmd.Flags().GetString("request")
+			target, _ := cmd.Flags().GetString("to")
+			return updateApply(cmd.Context(), updateApplyOptions{dir: dir, request: request, target: target}, cmd.OutOrStdout())
+		},
 	}
-	if *request == "" || *target == "" || fs.NArg() != 0 {
+	command.Flags().String("state-dir", defaultState, "installation state directory")
+	command.Flags().String("request", "", "update request id")
+	command.Flags().String("to", "", "release version")
+	return command
+}
+
+type updateApplyOptions struct {
+	dir, request, target string
+}
+
+// updateApply runs one requested update (pbh update-apply, inside updateUnit).
+func updateApply(ctx context.Context, o updateApplyOptions, out io.Writer) error {
+	dir, request, target := o.dir, o.request, o.target
+	if dir == "" {
+		dir = defaultState
+	}
+	if request == "" || target == "" {
 		return usage("usage: pbh update-apply --request ID --to VERSION")
 	}
-	node, err := containers.OpenUpdateNode(*dir)
+	node, err := containers.OpenUpdateNode(dir)
 	if err != nil {
 		return err
 	}
-	report := requestReport(node, *request, *target, out)
-	unlock, err := beginUpdate(*dir)
+	report := requestReport(node, request, target, out)
+	unlock, err := beginUpdate(dir)
 	if err != nil {
 		report("failed", err.Error(), supportref.New())
 		return err
 	}
 	defer unlock()
-	if *target == version { // a try before this one got that far
+	if target == version { // a try before this one got that far
 		report("succeeded", "", "")
 		return nil
 	}
-	if err := serverMayAsk(*dir, *target, time.Now()); err != nil {
+	if err := serverMayAsk(dir, target, time.Now()); err != nil {
 		report("failed", err.Error(), supportref.New())
 		return err
 	}
@@ -132,7 +154,7 @@ func updateApply(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	steps, err := updateStepsFor(feed, *dir, unfinishedUpdate{To: *target, Request: *request, Args: installArgs(*dir), Limit: installReleaseTimeout}, report)
+	steps, err := updateStepsFor(feed, dir, unfinishedUpdate{To: target, Request: request, Args: installArgs(dir), Limit: installReleaseTimeout}, report)
 	if err != nil {
 		return err
 	}

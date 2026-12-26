@@ -10,24 +10,18 @@ pb-env-reset - Lost password and recovery code: delete your variables and start 
 
 
 .SH DESCRIPTION
-Lost password and recovery code: delete your variables and start over
-
-.PP
 Deletes every variable you set, for all your machines and for single ones, and the team keys you hold; ask a team admin for those again. Use pb env recover instead if you still have the recovery code.
 
 .PP
-Values are encrypted on your computer before they are sent; Paperboat stores only the encrypted form, and no command prints a value.
-
-.PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for reset
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
 
 .PP
@@ -35,7 +29,7 @@ JSON output is supported with --json.
 	read the raw environment password from an absolute owner-only file
 
 .PP
-\fB--password-stdin\fP[=false]
+\fB--password-stdin\fP
 	read the raw environment password from non-interactive stdin
 
 .PP
@@ -43,25 +37,8 @@ JSON output is supported with --json.
 	save a newly generated recovery code to a new absolute file path
 
 .PP
-\fB--yes\fP[=false]
+\fB--yes\fP
 	do not ask for confirmation
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH SEE ALSO

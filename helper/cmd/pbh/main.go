@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -23,7 +22,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
-	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/helper/internal/proxycert"
 	"github.com/pinksaucepasta/paperboat/helper/internal/report"
 	"github.com/pinksaucepasta/paperboat/helper/internal/selfupdate"
@@ -36,6 +34,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/tufroot"
+	"github.com/spf13/cobra"
 )
 
 var version = "development"
@@ -100,6 +99,7 @@ func reportGoroutinePanics(ctx context.Context, reporter *reporting.Reporter) {
 func execute(ctx context.Context, reporter *reporting.Reporter, args []string, out, diagnostic io.Writer) (code int) {
 	args, debug = takeFlag(args, "--debug")
 	args, _ = takeFlag(args, noTelemetryFlag)
+	invocationArgs = args
 	debug = debug || pbhSetting(installation.Debug) == "1"
 	defer func() {
 		if recover() != nil {
@@ -115,7 +115,7 @@ func execute(ctx context.Context, reporter *reporting.Reporter, args []string, o
 		observeSelfhost(ctx, reporter, definition, err)
 		reportChildExit(diagnostic, ctx, definition, err)
 	}
-	if err := runObserved(ctx, args, out, observe); err != nil {
+	if err := runTree(ctx, args, out, observe); err != nil {
 		var child elevatedExit
 		if errors.As(err, &child) {
 			return int(child)
@@ -193,119 +193,10 @@ func reportChildExit(w io.Writer, ctx context.Context, definition string, err er
 	fmt.Fprintf(w, "pbh: selfhost_child_failed support reference %s; last output %q\n", reference, exit.LastLine)
 }
 
+// run executes the command tree without the reporter plumbing of execute:
+// the internal re-dispatch and the tests use it.
 func run(ctx context.Context, args []string, out io.Writer) error {
-	return runObserved(ctx, args, out, nil)
-}
-func runObserved(ctx context.Context, args []string, out io.Writer, observe func(context.Context, string, error)) error {
-	if len(args) == 0 {
-		if isTerminal(os.Stdin) {
-			return setupCommand(ctx, nil, out)
-		}
-		return usage("without a terminal, name a command: pbh install, pbh apply, pbh admin link, pbh status, pbh doctor, pbh logs or pbh restart [" + partWords + "], or pbh uninstall (pbh help lists every command)")
-	}
-	switch args[0] {
-	case "check-host":
-		fs := flag.NewFlagSet("check-host", flag.ContinueOnError)
-		addJoinFlags(fs)
-		ca := fs.String("control-ca", "", "CA certificate file for a private control plane (default: public roots)")
-		if done, err := parseFlags(fs, args[1:], out); done {
-			return err
-		}
-		if fs.NArg() != 0 {
-			return usage("unexpected check-host arguments")
-		}
-		if _, err := lineProxy(fs); err != nil {
-			return err
-		}
-		if err := containers.CheckHost(); err != nil {
-			return fmt.Errorf("%w: %w", commandError("unsupported self-host operating system"), err)
-		}
-		fmt.Fprintln(out, "This machine is supported.")
-		if err := notWithdrawn(ctx, out); err != nil {
-			return err
-		}
-		api, token, err := joinLine(fs)
-		if err != nil {
-			return err
-		}
-		if strings.HasPrefix(token, containers.MainCodePrefix) {
-			parts, err := containers.CodeParts(ctx, api, *ca, token)
-			if err != nil {
-				return joinError(err)
-			}
-			return runnable(parts)
-		}
-		joiner, err := joinerFromFlags(fs)
-		if err != nil || joiner == nil {
-			return err
-		}
-		return checkJoin(ctx, joiner, defaultState)
-	case "version", "--version":
-		fmt.Fprintln(out, versionLine())
-		return nil
-	case "install":
-		return install(ctx, args[1:], out)
-	case "setup":
-		return setupCommand(ctx, args[1:], out)
-	case "apply":
-		return applyCommand(ctx, args[1:], out)
-	case "restore":
-		return restoreCommand(ctx, args[1:], out)
-	case "admin":
-		return adminCommand(ctx, args[1:], out)
-	case "maintenance":
-		return maintenanceCommand(ctx, args[1:], out)
-	case "serve":
-		fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-		dir := fs.String("state-dir", defaultState, "installation state directory")
-		if done, err := parseFlags(fs, args[1:], out); done {
-			return err
-		}
-		if fs.NArg() != 0 {
-			return usage("unexpected arguments")
-		}
-		return serve(ctx, *dir, out, observe)
-	case "help", "--help", "-h":
-		fmt.Fprint(out, topHelp)
-		return nil
-	case "status":
-		if len(args) > 1 {
-			if isHelpFlag(args[1]) {
-				fmt.Fprintf(out, "pbh status: %s\n", commandHelp["status"])
-				return nil
-			}
-			return usage("status accepts no arguments")
-		}
-		cmd := exec.CommandContext(ctx, "systemctl", "status", "--no-pager", "paperboat-selfhost.service")
-		cmd.Stdout = out
-		cmd.Stderr = out
-		return cmd.Run()
-	case "doctor":
-		return doctor(ctx, args[1:], out)
-	case "update-task":
-		return updateTask(ctx, args[1:], out)
-	case "update-settle":
-		return updateSettle(ctx, args[1:], out)
-	case "update-apply":
-		return updateApply(ctx, args[1:], out)
-	case "logs":
-		return logsCommand(ctx, args[1:], out)
-	case "journal":
-		return journalCommand(ctx, args[1:], out)
-	case "restart":
-		return restartCommand(ctx, args[1:], out)
-	case "update":
-		return updateCommand(ctx, args[1:], out)
-	case "uninstall":
-		return uninstall(ctx, args[1:], out)
-	case "database": // cron runs this (the backup schedule), so help does not list it
-		return database.RunScheduled(ctx, out, version, args[1:])
-	default:
-		if strings.HasPrefix(args[0], "-") {
-			return usage("unknown flag " + args[0] + "; run pbh help")
-		}
-		return usage("unknown command; run pbh help")
-	}
+	return runTree(ctx, args, out, nil)
 }
 
 // notWithdrawn is the installer's question about the release it has just downloaded: the signed list says whether it may still be used.
@@ -330,79 +221,116 @@ func notWithdrawn(ctx context.Context, out io.Writer) error {
 	return nil
 }
 
-func install(ctx context.Context, args []string, out io.Writer) (err error) {
-	fs := flag.NewFlagSet("install", flag.ContinueOnError)
+// installOptions is what `pbh install` runs on.
+type installOptions struct {
+	src       flagSource
+	dir       string
+	noService bool
+	images    containers.Images
+}
+
+func installCommandC() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "install",
+		Short: "Add this machine with an install command, or upgrade the node that runs here",
+		Long: `Add this machine to Paperboat as a node, or upgrade the node that runs here. There is one way to add one: copy the install
+command and run it on the machine. For your workspace it is in the console (Network, your region, Add node); for a
+Paperboat of your own, in its admin panel (Regions, the region, Add node). The command carries --api and a join token that works once, for one
+hour. The node gets its region and name from it, and what it runs is chosen where the command came from. Run the command again when it
+was cut off. On a machine that has a node, pbh install upgrades it in place and keeps its data (pbh update does that with the
+newest release). For a Paperboat of your own use pbh setup. Needs root (it re-runs itself with sudo) unless --no-service is given.`,
+		Example: "  pbh install --api https://api.example.test --join-file /root/join",
+		Args:    noArgsUsage("unexpected install arguments"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			src := cmdFlags{cmd}
+			dir, _ := cmd.Flags().GetString("state-dir")
+			noService, _ := cmd.Flags().GetBool("no-service")
+			images := containers.Images{Relay: src.flagValue("relay-image"), Edge: src.flagValue("edge-image")}
+			return install(cmd.Context(), installOptions{src: src, dir: dir, noService: noService, images: images}, cmd.OutOrStdout())
+		},
+	}
+	fs := command.Flags()
 	fs.String("endpoint-host", "", "this machine's public IP address (detected when omitted)")
 	fs.String("claim-listen", fmt.Sprintf("[::]:%d", edgeports.Claim), "local claim HTTPS listen address; its host is also where the relay and edge listen ([::] is IPv4 and IPv6, 0.0.0.0 IPv4 only)")
 	fs.String("control-ca", "", "CA certificate file for a private control plane (default: public roots)")
-	addSentryFlags(fs)
-	addJoinFlags(fs)
-	dir := fs.String("state-dir", defaultState, "protected installation directory")
-	noService := fs.Bool("no-service", false, "initialize without systemd (isolated testing)")
-	relayImage := fs.String("relay-image", "", "relay container image (default: this release's own)")
-	edgeImage := fs.String("edge-image", "", "edge container image (default: this release's own)")
-	if done, err := parseFlags(fs, args, out); done {
-		return err
+	addSentryFlagsC(command)
+	addJoinFlagsC(command)
+	fs.String("state-dir", defaultState, "protected installation directory")
+	fs.Bool("no-service", false, "initialize without systemd (isolated testing)")
+	fs.String("relay-image", "", "relay container image (default: this release's own)")
+	fs.String("edge-image", "", "edge container image (default: this release's own)")
+	return command
+}
+
+func install(ctx context.Context, o installOptions, out io.Writer) (err error) {
+	src := o.src
+	dir := o.dir
+	if dir == "" {
+		dir = defaultState
 	}
-	if fs.NArg() != 0 {
-		return usage("unexpected install arguments")
-	}
+	noService := o.noService
+	relayImage, edgeImage := o.images.Relay, o.images.Edge
+	defer func() {
+		if err == nil && !noService && dir == defaultState {
+			installManuals(out)
+		}
+	}()
 	if err := containers.CheckHost(); err != nil {
 		return fmt.Errorf("%w: %w", commandError("unsupported self-host operating system"), err)
 	}
-	if !*noService && os.Geteuid() != 0 {
-		return elevated(ctx, append([]string{"install"}, args...), out)
+	if !noService && os.Geteuid() != 0 {
+		return elevatedHere(ctx, out)
 	}
-	if !*noService && *dir != defaultState {
+	if !noService && dir != defaultState {
 		return commandError("system service requires default state directory")
 	}
-	if containers.ServerInstalled(*dir) {
+	if containers.ServerInstalled(dir) {
 		return commandError("this machine runs Paperboat from " + settingsPath + ": change the file and run pbh apply")
 	}
-	if !*noService {
+	if !noService {
 		if err := servicePackageReady(filepath.Join(defaultBinaries, "pbh")); err != nil {
 			return err
 		}
 	}
-	proxy, err := lineProxy(fs)
+	proxy, err := lineProxy(src.flagValue("proxy-file"))
 	if err != nil {
 		return err
 	}
-	if !*noService {
+	if !noService {
 		if err := keepLine(proxy, out); err != nil {
 			return err
 		}
 	}
-	if err := releaseImages(map[string]*string{"relay": relayImage, "edge": edgeImage}); err != nil {
+	if err := releaseImages(map[string]*string{"relay": &relayImage, "edge": &edgeImage}); err != nil {
 		return err
 	}
-	images := containers.Images{Relay: *relayImage, Edge: *edgeImage}
-	if api, token, err := joinLine(fs); err != nil {
+	images := containers.Images{Relay: relayImage, Edge: edgeImage}
+	if api, token, err := joinLine(src); err != nil {
 		return err
 	} else if strings.HasPrefix(token, containers.MainCodePrefix) {
-		return installMachine(ctx, fs, *dir, api, token, images, *noService, out)
+		return installMachine(ctx, src, dir, api, token, images, noService, out)
 	}
-	if _, err := containers.LoadMachine(*dir); !errors.Is(err, os.ErrNotExist) {
+	if _, err := containers.LoadMachine(dir); !errors.Is(err, os.ErrNotExist) {
 		return commandError("this machine runs Paperboat from " + settingsPath + ": change the file and run pbh apply")
 	}
-	sentry, err := sentryFromFlags(fs)
+	sentry, err := sentryFromFlags(src)
 	if err != nil {
 		return err
 	}
 	if sentry, err = sentry.fromSettings(); err != nil {
 		return err
 	}
-	joiner, err := joinerFromFlags(fs)
+	joiner, err := joinerFromFlags(src)
 	if err != nil {
 		return err
 	}
 	var target containers.JoinTarget
 	if joiner != nil {
-		if target, err = prepareJoin(ctx, joiner, fs, *dir); err != nil {
+		if target, err = prepareJoin(ctx, joiner, src, dir); err != nil {
 			return err
 		}
 	}
-	c, existing, err := existingInstallConfig(*dir, fs)
+	c, existing, err := existingInstallConfig(dir, src)
 	if err != nil {
 		return err
 	}
@@ -422,7 +350,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	defer func() {
 		if fresh && err != nil {
 			// Join only a real second failure: a refusal stays the error it is.
-			if discard := discardFreshInstall(*dir); discard != nil {
+			if discard := discardFreshInstall(dir); discard != nil {
 				err = errors.Join(err, discard)
 			}
 		}
@@ -436,54 +364,54 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		return commandError("Docker is required; run the self-host installer first")
 	}
 	// Before anything is installed: pbh doctor fails a node without the per-address limits, so install refuses it too.
-	if !*noService && slices.Contains(selected, "tunnel") {
+	if !noService && slices.Contains(selected, "tunnel") {
 		if err := requireNft(); err != nil {
 			return err
 		}
 	}
-	if !*noService {
+	if !noService {
 		if err := ensureRuntimeImages(ctx, images, selected, out); err != nil {
 			return err
 		}
 	}
 	if !existing {
-		c, err = freshInstallConfig(ctx, fs, target)
+		c, err = freshInstallConfig(ctx, src, target)
 		if err != nil {
 			return err
 		}
 		if err := checkClaimListen(c.Listen); err != nil {
 			return err
 		}
-		if c, err = stageInstallFiles(*dir, fs, c); err != nil {
+		if c, err = stageInstallFiles(dir, src, c); err != nil {
 			return err
 		}
 	}
-	if !*noService {
+	if !noService {
 		// Before the containers start, so they log to the journal it sizes.
 		if _, err := containers.SetupJournal(ctx, pbhSetting, out); err != nil {
 			return commandError("the log size setting is invalid: " + err.Error() + "; fix it and rerun pbh install")
 		}
 	}
-	if err := selfhost.Initialize(*dir, c); err != nil {
+	if err := selfhost.Initialize(dir, c); err != nil {
 		return err
 	}
-	if _, err := containers.WriteProxyEnvironment(*dir, containers.ProxyEnvironment(pbhSetting)); err != nil {
+	if _, err := containers.WriteProxyEnvironment(dir, containers.ProxyEnvironment(pbhSetting)); err != nil {
 		return err
 	}
-	if err := sentry.apply(*dir); err != nil {
+	if err := sentry.apply(dir); err != nil {
 		return err
 	}
-	if err := installRuntimeImages(ctx, *dir, c, images, *noService); err != nil {
+	if err := installRuntimeImages(ctx, dir, c, images, noService); err != nil {
 		return err
 	}
 	fresh = false
-	if !*noService {
-		if err := setupHostNetwork(ctx, execCommander, defaultHostPaths(*dir), out, c); err != nil {
+	if !noService {
+		if err := setupHostNetwork(ctx, execCommander, defaultHostPaths(dir), out, c); err != nil {
 			return err
 		}
 		fmt.Fprint(out, openPorts(c, out))
 	}
-	ready, err := selfhost.RuntimeReady(*dir)
+	ready, err := selfhost.RuntimeReady(dir)
 	if err != nil {
 		return err
 	}
@@ -503,7 +431,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	if target.Node != nil {
 		done = "This node is added. The admin panel shows it under Regions, and there you choose what it runs."
 	}
-	return completeJoin(ctx, joiner.Add, *dir, done, out)
+	return completeJoin(ctx, joiner.Add, dir, done, out)
 }
 
 // serve runs the installation. A claim address already in use is reported by

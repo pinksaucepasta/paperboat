@@ -12,7 +12,7 @@ more exist.
 
 With --json the output is {"version", "machines", "total"}.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb machine list [flags]
@@ -38,15 +38,6 @@ pb machine list [flags]
       --state string      filter by resource state
       --tag stringArray   only machines with this tag (repeat for several)
       --wide              add IDs and what you may do on each machine
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

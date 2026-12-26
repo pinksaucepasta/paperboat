@@ -13,7 +13,7 @@ the machine is offline.
 
 On a server without plans the bucket is the server's own storage.
 
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb recordings play <recording-id> [flags]
@@ -34,16 +34,6 @@ pb recordings play <recording-id> [flags]
   -h, --help                  help for play
       --idle-limit duration   longest pause between frames (default 2s)
       --speed float           playback speed (default 1)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

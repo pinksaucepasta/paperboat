@@ -18,7 +18,7 @@ browsers (https) and ssh.
 Only you can reach a new service until an access rule allows others. pb discover lists the hosts
 a machine sees.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb service publish <machine> <port|ip|host|subnet> [flags]
@@ -40,15 +40,6 @@ pb service publish <machine> <port|ip|host|subnet> [flags]
       --name string    the service name (a DNS label)
       --ports string   ports of a LAN service, such as 22,80,8000-8100,53/udp; common ports found on the host are added
       --scope string   port services only: machine, all-machines or top-level (default "machine")
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

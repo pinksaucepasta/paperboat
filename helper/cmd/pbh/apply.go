@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"maps"
@@ -22,7 +21,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
+	"github.com/spf13/cobra"
 )
 
 // partsHere are the parts PAPERBOAT_PARTS puts on this machine, in the order pbh starts them.
@@ -58,55 +59,108 @@ func partNames(list []installation.Part) string {
 	return strings.Join(names, ",")
 }
 
+type applyOptions struct {
+	src flagSource
+}
+
+// defaultedFlags reads one flag from its default when the wrapped source
+// does not have it changed; every other flag passes through untouched.
+type defaultedFlags struct {
+	flagSource
+	name, value string
+}
+
+func (d defaultedFlags) flagValue(name string) string {
+	if name == d.name && !d.flagChanged(name) {
+		return d.value
+	}
+	return d.flagSource.flagValue(name)
+}
+
+func srcBool(src flagSource, name string) bool { return src.flagValue(name) == "true" }
+
+func applyCommandC() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "apply",
+		Short: "Make this machine what /etc/paperboat/paperboat.env says (--check only checks)",
+		Long: `Make this machine what the settings file /etc/paperboat/paperboat.env says: the parts named in
+PAPERBOAT_PARTS, with the settings of the server and of pbh in one file. KEY=VALUE lines with # comments, owner root,
+mode 0600; a secret is NAME=value or NAME_FILE=<path>, and containers get only its path. A name nobody knows is
+refused. The new server checks the file before anything changes; then it starts beside the serving one (see pbh update
+--help). --server-image REF rolls out a server build that is not a signed release. --check says whether the settings are good and what would change, and changes nothing.
+Needs root (it re-runs itself with sudo).`,
+		Example: `  pbh apply --check
+  pbh apply
+  pbh apply --server-image registry.example.com/paperboat/server@sha256:<digest> --hold 10m`,
+		Args: noArgsUsage("unexpected apply arguments"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return applyCommand(cmd.Context(), applyOptions{src: cmdFlags{cmd}}, cmd.OutOrStdout())
+		},
+	}
+	fs := command.Flags()
+	fs.Bool("check", false, "check the settings and say what would change, without changing anything")
+	fs.String("tls", "", "acme: Let's Encrypt certificates (default); internal: the proxy's own CA, for tests")
+	addUpgradeFlagsC(command)
+	fs.String("state-dir", defaultState, "protected installation directory")
+	fs.Bool("no-service", false, "write the configuration without starting anything (isolated testing)")
+	fs.Bool("unattended", false, "nobody reads what this prints: show no key and no password (updates)")
+	fs.Bool("restoring", false, "only start the server and see that it is ready; pbh restore uses it before it goes on with a restored database")
+	fs.String("server-image", "", "server container image, NAME@sha256:DIGEST or a local image ID (default: the one this pbh release lists)")
+	fs.String("proxy-image", "", "Caddy container image (default: the one this pbh release lists)")
+	fs.String("console-image", "", "console container image (default: the one this pbh release lists)")
+	fs.String("admin-image", "", "admin panel container image (default: the one this pbh release lists)")
+	fs.String("relay-image", "", "relay container image (default: the one this pbh release lists)")
+	fs.String("edge-image", "", "edge container image (default: the one this pbh release lists)")
+	return command
+}
+
 // applyCommand is `pbh apply`: it makes this machine what the settings file says. With --check it only says whether the
 // settings are good and what would change.
-func applyCommand(ctx context.Context, args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("apply", flag.ContinueOnError)
-	check := fs.Bool("check", false, "check the settings and say what would change, without changing anything")
-	tls := fs.String("tls", "", "acme: Let's Encrypt certificates (default); internal: the proxy's own CA, for tests")
-	addUpgradeFlags(fs)
-	dir := fs.String("state-dir", defaultState, "protected installation directory")
-	noService := fs.Bool("no-service", false, "write the configuration without starting anything (isolated testing)")
-	unattended := fs.Bool("unattended", false, "nobody reads what this prints: show no key and no password (updates)")
-	restoring := fs.Bool("restoring", false, "only start the server and see that it is ready; pbh restore uses it before it goes on with a restored database")
-	images := containers.ServerImages{}
-	fs.StringVar(&images.Server, "server-image", "", "server container image, NAME@sha256:DIGEST or a local image ID (default: the one this pbh release lists)")
-	fs.StringVar(&images.Proxy, "proxy-image", "", "Caddy container image (default: the one this pbh release lists)")
-	fs.StringVar(&images.Console, "console-image", "", "console container image (default: the one this pbh release lists)")
-	fs.StringVar(&images.Admin, "admin-image", "", "admin panel container image (default: the one this pbh release lists)")
-	node := containers.Images{}
-	fs.StringVar(&node.Relay, "relay-image", "", "relay container image (default: the one this pbh release lists)")
-	fs.StringVar(&node.Edge, "edge-image", "", "edge container image (default: the one this pbh release lists)")
-	if done, err := parseFlags(fs, args, out); done {
-		return err
+func applyCommand(ctx context.Context, o applyOptions, out io.Writer) error {
+	src := o.src
+	check := srcBool(src, "check")
+	tls := src.flagValue("tls")
+	dir := src.flagValue("state-dir")
+	if dir == "" {
+		dir = defaultState
 	}
-	if fs.NArg() != 0 {
-		return usage("unexpected apply arguments")
+	noService := srcBool(src, "no-service")
+	unattended := srcBool(src, "unattended")
+	restoring := srcBool(src, "restoring")
+	images := containers.ServerImages{
+		Server:  src.flagValue("server-image"),
+		Proxy:   src.flagValue("proxy-image"),
+		Console: src.flagValue("console-image"),
+		Admin:   src.flagValue("admin-image"),
+	}
+	node := containers.Images{
+		Relay: src.flagValue("relay-image"),
+		Edge:  src.flagValue("edge-image"),
 	}
 	if err := containers.CheckHost(); err != nil {
 		return fmt.Errorf("%w: %w", commandError("unsupported self-host operating system"), err)
 	}
-	if !*noService {
+	if !noService {
 		if os.Geteuid() != 0 {
-			return elevated(ctx, append([]string{"apply"}, args...), out)
+			return elevatedHere(ctx, out)
 		}
-		if *dir != defaultState {
+		if dir != defaultState {
 			return commandError("system service requires default state directory")
 		}
 		if err := servicePackageReady(filepath.Join(defaultBinaries, "pbh")); err != nil {
 			return err
 		}
 	}
-	if !*check {
+	if !check {
 		signal.Ignore(syscall.SIGHUP) // a dropped SSH session must not stop an upgrade half way
 	}
 	file, err := loadSettings()
 	if err != nil {
 		return err
 	}
-	if installArgs(*dir)[0] == "install" { // no parts are named: a node that was added with an install command has none
-		if _, err := selfhost.ReadConfig(*dir); err == nil {
-			return applyNode(ctx, fs, *dir, file, node, *check, *noService, out)
+	if installArgs(dir)[0] == "install" { // no parts are named: a node that was added with an install command has none
+		if _, err := selfhost.ReadConfig(dir); err == nil {
+			return applyNode(ctx, o, dir, file, node, check, noService, out)
 		}
 	}
 	here, err := partsHere(file)
@@ -117,23 +171,23 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	if !slices.Contains(here, installation.Server) {
-		if containers.ServerInstalled(*dir) {
+		if containers.ServerInstalled(dir) {
 			return commandError("the server runs on this machine and pbh cannot take a single part away: put it back into " + installation.PartsHere + ", or run pbh uninstall")
 		}
-		return applyOtherMachine(ctx, *dir, file, here, node, images, *check, *noService, *unattended, out)
+		return applyOtherMachine(ctx, dir, file, here, node, images, check, noService, unattended, out)
 	}
-	upgrade, err := upgradeFromFlags(fs, file.Get)
+	upgrade, err := upgradeFromFlags(src, file.Get)
 	if err != nil {
 		return err
 	}
-	previous, err := containers.LoadServerConfig(*dir)
+	previous, err := containers.LoadServerConfig(dir)
 	existing := err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	c := previous
-	if *tls != "" || !existing {
-		c.TLS = *tls
+	if tls != "" || !existing {
+		c.TLS = tls
 	}
 	if c.TLS == "" {
 		c.TLS = containers.TLSACME
@@ -165,31 +219,41 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if !*restoring && !*check && !*noService {
+	if !restoring && !check && !noService {
 		if err := database.Unfinished(); err != nil {
 			return withMessage("a restore was cut off: run pbh restore --undo to return to what was here before", err)
 		}
 	}
 	api := "https://" + c.APIHost()
-	if _, err := joinedMachine(*dir, api, here); err != nil {
+	joined, err := joinedMachine(dir, api, here)
+	if err != nil {
 		return err
+	}
+	// Taking the node out of PAPERBOAT_PARTS removes it from this machine
+	// (see nodeRemoval); the line is printed before anything happens.
+	removeNode, nodeStays, line := nodeRemoval(joined, here, unattended, check, nodeInstalled(dir), dir)
+	if line != "" {
+		fmt.Fprintln(out, line)
+	}
+	if nodeStays {
+		c.BehindEdge = true // the node stays in front of the server
 	}
 	if err := checkProxy(ctx, file, out); err != nil {
 		return err
 	}
-	if !*noService {
+	if !noService {
 		if err := ensureServerImages(ctx, c, file, out); err != nil {
 			return err
 		}
 	}
 	var sites []containers.Site
-	keepSites := *noService
-	if !*noService {
+	keepSites := noService
+	if !noService {
 		own := []string{file.Get("PAPERBOAT_TUNNEL_BASE_DOMAIN"), file.Get("PAPERBOAT_RUNTIME_BASE_DOMAIN"), file.Get("PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN")}
-		if node, err := selfhost.ReadConfig(*dir); err == nil {
+		if node, err := selfhost.ReadConfig(dir); err == nil {
 			own = append(own, node.EndpointHost, node.TunnelDomain, node.RuntimeDomain)
 		}
-		if sites, err = containers.ReadSites(ctx, *dir, c, own...); err != nil && !*unattended {
+		if sites, err = containers.ReadSites(ctx, dir, c, own...); err != nil && !unattended {
 			return withMessage("a website of yours cannot be served; nothing was changed. "+err.Error(), err)
 		}
 		if err != nil { // an update does not wait for it
@@ -201,7 +265,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return withMessage("the server image does not say which settings it reads; nothing was changed", err)
 	}
-	extra, err := consoleKey(*dir, file, !*check)
+	extra, err := consoleKey(dir, file, !check)
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
@@ -210,7 +274,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	}
 	address := file.Get(installation.Address)
 	var names *serverNames // of a first install whose records the server makes; before anything is installed
-	if !existing && !*noService && !*restoring && c.OverDNS {
+	if !existing && !noService && !restoring && c.OverDNS {
 		if address == "" {
 			if address, err = publicAddress(ctx, "tcp"); err != nil {
 				return err
@@ -227,20 +291,20 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	}
 	var certificates map[string]string
 	if slices.Contains(here, installation.Database) {
-		dsn, err := databaseHere(ctx, *dir, file, !*check && !*noService, out)
+		dsn, err := databaseHere(ctx, dir, file, !check && !noService, out)
 		if err != nil {
 			return err
 		}
 		if dsn != "" {
 			extra[databaseSetting] = dsn
 		}
-	} else if certificates, err = databaseElsewhere(ctx, *dir, file, !*noService && (!*check || existing), extra); err != nil {
+	} else if certificates, err = databaseElsewhere(ctx, dir, file, !noService && (!check || existing), extra); err != nil {
 		return err
 	}
-	if err := addStorage(*dir, c, file, *check, extra); err != nil {
+	if err := addStorage(dir, c, file, check, extra); err != nil {
 		return err
 	}
-	env, err := serverSettings(file, extra, containers.ServerSecretsDir(*dir), known)
+	env, err := serverSettings(file, extra, containers.ServerSecretsDir(dir), known)
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
@@ -248,32 +312,32 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if env.pages, err = pageSettings(file); err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
-	if *check {
-		if now, err := containers.AcceptedSites(*dir); err == nil && !reflect.DeepEqual(now, sites) && len(now)+len(sites) > 0 {
+	if check {
+		if now, err := containers.AcceptedSites(dir); err == nil && !reflect.DeepEqual(now, sites) && len(now)+len(sites) > 0 {
 			fmt.Fprintf(out, "The websites in %s are good. pbh apply puts their changes into effect.\n", containers.SitesFolder)
 		}
-		return checkSettings(ctx, *dir, c, env, out)
+		return checkSettings(ctx, dir, c, env, out)
 	}
-	return withSettings(ctx, *dir, file, func() error {
-		if c.Storage && !*noService {
+	return withSettings(ctx, dir, file, func() error {
+		if c.Storage && !noService {
 			steps.Say(out, "Starting the file storage")
-			if err := containers.StartStorage(ctx, *dir); err != nil {
+			if err := containers.StartStorage(ctx, dir); err != nil {
 				return withMessage("the file storage did not start: "+err.Error()+" (pbh logs storage)", err)
 			}
 		}
-		machine := machineInstall{dir: *dir, server: api, address: address, parts: here, images: node}
+		machine := machineInstall{dir: dir, server: api, address: address, parts: here, images: node, removeNode: removeNode}
 		if c.TLS == containers.TLSInternal {
-			machine.controlCA = containers.ProxyCAFile(*dir)
+			machine.controlCA = containers.ProxyCAFile(dir)
 		}
 		join := func(ctx context.Context) error {
 			_, _, err := joinMachine(ctx, &machine, out)
 			return err
 		}
-		if err := installServer(ctx, serverInstall{dir: *dir, join: join, config: c, previous: previous, existing: existing, envFile: env, sites: sites, keepSites: keepSites,
-			upgrade: upgrade, restoring: *restoring, databaseHere: databaseIn(file), schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
+		if err := installServer(ctx, serverInstall{dir: dir, join: join, config: c, previous: previous, existing: existing, envFile: env, sites: sites, keepSites: keepSites,
+			upgrade: upgrade, restoring: restoring, databaseHere: databaseIn(file), schemaSkewOK: srcBool(src, "schema-skew-ok")}, noService, out); err != nil {
 			return err
 		}
-		if err := containers.WriteShownSettings(*dir, shownSettings(file, known)); err != nil || *noService || *restoring {
+		if err := containers.WriteShownSettings(dir, shownSettings(file, known)); err != nil || noService || restoring {
 			return err
 		}
 		// The server serves: nothing after this may take it back.
@@ -281,7 +345,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 			return servedError{err}
 		}
 		if c.BehindEdge { // the edge starts only now, and nobody gets in before it listens
-			if err := waitPublicHTTPS(ctx, *dir, c, publicHTTPS, serverHTTPSTimeout); err != nil {
+			if err := waitPublicHTTPS(ctx, dir, c, publicHTTPS, serverHTTPSTimeout); err != nil {
 				return servedError{err}
 			}
 		}
@@ -290,38 +354,41 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 				return servedError{err}
 			}
 		}
-		if err := containers.ClaimPages(ctx, *dir); err != nil { // a page that came back from another machine
+		if err := containers.ClaimPages(ctx, dir); err != nil { // a page that came back from another machine
 			return servedError{joinError(err)}
 		}
-		if !existing && !*unattended { // the link is a key to the admin panel
-			firstScreen(ctx, *dir, c, databaseIn(file), out)
+		if !existing && !unattended { // the link is a key to the admin panel
+			firstScreen(ctx, dir, c, databaseIn(file), out)
 		}
-		if err := protect(ctx, *dir, file, c.Images.Server, backups, *unattended, out); err != nil {
+		if err := protect(ctx, dir, file, c.Images.Server, backups, unattended, out); err != nil {
 			return servedError{err}
 		}
 		ports := ""
 		if c.BehindEdge {
-			node, err := selfhost.ReadConfig(*dir)
+			node, err := selfhost.ReadConfig(dir)
 			if err != nil {
-				return servedError{withMessage("read the node's installation in "+*dir+" failed", err)}
+				return servedError{withMessage("read the node's installation in "+dir+" failed", err)}
 			}
 			ports = openPorts(node, out)
 		}
-		if !existing && !*unattended {
+		if !existing && !unattended {
 			lastLines(c, ports, out)
 		} else {
 			fmt.Fprint(out, ports)
+		}
+		if !noService && dir == defaultState {
+			installManuals(out)
 		}
 		return nil
 	})
 }
 
 // applyNode is pbh apply on a node that was added with an install command: pbh install takes the settings file over there.
-func applyNode(ctx context.Context, fs *flag.FlagSet, dir string, file *settings.File, images containers.Images, check, noService bool, out io.Writer) error {
+func applyNode(ctx context.Context, o applyOptions, dir string, file *settings.File, images containers.Images, check, noService bool, out io.Writer) error {
 	var foreign []string
-	fs.Visit(func(f *flag.Flag) {
-		if !slices.Contains([]string{"check", "state-dir", "no-service", "unattended", "relay-image", "edge-image"}, f.Name) {
-			foreign = append(foreign, "--"+f.Name)
+	o.src.visitChanged(func(name, value string) {
+		if !slices.Contains([]string{"check", "state-dir", "no-service", "unattended", "relay-image", "edge-image"}, name) {
+			foreign = append(foreign, "--"+name)
 		}
 	})
 	if len(foreign) > 0 {
@@ -337,7 +404,11 @@ func applyNode(ctx context.Context, fs *flag.FlagSet, dir string, file *settings
 		fmt.Fprintln(out, "The settings are good.")
 		return nil
 	}
-	return install(ctx, []string{"--state-dir", dir, "--relay-image", images.Relay, "--edge-image", images.Edge, fmt.Sprintf("--no-service=%t", noService)}, out)
+	// install's own default for the flag apply does not have (claim-listen),
+	// without reporting it as given: a stored listen address must not look
+	// changed. Everything else apply already would not pass is absent.
+	src := defaultedFlags{flagSource: o.src, name: "claim-listen", value: fmt.Sprintf("[::]:%d", edgeports.Claim)}
+	return install(ctx, installOptions{src: src, dir: dir, noService: noService, images: images}, out)
 }
 
 // consoleKey is what the server gets for the console and the admin panel, here or on another machine: the key it trusts for the visitors'
