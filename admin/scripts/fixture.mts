@@ -172,7 +172,7 @@ const block = (i: number): S["OperatorBlock"] => ({
 const region = (id: string, display_name: string, over: Partial<S["OperatorRegion"]> = {}): S["OperatorRegion"] => ({
   id,
   display_name,
-  node_prefix: display_name.toLowerCase().replaceAll(" ", "-"),
+  node_prefix: id,
   enabled: true,
   revision: 3,
   updated_at: ago(day),

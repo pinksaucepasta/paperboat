@@ -14861,7 +14861,7 @@ export interface components {
         OperatorRegion: {
             id: string;
             display_name: string;
-            /** @description The region part of a new node's address: <node_prefix>-<node ID>.<domain>. Made from the region's name, or from its ID when the name cannot be part of an address. */
+            /** @description The region part of a new node's address: <node_prefix>-<node ID>.<domain>. It is the region's ID. */
             node_prefix: string;
             enabled: boolean;
             /** Format: int64 */

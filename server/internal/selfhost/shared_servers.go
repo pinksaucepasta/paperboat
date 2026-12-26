@@ -209,7 +209,7 @@ func (s *Service) AddSharedServer(ctx context.Context, actor string, scope Scope
 	if !validRegion(region) {
 		return Server{}, ErrRegionNotFound
 	}
-	slug, err := fullNodeID(NodePrefix(region, ""), node)
+	slug, err := fullNodeID(NodePrefix(region), node)
 	if err != nil {
 		return Server{}, err
 	}

@@ -98,14 +98,10 @@ func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, reg
 	out = Join{JoinID: "join_" + randomIdentity(), ExpiresAt: s.now().UTC().Add(joinLifetime)}
 	token = joinPrefix + randomToken(32)
 	err = s.withRegionTx(ctx, actor, scope, func(tx *sql.Tx) error {
-		regionName, err := s.joinRegion(ctx, tx, scope, region)
-		if err != nil {
+		if err := s.joinRegion(ctx, tx, scope, region); err != nil {
 			return err
 		}
-		if !operator {
-			regionName = "" // as Region.NodePrefix
-		}
-		id, err := fullNodeID(NodePrefix(region, regionName), node)
+		id, err := fullNodeID(NodePrefix(region), node)
 		if err != nil {
 			return err
 		}
@@ -553,22 +549,23 @@ func addServer(ctx context.Context, tx *sql.Tx, key []byte, scope Scope, slug, n
 	return server, err
 }
 
-// joinRegion is the display name of region, or why no server can be added to it now. It runs under the scope lock.
-func (s *Service) joinRegion(ctx context.Context, tx *sql.Tx, scope Scope, region string) (name string, err error) {
+// joinRegion says why no server can be added to region now. It runs under the scope lock.
+func (s *Service) joinRegion(ctx context.Context, tx *sql.Tx, scope Scope, region string) error {
 	if scope.Kind != "global" {
-		known, name, err := regionKnown(ctx, tx, scope, region)
+		known, _, err := regionKnown(ctx, tx, scope, region)
 		if err == nil && !known {
 			err = ErrRegionNotFound
 		}
-		return name, err
+		return err
 	}
+	var name string
 	var enabled bool
-	err = tx.QueryRowContext(ctx, `SELECT display_name,enabled FROM paperboat.operator_regions WHERE id=$1`, region).Scan(&name, &enabled)
+	err := tx.QueryRowContext(ctx, `SELECT display_name,enabled FROM paperboat.operator_regions WHERE id=$1`, region).Scan(&name, &enabled)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrRegionNotFound
+		return ErrRegionNotFound
 	}
 	if err == nil && !enabled {
 		err = invalidRegion("%s is turned off. Turn it on in the admin panel under Regions, then add the node.", name)
 	}
-	return name, err
+	return err
 }

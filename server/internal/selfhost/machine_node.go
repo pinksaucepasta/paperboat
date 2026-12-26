@@ -63,14 +63,6 @@ func (s *Service) NextMachineHost(ctx context.Context, tx *sql.Tx, region, id, w
 	return s.machineHost(ctx, tx, region, id, key)
 }
 
-func (s *Service) machineRegionPrefix(ctx context.Context, q sqlQuerier, region string) (string, error) {
-	var regionName string
-	if err := q.QueryRowContext(ctx, `SELECT display_name FROM paperboat.operator_regions WHERE id=$1`, region).Scan(&regionName); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
-	return NodePrefix(region, regionName), nil
-}
-
 func (s *Service) takenGlobalSlugs(ctx context.Context, q sqlQuerier, exceptMachine string) (map[string]bool, error) {
 	taken := map[string]bool{}
 	rows, err := q.QueryContext(ctx, `SELECT slug FROM paperboat.selfhost_servers WHERE scope_kind='global' AND scope_id='global'
@@ -94,7 +86,7 @@ func (s *Service) takenGlobalSlugs(ctx context.Context, q sqlQuerier, exceptMach
 }
 
 func (s *Service) setMachineSlug(ctx context.Context, tx *sql.Tx, region, id, want string) error {
-	prefix := NodePrefix(region, "")
+	prefix := NodePrefix(region)
 	if err := installation.ValidateFullNodeID(prefix, want); err != nil {
 		return &JoinError{"join_refused", "Invalid " + installation.NodeID + ": " + err.Error() + "."}
 	}
@@ -145,10 +137,7 @@ func (s *Service) assignUnclaimedSlugs(ctx context.Context, q sqlQuerier, region
 	if region == "" {
 		return map[string]string{}, nil
 	}
-	prefix, err := s.machineRegionPrefix(ctx, q, region)
-	if err != nil {
-		return nil, err
-	}
+	prefix := NodePrefix(region)
 	maxName := max(1, regionSlugMax-len(prefix)-5) // room for "-" and a collision suffix
 	taken, err := s.takenGlobalSlugs(ctx, q, "")
 	if err != nil {
