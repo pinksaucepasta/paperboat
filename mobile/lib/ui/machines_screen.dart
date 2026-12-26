@@ -258,7 +258,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
         itemBuilder: (context, row) => switch (row) {
           Machine() => MachineRow(
             machine: row,
-            openTerminals: models.terminals.tabsFor(row.id).length,
+            openTerminals: models.terminals.openOn(row.id),
             onTap: () => openMachine(context, row),
             onAction: (a) => runMachineAction(context, row, a),
           ),

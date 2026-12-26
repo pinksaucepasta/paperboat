@@ -169,7 +169,7 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
       ),
       floatingActionButton: canTerminal && _tabs.index == 0
           ? FloatingActionButton.extended(
-              onPressed: () => openTerminal(context, m, newSession: true),
+              onPressed: () => openTerminal(context, m),
               icon: const Icon(Icons.add),
               label: const Text('New terminal'),
             )

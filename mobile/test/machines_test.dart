@@ -1480,24 +1480,51 @@ void main() {
     expect(find.text('New terminal'), findsOneWidget);
   });
 
-  testWidgets('one tap opens a terminal on a machine', (tester) async {
-    final core = FakeCore();
+  testWidgets('the ⋮ menu starts a new terminal, never a running one', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..onSessions = (_) async => const [
+        TerminalSession(id: 'work', name: 'work'),
+      ];
     await pumpApp(tester, core);
-    expect(find.byTooltip('Open terminal on laptop'), findsNothing); // offline
-    await tester.tap(find.byTooltip('Open terminal on nas'));
+    expect(find.byTooltip('Open terminal on nas'), findsNothing);
+    for (final handle in ['h1', 'h2']) {
+      await tester.tap(find.byTooltip('Actions for nas'));
+      await settle(tester);
+      await tester.tap(find.text('Open terminal'));
+      await settle(tester);
+      // With the first tab still there, the screen shows the new one.
+      expect(find.text('terminal $handle'), findsOneWidget);
+      await tester.pageBack();
+      await settle(tester);
+    }
+    expect(core.calls.where((c) => c == 'terminal.open new'), hasLength(2));
+    expect(find.text('2 terminals open'), findsOneWidget);
+    core.emit(
+      const TerminalEvent(handle: 'h1', phase: TerminalPhase.ended),
+    );
     await settle(tester);
-    expect(core.calls, contains('terminal.open new'));
+    expect(find.text('1 terminal open'), findsOneWidget);
+    core.emit(
+      const TerminalEvent(handle: 'h2', phase: TerminalPhase.ended),
+    );
+    await settle(tester);
+    expect(find.textContaining('terminals open'), findsNothing);
+    expect(find.textContaining('terminal open'), findsNothing);
   });
 
-  testWidgets('a screen reader reaches the row’s own buttons', (tester) async {
+  testWidgets('a screen reader reaches the row’s own button', (tester) async {
     final handle = tester.ensureSemantics();
     await pumpApp(tester, FakeCore());
-    for (final tip in ['Open terminal on nas', 'Actions for nas']) {
-      expect(
-        tester.getSemantics(find.byTooltip(tip)),
-        isSemantics(isButton: true, hasTapAction: true, tooltip: tip),
-      );
-    }
+    expect(
+      tester.getSemantics(find.byTooltip('Actions for nas')),
+      isSemantics(
+        isButton: true,
+        hasTapAction: true,
+        tooltip: 'Actions for nas',
+      ),
+    );
     handle.dispose();
   });
 
