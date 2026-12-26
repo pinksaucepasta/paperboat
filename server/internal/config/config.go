@@ -506,7 +506,7 @@ type GitHub struct {
 	ConfigRepoBranch string `json:"config_repo_branch"`
 }
 
-// GitHubTokens: no GitHub app or sign-in client is configured, so people connect GitHub with an access token they make.
+// GitHubTokens says that no GitHub app or sign-in client is configured, so people connect GitHub with an access token they make.
 func (c Config) GitHubTokens() bool {
 	return strings.TrimSpace(c.GitHub.AppID) == "" && strings.TrimSpace(c.Secrets.GitHubClientID) == ""
 }

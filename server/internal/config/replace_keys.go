@@ -36,7 +36,7 @@ func (c Config) AddKeys(now time.Time) error {
 	})
 }
 
-// ErrStateShared: another server process runs with the same state directory, as during an update. It would not know new keys.
+// ErrStateShared says that another server process runs with the same state directory, as during an update. It would not know new keys.
 var ErrStateShared = errors.New("another server process uses the state directory")
 
 // DropOldKeys leaves only the first key in every file, which has to be the one this process uses: nothing may be signed
