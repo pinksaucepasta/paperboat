@@ -30,8 +30,8 @@ executables. On a machine that runs the server it asks first, because uninstalli
 out of PAPERBOAT_PARTS in /etc/paperboat/paperboat.env and run pbh apply. Protected identity,
 credentials and configuration are kept for a reinstall unless --remove-data is given, which deletes them
 permanently: it asks first on a terminal, and needs --yes without one. Remove the record too: in the console
-(Network, its region, the node, Remove) or, for a main server, in the admin panel (Main servers, the
-machine, Remove machine). Needs root (it re-runs itself with sudo).`,
+(Network, its region, the node, Remove) or, for a main server, in the admin panel (Servers, the
+machine, Remove server). Needs root (it re-runs itself with sudo).`,
 		Example: `  pbh uninstall
   pbh uninstall --remove-data --yes`,
 		Args: noArgsUsage("unexpected uninstall arguments"),
@@ -180,8 +180,11 @@ func removeMainLocal(dir string) error {
 // runUninstall is safe to rerun: a step that already happened is skipped, a failed one leaves what a rerun needs.
 func runUninstall(ctx context.Context, env uninstallEnv, removeData bool, out io.Writer) error {
 	last := "Remove this node in the console too: Network, its region, the node, Remove."
-	if m, err := containers.LoadMachine(filepath.Dir(env.paths.record)); err == nil && !slices.Contains(m.Parts, installation.Server) {
+	if m, err := containers.LoadMachine(filepath.Dir(env.paths.record)); err == nil {
 		last = "Remove this machine in the admin panel too: Servers, this machine, Remove server."
+		if slices.Contains(m.Parts, installation.Server) {
+			last = "" // the console and the admin panel ended with it
+		}
 	}
 	touched, err := stopServices(ctx, env.systemctl, env.unitDir)
 	if err != nil {
@@ -227,7 +230,9 @@ func runUninstall(ctx context.Context, env uninstallEnv, removeData bool, out io
 	if left, _ := os.ReadDir(containers.SitesFolder); len(left) > 0 {
 		fmt.Fprintf(out, "The files of your other websites stay in %s; nothing serves them now.\n", containers.SitesFolder)
 	}
-	fmt.Fprintln(out, last)
+	if last != "" {
+		fmt.Fprintln(out, last)
+	}
 	return nil
 }
 
