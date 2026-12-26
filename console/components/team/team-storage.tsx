@@ -63,7 +63,7 @@ function Bucket({ team, admin, title }: { team?: string; admin: boolean; title: 
           admin && bucket.data !== undefined ? (
             <span className="flex gap-2">
               {bucket.data && <DangerButton onClick={() => setRemoving(true)}>Disconnect bucket</DangerButton>}
-              <Button variant={bucket.data ? "outline" : "default"} onClick={() => setEditing(true)}>
+              <Button variant="outline" onClick={() => setEditing(true)}>
                 {bucket.data ? "Edit" : "Connect"}
               </Button>
             </span>
