@@ -1626,6 +1626,23 @@ type GithubAccount struct {
 	UpdatedAt              time.Time
 }
 
+type GithubApp struct {
+	OnlyOne                bool
+	AppID                  int64
+	Slug                   string
+	Name                   string
+	ClientID               string
+	ClientSecretCiphertext []byte
+	PrivateKeyCiphertext   []byte
+	CreatedAt              time.Time
+}
+
+type GithubAppSetup struct {
+	StateHash   []byte
+	SessionHash []byte
+	ExpiresAt   time.Time
+}
+
 type GithubNativeLink struct {
 	ID              string
 	UserID          string
@@ -3297,13 +3314,16 @@ type TeamConfigDefaultAdoption struct {
 type TeamConfigRepository struct {
 	TeamID               string
 	ExternalRepositoryID string
-	InstallationID       int64
+	InstallationID       sql.NullInt64
 	DisplayName          string
 	CloneUrl             string
 	DefaultBranch        string
 	ConnectedBy          sql.NullString
 	ConnectedAt          time.Time
 	EndedAt              sql.NullTime
+	TokenCiphertext      []byte
+	TokenExpiresAt       sql.NullTime
+	AppRemoved           bool
 }
 
 type TeamDirectoryGroupRole struct {
