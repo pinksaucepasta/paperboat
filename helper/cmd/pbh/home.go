@@ -369,7 +369,7 @@ func (a asker) settingsMenu(ctx context.Context, dir string, file *settings.File
 }
 
 func (a asker) applyHere(ctx context.Context, title string) error {
-	sure, err := a.choose(title, "It can take ten minutes. The server keeps answering while its new version starts beside it.", "yes", yesOrNo("Apply", "Not now"))
+	sure, err := a.choose(title, "It can take twenty minutes. The server keeps answering while its new version starts beside it.", "yes", yesOrNo("Apply", "Not now"))
 	if err != nil || sure != "yes" {
 		return err
 	}
