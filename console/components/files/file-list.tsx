@@ -164,7 +164,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
           <EmptyMedia variant="icon">
             <FolderIcon />
           </EmptyMedia>
-          <EmptyTitle>This machine doesn’t exist or isn’t shared with you</EmptyTitle>
+          <EmptyTitle>We couldn’t find that machine. Check the name or ask its owner to share it with you.</EmptyTitle>
         </EmptyHeader>
         <EmptyContent>
           <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/files" />}>

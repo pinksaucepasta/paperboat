@@ -107,7 +107,7 @@ test("no text promises a reference the page does not show", () => {
   expect(root).not.toContain("Reference:")
   expect(renderToStaticMarkup(<GlobalError error={new Error("render")} />)).toContain("Reference:")
   const bug = renderToStaticMarkup(<RouteError error={new Error("render")} retry={() => {}} />)
-  expect(bug).toContain("send us the reference below")
+  expect(bug).toContain("share the reference below with support")
   expect(bug).toContain("Reference:")
   // An answer that cannot be read, with no Support-Reference header, is a 502 the console does not report: no reference to point at.
   const unreadable = (() => {

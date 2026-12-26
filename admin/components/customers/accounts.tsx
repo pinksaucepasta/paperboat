@@ -112,7 +112,7 @@ export function NewTeam(control: DialogControl) {
     >
       <TextField label="Name" maxLength={63} autoComplete="off" value={name} onChange={setName} />
       <TextField
-        label="Owner's email"
+        label="Owner’s email"
         type="email"
         autoComplete="off"
         value={email}
