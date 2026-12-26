@@ -602,6 +602,7 @@ void main() {
       'Logs',
       'Team',
       'Access',
+      'AI agents',
       'Billing',
       'Settings',
     ]);

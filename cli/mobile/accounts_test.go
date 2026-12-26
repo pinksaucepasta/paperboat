@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -83,6 +84,29 @@ func TestRevokedSessionSignsOutAndSendsTheAppToSignIn(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The first 401 of a revoked phone can go to a caller nothing watches (peer registration): the brake then holds every
+// later request back without a response, and the app stayed signed in until its access token ran out.
+func TestRevokedSessionSignsOutAlsoWhileTheBrakeHoldsItsRequests(t *testing.T) {
+	c, p := issuerCore(t, revokedServer, time.Now().Add(time.Hour))
+	server, err := url.Parse(c.issuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.brake.Host = server.Host
+	request, err := http.NewRequest(http.MethodGet, c.issuer+"/v1/machines", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer a")
+	response, err := c.http.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	callCode(c, "machines.list", "{}")
+	waitEvent(t, &p.eventPlatform, func(e map[string]any) bool { return e["type"] == "session" && e["signedIn"] == false })
 }
 
 // A server that refuses this app version said "Run `pb update` to continue" inside the Android app, and a protocol

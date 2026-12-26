@@ -23,7 +23,8 @@ Build-time values (`--dart-define`), from repository variables, never from code:
 `PAPERBOAT_SERVER_URL` (`vars.PAPERBOAT_DEFAULT_SERVER_URL`), `PAPERBOAT_MOBILE_DSN` (`vars.SENTRY_DSN_MOBILE`,
 empty turns error reporting off) and `PAPERBOAT_RELEASE`. The Go core also gets
 `PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN`, the domain servers of people's own have by default (`tool/build-core.sh`; a
-release fails without it). Symbol upload uses secret `GLITCHTIP_MOBILE_UPLOAD_TOKEN`.
+release fails without it); the APK build also sets `PAPERBOAT_APP_DOWNLOAD_URL` (the latest release's APK in the
+building repository), which the update banner's button opens. Symbol upload uses secret `GLITCHTIP_MOBILE_UPLOAD_TOKEN`.
 
 Both workflows build through `.github/actions/android-apk`. A branch build is signed with the Android debug key and named
 for it. A release tag's build (`release.yml`) is signed with Paperboat's own key by `tool/sign-apk.sh`, in a job of its own,

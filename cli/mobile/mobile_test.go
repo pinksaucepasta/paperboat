@@ -567,6 +567,16 @@ func TestServerChoiceIsHTTPSOnlyAndSaved(t *testing.T) {
 	}
 }
 
+// A server with its own CA only said "check the address and the connection".
+func TestServerWithAnUnknownCertificateSaysToInstallItsCA(t *testing.T) {
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	_, err := testCore(t).Call("server.set", `{"url":"`+server.URL+`"}`)
+	if err == nil || !strings.Contains(err.Error(), "Install the server's CA certificate") {
+		t.Fatalf("server.set = %v", err)
+	}
+}
+
 func TestServerChoiceNeedsASignedOutDevice(t *testing.T) {
 	c := testCore(t)
 	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", MachineID: "machine_1"}
