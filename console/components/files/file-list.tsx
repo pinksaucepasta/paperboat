@@ -43,6 +43,7 @@ import { useCurrentMachine } from "@/components/machine-shell"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { LoadError } from "@/components/load-error"
 import { SectionHeading } from "@/components/section"
@@ -214,7 +215,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
             {picked.length > 0 ? (
               <>
                 <Button
-                  variant="secondary"
+                  variant="outline"
                   size="lg"
                   disabled={picked.length > maxSharedFiles}
                   title={picked.length > maxSharedFiles ? `One link holds at most ${maxSharedFiles}` : undefined}
@@ -223,19 +224,14 @@ function MachineInbox({ machineId }: { machineId: string }) {
                   <LinkIcon data-icon="inline-start" />
                   Share {picked.length}
                 </Button>
-                <Button variant="secondary" size="lg" onClick={() => setTogether("send")}>
+                <Button size="lg" onClick={() => setTogether("send")}>
                   <PaperPlaneTiltIcon data-icon="inline-start" />
                   Send {picked.length}
                 </Button>
-                <Button
-                  variant="secondary"
-                  size="lg"
-                  className="text-destructive"
-                  onClick={() => setTogether("delete")}
-                >
+                <DangerButton onClick={() => setTogether("delete")}>
                   <TrashIcon data-icon="inline-start" />
                   Delete {picked.length}
-                </Button>
+                </DangerButton>
               </>
             ) : (
               <>
@@ -360,8 +356,8 @@ function FileMenu({
         ] satisfies Entry[])
       : []),
     { kind: "item", label: file.folder ? "Download folder" : "Download", icon: DownloadSimpleIcon, onSelect: download },
-    { kind: "item", label: "Share link…", icon: LinkIcon, onSelect: () => setDialog("share") },
-    { kind: "item", label: "Send to…", icon: PaperPlaneTiltIcon, onSelect: () => setDialog("send") },
+    { kind: "item", label: "Share link", icon: LinkIcon, onSelect: () => setDialog("share") },
+    { kind: "item", label: "Send to", icon: PaperPlaneTiltIcon, onSelect: () => setDialog("send") },
     { kind: "separator" },
     { kind: "item", label: "Delete", icon: TrashIcon, destructive: true, onSelect: () => setDialog("delete") },
   ]
@@ -447,10 +443,10 @@ function RequestRow({ request }: { request: InboxRequest }) {
         </span>
       </div>
       <div className="flex gap-2">
-        <Button variant="secondary" disabled={decide.isPending} onClick={() => decide.mutate("decline")}>
+        <Button variant="outline" disabled={decide.isPending} onClick={() => decide.mutate("decline")}>
           Decline
         </Button>
-        <Button disabled={decide.isPending} onClick={() => decide.mutate("approve")}>
+        <Button variant="outline" disabled={decide.isPending} onClick={() => decide.mutate("approve")}>
           Approve
         </Button>
       </div>

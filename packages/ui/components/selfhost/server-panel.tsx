@@ -83,7 +83,7 @@ function Version({ source, server }: { source: Selfhost; server: Server }) {
           {!server.update_available && ", the newest"}
         </p>
         {source.manage && server.update_available && !updating(server) && (
-          <Button variant="secondary" size="lg" disabled={update.isPending} onClick={() => update.mutate()}>
+          <Button variant="outline" size="lg" disabled={update.isPending} onClick={() => update.mutate()}>
             Update to {server.update_available}
           </Button>
         )}

@@ -135,7 +135,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
               nativeButton={false}
               render={<Link href={machine ? `/machines/${encodeURIComponent(machine.id)}/terminals` : "/terminals"} />}
             >
-              Open Terminals
+              Open terminals
             </Button>
             {personal && <CommandBlock command={`pb exec ${machine?.alias ?? "<machine>"} --record -- <command>`} />}
           </EmptyContent>
@@ -312,14 +312,14 @@ function RecordingMenu({
     { kind: "item", label: "Play", icon: PlayIcon, href: `/recordings/${encodeURIComponent(recording.id)}` },
     {
       kind: "item",
-      label: "Share…",
+      label: "Share",
       icon: ShareNetworkIcon,
       disabled: !recording.shareable,
       onSelect: () => setSharing(true),
     },
     {
       kind: "item",
-      label: "Rename…",
+      label: "Rename",
       icon: PencilSimpleIcon,
       disabled: !keys?.viewer_key,
       onSelect: () => setRenaming(true),

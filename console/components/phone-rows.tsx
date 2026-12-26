@@ -26,11 +26,11 @@ import { Input } from "@/components/input"
 function usePhoneMenu(phone: PhoneMachine) {
   const [dialog, setDialog] = useShellState<"send" | "rename" | "remove" | null>(`phone-rows.tsx:${phone.id}`, null)
   const close = () => setDialog(null)
-  const send = { label: "Send files…", icon: UploadSimpleIcon, onSelect: () => setDialog("send") }
+  const send = { label: "Send files", icon: UploadSimpleIcon, onSelect: () => setDialog("send") }
   const entries: Entry[] = [
     { kind: "item", ...send },
     { kind: "separator" },
-    { kind: "item", label: "Rename…", icon: PencilSimpleIcon, onSelect: () => setDialog("rename") },
+    { kind: "item", label: "Rename", icon: PencilSimpleIcon, onSelect: () => setDialog("rename") },
     { kind: "separator" },
     { kind: "item", label: "Remove machine", icon: TrashIcon, destructive: true, onSelect: () => setDialog("remove") },
   ]
@@ -143,7 +143,7 @@ function RenamePhoneDialog({ phone, onClose }: { phone: PhoneMachine; onClose: (
             </p>
           )}
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={save.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={save.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={!ready}>

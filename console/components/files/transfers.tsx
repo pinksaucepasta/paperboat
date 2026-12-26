@@ -149,7 +149,7 @@ function Cancel({ call, changed, to }: { call: () => Promise<unknown>; changed: 
     onError: (error) => errorToast("Couldn’t cancel the send", error),
   })
   return (
-    <Button variant="secondary" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+    <Button variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
       Cancel
     </Button>
   )

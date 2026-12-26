@@ -208,6 +208,7 @@ export default function UserPage() {
               destructive
               reason
               submitLabel="Sign out everywhere"
+              pendingLabel="Signing out everywhere…"
               run={(h) =>
                 operatorAction("POST", `/v1/admin/accounts/${encodeURIComponent(id)}/sessions/revoke`, h, {
                   revision: u.version,
@@ -225,6 +226,7 @@ export default function UserPage() {
               destructive
               reason
               submitLabel="Replace keys"
+              pendingLabel="Replacing keys…"
               run={(h) =>
                 operatorAction("POST", `/v1/admin/managed-ssh/accounts/${encodeURIComponent(id)}/rotate-user-ca`, h)
               }

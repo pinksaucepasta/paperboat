@@ -159,7 +159,7 @@ function CreateKey({ id, address, onClose }: Target & { address: string; onClose
               )}
             </Field>
             <DialogFooter>
-              <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={create.isPending}>
+              <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={create.isPending}>
                 Cancel
               </Button>
               <Button type="submit" size="lg" disabled={!name.trim() || create.isPending}>
@@ -191,12 +191,13 @@ function DeleteKey({ id, accessKey, onClose }: Target & { accessKey: AccessKey |
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
+            disabled={remove.isPending}
             onClick={() => {
               if (accessKey) remove.mutate(accessKey.id)
               onClose()
             }}
           >
-            Delete
+            {remove.isPending ? "Deleting…" : "Delete"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

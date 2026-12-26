@@ -63,7 +63,7 @@
     menu.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }))
   ;(
     await until(() =>
-      [...document.querySelectorAll("[role=menuitem]")].find((item) => item.textContent.trim() === "Remove…"),
+      [...document.querySelectorAll("[role=menuitem]")].find((item) => item.textContent.trim() === "Remove"),
     )
   )?.click()
   const confirm = await until(() =>

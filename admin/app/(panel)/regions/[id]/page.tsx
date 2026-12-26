@@ -14,6 +14,7 @@ import { useSelfhost, useSelfhostServers } from "@/components/regions/selfhost"
 import { RemoveDialog, serverActions } from "@/components/regions/server-actions"
 import { ActionMenu, copyAction, type DialogControl } from "@/components/row-menu"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Sheet, SheetContent } from "@/components/sheet"
 import { useCan } from "@/lib/api"
 import { count, formatBytes, formatCount } from "@/lib/format"
@@ -276,9 +277,7 @@ function NodePanel({
         <>
           <div className="flex items-center justify-between gap-4">
             <p className="text-muted-foreground">Takes it out of this region now.</p>
-            <Button variant="destructive" size="lg" onClick={() => setRemoving(true)}>
-              Remove node
-            </Button>
+            <DangerButton onClick={() => setRemoving(true)}>Remove node</DangerButton>
           </div>
           {removing && <RemoveDialog row={row} only={only} {...control} />}
         </>

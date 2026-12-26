@@ -124,6 +124,7 @@ function OverviewSkeleton() {
           title="Remove machine"
           description="It loses access right away and its open sessions end."
           action="Remove"
+          disabled
           onAction={() => {}}
         />
       </DangerZonePanel>

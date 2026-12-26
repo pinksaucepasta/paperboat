@@ -100,7 +100,7 @@ function NewVersion({ available }: { available: NonNullable<Updates["available"]
 }
 
 function RunPanel({ run, version, admin }: { run: Run; version: string; admin: boolean }) {
-  const [asked, setAsked] = useState<{ title: string; path: string }>()
+  const [asked, setAsked] = useState<{ title: string; path: string; pending: string }>()
   const running = run.state === "running"
   const title = {
     running: `Updating to ${run.version}`,
@@ -119,14 +119,20 @@ function RunPanel({ run, version, admin }: { run: Run; version: string; admin: b
               <Button
                 size="lg"
                 variant="outline"
-                onClick={() => setAsked({ title: "Continue with the others", path: `${runPath}/continue` })}
+                onClick={() =>
+                  setAsked({ title: "Continue with the others", path: `${runPath}/continue`, pending: "Continuing…" })
+                }
               >
                 Continue with the others
               </Button>
             )}
             {run.can_retry && (
-              <Button size="lg" onClick={() => setAsked({ title: "Try again", path: `${runPath}/retry` })}>
-                Try again
+              <Button
+                size="lg"
+                variant="outline"
+                onClick={() => setAsked({ title: "Retry", path: `${runPath}/retry`, pending: "Retrying…" })}
+              >
+                Retry
               </Button>
             )}
           </span>
@@ -163,6 +169,7 @@ function RunPanel({ run, version, admin }: { run: Run; version: string; admin: b
                 onClick={() =>
                   setAsked({
                     title: `Update ${step.name}`,
+                    pending: "Updating…",
                     path: `/v1/admin/updates/regions/${encodeURIComponent(step.region!)}`,
                   })
                 }
@@ -180,6 +187,7 @@ function RunPanel({ run, version, admin }: { run: Run; version: string; admin: b
           title={`${asked.title}?`}
           target="updates"
           submitLabel={asked.title}
+          pendingLabel={asked.pending}
           run={(h) => operatorAction("POST", asked.path, h)}
         />
       )}
@@ -206,6 +214,7 @@ function UpdateDialog({ version, ...control }: { version: string } & DialogContr
       description="Every machine is updated, one after the other. Terminals keep running."
       target="updates"
       submitLabel={result?.short_stop ? "Update with a short stop" : "Update"}
+      pendingLabel="Updating…"
       valid={result?.ready === true}
       run={(h) =>
         operatorAction("POST", "/v1/admin/updates", h, {

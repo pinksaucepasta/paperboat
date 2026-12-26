@@ -41,7 +41,7 @@ export function StartSync({ machine }: { machine: Machine }) {
   if (!selected)
     return (
       <>
-        <Button variant="outline" size="lg" onClick={() => setConnecting(true)}>
+        <Button variant="default" size="lg" onClick={() => setConnecting(true)}>
           <PlusIcon data-icon="inline-start" />
           Connect a repository
         </Button>

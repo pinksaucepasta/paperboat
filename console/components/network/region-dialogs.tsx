@@ -55,7 +55,7 @@ export function NewRegionDialog({
   const wrong = id !== "" && !validRegionId(id)
   return (
     <RegionForm
-      title="New region"
+      title="Add region"
       action="Create region"
       ready={Boolean(name.trim()) && validRegionId(id)}
       save={save}
@@ -199,7 +199,7 @@ function RegionForm({
             </p>
           )}
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={save.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={save.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={!ready || save.isPending}>

@@ -26,6 +26,7 @@ export function AddRegionDialog({ onDone, ...control }: DialogControl & { onDone
       title="Add a region"
       target={id || "region"}
       submitLabel="Add region"
+      pendingLabel="Adding region…"
       valid={ok && name.trim() !== ""}
       run={(h) =>
         operatorAction("POST", `/v1/admin/regions/${encodeURIComponent(id)}/create`, h, {
@@ -89,6 +90,7 @@ export function regionActions(region: Region, only: boolean, removed: () => void
                 description="Nodes can be added again. Its nodes stay out of service until you put each back."
                 target={region.id}
                 submitLabel="Turn on"
+                pendingLabel="Turning on…"
                 run={(h) => operatorAction("POST", path(region, "enable"), h, body)}
               />
             ),
@@ -104,6 +106,7 @@ export function regionActions(region: Region, only: boolean, removed: () => void
                 target={region.id}
                 reason
                 submitLabel="Move"
+                pendingLabel="Moving…"
                 run={(h) => operatorAction("POST", path(region, "replace"), h, body)}
               />
             ),
@@ -125,6 +128,7 @@ export function regionActions(region: Region, only: boolean, removed: () => void
                 reason
                 confirmName={region.display_name}
                 submitLabel="Turn off"
+                pendingLabel="Turning off…"
                 run={(h) => operatorAction("POST", path(region, "disable"), h, body)}
               />
             ),
@@ -145,6 +149,7 @@ export function regionActions(region: Region, only: boolean, removed: () => void
           reason
           confirmName={region.display_name}
           submitLabel="Remove"
+          pendingLabel="Removing…"
           run={(h) => operatorAction("DELETE", path(region), h)}
           onDone={removed}
         />

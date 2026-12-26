@@ -95,7 +95,7 @@ export function Account() {
           <DangerRow
             title="Delete account"
             description="The next page lists exactly what’s removed."
-            action="Delete account…"
+            action="Delete account"
             onAction={() => router.push("/account/delete")}
           />
         </DangerZone>
@@ -137,8 +137,8 @@ function ProfileName({ me }: { me: Me }) {
             autoComplete="name"
             onChange={(event) => setName(event.target.value)}
           />
-          <Button type="submit" variant="outline" disabled={!changed || !name.trim() || save.isPending}>
-            Save
+          <Button type="submit" disabled={!changed || !name.trim() || save.isPending}>
+            {save.isPending ? "Saving…" : "Save"}
           </Button>
         </form>
       </SettingRow>

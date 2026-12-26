@@ -24,6 +24,7 @@ import { EnvUnlock } from "@/components/environment/env-unlock"
 import { ErrorMessage } from "@/components/error-reference"
 import { useVaultUnlocked } from "@/components/recordings/recording-names"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { AudienceChoice } from "@/components/tunnels/free-browser-gate"
@@ -171,7 +172,7 @@ function New({ id, state, onClose }: { id: string; state: ShareState; onClose: (
       />
       {create.isError && <Problem error={create.error} />}
       <DialogFooter>
-        <Button variant="secondary" size="lg" onClick={onClose} disabled={create.isPending}>
+        <Button variant="outline" size="lg" onClick={onClose} disabled={create.isPending}>
           Cancel
         </Button>
         <Button
@@ -270,15 +271,9 @@ function Live({
       )}
       {(save.isError || stop.isError) && <Problem error={(save.error ?? stop.error)!} />}
       <DialogFooter>
-        <Button
-          variant="ghost"
-          size="lg"
-          className="text-destructive sm:mr-auto sm:-ml-2.5"
-          disabled={busy}
-          onClick={() => stop.mutate()}
-        >
+        <DangerButton className="sm:mr-auto sm:-ml-2.5" disabled={busy} onClick={() => stop.mutate()}>
           {stop.isPending ? "Stopping…" : "Stop sharing"}
-        </Button>
+        </DangerButton>
         <Button variant="secondary" size="lg" onClick={onClose}>
           Done
         </Button>

@@ -329,7 +329,7 @@ function DomainPanel({
           action={
             <div className="flex items-center gap-2">
               <DnsHealth health={domain.dns_health} />
-              <Button variant="secondary" disabled={check.isPending} onClick={() => check.mutate()}>
+              <Button variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>
                 {check.isPending ? "Checking…" : "Check now"}
               </Button>
             </div>
@@ -487,7 +487,7 @@ function AddDomainDialog({
             )}
           </Field>
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={add.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={add.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={!name || Boolean(problem) || add.isPending}>

@@ -16,6 +16,7 @@ import { StatusDot } from "@/components/status-dot"
 import { PanelSection } from "@/components/panel-section"
 import { Segmented } from "@/components/services/service-types"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { SheetHeader, SheetTitle } from "@/components/sheet"
 
 /**
@@ -138,9 +139,9 @@ export function ExitNodePanel({ machine, onStopped }: { machine: Machine; onStop
           </div>
         </PanelSection>
         {machine.can_manage && (
-          <Button variant="outline" size="lg" className="self-start" onClick={() => setStopping(true)}>
+          <DangerButton className="self-start" onClick={() => setStopping(true)}>
             Stop offering
-          </Button>
+          </DangerButton>
         )}
       </div>
       <StopOffering machine={machine} open={stopping} onOpenChange={setStopping} onStopped={onStopped} />

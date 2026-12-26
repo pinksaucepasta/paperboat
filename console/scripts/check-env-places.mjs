@@ -124,7 +124,7 @@ try {
   )
 
   await step("a value set for one machine is listed next to the one for all your machines", async () => {
-    await action(row(`${prefix}_A`), "Set differently on a machine…")
+    await action(row(`${prefix}_A`), "Set differently on a machine")
     check((await page.locator("#env-name").inputValue()) === `${prefix}_A`, "the name is not filled in")
     const value = secret()
     secrets.push(value)
@@ -205,7 +205,7 @@ try {
   })
 
   await step("a variable moves to one machine without being typed again", async () => {
-    await action(row(`${prefix}_B`), "Copy or move…")
+    await action(row(`${prefix}_B`), "Copy or move")
     await dialog().getByText("Choose machine").click()
     await page
       .getByPlaceholder(/^Search/)
@@ -220,7 +220,7 @@ try {
   })
 
   await step("a copy keeps both", async () => {
-    await action(row(`${prefix}_B`), "Copy or move…")
+    await action(row(`${prefix}_B`), "Copy or move")
     await button("Copy").click()
     await closed()
     await row(`${prefix}_B`).nth(1).waitFor(long)
@@ -245,7 +245,7 @@ try {
 
   await step("the variables are removed", async () => {
     for (let left = await page.locator(`[data-variable^="${prefix}"]`).count(); left; left--) {
-      await action(page.locator(`[data-variable^="${prefix}"]`).first(), "Remove…")
+      await action(page.locator(`[data-variable^="${prefix}"]`).first(), "Remove")
       await dialog().getByRole("button", { name: "Remove", exact: true }).click()
       await closed()
       await page.waitForFunction(

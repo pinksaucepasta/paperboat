@@ -11,6 +11,7 @@ import { StatusDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Label } from "@/components/label"
@@ -196,9 +197,9 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
           ]}
         />
         {admin && !m.parts.includes("server") && (
-          <Button variant="destructive" size="lg" className="self-start" onClick={() => setRemoving(true)}>
+          <DangerButton className="self-start" onClick={() => setRemoving(true)}>
             Remove server
-          </Button>
+          </DangerButton>
         )}
         {removing && (
           <ActionDialog
@@ -210,6 +211,7 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
             destructive
             confirmName={m.name}
             submitLabel="Remove"
+            pendingLabel="Removing…"
             run={(h) => operatorAction("DELETE", `/v1/admin/main-servers/${encodeURIComponent(m.machine_id)}`, h)}
             onDone={close}
           />
@@ -257,6 +259,7 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
       title="Add a server"
       target="main-servers"
       submitLabel="Get install command"
+      pendingLabel="Getting install command…"
       keepOpen
       valid={parts.length > 0}
       run={async (h) => setCode(await operatorAction<Code>("POST", "/v1/admin/main-servers/join-codes", h, { parts }))}

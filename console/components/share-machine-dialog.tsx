@@ -101,7 +101,7 @@ function ShareFooter({
         </p>
       )}
       <DialogFooter>
-        <Button type="button" variant="secondary" size="lg" onClick={onCancel}>
+        <Button type="button" variant="outline" size="lg" onClick={onCancel}>
           Cancel
         </Button>
         <Button type="submit" size="lg" disabled={disabled || busy}>

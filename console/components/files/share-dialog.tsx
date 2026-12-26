@@ -87,7 +87,7 @@ export function ShareFileButton({ machine }: { machine?: Machine }) {
   const [open, setOpen] = useShellState("files/share-dialog.tsx:open", false)
   return (
     <>
-      <Button variant="secondary" size="lg" onClick={() => setOpen(true)}>
+      <Button variant="outline" size="lg" onClick={() => setOpen(true)}>
         <UploadSimpleIcon data-icon="inline-start" />
         Share a file or folder
       </Button>
@@ -284,7 +284,7 @@ function InboxBody({
         </p>
       )}
       <DialogFooter>
-        <Button variant="secondary" size="lg" onClick={onCancel} disabled={share.isPending}>
+        <Button variant="outline" size="lg" onClick={onCancel} disabled={share.isPending}>
           Cancel
         </Button>
         <Button size="lg" onClick={() => share.mutate()} disabled={share.isPending}>

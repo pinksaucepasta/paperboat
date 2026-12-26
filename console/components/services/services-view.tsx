@@ -392,14 +392,14 @@ function ServiceMenu({
       ? []
       : [entry("Copy name", CopyIcon, () => void copyWithToast(service.fqdn, "Name"))]),
     ...(url ? [entry("Open in browser", ArrowSquareOutIcon, () => window.open(url, "_blank", "noopener"))] : []),
-    ...(service.kind === "host" ? [entry("Open on port…", ArrowSquareOutIcon, () => setDialog("open-port"))] : []),
+    ...(service.kind === "host" ? [entry("Open on port", ArrowSquareOutIcon, () => setDialog("open-port"))] : []),
     ...(service.mac ? [{ ...entry("Wake", PowerIcon, () => wake.mutate()), disabled: sharing?.online === false }] : []),
     ...(service.can_manage
       ? ([
           ...(service.kind === "subnet" ? [] : [{ kind: "separator" as const }]),
-          entry("Rename…", PencilSimpleIcon, () => setDialog("rename")),
-          ...(service.kind === "port" ? [entry("Change port…", PlugsIcon, () => setDialog("port"))] : []),
-          { ...entry("Unpublish…", TrashIcon, () => setDialog("remove")), destructive: true },
+          entry("Rename", PencilSimpleIcon, () => setDialog("rename")),
+          ...(service.kind === "port" ? [entry("Change port", PlugsIcon, () => setDialog("port"))] : []),
+          { ...entry("Unpublish", TrashIcon, () => setDialog("remove")), destructive: true },
         ] satisfies Entry[])
       : []),
   ]
@@ -470,7 +470,7 @@ function ExitMenu({
     ...(machine.can_manage
       ? ([
           { kind: "separator" as const },
-          { ...entry("Stop offering…", TrashIcon, () => setStopping(true)), destructive: true },
+          { ...entry("Stop offering", TrashIcon, () => setStopping(true)), destructive: true },
         ] satisfies Entry[])
       : []),
   ]

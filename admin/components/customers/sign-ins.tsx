@@ -67,6 +67,7 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
                         destructive
                         reason
                         submitLabel="End sign-in"
+                        pendingLabel="Ending sign-in…"
                         run={(h) =>
                           operatorAction("POST", `${path}/sessions/revoke`, h, { revision: version, session_id: s.id })
                         }

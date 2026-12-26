@@ -101,7 +101,7 @@ function OneField({
             )}
           </Field>
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={run.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={run.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={!ready || run.isPending}>

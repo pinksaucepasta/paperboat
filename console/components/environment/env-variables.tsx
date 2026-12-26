@@ -106,7 +106,7 @@ function VariableList({
   const table = (
     <>
       <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search variables" }}>
-        <Button variant="ghost" size="lg" className="text-muted-foreground" onClick={lockVault}>
+        <Button variant="secondary" size="lg" className="text-muted-foreground" onClick={lockVault}>
           <LockSimpleIcon data-icon="inline-start" />
           Lock
         </Button>

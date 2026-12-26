@@ -326,8 +326,8 @@ function Ports({ service }: { service: Service }) {
             autoComplete="off"
             className="h-8 max-w-52 font-mono"
           />
-          <Button type="submit" variant="outline" size="lg" disabled={!added || change.isPending}>
-            Add port
+          <Button type="submit" size="lg" disabled={!added || change.isPending}>
+            {change.isPending ? "Adding…" : "Add port"}
           </Button>
         </form>
       )}

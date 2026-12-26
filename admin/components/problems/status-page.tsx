@@ -174,6 +174,7 @@ export function IncidentDialog({ about, ...control }: { about?: Problem } & Dial
       description={page && `Shown on the status page at once and mailed to ${page.admin.subscribers} subscribers.`}
       target="incident"
       submitLabel="Publish"
+      pendingLabel="Publishing…"
       valid={title.trim() !== "" && body.trim() !== "" && affected.length > 0}
       run={(h) =>
         send(
@@ -206,6 +207,7 @@ function UpdateDialog({ incident, ...control }: { incident: Incident } & DialogC
       title={`Update “${incident.title}”`}
       target={incident.id}
       submitLabel="Publish"
+      pendingLabel="Publishing…"
       valid={body.trim() !== ""}
       run={(h) =>
         send(
@@ -286,6 +288,7 @@ function PlanDialog({ page, ...control }: { page: Shown } & DialogControl) {
       title="Plan maintenance"
       target="maintenance"
       submitLabel="Plan maintenance"
+      pendingLabel="Planning maintenance…"
       valid={title.trim() !== "" && Boolean(starts && ends) && !order && affected.length > 0}
       run={() =>
         send("POST", "/status/maintenance", {
@@ -360,6 +363,7 @@ function PlannedMaintenance({ page }: { page: Shown }) {
                       target={m.id}
                       destructive
                       submitLabel="Call off"
+                      pendingLabel="Calling off…"
                       run={() => send("POST", `/status/maintenance/${m.id}/cancel`, {})}
                       onDone={() => void client.invalidateQueries({ queryKey: ["status"] })}
                     />

@@ -132,6 +132,7 @@ function actionsFor(n: ServerNode): RowAction[] {
                 description="Works only in the first seconds. After that, remove it and add a new one."
                 target={n.id}
                 submitLabel="Put back"
+                pendingLabel="Putting back…"
                 run={(h) => operatorAction("POST", path("resume"), h, {})}
               />
             ),
@@ -154,6 +155,7 @@ function actionsFor(n: ServerNode): RowAction[] {
                 destructive
                 reason
                 submitLabel="Take out"
+                pendingLabel="Taking out…"
                 run={(h) => operatorAction("POST", path("drain"), h, {})}
               />
             ),
@@ -175,6 +177,7 @@ function actionsFor(n: ServerNode): RowAction[] {
           reason
           confirmName={name}
           submitLabel="Remove"
+          pendingLabel="Removing…"
           run={(h) => operatorAction("POST", path("remove"), h, {})}
         />
       ),

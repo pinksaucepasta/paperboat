@@ -573,7 +573,7 @@ for (const { name: view, ...device } of views)
         await row.getByRole("button", { name: /^Copy /, includeHidden: true }).getAttribute("aria-label")
       ).replace(/^Copy /, "")
       await row.getByRole("button", { name: /^Actions for/ }).click()
-      await page.getByRole("menuitem", { name: "Make permanent…" }).click()
+      await page.getByRole("menuitem", { name: "Make permanent" }).click()
       const keep = dialog.locator("#permanent-name")
       pass(
         `${at}: the name starts as the address's first label`,

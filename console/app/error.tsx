@@ -14,7 +14,7 @@ export default function RouteError({ error, retry }: { error: Error & { digest?:
         {mintsFindableReference(error) ? "; if it keeps happening, send us the reference below." : "."}
       </p>
       <Button variant="outline" onClick={() => retry()}>
-        Try again
+        Retry
       </Button>
       <ErrorReference error={error} />
     </div>

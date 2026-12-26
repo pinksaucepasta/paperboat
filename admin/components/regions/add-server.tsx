@@ -25,6 +25,7 @@ export function AddMainServerDialog(control: DialogControl) {
       title="Add an API server"
       target={address}
       submitLabel="Add server"
+      pendingLabel="Adding server…"
       valid={ready && secret.trim() !== ""}
       run={(h) => operatorAction("POST", "/v1/admin/server-nodes/enrollments", h, { address, code: secret.trim() })}
     >

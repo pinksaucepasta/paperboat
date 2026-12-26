@@ -164,7 +164,7 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
     <Section
       title="Public hostnames"
       action={
-        <Button variant="secondary" size="lg" onClick={() => setAdding(true)}>
+        <Button variant="outline" size="lg" onClick={() => setAdding(true)}>
           <PlusIcon data-icon="inline-start" />
           Add
         </Button>
@@ -214,10 +214,10 @@ function HostnameRow({ route, domain, alias, tunnel, managed }: AddressRow & { t
     ...(alias
       ? []
       : ([
-          { kind: "item", label: "Edit…", icon: PencilSimpleIcon, onSelect: () => setEditing(true) },
+          { kind: "item", label: "Edit", icon: PencilSimpleIcon, onSelect: () => setEditing(true) },
           ...(route.protocol === "http"
             ? ([
-                { kind: "item", label: "Edit rules…", icon: SlidersHorizontalIcon, onSelect: () => setRuling(true) },
+                { kind: "item", label: "Edit rules", icon: SlidersHorizontalIcon, onSelect: () => setRuling(true) },
               ] satisfies Entry[])
             : []),
           { kind: "item", label: off ? "Turn on" : "Turn off", icon: PowerIcon, onSelect: () => toggle.mutate() },
@@ -603,7 +603,7 @@ export function RouteDialog({
               <MorePorts />
             ) : (
               <>
-                <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={save.isPending}>
+                <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={save.isPending}>
                   Cancel
                 </Button>
                 <Button type="submit" size="lg" disabled={!ready || save.isPending}>

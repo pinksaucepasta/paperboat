@@ -119,7 +119,7 @@ export function ServiceChoice({
 export function MorePorts() {
   return (
     <>
-      <Button variant="secondary" size="lg" nativeButton={false} render={<Link href="/network/regions" />}>
+      <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/network/regions" />}>
         Add an edge
       </Button>
       <Button size="lg" nativeButton={false} render={<Link href="/billing" />}>

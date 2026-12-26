@@ -985,8 +985,8 @@ try {
         JSON.stringify(changed),
       )
       await gone()
-      await button("Switch off")
-      const [off] = await confirm("Switch off", { reason: REASON })
+      await button("Turn off")
+      const [off] = await confirm("Turn off", { reason: REASON })
       expect(off.body.on === false, JSON.stringify(off))
       await gone()
       await bar.waitFor({ state: "detached" })
@@ -1215,7 +1215,7 @@ try {
         for (const label of ["Running version", "New version", "Released"])
           await main().locator("dt").getByText(label, { exact: true }).waitFor()
         const named = (name) => main().getByRole("button", { name }).boundingBox()
-        const [on, again] = [await named("Continue with the others"), await named("Try again")]
+        const [on, again] = [await named("Continue with the others"), await named("Retry")]
         expect(
           on.y === again.y && Math.abs(on.width - again.width) < 1 && (await still()),
           JSON.stringify({ width, on, again }),

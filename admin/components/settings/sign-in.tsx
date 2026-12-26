@@ -121,6 +121,7 @@ function JoinDialog({
       title="Who may join"
       target="sign-in"
       submitLabel="Save"
+      pendingLabel="Saving…"
       valid={who !== "list" || entries(list).length > 0}
       run={async (h) => {
         try {
@@ -244,6 +245,7 @@ function Ways({ settings }: { settings: Settings }) {
         description="People then sign in only with a sign-in provider. You can turn passwords on again."
         target="sign-in"
         submitLabel="Turn off"
+        pendingLabel="Turning off…"
         run={(h) => saveRules({ ...rules, password: false }, h)}
       >
         {settings.password_only > 0 && (
@@ -271,6 +273,7 @@ function AddressDialog({ settings, ...control }: { settings: Settings } & Dialog
       title="Allowed IP addresses"
       target="sign-in"
       submitLabel="Save"
+      pendingLabel="Saving…"
       run={(h) => saveRules({ ...rules, sign_in_ranges: entries(people), admin_ranges: entries(admins) }, h)}
     >
       <p className="text-sm text-muted-foreground">
@@ -354,6 +357,7 @@ function Providers() {
                   target={p.provider_id}
                   destructive
                   submitLabel="Remove"
+                  pendingLabel="Removing…"
                   run={(h) => operatorAction("DELETE", providerPath(p.provider_id), h)}
                 />
               ),
@@ -382,6 +386,7 @@ function ProviderDialog({ provider, ...control }: { provider?: Provider } & Dial
       title={provider ? `Change ${provider.name}` : "Add a sign-in provider"}
       target={provider?.provider_id ?? "sign-in-providers"}
       submitLabel={provider ? "Save" : "Add"}
+      pendingLabel={provider ? "Saving…" : "Adding…"}
       valid={
         name.trim() !== "" && issuer.trim() !== "" && clientId.trim() !== "" && (Boolean(provider) || secret !== "")
       }

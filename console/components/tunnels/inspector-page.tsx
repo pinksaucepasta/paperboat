@@ -22,6 +22,7 @@ import { ConfirmAction, ListToolbar, UrlScope, useUrlFilter } from "@/components
 import type { ListFilter } from "@/components/filters"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
@@ -305,10 +306,10 @@ function Inspector({
             <span className="max-sm:hidden">{paused ? "Resume" : "Pause"}</span>
           </Button>
           {channel.canReplay && (
-            <Button variant="outline" size="lg" aria-label="Clear" onClick={() => setClearing(true)}>
-              <TrashIcon />
+            <DangerButton aria-label="Clear" onClick={() => setClearing(true)}>
+              <TrashIcon data-icon="inline-start" />
               <span className="max-sm:hidden">Clear</span>
-            </Button>
+            </DangerButton>
           )}
         </ListToolbar>
       </div>

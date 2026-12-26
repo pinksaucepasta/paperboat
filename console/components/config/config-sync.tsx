@@ -39,6 +39,7 @@ import { SchemaHelp } from "@/components/schema-help"
 import { Section, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { TextButton } from "@/components/text-button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CommandBlock } from "@/components/command-block"
@@ -225,14 +226,10 @@ function AllMachines(props: {
       )}
       {idle.total > 0 && (
         <div className="flex flex-col gap-3">
-          <Button
-            variant="ghost"
-            className="self-start px-0 text-muted-foreground"
-            onClick={() => setShowIdle(!showIdle)}
-          >
+          <TextButton className="self-start text-muted-foreground" onClick={() => setShowIdle(!showIdle)}>
             <CaretRightIcon data-icon="inline-start" className={showIdle ? "rotate-90" : undefined} />
             Not syncing · {idle.total}
-          </Button>
+          </TextButton>
           {showIdle && (
             <MachineTable
               loading={false}

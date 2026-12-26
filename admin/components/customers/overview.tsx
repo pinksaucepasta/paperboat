@@ -247,6 +247,7 @@ export function Allowances({
                 destructive
                 reason
                 submitLabel="Take back"
+                pendingLabel="Taking back…"
                 run={(h) => operatorAction("POST", r.end.path, h, r.end.body)}
               />
             ),

@@ -38,6 +38,7 @@ export function BlockAddressDialog({
       mail={(reason) => mails.blocked(address, reason)}
       confirmName={address}
       submitLabel="Block"
+      pendingLabel="Blocking…"
       valid={!before.isPending}
       run={(h) =>
         operatorAction("POST", `/v1/admin/publications/${encodeURIComponent(address)}/block`, h, {
@@ -68,6 +69,7 @@ export function BlockIPDialog({ address, ...control }: { address: string } & Dia
       destructive
       reason
       submitLabel="Block"
+      pendingLabel="Blocking…"
       valid={ends !== undefined}
       run={(h) => operatorAction("POST", "/v1/admin/ip-blocks", h, { cidr: address, ...(ends && { ends_at: ends }) })}
     >
@@ -99,6 +101,7 @@ export function BlockDialog({ admin, ...control }: { /** Only admins block IPs. 
       title="Block an address or IP"
       target="block"
       submitLabel="Continue"
+      pendingLabel="Continuing…"
       valid={ok}
       keepOpen
       run={async () => setChosen(value)}

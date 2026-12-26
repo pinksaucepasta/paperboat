@@ -26,7 +26,7 @@ export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>
   return (
     <PanelSection title="Accounts">
       <Button
-        variant="secondary"
+        variant="outline"
         size="lg"
         className="self-start"
         disabled={share.isPending}
@@ -112,7 +112,7 @@ export function UseSharedNode({ scope, close }: { scope: ReturnType<typeof scope
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={!code.trim() || busy}>
-              {offer ? "Use it" : "Continue"}
+              {busy ? (offer ? "Using it…" : "Continuing…") : offer ? "Use it" : "Continue"}
             </Button>
           </DialogFooter>
         </form>

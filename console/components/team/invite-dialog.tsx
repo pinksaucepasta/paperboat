@@ -115,7 +115,7 @@ export function InvitationLinks({ made, onDone }: { made: Outcome[]; onDone: () 
         </ul>
         {failed.length > 0 && <Outcomes outcomes={failed} />}
         <DialogFooter>
-          <Button size="lg" onClick={onDone}>
+          <Button variant="secondary" size="lg" onClick={onDone}>
             Done
           </Button>
         </DialogFooter>

@@ -32,7 +32,7 @@ export function RemoveDialog({
   ...control
 }: { row: Server; only: boolean } & Omit<
   React.ComponentProps<typeof ActionDialog>,
-  "title" | "target" | "submitLabel" | "run"
+  "title" | "target" | "submitLabel" | "pendingLabel" | "run"
 >) {
   const { server, nodes, host, name } = row
   const machines = sum(nodes, (n) => n.carriers)
@@ -48,6 +48,7 @@ export function RemoveDialog({
       reason
       confirmName={label}
       submitLabel="Remove"
+      pendingLabel="Removing…"
       run={(h) => (server ? operatorAction("DELETE", serverPath(server.server_id), h) : onEach(nodes, h, "retire"))}
     />
   )
@@ -61,6 +62,7 @@ function UpdateDialog({ server, to, ...control }: { server: SelfhostServer; to: 
       description="It starts within a minute and goes back to the old version by itself if the new one does not work."
       target={server.server_id}
       submitLabel="Update"
+      pendingLabel="Updating…"
       run={(h) => operatorAction("POST", `${serverPath(server.server_id)}/update`, h, {})}
     />
   )
@@ -89,6 +91,7 @@ export function serverActions(row: Server, only: boolean, inPanel = false): RowA
                 description="It takes machines again as soon as it answers."
                 target={target}
                 submitLabel="Put back"
+                pendingLabel="Putting back…"
                 run={(h) => onEach(out, h, "resume")}
               />
             ),
@@ -118,6 +121,7 @@ export function serverActions(row: Server, only: boolean, inPanel = false): RowA
                 description="We try to reach it from outside, as visitors do."
                 target={target}
                 submitLabel="Check"
+                pendingLabel="Checking…"
                 run={(h) =>
                   onEach(
                     nodes.filter((n) => n.ready),
@@ -147,6 +151,7 @@ export function serverActions(row: Server, only: boolean, inPanel = false): RowA
                 destructive
                 reason
                 submitLabel="Take out"
+                pendingLabel="Taking out…"
                 run={(h) => onEach(on, h, "drain-move")}
               />
             ),

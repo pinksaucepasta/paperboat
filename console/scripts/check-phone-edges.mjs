@@ -2,7 +2,7 @@
 // 1. a phone is a row of the machines list like any other: the phone icon, "Connected" or its last-seen time,
 //    its platform, and no "Paperboat app" placeholder;
 // 2. a machine's Network section shows only the two edges it uses, fastest first and neither called primary or backup (it stays connected to both);
-// 2b. Send files: the phone's row, its page, the Files page and an Inbox file's "Send to…" share one dialog with every machine
+// 2b. Send files: the phone's row, its page, the Files page and an Inbox file's "Send to" share one dialog with every machine
 //    and phone in one list, narrowed by its tags and a search, with "Add all" for what is left; a closed phone can be chosen and says what will happen; an offline machine is listed, not choosable;
 // 3. the machine page header is the name with a status dot (no meta line, tags once), and Details has Front desk, no Workspace,
 //    and an Address that is plain text with a copy button when there is one address; Share and New terminal stay on one line;
@@ -465,7 +465,7 @@ try {
         )
         // A file already on a machine: that machine holds it for the phone, nothing goes through the browser.
         await page.getByRole("button", { name: `Actions for ${inboxFile.name}` }).click()
-        await page.getByRole("menuitem", { name: "Send to…" }).click()
+        await page.getByRole("menuitem", { name: "Send to" }).click()
         const sendTo = page.getByRole("dialog")
         await sendTo.getByRole("button", { name: "Choose machine" }).click()
         check(

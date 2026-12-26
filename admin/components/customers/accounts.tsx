@@ -33,6 +33,7 @@ export function InvitePerson(control: DialogControl) {
       title="Invite a person"
       target="users"
       submitLabel="Invite"
+      pendingLabel="Inviting…"
       valid={isEmail(to)}
       run={(h) =>
         operatorAction("POST", "/v1/admin/users/invitations", h, {
@@ -65,6 +66,7 @@ export function ResetLink({ id, name, ...control }: { id: string; name: string }
       description="The link works once, for 20 minutes."
       target={id}
       submitLabel="Make a reset link"
+      pendingLabel="Making a reset link…"
       run={(h) => operatorAction("POST", `/v1/admin/users/${encodeURIComponent(id)}/reset-link`, h)}
       secrets={linkSecrets(`Mail is off, send it to ${name}`)}
       onDone={mailed}
@@ -80,6 +82,7 @@ export function ConfirmEmail({ id, email, ...control }: { id: string; email: str
       description="Only do this if you know the address is theirs. Links shared with this address, or with everyone at its domain, then open for them."
       target={id}
       submitLabel="Confirm email"
+      pendingLabel="Confirming email…"
       run={(h) => operatorAction("POST", `/v1/admin/users/${encodeURIComponent(id)}/confirm-email`, h)}
     />
   )
@@ -103,6 +106,7 @@ export function NewTeam(control: DialogControl) {
       title="Create a team"
       target="teams"
       submitLabel="Create"
+      pendingLabel="Creating…"
       valid={name.trim() !== "" && Boolean(account)}
       run={(h) => operatorAction("POST", "/v1/admin/teams", h, { name: name.trim(), owner_user_id: account!.id })}
     >
