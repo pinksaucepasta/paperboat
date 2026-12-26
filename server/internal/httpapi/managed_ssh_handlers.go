@@ -235,6 +235,9 @@ func managedSSHHostKeysGet(service managedSSHService) http.HandlerFunc {
 		var value managedssh.HostKeySet
 		if state := r.URL.Query().Get("state"); state == "pending" {
 			value, err = service.GetPendingHost(r.Context(), request)
+			if errors.Is(err, managedssh.ErrUnavailable) {
+				r = quietly(r) // no changed key is waiting: the usual answer
+			}
 		} else if state == "" || state == "active" {
 			value, err = service.GetActiveHost(r.Context(), request)
 		} else {

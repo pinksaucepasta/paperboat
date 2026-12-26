@@ -12,7 +12,7 @@ import { useFeature, type Data } from "@/lib/api"
 import { useCursorList } from "@/lib/paging"
 import { formatCount } from "@/lib/format"
 import { referenceIn, requestIn } from "@/lib/error-search"
-import { useTab, useUrlSearch } from "@/lib/url-state"
+import { useTab, useUrlParam, useUrlSearch } from "@/lib/url-state"
 
 /** Every error users were shown, found by what they quote, and what the error tracker has collected where one is connected. */
 export default function ErrorsPage() {
@@ -20,6 +20,7 @@ export default function ErrorsPage() {
   const tracker = useFeature("error_tracker")
   const [typed, setTyped, asked] = useUrlSearch("q")
   const [tab, setTab] = useTab(tracker ? (["shown", "tracker"] as const) : (["shown"] as const))
+  const [show, setShow] = useUrlParam("show", "failures")
   const request = requestIn(asked)
   const search = (text: string) => {
     const reference = referenceIn(text)
@@ -32,12 +33,26 @@ export default function ErrorsPage() {
         Not a reference. It starts with support_ or request_ and is best pasted whole.
       </p>
     ) : (
-      <ErrorsList q={request} />
+      <ErrorsList q={request} failures={!request && show === "failures"} />
     )
   return (
     <Page title="Errors">
       <ListToolbar
         search={{ value: typed, onChange: search, placeholder: "Paste a reference (support_…, request_…)" }}
+        filters={
+          asked || tab === "tracker"
+            ? []
+            : [
+                {
+                  key: "show",
+                  label: "Show",
+                  value: show,
+                  onChange: (v) => setShow(v ?? "failures"),
+                  options: { failures: "Failures", all: "Failures and refusals" },
+                  required: true,
+                },
+              ]
+        }
       />
       {tracker && !asked ? (
         <Tabbed

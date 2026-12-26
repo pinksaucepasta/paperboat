@@ -166,12 +166,10 @@ func TestTeamConfigRepositoryFromConnectingToRemoving(t *testing.T) {
 	issued, answer := 0, error(nil)
 	leases := NewConfigLeaseService(store, nil)
 	leases.ConfigureAuthentication(enrollment, signer, "https://api.example.test", "warning")
-	leases.ConfigureMode("leased_writes")
 	leases.clock = func() time.Time { return now }
 	credentials := NewConfigCredentialService(store, signer, "https://api.example.test", encryptionKey)
 	credentials.clock = leases.clock
 	credentials.SetWarningRevision("warning")
-	credentials.SetMode("leased_writes")
 	access := NewConfigRepositoryAccessService(store, leases, ConfigRepositoryAccessIssuerFuncs{
 		Issue: func(context.Context, string, string, string, string) (ScopedRepositoryCredential, error) {
 			t.Error("a person's own GitHub connection was used for the team's repository")

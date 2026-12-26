@@ -6524,7 +6524,6 @@
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "mode",
               "revision",
               "max_file_bytes",
               "max_batch_bytes",
@@ -6535,14 +6534,6 @@
               "manifest_max_pattern_bytes"
             ],
             "properties": {
-              "mode": {
-                "type": "string",
-                "enum": [
-                  "disabled",
-                  "read_only",
-                  "leased_writes"
-                ]
-              },
               "revision": {
                 "type": "string"
               },
@@ -51188,6 +51179,18 @@
           }
         },
         "parameters": [
+          {
+            "name": "failures",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Leaves out what was refused as it should be, such as a missing sign-in or a wrong address"
+          },
           {
             "name": "limit",
             "in": "query",

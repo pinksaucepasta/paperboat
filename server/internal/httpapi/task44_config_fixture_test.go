@@ -78,14 +78,11 @@ func task44QualifyConfigWorker(t *testing.T, ctx context.Context, store *db.DB, 
 	// Preserve production scheduling policy; explicit stop/start drives each
 	// approved assignment transition without a synthetic synchronization loop.
 	policy := cfg.ConfigSync
-	policy.Mode = "leased_writes"
 	policy.WarningRevision = "task44"
 	credentials := controlplane.NewConfigCredentialService(store, signer, issuer, encryptionKey)
 	credentials.SetWarningRevision(policy.WarningRevision)
-	credentials.SetMode(policy.Mode)
 	leases := controlplane.NewConfigLeaseService(store, writer)
 	leases.ConfigureAuthentication(enrollment, signer, issuer, policy.WarningRevision)
-	leases.ConfigureMode(policy.Mode)
 	statuses := controlplane.NewConfigStatusService(store, enrollment, policy.SummaryLimit)
 	statuses.SetAccountPolicy(policy)
 	access := controlplane.NewConfigRepositoryAccessService(store, leases, controlplane.ConfigRepositoryAccessIssuerFuncs{Issue: func(ctx context.Context, actor, account, id, permission string) (controlplane.ScopedRepositoryCredential, error) {

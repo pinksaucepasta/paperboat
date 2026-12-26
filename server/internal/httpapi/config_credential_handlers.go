@@ -54,7 +54,7 @@ func writeConfigCredentialIssueFailure(w http.ResponseWriter, r *http.Request, e
 	case errors.Is(err, controlplane.ErrConfigNotAssigned):
 		// An answer, not a refusal: most machines have no config repository, and their workers ask again only when
 		// the config topic moves. No rejection log or support record for each of them.
-		r = r.WithContext(context.WithValue(r.Context(), quietRefusalKey{}, true))
+		r = quietly(r)
 		writeError(w, r, http.StatusNotFound, "config_not_assigned", "This machine has no configuration sync assignment.")
 	case errors.Is(err, controlplane.ErrConfigCredentialInvalid):
 		logHTTPRejection(r, http.StatusUnauthorized, "credential_invalid", err)

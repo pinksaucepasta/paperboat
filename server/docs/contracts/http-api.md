@@ -206,8 +206,7 @@ assignment, approval, and runtime API bodies remain JSON.
 - `GET /v1/config-sync/status` requires an authenticated account (Personal workspace unless
   another is selected) and returns the authoritative policy plus bounded environment, assignment, consent, helper,
   repository, revision, conflict, and recovery state. Stale helper observations are `offline`;
-  unassigned environments are `disabled`. Policy reports the server rollout mode
-  (`disabled`, `read_only`, or `leased_writes`) for every machine.
+  unassigned environments are `disabled`.
 - `PUT /v1/machines/{machine_id}/config-assignment` accepts independent
   `pull_repository_id` and `push_repository_id` targets plus explicit `automatic_updates`,
   `path_rules` and `repository_bindings` as defined in [config-sync.md](config-sync.md).

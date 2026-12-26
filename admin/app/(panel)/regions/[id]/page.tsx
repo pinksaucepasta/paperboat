@@ -75,7 +75,7 @@ export default function RegionPage() {
                       Region ID <span className="font-mono">{region.id}</span>
                     </>,
                     count(region.servers, "node", "nodes"),
-                    count(region.machines, "machine", "machines"),
+                    count(region.machines, "machine connected", "machines connected"),
                     `${formatBytes(region.bytes_month)} this month`,
                   ]
                 : []
@@ -189,8 +189,8 @@ export default function RegionPage() {
                     },
                   },
                   {
-                    header: "Machines",
-                    className: "hidden w-28 sm:table-cell",
+                    header: "Machines connected",
+                    className: "hidden w-44 sm:table-cell",
                     cell: (s) => formatCount(sum(s.nodes, (n) => n.carriers)),
                   },
                   {

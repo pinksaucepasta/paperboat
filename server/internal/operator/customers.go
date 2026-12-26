@@ -322,11 +322,11 @@ const relatedErrors = `o.support_reference<>? AND o.support_reference IN (WITH e
  UNION SELECT r.support_reference FROM e JOIN support_report_occurrences r ON r.owner_id=e.owner_id AND r.owner_id<>'' AND r.expires_at>now() AND r.created_at BETWEEN e.created_at-interval '10 minutes' AND e.created_at+interval '10 minutes')`
 
 // readSupportReferences lists the errors customers were shown (kept for seven days): everyone's, or by account, by q (a
-// whole reference or request id) or those related to one reference. A row is the newest occurrence of its reference, so
+// whole reference or request id) or those related to one reference; failures=1 leaves out what was refused as it should be. A row is the newest occurrence of its reference, so
 // the index on the time ends a page early.
 func readSupportReferences(ctx context.Context, tx *db.Tx, target, after string, limit int) (p SupportReferencePage, err error) {
-	f, err := parseFilter(target, "account", "q", "related")
-	if err != nil {
+	f, err := parseFilter(target, "account", "q", "related", "failures")
+	if err != nil || (f["failures"] != "" && f["failures"] != "1") {
 		return p, ErrInvalid
 	}
 	rows, same := rowSet{from: ` support_report_occurrences o WHERE o.expires_at>now()`}, `n.support_reference=o.support_reference AND n.expires_at>now()`
@@ -339,6 +339,9 @@ func readSupportReferences(ctx context.Context, tx *db.Tx, target, after string,
 	}
 	if f["related"] != "" {
 		rows.and(relatedErrors, f["related"])
+	}
+	if f["failures"] != "" {
+		rows.and(`EXISTS(SELECT 1 FROM support_report_groups f WHERE f.owner_id=o.owner_id AND f.fingerprint=o.fingerprint AND f.outcome='failed')`)
 	}
 	rows.from += ` AND NOT EXISTS(SELECT 1 FROM support_report_occurrences n WHERE ` + same + ` AND (n.created_at,n.id)>(o.created_at,o.id))`
 	p.Counted, p.References, p.NextAfter, err = newest(ctx, tx, rows, "o.created_at", "o.id", `o.support_reference,o.created_at,o.owner_id,coalesce(u.display_name,''),coalesce(u.primary_email,''),

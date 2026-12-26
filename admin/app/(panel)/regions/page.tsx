@@ -68,7 +68,11 @@ export default function RegionsPage() {
                     r.servers
                   ),
               },
-              { header: "Machines", className: "w-28", cell: (r) => formatCount(r.machines) },
+              {
+                header: "Machines connected",
+                className: "hidden w-44 sm:table-cell",
+                cell: (r) => formatCount(r.machines),
+              },
               {
                 header: "Traffic this month",
                 className: "hidden w-40 md:table-cell",

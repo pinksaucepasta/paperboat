@@ -12977,8 +12977,6 @@ export interface components {
         };
         ConfigSyncStatus: {
             policy: {
-                /** @enum {string} */
-                mode: "disabled" | "read_only" | "leased_writes";
                 revision: string;
                 /** Format: int64 */
                 max_file_bytes: number;
@@ -31918,6 +31916,8 @@ export interface operations {
     get_v1_admin_support: {
         parameters: {
             query?: {
+                /** @description Leaves out what was refused as it should be, such as a missing sign-in or a wrong address */
+                failures?: "1";
                 limit?: number;
                 after?: string;
                 /** @description Only what one account was shown */

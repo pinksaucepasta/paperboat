@@ -85,14 +85,12 @@ func TestConfigCustomRepositoryRulesAccessAndRevocation(t *testing.T) {
 	credentials := NewConfigCredentialService(store, signer, "https://api.example.test", "config-credential-encryption-key")
 	credentials.clock = func() time.Time { return now }
 	credentials.SetWarningRevision("warning-7")
-	credentials.SetMode("leased_writes")
 	credential, err := credentials.Issue(ctx, identity.Credential, proofFor("custom-credential", "/v1/config/credentials"), body, "POST", "/v1/config/credentials")
 	if err != nil {
 		t.Fatal(err)
 	}
 	leases := NewConfigLeaseService(store, nil)
 	leases.ConfigureAuthentication(enrollment, signer, "https://api.example.test", "warning-7")
-	leases.ConfigureMode("leased_writes")
 	leases.clock = func() time.Time { return now }
 	access := NewConfigRepositoryAccessService(store, leases, nil, "config-credential-encryption-key")
 	access.clock = func() time.Time { return now }
@@ -110,7 +108,7 @@ func TestConfigCustomRepositoryRulesAccessAndRevocation(t *testing.T) {
 	if err != nil || replayed != granted {
 		t.Fatalf("replay = %+v %v", replayed, err)
 	}
-	runtime := NewConfigRuntimeService(store, leases, config.ConfigSync{Mode: "leased_writes"})
+	runtime := NewConfigRuntimeService(store, leases, config.ConfigSync{})
 	descriptor, err := runtime.Get(ctx, identity.Credential, credential.Credential, proofFor("custom-runtime", "/v1/config/runtime"), body, "POST", "/v1/config/runtime")
 	if err != nil || len(descriptor.PathRules) != 1 || len(descriptor.RepositoryBindings) != 2 || descriptor.AssignmentVersion != assignment.Version || descriptor.MachineAlias != "machine" {
 		t.Fatalf("runtime machine rules = %+v %v", descriptor, err)

@@ -1390,7 +1390,6 @@ config_sync_pending_provider_revocations
 config_sync_pending_resolutions
 config_sync_reporting_environments
 config_sync_uncertain_publications
-config_writes_disabled
 configapply
 configsync
 configurable
@@ -3753,7 +3752,6 @@ lease_id
 lease_invalid
 lease_lost
 lease_recovery
-leased_writes
 leases
 least
 leave
@@ -8993,7 +8991,6 @@ write-bundle
 write-only
 write_at
 write_failed
-write_mode
 write_stall
 write_toolsets
 write_updated_at

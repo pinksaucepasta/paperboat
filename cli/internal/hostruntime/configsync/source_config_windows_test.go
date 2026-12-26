@@ -50,7 +50,7 @@ func TestWindowsRuntimeConstructorsAcceptStoredCaseSpelling(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	descriptor := RuntimeDescriptor{WriteMode: "leased_writes", Mode: ModePullOnly, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1, EnvironmentID: "environment", MachineID: "helper", WarningRevision: "warning", InstallationGeneration: 1,
+	descriptor := RuntimeDescriptor{Mode: ModePullOnly, RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1, EnvironmentID: "environment", MachineID: "helper", WarningRevision: "warning", InstallationGeneration: 1,
 		Policy: RuntimePolicy{Format: "paperboat-config-plaintext-v1", Revision: "policy", ManifestContract: ManifestContractVersion, ManifestMaxBytes: DefaultManifestMaxBytes, ManifestMaxLines: DefaultManifestMaxLines, ManifestMaxPatternBytes: DefaultManifestMaxPatternBytes, MaxFileBytes: 1 << 20, MaxBatchBytes: 2 << 20, Debounce: time.Second, MinimumPushInterval: time.Minute, MaximumDirtyDelay: time.Minute, RemotePollInterval: time.Hour, RetryLimit: 1, ShutdownFlushTimeout: time.Second, SummaryLimit: 10}}
 	home, state := filepath.Join(root, "Home"), filepath.Join(root, "State")
 	if _, err := NewPlaintextWorkspaceReconciler(WorkspaceReconcilerConfig{HomeRoot: home, StateRoot: state, Descriptor: descriptor}); err != nil {

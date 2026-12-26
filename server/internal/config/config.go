@@ -451,7 +451,6 @@ type Certificates struct {
 }
 
 type ConfigSync struct {
-	Mode                    string        `json:"mode"`
 	ManifestContract        string        `json:"manifest_contract"`
 	ManifestMaxBytes        int           `json:"manifest_max_bytes"`
 	ManifestMaxLines        int           `json:"manifest_max_lines"`
@@ -720,7 +719,6 @@ func Default() Config {
 		TerminalSessions:  TerminalSessions{OperationTimeout: 15 * time.Second, RetryBackoff: time.Second, WorkerInterval: time.Second, MaxAttemptsBeforeAlert: 10, OperationMaxAge: 30 * 24 * time.Hour},
 		Tunnel:            Tunnel{BaseDomain: "tunnel.localhost", SharedFileMaxBytes: 2 << 30, ReservedSubdomains: defaultReservedSubdomains(), AddressMoveTimeout: 5 * time.Minute, AddressCooldown: 24 * time.Hour},
 		ConfigSync: ConfigSync{
-			Mode:             "leased_writes",
 			ManifestContract: "paperboat-manifest-v1", ManifestMaxBytes: 256 << 10,
 			ManifestMaxLines: 4096, ManifestMaxPatternBytes: 1024,
 			MaxFileBytes: 5 << 20, MaxBatchBytes: 25 << 20,
@@ -991,9 +989,6 @@ func (c Config) Validate() error {
 		c.ConfigSync.ManifestMaxLines < 1 || c.ConfigSync.ManifestMaxLines > 65536 ||
 		c.ConfigSync.ManifestMaxPatternBytes < 1 || c.ConfigSync.ManifestMaxPatternBytes > 8192 {
 		errs = append(errs, fmt.Errorf("config_sync manifest and size limits are invalid"))
-	}
-	if c.ConfigSync.Mode != "disabled" && c.ConfigSync.Mode != "read_only" && c.ConfigSync.Mode != "leased_writes" {
-		errs = append(errs, fmt.Errorf("config_sync.mode must be disabled, read_only, or leased_writes"))
 	}
 	if c.ConfigSync.Debounce < time.Second || c.ConfigSync.Debounce > 5*time.Minute ||
 		c.ConfigSync.MinPushInterval < c.ConfigSync.Debounce || c.ConfigSync.MinPushInterval > 24*time.Hour ||

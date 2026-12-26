@@ -378,7 +378,7 @@ try {
       ["/abuse?tab=blocked", "Nothing is blocked."],
       ["/regions", "No regions yet."],
       ["/announcements", "Nothing announced yet."],
-      ["/errors", "No errors in the last seven days."],
+      ["/errors", "Nothing failed in the last seven days."],
       ["/audit", "Nothing yet."],
     ]
     try {

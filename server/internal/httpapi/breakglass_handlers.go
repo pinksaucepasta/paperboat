@@ -63,6 +63,9 @@ func breakGlassStart(api BreakGlassAPI) http.HandlerFunc {
 func breakGlassGet(api BreakGlassAPI) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		run, err := api.Get(r.Context(), r.PathValue("run_id"))
+		if errors.Is(err, breakglass.ErrNotFound) && r.PathValue("run_id") == "latest" {
+			r = quietly(r) // the emergency page asks every minute, and most servers never had a run
+		}
 		if breakGlassError(w, r, err) {
 			return
 		}

@@ -150,7 +150,6 @@ func TestConfigAccountStatusUsesCanonicalAssignmentsConsentAndStatus(t *testing.
 	service := NewConfigStatusService(store, nil, 10)
 	service.clock = func() time.Time { return now }
 	service.SetAccountPolicy(config.ConfigSync{
-		Mode:           "leased_writes",
 		PolicyRevision: "policy-1", MaxFileBytes: 10, MaxBatchBytes: 20,
 		ManifestContract: "paperboat-manifest-v1", ManifestMaxBytes: 1024,
 		ManifestMaxLines: 10, ManifestMaxPatternBytes: 128,

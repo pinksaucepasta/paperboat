@@ -464,10 +464,8 @@ func New(opts Options) (*App, error) {
 	})
 	configCredentialService := controlplane.NewConfigCredentialService(store, mintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), opts.Config.Secrets.EncryptionKey)
 	configCredentialService.SetWarningRevision(opts.Config.ConfigSync.WarningRevision)
-	configCredentialService.SetMode(opts.Config.ConfigSync.Mode)
 	configLeaseService := controlplane.NewConfigLeaseService(store, auditWriter)
 	configLeaseService.ConfigureAuthentication(enrollmentService, mintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), opts.Config.ConfigSync.WarningRevision)
-	configLeaseService.ConfigureMode(opts.Config.ConfigSync.Mode)
 	configStatusService := controlplane.NewConfigStatusService(store, enrollmentService, opts.Config.ConfigSync.SummaryLimit)
 	configStatusService.SetAccountPolicy(opts.Config.ConfigSync)
 	configRepositoryAccessService := controlplane.NewConfigRepositoryAccessService(store, configLeaseService,

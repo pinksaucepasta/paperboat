@@ -40,15 +40,34 @@ export const errorColumns = (owned?: boolean): Column<Shown>[] => [
 export const errorActions = (r: Shown) => [copyAction("reference", r.support_reference)]
 
 /** The errors users were shown, with the reference they can quote: one user's, or everyone's. Kept for seven days. */
-export function ErrorsList({ account = "", q = "" }: { account?: string; q?: string }) {
-  const list = useCursorList<Data<"/v1/admin/support">>("/v1/admin/support", { account, q })
+export function ErrorsList({
+  account = "",
+  q = "",
+  failures,
+}: {
+  account?: string
+  q?: string
+  /** Leave out what was refused as it should be: a missing sign-in, a wrong address. */
+  failures?: boolean
+}) {
+  const list = useCursorList<Data<"/v1/admin/support">>("/v1/admin/support", {
+    account,
+    q,
+    failures: failures ? "1" : "",
+  })
   return (
     <CursorTable
       what="the errors"
       list={list}
       rows={(d) => d.references}
       rowKey={(r) => r.support_reference}
-      empty={q ? "Nothing is recorded under it. Errors are kept for seven days." : "No errors in the last seven days."}
+      empty={
+        q
+          ? "Nothing is recorded under it. Errors are kept for seven days."
+          : failures
+            ? "Nothing failed in the last seven days."
+            : "No errors in the last seven days."
+      }
       actions={errorActions}
       columns={errorColumns(Boolean(account))}
     />

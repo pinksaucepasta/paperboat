@@ -475,7 +475,7 @@ var operatorListFilters = map[string][]string{
 	"machines":           {"q", "account", "team", "state", "platform", "version", "update"},
 	"tunnels":            {"account", "team", "machine"},
 	"blocks":             {"q", "state"},
-	"support_references": {"account", "q", "related"},
+	"support_references": {"account", "q", "related", "failures"},
 	"billing_operations": {"state", "workspace"},
 	"control_operations": {"state"},
 	"audit":              {"by", "actor", "action", "about", "result", "since", "until"},

@@ -5,15 +5,13 @@ plaintext-storage consent, machine eligibility, scoped repository access, writer
 conflict actions, and status revisions. The assigned `pb` config worker alone reads or
 mutates managed home paths and Git worktrees.
 
-## Rollout and compatibility
+## Eligibility
 
-- `disabled`: no helper config runtime or repository access.
-- `read_only`: current eligible machines may restore, poll, report, and preserve
-  conflicts. Writer lease acquisition returns `config_writes_disabled`.
-- `leased_writes` (the default): current eligible helpers may acquire fenced writer leases.
+Every server has config sync; there is no setting that turns it off or stops its writes.
+
 - Every machine requires the current plaintext-storage warning
   consent before credentials, repository access, or synchronization can proceed.
-- Missing or unknown runtime mode, policy format, policy revision, machine generation,
+- Missing or unknown policy format, policy revision, machine generation,
   assignment, warning revision, or mandatory exclusions fails disabled.
 
 ## Repository and assignment
@@ -147,7 +145,7 @@ Canonical states are `disabled`, `consent_required`, `restoring`, `watching`, `p
 `error`.
 
 Stable recovery errors include `assignment_required`, `consent_required`,
-`warning_revision_stale`, `credential_expired`, `config_writes_disabled`, `lease_busy`,
+`warning_revision_stale`, `credential_expired`, `lease_busy`,
 `lease_lost`, `remote_revision_changed`, `config_conflict`,
 `repository_unavailable`, `flush_timeout`, and `sync_uncertain`.
 

@@ -121,9 +121,6 @@ func (s *ConfigRepositoryAccessService) Issue(ctx context.Context, identityToken
 			holder.RepositoryID = assignment.PushRepositoryID.String
 		}
 	}
-	if s.leases.mode == "read_only" {
-		contentsPermission, capability = "read", "repository_contents_read"
-	}
 	requestHash := repositoryAccessRequestHash(operationID, holder, capability)
 	now := s.clock().UTC()
 	repository, err := s.store.Queries().GetActiveControlConfigRepository(ctx, holder.RepositoryID)

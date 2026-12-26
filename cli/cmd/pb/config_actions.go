@@ -213,11 +213,6 @@ func changeConfigService(ctx context.Context, machineID string, install bool) er
 	return requireInstalled()
 }
 
-const (
-	configSyncOff        = "disabled"
-	configSyncOffMessage = "Config sync is turned off on this Paperboat server, so no files are synced. Its admin can turn it on."
-)
-
 func configStatus(c *command.Context) error {
 	client, err := backendClient(c)
 	if err != nil {
@@ -232,10 +227,7 @@ func configStatus(c *command.Context) error {
 		return err
 	}
 	if c.Bool("json") {
-		return json.NewEncoder(c.Writer).Encode(map[string]any{"version": "1", "state": status.State, "policy": status.Policy, "environments": items})
-	}
-	if status.Policy.Mode == configSyncOff {
-		fmt.Fprintln(c.Writer, configSyncOffMessage)
+		return json.NewEncoder(c.Writer).Encode(map[string]any{"version": "1", "state": status.State, "environments": items})
 	}
 	if len(items) == 0 {
 		fmt.Fprintln(c.Writer, "No configuration assignments are reporting status.")
