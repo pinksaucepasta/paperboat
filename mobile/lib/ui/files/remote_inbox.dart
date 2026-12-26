@@ -585,11 +585,8 @@ Future<void> showShareDialog(
   List<RemoteFile> files,
 ) => showAppDialog<void>(
   context,
-  builder: (_) => _ShareDialog(
-    machineId: machineId,
-    name: namesOf(files),
-    files: files,
-  ),
+  builder: (_) =>
+      _ShareDialog(machineId: machineId, name: namesOf(files), files: files),
 );
 
 /// [showShareDialog] for files and folders of this phone: they go to [machine]'s Inbox first.
