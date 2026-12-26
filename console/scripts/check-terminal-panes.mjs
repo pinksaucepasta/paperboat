@@ -718,35 +718,122 @@ async function tabMenu(page) {
   await page.getByRole("menuitem").first().waitFor()
 }
 
+/** A click in the empty part of a pane's terminal. */
+const clickPane = async (page, id) => {
+  await page.locator(`${shown} [data-pane="${id}"] .terminal-host`).click({ position: { x: 300, y: 300 } })
+  await settle(page)
+}
+/** What the terminals get for one press. */
+const press = async (page, keys) => {
+  const from = await mark(page)
+  await page.keyboard.press(keys)
+  await settle(page)
+  return JSON.stringify(await typed(page, from))
+}
+const only = (id, text) => JSON.stringify({ [id]: text })
+const clipboard = (page) => page.evaluate(() => navigator.clipboard.readText())
+const setClipboard = (page, text) => page.evaluate((text) => navigator.clipboard.writeText(text), text)
+const selected = (page) => page.evaluate(() => window.getSelection().toString())
+
+/** The ways to select with the mouse in a pane, and what each selects. Its first row says "ready <terminal>". */
+function gestures(page, id) {
+  const host = page.locator(`${shown} [data-pane="${id}"] .terminal-host`)
+  const row = host.locator(".term-row", { hasText: `ready ${id}` })
+  const dragTo = async (end) => {
+    const box = await row.boundingBox()
+    await page.mouse.move(box.x + 1, box.y + box.height / 2)
+    await page.mouse.down()
+    const to = await end(box)
+    await page.mouse.move(to.x, to.y, { steps: 10 })
+    await page.mouse.up()
+  }
+  // Let go under the terminal, where no click reaches it.
+  const below = async () => {
+    const box = await host.boundingBox()
+    return { x: box.x + 90, y: box.y + box.height + 2 }
+  }
+  return [
+    ["a drag", /^ready/, () => dragTo((box) => ({ x: box.x + 90, y: box.y + box.height / 2 }))],
+    ["a double-click", /^ready$/, () => row.dblclick({ position: { x: 20, y: 5 } })],
+    ["a triple-click", new RegExp(`^ready ${id}\\s*$`), () => row.click({ clickCount: 3, position: { x: 20, y: 5 } })],
+    ["a drag let go below the terminal", /^ready/, () => dragTo(below)],
+  ]
+}
+
+/**
+ * Each way of selecting keeps the text and the keyboard, can be copied, and typing afterwards reaches the shell. In a
+ * split, `from` is the other pane: every gesture starts in the pane without the keyboard.
+ */
+async function selections(page, step, { where, id, from, mac }) {
+  for (const [how, text, select] of gestures(page, id)) {
+    const choose = async () => {
+      if (from) await clickPane(page, from)
+      await select()
+      await settle(page)
+      const now = await page.evaluate(() => ({
+        text: window.getSelection().toString(),
+        keys:
+          document.activeElement.tagName === "TEXTAREA" && document.activeElement.closest("[data-pane]").dataset.pane,
+      }))
+      expect(text.test(now.text) && now.keys === id && (await active(page)).id === id, now)
+    }
+    await step(`${where}: ${how} keeps the text and the keyboard; copy, then type`, async () => {
+      await setClipboard(page, "")
+      await choose()
+      if (mac) {
+        // Cmd+C is the browser's own and leaves the selection; its copy is asked for here as its menu does.
+        expect((await press(page, "Meta+c")) === "{}" && text.test(await selected(page)), "Cmd+C did not leave it")
+        await page.evaluate(() => document.execCommand("copy"))
+      } else expect((await press(page, "Control+c")) === "{}", "Ctrl+C reached the shell with text selected")
+      expect(text.test(await clipboard(page)), `copied ${JSON.stringify(await clipboard(page))}`)
+      // Then Ctrl+C is the shell's: after one copy, and on a Mac with the text still selected.
+      const next = await press(page, "Control+c")
+      expect(next === only(id, "\x03") && (await selected(page)) === "", { next, left: await selected(page) })
+      await choose()
+      const got = await press(page, "x")
+      expect(got === only(id, "x") && (await selected(page)) === "", { got, left: await selected(page) })
+    })
+  }
+}
+
 /** Ctrl+C is the shell's, unless text is selected in the terminal itself; on a Mac, always. */
 async function interrupts() {
-  const { context, page, seen } = await open({ viewport: { width: 1440, height: 900 } })
-  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin })
-  const step = steps("ctrl-c", page)
-  await page.goto(`${origin}/terminals/term_1`)
-  await ready(page, 1)
-  await page.keyboard.press("Control+Shift+O")
-  await ready(page, 2)
-  const [left, right] = await panes(page)
-  const host = (id) => page.locator(`${shown} [data-pane="${id}"] .terminal-host`)
-  const click = async (id) => {
-    await host(id).click({ position: { x: 300, y: 300 } })
-    await settle(page)
+  for (const mac of [false, true]) {
+    const { context, page, seen } = await open({ viewport: { width: 1440, height: 900 } })
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin })
+    if (mac) await context.addInitScript(() => Object.defineProperty(navigator, "platform", { get: () => "MacIntel" }))
+    const step = steps(mac ? "ctrl-c-mac" : "ctrl-c", page)
+    await page.goto(`${origin}/terminals/term_1`)
+    await ready(page, 1)
+    await selections(page, step, { where: "one pane", id: "term_1", mac })
+    await page.keyboard.press(mac ? "Meta+d" : "Control+Shift+O")
+    await ready(page, 2)
+    const [left, right] = await panes(page)
+    await selections(page, step, { where: "split", id: left.id, from: right.id, mac })
+    await step("with text selected, Enter and a paste reach the shell", async () => {
+      const [, , doubleClick] = gestures(page, left.id)[1]
+      await setClipboard(page, "pasted")
+      for (const [keys, sent] of [
+        ["Enter", "\r"],
+        // Ctrl+V pastes, except on a Mac, where it is the shell's.
+        ["Control+v", mac ? "\x16" : "pasted"],
+      ]) {
+        await doubleClick()
+        await settle(page)
+        const got = await press(page, keys)
+        expect(got === only(left.id, sent) && (await selected(page)) === "", { keys, got })
+      }
+    })
+    if (!mac) await interruptsLinux(page, step, left, right)
+    expect(seen.errors.length === 0, seen.errors)
+    await context.close()
   }
-  /** What the terminals get for one press. */
-  const press = async (keys) => {
-    const from = await mark(page)
-    await page.keyboard.press(keys)
-    await settle(page)
-    return JSON.stringify(await typed(page, from))
-  }
-  const only = (id, text) => JSON.stringify({ [id]: text })
-  const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
-  const emptyClipboard = () => page.evaluate(() => navigator.clipboard.writeText(""))
-  const selected = () => page.evaluate(() => window.getSelection().toString())
+}
 
+/** What only Linux and Windows have to get right, in a split: other selections, Ctrl+Shift+C, a flood. */
+async function interruptsLinux(page, step, left, right) {
   await step("text selected elsewhere on the page or in the other pane does not take Ctrl+C", async () => {
-    await click(left.id)
+    await clickPane(page, left.id)
     for (const where of ["header", `${shown} [data-pane="${right.id}"] .terminal-host`]) {
       const before = await page.evaluate((where) => {
         document.querySelector("[data-pane-active] textarea").focus()
@@ -754,74 +841,24 @@ async function interrupts() {
         return { text: window.getSelection().toString(), keys: document.activeElement.tagName }
       }, where)
       expect(before.text && before.keys === "TEXTAREA", { where, before })
-      const got = await press("Control+c")
+      const got = await press(page, "Control+c")
       expect(got === only(left.id, "\x03"), { where, got })
       await page.evaluate(() => window.getSelection().removeAllRanges())
     }
   })
-  /** The first row of a pane's screen, which the stub wrote: "ready <terminal>". */
-  const row = (id) => host(id).locator(".term-row", { hasText: `ready ${id}` })
-  const dragOver = async (id) => {
-    const box = await row(id).boundingBox()
-    await page.mouse.move(box.x + 1, box.y + box.height / 2)
-    await page.mouse.down()
-    await page.mouse.move(box.x + 90, box.y + box.height / 2, { steps: 10 })
-    await page.mouse.up()
-    await settle(page)
-  }
-  const doubleClick = async (id) => {
-    await row(id).dblclick({ position: { x: 20, y: 5 } })
-    await settle(page)
-  }
-  /** With text selected in the terminal: Ctrl+C copies it once, and the next one interrupts. */
-  const copiesOnce = async (id, copied) => {
-    expect((await selected()).startsWith("ready"), `the mouse selected ${JSON.stringify(await selected())}`)
-    const got = await press("Control+c")
-    expect(got === "{}", { sent: got })
-    expect(copied.test(await clipboard()), `copied ${JSON.stringify(await clipboard())}`)
-    expect((await selected()) === "", `still selected: ${await selected()}`)
-    const next = await press("Control+c")
-    expect(next === only(id, "\x03"), { next })
-  }
-  await step("text dragged over in a pane without the keyboard stays selected; Ctrl+C copies it once", async () => {
-    await click(right.id)
-    await emptyClipboard()
-    await dragOver(left.id)
-    expect((await active(page)).id === left.id, await panes(page))
-    await copiesOnce(left.id, /^ready/)
-  })
-  await step("a double-clicked word stays selected; Ctrl+C copies it once", async () => {
-    await click(right.id)
-    await emptyClipboard()
-    await doubleClick(right.id)
-    await copiesOnce(right.id, /^ready$/)
-  })
   await step("Ctrl+Shift+C copies and never reaches the shell", async () => {
-    await click(left.id)
-    expect((await press("Control+Shift+C")) === "{}", "sent with nothing selected")
-    await emptyClipboard()
-    await doubleClick(left.id)
-    expect((await press("Control+Shift+C")) === "{}", "sent with a word selected")
-    expect((await clipboard()) === "ready", `copied ${JSON.stringify(await clipboard())}`)
-  })
-  await step("with text selected, typing and pasting still reach the shell", async () => {
-    await click(left.id)
-    expect((await selected()) === "", "a click left the text selected")
-    await page.evaluate(() => navigator.clipboard.writeText("pasted"))
-    for (const [keys, sent] of [
-      ["x", "x"],
-      ["Enter", "\r"],
-      ["Control+v", "pasted"],
-    ]) {
-      await dragOver(left.id)
-      expect((await selected()).startsWith("ready"), `before ${keys}: ${JSON.stringify(await selected())}`)
-      const got = await press(keys)
-      expect(got === only(left.id, sent), { keys, got })
-      expect((await selected()) === "", `still selected after ${keys}`)
-    }
+    await clickPane(page, left.id)
+    expect((await press(page, "Control+Shift+C")) === "{}", "sent with nothing selected")
+    await setClipboard(page, "")
+    await page
+      .locator(`${shown} [data-pane="${left.id}"] .term-row`, { hasText: `ready ${left.id}` })
+      .dblclick({ position: { x: 20, y: 5 } })
+    await settle(page)
+    expect((await press(page, "Control+Shift+C")) === "{}", "sent with a word selected")
+    expect((await clipboard(page)) === "ready", `copied ${JSON.stringify(await clipboard(page))}`)
   })
   await step("with both panes flooded, Ctrl+C reaches the pane with the keyboard and no other", async () => {
-    await click(left.id)
+    await clickPane(page, left.id)
     await page.evaluate(
       (terminals) => {
         const channel = new BroadcastChannel("stub-program")
@@ -834,9 +871,9 @@ async function interrupts() {
     )
     try {
       for (const id of [left.id, right.id, left.id]) {
-        await click(id)
+        await clickPane(page, id)
         expect((await active(page)).id === id, await panes(page))
-        const got = await press("Control+c")
+        const got = await press(page, "Control+c")
         expect(got === only(id, "\x03"), { id, got })
       }
     } finally {
@@ -844,41 +881,15 @@ async function interrupts() {
     }
   })
   await step("a press on a pane's line keeps the keyboard, and no title is selectable", async () => {
-    await click(left.id)
+    await clickPane(page, left.id)
     const line = page.locator(`${shown} [data-pane="${left.id}"] [draggable="true"]`)
     await line.click({ position: { x: 20, y: 10 } })
     await settle(page)
-    const got = await press("Control+c")
+    const got = await press(page, "Control+c")
     expect(got === only(left.id, "\x03"), { got })
     for (const title of [line, page.getByRole("tab").locator("..")])
       expect((await title.evaluate((one) => getComputedStyle(one).userSelect)) === "none", "a title can be selected")
   })
-  expect(seen.errors.length === 0, seen.errors)
-  await context.close()
-
-  const mac = await open({ viewport: { width: 1440, height: 900 } })
-  await mac.context.addInitScript(() => Object.defineProperty(navigator, "platform", { get: () => "MacIntel" }))
-  await steps("ctrl-c-mac", mac.page)("Ctrl+C and Ctrl+V are the shell's, also with text selected", async () => {
-    await mac.page.goto(`${origin}/terminals/term_1`)
-    await ready(mac.page, 1)
-    const word = mac.page.locator(`${shown} .term-row`).first()
-    for (const [keys, sent] of [
-      ["Control+c", "\x03"],
-      ["Control+v", "\x16"],
-      ["Meta+c", undefined],
-    ]) {
-      await word.dblclick({ position: { x: 20, y: 5 } })
-      await settle(mac.page)
-      expect((await mac.page.evaluate(() => window.getSelection().toString())) === "ready", "no word is selected")
-      const from = await mark(mac.page)
-      await mac.page.keyboard.press(keys)
-      await settle(mac.page)
-      const got = await typed(mac.page, from)
-      expect(got.term_1 === sent, { keys, got })
-    }
-    expect(mac.seen.errors.length === 0, mac.seen.errors)
-  })
-  await mac.context.close()
 }
 
 /** A window with panes made as narrow as a phone, and wide again. */

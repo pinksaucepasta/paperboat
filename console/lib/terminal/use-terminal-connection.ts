@@ -7,7 +7,7 @@ import type { GhosttyCore } from "@wterm/ghostty"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
 import { keepPage } from "@/lib/keep-page"
-import { copyKeys } from "@/lib/terminal/copy-keys"
+import { copyKeys, focusTerminal } from "@/lib/terminal/copy-keys"
 import { loadGhosttyCores, resizeAsConpty } from "@/lib/terminal/ghostty-core"
 import { historyCoreOptions } from "@/lib/terminal/history"
 import { loadTerminalGlyphs } from "@/lib/terminal/glyphs"
@@ -1241,7 +1241,9 @@ export function useTerminalConnection({
     [holdInput],
   )
 
-  const focus = useCallback(() => terminalRef.current?.element.querySelector("textarea")?.focus(), [])
+  const focus = useCallback(() => {
+    if (terminalRef.current) focusTerminal(terminalRef.current.element)
+  }, [])
   const find = useCallback(
     (query: string, caseSensitive: boolean) => terminalRef.current?.search(query, { caseSensitive }),
     [],
