@@ -944,7 +944,7 @@ func TestReconnectingConnSlowsDownWhenEveryLinkDiesAtOnce(t *testing.T) {
 	})
 	defer c.Close()
 	time.Sleep(time.Second)
-	// At once, then 100, 200 and 400 ms later.
+	// Twice at once, then 100, 200 and 400 ms later.
 	if got := redials.Load(); got < 2 || got > 5 {
 		t.Fatalf("redials in 1 s = %d, want a few, with growing waits", got)
 	}

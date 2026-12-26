@@ -58,7 +58,7 @@ var ErrWriteUncertain = errors.New("terminal write outcome is uncertain")
 // three 10 s stall periods (helperStallAfter).
 var reattachRefillAfter = 30 * time.Second
 
-// A link lost within shortLink of its attach counts as one that did not work: the second such loss in a row and each
+// A link lost within shortLink of its attach counts as one that did not work: the third such loss in a row and each
 // after it wait, doubling up to shortLinkMaxWait, before the next dial.
 const (
 	shortLink        = 5 * time.Second
@@ -412,10 +412,10 @@ func (c *ReconnectingConn) supervise(conn Conn) {
 					return c.delay
 				}
 				firstAttempt = false
-				if shortLinks < 2 {
+				if shortLinks < 3 {
 					return 0
 				}
-				return reattach.Backoff(c.delay, shortLinkMaxWait)(shortLinks - 1)
+				return reattach.Backoff(c.delay, shortLinkMaxWait)(shortLinks - 2)
 			}, Retryable: func(err error) bool { var stopped stopReconnectError; return !errors.As(err, &stopped) }})
 		}
 		firstAttempt = true
