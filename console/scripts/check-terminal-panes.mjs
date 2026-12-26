@@ -761,6 +761,7 @@ async function interrupts() {
   })
   /** Selects in the terminal, then: Ctrl+C copies once, and the next one interrupts. */
   const copiesOnce = async (id) => {
+    expect((await selected()) !== "", "the mouse selected nothing")
     const got = await press("Control+c")
     expect(got === "{}", { sent: got })
     expect((await clipboard()).trim(), "nothing was copied")
@@ -798,6 +799,7 @@ async function interrupts() {
       .first()
       .dblclick({ position: { x: 20, y: 5 } })
     await settle(page)
+    expect((await selected()) !== "", "the mouse selected nothing")
     expect((await press("Control+Shift+C")) === "{}", "sent with a word selected")
     expect((await clipboard()).trim(), "nothing was copied")
   })

@@ -16,7 +16,10 @@ export function copyKeys(host: HTMLElement, terminal: () => WTerm | null, send: 
     const inside = host.contains(event.target as Node)
     // A field elsewhere on the page keeps its own keys.
     if (!term || (!inside && event.target !== document.body)) return
-    const selected = term.getSelectionText() !== null
+    // The renderer answers null for a selection it cannot take itself, which the browser still copies.
+    const marked = window.getSelection()
+    const own = !!marked && !marked.isCollapsed && host.contains(marked.anchorNode) && host.contains(marked.focusNode)
+    const selected = own || term.getSelectionText() !== null
     if (!inside && !selected) return
     const mac = /^Mac/i.test(navigator.platform)
     const focus = () => host.querySelector("textarea")?.focus()
