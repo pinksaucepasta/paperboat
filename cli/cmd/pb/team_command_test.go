@@ -136,7 +136,7 @@ func TestTeamUnknownSubcommandReturnsInvocationError(t *testing.T) {
 		},
 		{
 			name:     "env team",
-			helpArgs: []string{"env", "team"}, helpText: "Share a team's variables",
+			helpArgs: []string{"env", "team"}, helpText: "The owner turns team variables on once with create",
 			unknownArgs: []string{"env", "team", "not-a-team-env-action"},
 			message:     "unknown ENV team action", helpCommand: "pb env team --help",
 		},

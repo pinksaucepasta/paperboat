@@ -167,7 +167,7 @@ func TestNodeRemovalDecision(t *testing.T) {
 		"still named":                {known: known, here: with, nodeHere: true},
 		"not joined, unknown node":   {here: without, nodeHere: true, wantLineInitial: "pbh apply: found a node installation"},
 		"record without node":        {known: &containers.Machine{Parts: without}, here: without, nodeHere: true, wantLineInitial: "pbh apply: found a node installation"},
-		"no node here":               {known: known, here: without},
+		"no node here":               {known: &containers.Machine{Parts: without}, here: without},
 	} {
 		remove, stays, line := nodeRemoval(test.known, test.here, test.unattended, test.check, test.nodeHere, "/state")
 		if remove != test.wantRemove || stays != test.wantStays || !strings.HasPrefix(line, test.wantLineInitial) {
@@ -200,7 +200,9 @@ func TestRemoveNodeDeletesOnlyNodeFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range keepFiles {
+	// machine.json and the server configuration were written for real above;
+	// only the files pbh itself maintains get dummy contents.
+	for _, name := range []string{installationFile, reporting.FloodStateFile} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("x\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
