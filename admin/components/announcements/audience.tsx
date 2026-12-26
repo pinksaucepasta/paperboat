@@ -1,8 +1,9 @@
 "use client"
 
 import { useState } from "react"
-import { ChoiceField, optionsOf, TextField } from "@/components/fields"
+import { ChoiceField, optionsOf } from "@/components/fields"
 import { RecordLink, teamHref, teamName, userHref } from "@/components/links"
+import { SearchField } from "@/components/list-toolbar"
 import { Button } from "@/components/button"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useApiQuery, useFeature, type Data, type Schemas } from "@/lib/api"
@@ -115,12 +116,10 @@ function PersonField({ kind, value, onChange }: { kind: string; value: string; o
   }
   return (
     <div className="flex flex-col gap-1.5">
-      <TextField
-        label={team ? "Which team" : "Which user"}
+      <SearchField
         value={typed}
         onChange={setTyped}
-        placeholder={team ? "Search by name or owner" : "Search by name or email"}
-        autoComplete="off"
+        placeholder={team ? "Search teams by name or owner" : "Search users by name or email"}
       />
       <ul className="flex flex-col text-sm" aria-label="Matches">
         {people.map((p) => (

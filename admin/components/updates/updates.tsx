@@ -8,7 +8,7 @@ import { ErrorBlock } from "@/components/error-block"
 import { Choice } from "@/components/choice"
 import { optionsOf } from "@/components/fields"
 import { OneLine } from "@/components/one-line"
-import { Facts, Page, Panel } from "@/components/page"
+import { Facts, Panel } from "@/components/page"
 import type { DialogControl } from "@/components/row-menu"
 import { HoverTip } from "@/components/hover-tip"
 import { SettingRow } from "@/components/section"
@@ -31,7 +31,7 @@ type Settings = Schemas["UpdateSettings"]
 type Check = paths["/v1/admin/updates/check"]["post"]["responses"][200]["content"]["application/json"]["data"]
 
 /** Updates of a server that runs its own releases from us: the version, one button for every machine, and how it went. */
-export function UpdatesPage() {
+export function UpdatesSettings() {
   const admin = useCan("operate")
   const updates = useApiQuery<Updates>(["updates"], "/v1/admin/updates", (data) =>
     data?.run?.state === "running" ? 3000 : 60_000,
@@ -42,7 +42,7 @@ export function UpdatesPage() {
   const running = data?.run?.state === "running"
   const value = (of: (data: Updates) => React.ReactNode) => (data ? of(data) : <Skeleton className="my-0.5 h-4 w-32" />)
   return (
-    <Page title="Updates">
+    <>
       {updates.isError && !data ? (
         <ErrorBlock what="the updates" error={updates.error} retry={() => updates.refetch()} />
       ) : (
@@ -77,7 +77,7 @@ export function UpdatesPage() {
         </>
       )}
       {open && data?.available && <UpdateDialog {...control} version={data.available.version} />}
-    </Page>
+    </>
   )
 }
 

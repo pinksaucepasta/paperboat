@@ -200,7 +200,7 @@ shop.example.com {
 
 ## Updates
 
-Press **Update to** and the version on the **Updates** page of the admin panel, or run this on the server:
+Press **Update to** and the version under **Settings, Updates** in the admin panel, or run this on the server:
 
 ```sh
 pbh update

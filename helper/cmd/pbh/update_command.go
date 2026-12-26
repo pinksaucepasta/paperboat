@@ -115,7 +115,7 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 		if reached, err := startInstallationUpdate(ctx, *dir, *target, shortStop, out); reached || err != nil {
 			return err
 		}
-		fmt.Fprintln(out, "The server does not answer, so only this machine is updated now. Update the regions on the Updates page of the admin panel after that.")
+		fmt.Fprintln(out, "The server does not answer, so only this machine is updated now. Update the regions in the admin panel under Settings, Updates after that.")
 	}
 	if shortStop {
 		install = append(install, "--short-stop")

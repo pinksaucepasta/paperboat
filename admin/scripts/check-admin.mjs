@@ -351,13 +351,7 @@ try {
       )
       await open("/overview?tab=problems")
       await has("This installation")
-      await open("/releases")
-      expect(
-        (await main()
-          .getByText(/Oldest|Roll out|Who runs what/)
-          .count()) === 0,
-        "release controls",
-      )
+      expect((await p.locator('a[href="/releases"]').count()) === 0, "a Releases page")
       for (const path of ["/errors", "/analytics"]) {
         await open(path)
         await has("Not available on this server")
@@ -1199,7 +1193,7 @@ try {
           JSON.stringify({ width, from, to }),
         )
         await shot(`audit-pick-${width}`)
-        await open("/releases")
+        await open("/settings?tab=updates")
         for (const label of ["Running version", "New version", "Released"])
           await main().locator("dt").getByText(label, { exact: true }).waitFor()
         const named = (name) => main().getByRole("button", { name }).boundingBox()
@@ -1248,7 +1242,7 @@ try {
     },
   )
   await step("settings that are one choice are changed in their row, and the regions can be put in order", async () => {
-    await open("/releases")
+    await open("/settings?tab=updates")
     await p.getByRole("switch", { name: "Update by itself" }).click()
     await p.waitForTimeout(300)
     expect(sentLast().path === "/v1/admin/updates/settings" && sentLast().body.automatic === true, "not saved")
@@ -1296,7 +1290,7 @@ try {
       "/abuse",
       "/regions",
       "/regions/fra",
-      "/releases",
+      "/settings?tab=updates",
       "/servers",
       "/announcements",
       "/audit",

@@ -421,7 +421,7 @@ func startInstallationUpdate(ctx context.Context, dir, target string, shortStop 
 	case err != nil:
 		return false, nil
 	}
-	fmt.Fprintln(out, "The server updates every machine by itself. You can close this; the Updates page of the admin panel shows it too.")
+	fmt.Fprintln(out, "The server updates every machine by itself. You can close this; the admin panel shows it too, under Settings, Updates.")
 	said := map[int]string{}
 	for {
 		for i, step := range run.Steps {
@@ -437,10 +437,10 @@ func startInstallationUpdate(ctx context.Context, dir, target string, shortStop 
 			fmt.Fprintf(out, "Every machine runs %s.\n", target)
 			return true, nil
 		default:
-			return true, commandError("the update stopped. The Updates page of the admin panel shows where, with Try again")
+			return true, commandError("the update stopped. The admin panel shows where under Settings, Updates, with Try again")
 		}
 		if pause(ctx, askWhileBusy); ctx.Err() != nil {
-			fmt.Fprintln(out, "The update goes on without this command. The Updates page of the admin panel shows it.")
+			fmt.Fprintln(out, "The update goes on without this command. The admin panel shows it under Settings, Updates.")
 			return true, nil
 		}
 		if next, err := m.StartUpdate(ctx, dir, start); err == nil { // the server may be changing over right now

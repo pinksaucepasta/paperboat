@@ -157,8 +157,8 @@ export const pages = [
       },
     ],
     ["selfhost-teams-new", "/teams", press("Create team")],
-    ["selfhost-updates", "/releases"],
-    ["selfhost-update-dialog", "/releases", press("Update to 2027.01.06")],
+    ["selfhost-updates", "/settings?tab=updates"],
+    ["selfhost-update-dialog", "/settings?tab=updates", press("Update to 2027.01.06")],
     ["selfhost-servers", "/servers"],
     [
       "selfhost-server",

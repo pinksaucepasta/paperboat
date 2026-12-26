@@ -100,6 +100,10 @@ export function UseSharedNode({ scope, close }: { scope: ReturnType<typeof scope
                 value={code}
                 onChange={(event) => setCode(event.target.value)}
               />
+              <p className="text-xs text-muted-foreground">
+                Their node already runs, and the code says which one it is. There is nothing to install and no address
+                to enter.
+              </p>
             </Field>
           )}
           <Failed error={look.error ?? use.error} />

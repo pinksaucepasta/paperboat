@@ -1,14 +1,12 @@
 "use client"
 
-import { BellIcon } from "@phosphor-icons/react"
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { BellEmpty, BellMenu } from "@/components/bell-menu"
 import { ListPager } from "@/components/list-pager"
 import { Time } from "@/components/time"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { Button } from "@/components/button"
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { AnnouncementLink } from "@/components/announcement-banner"
 import { useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
 import { announcementsQuery, markNoticesRead, type AnnouncementNotice } from "@/lib/announcements"
@@ -34,8 +32,7 @@ import { useShellState } from "@/lib/use-shell-state"
 
 /**
  * The header's bell: things waiting for you to accept or decline (files teammates want to send, team
- * invitations, machines members asked to add) and Paperboat's announcements. The bell is always there,
- * like any inbox; the badge shows only while something waits or is unread.
+ * invitations, machines members asked to add) and Paperboat's announcements.
  */
 export function RequestsMenu() {
   const workspace = useWorkspace()?.id ?? ""
@@ -53,32 +50,9 @@ export function RequestsMenu() {
   }
   const total = counts.files + counts.invitations + counts.machines + counts.announcements
   return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            className="relative"
-            aria-label={total ? `Requests, ${total} waiting` : "Requests"}
-          />
-        }
-      >
-        <BellIcon />
-        {total > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[0.625rem] leading-none font-medium text-primary-foreground tabular-nums">
-            {total > 99 ? "99+" : total}
-          </span>
-        )}
-      </PopoverTrigger>
-      <PopoverContent
-        aria-label="Requests"
-        align="end"
-        className="max-h-[min(36rem,calc(100dvh-5rem))] w-[min(26rem,calc(100vw-2rem))] gap-2 overflow-y-auto p-3 text-sm"
-      >
-        <RequestList counts={counts} machines={machines} notices={announcements?.notices ?? []} workspace={workspace} />
-      </PopoverContent>
-    </Popover>
+    <BellMenu label="Requests" total={total} waiting="waiting">
+      <RequestList counts={counts} machines={machines} notices={announcements?.notices ?? []} workspace={workspace} />
+    </BellMenu>
   )
 }
 
@@ -101,16 +75,7 @@ function RequestList({
   const [asked, setPage] = useShellState("requests-menu.tsx:asked", 1)
   const kind = kinds.find((entry) => entry.id === chosen)?.id ?? kinds[0]?.id
   if (!kind) {
-    return (
-      <Empty className="py-16">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <BellIcon />
-          </EmptyMedia>
-          <EmptyTitle>Nothing waiting</EmptyTitle>
-        </EmptyHeader>
-      </Empty>
-    )
+    return <BellEmpty>Nothing waiting</BellEmpty>
   }
   // Answering the last row of the last page leaves that page empty: show the one before it.
   const page = Math.min(asked, Math.max(1, Math.ceil(counts[kind] / requestsPageSize)))

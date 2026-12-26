@@ -1,6 +1,8 @@
 "use client"
 
 import Link from "next/link"
+import { useState } from "react"
+import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { RecordLink, regionHref } from "@/components/links"
 import { Panel } from "@/components/page"
@@ -150,8 +152,11 @@ function machineParts(own: MainServers, server: Part): Part[] {
   return [...(own.machines.some((m) => m.parts.includes("server")) ? [] : [server]), ...machines, ...away]
 }
 
+const shownParts = 10
+
 /** The parts of the service, each with its state. */
 function Service() {
+  const [all, setAll] = useState(false)
   const status = useApiQuery<Data<"/v1/admin/status">>(["server-status"], "/v1/admin/status", 60_000)
   const regions = useAllPages<Schemas["OperatorRegion"]>("/v1/admin/regions", "items", 60_000)
   const mains = useApiQuery<MainServers>(["main-servers"], "/v1/admin/main-servers", 60_000)
@@ -179,6 +184,10 @@ function Service() {
     status.data && regions.data && mains.data
       ? [...machineParts(mains.data, server), mail, ...regions.data.map(regionPart)]
       : undefined
+  // What is wrong is never behind the button.
+  const wrong = (p: Part) => p.tone === "now" || p.tone === "today"
+  const sorted = parts && [...parts.filter(wrong), ...parts.filter((p) => !wrong(p))]
+  const rows = all ? sorted : sorted?.slice(0, Math.max(shownParts, parts!.filter(wrong).length))
   return (
     <Panel title="Service">
       <ul className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10" data-service={parts?.length}>
@@ -188,7 +197,7 @@ function Service() {
               <Skeleton className="h-4 w-48" />
             </li>
           ))}
-        {parts?.map((p) => (
+        {rows?.map((p) => (
           <li key={p.key} className={row}>
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="flex min-w-0 items-center gap-2">
@@ -223,6 +232,11 @@ function Service() {
           </li>
         ))}
       </ul>
+      {parts && parts.length > shownParts && (
+        <Button variant="secondary" className="self-start" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${parts.length}`}
+        </Button>
+      )}
     </Panel>
   )
 }

@@ -24,7 +24,11 @@ const SettingsFile = dynamic(orReload(loadSettingsFile), { loading: () => <Skele
 const loadSignIn = () => import("@/components/settings/sign-in").then((m) => m.SignIn)
 const SignIn = dynamic(orReload(loadSignIn), { loading: () => <Skeleton className="h-24 w-full" /> })
 
+const loadUpdates = () => import("@/components/updates/updates").then((m) => m.UpdatesSettings)
+const Updates = dynamic(orReload(loadUpdates), { loading: () => <Skeleton className="h-24 w-full" /> })
+
 const ahead = {
+  updates: loadUpdates,
   "sign-in": loadSignIn,
   file: loadSettingsFile,
   domains: loadPrivateDomains,
@@ -36,6 +40,7 @@ const ahead = {
 const titles = {
   operators: "Operators",
   "sign-in": "Sign-in",
+  updates: "Updates",
   file: "Settings file",
   domains: "Domains",
   plans: "Plans",
@@ -49,9 +54,12 @@ export default function SettingsPage() {
   const billing = useCan("billing")
   // A server with its own accounts sets its sign-in rules here and keeps the rest in its settings file.
   const own = useFeature("own_accounts")
+  const publishes = useFeature("releases")
   const tabs = [
     ...(admin ? (["operators"] as const) : []),
-    ...(admin && own ? (["sign-in", "file"] as const) : []),
+    ...(admin && own ? (["sign-in"] as const) : []),
+    ...(operate && !publishes ? (["updates"] as const) : []),
+    ...(admin && own ? (["file"] as const) : []),
     ...(operate ? (["domains"] as const) : []),
     ...(billing ? (["plans"] as const) : []),
     "me" as const,
@@ -71,6 +79,8 @@ export default function SettingsPage() {
           <Operators />
         ) : tab === "sign-in" ? (
           <SignIn />
+        ) : tab === "updates" ? (
+          <Updates />
         ) : tab === "file" ? (
           <SettingsFile />
         ) : tab === "domains" ? (
@@ -82,7 +92,8 @@ export default function SettingsPage() {
         ) : (
           <>
             <Maintenance />
-            <Emergency />
+            {/* It replaces keys an operator put on the server by hand; pbh's server makes its own. */}
+            {!own && <Emergency />}
           </>
         )}
       </Tabbed>

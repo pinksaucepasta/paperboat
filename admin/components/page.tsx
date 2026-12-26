@@ -2,6 +2,7 @@ import { CommandSearch } from "@/components/command-search"
 import { CopyText, copyShown } from "@/components/copy-button"
 import { Detail } from "@/components/detail"
 import { Crumb, CrumbLink, HeaderBar } from "@/components/header-bar"
+import { ProblemsBell } from "@/components/problems/bell"
 import { PageMain, PageTitle } from "@/components/page-main"
 import { PageTabs, tabPanelProps, type PageTab } from "@/components/page-tabs"
 import { SectionHeading } from "@/components/section"
@@ -21,7 +22,14 @@ export function Page({
 }) {
   return (
     <>
-      <HeaderBar actions={<CommandSearch />}>
+      <HeaderBar
+        actions={
+          <>
+            <CommandSearch />
+            <ProblemsBell />
+          </>
+        }
+      >
         {parent && <CrumbLink href={parent.href}>{parent.title}</CrumbLink>}
         <Crumb>{title ?? <Skeleton className="my-0.5 h-4 w-24" />}</Crumb>
       </HeaderBar>
