@@ -253,13 +253,22 @@ func (a asker) homeAction(ctx context.Context, dir string, v *homeView, action s
 // goOn keeps what a command printed on the screen until Enter.
 func goOn(ctx context.Context, out io.Writer) error {
 	fmt.Fprint(out, "\n"+dim(out, "Press Enter to go back"))
-	read := make(chan struct{})
-	go func() { _, _ = bufio.NewReader(os.Stdin).ReadString('\n'); close(read) }()
+	_ = enter(ctx)
+	return ctx.Err()
+}
+
+// enter waits for the Enter key. It fails when the terminal is gone.
+func enter(ctx context.Context) error {
+	read := make(chan error, 1)
+	go func() {
+		_, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		read <- err
+	}()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-read:
-		return nil
+	case err := <-read:
+		return err
 	}
 }
 
