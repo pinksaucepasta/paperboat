@@ -77,11 +77,16 @@ function Steps({ setup, onBack }: { setup: Setup; onBack: () => void }) {
             <span className="font-medium">With pb</span>{" "}
             <span className="text-muted-foreground">also runs commands and reads files</span>
           </span>
-          <CommandBlock command={setup.local} />
+          <CommandBlock command={setup.local} wrap="words" />
           {setup.localNote && <span className="text-muted-foreground">{setup.localNote}</span>}
         </div>
       )}
-      {setup.local && <span className="font-medium">Without pb</span>}
+      {setup.local && (
+        <span>
+          <span className="font-medium">Without pb</span>{" "}
+          <span className="text-muted-foreground">cannot run commands or read files</span>
+        </span>
+      )}
       <ol
         className={cn(
           "flex flex-col gap-3",
@@ -92,7 +97,9 @@ function Steps({ setup, onBack }: { setup: Setup; onBack: () => void }) {
           <li key={step.text} className={cn(setup.steps.length > 1 && "pl-1")}>
             <div className="flex min-w-0 flex-col gap-2">
               <span>{step.text}</span>
-              {step.copy && <CommandBlock command={step.copy.code} label={`Copy ${step.copy.label.toLowerCase()}`} />}
+              {step.copy && (
+                <CommandBlock command={step.copy.code} label={`Copy ${step.copy.label.toLowerCase()}`} wrap="words" />
+              )}
             </div>
           </li>
         ))}

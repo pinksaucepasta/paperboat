@@ -6,6 +6,7 @@ import Link from "next/link"
 import { ApiError, useApiQuery } from "@/lib/api"
 import {
   agentWithHost,
+  duplicateAgentIds,
   mcpClientsQuery,
   approvalStateText,
   argumentRows,
@@ -63,7 +64,9 @@ export function McpApprovalPage({ id }: { id: string }) {
   const state =
     approval.state === "pending" && now > 0 && Date.parse(approval.expires_at) < now ? "expired" : approval.state
   // The approval carries the client id only; the name the agent gave is on its connection.
-  const agent = agentWithHost(clients.data?.clients.find((client) => client.id === approval.mcp_client_id) ?? approval)
+  const allClients = clients.data?.clients ?? []
+  const matched = allClients.find((client) => client.id === approval.mcp_client_id)
+  const agent = agentWithHost(matched ?? approval, matched ? duplicateAgentIds(allClients).has(matched.id) : false)
   const title = toolTitle(approval.tool)
   return (
     <Panel
@@ -131,6 +134,11 @@ function Details({ approval, agent, state }: { approval: McpApproval; agent: str
     <dl className="flex flex-col surface rounded-lg px-4 text-sm">
       <Row label="Agent">
         <span title={approval.client_id}>{agent}</span>
+        {!agent.includes(approval.client_id) && (
+          <span className="block font-mono text-code [overflow-wrap:anywhere] text-muted-foreground">
+            {approval.client_id}
+          </span>
+        )}
       </Row>
       <Row label="Details">
         {rows.length === 0 ? (
@@ -151,6 +159,9 @@ function Details({ approval, agent, state }: { approval: McpApproval; agent: str
       {(state === "pending" || state === "approved" || state === "expired") && (
         <Row label={state === "expired" ? "Expired" : "Expires"}>
           <Time iso={approval.expires_at} relative />
+          {state === "approved" && (
+            <span className="block text-muted-foreground">The agent must repeat the call before then.</span>
+          )}
         </Row>
       )}
     </dl>

@@ -10,6 +10,8 @@ import {
   argumentsText,
   decideMcpApproval,
   disconnectMcpClient,
+  duplicateAgentIds,
+  isLoopbackRedirect,
   mcpEndpoint,
   mcpPhrase,
   newlyGranted,
@@ -38,6 +40,46 @@ test("an agent is called by the name it gave, else by its client id's host", () 
     "Claude (evil.example.test)",
   )
   expect(agentWithHost({ client_id: id })).toBe("claude.ai")
+  expect(agentName({ client_id: "agent_123", client_name: "claude-code" })).toBe("Claude Code")
+  expect(agentName({ client_id: "agent_456", client_name: "Opencode" })).toBe("OpenCode")
+  expect(agentName({ client_id: "agent_789", client_name: "cursor" })).toBe("Grok Build")
+  expect(agentName({ client_id: "agent_789", client_name: "Cursor" })).toBe("Cursor")
+  expect(agentWithHost({ client_id: "agent_123", client_name: "claude-code" })).toBe("Claude Code")
+  expect(agentWithHost({ client_id: "agent_123", client_name: "claude-code" }, true)).toBe("Claude Code (agent_123)")
+  expect(agentWithHost({ client_id: "agent_123", client_name: null })).toBe("agent_123")
+})
+
+test("only duplicate agents show their raw client id", () => {
+  const dupes = duplicateAgentIds([
+    { id: "a", client_id: "agent_1", client_name: "claude-code" },
+    { id: "b", client_id: "agent_2", client_name: "Claude Code" },
+    { id: "c", client_id: "agent_3", client_name: "opencode" },
+    { id: "d", client_id: "https://claude.ai/c.json", client_name: "Claude Code" },
+  ])
+  expect([...dupes].sort()).toEqual(["a", "b"])
+})
+
+test("only http loopback redirects without userinfo are described as this computer", () => {
+  for (const ok of [
+    "http://localhost:54465",
+    "http://localhost",
+    "http://127.0.0.1:4567",
+    "http://127.2.3.4:9",
+    "http://[::1]:54465",
+  ])
+    expect(isLoopbackRedirect(ok)).toBe(true)
+  for (const notLoopback of [
+    "https://claude.ai",
+    "https://localhost:54465",
+    "http://localhost.evil.test:54465",
+    "http://127.0.0.1.evil.test:54465",
+    "http://user@localhost:54465",
+    "http://localhost:54465@evil.test",
+    "http://0.0.0.0:54465",
+    "com.example.editor:/callback",
+    "not a url",
+  ])
+    expect(isLoopbackRedirect(notLoopback)).toBe(false)
 })
 
 test("the MCP address is the server's own base plus /v1/mcp, with no doubled slash", () => {
@@ -102,6 +144,10 @@ test("each agent event reads as a phrase with the agent, the tool, the outcome a
   const phrase = (action: string, details?: Record<string, unknown>) => mcpPhrase({ action, details })
   expect(phrase("agent.connected", { client_name: "Claude Code", client_id: "https://claude.ai/c.json" })).toBe(
     "Connected Claude Code (claude.ai)",
+  )
+  expect(phrase("agent.connected", { client_name: "opencode", client_id: "agent_123" })).toBe("Connected OpenCode")
+  expect(phrase("agent.tool_called", { client_name: "Opencode", tool: "tunnel_list" })).toBe(
+    "OpenCode used List tunnels",
   )
   expect(phrase("agent.connected", { client_id: "https://claude.ai/c.json" })).toBe("Connected claude.ai")
   expect(phrase("agent.sign_in_expired", { client_name: "Cursor" })).toBe("Cursor signed out: its sign-in expired")
@@ -180,8 +226,14 @@ test("every setup says how to connect, cites its docs, and ChatGPT has no local 
     `codex mcp add paperboat --url ${url}`,
     "codex mcp login paperboat",
   ])
+  expect(all.find((setup) => setup.id === "codex")?.steps.map((step) => step.text)).toEqual([
+    "Add it. It asks you to sign in.",
+    "If sign-in didn’t finish, run this.",
+  ])
+  expect(all.find((setup) => setup.id === "cursor")?.note).toContain("Formerly Cursor")
+  expect(all.find((setup) => setup.id === "devin-desktop")?.steps[0].text).toContain("~/.config/devin/mcp_config.json")
   expect(JSON.parse(all.find((setup) => setup.id === "opencode")!.steps[0].copy!.code)).toEqual({
-    mcp: { servers: { paperboat: { type: "remote", url } } },
+    mcp: { paperboat: { type: "remote", url } },
   })
 })
 
