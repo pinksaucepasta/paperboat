@@ -1,5 +1,5 @@
 // Split panes in the terminal page, against scripts/pages-stub.mjs (its header says how to start the stub and the
-// console): split by button and shortcut, what goes to which pane, dividers, one pane big, what a reload brings back,
+// console): split by menu and shortcut, what goes to which pane, dividers, one pane big, what a reload brings back,
 // closing, dragging tabs and panes and the menus that do the same, a split on another machine, a narrow screen and
 // blocked storage.
 //   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir for pictures>] \
@@ -246,10 +246,13 @@ async function desktop() {
     const { y, height } = await page.locator(`${shown} [data-terminal-phase]`).boundingBox()
     expect(Math.abs(y + height - 900) < 1, { y, height })
     expect((await button("Zoom pane").count()) === 0, "a zoom button")
+    expect((await page.getByRole("button", { name: /^Split/ }).count()) === 0, "the bar has a split button")
   })
   await step("Split right shows the new pane at once and it takes keys before the shell has started", async () => {
     const from = await mark(page)
-    await button("Split right").click()
+    await tabMenu(page)
+    await page.getByRole("menuitem", { name: "Split right" }).click()
+    await page.getByRole("menuitem", { name: "On this machine" }).click()
     await page.waitForFunction(
       (shown) => document.querySelector(`${shown} [data-pane-active][data-pane=""]`)?.contains(document.activeElement),
       shown,
@@ -657,15 +660,24 @@ async function dragging() {
     await ready(page, 1)
     expect((await tabs.count()) === 2 && seen.tickets.length === connected, await order())
   })
-  await step("the arrow beside Split right opens the split on another machine", async () => {
+  await step("a pane's menu splits that pane on another machine, also one without the keyboard", async () => {
+    await page.keyboard.press("Control+Shift+O")
+    await ready(page, 2)
+    expect((await active(page)).id !== "term_1", await panes(page))
     const asked = page.waitForRequest(
       (request) => request.method() === "POST" && request.url().includes("/machines/m2/terminal-sessions"),
     )
-    await page.getByRole("button", { name: "Split right on another machine" }).click()
-    await page.getByRole("option", { name: /macbook/ }).click()
+    await title("term_1").click({ button: "right" })
+    await page.getByRole("menuitem", { name: "Split down" }).click()
+    await page.getByRole("menuitem", { name: /^macbook/ }).waitFor()
+    if (out) await page.screenshot({ path: `${out}/light-1440-pane-menu.png` })
+    await page.getByRole("menuitem", { name: /^macbook/ }).click()
     await asked
-    await ready(page, 2)
-    await beside()
+    await ready(page, 3)
+    const all = await panes(page)
+    const old = all.find((one) => one.id === "term_1")
+    const added = all.find((one) => one.active)
+    expect(Math.abs(added.x - old.x) <= 2 && added.y >= old.y + old.height, all)
   })
   await step("the tab's menu splits down on a chosen machine", async () => {
     const asked = page.waitForRequest(
@@ -678,7 +690,7 @@ async function dragging() {
     // The pane with the keyboard is on macbook now, so the others are listed.
     await page.getByRole("menuitem", { name: /^homelab/ }).click()
     await asked
-    await ready(page, 3)
+    await ready(page, 4)
   })
   expect(seen.errors.length === 0, seen.errors)
   await context.close()
@@ -839,8 +851,8 @@ async function pictures() {
         await settle(page)
         await page.screenshot({ path: `${out}/${colorScheme}-${width}-${what}.png` })
       }
-      const split = async (item, count) => {
-        await page.getByRole("button", { name: item, exact: true }).click()
+      const split = async (keys, count) => {
+        await page.keyboard.press(keys)
         await page.waitForFunction(
           ([shown, count]) =>
             [...document.querySelectorAll(`${shown} [data-pane]`)].filter((pane) =>
@@ -861,16 +873,16 @@ async function pictures() {
         await context.close()
         continue
       }
-      await split("Split right", 2)
+      await split("Control+Shift+O", 2)
       await program(page, (await active(page)).id, "\x1b]2;Fix the retry test\x07")
       await shot("two")
-      await split("Split down", 3)
+      await split("Control+Shift+E", 3)
       await shot("three")
       await page.keyboard.press("Control+Shift+Enter")
       await settle(page)
       await shot("big")
       await page.keyboard.press("Control+Shift+Enter")
-      await page.getByRole("button", { name: "Split right", exact: true }).hover()
+      await page.getByRole("button", { name: "Zoom pane", exact: true }).hover()
       await settle(page)
       await shot("tooltip")
       await context.close()

@@ -6,8 +6,8 @@ const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
 
 // The machine's side, in place of the page's encryption worker: the last active window has the size (window_size.go). It
-// prints every size this window offers. Keys say what happens next: "p" a touch on the phone, which is 45 by 30; "s" the
-// screen sent again, as after a flood; "a" no other window is attached; "l" the next size is taken without a word; "x"
+// prints every size this window offers. Keys say what happens next: "p" a touch on the phone, which is 45 by 30; "a" no
+// other window is attached; "l" the next size is taken without a word; "x"
 // the next activity fails; "r" the link drops and the machine still holds the old one, with its size.
 function worker() {
   let callback
@@ -39,9 +39,9 @@ function worker() {
     if (lost) lost = false
     else output(2, `\x1b[8;${size}t`)
   }
-  // The size beside the screen is the first attach's, as the worker sends it (terminal_js.go, finishResync).
-  const attached = (beside) => {
-    const [rows, columns] = beside.split(";").map(Number)
+  // The screen and the size beside it are the machine's size now, as the worker sends them (screenSize, protocol.go).
+  const attached = () => {
+    const [rows, columns] = size.split(";").map(Number)
     const screen = new TextEncoder().encode(`\x1b[8;${size}tready`)
     send({ type: "attached", role: "owner", columns, rows, screen, screen_sequence: String(sequence) })
   }
@@ -52,11 +52,11 @@ function worker() {
     connect: (_, callbackID) => {
       callback = callbackID
       connection++
-      setTimeout(() => attached(size), 20)
+      setTimeout(attached, 20)
       return { id: `connection_${connection}` }
     },
     resync: () => {
-      setTimeout(() => attached("30;45"), 50)
+      setTimeout(attached, 50)
     },
     resize: ([, columns, rows]) => {
       offered = `${rows};${columns}`
@@ -73,7 +73,6 @@ function worker() {
     },
     sendInput: ([, data]) => {
       const key = new TextDecoder().decode(data)
-      if (key === "s") return setTimeout(() => attached("30;45"), 20) && undefined
       if (key === "a") {
         const participants = [{ attachment_id: "attachment_own", account_id: "acc_0", role: "owner" }]
         const payload = { event: "participants", session_id: "term_1", participants }
@@ -210,15 +209,9 @@ const quiet = async () => {
   await page.waitForTimeout(1500)
   if (await hint.isVisible()) throw new Error("the page says another window has the size")
 }
-await step("a screen the machine sends again is drawn at the size it names, not the first attach's", async () => {
+await step("a button that cannot take the size says so", async () => {
   await click()
   await until((now) => now.drawn === own.rows)
-  await key("s")
-  await quiet()
-  const now = await state()
-  if (now.drawn !== own.rows) throw new Error(JSON.stringify(now))
-})
-await step("a button that cannot take the size says so", async () => {
   await phone()
   await until((now) => now.drawn === 30)
   await key("x")

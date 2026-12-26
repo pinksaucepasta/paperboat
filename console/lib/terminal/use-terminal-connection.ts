@@ -46,7 +46,6 @@ import {
   drawsOwnSize,
   onlyWindow,
   sameSize,
-  screenSize,
   sizedElsewhere,
   terminalText,
   type TerminalSize,
@@ -975,7 +974,7 @@ export function useTerminalConnection({
           mobileModifiersRef.current = noMobileModifiers
           setMobileModifiers(noMobileModifiers)
         }
-        const { columns, rows } = screenSize(event.screen) ?? { columns: event.columns, rows: event.rows }
+        const { columns, rows } = event
         // The machine still has the size this window gave it, perhaps for the window's own old connection, which it
         // has not seen die: the new one takes over. A size another window took in the meantime stays that window's.
         const takeBack = reconnected && sameSize(offeredSizeRef.current, { columns, rows })
