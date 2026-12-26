@@ -134,21 +134,29 @@ func (s *WorkspaceService) noticeBandwidthThrottledTx(ctx context.Context, tx *d
 	if !s.mailEnabled {
 		return nil
 	}
-	query := `SELECT u.id,u.primary_email,'your personal workspace' FROM users u WHERE u.id=$1 AND u.status='active' AND u.email_verified AND u.primary_email<>''`
+	query := `SELECT u.id,u.primary_email,'your personal workspace',true FROM users u WHERE u.id=$1 AND u.status='active' AND u.email_verified AND u.primary_email<>''`
 	if kind == "team" {
-		query = `SELECT u.id,u.primary_email,coalesce(t.display_name,t.team_id) FROM teams t JOIN team_members m ON m.team_id=t.team_id AND m.active
-JOIN users u ON u.id=m.account_id WHERE t.team_id=$1 AND t.deleted_at IS NULL AND (team_role_allows(CASE WHEN t.owner_account=m.account_id THEN 'owner' ELSE m.role END,'members.manage') OR team_role_allows(CASE WHEN t.owner_account=m.account_id THEN 'owner' ELSE m.role END,'billing.manage'))
-AND u.status='active' AND u.email_verified AND u.primary_email<>'' ORDER BY u.id LIMIT 64`
+		query = `SELECT u.id,u.primary_email,coalesce(nullif(t.display_name,''),t.team_id),
+ team_role_allows(CASE WHEN t.owner_account=u.id THEN 'owner' ELSE m.role END,'billing.manage')
+FROM paperboat.teams t
+JOIN (SELECT account_id FROM paperboat.team_member_ids_with_permission($1,'settings.manage')
+      UNION SELECT account_id FROM paperboat.team_member_ids_with_permission($1,'billing.manage')) recipients ON true
+JOIN paperboat.users u ON u.id=recipients.account_id
+LEFT JOIN paperboat.team_members m ON m.team_id=t.team_id AND m.account_id=u.id AND m.active
+WHERE t.team_id=$1 AND t.deleted_at IS NULL AND u.email_verified AND u.primary_email<>'' ORDER BY u.id`
 	}
 	rows, err := tx.Query(ctx, query, id)
 	if err != nil {
 		return err
 	}
-	type recipient struct{ account, address, name string }
+	type recipient struct {
+		account, address, name string
+		canManageBilling       bool
+	}
 	var recipients []recipient
 	for rows.Next() {
 		var r recipient
-		if err := rows.Scan(&r.account, &r.address, &r.name); err != nil {
+		if err := rows.Scan(&r.account, &r.address, &r.name, &r.canManageBilling); err != nil {
 			rows.Close()
 			return err
 		}
@@ -160,7 +168,7 @@ AND u.status='active' AND u.email_verified AND u.primary_email<>'' ORDER BY u.id
 	}
 	billing := strings.TrimRight(s.mail.ConsoleOrigin, "/") + "/billing"
 	for _, r := range recipients {
-		message := throttledMessage(s.mail, r.address, r.name, speed(mbit), window.end, billing)
+		message := throttledMessage(s.mail, r.address, r.name, speed(mbit), window.end, billing, r.canManageBilling)
 		if _, err := transactionalmail.EnqueueOnceTx(ctx, tx, "bandwidth-throttled:"+workspaceID+":"+period+":"+r.account, message); err != nil {
 			return err
 		}
@@ -168,14 +176,21 @@ AND u.status='active' AND u.email_verified AND u.primary_email<>'' ORDER BY u.id
 	return nil
 }
 
-func throttledMessage(policy config.TransactionalMail, address, name, reduced string, fullSpeed time.Time, billingURL string) transactionalmail.Message {
+func throttledMessage(policy config.TransactionalMail, address, name, reduced string, fullSpeed time.Time, billingURL string, canManageBilling bool) transactionalmail.Message {
+	paragraphs := []string{
+		fmt.Sprintf("Traffic through Paperboat's edges and relays for %s is reduced to %s because its included traffic is used up. It is never cut off and never billed extra. Direct machine-to-machine traffic and your own edges and relays are not slowed.", name, reduced),
+		fmt.Sprintf("Full speed returns on %s", transactionalmail.Day(fullSpeed.UTC())),
+	}
+	content := transactionalmail.Content{Heading: "Traffic is reduced", Paragraphs: paragraphs}
+	if canManageBilling {
+		content.Paragraphs[1] += ", or as soon as you add bandwidth."
+		content.Button = &transactionalmail.Button{Label: "Add bandwidth or upgrade", URL: billingURL}
+		content.Why = "You got this because you can manage billing for this workspace."
+	} else {
+		content.Paragraphs[1] += ". Ask the owner or a billing admin to add bandwidth or upgrade."
+		content.Why = "You got this because you are an admin of this team."
+	}
 	return transactionalmail.Compose(policy, address, "Paperboat: traffic reduced", transactionalmail.Content{
-		Heading: "Traffic is reduced",
-		Paragraphs: []string{
-			fmt.Sprintf("Traffic through Paperboat's edges and relays for %s is reduced to %s because its included traffic is used up. It is never cut off and never billed extra. Direct machine-to-machine traffic and your own edges and relays are not slowed.", name, reduced),
-			fmt.Sprintf("Full speed returns on %s, or as soon as you add bandwidth.", transactionalmail.Day(fullSpeed.UTC())),
-		},
-		Button: &transactionalmail.Button{Label: "Add bandwidth or upgrade", URL: billingURL},
-		Why:    "You got this because you manage billing for this workspace.",
+		Heading: content.Heading, Paragraphs: content.Paragraphs, Button: content.Button, Why: content.Why,
 	})
 }

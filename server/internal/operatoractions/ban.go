@@ -158,7 +158,7 @@ func (s *Service) banTeam(ctx context.Context, tx *db.Tx, actor, target, reason 
 	if err = tx.QueryRow(ctx, `SELECT owner_account FROM teams WHERE team_id=$1`, target).Scan(&owner); err != nil {
 		return err
 	}
-	if err = s.noticeBannedTx(ctx, tx, owner, banID, "your team "+target, reason); err != nil {
+	if err = s.noticeBannedTeamTx(ctx, tx, target, banID, "your team "+target, reason); err != nil {
 		return err
 	}
 	return scheduleSubscriptionsTx(ctx, tx, owner, []string{target}, in.Subscriptions)

@@ -185,7 +185,7 @@ const sentences: Record<string, string> = {
   scim_needs_addon: "Directory sync needs the SCIM add-on. Add it under Billing.",
   addon_unavailable: "This add-on is not available for sale yet.",
   refund_policy_required: "Accept the Refund Policy to add or change an add-on.",
-  team_suspended: "This team is suspended, so changes are paused. Ask the team owner or your admin to resume it.",
+  team_suspended: "This team is suspended. Contact support.",
 }
 
 /** For actions the server answers without a body (200/202/204), such as closing a terminal. */

@@ -26,7 +26,7 @@ import (
 
 const cliJSONSchemaVersion = "1.0"
 
-const teamSubscriptionRecovery = "Ask a team owner or admin to manage team billing, or retry with --workspace personal."
+const teamSubscriptionRecovery = "Ask the owner or a billing admin to manage team billing, or retry with --workspace personal."
 
 type cliJSONError struct {
 	Code             string `json:"code"`

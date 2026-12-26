@@ -115,7 +115,7 @@ func teamInvitationRefused(w http.ResponseWriter, r *http.Request, err error) bo
 	case errors.Is(err, teams.ErrConflict):
 		writeError(w, r, 409, "conflict", "This person is in the team already, or the name is taken.")
 	case errors.Is(err, teams.ErrSuspended):
-		writeError(w, r, 409, "team_suspended", "This team is suspended.")
+		writeError(w, r, 409, "team_suspended", teamSuspendedMessage)
 	case errors.Is(err, teams.ErrExpired), errors.Is(err, teams.ErrNotFound), errors.Is(err, teams.ErrForbidden):
 		writeError(w, r, 404, "link_invalid", "This invitation is not valid any more. Ask for a new one.")
 	case errors.Is(err, teams.ErrInvalid), errors.Is(err, teams.ErrReservedSlug):

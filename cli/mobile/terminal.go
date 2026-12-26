@@ -128,7 +128,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 		return nil, cmp.Or(c.tooOld(err), apiFailure("Paperboat could not find this machine", err))
 	}
 	if machine.PolicyOff("terminal") {
-		return nil, failure("forbidden", "Your access rules do not allow terminals on "+machine.Alias+". Ask the workspace owner.", nil)
+		return nil, failure("forbidden", "Your access rules do not allow terminals on "+machine.Alias+". Ask the workspace owner or an admin.", nil)
 	}
 	named := false
 	if sessionID == "" {

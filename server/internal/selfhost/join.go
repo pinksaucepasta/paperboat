@@ -59,7 +59,7 @@ var (
 	errJoinExpired   = &JoinError{"join_expired", "This install command has expired: it is good for one hour. " + joinAgain}
 	errJoinRegion    = &JoinError{"join_region_removed", "The region this node was meant for was removed. Create it again. " + joinAgain}
 	errJoinRight     = &JoinError{"join_not_allowed", "Whoever made this install command may no longer add nodes to this workspace. Ask an admin of the workspace for a new one."}
-	errJoinSuspended = &JoinError{"join_not_allowed", "This team is suspended and takes no new nodes. Ask its owner to restore billing or resume the team, then run the command again."}
+	errJoinSuspended = &JoinError{"join_not_allowed", "This team is suspended. Contact support."}
 )
 
 // Join is a server that is being added, as the console follows it.

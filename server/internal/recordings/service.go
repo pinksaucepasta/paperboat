@@ -122,8 +122,7 @@ func (s *Service) MachinePolicy(ctx context.Context, machineID string) (recordin
 		if out.RecordAccounts, err = textColumn(ctx, tx, recordedSQL, *team, machineID); err != nil {
 			return err
 		}
-		out.AdminAccounts, err = textColumn(ctx, tx, `SELECT owner_account FROM teams WHERE team_id = $1
- UNION SELECT account_id FROM team_members WHERE team_id = $1 AND active AND role = 'admin' ORDER BY 1`, *team)
+		out.AdminAccounts, err = textColumn(ctx, tx, `SELECT recipient.account_id FROM paperboat.team_member_ids_with_permission($1,'members.manage') recipient(account_id) ORDER BY 1`, *team)
 		return err
 	})
 	if err != nil {

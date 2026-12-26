@@ -16,9 +16,48 @@ export function QuotaBanner() {
   const billing = useBilling(workspace)
   const time = useTimeFormat()
   const data = billing.data
-  if (!workspace || !data?.throttled) return null
+  if (!workspace || !data) return null
+  const failingPayment = ["past_due", "unpaid"].includes(data.state)
+  const paidUntil = data.paid_benefits_until
+  const paymentPaused = failingPayment && (!paidUntil || (time.now !== 0 && Date.parse(paidUntil) <= time.now))
+  if (failingPayment) {
+    const team = workspace.kind === "team"
+    const relevant = workspace.role === "owner" || workspace.role === "admin" || workspace.role === "billing"
+    if (team && !paymentPaused && !relevant) return null
+    let message = team
+      ? paymentPaused
+        ? workspace.role === "member" || workspace.role === "auditor"
+          ? "This team is paused because a payment failed. Ask the owner or a billing admin."
+          : `${workspace.name} is paused because its payment failed. Its machines and tunnels work again as soon as it is paid.`
+        : `Payment for ${workspace.name} failed. If it isn't paid by ${time.date(paidUntil!, "date")}, the team pauses: nobody can reach its machines and tunnels until then.`
+      : paymentPaused
+        ? "Payment failed. This workspace is on Free until it is paid."
+        : `Payment failed. Pro stays until ${time.date(paidUntil!, "date")}, then this workspace is on Free until it is paid.`
+    if (team && relevant && !data.can_manage) {
+      message += " Ask the owner or a billing admin to pay in Billing."
+    }
+    return (
+      <div
+        role="status"
+        data-payment-banner
+        className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-divider bg-surface px-4 py-3 text-sm md:px-6"
+      >
+        <p className="min-w-0 flex-1">
+          <span className="font-medium">{message}</span>
+          {data.can_manage && (
+            <span className="ml-3 inline-flex items-center gap-3">
+              <Link href="/billing" className="font-medium underline-offset-4 hover:underline">
+                Fix payment
+              </Link>
+            </span>
+          )}
+        </p>
+      </div>
+    )
+  }
+  if (!data.throttled) return null
   const end = allowanceWindow(data).end
-  const canBuy = workspace.kind === "personal" || workspace.role === "owner" || workspace.role === "admin"
+  const canBuy = data.can_manage
   return (
     <div
       role="status"
@@ -32,7 +71,7 @@ export function QuotaBanner() {
           {end ? ` until ${time.date(end, "day")}` : ""}.
         </span>{" "}
         <span className="text-muted-foreground">
-          Never cut off, never billed extra.{!canBuy && " Ask an owner or admin to add bandwidth."}
+          Never cut off, never billed extra.{!canBuy && " Ask the owner or a billing admin to add bandwidth."}
         </span>
         {canBuy && (
           <span className="ml-3 inline-flex items-center gap-3">

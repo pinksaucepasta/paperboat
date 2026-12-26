@@ -56,9 +56,6 @@ type APIError struct {
 	Details          map[string]any
 	// RetryAfter is the response's Retry-After in whole seconds, 0 when absent.
 	RetryAfter time.Duration
-	// Team is set by the CLI command that knows which team the request was about; it is never decoded
-	// from the response. A team_suspended refusal names it.
-	Team string
 	// Machine is set by the CLI code that knows which machine the request was about; it is never decoded
 	// from the response. A machine_offline refusal names it.
 	Machine string
@@ -115,9 +112,6 @@ func IsNotFound(err error) bool {
 func (e *APIError) Error() string {
 	if e == nil {
 		return "paperboat-server request failed"
-	}
-	if e.Code == "team_suspended" && e.Team != "" {
-		return fmt.Sprintf("Team %q is suspended, so it cannot be changed. Ask a team owner to restore billing in the console; access returns when the team resumes.", e.Team)
 	}
 	if e.Code == serverfeature.MissingCode && e.Needed {
 		return "Your server is missing something this pb needs. Ask your admin to update it, or run pb update --to-server-version."

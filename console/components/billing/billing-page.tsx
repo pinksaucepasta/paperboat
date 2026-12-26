@@ -198,9 +198,14 @@ function Plan({
       {failed ? (
         <div className="flex items-center justify-between gap-6 border-b border-divider py-2.5 text-sm">
           <span className="text-destructive">
-            {benefits && time.now && Date.parse(benefits) > time.now
-              ? `Payment failed. Paid features stay until ${time.date(benefits, "date")}.`
-              : "Payment failed. Paid features are paused until payment succeeds."}
+            {workspace.kind === "team"
+              ? benefits && time.now && Date.parse(benefits) > time.now
+                ? `Payment for ${workspace.name} failed. If it isn't paid by ${time.date(benefits, "date")}, the team pauses: nobody can reach its machines and tunnels until then.`
+                : `${workspace.name} is paused because its payment failed. Its machines and tunnels work again as soon as it is paid.`
+              : benefits && time.now && Date.parse(benefits) > time.now
+                ? `Payment failed. Pro stays until ${time.date(benefits, "date")}, then this workspace is on Free until it is paid.`
+                : "Payment failed. This workspace is on Free until it is paid."}
+            {workspace.kind === "team" && !billing.can_manage && " Ask the owner or a billing admin to pay in Billing."}
           </span>
           {billing.can_manage && (
             <Button disabled={portal.isPending} onClick={() => portal.mutate()}>

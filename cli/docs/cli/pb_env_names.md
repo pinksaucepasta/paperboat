@@ -6,7 +6,7 @@ List the names of the ENV variables commands on this machine receive (never valu
 
 Print the names of the ENV variables that `pb env run` and the shell hook put into commands on this machine for the active workspace: your team's, your own and this machine's, merged the way they are delivered. Values, their length and their hash are never printed, so a person or an AI agent can see which secret to use (for example STRIPE_API_KEY) without seeing it. --json adds the layer each name comes from: team, personal or machine.
 
-A workspace owner can turn this off ("Commands on machines can list ENV names" on the Environment page); then this command says so and prints nothing.
+The workspace owner or an admin can turn this off ("Commands on machines can list ENV names" on the Environment page); then this command says so and prints nothing.
 
 How an AI agent finds and uses a secret:
   pb env names                       which ENV names commands here receive (never values)

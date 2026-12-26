@@ -28,7 +28,7 @@ const (
 // machine alone can have name a team.
 var recordingRefusals = map[string]string{
 	wire.ErrorTeamPlanRequired: "This team's plan does not include recordings. Move the team to the Teams plan to record its machines.",
-	wire.ErrorOff:              "This machine's team is suspended, so it does not record. The team's owner can fix that in the console.",
+	wire.ErrorOff:              "This team is suspended. Contact support.",
 	wire.ErrorForbidden:        "Only a team owner or admin can do that on this machine. Ask one of them.",
 	wire.ErrorOwnerOnly:        "Only this machine's owner can record it.",
 	wire.ErrorKeyUnavailable:   "There is no recording key yet, and Paperboat cannot be reached to set it up. Try again in a minute.",

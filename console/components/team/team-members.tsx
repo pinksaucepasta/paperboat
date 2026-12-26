@@ -76,6 +76,8 @@ import {
 } from "@/components/dropdown-menu"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { helpLinks } from "@/lib/help-links"
+import { publicConfig } from "@/lib/runtime-config"
 import { PageTitle } from "@/components/page-main"
 import { Table, type Column } from "@/components/data-table"
 
@@ -217,13 +219,13 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
         </div>
       </header>
 
-      {team.data.suspended && <SuspendedNotice billing={actor === "owner" || actor === "billing"} />}
+      {team.data.suspended && <SuspendedNotice />}
 
       <TeamTabs team={team.data.team_id} role={actor} tab={tab} />
       {shows("security") ? (
-        <TeamSecurity team={team.data} names={names} />
+        <TeamSecurity team={team.data} names={names} canManageBilling={Boolean(billing.data?.can_manage)} />
       ) : shows("storage") ? (
-        <TeamStorage team={team.data.team_id} admin={admin} />
+        <TeamStorage team={team.data.team_id} admin={admin} canManageBilling={Boolean(billing.data?.can_manage)} />
       ) : (
         <>
           <MachineRequests team={team.data} admin={admin} me={me.data} />
@@ -313,22 +315,19 @@ function TeamIdMenu({ id }: { id: string }) {
 }
 
 /** A suspended team keeps its members but nothing else works (409 team_suspended on changes). */
-function SuspendedNotice({ billing }: { billing: boolean }) {
-  const sells = useFeature("billing")
+function SuspendedNotice() {
+  const supportHref = helpLinks(undefined, publicConfig().supportEmail).supportHref
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg bg-destructive/5 px-4 py-3 text-sm dark:bg-destructive/10">
-      <span className="text-destructive">
-        This team is suspended: members, machines and sharing are paused until it is restored.
-      </span>
-      {!sells ? (
-        <span className="text-muted-foreground">Ask your admin to restore it.</span>
-      ) : billing ? (
-        <Button nativeButton={false} render={<Link href="/billing" />}>
-          Restore billing
-        </Button>
+    <div className="rounded-lg bg-destructive/5 px-4 py-3 text-sm text-destructive dark:bg-destructive/10">
+      This team is suspended. Contact{" "}
+      {supportHref ? (
+        <a className="underline underline-offset-4" href={supportHref}>
+          support
+        </a>
       ) : (
-        <span className="text-muted-foreground">Ask the team’s owner or a billing admin to restore it.</span>
+        "support"
       )}
+      .
     </div>
   )
 }

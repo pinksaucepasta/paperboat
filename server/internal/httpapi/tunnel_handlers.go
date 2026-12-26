@@ -552,7 +552,7 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	switch {
 	case expectedHTTPErrorOnly(err, tunnelstore.ErrTeamSubscriptionRequired):
-		writeTunnelAPIError(w, r, http.StatusForbidden, "team_subscription_required", "This team needs an active Team plan to create tunnels. Ask an owner or admin to update Billing, or switch to Personal.", "unchanged", false, "manage_team_billing", err)
+		writeTunnelAPIError(w, r, http.StatusForbidden, "team_subscription_required", "This team needs an active Team plan to create tunnels. Ask the owner or a billing admin to update Billing, or switch to Personal.", "unchanged", false, "manage_team_billing", err)
 	case expectedHTTPErrorOnly(err, tunnelstore.ErrSelfhostLeaseDomainRequired):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "tunnel_domain_required", "Self-hosted workspaces require a customer-owned tunnel domain. Configure a custom tunnel domain, or stop active publications and switch the workspace to managed edges.", "unchanged", false, "configure_tunnel_domain_or_pool", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrMachinePublicationDenied):

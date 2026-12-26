@@ -685,12 +685,13 @@ func (s *WorkspaceService) reconcileSubscriptionWith(ctx context.Context, known 
 		if catalog != expected {
 			return errors.New("stripe product does not match workspace scope")
 		}
-		if err = updateRenewalGraceTx(ctx, tx, workspaceID, current, event); err != nil {
+		var previousProduct, previousState string
+		var previousGraceInvoice sql.NullString
+		var wasCancelling bool
+		if err = tx.QueryRow(ctx, `SELECT coalesce(product_code,''),state,cancel_at_period_end,renewal_grace_invoice_id FROM billing_workspaces WHERE id=$1`, workspaceID).Scan(&previousProduct, &previousState, &wasCancelling, &previousGraceInvoice); err != nil {
 			return err
 		}
-		var previousProduct, previousState string
-		var wasCancelling bool
-		if err = tx.QueryRow(ctx, `SELECT coalesce(product_code,''),state,cancel_at_period_end FROM billing_workspaces WHERE id=$1`, workspaceID).Scan(&previousProduct, &previousState, &wasCancelling); err != nil {
+		if err = updateRenewalGraceTx(ctx, tx, workspaceID, current, event); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE billing_workspaces SET provider_subscription_id=$2,provider_item_id=$3,product_code=$4,state=$5,quantity=$6,period_start=$7,period_end=$8,cancel_at_period_end=$9,bandwidth_anchor=CASE WHEN $5='active' THEN coalesce(bandwidth_anchor,$7) ELSE bandwidth_anchor END,grant_until=NULL,updated_at=now(),revision=revision+1 WHERE id=$1 AND provider_customer_id=$10`, workspaceID, current.ID, current.ItemID, productCode, current.Status, current.Quantity, current.PeriodStart, current.PeriodEnd, current.CancelAtPeriodEnd, current.CustomerID); err != nil {
@@ -711,6 +712,21 @@ func (s *WorkspaceService) reconcileSubscriptionWith(ctx context.Context, known 
 		}
 		if team.Valid {
 			if err = syncAddonTx(ctx, tx, workspaceID, current, newSubscription); err != nil {
+				return err
+			}
+		}
+		if (current.Status == "past_due" || current.Status == "unpaid") && current.RenewalInvoiceID != "" {
+			var deadline sql.NullTime
+			if err = tx.QueryRow(ctx, `SELECT renewal_grace_until FROM billing_workspaces WHERE id=$1`, workspaceID).Scan(&deadline); err != nil {
+				return err
+			}
+			if err = s.noticeRenewalFailureTx(ctx, tx, workspaceID, current.RenewalInvoiceID, deadline); err != nil {
+				return err
+			}
+		}
+		if current.Status == "active" && !newSubscription && previousGraceInvoice.Valid &&
+			(previousState == "past_due" || previousState == "unpaid") {
+			if err = s.noticeRenewalPaidTx(ctx, tx, workspaceID, previousGraceInvoice.String); err != nil {
 				return err
 			}
 		}
