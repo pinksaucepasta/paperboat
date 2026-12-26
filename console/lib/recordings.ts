@@ -79,6 +79,10 @@ export function recordingLoadError(error: Error | null): Error | null {
 /** What a recording holds, as the list names it: a terminal session or a `pb exec` run. */
 export const recordingKinds: Record<Recording["kind"], string> = { terminal: "Terminal", exec: "Command" }
 
+/** How often the recordings list refreshes: 3 s while one is actively recording, else 15 s. */
+export const recordingsPoll = (recordings: Pick<Recording, "state">[] | undefined) =>
+  recordings?.some((recording) => recording.state === "recording") ? 3_000 : 15_000
+
 export const recordingsQuery = (teamId: string, machine: string | undefined, page: number, kind?: Recording["kind"]) =>
   queryOptions({
     queryKey: ["recordings", teamId, machine ?? "", page, kind ?? ""],
@@ -93,6 +97,7 @@ export const recordingsQuery = (teamId: string, machine: string | undefined, pag
     },
     enabled: Boolean(teamId),
     placeholderData: keepPreviousData,
+    refetchInterval: (query) => recordingsPoll(query.state.data?.recordings),
     retry: (count, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2,
   })
 

@@ -12,6 +12,7 @@ import {
   recordingNeedsViewerEnv,
   recordingNeedsViewer,
   recordingScope,
+  recordingsPoll,
   recordingsQuery,
   recordingWorkspaceFor,
   recordsSessions,
@@ -188,6 +189,13 @@ test("the recordings query asks the server for one kind and keys it apart", asyn
     "/api/v1/teams/t1/recordings?limit=50&offset=50&machine=m1&kind=exec",
   ])
   expect(recordingsQuery("t1", "m1", 2).queryKey).not.toEqual(recordingsQuery("t1", "m1", 2, "exec").queryKey)
+})
+
+test("the recordings list refreshes every 3 s while one is recording, else every 15 s", () => {
+  expect(recordingsPoll(undefined)).toBe(15_000)
+  expect(recordingsPoll([])).toBe(15_000)
+  expect(recordingsPoll([{ state: "ended" }])).toBe(15_000)
+  expect(recordingsPoll([{ state: "ended" }, { state: "recording" }])).toBe(3_000)
 })
 
 // P-12: the machine records under recording_team (server MachinePolicy); the console must make or use that same key.

@@ -101,6 +101,10 @@ export const POLLS = [
   poll("mcp-clients", 3, "components/access/agent-connect.tsx", []), // the dialog that connects an agent, until it is there
   poll("billing/workspaces/personal", 2, "components/billing/billing-page.tsx", []), // /billing?checkout=done, 60 s
   poll("workspaces", 2, "components/team/team-page.tsx", []), // /team?created=, 60 s
+  poll("activity", 15, "lib/logs.ts", ["/logs", "/machines/<machine>/logs"]),
+  poll("flows", 15, "lib/logs.ts", ["/logs", "/machines/<machine>/logs"]),
+  poll("teams/:id/audit-streams", 15, "lib/audit-streams.ts", ["/logs"]),
+  poll("teams/:id/recordings", 3, "lib/recordings.ts", ["/terminals", "/machines/<machine>/terminals", "/machines/<machine>/recordings"]), // 15 s idle, 3 s while recording
   poll("inspector/credentials/:id/renew", 15, "lib/inspector/channel.ts", ["/tunnels/[id]/inspect"]),
 ]
 // timers that make no HTTP request; request-files.tsx asks the sender's machine over the page's encrypted channel

@@ -18,9 +18,21 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 const minute = 60_000
 
 /** Network: the connections to the workspace's machines, allowed and refused, newest first. A row opens its details. */
-export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<FlowPage> }) {
+export function NetworkLog({
+  place,
+  query,
+  onReadingChange,
+}: {
+  place: LogPlace
+  query: LogQuery<FlowPage>
+  onReadingChange?: (reading: boolean) => void
+}) {
   const time = useTimeFormat(minute)
   const [open, setOpen] = useState<Flow>()
+  const openFlow = (flow: Flow | undefined) => {
+    setOpen(flow)
+    onReadingChange?.(Boolean(flow))
+  }
   // A plan without flow logs (server: 409 plan_required) is an upgrade, not an error.
   if (query.error instanceof ApiError && query.error.code === "plan_required") return <Upgrade />
   const flows = query.data?.pages.flatMap((page) => page.flows) ?? []
@@ -68,7 +80,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
               <button
                 type="button"
                 className="block w-full truncate text-left after:absolute after:inset-0"
-                onClick={() => setOpen(flow)}
+                onClick={() => openFlow(flow)}
               >
                 {source(flow, place)}
               </button>
@@ -117,7 +129,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
           },
         ]}
       />
-      {open && <FlowDrawer flow={open} place={place} onClose={() => setOpen(undefined)} />}
+      {open && <FlowDrawer flow={open} place={place} onClose={() => openFlow(undefined)} />}
     </>
   )
 }

@@ -31,10 +31,22 @@ const oneLine = (text?: string, className?: string) =>
   text && <CopyText value={text} title={text} className={className} />
 
 /** Activity: who did what, when, to which target, newest first. A row opens its details. */
-export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery<Data<"/v1/activity">> }) {
+export function ActivityLog({
+  place,
+  query,
+  onReadingChange,
+}: {
+  place: LogPlace
+  query: LogQuery<Data<"/v1/activity">>
+  onReadingChange?: (reading: boolean) => void
+}) {
   const time = useTimeFormat(minute)
   const { data: me } = useApiQuery(meQuery)
   const [open, setOpen] = useState<ActivityEvent>()
+  const openEvent = (event: ActivityEvent | undefined) => {
+    setOpen(event)
+    onReadingChange?.(Boolean(event))
+  }
   const events = query.data?.pages.flatMap((page) => page.items) ?? []
   const { filters, showMachine } = place
   const filtered = Boolean(
@@ -111,7 +123,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
                   ]
                     .filter(Boolean)
                     .join(", ")}
-                  onClick={() => setOpen(event)}
+                  onClick={() => openEvent(event)}
                 >
                   {eventPhrase(event)}
                 </button>
@@ -154,7 +166,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
           },
         ]}
       />
-      {open && <EventDrawer event={open} actor={actor(open)} place={place} onClose={() => setOpen(undefined)} />}
+      {open && <EventDrawer event={open} actor={actor(open)} place={place} onClose={() => openEvent(undefined)} />}
     </>
   )
 }
