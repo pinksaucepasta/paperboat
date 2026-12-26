@@ -1223,6 +1223,7 @@ cli_refresh_tokens
 cli_sessions
 cli_verification_url
 cli_version
+clidocs
 client
 client-credential-reference
 client-session
@@ -1262,6 +1263,7 @@ clientupdate
 cliout
 clip
 clipboard
+cliusage
 clock
 clock_sanity
 clock_skew
