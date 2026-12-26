@@ -74,7 +74,7 @@ function useMachineMenu(machine: Machine) {
         ]
       : []),
     ...(phone
-      ? [{ kind: "item" as const, label: "Copy phone IP", icon: CopyIcon, onSelect: copy(phone, "Phone IP") }]
+      ? [{ kind: "item" as const, label: "Copy App IP", icon: CopyIcon, onSelect: copy(phone, "App IP") }]
       : []),
     ...(machine.reach
       ? []

@@ -104,13 +104,13 @@ files on it (pb policy explain). Sending to this computer copies into its own In
 
 Repeat --to to send to several machines. tag:<name> stands for every machine of the workspace with
 that tag, tag:<name>+<name> for the machines that have all of these tags, and all for every machine
-of the workspace; machines that take no files from you, phones and this computer are left out of
+of the workspace; machines that take no files from you, app machines and this computer are left out of
 them. Each machine gets the files once, however often it is named, as an ordinary send of its own:
 one that fails does not stop the others, each gets one line, and the command exits with an error
 when any failed. --json then lists every machine. In a terminal, more than 10 machines are only sent
 to after you confirm, or with --yes. A machine that is itself named "all" is reached by its ID.
 
-Your phones receive files too, by name or ID, from any machine of yours. A phone whose app is
+Your app machines receive files too, by name or ID, from any machine of yours. An app machine whose app is
 closed gets them when Paperboat is opened on it; the sending machine must be online then.
 
 Files for a computer that is offline, or whose Paperboat is starting, wait on this machine for up
@@ -157,7 +157,7 @@ already made and files already received are unaffected; later sends need --to ag
 		Example: `
   pb send destination clear`},
 	"pb send list": {
-		Long: `List your sends that wait for an offline machine, an approval or a phone that has not collected them, where they are kept and what
+		Long: `List your sends that wait for an offline machine, an approval or an app machine that has not collected them, where they are kept and what
 they wait for. With --on, list the outgoing transfers to that machine instead. Filter those with --q (file name or transfer ID), --state and --session; page
 with --limit (default 50) and --offset. Use a listed transfer ID with status or cancel. For
 sends to this computer the history is read from the local Inbox.`,

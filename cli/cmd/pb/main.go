@@ -787,7 +787,7 @@ func addSendManagementCommands(root *cobra.Command) {
 		fmt.Fprintf(command.OutOrStdout(), "%s: canceled\n", args[0])
 		return nil
 	}}
-	list := &cobra.Command{Use: "list", Short: "List sends that wait for a machine or phone, or with --on the file transfers to one", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
+	list := &cobra.Command{Use: "list", Short: "List sends that wait for a machine or app, or with --on the file transfers to one", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
 		if isWaitingSend(command) {
 			for _, flag := range []string{"session", "limit", "offset", "q", "state"} {
 				if command.Flags().Changed(flag) {

@@ -128,17 +128,17 @@ admin panel shows the callback addresses to enter.
 Locked out, or the link ran out? Run `pbh admin link` on the server. It prints a new link that works once, for
 one hour.
 
-## Add a computer and your phone
+## Add a computer and the Paperboat app
 
 **A computer** (Linux, macOS or Windows): in the console, on **Machines**, choose **Add machine** and run the command it
 shows on that computer. The command first drops any old enrollment on that computer (`pb reset`), so a computer that belongs
 to another server moves here. The machine on that other server stays there until you remove it.
 
-**The phone app**: on the sign-in screen choose **Use a different server**, enter `https://api.<your domain>`, then
+**The Paperboat app**: on the sign-in screen choose **Use a different server**, enter `https://api.<your domain>`, then
 **Use server**.
 
-When files are sent to a phone whose app is closed, your server wakes the app through Google's push service. There is
-nothing to set up, and no Google account or Firebase project is needed. The message is empty: Google learns that the phone
+When files are sent to an app machine while Paperboat is closed, your server wakes the app through Google's push service. There is
+nothing to set up, and no Google account or Firebase project is needed. The message is empty: Google learns that the app
 was woken, not for which files. The server must be able to reach `https://fcm.googleapis.com`. Without that, or on a phone
 without Google Play services, the files arrive when the app is opened.
 
@@ -298,8 +298,8 @@ PAPERBOAT_SENTRY_API_TOKEN_FILE=/etc/paperboat/tracker-token
 
 Without these four the Errors page shows only what Paperboat itself recorded.
 
-`pb` and the phone app send no error reports to us either when they are used with your server. Someone who wants to help
-us can turn them on for a computer with `pb config set telemetry on`, or in the phone app's settings.
+`pb` and the Paperboat app send no error reports to us either when they are used with your server. Someone who wants to help
+us can turn them on for a computer with `pb config set telemetry on`, or in the app's settings.
 
 `pbh` itself is different: it reports its own errors to us, from installing and setup to updates and crashes. A report holds
 what failed and where in `pbh`, its version, and a random number for the machine that means nothing elsewhere. It holds no host

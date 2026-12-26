@@ -24,7 +24,7 @@ export function TerminalThemeSection() {
         stack
         description={
           choice === null ? (
-            "For all your terminals. A theme picked in a terminal stays in that browser or phone."
+            "For all your terminals. A theme picked in a terminal stays in that browser or the Paperboat app."
           ) : (
             <>
               This browser uses {nameOf(choice)}.{" "}

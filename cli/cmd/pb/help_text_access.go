@@ -8,7 +8,7 @@ Paperboat. Then run pb domain verify. Once the domain is verified, any name one 
 works with --domain on tunnels.
 
 With --for private the domain names your machines: homelab.home.example.com, 3000.homelab.home.example.com
-and the services on them open on every computer and phone of the workspace, and nowhere else. A workspace has
+and the services on them open on every computer and app machine of the workspace, and nowhere else. A workspace has
 one such domain, and nothing has to be set up on the computers.`,
 		Example: `
   pb domain add dev.example.com

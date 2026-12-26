@@ -212,7 +212,7 @@ class FilesModel extends ChangeNotifier {
   }
 
   String phoneName(String id) =>
-      phones.where((p) => p.id == id).firstOrNull?.name ?? 'a phone';
+      phones.where((p) => p.id == id).firstOrNull?.name ?? 'an app machine';
 
   void onTransfer(Transfer next) {
     final saved = _whenSaved[next.id];

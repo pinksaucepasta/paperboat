@@ -3,6 +3,7 @@ package usermachines
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -19,10 +20,30 @@ type InventoryOptions struct {
 	MachineID       string // the terminal catalog's machine filter
 	// After is the machine list's keyset cursor: the page starts after this machine's Position.
 	After *InventoryPosition
-	// Platform (linux, darwin, windows, android) and Tag (a workspace policy tag, without "tag:"; the policy stores it as tag:<name>) narrow the machine list.
+	// Platform (linux, macos, windows, android, or app) and Tag (a workspace policy tag, without "tag:"; the policy stores it as tag:<name>) narrow the machine list.
 	Platform, Tag string
 	// Source narrows the list to machines paired from a recipe ("recipe") or not ("direct"); empty lists both.
 	Source string
+}
+
+// appPlatforms is the one mapping from the Paperboat app kind to operating systems. The app filter
+// includes current and planned app platforms; each machine still reports its own OS.
+var appPlatforms = []string{"android", "ios", "ipados", "tvos"}
+
+func inventoryPlatformFilter(platform string) string {
+	if platform == "app" {
+		return strings.Join(appPlatforms, ",")
+	}
+	return platform
+}
+
+func isAppPlatform(platform string) bool {
+	for _, appPlatform := range appPlatforms {
+		if platform == appPlatform {
+			return true
+		}
+	}
+	return false
 }
 
 // InventoryPosition is a machine list keyset position: the sort key (online machines first, then the lowercased
@@ -182,7 +203,7 @@ func phoneFilter(seen string) string {
 	return ` FROM` + signedInPhone + `WHERE p.user_id=$1 AND $3::text IS NULL
  AND ($4='' OR position(lower($4) in lower(p.name||' '||p.id))>0)
  AND ($5='' OR $5=CASE WHEN s.last_used_at>` + seen + ` THEN 'online' ELSE 'offline' END)
- AND $6 IN ('','mine',$1) AND $7 IN ('',p.os) AND $8='' AND $9<>'recipe' AND $10::text IS NULL`
+ AND $6 IN ('','mine',$1) AND ($7='' OR p.os=ANY(string_to_array($7,','))) AND $8='' AND $9<>'recipe' AND $10::text IS NULL`
 }
 
 func (s *Service) ListTerminalSessionInventory(ctx context.Context, account, machineID string, opts InventoryOptions) ([]TerminalSession, int, error) {
@@ -321,12 +342,12 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
  AND ($5='' OR m.state=$5)
  AND ($6='' OR ($6='mine' AND m.user_id=$1 AND m.owner_team_id IS NULL) OR ($6='shared' AND (m.user_id<>$1 OR m.owner_team_id IS NOT NULL)) OR m.user_id=$6)
  AND (($7='' AND $8='' AND $9='') OR machine_details_visible($1,m.id))
- AND ($7='' OR m.platform=$7)
+ AND ($7='' OR m.platform=ANY(string_to_array($7,',')))
  AND ($8='' OR EXISTS(SELECT 1 FROM workspace_policy_tags tg JOIN workspace_policies p ON p.id=tg.policy_id
   WHERE tg.machine_id=m.id AND tg.tag='tag:'||$8 AND (($3::text IS NOT NULL AND p.team_id=$3)
    OR ($3::text IS NULL AND p.team_id IS NULL AND p.owner_account=$1)
    OR (NOT $2::boolean AND p.team_id IN (SELECT team_id FROM team_members WHERE account_id=$1 AND active)))))
  AND ($9='' OR ($9='recipe')=EXISTS(SELECT 1 FROM recipe_machines rm WHERE rm.machine_id=m.id))
  AND ($10::text IS NULL OR api_token_scope_sees($10,m.id,NULL))`
-	return with, predicate, []any{account, scoped, teamID, opts.Q, opts.State, opts.Owner, opts.Platform, opts.Tag, opts.Source, auth.ScopedToken(ctx)}
+	return with, predicate, []any{account, scoped, teamID, opts.Q, opts.State, opts.Owner, inventoryPlatformFilter(opts.Platform), opts.Tag, opts.Source, auth.ScopedToken(ctx)}
 }

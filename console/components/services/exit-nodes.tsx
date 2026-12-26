@@ -83,7 +83,7 @@ export function ExitNodePanel({ machine, onStopped }: { machine: Machine; onStop
           title="Use it from"
           info={
             <>
-              <span>Computer: browsers and apps that use the system proxy. Phone: every app.</span>
+              <span>Computer: browsers and apps that use the system proxy. App: every app.</span>
               <span>If {machine.alias} goes offline, that traffic stops.</span>
             </>
           }
@@ -91,7 +91,7 @@ export function ExitNodePanel({ machine, onStopped }: { machine: Machine; onStop
           <Segmented
             label="Use it from"
             value={from}
-            options={{ computer: "Computer", phone: "Phone" }}
+            options={{ computer: "Computer", phone: "App" }}
             onChange={setFrom}
           />
           {from === "computer" ? (

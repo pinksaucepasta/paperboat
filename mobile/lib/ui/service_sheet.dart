@@ -245,7 +245,7 @@ List<Widget> _details(
         marks: const [computerMark],
       ),
     if (p.phoneIp != null)
-      CopyRow(label: 'Phone IP', value: p.phoneIp!, marks: [phone]),
+      CopyRow(label: 'App IP', value: p.phoneIp!, marks: [phone]),
     if (p.ports.isNotEmpty) DetailField('Ports', p.ports.split(',').join(', ')),
     if (mac.isNotEmpty) DetailField('Network card', mac),
     if (p.wakeId != null || (p.open && host != null))

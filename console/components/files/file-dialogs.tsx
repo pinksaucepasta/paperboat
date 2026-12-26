@@ -553,7 +553,7 @@ function SendNote({
       ? undefined
       : "No machine can receive files right now. Bring a computer online to send."
     : closed.length && holder
-      ? `${closed.length === 1 ? `${closed[0].label} is` : "Some phones are"} offline. ${holder} keeps the files for up to 7 days and hands them over when you open Paperboat there. ${holder} must be on at that time.`
+      ? `${closed.length === 1 ? `${closed[0].label} is` : "Some app machines are"} offline. ${holder} keeps the files for up to 7 days and hands them over when you open Paperboat there. ${holder} must be on at that time.`
       : selected.length === 1 && selected[0].kind === "machine" && !later.offline.length
         ? `Files land in ${selected[0].machine.platform === "darwin" ? "~/Paperboat/Inbox" : "Downloads/Paperboat"} on ${selected[0].label}, unless another folder was chosen there.`
         : undefined

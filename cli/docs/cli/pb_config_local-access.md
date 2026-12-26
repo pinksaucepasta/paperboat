@@ -4,7 +4,7 @@ Show the domains of private addresses
 
 ### Synopsis
 
-Show the domains this computer uses for private addresses such as https://3000.homelab.<domain>. A workspace adds its own with `pb domain add <domain> --for private`; every computer and phone of the workspace then uses it by itself.
+Show the domains this computer uses for private addresses such as https://3000.homelab.<domain>. A workspace adds its own with `pb domain add <domain> --for private`; every computer and app machine of the workspace then uses it by itself.
 
 Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 

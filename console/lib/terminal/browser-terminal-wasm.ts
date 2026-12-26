@@ -57,7 +57,7 @@ export type MachineRequest = {
   session_ids?: string[]
   lists?: {
     request_id: string
-    phone_id?: string
+    app_id?: string
     manifest_digest?: string
     sealed_manifest?: string
     sealed_key?: string

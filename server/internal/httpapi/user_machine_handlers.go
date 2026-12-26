@@ -385,7 +385,7 @@ func machinesList(service *usermachines.Service) http.HandlerFunc {
 	}
 }
 
-// readMachineListQuery reads GET /v1/machines: the inventory filters, platform (linux, macos, windows, android), tag (a
+// readMachineListQuery reads GET /v1/machines: the inventory filters, platform (linux, macos, windows, android, app), tag (a
 // workspace policy tag, with or without "tag:"), and either offset or cursor (keyset: online machines first, then by alias, then id).
 func readMachineListQuery(w http.ResponseWriter, r *http.Request) (usermachines.InventoryOptions, bool) {
 	values := r.URL.Query()
@@ -406,7 +406,7 @@ func readMachineListQuery(w http.ResponseWriter, r *http.Request) (usermachines.
 	}
 	switch platform := values.Get("platform"); platform {
 	case "":
-	case "linux", "windows", "android":
+	case "linux", "windows", "android", "app":
 		opts.Platform = platform
 	case "macos":
 		opts.Platform = "darwin"
@@ -657,7 +657,7 @@ func userMachineRename(service *usermachines.Service, devices *auth.DeviceServic
 		var machine usermachines.UserMachine
 		switch {
 		case err == nil && deviceType != nil:
-			writeError(w, r, http.StatusConflict, "machine_is_a_phone", name+" is a phone: its type cannot be changed.")
+			writeError(w, r, http.StatusConflict, "machine_is_an_app", name+" runs the Paperboat app, so its type cannot be changed.")
 			return
 		case err == nil:
 			machine, err = service.RenamePhone(r.Context(), p.User.ID, id, *alias, devices.MaxClientLabelLength())

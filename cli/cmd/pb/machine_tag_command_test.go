@@ -142,6 +142,10 @@ func TestMachineTableShowsOnlyColumnsThatSaySomething(t *testing.T) {
 	if got, want := table(false, mine, asleep), "NAME   STATE    LAST SEEN  SYSTEM\napple  online   now        macOS\ndb     offline  3h ago     Linux\n"; got != want {
 		t.Fatalf("own machines:\n%s\nwant:\n%s", got, want)
 	}
+	app := api.UserMachine{ID: "machine_app", Alias: "pixel", State: "online", Online: true, Platform: "android", Ownership: "personal", CanManage: true, Permissions: []string{"files"}, Phone: &api.Phone{}}
+	if got, want := table(false, app), "NAME   STATE   LAST SEEN  SYSTEM\npixel  online  now        App\n"; got != want {
+		t.Fatalf("app machine:\n%s\nwant:\n%s", got, want)
+	}
 	if got := table(false, mine, shared); !strings.Contains(got, "OWNER") || !strings.Contains(got, "tag:ci") || !strings.Contains(got, "everything") ||
 		!strings.Contains(got, "terminal, managed ssh") || !strings.Contains(got, "revoked") || strings.Contains(got, "machine_") || strings.Contains(got, "team_1") {
 		t.Fatalf("with a shared machine:\n%s", got)

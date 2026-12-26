@@ -85,7 +85,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
               if (models.vpn.state.address != null)
                 CopyRow(
-                  label: 'Phone IP',
+                  label: 'App IP',
                   value: models.vpn.state.address!,
                   marks: [
                     phoneMark(vpnOn: models.vpn.state.phase == VpnPhase.on),

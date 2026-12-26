@@ -116,7 +116,7 @@ void main() {
     await inSheet(tester, copyRow('100.127.128.5'));
     await tester.tap(find.text('100.127.128.5'));
     await settle(tester);
-    expect(find.text('Phone IP copied'), findsOneWidget);
+    expect(find.text('App IP copied'), findsOneWidget);
     await inSheet(tester, find.text(_mac));
     expect(find.text('Network card'), findsOneWidget);
     await inSheet(tester, find.text('Open in browser'));

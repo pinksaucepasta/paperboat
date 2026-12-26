@@ -51,7 +51,7 @@ export function MachineOverview() {
             </Detail>
           )}
           {phone && (
-            <Detail label="Phone IP" tip={<IpTip name="Phone IP" />} mono copy={phone}>
+            <Detail label="App IP" tip={<IpTip name="App IP" />} mono copy={phone}>
               {phone}
             </Detail>
           )}
@@ -140,7 +140,7 @@ const detailLabels = [
   "Owner",
   "Address",
   "Computer IP",
-  "Phone IP",
+  "App IP",
   "OS",
   "Version",
   "Keep awake",
@@ -151,8 +151,8 @@ const detailLabels = [
   "Machine ID",
 ]
 
-const IpTip = ({ name }: { name: "Computer IP" | "Phone IP" }) => (
-  <InfoTip label={`About ${name}`}>{name === "Phone IP" ? addressTips.phone : addressTips.computer}</InfoTip>
+const IpTip = ({ name }: { name: "Computer IP" | "App IP" }) => (
+  <InfoTip label={`About ${name}`}>{name === "App IP" ? addressTips.phone : addressTips.computer}</InfoTip>
 )
 
 /**
