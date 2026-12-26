@@ -19,14 +19,13 @@ import 'machine_row.dart';
 import 'open_url.dart';
 import 'terminal/terminal_screen.dart';
 
-/// Opens [machine]'s terminals: [sessionId], a new one, or (neither) the ones open here, else its newest running session.
+/// Opens [machine]'s terminals: [sessionId], or else a new one.
 Future<void> openTerminal(
   BuildContext context,
   Machine machine, {
   String? sessionId,
   String name = '',
   bool named = false,
-  bool newSession = false,
 }) async {
   final lists = AppScope.of(context).lists;
   await Navigator.of(context).push(
@@ -36,7 +35,7 @@ Future<void> openTerminal(
         sessionId: sessionId,
         name: name,
         named: named,
-        newSession: newSession,
+        newSession: sessionId == null,
       ),
     ),
   );
@@ -50,13 +49,13 @@ Future<void> newTerminal(BuildContext context) async {
       .where((m) => m.terminalReady)
       .toList();
   if (ready.length == 1) {
-    return openTerminal(context, ready.single, newSession: true);
+    return openTerminal(context, ready.single);
   }
   await showMachinePicker(
     context,
     title: 'New terminal on',
     files: false,
-    onChosen: (m) => openTerminal(context, m, newSession: true),
+    onChosen: (m) => openTerminal(context, m),
   );
 }
 

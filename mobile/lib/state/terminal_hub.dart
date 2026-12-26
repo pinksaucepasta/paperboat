@@ -20,7 +20,7 @@ class TerminalTab {
   final String machineId;
   final String sessionId;
 
-  /// Empty until known: a resumed session is opened without its name, which the hub reads afterwards.
+  /// Empty until known: a new or unnamed session is opened without its name, which the hub reads afterwards.
   String name;
 
   /// A person chose [name].
@@ -77,24 +77,6 @@ class TerminalHub extends ChangeNotifier {
   void select(String machineId, String handle) {
     _selected[machineId] = handle;
     notifyListeners();
-  }
-
-  /// The session to resume when a machine is opened without choosing one: the newest running there, or null when
-  /// none runs (or the list cannot be read), which starts a new one.
-  Future<TerminalSession?> resumable(String machineId) async {
-    try {
-      final sessions = await _core.terminalSessions(machineId);
-      if (sessions.isEmpty) return null;
-      var newest = sessions.last;
-      for (final s in sessions) {
-        final at = s.createdAt;
-        final best = newest.createdAt;
-        if (at != null && (best == null || at.isAfter(best))) newest = s;
-      }
-      return newest;
-    } catch (_) {
-      return null;
-    }
   }
 
   /// Opens a session, or selects it when it is already open on this device.

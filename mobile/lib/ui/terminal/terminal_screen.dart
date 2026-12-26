@@ -105,25 +105,13 @@ class _TerminalScreenState extends State<TerminalScreen> {
     String? error;
     try {
       if (machine == null) throw StateError('machine missing');
-      // Opening a machine resumes its newest running session, as Termius reconnects; "New terminal" starts one.
-      if (widget.newSession) {
-        await models.terminals.open(machine);
-      } else if (widget.sessionId != null) {
-        await models.terminals.open(
-          machine,
-          sessionId: widget.sessionId,
-          name: widget.name,
-          named: widget.named,
-        );
-      } else {
-        final running = await models.terminals.resumable(machine.id);
-        await models.terminals.open(
-          machine,
-          sessionId: running?.id,
-          name: running?.name ?? '',
-          named: running?.named ?? false,
-        );
-      }
+      // No session id: a new terminal.
+      await models.terminals.open(
+        machine,
+        sessionId: widget.sessionId,
+        name: widget.name,
+        named: widget.named,
+      );
     } catch (e) {
       error = errorText(e);
     }
