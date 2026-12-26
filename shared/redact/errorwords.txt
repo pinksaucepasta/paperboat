@@ -4031,7 +4031,7 @@ machine_ids
 machine_installation_failed
 machine_installation_invalid
 machine_installation_unavailable
-machine_is_a_phone
+machine_is_an_app
 machine_key_changed
 machine_key_invalid
 machine_keys

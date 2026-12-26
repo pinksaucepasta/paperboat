@@ -343,7 +343,7 @@ func New(opts Options) (*App, error) {
 	phoneWaker, err := phonewake.New(opts.Config.Secrets.EncryptionKey, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
 	if err != nil {
 		_ = store.Close()
-		return nil, fmt.Errorf("configure phone wake-ups: %w", err)
+		return nil, fmt.Errorf("configure app wake-ups: %w", err)
 	}
 	userMachineService.ConfigurePhoneWaker(phoneWaker.Wake)
 	if len(opts.Config.Secrets.SessionKeys) > 0 {

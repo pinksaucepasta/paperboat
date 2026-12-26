@@ -171,7 +171,7 @@ export function PrivatePort({
       {ip ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <PrivateAddress label="Computer IP" value={`${ip}:${port.value}`} note={addressTips.computer} />
-          {phone && <PrivateAddress label="Phone IP" value={`${phone}:${port.value}`} note={addressTips.phone} />}
+          {phone && <PrivateAddress label="App IP" value={`${phone}:${port.value}`} note={addressTips.phone} />}
         </div>
       ) : (
         <Field className="min-w-0 gap-1.5">
@@ -185,7 +185,7 @@ export function PrivatePort({
                   ? "Use a port from 1 to 65535"
                   : "Type the port"}
           </FixedField>
-          <p className="text-xs text-muted-foreground">For your computers with pb, and your phone.</p>
+          <p className="text-xs text-muted-foreground">For your computers with pb and the Paperboat app.</p>
         </Field>
       )}
       <p className="border-t border-divider pt-4 text-sm text-muted-foreground">

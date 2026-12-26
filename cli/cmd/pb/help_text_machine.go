@@ -15,7 +15,7 @@ prints this help.`,
   pb machine add --name db-1
   pb machine revoke old-laptop`},
 	"pb machine list": {
-		Long: `List your machines, phones included, online ones first, one per line: name,
+		Long: `List your machines and app machines, online ones first, one per line: name,
 state, when it was last seen and its system. Owner, tags and what you may do show when they differ between
 machines; --wide always shows them, with the IDs. Filter with --tag (repeat it to require several tags),
 --owner, --q and --state. The list stops at --limit unless you pass --all, and says how many
@@ -27,7 +27,7 @@ With --json the output is {"version", "machines", "total"}.`,
   pb machine list --tag prod --tag ci
   pb machine list --state offline --json`},
 	"pb ls": {
-		Long: `The same as pb machine list. List your machines, phones included, online ones first, one per line: name,
+		Long: `The same as pb machine list. List your machines and app machines, online ones first, one per line: name,
 state, when it was last seen and its system. Owner, tags and what you may do show when they differ between
 machines; --wide always shows them, with the IDs. Filter with --tag (repeat it to require several tags),
 --owner, --q and --state. The list stops at --limit unless you pass --all, and says how many
@@ -55,7 +55,7 @@ If the printed commands cannot be shown, the unused enrollment is cancelled agai
 	"pb machine rename": {
 		Long: `Rename a machine, selected by its current name or ID. Any name works: like Tailscale it is
 lowercased, accents are dropped and other characters become hyphens ("Zoë's Mac" becomes
-zoes-mac); the assigned name is printed. A phone keeps its name as typed. Its ID and grants
+zoes-mac); the assigned name is printed. An app machine keeps its name as typed. Its ID and grants
 stay as they are. Afterwards the local machine list refreshes, so the new name resolves at once.`,
 		Example: `
   pb machine rename old-name db-1
@@ -67,7 +67,7 @@ leaves your list. Revoking is not undone; the machine has to be enrolled again.
 In a terminal pb asks you to type the machine's name. Pass --yes in scripts; without a terminal
 the command needs --yes.
 
-Revoking a phone signs its Paperboat app out and drops the files waiting for it.
+Revoking an app machine signs its Paperboat app out and drops the files waiting for it.
 
 Revoking a machine that is already disconnected reports success. If the machine was lost or
 compromised, rotate your ENV keys afterwards.`,

@@ -55,7 +55,7 @@ func TestSendTargets(t *testing.T) {
 		{name: "one tag, without this computer", refs: "tag:ci", want: "m_1 m_2", leftOut: "viewer"},
 		{name: "overlapping tags name a machine once", refs: "tag:ci tag:web", want: "m_1 m_2 m_3", leftOut: "viewer"},
 		{name: "a plus asks for both tags", refs: "tag:ci+web", want: "m_2"},
-		{name: "all leaves out phones, this computer and machines that take no files", refs: "all", want: "m_1 m_2 m_3 m_all"},
+		{name: "all leaves out app machines, this computer and machines that take no files", refs: "all", want: "m_1 m_2 m_3 m_all"},
 		{name: "twice the same machine", refs: "ci-1 m_1 tag:ci", want: "m_1 m_2", leftOut: "viewer"},
 		{name: "a machine named all, by its ID", refs: "m_all ci-1", want: "m_all m_1"},
 		{name: "this computer by name", refs: "me ci-1", want: "m_me m_1"},

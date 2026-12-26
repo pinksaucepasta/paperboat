@@ -44,7 +44,10 @@ VALUES($1,$2,'paperboat','Pocket','app','android','{machines:connect}','active',
 	if code, body := do("GET", "/v1/machines", "", mine, ""); code != 200 || !strings.Contains(body, `"id":"`+phone+`"`) || strings.Contains(body, foreign) {
 		t.Fatalf("list = %d %s", code, body)
 	}
-	if code, body := do("GET", "/v1/machines/"+phone, "", mine, ""); code != 200 || !strings.Contains(body, `"alias":"Pocket"`) || !strings.Contains(body, `"phone":{`) || strings.Contains(body, "session_"+phone) {
+	if code, body := do("GET", "/v1/machines?platform=app", "", mine, ""); code != 200 || !strings.Contains(body, `"id":"`+phone+`"`) || strings.Contains(body, foreign) {
+		t.Fatalf("app filter = %d %s", code, body)
+	}
+	if code, body := do("GET", "/v1/machines/"+phone, "", mine, ""); code != 200 || !strings.Contains(body, `"alias":"Pocket"`) || !strings.Contains(body, `"app":{`) || strings.Contains(body, "session_"+phone) {
 		t.Fatalf("read = %d %s", code, body)
 	}
 	// Both change the machine list, so an open console's wait must hear them.
@@ -62,7 +65,7 @@ VALUES($1,$2,'paperboat','Pocket','app','android','{machines:connect}','active',
 	if inventory() <= before {
 		t.Error("renaming a phone did not move the account's inventory")
 	}
-	if code, body := do("PATCH", "/v1/machines/"+phone, `{"device_type":"laptop"}`, mine, ""); code != 409 || !strings.Contains(body, "My Pixel is a phone: its type cannot be changed.") {
+	if code, body := do("PATCH", "/v1/machines/"+phone, `{"device_type":"laptop"}`, mine, ""); code != 409 || !strings.Contains(body, "My Pixel runs the Paperboat app: its type cannot be changed.") {
 		t.Fatalf("device type = %d %s", code, body)
 	}
 	for _, route := range []struct{ method, path, body, says string }{
@@ -78,7 +81,7 @@ VALUES($1,$2,'paperboat','Pocket','app','android','{machines:connect}','active',
 		{"POST", "/disconnect", "", "it can only receive files"},
 	} {
 		code, body := do(route.method, "/v1/machines/"+phone+route.path, route.body, nil, desktop.AccessToken)
-		if code != 409 || !strings.Contains(body, `"machine_is_a_phone"`) || !strings.Contains(body, "My Pixel is a phone: "+route.says) {
+		if code != 409 || !strings.Contains(body, `"machine_is_an_app"`) || !strings.Contains(body, "My Pixel runs the Paperboat app: "+route.says) {
 			t.Errorf("%s %s = %d %s, want the phone named and %q", route.method, route.path, code, body, route.says)
 		}
 		if code, body := do(route.method, "/v1/machines/"+foreign+route.path, route.body, nil, desktop.AccessToken); code < 400 || strings.Contains(body, "Pocket") || strings.Contains(body, "a phone") {

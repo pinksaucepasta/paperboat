@@ -161,11 +161,11 @@ try {
     (await seen(panel.getByText("pb exit use homelab"))) && (await seen(panel.getByText("pb exit off"))),
     "it opens with how to use it",
   )
-  await button(panel, "Phone").click()
+  await button(panel, "App").click()
   const steps = (await panel.locator("dd").first().textContent()).replace(/\s+/g, " ")
   log(
     steps === "Paperboat app, then VPN on, then Exit node, then homelab",
-    "on a phone too, in words a screen reader says",
+    "on the app too, in words a screen reader says",
     steps,
   )
   log(!/[←-↓▸›]/.test(await panel.innerText()), "with icons between the steps, never text arrows")

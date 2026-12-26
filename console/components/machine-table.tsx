@@ -294,7 +294,7 @@ function machineColumns({
       header: "Address",
       info: (
         <InfoTip label="About addresses">
-          The name works everywhere, the IP on computers running pb. The IP for a phone is in the machine’s details.
+          The name works everywhere, the IP on computers running pb. The app's IP is in the machine's details.
         </InfoTip>
       ),
       className: recipeTab ? "hidden w-[30%] md:table-cell xl:w-60" : "hidden w-[36%] md:table-cell xl:w-60",
@@ -315,7 +315,7 @@ function machineColumns({
       bar: "w-32",
       cell: (machine) =>
         isPhone(machine) ? (
-          machine.phone.waiting_files > 0 && `${waitingFiles(machine)} waiting`
+          machine.app.waiting_files > 0 && `${waitingFiles(machine)} waiting`
         ) : machine.reach ? (
           reachLabel(machine.reach)
         ) : (
@@ -329,7 +329,7 @@ function machineColumns({
       bar: "w-20",
       cell: (machine) =>
         isPhone(machine) ? (
-          <span className="block truncate font-mono text-code">{machine.phone.app_version}</span>
+          <span className="block truncate font-mono text-code">{machine.app.app_version}</span>
         ) : (
           !machine.reach && (
             <span className="inline-flex items-center gap-1.5 font-mono text-code">

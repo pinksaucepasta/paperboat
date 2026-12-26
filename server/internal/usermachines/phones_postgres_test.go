@@ -71,6 +71,7 @@ func TestPhonesAreInTheMachineListPostgres(t *testing.T) {
 		"online":          {InventoryOptions{State: "online"}, all[:2]},
 		"offline":         {InventoryOptions{State: "offline"}, all[2:]},
 		"platform":        {InventoryOptions{Platform: "android"}, []string{id("open"), id("closed"), id("never")}},
+		"app kind":        {InventoryOptions{Platform: "app"}, []string{id("open"), id("closed"), id("never")}},
 		"other platform":  {InventoryOptions{Platform: "linux"}, []string{f.machine, source}},
 		"mine":            {InventoryOptions{Owner: "mine"}, all},
 		"shared with me":  {InventoryOptions{Owner: "shared"}, nil},
@@ -86,7 +87,7 @@ func TestPhonesAreInTheMachineListPostgres(t *testing.T) {
 		t.Errorf("past the end = %v total %d, %v", past, total, err)
 	}
 	summary, err := f.service.Summary(personal, f.account)
-	if err != nil || summary.Total != 5 || summary.ByState["online"] != 2 || summary.ByPlatform["android"] != 3 {
+	if err != nil || summary.Total != 5 || summary.ByState["online"] != 2 || summary.ByPlatform["android"] != 3 || summary.ByPlatform["app"] != 3 {
 		t.Errorf("summary = %+v, %v", summary, err)
 	}
 	for _, account := range []string{f.account, mate} {

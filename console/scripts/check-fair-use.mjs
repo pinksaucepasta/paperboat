@@ -117,7 +117,7 @@ const api = createServer((request, response) => {
     "machines/summary": {
       total: 0,
       by_state: { online: 0, offline: 0, pending: 0 },
-      by_platform: { linux: 0, macos: 0, windows: 0 },
+      by_platform: { linux: 0, macos: 0, windows: 0, android: 0, app: 0 },
     },
     "team-inbox/requests": { requests: [], pagination: PAGE },
     "team-invitations": { items: [], pagination: PAGE },

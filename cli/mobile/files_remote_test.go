@@ -754,7 +754,7 @@ func TestTeamInboxTransfersFollowTheConsolesFilter(t *testing.T) {
 			return
 		}
 		if r.URL.Path == "/v1/machines" {
-			_, _ = fmt.Fprintf(w, `{"data":{"items":[{"id":"machine_2","alias":"Pixel","phone":{"waiting":[{"id":"delivery_1","machine_id":"mch_n","machine_name":"nas","file_count":3,"total_bytes":9,"expires_at":%q}]}}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`, future)
+			_, _ = fmt.Fprintf(w, `{"data":{"items":[{"id":"machine_2","alias":"Pixel","app":{"waiting":[{"id":"delivery_1","machine_id":"mch_n","machine_name":"nas","file_count":3,"total_bytes":9,"expires_at":%q}]}}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`, future)
 			return
 		}
 		page, known := map[string][]string{"approved": rows, "pending": pending, "consumed": consumed}[r.URL.Query().Get("state")]

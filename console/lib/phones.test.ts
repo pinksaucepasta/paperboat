@@ -7,7 +7,7 @@ const phone = {
   id: "machine_2",
   alias: "Ada's Pixel",
   platform: "android",
-  phone: {
+  app: {
     os_version: "16",
     signed_in_at: "2026-12-01T00:00:00Z",
     waiting_files: 1,

@@ -58,25 +58,20 @@ export function PhonePage({ phone }: { phone: PhoneMachine }) {
           </Detail>
         )}
         {phoneIp && (
-          <Detail
-            label="Phone IP"
-            tip={<InfoTip label="About Phone IP">{addressTips.phone}</InfoTip>}
-            mono
-            copy={phoneIp}
-          >
+          <Detail label="App IP" tip={<InfoTip label="About App IP">{addressTips.phone}</InfoTip>} mono copy={phoneIp}>
             {phoneIp}
           </Detail>
         )}
         <Detail label="OS">{phoneSystem(phone)}</Detail>
         {/* What the app reports itself; a phone that has not yet leaves the row out rather than empty. */}
-        {phone.phone.model && <Detail label="Model">{phone.phone.model}</Detail>}
-        {phone.phone.app_version && (
+        {phone.app.model && <Detail label="Model">{phone.app.model}</Detail>}
+        {phone.app.app_version && (
           <Detail label="Version" mono>
-            {phone.phone.app_version}
+            {phone.app.app_version}
           </Detail>
         )}
         <Detail label="Added">
-          <Time iso={phone.phone.signed_in_at} />
+          <Time iso={phone.app.signed_in_at} />
         </Detail>
         {(phone.online || phone.last_seen_at) && (
           <Detail label="Last seen">{phone.online ? "Connected" : <Time iso={phone.last_seen_at!} relative />}</Detail>

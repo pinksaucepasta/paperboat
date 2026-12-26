@@ -17,7 +17,7 @@ import (
 // of one name ask for the id, and a command that needs a computer says what the phone is instead of "not found".
 func TestAPhoneIsFoundByNameAndRefusedInPlainWords(t *testing.T) {
 	phone := func(id, name string) map[string]any {
-		return map[string]any{"id": id, "alias": name, "platform": "android", "phone": map[string]any{}}
+		return map[string]any{"id": id, "alias": name, "platform": "android", "app": map[string]any{}}
 	}
 	server := workspaceMachinesServer(t, map[string][]map[string]any{"personal": {
 		{"id": "machine_nas", "alias": "nas"}, phone("machine_1", "My Pixel"), phone("machine_2", "Work phone"), phone("machine_3", "work phone"), phone("machine_4", "NAS"),
@@ -33,7 +33,7 @@ func TestAPhoneIsFoundByNameAndRefusedInPlainWords(t *testing.T) {
 			}
 			_, err := resolveUserMachine(t.Context(), client, name)
 			message := commandFailureMessage(err, classifyCommandFailure(err))
-			if !api.IsPhoneRefusal(err) || !strings.Contains(message, "My Pixel is a phone: it has no terminal, commands or ports.") || !strings.Contains(safeExecError(err), "My Pixel is a phone") {
+			if !api.IsPhoneRefusal(err) || !strings.Contains(message, "My Pixel runs the Paperboat app: it has no terminal, commands or ports.") || !strings.Contains(safeExecError(err), "My Pixel runs the Paperboat app") {
 				t.Fatalf("a computer named %s = %v, message %q", name, err, message)
 			}
 		}

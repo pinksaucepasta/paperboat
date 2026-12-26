@@ -821,7 +821,7 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 	}
 	phones, err := client.PhoneSends(ctx) // the person's own, whatever the workspace, as phones.list
 	if err != nil {
-		return nil, remoteFailure("Paperboat could not list what waits for your phones", err)
+		return nil, remoteFailure("Paperboat could not list what waits for your app machines", err)
 	}
 	if err := done(); err != nil {
 		return nil, err

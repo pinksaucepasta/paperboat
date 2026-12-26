@@ -190,7 +190,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
           header: "Address",
           info: (
             <InfoTip label="About addresses">
-              The name works everywhere, the IP on computers running pb. The IP for a phone is in the service’s details.
+              The name works everywhere, the IP on computers running pb. The app IP is in the service’s details.
             </InfoTip>
           ),
           className: "w-[52%] sm:w-[34%] xl:w-[29%]",

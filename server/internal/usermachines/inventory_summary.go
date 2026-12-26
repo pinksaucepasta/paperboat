@@ -20,7 +20,7 @@ type MachineSummary struct {
 func (s *Service) Summary(ctx context.Context, account string) (MachineSummary, error) {
 	out := MachineSummary{
 		ByState:    map[string]int{"online": 0, "offline": 0, "pending": 0},
-		ByPlatform: map[string]int{"linux": 0, "macos": 0, "windows": 0, "android": 0},
+		ByPlatform: map[string]int{"linux": 0, "macos": 0, "windows": 0, "android": 0, "app": 0},
 	}
 	if scope, ok := workspace.FromContext(ctx); ok {
 		if err := workspace.Validate(ctx, s.db, account, scope); err != nil {
@@ -45,6 +45,9 @@ func (s *Service) Summary(ctx context.Context, account string) (MachineSummary, 
 		out.Total += n
 		if platform != "" { // a machine whose details the account does not see (UserMachine.Reach)
 			out.ByPlatform[platform] += n
+			if isAppPlatform(platform) {
+				out.ByPlatform["app"] += n
+			}
 		}
 	}
 	if err = errors.Join(rows.Err(), rows.Close()); err != nil {

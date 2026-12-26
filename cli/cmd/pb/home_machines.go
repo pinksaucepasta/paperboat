@@ -417,7 +417,7 @@ func machineHomeActions(machine api.UserMachine) []selector.Item {
 
 func chooseMachineHomeAction(command *cobra.Command, machine api.UserMachine) (item selector.Item, only bool, err error) {
 	subtitle := machineStatusSummary(machine)
-	if platform := platformLabel(machine.Platform); platform != "" {
+	if platform := machineSystemLabel(machine); platform != "" {
 		subtitle += " · " + platform
 	}
 	empty := "You may not use anything on this machine yet. Ask its owner for access."

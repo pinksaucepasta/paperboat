@@ -2512,7 +2512,7 @@ export interface paths {
         };
         /**
          * List machines
-         * @description Computers and phones in one list: online machines first, then offline ones, by name in each. A phone (a signed-in Paperboat app) carries phone, belongs to its account and is listed in that account's personal workspace only.
+         * @description Computers and app machines in one list: online machines first, then offline ones, by name in each. An app machine (a signed-in Paperboat app) carries app, belongs to its account and is listed in that account's personal workspace only.
          */
         get: operations["get_v1_user_machines"];
         put?: never;
@@ -2646,7 +2646,7 @@ export interface paths {
         };
         /**
          * Wait for a change to the signed-in person's machine list
-         * @description The console holds one long poll per tab. generation is opaque: send back the last one. The answer comes at once when it is missing or no longer current, otherwise when any machine the person can list in any workspace (their own machines and phones, their teams' machines, machines shared with them) goes online or offline, is added, renamed or removed, or changes its update state, or when the list itself changes with a membership or policy, or one of the person's preferences changes, or after 25 seconds with the same generation. It never contains machine data: the client reads the list again. A phone's online state is derived from its last use and does not wake the wait. A browser session holds at most 6 waits at once and an account 24. A session that ended while it waited is answered 401.
+         * @description The console holds one long poll per tab. generation is opaque: send back the last one. The answer comes at once when it is missing or no longer current, otherwise when any machine the person can list in any workspace (their own machines and app machines, their teams' machines, machines shared with them) goes online or offline, is added, renamed or removed, or changes its update state, or when the list itself changes with a membership or policy, or one of the person's preferences changes, or after 25 seconds with the same generation. It never contains machine data: the client reads the list again. An app machine's online state is derived from its last use and does not wake the wait. A browser session holds at most 6 waits at once and an account 24. A session that ended while it waited is answered 401.
          */
         get: operations["get_v1_machines_events"];
         put?: never;
@@ -2742,21 +2742,21 @@ export interface paths {
         };
         /**
          * Read machine
-         * @description A computer, or a phone of the account.
+         * @description A computer or an app machine of the account.
          */
         get: operations["get_v1_user_machines_machine_id"];
         put?: never;
         post?: never;
         /**
          * Delete machine
-         * @description Removing a phone signs it out at once and forgets the files waiting for it; a bearer needs clients:revoke for that.
+         * @description Removing an app machine signs out the Paperboat app at once and forgets the files waiting for it; a bearer needs clients:revoke for that.
          */
         delete: operations["delete_v1_user_machines_machine_id"];
         options?: never;
         head?: never;
         /**
          * Rename machine or set its device type
-         * @description A phone's name is shown, never an address: any text without control characters, trimmed, at most 120 bytes. Its device type is fixed.
+         * @description An app machine's name is shown, never an address: any text without control characters, trimmed, at most 120 bytes. Its device type is fixed.
          */
         patch: operations["patch_v1_user_machines_machine_id"];
         trace?: never;
@@ -3102,8 +3102,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Cancel a send that waits for a phone
-         * @description Forgets a delivery the phone has not collected; the machine that keeps its files deletes them. 404 when the phone is not one of the caller's signed-in phones, or nothing of that id waits for it.
+         * Cancel a send that waits for an app machine
+         * @description Forgets a delivery the Paperboat app has not collected; the machine that keeps its files deletes them. 404 when the app machine is not one of the caller's signed-in app machines, or nothing of that ID waits for it.
          */
         delete: operations["cancel_app_delivery"];
         options?: never;
@@ -3140,7 +3140,7 @@ export interface paths {
         };
         get?: never;
         /**
-         * Report what the calling phone runs on
+         * Report the calling app's device and OS
          * @description The Paperboat app sends this for its own machine each time it starts; machine lists and pages show it. 404 for any other session.
          */
         put: operations["set_app_device"];
@@ -7412,7 +7412,7 @@ export interface paths {
         };
         /**
          * Search everything the reader can open in a workspace
-         * @description One search across machines (phones too), running terminals, active tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.
+         * @description One search across machines (including app machines), running terminals, active tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.
          */
         get: operations["get_v1_search"];
         put?: never;
@@ -11157,7 +11157,7 @@ export interface paths {
         put?: never;
         /**
          * Add a private access domain for every workspace
-         * @description purpose must be private. It works once its DNS records are in place; computers and phones pick it up by themselves. Error codes: domain_reserved, domain_conflict, too_many_private_domains.
+         * @description purpose must be private. It works once its DNS records are in place; computers and app machines pick it up by themselves. Error codes: domain_reserved, domain_conflict, too_many_private_domains.
          */
         post: operations["post_v1_admin_private_domains"];
         delete?: never;
@@ -12252,7 +12252,7 @@ export interface components {
              * @description The most bytes one share link takes, files and folders together (POST /v1/machines/{machine_id}/inbox/share): refuse more before copying anything.
              */
             shared_file_max_bytes: number;
-            /** @description The key a phone app registers with at Google Play services, so that this server can wake it when files wait for it: an uncompressed P-256 public key in base64url. */
+            /** @description The key the Paperboat app registers with Google Play services, so that this server can wake it when files wait: an uncompressed P-256 public key in base64url. */
             push_public_key?: string;
             /** @description The optional things this server has, such as billing, team_sso or mail (shared/serverfeature lists them). Show or offer such a thing only when its name is here, and ignore a name you do not know. A request for a missing endpoint answers 404 not_on_this_server. */
             features: string[];
@@ -12820,7 +12820,7 @@ export interface components {
             /** @constant */
             scope: "account:read clients:revoke diagnostics:upload operations:read operations:write machines:connect machines:read session:refresh tunnels:read tunnels:write";
             cli_client_session_id: string;
-            /** @description A phone's machine id. It belongs to the app's installation and the account, so it is the same after signing out and in again; a computer gets its id when it enrolls. */
+            /** @description An app machine's ID. It belongs to the app's installation and the account, so it is the same after signing out and in again; a computer gets its ID when it enrolls. */
             machine_id?: string;
             /** @description One-shot machine enrollment minted when an enrolling device login is approved; present only for that device. */
             enrollment?: {
@@ -15142,7 +15142,7 @@ export interface components {
             sso_required?: boolean;
             /** @description With sso_required: whether the viewer's SSO sign-in currently satisfies the team. */
             sso_signed_in?: boolean;
-            /** @description The domains the workspace's machine names work under, all at the same time: <machine>.<domain>, on its own computers and phones. Show the first one. It is the workspace's own domain, else the default of the server's admin, else the server's local_access_base_domain, which is always listed. Only domains whose DNS records are in place are. */
+            /** @description The domains the workspace's machine names work under, all at the same time: <machine>.<domain>, on its own computers and app machines. Show the first one. It is the workspace's own domain, else the default of the server's admin, else the server's local_access_base_domain, which is always listed. Only domains whose DNS records are in place are. */
             machine_domains?: string[];
             /** @description Who can open a new tunnel that is created without an access_mode: the workspace policy file's default_access, public when it sets none. */
             default_access: {
@@ -15596,8 +15596,8 @@ export interface components {
             recipe?: string;
             /** @description A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node). */
             exit_node_offered: boolean;
-            /** @description Present on a phone, and only there: the Paperboat app on it receives files and hosts no terminal, command, port or tunnel. Every route that needs one of those answers 409 machine_is_a_phone for a phone of the caller's account. */
-            phone?: {
+            /** @description Present only on a machine running the Paperboat app: the app receives files and hosts no terminal, command, port or tunnel. Every route that needs one of those answers 409 machine_is_an_app for an app machine of the caller's account. */
+            app?: {
                 model?: string;
                 os_version?: string;
                 app_version?: string;
@@ -15977,7 +15977,7 @@ export interface components {
             file_transfer_mode: "automatic" | "unlimited";
             /** @description Commands on your machines may list the names (never values) of your personal-workspace ENV (`pb env names`). On by default. */
             env_names_listable: boolean;
-            /** @description The account's default terminal theme: a theme's id, or automatic (Paperboat Dark or Light to suit the console's or app's appearance). A browser or phone with a choice of its own shows that instead; one that does not have the theme shows automatic. */
+            /** @description The account's default terminal theme: a theme's id, or automatic (Paperboat Dark or Light to suit the console's or app's appearance). A browser or Paperboat app with a choice of its own shows that instead; one that does not have the theme shows automatic. */
             terminal_theme: string;
         };
         AccountPreferencesResponse: {
@@ -15999,7 +15999,7 @@ export interface components {
             /** @description Present (true) for the admin's domain that is shown to workspaces without one of their own, once it is ready. */
             default?: boolean;
             /**
-             * @description tunnels: public names of tunnels. private: private names of the workspace's machines, answered only by its own computers and phones.
+             * @description tunnels: public names of tunnels. private: private names of the workspace's machines, answered only by its own computers and app machines.
              * @enum {string}
              */
             purpose: "tunnels" | "private";
@@ -16043,7 +16043,7 @@ export interface components {
             };
             certificate: {
                 /**
-                 * @description not_applicable: a private domain; each computer and phone makes its own certificate.
+                 * @description not_applicable: a private domain; each computer and app machine makes its own certificate.
                  * @enum {string}
                  */
                 state: "pending" | "ready" | "failed" | "not_applicable";
@@ -17511,8 +17511,8 @@ export interface components {
                     /** @description The lists this grant opens, to send with it unchanged. */
                     lists: {
                         request_id: string;
-                        /** @description The phone request_id waits for: the machine names the files it keeps, and there is nothing sealed to open. */
-                        phone_id?: string;
+                        /** @description The app machine waiting for this delivery; its sending machine names the files it keeps, and there is nothing sealed to open. */
+                        app_id?: string;
                         manifest_digest?: string;
                         sealed_manifest?: string;
                         sealed_key?: string;
@@ -17837,7 +17837,7 @@ export interface components {
         SignInSession: {
             session_id: string;
             current: boolean;
-            /** @description Browser and system, or pb and the phone app by name. */
+            /** @description Browser and system, or pb and the Paperboat app by name. */
             client: string;
             address?: string;
             /** Format: date-time */
@@ -24134,7 +24134,8 @@ export interface operations {
                 owner?: string;
                 /** @description Keyset position from next_cursor: the page after it, in the list's order. Not with offset. */
                 cursor?: string;
-                platform?: "linux" | "macos" | "windows" | "android";
+                /** @description Operating system, or app for all Paperboat app platforms. */
+                platform?: "linux" | "macos" | "windows" | "android" | "app";
                 /** @description A workspace policy tag (tag:prod or prod): machines the selected workspace's policy tags with it. */
                 tag?: string;
                 /** @description recipe lists only machines paired from a recipe, direct only the others; omitted lists both. */
@@ -24340,6 +24341,7 @@ export interface operations {
                                 macos: number;
                                 windows: number;
                                 android: number;
+                                app: number;
                             } & {
                                 [key: string]: number;
                             };
@@ -25358,7 +25360,7 @@ export interface operations {
                     model?: string;
                     os_version?: string;
                     app_version?: string;
-                    /** @description Where the server wakes this phone when files wait for it and its app is closed: the Web Push address Google Play services gave the app for push_public_key (GET /v1/client-configuration). It starts with https://fcm.googleapis.com/fcm/send/. Left out, the one reported before stays. */
+                    /** @description Where the server wakes this app when files wait and it is closed: the Web Push address Google Play services gave the app for push_public_key (GET /v1/client-configuration). It starts with https://fcm.googleapis.com/fcm/send/. Left out, the one reported before stays. */
                     push_address?: string;
                 };
             };
