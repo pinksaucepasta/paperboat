@@ -198,12 +198,14 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 }
 
 // phoneFilter is the machine list's filters ($1..$10, inventoryFilter) over the account's own signed-in phones: personal,
-// never in a team's list, for a scoped token ($10), without tags and not from a recipe. seen is the parameter phoneSeen is in.
+// never in a team's list, for a scoped token ($10), and not from a recipe. seen is the parameter phoneSeen is in.
 func phoneFilter(seen string) string {
 	return ` FROM` + signedInPhone + `WHERE p.user_id=$1 AND $3::text IS NULL
  AND ($4='' OR position(lower($4) in lower(p.name||' '||p.id))>0)
  AND ($5='' OR $5=CASE WHEN s.last_used_at>` + seen + ` THEN 'online' ELSE 'offline' END)
- AND $6 IN ('','mine',$1) AND ($7='' OR p.os=ANY(string_to_array($7,','))) AND $8='' AND $9<>'recipe' AND $10::text IS NULL`
+ AND $6 IN ('','mine',$1) AND ($7='' OR p.os=ANY(string_to_array($7,','))) AND $9<>'recipe' AND $10::text IS NULL
+ AND ($8='' OR EXISTS(SELECT 1 FROM workspace_policy_tags tg JOIN workspace_policies o ON o.id=tg.policy_id
+  WHERE o.owner_account=$1 AND tg.machine_id=p.id AND tg.tag='tag:'||$8))`
 }
 
 func (s *Service) ListTerminalSessionInventory(ctx context.Context, account, machineID string, opts InventoryOptions) ([]TerminalSession, int, error) {
