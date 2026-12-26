@@ -182,7 +182,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
         },
         {
           header: "Type",
-          className: "hidden w-30 lg:table-cell",
+          className: "hidden w-24 lg:table-cell",
           bar: "w-16",
           cell: (row) => <TypeName type={row.exit ? "exit" : row.service.kind} />,
         },
@@ -193,7 +193,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               The name works everywhere, the IP on computers running pb. The app IP is in the service’s details.
             </InfoTip>
           ),
-          className: "w-[52%] sm:w-[34%] xl:w-[29%]",
+          className: "w-[52%] sm:w-[34%] xl:w-[25%]",
           cellClassName: "text-foreground",
           // The address over the name; in the whole workspace's list most services have only the name.
           ...(machine ? { bar: "w-28", second: "w-40" } : { bar: "w-44" }),
@@ -208,7 +208,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
         },
         {
           header: "Ports",
-          className: "hidden w-[16%] md:table-cell xl:w-[14%]",
+          className: "hidden w-[16%] md:table-cell xl:w-[11%]",
           cellClassName: "text-foreground",
           bar: "w-20",
           cell: ({ service }) =>

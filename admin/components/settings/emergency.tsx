@@ -533,7 +533,7 @@ function SigningKeys() {
           }
           columns={[
             { header: "Key", cell: (k) => <Name title={k.key_id} /> },
-            { header: "Reason", className: "hidden w-1/3 md:table-cell", cell: (k) => k.reason },
+            { header: "Reason", className: "hidden w-1/3 md:table-cell xl:w-[38%]", cell: (k) => k.reason },
             {
               header: "State",
               className: "w-40 xl:w-[16%]",

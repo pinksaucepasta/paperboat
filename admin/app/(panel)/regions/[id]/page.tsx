@@ -158,12 +158,12 @@ export default function RegionPage() {
                   },
                   {
                     header: "Address",
-                    className: "hidden w-48 2xl:table-cell",
+                    className: "hidden w-40 2xl:table-cell",
                     cell: (s) => (s.name === s.host ? "" : s.host),
                   },
                   {
                     header: "Version",
-                    className: "hidden w-52 lg:table-cell",
+                    className: "hidden w-44 lg:table-cell",
                     cell: (s) => {
                       const { version, note, bad, running } = updateOf(s)
                       // One word beside the version; which version, or what happened, is in its tooltip.
@@ -191,12 +191,12 @@ export default function RegionPage() {
                   },
                   {
                     header: "Machines connected",
-                    className: "hidden w-44 sm:table-cell",
+                    className: "hidden w-40 sm:table-cell",
                     cell: (s) => formatCount(sum(s.nodes, (n) => n.carriers)),
                   },
                   {
                     header: "Load",
-                    className: "hidden w-24 md:table-cell",
+                    className: "hidden w-20 md:table-cell",
                     cell: (s) => {
                       const load = highest(s.nodes, (n) => n.load_percent)
                       return load === undefined ? "None" : `${Math.round(load)}%`
@@ -204,7 +204,7 @@ export default function RegionPage() {
                   },
                   {
                     header: "Relay traffic",
-                    className: "hidden w-32 md:table-cell",
+                    className: "hidden w-28 md:table-cell",
                     cell: (s) =>
                       formatBytes(
                         sum(
@@ -215,7 +215,7 @@ export default function RegionPage() {
                   },
                   {
                     header: "Edge traffic",
-                    className: "hidden w-32 md:table-cell",
+                    className: "hidden w-28 md:table-cell",
                     cell: (s) =>
                       formatBytes(
                         sum(

@@ -6,6 +6,7 @@ import { ActionDialog } from "@/components/action-dialog"
 import { TextField } from "@/components/fields"
 import { TitleInPlace } from "@/components/in-place"
 import type { DialogControl, RowAction } from "@/components/row-menu"
+import { RegionIdHint, regionIdLabel } from "@/components/selfhost/region-id-hint"
 import { act, operatorAction, useCan, type Schemas } from "@/lib/api"
 import { slug } from "@/lib/format"
 import { nothingElse } from "@/lib/servers"
@@ -45,13 +46,11 @@ export function AddRegionDialog({ onDone, ...control }: DialogControl & { onDone
         hint="What users see."
       />
       <TextField
-        label="Name in addresses"
+        label={regionIdLabel}
         value={id}
         onChange={setTyped}
         wrong={id !== "" && !ok}
-        hint={
-          id !== "" && !ok ? "Lowercase letters, numbers and dashes, starting with a letter." : "It can’t change later."
-        }
+        hint={<RegionIdHint id={id} wrong={id !== "" && !ok} />}
       />
     </ActionDialog>
   )

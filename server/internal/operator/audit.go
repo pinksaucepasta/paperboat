@@ -130,20 +130,27 @@ func auditPage(ctx context.Context, tx *db.Tx, read audit.Read, limit int) ([]ac
 	return events, nameTargets(ctx, tx, events)
 }
 
-// nameTargets resolves the target and actor kinds only the operator log shows: sessions to their
-// person, teams, machines, regions, members, and operators (with email).
+// nameTargets resolves the target and actor kinds the operator log shows: sessions to their
+// person, deleted users, teams, machines, tunnels, nodes, regions, operators, and other named records.
 func nameTargets(ctx context.Context, tx *db.Tx, events []activity.Event) error {
 	sessions := map[string][]*activity.Target{}
 	users := map[string][]*activity.Target{}
-	teams := map[string][]*activity.Target{}
-	machines := map[string][]*activity.Target{}
-	regions := map[string][]*activity.Target{}
+	byKind := map[string]map[string][]*activity.Target{}
 	opTargets := map[string][]*activity.Target{}
 	opActors := map[string][]*activity.Actor{}
 	add := func(m map[string][]*activity.Target, id string, t *activity.Target) {
 		if id != "" {
 			m[id] = append(m[id], t)
 		}
+	}
+	addKind := func(kind, id string, t *activity.Target) {
+		if id == "" || t.Name != "" {
+			return
+		}
+		if byKind[kind] == nil {
+			byKind[kind] = map[string][]*activity.Target{}
+		}
+		byKind[kind][id] = append(byKind[kind][id], t)
 	}
 	for i := range events {
 		e := &events[i]
@@ -158,104 +165,148 @@ func nameTargets(ctx context.Context, tx *db.Tx, events []activity.Event) error 
 			switch t.Kind {
 			case "client_session", "session":
 				add(sessions, t.ID, t)
-			case "member":
-				if t.Name == "" {
+			case "user", "account", "member", "personal_bucket", "personal_inbox", "personal_recording":
+				if t.Name == "" && t.DisplayName == "" {
 					add(users, t.ID, t)
 				}
-			case "team":
-				if t.Name == "" {
-					add(teams, t.ID, t)
-				}
 			case "billing_workspace":
-				if id, ok := strings.CutPrefix(t.ID, "team:"); ok && t.Name == "" {
-					add(teams, id, t)
+				if id, ok := strings.CutPrefix(t.ID, "personal:"); ok && t.Name == "" && t.DisplayName == "" {
+					add(users, id, t)
+				} else if id, ok := strings.CutPrefix(t.ID, "team:"); ok {
+					addKind("team", id, t)
 				}
-			case "machine", "user_machine", "machine_access":
+			case "machine", "user_machine", "machine_access", "machine_ssh_target":
 				t.Kind = "machine"
-				if t.Name == "" {
-					add(machines, t.ID, t)
-				}
-			case "region":
-				if t.Name == "" {
-					add(regions, t.ID, t)
-				}
-			case "operator":
+				addKind("machine", t.ID, t)
+			case "node", "edge_node":
+				addKind("node", t.ID, t)
+			case "team", "region", "tunnel", "selfhost_installation", "main_server", "api_token", "recipe",
+				"environment_vault", "config_repository", "announcement", "abuse_report", "terminal_session", "domain_binding":
+				addKind(t.Kind, t.ID, t)
+			case "operator", "operator_mfa":
 				add(opTargets, t.ID, t)
 			}
 		}
 	}
-	if len(sessions) > 0 {
-		ids := slices.Collect(maps.Keys(sessions))
-		rows, err := tx.Query(ctx, `SELECT s.id,u.id,u.primary_email,u.display_name FROM cli_client_sessions s JOIN users u ON u.id=s.user_id AND u.status<>'deleted' WHERE s.id=ANY($1::text[])
- UNION ALL SELECT s.id,u.id,u.primary_email,u.display_name FROM sessions s JOIN users u ON u.id=s.user_id AND u.status<>'deleted' WHERE s.id=ANY($1::text[])`, ids)
-		if err != nil {
-			return err
-		}
-		var sid, uid, email, name string
-		if _, err = pgx.ForEachRow(rows, []any{&sid, &uid, &email, &name}, func() error {
-			for _, t := range sessions[sid] {
+	if err := nameSessions(ctx, tx, sessions); err != nil {
+		return err
+	}
+	if err := nameUsers(ctx, tx, users); err != nil {
+		return err
+	}
+	if err := nameResources(ctx, tx, byKind); err != nil {
+		return err
+	}
+	return nameOperators(ctx, tx, opActors, opTargets)
+}
+
+func nameSessions(ctx context.Context, tx *db.Tx, sessions map[string][]*activity.Target) error {
+	if len(sessions) == 0 {
+		return nil
+	}
+	ids := slices.Collect(maps.Keys(sessions))
+	rows, err := tx.Query(ctx, `SELECT s.id,u.id,u.primary_email,u.display_name,u.status FROM cli_client_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=ANY($1::text[])
+ UNION ALL SELECT s.id,u.id,u.primary_email,u.display_name,u.status FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=ANY($1::text[])`, ids)
+	if err != nil {
+		return err
+	}
+	var sid, uid, email, name, status string
+	_, err = pgx.ForEachRow(rows, []any{&sid, &uid, &email, &name, &status}, func() error {
+		for _, t := range sessions[sid] {
+			if status == "deleted" {
+				t.Kind, t.ID, t.Name, t.DisplayName = "user", uid, "", "Deleted user"
+			} else {
 				t.Kind, t.ID, t.Name, t.DisplayName = "user", uid, email, name
 			}
-			return nil
-		}); err != nil {
-			return err
 		}
+		return nil
+	})
+	return err
+}
+
+func nameUsers(ctx context.Context, tx *db.Tx, users map[string][]*activity.Target) error {
+	if len(users) == 0 {
+		return nil
 	}
-	if len(users) > 0 {
-		ids := slices.Collect(maps.Keys(users))
-		rows, err := tx.Query(ctx, `SELECT id,primary_email,display_name FROM users WHERE id=ANY($1::text[]) AND status<>'deleted'`, ids)
-		if err != nil {
-			return err
-		}
-		var id, email, name string
-		if _, err = pgx.ForEachRow(rows, []any{&id, &email, &name}, func() error {
-			for _, t := range users[id] {
+	rows, err := tx.Query(ctx, `SELECT id,primary_email,display_name,status FROM users WHERE id=ANY($1::text[])`, slices.Collect(maps.Keys(users)))
+	if err != nil {
+		return err
+	}
+	var id, email, name, status string
+	_, err = pgx.ForEachRow(rows, []any{&id, &email, &name, &status}, func() error {
+		for _, t := range users[id] {
+			if status == "deleted" {
+				t.Name, t.DisplayName = "", "Deleted user"
+			} else {
 				t.Name, t.DisplayName = email, name
 			}
-			return nil
-		}); err != nil {
-			return err
 		}
-	}
-	if err := fillNames(ctx, tx, teams, `SELECT team_id,display_name FROM teams WHERE team_id=ANY($1::text[]) AND display_name<>''`); err != nil {
-		return err
-	}
-	if err := fillNames(ctx, tx, machines, `SELECT id,alias FROM user_machines WHERE id=ANY($1::text[]) AND alias<>''`); err != nil {
-		return err
-	}
-	if err := fillNames(ctx, tx, regions, `SELECT id,display_name FROM operator_regions WHERE id=ANY($1::text[]) AND display_name<>''`); err != nil {
-		return err
-	}
-	if len(opActors) > 0 || len(opTargets) > 0 {
-		ids := slices.AppendSeq(slices.Collect(maps.Keys(opActors)), maps.Keys(opTargets))
-		rows, err := tx.Query(ctx, `SELECT id,email,display_name FROM operator_accounts WHERE id=ANY($1::text[])`, ids)
-		if err != nil {
-			return err
-		}
-		var id, email, name string
-		if _, err = pgx.ForEachRow(rows, []any{&id, &email, &name}, func() error {
-			for _, a := range opActors[id] {
-				if name != "" {
-					a.DisplayName = name
-				}
-				if a.Email == "" {
-					a.Email = email
-				}
-			}
-			for _, t := range opTargets[id] {
-				if name != "" {
-					t.DisplayName = name
-				}
-				if t.Name == "" {
-					t.Name = email
-				}
-			}
-			return nil
-		}); err != nil {
+		return nil
+	})
+	return err
+}
+
+var resourceNameQueries = []struct {
+	kind  string
+	query string
+}{
+	{"team", `SELECT team_id,display_name FROM teams WHERE team_id=ANY($1::text[]) AND display_name<>''`},
+	{"machine", `SELECT id,alias FROM user_machines WHERE id=ANY($1::text[]) AND alias<>''`},
+	{"region", `SELECT id,display_name FROM operator_regions WHERE id=ANY($1::text[]) AND display_name<>''`},
+	{"tunnel", `SELECT id,coalesce(nullif(name,''),regexp_replace(stable_endpoint,'^https://','')) FROM tunnels WHERE id=ANY($1::text[])`},
+	{"node", `SELECT id,endpoint_host FROM control_tunnel_nodes WHERE id=ANY($1::text[]) AND coalesce(endpoint_host,'')<>''`},
+	{"node", `SELECT id,name FROM selfhost_installations WHERE id=ANY($1::text[]) AND name<>''`},
+	{"selfhost_installation", `SELECT id,name FROM selfhost_installations WHERE id=ANY($1::text[]) AND name<>''`},
+	{"main_server", `SELECT machine_id,name FROM installation_machines WHERE machine_id=ANY($1::text[]) AND name<>''`},
+	{"api_token", `SELECT id,name FROM api_tokens WHERE id=ANY($1::text[]) AND name<>''`},
+	{"recipe", `SELECT id,name FROM recipes WHERE id=ANY($1::text[]) AND name<>''`},
+	{"environment_vault", `SELECT id,name FROM environment_named_vaults WHERE id=ANY($1::text[]) AND name<>''`},
+	{"config_repository", `SELECT id,display_name FROM control_config_repositories WHERE id=ANY($1::text[]) AND display_name<>''`},
+	{"announcement", `SELECT id,title FROM announcements WHERE id=ANY($1::text[]) AND title<>''`},
+	{"abuse_report", `SELECT id,hostname FROM abuse_reports WHERE id=ANY($1::text[]) AND hostname<>''`},
+	{"terminal_session", `SELECT id,name FROM user_machine_terminal_sessions WHERE id=ANY($1::text[]) AND name<>''`},
+	{"domain_binding", `SELECT id,hostname FROM tunnel_domains WHERE id=ANY($1::text[]) AND hostname<>'' UNION ALL SELECT id,hostname FROM preview_domains WHERE id=ANY($1::text[]) AND hostname<>''`},
+}
+
+func nameResources(ctx context.Context, tx *db.Tx, byKind map[string]map[string][]*activity.Target) error {
+	for _, spec := range resourceNameQueries {
+		if err := fillNames(ctx, tx, byKind[spec.kind], spec.query); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func nameOperators(ctx context.Context, tx *db.Tx, opActors map[string][]*activity.Actor, opTargets map[string][]*activity.Target) error {
+	if len(opActors) == 0 && len(opTargets) == 0 {
+		return nil
+	}
+	ids := slices.AppendSeq(slices.Collect(maps.Keys(opActors)), maps.Keys(opTargets))
+	rows, err := tx.Query(ctx, `SELECT id,email,display_name FROM operator_accounts WHERE id=ANY($1::text[])`, ids)
+	if err != nil {
+		return err
+	}
+	var id, email, name string
+	_, err = pgx.ForEachRow(rows, []any{&id, &email, &name}, func() error {
+		for _, a := range opActors[id] {
+			if name != "" {
+				a.DisplayName = name
+			}
+			if a.Email == "" {
+				a.Email = email
+			}
+		}
+		for _, t := range opTargets[id] {
+			if name != "" {
+				t.DisplayName = name
+			}
+			if t.Name == "" {
+				t.Name = email
+			}
+		}
+		return nil
+	})
+	return err
 }
 
 func fillNames(ctx context.Context, tx *db.Tx, targets map[string][]*activity.Target, query string) error {
@@ -269,7 +320,9 @@ func fillNames(ctx context.Context, tx *db.Tx, targets map[string][]*activity.Ta
 	var id, name string
 	_, err = pgx.ForEachRow(rows, []any{&id, &name}, func() error {
 		for _, t := range targets[id] {
-			t.Name = name
+			if t.Name == "" {
+				t.Name = name
+			}
 		}
 		return nil
 	})

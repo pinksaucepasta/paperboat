@@ -21,6 +21,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
+import { RegionIdHint, regionIdLabel } from "@/components/selfhost/region-id-hint"
 
 type Scope = ReturnType<typeof scopeOf>
 
@@ -65,7 +66,7 @@ export function NewRegionDialog({
         }}
       />
       <Field className="gap-1.5" data-invalid={wrong || undefined}>
-        <FieldLabel htmlFor="region-id">ID</FieldLabel>
+        <FieldLabel htmlFor="region-id">{regionIdLabel}</FieldLabel>
         <Input
           id="region-id"
           className="font-mono"
@@ -83,17 +84,7 @@ export function NewRegionDialog({
           aria-describedby="region-id-help"
         />
         <p id="region-id-help" className="text-xs text-muted-foreground" data-sentence>
-          {wrong ? (
-            "Lowercase letters, digits and dashes. It starts with a letter."
-          ) : (
-            <>
-              Part of your TCP and UDP tunnel addresses:{" "}
-              <span className="font-mono wrap-anywhere text-foreground">
-                {id || "eu"}.{domain ?? "your-domain.com"}:12345
-              </span>
-              . It can’t be changed later.
-            </>
-          )}
+          <RegionIdHint id={id} domain={domain} wrong={wrong} />
         </p>
       </Field>
     </RegionForm>

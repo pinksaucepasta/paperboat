@@ -40,7 +40,7 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
             { header: "Where", cell: (s) => <Name title={s.name || kinds[s.kind]} /> },
             {
               header: "Kind",
-              className: "hidden w-56 md:table-cell xl:w-[23%]",
+              className: "hidden w-56 md:table-cell xl:w-[30%]",
               cell: (s) => (
                 <span className="inline-flex items-center gap-1.5">
                   {s.kind === "app" && <AppKindIcon />}
@@ -48,10 +48,10 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
                 </span>
               ),
             },
-            { header: "Last used", className: "w-36 xl:w-[15%]", cell: (s) => <Time iso={s.used_at} relative /> },
+            { header: "Last used", className: "w-36 xl:w-[18%]", cell: (s) => <Time iso={s.used_at} relative /> },
             {
               header: "Signed in",
-              className: "hidden w-36 sm:table-cell xl:w-[15%]",
+              className: "hidden w-36 sm:table-cell xl:w-[18%]",
               cell: (s) => <Time iso={s.created_at} relative />,
             },
           ]}

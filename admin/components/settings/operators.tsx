@@ -240,24 +240,24 @@ export function Operators() {
               />
             ),
           },
-          { header: "Email", className: "hidden w-64 lg:table-cell xl:w-[26%]", cell: (o) => o.email },
+          { header: "Email", className: "hidden w-56 lg:table-cell xl:w-[23%]", cell: (o) => o.email },
           ...(own
             ? []
-            : [{ header: "Role", className: "w-32 xl:w-[13%]", cell: (o: Operator) => roles[o.role].label }]),
+            : [{ header: "Role", className: "w-28 xl:w-[11%]", cell: (o: Operator) => roles[o.role].label }]),
           {
             header: "Signed in",
-            className: "hidden w-32 md:table-cell xl:w-[13%]",
+            className: "hidden w-28 md:table-cell xl:w-[12%]",
             cell: (o) =>
               o.live_sessions === 0 ? "Nowhere" : o.live_sessions === 1 ? "In 1 place" : `In ${o.live_sessions} places`,
           },
           {
             header: "Last seen",
-            className: "hidden w-36 sm:table-cell xl:w-[15%]",
+            className: "hidden w-32 sm:table-cell xl:w-[13%]",
             cell: (o) => (o.last_sign_in_at ? <Time iso={o.last_sign_in_at} relative /> : "Never"),
           },
           {
             header: "Added",
-            className: "hidden w-36 lg:table-cell xl:w-[15%]",
+            className: "hidden w-32 lg:table-cell xl:w-[13%]",
             cell: (o) => <Time iso={o.created_at} relative />,
           },
         ]}

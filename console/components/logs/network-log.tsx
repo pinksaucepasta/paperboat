@@ -50,7 +50,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
         columns={[
           {
             header: "Time",
-            className: "w-32 xl:w-[13%]",
+            className: "w-32 xl:w-[12%]",
             cellClassName: "whitespace-nowrap text-muted-foreground tabular-nums",
             bar: "w-24",
             info,
@@ -83,34 +83,34 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
           },
           {
             header: "Protocol",
-            className: "hidden w-28 md:table-cell xl:w-[12%]",
+            className: "hidden w-24 md:table-cell xl:w-[10%]",
             cellClassName: "text-foreground",
             bar: "w-16",
             cell: (flow) => protocolText(flow.protocol),
           },
           {
             header: "Path",
-            className: "hidden w-40 lg:table-cell xl:w-[17%]",
+            className: "hidden w-36 lg:table-cell xl:w-[15%]",
             bar: "w-12",
             cell: (flow) => pathText(flow.path),
           },
           {
             header: "Bytes",
-            className: "hidden w-52 text-right lg:table-cell xl:w-[21%]",
+            className: "hidden w-40 text-right lg:table-cell xl:w-[15%]",
             cellClassName: "whitespace-nowrap tabular-nums",
             bar: "w-20",
             cell: (flow) => `${formatBytes(flow.bytes_up)} up, ${formatBytes(flow.bytes_down)} down`,
           },
           {
             header: "Duration",
-            className: "hidden w-24 text-right 2xl:table-cell",
+            className: "hidden w-20 text-right 2xl:table-cell",
             cellClassName: "tabular-nums",
             bar: "w-10",
             cell: (flow) => (flow.open ? "Open" : formatDuration(flow.duration_ms / 1000)),
           },
           {
             header: "Result",
-            className: "w-[32%] md:w-32 xl:w-[13%]",
+            className: "w-[32%] md:w-28 xl:w-[10%]",
             cellClassName: "text-foreground",
             bar: "w-16",
             cell: (flow) => <Result flow={flow} />,

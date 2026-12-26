@@ -139,11 +139,11 @@ export default function AnnouncementsPage() {
             actions={actionsFor}
             columns={[
               { header: "Announcement", cell: (r) => <Name title={r.title} /> },
-              { header: "Text", className: "hidden w-48 2xl:table-cell", cell: (r) => r.below },
-              { header: "Where", className: "hidden w-24 sm:table-cell", cell: (r) => places[r.place] },
+              { header: "Text", className: "hidden w-40 2xl:table-cell", cell: (r) => r.below },
+              { header: "Where", className: "hidden w-20 sm:table-cell", cell: (r) => places[r.place] },
               {
                 header: "Who gets it",
-                className: "hidden w-44 md:table-cell",
+                className: "hidden w-32 md:table-cell",
                 cell: (r) => <AudienceName {...r.audience} />,
               },
               { header: "Reached", className: "hidden w-32 lg:table-cell", cell: (r) => r.reached },
@@ -161,7 +161,7 @@ export default function AnnouncementsPage() {
                   </>
                 ),
               },
-              { header: "When", className: "hidden w-32 sm:table-cell", cell: (r) => <Time iso={r.at} relative /> },
+              { header: "When", className: "hidden w-28 sm:table-cell", cell: (r) => <Time iso={r.at} relative /> },
             ]}
           />
         )}

@@ -94,17 +94,17 @@ function TrackerIssues() {
           ),
         },
         // What broke gets the room: the level and, on a narrower window, the state are on the issue's page.
-        { header: "Project", className: "hidden w-40 lg:table-cell", cell: (i) => i.project },
-        { header: "State", className: "hidden w-28 xl:table-cell", cell: (i) => capital(i.status) },
-        { header: "Times", className: "w-20 sm:w-24", cell: (i) => formatCount(i.count) },
+        { header: "Project", className: "hidden w-40 lg:table-cell xl:w-[20%]", cell: (i) => i.project },
+        { header: "State", className: "hidden w-28 xl:table-cell xl:w-[12%]", cell: (i) => capital(i.status) },
+        { header: "Times", className: "w-20 sm:w-24 xl:w-[10%]", cell: (i) => formatCount(i.count) },
         {
           header: "First seen",
-          className: "hidden w-32 xl:table-cell",
+          className: "hidden w-32 xl:table-cell xl:w-[14%]",
           cell: (i) => <Time iso={i.first_seen} relative />,
         },
         {
           header: "Last seen",
-          className: "hidden w-32 sm:table-cell",
+          className: "hidden w-32 sm:table-cell xl:w-[14%]",
           cell: (i) => <Time iso={i.last_seen} relative />,
         },
       ]}

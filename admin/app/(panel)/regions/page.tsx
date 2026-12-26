@@ -12,6 +12,7 @@ import { Button } from "@/components/button"
 import { useCan } from "@/lib/api"
 import { formatBytes, formatCount } from "@/lib/format"
 import { useAllPages } from "@/lib/paging"
+import { regionState, regionStateLabel } from "@/lib/selfhost"
 
 export default function RegionsPage() {
   const router = useRouter()
@@ -42,23 +43,28 @@ export default function RegionsPage() {
             columns={[
               {
                 header: "Region",
-                cell: (r) => (
-                  <Name
-                    href={regionHref(r.id)}
-                    title={r.display_name}
-                    state={
-                      !r.enabled
-                        ? { label: "Turned off" }
-                        : r.down > 0
-                          ? { label: `${r.down} not answering`, bad: true }
-                          : { label: "Running", ok: true }
-                    }
-                  />
-                ),
+                cell: (r) => {
+                  const state = regionState({ enabled: r.enabled, total: r.servers, ready: r.servers - r.down })
+                  return (
+                    <Name
+                      href={regionHref(r.id)}
+                      title={r.display_name}
+                      state={
+                        state === "off"
+                          ? { label: "Turned off" }
+                          : state === "no_nodes"
+                            ? { label: regionStateLabel.no_nodes }
+                            : state === "degraded" || state === "not_ready"
+                              ? { label: `${r.down} not answering`, bad: true }
+                              : { label: "Running", ok: true }
+                      }
+                    />
+                  )
+                },
               },
               {
                 header: "Nodes",
-                className: "hidden w-48 sm:table-cell",
+                className: "hidden w-48 sm:table-cell xl:w-[22%]",
                 cell: (r) =>
                   r.down > 0 && r.enabled ? (
                     <span className="text-destructive">
@@ -70,17 +76,17 @@ export default function RegionsPage() {
               },
               {
                 header: "Machines connected",
-                className: "hidden w-44 sm:table-cell",
+                className: "hidden w-44 sm:table-cell xl:w-[19%]",
                 cell: (r) => formatCount(r.machines),
               },
               {
                 header: "Traffic this month",
-                className: "hidden w-40 md:table-cell",
+                className: "hidden w-40 md:table-cell xl:w-[18%]",
                 cell: (r) => formatBytes(r.bytes_month),
               },
               {
                 header: "Load",
-                className: "hidden w-24 md:table-cell",
+                className: "hidden w-24 md:table-cell xl:w-[13%]",
                 cell: (r) => (r.load_percent === undefined ? "None" : `${Math.round(r.load_percent)}%`),
               },
             ]}

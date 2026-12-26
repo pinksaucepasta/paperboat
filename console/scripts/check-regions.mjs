@@ -385,9 +385,9 @@ try {
     JSON.stringify(state.posts.create),
   )
   check(
-    "region row: name, ID, 0 nodes, Empty",
+    "region row: name, ID, 0 nodes, No nodes",
     /Home lab home-lab 0 nodes/.test(await text(listRow)) &&
-      (await listRow.locator("[data-region-status]").getAttribute("data-region-status")) === "Empty",
+      (await listRow.locator("[data-region-status]").getAttribute("data-region-status")) === "No nodes",
     await text(listRow),
   )
   await page.getByRole("button", { name: "Add region" }).first().click()

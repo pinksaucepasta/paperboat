@@ -216,8 +216,7 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
   as children. Every list uses it, also when it only has a search.
 - **Filters** are a `ListFilter[]` (`packages/ui/components/filters.tsx`): label, value (undefined when off), options and
   `onChange` (undefined removes it). They open from one Filter button and show as chips under the toolbar only while
-  applied, so there is no "All …" option. What a list leaves out until it is filtered for (ended tunnels) is counted in its
-  toolbar. A setting that always has a value (a period) is a `FilterChip` with `required`.
+  applied, so there is no "All …" option. A setting that always has a value (a period) is a `FilterChip` with `required`.
 
 ```tsx
 <section className="flex flex-col gap-6">
@@ -244,7 +243,7 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 - The sidebar is global ("All machines"). A machine page has tabs for the same sections scoped to
   that machine; each tab is a route under `/machines/<id>`.
 - **One word: tunnel.** A tunnel that ends by itself is a temporary tunnel. Tunnels
-  is one list, there and on a machine's page; Status is a filter and what runs comes first.
+  is one list, there and on a machine's page, with Live, Paused and Ended tabs (each with its count), opening on Live.
 - One New tunnel dialog makes every tunnel (`components/tunnels/link-settings.tsx`): Web app or TCP / UDP, then the same fields.
 - **One field style in dialogs**: a `Field` with its `FieldLabel` above and one boxed control (`Input`, `<Choice field>`,
   `<MachinePicker field>`, `fieldBox`), all of one height. A value with a caret and no box is for a page's own line.

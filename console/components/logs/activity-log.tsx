@@ -10,6 +10,7 @@ import {
   eventPhrase,
   reasonText,
   targetHref,
+  targetLabel,
   type ActivityEvent,
 } from "@/lib/logs"
 import { activityAreas } from "@/lib/logs-params"
@@ -102,7 +103,12 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
                   type="button"
                   className="min-w-0 shrink-0 truncate text-left after:absolute after:inset-0 max-sm:shrink"
                   title={eventPhrase(event)}
-                  aria-label={[eventPhrase(event), actor(event), event.target?.name, time.relative(event.occurred_at)]
+                  aria-label={[
+                    eventPhrase(event),
+                    actor(event),
+                    targetLabel(event.target),
+                    time.relative(event.occurred_at),
+                  ]
                     .filter(Boolean)
                     .join(", ")}
                   onClick={() => setOpen(event)}
@@ -155,17 +161,31 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
 
 /** What an event is about, as the end of its sentence. */
 function Target({ target }: { target: ActivityEvent["target"] }) {
-  if (!target?.name) return null
+  const label = targetLabel(target)
+  if (!label) return null
   const href = targetHref(target)
   const name = "min-w-0 truncate font-medium"
   return href ? (
-    <Link href={href} title={target.name} className={`relative z-10 underline-offset-4 hover:underline ${name}`}>
-      {target.name}
+    <Link href={href} title={label} className={`relative z-10 underline-offset-4 hover:underline ${name}`}>
+      {label}
     </Link>
   ) : (
-    <span title={target.name} className={name}>
-      {target.name}
+    <span title={label} className={name}>
+      {label}
     </span>
+  )
+}
+
+function TargetLink({ target }: { target: ActivityEvent["target"] }) {
+  const label = targetLabel(target, true)
+  if (!label) return null
+  const href = targetHref(target)
+  return href ? (
+    <Link href={href} className="underline-offset-4 hover:underline">
+      {label}
+    </Link>
+  ) : (
+    label
   )
 }
 
@@ -183,11 +203,11 @@ function EventDrawer({
 }) {
   const at = Date.parse(event.occurred_at)
   const around = (offset: number) => new Date(at + offset).toISOString()
-  const href = targetHref(event.target)
   const done = (next: Parameters<LogPlace["go"]>[0], machine?: string) => {
     place.go(next, machine)
     onClose()
   }
+  const also = event.targets?.filter((target) => targetLabel(target)) ?? []
   return (
     <LogDrawer
       open
@@ -206,23 +226,16 @@ function EventDrawer({
         ],
         ["Reason", event.result !== "denied" && event.reason],
         ...changeLines(event),
-        [
-          "Target",
-          event.target?.name &&
-            (href ? (
-              <Link href={href} className="underline-offset-4 hover:underline">
-                {event.target.name}
-              </Link>
-            ) : (
-              event.target.name
-            )),
-        ],
+        ["Target", targetLabel(event.target) && <TargetLink key="target" target={event.target} />],
         [
           "Also about",
-          event.targets
-            ?.map((target) => target.name)
-            .filter(Boolean)
-            .join(", "),
+          also.length > 0 &&
+            also.map((target, index) => (
+              <span key={`${target.kind}:${target.id}`}>
+                {index > 0 && ", "}
+                <TargetLink target={target} />
+              </span>
+            )),
         ],
         ["Machine", event.machine?.name],
         ["IP address", event.ip],
