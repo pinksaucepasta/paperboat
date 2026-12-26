@@ -84,7 +84,7 @@ type Phone struct {
 	WaitingFiles int      `json:"waiting_files"`
 	WaitingOn    []string `json:"waiting_on"`
 	// Waiting is each send that waits for it, oldest first.
-	Waiting []AppDelivery `json:"waiting"`
+	Waiting []WaitingDelivery `json:"waiting"`
 }
 
 // MachineReach is what an account that does not see a machine's details may use on it.

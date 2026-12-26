@@ -88,14 +88,14 @@ func (c *Core) receiving() bool {
 // in progress, so ten files sent one by one still arrive after the app is closed.
 func (c *Core) receiveLoop(ctx context.Context, r *receiver, list func(context.Context) ([]api.AppDelivery, error), collect func(context.Context, api.AppDelivery, *deliveryProgress) bool) {
 	waiting := map[string]bool{} // listed, never tried, no collector free
-	defer func() { c.forgetLive(slices.Collect(maps.Keys(waiting))...) }()
+	progress := map[string]*deliveryProgress{}
+	defer func() { c.forgetLive(slices.AppendSeq(slices.Collect(maps.Keys(waiting)), maps.Keys(progress))...) }()
 	ended := make(chan struct{}, 1)
 	var wg sync.WaitGroup
-	defer wg.Wait()
+	defer wg.Wait() // before the defer above: no collector writes progress any more
 	var mu sync.Mutex
 	collecting := map[string]bool{}
 	resting := map[string]time.Time{} // idle deliveries and when the device looks at them again
-	progress := map[string]*deliveryProgress{}
 	wait := deliveryPoll
 	var looked []chan struct{} // who waits for the next answer of the server
 	for {
@@ -115,9 +115,16 @@ func (c *Core) receiveLoop(ctx context.Context, r *receiver, list func(context.C
 				delete(resting, id)
 			}
 		}
-		for id := range progress {
-			if !listed[id] && err == nil && !collecting[id] {
+		for id, p := range progress {
+			if collecting[id] {
+				continue
+			}
+			gone := !listed[id] && err == nil
+			if gone {
 				delete(progress, id)
+			}
+			if gone || p.stalledFor(collectionIdle) {
+				c.forgetLive(id)
 			}
 		}
 		for id := range waiting {
@@ -163,15 +170,26 @@ func (c *Core) receiveLoop(ctx context.Context, r *receiver, list func(context.C
 			r.active.Add(1)
 			go func(d api.AppDelivery, p *deliveryProgress) {
 				defer wg.Done()
-				defer r.active.Add(-1)
+				before := p.receipts
 				idle := collect(ctx, d, p)
-				c.forgetLive(d.ID)
+				r.active.Add(-1)
 				mu.Lock()
+				if p.receipts > before || p.stalled.IsZero() {
+					p.stalled = time.Now()
+				}
+				// A failed try is tried again, so the delivery stays in progress meanwhile: with nothing in progress
+				// Android stops the service and freezes the app before the next try.
+				if idle || p.receipts >= d.FileCount || p.stalledFor(collectionIdle) {
+					c.forgetLive(d.ID)
+				}
 				delete(collecting, d.ID)
 				if idle {
 					resting[d.ID] = time.Now().Add(deliveryRest)
 				}
 				mu.Unlock()
+				if ctx.Err() == nil {
+					c.emit("inbox", map[string]any{}) // inbox.list says "receiving" no more only from here on
+				}
 				select {
 				case ended <- struct{}{}:
 				default:
@@ -331,7 +349,13 @@ type deliveryProgress struct {
 	names    map[string]filetransfer.Manifest // accepted files, as first listed
 	bytes    int64                            // their total size
 	receipts int
-	done     int64 // size of the files with a receipt
+	done     int64     // size of the files with a receipt
+	stalled  time.Time // the last try that saved something, or the first that failed
+}
+
+// stalledFor reports that tries have saved nothing for d.
+func (p *deliveryProgress) stalledFor(d time.Duration) bool {
+	return !p.stalled.IsZero() && time.Since(p.stalled) >= d
 }
 
 func newCollection(client inbox.Client, core *Core, d api.AppDelivery, finished context.CancelFunc, p *deliveryProgress) *collection {

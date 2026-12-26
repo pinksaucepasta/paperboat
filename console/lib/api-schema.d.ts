@@ -15630,6 +15630,10 @@ export interface components {
                 waiting_on: string[];
                 /** @description Each send that waits for it, oldest first. POST /v1/team-inbox/files with their ids lets the machine that keeps the files name them. */
                 waiting: {
+                    /** @description The machine that keeps the files is on. */
+                    machine_online: boolean;
+                    /** @description The app machine was woken over a minute ago and is not taking the files. */
+                    overdue: boolean;
                     id: string;
                     machine_id: string;
                     machine_name: string;

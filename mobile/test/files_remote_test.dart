@@ -169,7 +169,7 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
     expect(find.text('plan.pdf'), findsOneWidget);
-    expect(find.textContaining('Waiting on pi, which must be on.'), findsOne);
+    expect(find.text('Sending to Pixel'), findsOne);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(core.calls, contains('teamInbox.cancel delivery_1 phone_2'));

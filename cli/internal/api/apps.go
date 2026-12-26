@@ -22,6 +22,25 @@ type AppDelivery struct {
 	ExpiresAt   time.Time `json:"expires_at"`
 }
 
+// WaitingDelivery is a send as its sender sees it while it waits for the phone.
+type WaitingDelivery struct {
+	AppDelivery
+	MachineOnline bool `json:"machine_online"`
+	Overdue       bool `json:"overdue"` // waking the phone has not got it collected
+}
+
+// Waits names what the send waits for: "app" while it is on its way to the phone, "app_overdue" once the phone has
+// not collected it, "app_holder_offline" while the machine that keeps the files is off.
+func (d WaitingDelivery) Waits() string {
+	switch {
+	case !d.MachineOnline:
+		return "app_holder_offline"
+	case d.Overdue:
+		return "app_overdue"
+	}
+	return "app"
+}
+
 // AppDeliveryGrant is the descriptor for one side of an app delivery: the sender's upload into its machine's
 // spool (send with session id DeliveryID) or the app's collection from it.
 type AppDeliveryGrant struct {
@@ -74,7 +93,7 @@ func (c *Client) ListPhones(ctx context.Context, q string) ([]UserMachine, error
 
 // PhoneSend is a send that waits on a machine until one of the account's phones collects it.
 type PhoneSend struct {
-	AppDelivery
+	WaitingDelivery
 	PhoneID, PhoneName string
 }
 
@@ -87,7 +106,7 @@ func (c *Client) PhoneSends(ctx context.Context) ([]PhoneSend, error) {
 	var sends []PhoneSend
 	for _, phone := range phones {
 		for _, delivery := range phone.Phone.Waiting {
-			sends = append(sends, PhoneSend{AppDelivery: delivery, PhoneID: phone.ID, PhoneName: phone.Alias})
+			sends = append(sends, PhoneSend{WaitingDelivery: delivery, PhoneID: phone.ID, PhoneName: phone.Alias})
 		}
 	}
 	return sends, nil

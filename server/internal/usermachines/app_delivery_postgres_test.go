@@ -176,6 +176,30 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	if got, err := f.service.Phone(ctx, f.account, phoneID(stale)); err != nil || len(got.Phone.Waiting) != 1 || got.Phone.Waiting[0].ID != waiting.DeliveryID || got.Phone.Waiting[0].FileCount != 3 || got.Phone.Waiting[0].ExpiresAt.IsZero() {
 		t.Fatalf("what waits = %+v, %v", got.Phone, err)
 	}
+	// What its sender reads: the machine is on and the phone was just woken; a minute later it is overdue, until the
+	// phone, heard from again, is taking the files.
+	overdue := func() bool {
+		t.Helper()
+		got, err := f.service.Phone(ctx, f.account, phoneID(stale))
+		if err != nil || len(got.Phone.Waiting) != 1 || !got.Phone.Waiting[0].MachineOnline {
+			t.Fatalf("what waits = %+v, %v", got.Phone, err)
+		}
+		return got.Phone.Waiting[0].Overdue
+	}
+	if overdue() {
+		t.Fatal("a phone just woken is overdue")
+	}
+	exec(`UPDATE paperboat.phone_deliveries SET kept_at=now()-interval '2 minutes' WHERE id=$1`, waiting.DeliveryID)
+	if !overdue() {
+		t.Fatal("a phone that has not collected for two minutes is not overdue")
+	}
+	if _, err := f.service.CollectAppDelivery(ctx, f.account, stale, waiting.DeliveryID); err != nil || !overdue() {
+		t.Fatalf("a silent phone that once began is not overdue: %v", err)
+	}
+	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now() WHERE id=$1`, stale)
+	if overdue() {
+		t.Fatal("a phone collecting the files is overdue")
+	}
 	// Cancel is its owner's, and names the phone.
 	for _, other := range [][2]string{{"acct_other", phoneID(stale)}, {f.account, phoneID(app)}} {
 		if err := f.service.CancelAppDelivery(ctx, other[0], other[1], waiting.DeliveryID); !errors.Is(err, ErrNotFound) {
