@@ -1,12 +1,12 @@
 ## pbh setup
 
-Ask what to set up here, or show the settings to change (also plain pbh)
+Set this machine up, or open the home screen where Paperboat runs (also plain pbh)
 
 ### Synopsis
 
 Ask what this machine becomes: your own Paperboat, one restored from a backup, or a part of one. The answers go into
-/etc/paperboat/paperboat.env. Run it again to go on where you stopped, or to change a line. Needs a terminal and root (it
-re-runs itself with sudo).
+/etc/paperboat/paperboat.env. Run it again to go on where you stopped. Where Paperboat runs already it opens the home
+screen: what runs, updates, diagnostics, the admin sign-in link and the settings. Needs a terminal and root (it re-runs itself with sudo).
 
 Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
 

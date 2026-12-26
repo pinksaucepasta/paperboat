@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/shared/health"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
@@ -1186,6 +1187,10 @@ func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *rou
 		streaming := rec.hijacked.Load() || rec.status == http.StatusSwitchingProtocols || isStreamingRoute(r)
 		defer health.observe(routePattern(r, routes), rec.status, elapsed, streaming)
 		level := accessLogLevel(rec.status, elapsed, streaming)
+		// A request whose timing went to the tracker is always written: its support reference there leads to this line.
+		if span := sentry.SpanFromContext(r.Context()); span != nil && span.Sampled.Bool() && !streaming {
+			level = slog.LevelInfo
+		}
 		if !logger.Enabled(r.Context(), level) {
 			return
 		}

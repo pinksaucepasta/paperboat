@@ -27,7 +27,7 @@ import (
 )
 
 // `pbh` without a command asks its questions one at a time and writes the answers into the settings file. With a file in place it
-// starts at the summary, where every line can be changed.
+// starts at the summary, where every line can be changed. Once something is installed it opens the home screen instead (home.go).
 
 // asker is the terminal; tests answer themselves.
 type asker struct {
@@ -50,11 +50,18 @@ type asker struct {
 
 func terminalAsker(ctx context.Context, out io.Writer) asker {
 	resolver, answered, esc, refused := net.DefaultResolver, new(string), new("stop"), new(string)
+	boat := func() (header, short string) { // the boat stands above the first question, the answers above the others
+		if *answered == "" && *esc == "stop" {
+			return brand(""), "Paperboat " + version
+		}
+		return *answered, ""
+	}
 	return asker{
 		choose: func(title, about, selected string, rows []selector.Item) (string, error) {
 			problem := sentence(*refused)
 			*refused = ""
-			row, err := selector.Choose(selector.Options{Context: ctx, Header: *answered, Title: title, Subtitle: about, Items: rows, Selected: selected, Output: out, Select: "choose", Back: *esc, Problem: problem})
+			header, short := boat()
+			row, err := selector.Choose(selector.Options{Context: ctx, Header: header, ShortHeader: short, Title: title, Subtitle: about, Items: rows, Selected: selected, Output: out, Select: "choose", Back: *esc, Problem: problem})
 			return row.ID, err
 		},
 		text: func(title, about, initial string, good func(string) error) (string, error) {
@@ -157,10 +164,10 @@ const (
 func setupCommandC() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "setup",
-		Short: "Ask what to set up here, or show the settings to change (also plain pbh)",
+		Short: "Set this machine up, or open the home screen where Paperboat runs (also plain pbh)",
 		Long: `Ask what this machine becomes: your own Paperboat, one restored from a backup, or a part of one. The answers go into
-/etc/paperboat/paperboat.env. Run it again to go on where you stopped, or to change a line. Needs a terminal and root (it
-re-runs itself with sudo).`,
+/etc/paperboat/paperboat.env. Run it again to go on where you stopped. Where Paperboat runs already it opens the home
+screen: what runs, updates, diagnostics, the admin sign-in link and the settings. Needs a terminal and root (it re-runs itself with sudo).`,
 		Example: "  pbh setup",
 		Args:    noArgsUsage("unexpected setup arguments"),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -191,6 +198,9 @@ func setupRun(ctx context.Context, proxyFile string, out io.Writer) error {
 }
 
 func setup(ctx context.Context, out io.Writer) error {
+	if installedHere(defaultState) {
+		return home(ctx, defaultState, out)
+	}
 	if reportsToPaperboat() {
 		fmt.Fprintln(out, "pbh sends its own errors to Paperboat, without names or addresses. Turn off: pbh setup --no-telemetry")
 	}
@@ -231,8 +241,12 @@ func setup(ctx context.Context, out io.Writer) error {
 		fmt.Fprintf(out, "Saved in %s. Set it up later: pbh apply\n", settingsPath)
 		return nil
 	}
+	return applyOnScreen(ctx, out)
+}
+
+func applyOnScreen(ctx context.Context, out io.Writer) error {
 	screen := steps.New(out)
-	err = applyCommand(ctx, applyOptions{src: emptyFlags}, screen)
+	err := applyCommand(ctx, applyOptions{src: emptyFlags}, screen)
 	screen.Close(err != nil)
 	return err
 }

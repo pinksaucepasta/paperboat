@@ -23,7 +23,7 @@ Generated from the public CLI command definitions. Do not edit individual pages.
 | [pbh restart](pbh_restart.md) | Restart the service, or only one part |
 | [pbh restore](pbh_restore.md) | Bring Paperboat back from a backup, or take it back in time (--to) |
 | [pbh serve](pbh_serve.md) | Run the node in the foreground (the systemd unit runs this) |
-| [pbh setup](pbh_setup.md) | Ask what to set up here, or show the settings to change (also plain pbh) |
+| [pbh setup](pbh_setup.md) | Set this machine up, or open the home screen where Paperboat runs (also plain pbh) |
 | [pbh status](pbh_status.md) | Show the paperboat-selfhost service state |
 | [pbh uninstall](pbh_uninstall.md) | Remove the service and containers |
 | [pbh update](pbh_update.md) | Update pbh and what it runs here to the latest (or --to) signed release |
