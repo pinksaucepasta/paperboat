@@ -4,7 +4,7 @@ Unlock your variables on this machine
 
 ### Synopsis
 
-Asks for the password, or reads it with --password-stdin or --password-file. The keys stay in this computer's keychain; on Linux without one they stay in memory for 15 minutes, and a restart locks them. Team keys waiting for you are accepted.
+Asks for the password, or reads it with --password-stdin or --password-file. It stays unlocked until pb env lock or a sign-out. The keys are in this computer's keychain; on Linux without one they stay in memory, and a restart locks them. Team keys waiting for you are accepted.
 
 Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 

@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
 import { useApiQuery } from "@/lib/api"
+import { lockVault } from "@/lib/envvault/crypto"
 import {
   cliSessionsPageSize,
   cliSessionsQuery,
@@ -83,7 +84,7 @@ export function CliSessions() {
           <span className="truncate font-medium">This browser</span>
           <span className="truncate text-muted-foreground">Web console · active now</span>
         </div>
-        <form action="/auth/sign-out" method="post">
+        <form action="/auth/sign-out" method="post" onSubmit={lockVault}>
           <Button type="submit" variant="outline">
             Sign out
           </Button>

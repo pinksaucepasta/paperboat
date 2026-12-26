@@ -119,7 +119,7 @@ const unseen = [
   "A terminal's title, folder and running program",
   "The commands you run with pb exec",
   "SSH traffic, and traffic to private ports",
-  "ENV values, your vault password and your recovery code",
+  "ENV values, your environment password and your recovery code",
   "The private key of any machine",
   "The names and contents of files you send, and what is in an Inbox",
   "What is in a recording",
@@ -186,7 +186,7 @@ const faq = [
   },
   {
     q: "Can Paperboat read my ENV values?",
-    a: "No. They are encrypted on your machine and we hold no key to them. That is also why we cannot reset your vault password. We do see the names of the variables.",
+    a: "No. They are encrypted on your machine and we hold no key to them. That is also why we cannot reset your environment password. We do see the names of the variables.",
   },
   {
     q: "Can Paperboat read my tunnels?",
@@ -354,7 +354,8 @@ const faq = [
             A machine gets only the sets of values meant for it: yours, its own, or a team's it belongs to. Each set has
             a key of its own, encrypted for that machine. The key of your whole vault never leaves the devices you open
             it on. Opened keys are kept in the system's credential store. Where there is none, as on a headless server,
-            they stay in memory for 15 minutes and are never written to disk.
+            they stay in memory and are never written to disk. The console keeps them sealed in your browser until you
+            lock it or sign out.
           </p>
           <p>
             A new key stops a removed machine or person from reading anything new. It cannot make them forget values

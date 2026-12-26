@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"syscall/js"
 	"time"
 )
@@ -14,7 +15,24 @@ const maximumRequestBytes = 64 << 20
 
 func main() {
 	state := &engine{}
-	run := js.FuncOf(func(_ js.Value, args []js.Value) any {
+	expose("paperboatEnvironmentVault", func(input string) (any, error) {
+		var r request
+		if len(input) > maximumRequestBytes || json.Unmarshal([]byte(input), &r) != nil {
+			return nil, errors.New("Invalid ENV operation.")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		return state.run(ctx, r)
+	})
+	// For the worker alone, which seals the keys with this browser's own key; it passes neither on to the page.
+	expose("paperboatEnvironmentVaultKeep", func(string) (any, error) { return state.keep() })
+	expose("paperboatEnvironmentVaultRestore", func(input string) (any, error) { return true, state.restore([]byte(input)) })
+	select {}
+}
+
+// expose makes one function of the worker's global scope: a string in, a promise of a JSON reply out.
+func expose(name string, work func(string) (any, error)) {
+	js.Global().Set(name, js.FuncOf(func(_ js.Value, args []js.Value) any {
 		if len(args) != 1 || args[0].Type() != js.TypeString {
 			return js.Null()
 		}
@@ -23,18 +41,13 @@ func main() {
 			resolve := callbacks[0]
 			go func() {
 				result := map[string]any{}
-				var r request
-				if len(input) > maximumRequestBytes || json.Unmarshal([]byte(input), &r) != nil {
-					result["error"] = "Invalid ENV operation."
-				} else {
-					ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-					defer cancel()
-					data, err := state.run(ctx, r)
-					if err != nil {
-						result["error"] = err.Error()
-					} else {
-						result["data"] = data
+				if data, err := work(input); err != nil {
+					result["error"] = err.Error()
+					if errors.Is(err, errVaultChanged) {
+						result["locked"] = true
 					}
+				} else {
+					result["data"] = data
 				}
 				raw, _ := json.Marshal(result)
 				resolve.Invoke(string(raw))
@@ -44,7 +57,5 @@ func main() {
 		promise := js.Global().Get("Promise").New(executor)
 		executor.Release()
 		return promise
-	})
-	js.Global().Set("paperboatEnvironmentVault", run)
-	select {}
+	}))
 }

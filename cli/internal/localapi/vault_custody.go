@@ -15,7 +15,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
-const VaultCustodyLifetime = 15 * time.Minute
 const vaultCustodyLeaseLifetime = 2 * time.Minute
 const vaultCustodyMaximumEntries = 4
 const vaultCustodyMaximumValueBytes = config.PasswordVaultRecordMaximumBytes
@@ -38,10 +37,9 @@ type VaultCustodyRequest struct {
 	SessionID  string `json:"session_id"`
 }
 type VaultCustodyResponse struct {
-	Generation uint64    `json:"generation"`
-	Value      []byte    `json:"value,omitempty"`
-	ExpiresAt  time.Time `json:"expires_at"`
-	Lease      string    `json:"lease,omitempty"`
+	Generation uint64 `json:"generation"`
+	Value      []byte `json:"value,omitempty"`
+	Lease      string `json:"lease,omitempty"`
 }
 type vaultCustodyEntry struct {
 	record       config.PasswordVaultRecord
@@ -49,8 +47,8 @@ type vaultCustodyEntry struct {
 	present      bool
 	generation   uint64
 	session      string
-	expires      time.Time
-	locked       time.Time // since when it holds no keys, while expires is zero
+	open         bool      // it holds keys: until pb env lock, a sign-out, or the end of the daemon
+	locked       time.Time // since when it does not
 	lease        string
 	leaseExpires time.Time
 	changed      chan struct{}
@@ -62,16 +60,15 @@ type VaultCustodyStore struct {
 	mu       sync.Mutex
 	entries  map[string]*vaultCustodyEntry
 	timer    *time.Timer
-	ttl      time.Duration
 	leaseTTL time.Duration
 	closed   bool
 }
 
 func NewVaultCustodyStore() *VaultCustodyStore {
-	return newVaultCustodyStore(VaultCustodyLifetime, vaultCustodyLeaseLifetime)
+	return newVaultCustodyStore(vaultCustodyLeaseLifetime)
 }
-func newVaultCustodyStore(ttl, leaseTTL time.Duration) *VaultCustodyStore {
-	return &VaultCustodyStore{entries: make(map[string]*vaultCustodyEntry), ttl: ttl, leaseTTL: leaseTTL}
+func newVaultCustodyStore(leaseTTL time.Duration) *VaultCustodyStore {
+	return &VaultCustodyStore{entries: make(map[string]*vaultCustodyEntry), leaseTTL: leaseTTL}
 }
 func validVaultCustodyReference(ref string) bool {
 	if !strings.HasPrefix(ref, vaultCustodyReferencePrefix) {
@@ -118,13 +115,10 @@ func (s *VaultCustodyStore) invalidateLeaseLocked(e *vaultCustodyEntry) {
 }
 func (s *VaultCustodyStore) extendLeaseLocked(e *vaultCustodyEntry) {
 	e.leaseExpires = time.Now().Add(s.leaseTTL)
-	if !e.expires.IsZero() && e.expires.Before(e.leaseExpires) {
-		e.leaseExpires = e.expires
-	}
 }
 func (s *VaultCustodyStore) lockEntryLocked(e *vaultCustodyEntry) {
 	e.record.Clear()
-	e.expires = time.Time{}
+	e.open = false
 	e.locked = time.Now()
 	e.generation++
 	s.invalidateLeaseLocked(e)
@@ -137,7 +131,7 @@ func (s *VaultCustodyStore) makeRoomLocked(keep *vaultCustodyEntry) bool {
 	unfinished := func(e *vaultCustodyEntry) bool { return e.record.Pending != nil || e.record.Operation != nil }
 	var oldest string
 	for ref, e := range s.entries {
-		if e == keep || !e.expires.IsZero() || e.lease != "" {
+		if e == keep || e.open || e.lease != "" {
 			continue
 		}
 		was := s.entries[oldest]
@@ -157,9 +151,7 @@ func (s *VaultCustodyStore) makeRoomLocked(keep *vaultCustodyEntry) bool {
 }
 func (s *VaultCustodyStore) expireLocked(now time.Time) {
 	for _, e := range s.entries {
-		if !e.expires.IsZero() && !now.Before(e.expires) {
-			s.lockEntryLocked(e)
-		} else if !e.leaseExpires.IsZero() && !now.Before(e.leaseExpires) {
+		if !e.leaseExpires.IsZero() && !now.Before(e.leaseExpires) {
 			e.generation++
 			s.invalidateLeaseLocked(e)
 		}
@@ -175,10 +167,8 @@ func (s *VaultCustodyStore) scheduleLocked() {
 	}
 	var next time.Time
 	for _, e := range s.entries {
-		for _, deadline := range []time.Time{e.expires, e.leaseExpires} {
-			if !deadline.IsZero() && (next.IsZero() || deadline.Before(next)) {
-				next = deadline
-			}
+		if !e.leaseExpires.IsZero() && (next.IsZero() || e.leaseExpires.Before(next)) {
+			next = e.leaseExpires
 		}
 	}
 	if next.IsZero() {
@@ -289,7 +279,7 @@ func (s *VaultCustodyStore) Handle(ctx context.Context, req VaultCustodyRequest)
 }
 func (s *VaultCustodyStore) handleLocked(ctx context.Context, e *vaultCustodyEntry, req VaultCustodyRequest) (VaultCustodyResponse, error) {
 	response := func() (VaultCustodyResponse, error) {
-		out := VaultCustodyResponse{Generation: e.generation, ExpiresAt: e.expires}
+		out := VaultCustodyResponse{Generation: e.generation}
 		if req.Lease != "" {
 			out.Lease = e.lease
 		}
@@ -319,19 +309,19 @@ func (s *VaultCustodyStore) handleLocked(ctx context.Context, e *vaultCustodyEnt
 		e.lease = hex.EncodeToString(token[:])
 		clear(token[:])
 		s.extendLeaseLocked(e)
-		return VaultCustodyResponse{Generation: e.generation, ExpiresAt: e.expires, Lease: e.lease}, nil
+		return VaultCustodyResponse{Generation: e.generation, Lease: e.lease}, nil
 	case "renew":
 		if req.Lease == "" {
 			return VaultCustodyResponse{}, ErrVaultCustodyStale
 		}
 		s.extendLeaseLocked(e)
-		return VaultCustodyResponse{Generation: e.generation, ExpiresAt: e.expires, Lease: e.lease}, nil
+		return VaultCustodyResponse{Generation: e.generation, Lease: e.lease}, nil
 	case "end":
 		if req.Lease == "" {
 			return VaultCustodyResponse{}, ErrVaultCustodyStale
 		}
 		s.invalidateLeaseLocked(e)
-		return VaultCustodyResponse{Generation: e.generation, ExpiresAt: e.expires}, nil
+		return VaultCustodyResponse{Generation: e.generation}, nil
 	case "lock":
 		s.lockEntryLocked(e)
 		return VaultCustodyResponse{Generation: e.generation}, nil
@@ -366,7 +356,7 @@ func (s *VaultCustodyStore) handleLocked(ctx context.Context, e *vaultCustodyEnt
 		if req.Unlock && !hasPayload {
 			return VaultCustodyResponse{}, ErrVaultCustodyInvalid
 		}
-		if hasPayload && !req.Unlock && e.expires.IsZero() {
+		if hasPayload && !req.Unlock && !e.open {
 			return VaultCustodyResponse{}, ErrVaultCustodyStale
 		}
 		held := func() (total int) {
@@ -389,12 +379,12 @@ func (s *VaultCustodyStore) handleLocked(ctx context.Context, e *vaultCustodyEnt
 		e.generation++
 		accepted = true
 		if req.Unlock {
-			e.expires = time.Now().Add(s.ttl)
+			e.open = true
 		}
 		if !hasPayload {
-			e.expires, e.locked = time.Time{}, time.Now()
+			e.open, e.locked = false, time.Now()
 		}
-		return VaultCustodyResponse{Generation: e.generation, ExpiresAt: e.expires, Lease: e.lease}, nil
+		return VaultCustodyResponse{Generation: e.generation, Lease: e.lease}, nil
 	default:
 		return VaultCustodyResponse{}, ErrVaultCustodyInvalid
 	}
@@ -444,10 +434,10 @@ type VaultCustodyHandoff struct {
 	Entries   []VaultCustodyHandoffEntry `json:"entries,omitempty"`
 }
 type VaultCustodyHandoffEntry struct {
-	Reference string    `json:"reference"`
-	SessionID string    `json:"session_id"`
-	Value     []byte    `json:"value"`
-	ExpiresAt time.Time `json:"expires_at"`
+	Reference string `json:"reference"`
+	SessionID string `json:"session_id"`
+	Value     []byte `json:"value"`
+	Unlocked  bool   `json:"unlocked"`
 }
 
 func (h *VaultCustodyHandoff) Clear() {
@@ -477,7 +467,7 @@ func (s *VaultCustodyStore) Export() (VaultCustodyHandoff, error) {
 				out.Clear()
 				return VaultCustodyHandoff{}, ErrVaultCustodyInvalid
 			}
-			out.Entries = append(out.Entries, VaultCustodyHandoffEntry{Reference: ref, SessionID: e.session, Value: raw, ExpiresAt: e.expires})
+			out.Entries = append(out.Entries, VaultCustodyHandoffEntry{Reference: ref, SessionID: e.session, Value: raw, Unlocked: e.open})
 		}
 		clearVaultCustodyRecord(&e.record)
 		e.size, e.present = 0, false
@@ -520,7 +510,7 @@ func (s *VaultCustodyStore) Import(handoff VaultCustodyHandoff) error {
 		}
 		// A fresh generation: clients holding the old daemon's generation re-read before writing.
 		generation := binary.BigEndian.Uint64(seed[:])&((1<<52)-1) | 1
-		entries[in.Reference] = &vaultCustodyEntry{record: record, size: len(in.Value), present: true, generation: generation, session: in.SessionID, expires: in.ExpiresAt, changed: make(chan struct{})}
+		entries[in.Reference] = &vaultCustodyEntry{record: record, size: len(in.Value), present: true, generation: generation, session: in.SessionID, open: in.Unlocked, changed: make(chan struct{})}
 	}
 	if total > vaultCustodyMaximumBytes {
 		discard()

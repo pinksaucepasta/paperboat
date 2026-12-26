@@ -126,7 +126,8 @@ function Moon({ phase }: { phase: number }) {
           <path d={litMoon(phase)} />
         </clipPath>
       </defs>
-      <circle cx="16" cy="16" r="15" fill="#fff" opacity=".07" />
+      {/* The part in shadow stays visible, so that the moon is round on every day. */}
+      <circle cx="16" cy="16" r="15" fill="#cfc8b2" opacity=".4" />
       <g clipPath={`url(#${id}c)`}>
         <circle cx="16" cy="16" r="15" fill={`url(#${id}g)`} />
         <g fill="#b9b39f" opacity=".55">

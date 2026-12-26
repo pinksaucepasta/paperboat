@@ -17,6 +17,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { usageParams, type UsagePeriod } from "@/lib/usage-period"
 import { useWorkspaceId } from "@/lib/workspace"
 import { withDeadline } from "@/lib/deadline"
+import { lockVault } from "@/lib/envvault/crypto"
 import { answered, bounded, idempotencyKey, isRead, readAnswer, refusal } from "@/lib/request"
 import { sessionVerdict } from "@/lib/session-verdict"
 import { untilNotLeaving, watchLeaving } from "@/lib/session-redirect"
@@ -98,6 +99,7 @@ async function checkSession(here: string): Promise<void> {
   const verdict = sessionVerdict(session.status)
   if (verdict === "valid") return
   if (verdict === "ended") {
+    lockVault()
     // A navigation already leaving this page (after the session ended, a click to another page
     // becomes a full navigation the proxy sends to sign-in with that page as return_to) keeps the
     // visitor's target: the URL still reads the old page until it commits, so wait it out first.

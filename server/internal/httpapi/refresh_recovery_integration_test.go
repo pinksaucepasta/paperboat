@@ -112,8 +112,13 @@ func TestRefreshRecoveryDeniesInvalidatedSuccessorAndTampering(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if response := refreshAttemptRequest(router, original.RefreshToken, attempt); response.Code != want {
-				t.Fatalf("recovery status=%d want=%d", response.Code, want)
+			// The session is revoked for good (a suspension revokes it too): the typed, final refusal.
+			final := action == "revoked" || action == "suspended"
+			if final {
+				want = http.StatusBadRequest
+			}
+			if response := refreshAttemptRequest(router, original.RefreshToken, attempt); response.Code != want || final && !strings.Contains(response.Body.String(), `"invalid_grant"`) {
+				t.Fatalf("recovery status=%d want=%d body=%s", response.Code, want, response.Body.String())
 			}
 			if action == "expired" {
 				var rows int

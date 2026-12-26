@@ -45,7 +45,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
     filters.range !== "all",
   )
   const info = <LogsInfo days={query.data?.pages[0]?.retention_days} />
-  // With one person only what acted for them is said: "API token", "Recipe", "Paperboat".
+  // With one person only what acted for them is said: "API token", "Recipe". What Paperboat did itself is in the details.
   const actor = (event: ActivityEvent) => {
     const name = actorName(event, me?.id, place.memberNames)
     return !place.personal
@@ -95,11 +95,12 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
             cellClassName: "text-foreground",
             bar: "w-48",
             cell: (event) => (
-              <>
-                {/* The whole row opens the details; links in other cells sit above this button. */}
+              // One sentence: "Deleted the tunnel web". What it is about gives way first, then the rest is cut.
+              <span className="flex min-w-0 items-center gap-1.5">
+                {/* The whole row opens the details; links in it sit above this button. */}
                 <button
                   type="button"
-                  className="mr-2 text-left after:absolute after:inset-0"
+                  className="min-w-0 shrink-0 truncate text-left after:absolute after:inset-0 max-sm:shrink"
                   title={eventPhrase(event)}
                   aria-label={[eventPhrase(event), actor(event), event.target?.name, time.relative(event.occurred_at)]
                     .filter(Boolean)
@@ -108,33 +109,24 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
                 >
                   {eventPhrase(event)}
                 </button>
-                {place.personal && actor(event) && <span className="mr-2 text-muted-foreground">· {actor(event)}</span>}
+                <Target target={event.target} />
+                {place.personal && actor(event) && actor(event) !== "Paperboat" && (
+                  <span className="shrink-0 text-muted-foreground">by {actor(event)}</span>
+                )}
                 {event.result === "denied" && (
                   <>
-                    <Badge variant="destructive" className="mr-2 font-normal">
+                    <Badge variant="destructive" className="font-normal">
                       Denied
                     </Badge>
-                    {event.reason && <span className="text-muted-foreground">{reasonText(event.reason)}</span>}
+                    {event.reason && (
+                      <span className="min-w-0 truncate text-muted-foreground" title={reasonText(event.reason)}>
+                        {reasonText(event.reason)}
+                      </span>
+                    )}
                   </>
                 )}
-              </>
+              </span>
             ),
-          },
-          {
-            header: "Target",
-            className: "hidden w-[18%] md:table-cell",
-            cellClassName: "text-foreground",
-            bar: "w-24",
-            cell: ({ target }) => {
-              const href = targetHref(target)
-              return target?.name && href ? (
-                <Link href={href} className="relative z-10 underline-offset-4 hover:underline">
-                  {target.name}
-                </Link>
-              ) : (
-                target?.name
-              )
-            },
           },
           showMachine && {
             header: "Machine",
@@ -154,6 +146,22 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
       />
       {open && <EventDrawer event={open} actor={actor(open)} place={place} onClose={() => setOpen(undefined)} />}
     </>
+  )
+}
+
+/** What an event is about, as the end of its sentence. */
+function Target({ target }: { target: ActivityEvent["target"] }) {
+  if (!target?.name) return null
+  const href = targetHref(target)
+  const name = "min-w-0 truncate font-medium"
+  return href ? (
+    <Link href={href} title={target.name} className={`relative z-10 underline-offset-4 hover:underline ${name}`}>
+      {target.name}
+    </Link>
+  ) : (
+    <span title={target.name} className={name}>
+      {target.name}
+    </span>
   )
 }
 

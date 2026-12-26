@@ -1,14 +1,17 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmentmanager"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/shared/prompt"
 	"github.com/spf13/cobra"
 )
@@ -18,17 +21,41 @@ func defaultPasswordVault(command *cobra.Command) (environmentmanager.PasswordVa
 	if err != nil {
 		return environmentmanager.PasswordVault{}, err
 	}
-	store.Secrets = config.KeyringStore{}
-	if !config.CredentialStoreAvailable() {
-		store.Secrets, err = newDaemonVaultCustody(command, profile)
-		if err != nil {
-			return environmentmanager.PasswordVault{}, err
-		}
+	if store.Secrets, err = vaultCustody(command, profile); err != nil {
+		return environmentmanager.PasswordVault{}, err
 	}
 	if err := store.RequireEnvironmentSecureStore(); err != nil {
 		return environmentmanager.PasswordVault{}, err
 	}
 	return environmentmanager.PasswordVault{WorkspaceID: client.Workspace(), Client: client, Store: store, Issuer: profile.Issuer, AccountID: profile.Account.ID}, nil
+}
+
+// vaultCustody is where this computer keeps the opened vault: its keychain, or the daemon's memory where it has none.
+func vaultCustody(command *cobra.Command, profile config.Profile) (config.SecretStore, error) {
+	if config.CredentialStoreAvailable() {
+		return config.KeyringStore{}, nil
+	}
+	return newDaemonVaultCustody(command, profile)
+}
+
+// lockVaultAtSignOut locks the variables of the account that signs out, as the console does.
+func lockVaultAtSignOut(ctx context.Context, issuer string, store config.ProfileStore) error {
+	profile, err := store.Load(issuer)
+	if err != nil {
+		return nil // nobody is signed in
+	}
+	command := &cobra.Command{Use: "lock"}
+	command.SetContext(ctx)
+	if store.Secrets, err = vaultCustody(command, profile); err != nil {
+		return err
+	}
+	err = store.LockPasswordVault(profile.Issuer, profile.Account.ID)
+	// No vault here, or no daemon that could hold its keys.
+	if errors.Is(err, config.ErrSecretNotFound) || errors.Is(err, environmentmanager.ErrVaultLocked) || errors.Is(err, localapi.ErrTransportUnavailable) ||
+		errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+		return nil
+	}
+	return err
 }
 
 func defaultPasswordPrompt(command *cobra.Command, title string) ([]byte, error) {

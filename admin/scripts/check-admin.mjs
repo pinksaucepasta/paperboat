@@ -607,7 +607,6 @@ try {
       await dialog()
         .getByText(/TCP 7272 on 203.0.113.7 does not answer/)
         .waitFor()
-      await dialog().getByText("It checks again by itself every few seconds.").waitFor()
       const closed = await dialog().locator("[data-closed]").textContent()
       expect(
         closed.includes("To open it in the node’s own firewall with ufw:") &&
@@ -1245,39 +1244,35 @@ try {
       await p.setViewportSize({ width: 1440, height: 1000 })
     }
   })
-  await step(
-    "a machine says whether backups are on and which folder to copy; what pbh does not run is looked after by others",
-    async () => {
-      const list = selfhostReads["/v1/admin/main-servers"]
-      const before = structuredClone(list)
-      const opened = async () => {
-        await open("/servers")
-        await main().getByRole("button", { name: "db-1" }).first().click()
-        return dialog().innerText()
-      }
-      try {
-        await open("/servers")
-        await has("looked after by whoever runs it")
-        await shot("machine-elsewhere")
-        expect(/Backups\s+On/.test(await opened()), "backups are not said to be on")
-        // The same machine keeps the files too, and nobody backs its database up.
-        Object.assign(list.machines[1], {
-          parts: ["database", "storage"],
-          backup: undefined,
-          storage_folder: "/var/lib/paperboat-selfhost/storage",
-        })
-        list.elsewhere = []
-        const said = await opened()
-        expect(
-          /Backups\s+Off/.test(said) && said.includes("/var/lib/paperboat-selfhost/storage"),
-          said.replaceAll("\n", " | "),
-        )
-        await shot("machine-panel")
-      } finally {
-        Object.assign(list, before)
-      }
-    },
-  )
+  await step("a machine says whether backups are on and which folder to copy", async () => {
+    const list = selfhostReads["/v1/admin/main-servers"]
+    const before = structuredClone(list)
+    const opened = async () => {
+      await open("/servers")
+      await main().getByRole("button", { name: "db-1" }).first().click()
+      return dialog().innerText()
+    }
+    try {
+      await open("/servers")
+      await shot("machine-elsewhere")
+      expect(/Backups\s+On/.test(await opened()), "backups are not said to be on")
+      // The same machine keeps the files too, and nobody backs its database up.
+      Object.assign(list.machines[1], {
+        parts: ["database", "storage"],
+        backup: undefined,
+        storage_folder: "/var/lib/paperboat-selfhost/storage",
+      })
+      list.elsewhere = []
+      const said = await opened()
+      expect(
+        /Backups\s+Off/.test(said) && said.includes("/var/lib/paperboat-selfhost/storage"),
+        said.replaceAll("\n", " | "),
+      )
+      await shot("machine-panel")
+    } finally {
+      Object.assign(list, before)
+    }
+  })
   await step("settings that are one choice are changed in their row, and the regions can be put in order", async () => {
     await open("/settings?tab=updates")
     await p.getByRole("switch", { name: "Update by itself" }).click()

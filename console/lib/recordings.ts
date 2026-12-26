@@ -1,7 +1,7 @@
 "use client"
 
 import { keepPreviousData, queryOptions } from "@tanstack/react-query"
-import { api, ApiError } from "@/lib/api"
+import { api, ApiError, type Me } from "@/lib/api"
 import { vaultCrypto } from "@/lib/envvault/crypto"
 import { parsePolicy } from "@/lib/policy"
 import type { components } from "@/lib/api-schema"
@@ -268,7 +268,11 @@ export async function createRecordingKey(teamId: string, viewers: Required<Recor
 }
 
 export const recordingNeedsEnv =
-  "Recordings are end-to-end encrypted. Choose a vault password first, then start the recording again."
+  "Recordings are end-to-end encrypted. Choose an environment password first, then start the recording again."
+
+/** Of a team: the password would have to be a viewer's, and this person is none. */
+export const recordingNeedsViewerEnv =
+  "Nobody who may replay this team’s recordings has an environment password yet. One of them chooses it under Environment."
 
 /** A team's key is made for the people who may replay; with no replay rule there is nobody to make it for. */
 export const recordingNeedsViewer =
@@ -290,7 +294,12 @@ export async function ensureRecordingKey(teamId: string): Promise<void> {
   const sealable = state.viewers.filter((viewer): viewer is Required<RecordingViewer> =>
     Boolean(viewer.sharing_public_key),
   )
-  if (sealable.length === 0) throw new Error(recordingNeedsEnv)
+  if (sealable.length === 0) {
+    const me = await api<Me>("me")
+    throw new Error(
+      state.viewers.some((viewer) => viewer.account_id === me.id) ? recordingNeedsEnv : recordingNeedsViewerEnv,
+    )
+  }
   try {
     await createRecordingKey(teamId, sealable)
   } catch (error) {

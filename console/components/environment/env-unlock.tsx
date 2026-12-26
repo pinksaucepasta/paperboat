@@ -3,6 +3,7 @@
 import { LockSimpleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { unlockVault } from "@/lib/envvault/vault"
+import { cn } from "@/lib/utils"
 import { Button } from "@/components/button"
 import { TextButton } from "@/components/text-button"
 import { EnvRecover, unlockCard } from "@/components/environment/env-recover"
@@ -33,7 +34,7 @@ export function EnvUnlock({
   })
   if (recovering) return <EnvRecover onCancel={() => setRecovering(false)} />
   return (
-    <div className={unlockCard}>
+    <div className={cn(unlockCard, loading && "in-data-[vault=open]:invisible")}>
       <div className="flex items-start gap-3">
         <LockSimpleIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <span data-sentence>{title}</span>

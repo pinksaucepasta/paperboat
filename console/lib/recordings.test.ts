@@ -9,6 +9,7 @@ import {
   recordingControlSentence,
   recordingNeedsAdmin,
   recordingNeedsEnv,
+  recordingNeedsViewerEnv,
   recordingNeedsViewer,
   recordingScope,
   recordingsQuery,
@@ -20,6 +21,7 @@ import {
   toBase64,
 } from "@/lib/recordings"
 import { ApiError } from "@/lib/api"
+import { sampleFor } from "@/lib/api-sample"
 
 test("an asciicast v2 recording parses into timed output and resize events", () => {
   const cast = parseCast(
@@ -121,9 +123,11 @@ test("recordsSessions reads the parsed policy, not its text", () => {
 test("starting a recording with no ENV vault refuses with the ENV sentence and makes no key", async () => {
   const realFetch = globalThis.fetch
   const requests: string[] = []
+  let me = "usr_1"
   // The team has no recording key and its one viewer has no ENV vault, so the key cannot be made.
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     requests.push(`${init?.method ?? "GET"} ${String(input)}`)
+    if (String(input).endsWith("/me")) return Response.json({ data: sampleFor("GET /v1/me", { id: me }) })
     return new Response(
       JSON.stringify({ data: { key: null, can_create: true, viewers: [{ account_id: "usr_1", has_grant: false }] } }),
       { status: 200, headers: { "content-type": "application/json" } },
@@ -131,6 +135,11 @@ test("starting a recording with no ENV vault refuses with the ENV sentence and m
   }) as typeof fetch
   try {
     await expect(startRecording(async () => "recording_key_unavailable", "team-1")).rejects.toThrow(recordingNeedsEnv)
+    // Somebody else's password would be needed: choosing one here would not help.
+    me = "usr_2"
+    await expect(startRecording(async () => "recording_key_unavailable", "team-1")).rejects.toThrow(
+      recordingNeedsViewerEnv,
+    )
     expect(requests.every((request) => request.startsWith("GET "))).toBe(true)
   } finally {
     globalThis.fetch = realFetch

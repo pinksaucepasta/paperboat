@@ -226,8 +226,15 @@ try {
     await row(`${prefix}_B`).nth(1).waitFor(long)
   })
 
-  await step("opening the list after an unlock is one read of the variables", async () => {
+  await step("the variables stay unlocked over a page load, until Lock", async () => {
     await page.goto(`${origin}/environment`)
+    await row(`${prefix}_A`).first().waitFor(long)
+    await button("Lock").click()
+    await page.getByLabel("Environment password").filter({ visible: true }).waitFor(long)
+    await page.reload()
+  })
+
+  await step("opening the list after an unlock is one read of the variables", async () => {
     await page.getByLabel("Environment password").filter({ visible: true }).waitFor(long)
     await page.waitForLoadState("networkidle").catch(() => {})
     await page.getByLabel("Environment password").filter({ visible: true }).fill(password)

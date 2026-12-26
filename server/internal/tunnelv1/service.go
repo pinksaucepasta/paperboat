@@ -249,7 +249,7 @@ func (s *Service) CreateTunnel(ctx context.Context, request tunnelapi.RequestCon
 			OperationID: operationID, TunnelID: tunnelID, StableEndpointID: endpointID, StableEndpoint: endpoint,
 			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin, UDPOrigin: input.UDPOrigin, Region: input.Region, ChosenAddress: input.Subdomain != "",
 			ExpiresAt: expiresAt, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash,
-			ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor), HostID: request.Actor.HostID,
+			ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor), HostID: request.Actor.HostID,
 			RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID,
 			AuditEventID: auditID, PublicTCPPortMin: s.publicTCPPortMin, PublicTCPPortMax: s.publicTCPPortMax, NewID: s.newID,
 		})
@@ -493,7 +493,7 @@ func (s *Service) PatchTunnel(ctx context.Context, request tunnelapi.RequestCont
 		OperationID: operationID, AuditEventID: auditID, TunnelID: tunnelID, AccountID: request.Actor.AccountID,
 		Name: input.Name, AccessMode: input.AccessMode, Subdomain: input.Subdomain, AddressPolicy: s.addressPolicy, ExpiresAt: input.ExpiresAt, ExpirySet: input.ExpirySet,
 		ExpectedGeneration: input.ExpectedGeneration, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash,
-		ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor), RequestID: request.RequestID,
+		ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor), RequestID: request.RequestID,
 		CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID, Now: now,
 	})
 	if err != nil {
@@ -541,7 +541,7 @@ func (s *Service) transition(ctx context.Context, request tunnelapi.RequestConte
 	result, err := s.repository.Transition(ctx, StateRecord{
 		OperationID: operationID, AuditEventID: auditID, TunnelID: tunnelID, AccountID: request.Actor.AccountID,
 		DesiredState: desiredState, ExpectedGeneration: input.ExpectedGeneration, IdempotencyKey: input.IdempotencyKey,
-		RequestHash: input.RequestHash, ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor),
+		RequestHash: input.RequestHash, ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor),
 		RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID,
 	})
 	if err != nil {
@@ -951,21 +951,12 @@ func randomID(prefix string) (string, error) {
 
 func randomEndpointID() (string, error) { return randomID("endpoint") }
 
+// auditActorType: what pb asks for on a machine is its person's doing (SourceMachineID says where), not the machine's.
 func auditActorType(actor tunnelapi.Actor) string {
-	if strings.TrimSpace(actor.HostID) != "" {
-		return "host"
-	}
 	if actor.Role == "system_worker" {
 		return "system"
 	}
 	return "user"
-}
-
-func auditActorIDForActor(actor tunnelapi.Actor) string {
-	if strings.TrimSpace(actor.HostID) != "" {
-		return actor.HostID
-	}
-	return actor.ActorID
 }
 
 type requestContextIDFailure struct{ cause error }

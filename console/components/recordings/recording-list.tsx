@@ -3,7 +3,6 @@
 import { StatusDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import {
-  LockSimpleIcon,
   PencilSimpleIcon,
   PlayIcon,
   PlusIcon,
@@ -39,14 +38,8 @@ import { useListScope } from "@/components/list-scope"
 import { ListToolbar, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { useCurrentMachine } from "@/components/machine-shell"
-import { EnvUnlock } from "@/components/environment/env-unlock"
 import { useRecordingKeyActions } from "@/components/recordings/recording-access"
-import {
-  RenameRecordingDialog,
-  useRecordingNames,
-  useRecordingTitle,
-  useVaultUnlocked,
-} from "@/components/recordings/recording-names"
+import { RenameRecordingDialog, useRecordingNames, useRecordingTitle } from "@/components/recordings/recording-names"
 import { ShareRecordingDialog } from "@/components/recordings/share-recording"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Time } from "@/components/time"
@@ -79,15 +72,9 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   const me = useApiQuery(meQuery).data
   const { now } = useTimeFormat(60_000)
 
-  const unlocked = useVaultUnlocked()
-  const [asked, setAsked] = useState(false)
   const key = useRecordingKeyActions(teamId)
 
   if (query.error instanceof ApiError && query.error.code === "team_plan_required") return <TeamsOnly />
-  const rows = query.data?.recordings ?? []
-  // One unlock names every row; without a copy of the key it would open nothing.
-  const locked =
-    !unlocked && Boolean(query.data?.viewer_key) && rows.some((row) => row.name_sealed || row.command_sealed)
   if (query.isSuccess && query.data.total === 0 && !kind)
     return (
       <div className="flex flex-col gap-4">
@@ -165,15 +152,8 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
           },
         ]}
       >
-        {locked && !asked && (
-          <Button variant="outline" size="lg" onClick={() => setAsked(true)} data-recordings-show-names>
-            <LockSimpleIcon />
-            Show names
-          </Button>
-        )}
         {key.menu}
       </ListToolbar>
-      {locked && asked && <EnvUnlock title="Names are encrypted. Enter your environment password to see them." />}
       {!(query.isError && !query.data) && (
         <Table
           data-recordings
@@ -218,13 +198,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
               header: "Result",
               className: "hidden w-32 xl:table-cell",
               bar: "w-20",
-              cell: (recording) =>
-                [
-                  recording.run_as && `as ${recording.run_as}`,
-                  recording.exit_code != null && `exit ${recording.exit_code}`,
-                ]
-                  .filter(Boolean)
-                  .join(" · "),
+              cell: (recording) => recording.exit_code != null && `Exit ${recording.exit_code}`,
             },
             {
               header: "Started",

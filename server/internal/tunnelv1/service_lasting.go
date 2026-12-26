@@ -27,7 +27,7 @@ func (s *Service) MakeLasting(ctx context.Context, request tunnelapi.RequestCont
 	}
 	record := LastingRecord{
 		TunnelID: tunnelID, Name: strings.TrimSpace(name), IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash,
-		Account: request.Actor.AccountID, ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor),
+		Account: request.Actor.AccountID, ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor),
 		RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID,
 	}
 	for prefix, id := range map[string]*string{"operation": &record.OperationID, "event": &record.AuditEventID} {

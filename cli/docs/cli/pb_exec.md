@@ -15,7 +15,7 @@ a remote terminal sized like this one (80x24 when unknown). --json prints
 paperboat.exec-event/v1 events, one JSON object per line.
 
 --record records this run, on your own machine or where your team lets you start recordings. The
-first recording sets up its encryption key, and asks for a vault password if you have none. A
+first recording sets up its encryption key, and asks for an environment password if you have none. A
 refusal says why and stops the command before it runs. On a team machine, a team rule can also
 record the runs of the people it names. A recording holds the output, never the input,
 and plays with pb recordings play. pb prints how to

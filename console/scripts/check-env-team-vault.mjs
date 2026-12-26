@@ -47,7 +47,7 @@ async function person(state, workspace) {
       await page.waitForLoadState("networkidle").catch(() => {})
     },
     unlocked: () => button("Add variable").waitFor(long),
-    /** Open after a page load: the vault is locked then, so unlock it with the password when the unlock card shows first. */
+    /** Open after a page load: with the password when the unlock card shows first. */
     ready: async (secret) => {
       const locked = page.getByLabel("Environment password").filter({ visible: true })
       await locked.or(button("Add variable")).first().waitFor(long)
@@ -63,7 +63,7 @@ async function person(state, workspace) {
       await button("Unlock").click()
     },
     refused: () => page.getByText("That password or recovery code isn’t right.").first().waitFor(long),
-    /** Opens one of the page's tabs without a page load, which would lock the variables. */
+    /** Opens one of the page's tabs without a page load. */
     tab: (name) => page.locator("main").getByRole("link", { name, exact: true }).click(),
     settings: async (secret) => {
       await page.locator("main").getByRole("link", { name: "Settings", exact: true }).click()
@@ -432,6 +432,7 @@ try {
       secrets.push(fresh)
       await resetLocked(member, fresh)
       await member.open()
+      await member.button("Lock").click()
       await member.locked()
       await member.unlock(pwB)
       await member.refused()

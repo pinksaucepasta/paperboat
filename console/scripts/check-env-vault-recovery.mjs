@@ -61,7 +61,7 @@ async function confirmSaved(label) {
 const refused = () => page.getByText("That password or recovery code isn’t right.").first().waitFor(long)
 const unlocked = () => button("Add variable").waitFor(long)
 const lockedCard = () => page.getByLabel("Environment password").filter({ visible: true }).waitFor(long)
-/** Opens one of the page's tabs without a page load, which would lock the variables. */
+/** Opens one of the page's tabs without a page load. */
 const tab = (name) => page.locator("main").getByRole("link", { name, exact: true }).click()
 async function unlockWith(secret) {
   await page.getByLabel("Environment password").filter({ visible: true }).fill(secret)

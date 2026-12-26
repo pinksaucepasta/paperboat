@@ -14,6 +14,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         {/* eslint-disable-next-line @next/next/no-sync-scripts -- it must run before the app does */}
         <script src="/runtime-config.js" />
+        {/* Before anything is painted: the vault is open in this browser (lib/envvault/crypto.ts), so no page asks for its password. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: 'try{if(localStorage.getItem("pb-vault"))document.documentElement.dataset.vault="open"}catch(e){}',
+          }}
+        />
       </head>
       <body className="min-h-full">
         <Providers>{children}</Providers>

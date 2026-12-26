@@ -28,7 +28,7 @@
   const view = () => place()?.getAttribute("data-logs-view")
   const rows = () => [...document.querySelectorAll("tr[data-log-row]")]
   const cell = (row, index) => row.children[index]?.textContent.replace(/\s+/g, " ").trim() ?? ""
-  // Activity columns: Time, Actor, Event, Target, Machine.
+  // Activity columns: Time, Actor, Event (with what it is about), Machine.
   const actor = (row) => cell(row, 1)
   const phrase = (row) => cell(row, 2)
   const target = (row) => cell(row, 3)
