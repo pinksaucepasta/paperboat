@@ -24978,12 +24978,6 @@
         "additionalProperties": false,
         "minProperties": 1,
         "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 40,
-            "pattern": "^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$"
-          },
           "name": {
             "type": "string",
             "minLength": 1,
@@ -77271,6 +77265,18 @@
                   "version": {
                     "type": "string",
                     "maxLength": 64
+                  },
+                  "region_name": {
+                    "type": "string",
+                    "maxLength": 48
+                  },
+                  "region_id": {
+                    "type": "string",
+                    "maxLength": 38
+                  },
+                  "node_id": {
+                    "type": "string",
+                    "maxLength": 40
                   }
                 }
               }

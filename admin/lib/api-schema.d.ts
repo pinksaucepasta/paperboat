@@ -18273,7 +18273,6 @@ export interface components {
             node_ids?: string[];
         };
         SelfhostServerChange: {
-            id?: string;
             name?: string;
             tunnels?: boolean;
             relay?: boolean;
@@ -44961,6 +44960,9 @@ export interface operations {
                     name?: string;
                     address?: string;
                     version?: string;
+                    region_name?: string;
+                    region_id?: string;
+                    node_id?: string;
                 };
             };
         };

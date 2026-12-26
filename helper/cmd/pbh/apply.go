@@ -84,7 +84,7 @@ func applyCommandC() *cobra.Command {
 		Use:   "apply",
 		Short: "Make this machine what /etc/paperboat/paperboat.env says (--check only checks)",
 		Long: `Make this machine what the settings file /etc/paperboat/paperboat.env says: the parts named in
-PAPERBOAT_PARTS, with the settings of the server and of pbh in one file. KEY=VALUE lines with # comments, owner root,
+PAPERBOAT_PARTS, with the settings of the server and of pbh in one file (PAPERBOAT_REGION_NAME, PAPERBOAT_REGION_ID and PAPERBOAT_NODE_ID set the first region and node ID; the IDs are fixed once created). KEY=VALUE lines with # comments, owner root,
 mode 0600; a secret is NAME=value or NAME_FILE=<path>, and containers get only its path. A name nobody knows is
 refused. The new server checks the file before anything changes; then it starts beside the serving one (see pbh update
 --help). --server-image REF rolls out a server build that is not a signed release. --check says whether the settings are good and what would change, and changes nothing.
@@ -229,11 +229,21 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	regionName := strings.TrimSpace(file.Get(installation.RegionName))
+	regionID := strings.TrimSpace(file.Get(installation.RegionID))
+	nodeID := strings.TrimSpace(file.Get(installation.NodeID))
+	nodeReady, _ := selfhost.RuntimeReady(dir)
+	if err := validateNodePlaceSettings(file, slices.Contains(here, installation.Node) && !nodeReady); err != nil {
+		return err
+	}
 	// Taking the node out of PAPERBOAT_PARTS removes it from this machine
 	// (see nodeRemoval); the line is printed before anything happens.
 	removeNode, nodeStays, line := nodeRemoval(joined, here, unattended, check, nodeInstalled(dir), dir)
 	if line != "" {
 		fmt.Fprintln(out, line)
+	}
+	if notice := nodePlaceFixedNotice(dir, joined, regionID, nodeID); notice != "" {
+		fmt.Fprintln(out, notice)
 	}
 	if nodeStays || removeNode {
 		c.BehindEdge = true // the node is in front of the server, until removeNode has taken it away
@@ -325,7 +335,7 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 				return withMessage("the file storage did not start: "+err.Error()+" (pbh logs storage)", err)
 			}
 		}
-		machine := machineInstall{dir: dir, server: api, address: address, parts: here, images: node, removeNode: removeNode}
+		machine := machineInstall{dir: dir, server: api, address: address, regionName: regionName, regionID: regionID, nodeID: nodeID, parts: here, images: node, removeNode: removeNode}
 		if c.TLS == containers.TLSInternal {
 			machine.controlCA = containers.ProxyCAFile(dir)
 		}

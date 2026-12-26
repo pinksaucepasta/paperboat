@@ -21,13 +21,16 @@ import (
 
 // A machine keeps the key it made before it asked: when the first answer gets lost, the next request comes from the same machine.
 func TestAMachineJoinsWithOneKeyAndSignsWithIt(t *testing.T) {
-	var ids []string
+	var ids, regionNames, regionIDs, nodeIDs []string
 	lose := true
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		var in struct {
-			Code string `json:"code"`
-			Key  string `json:"public_key"`
+			Code       string `json:"code"`
+			Key        string `json:"public_key"`
+			RegionName string `json:"region_name"`
+			RegionID   string `json:"region_id"`
+			NodeID     string `json:"node_id"`
 		}
 		_ = json.Unmarshal(body, &in)
 		key, _ := base64.RawURLEncoding.DecodeString(in.Key)
@@ -39,6 +42,9 @@ func TestAMachineJoinsWithOneKeyAndSignsWithIt(t *testing.T) {
 			t.Error(err)
 		}
 		ids = append(ids, installation.IDOf(key))
+		regionNames = append(regionNames, in.RegionName)
+		regionIDs = append(regionIDs, in.RegionID)
+		nodeIDs = append(nodeIDs, in.NodeID)
 		if lose {
 			lose = false
 			w.WriteHeader(http.StatusBadGateway)
@@ -52,17 +58,17 @@ func TestAMachineJoinsWithOneKeyAndSignsWithIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := Machine{ServerURL: server.URL, ControlCA: ca}
-	if _, err := JoinInstallation(t.Context(), dir, m, MainCodePrefix+"code", "rack 1", "203.0.113.7", "1"); err == nil {
+	if _, err := JoinInstallation(t.Context(), dir, m, MainCodePrefix+"code", "rack 1", "203.0.113.7", "1", "Mumbai", "mumbai", "mumbai-1"); err == nil {
 		t.Fatal("a lost answer counted as joined")
 	}
 	if left, err := LoadMachine(dir); err != nil || len(left.Missing([]installation.Part{installation.Node})) != 1 {
 		t.Fatalf("after a lost answer: %v", err)
 	}
-	if _, err := JoinInstallation(t.Context(), dir, m, MainCodePrefix+"code", "rack 1", "203.0.113.7", "1"); err != nil {
+	if _, err := JoinInstallation(t.Context(), dir, m, MainCodePrefix+"code", "rack 1", "203.0.113.7", "1", "Mumbai", "mumbai", "mumbai-1"); err != nil {
 		t.Fatal(err)
 	}
-	if len(ids) != 2 || ids[0] != ids[1] {
-		t.Fatalf("two machines asked: %v", ids)
+	if len(ids) != 2 || ids[0] != ids[1] || !slices.Equal(regionNames, []string{"Mumbai", "Mumbai"}) || !slices.Equal(regionIDs, []string{"mumbai", "mumbai"}) || !slices.Equal(nodeIDs, []string{"mumbai-1", "mumbai-1"}) {
+		t.Fatalf("unexpected join payloads: %v %v %v %v", ids, regionNames, regionIDs, nodeIDs)
 	}
 	kept, err := LoadMachine(dir)
 	if err != nil || kept.ID != ids[0] || kept.Node == nil || kept.Node.Region != "europe" || !slices.Equal(kept.Parts, []installation.Part{installation.Node}) {
@@ -88,7 +94,7 @@ func TestOnlyAnHTTPSHostIsAServer(t *testing.T) {
 			t.Errorf("a code was sent to %q: %v", bad, err)
 		}
 		dir := t.TempDir()
-		if _, err := JoinInstallation(t.Context(), dir, Machine{ServerURL: bad}, MainCodePrefix+"code", "a", "203.0.113.7", "1"); err == nil || !strings.Contains(err.Error(), "must look like") {
+		if _, err := JoinInstallation(t.Context(), dir, Machine{ServerURL: bad}, MainCodePrefix+"code", "a", "203.0.113.7", "1", "", "", ""); err == nil || !strings.Contains(err.Error(), "must look like") {
 			t.Errorf("joined at %q: %v", bad, err)
 		}
 	}

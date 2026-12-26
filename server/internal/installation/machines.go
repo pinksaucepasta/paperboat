@@ -45,8 +45,6 @@ const (
 	CodePrefix = "pbm_"
 	codeLife   = time.Hour
 	codesOpen  = 20
-
-	defaultRegion = "main"
 )
 
 var (
@@ -215,11 +213,14 @@ func record(ctx context.Context, tx *sql.Tx, operator, event, id, name string) e
 
 // JoinRequest is what a new machine says about itself. Without a PublicKey it only asks what the code is for.
 type JoinRequest struct {
-	Code      string `json:"code"`
-	PublicKey string `json:"public_key,omitempty"`
-	Name      string `json:"name,omitempty"`
-	Address   string `json:"address,omitempty"`
-	Version   string `json:"version,omitempty"`
+	Code       string `json:"code"`
+	PublicKey  string `json:"public_key,omitempty"`
+	Name       string `json:"name,omitempty"`
+	Address    string `json:"address,omitempty"`
+	Version    string `json:"version,omitempty"`
+	RegionName string `json:"region_name,omitempty"`
+	RegionID   string `json:"region_id,omitempty"`
+	NodeID     string `json:"node_id,omitempty"`
 }
 
 // Joined is what the machine runs and, for a node, how it is set up.
@@ -242,8 +243,14 @@ func (in JoinRequest) valid() (ed25519.PublicKey, bool) {
 	key, err := base64url.Decode(in.PublicKey)
 	named := in.Name != "" && in.Name == strings.TrimSpace(in.Name) && utf8.ValidString(in.Name) && utf8.RuneCountInString(in.Name) <= 80 &&
 		!strings.ContainsFunc(in.Name, func(r rune) bool { return !unicode.IsPrint(r) })
+	regionNameOK := in.RegionName == ""
+	if !regionNameOK {
+		_, err := installation.ValidRegionName(in.RegionName)
+		regionNameOK = err == nil
+	}
+	regionIDOK := in.RegionID == "" || installation.ValidNodeID(in.RegionID) && len(in.RegionID) <= installation.NodeIDMax-2
 	return key, err == nil && len(key) == ed25519.PublicKeySize && named && installation.ValidAddress(in.Address) &&
-		versionPattern.MatchString(in.Version)
+		versionPattern.MatchString(in.Version) && regionNameOK && regionIDOK && (in.NodeID == "" || installation.ValidNodeID(in.NodeID))
 }
 
 // Join adds the machine that sent r with body. It may send the same request again as long as the code is good.
@@ -316,7 +323,7 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		if code.operator != "" && len(standby) > 0 {
 			out.ClientAddressKey = m.ClientAddressKey
 		}
-		if out.Node, err = m.node(ctx, tx, id, out.Parts); err != nil || again {
+		if out.Node, err = m.node(ctx, tx, id, out.Parts, strings.TrimSpace(in.RegionName), in.RegionID, in.NodeID); err != nil || again {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE paperboat.installation_join_codes SET machine_id=$2,used_at=$3 WHERE code_hash=$1`, hash(in.Code), id, m.Now().UTC()); err != nil {
@@ -385,29 +392,34 @@ func (m *Machines) code(ctx context.Context, from rowReader, text string) (c cod
 	return c, err
 }
 
-// node is how the machine's node is set up. Its DNS name takes the next free number in its region, or keeps the name an
-// existing node already has.
-func (m *Machines) node(ctx context.Context, tx *sql.Tx, id string, parts []string) (*Node, error) {
+// node is how the machine's node is set up. An existing claimed node keeps its region and address; a new node requires
+// regionName, regionID and nodeID (never inventing a region or ID).
+func (m *Machines) node(ctx context.Context, tx *sql.Tx, id string, parts []string, regionName, regionID, nodeID string) (*Node, error) {
 	if !slices.Contains(parts, string(installation.Node)) {
 		return nil, nil
 	}
-	// The region stays once the node is there.
 	var region string
 	if err := tx.QueryRowContext(ctx, `SELECT coalesce(node_region,'') FROM paperboat.installation_machines WHERE machine_id=$1 AND node_public_key IS NOT NULL`, id).Scan(&region); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	if region == "" {
-		err := tx.QueryRowContext(ctx, `SELECT id FROM paperboat.operator_regions WHERE enabled ORDER BY created_at,id LIMIT 1`).Scan(&region)
-		if errors.Is(err, sql.ErrNoRows) {
-			region = defaultRegion
-		} else if err != nil {
+		switch {
+		case regionName == "":
+			return nil, &selfhost.JoinError{Code: "join_refused", Message: "Set " + installation.RegionName + " in " + installation.SettingsFile + " and run pbh apply again."}
+		case regionID == "":
+			return nil, &selfhost.JoinError{Code: "join_refused", Message: "Set " + installation.RegionID + " in " + installation.SettingsFile + " and run pbh apply again."}
+		case nodeID == "":
+			return nil, &selfhost.JoinError{Code: "join_refused", Message: "Set " + installation.NodeID + " in " + installation.SettingsFile + " and run pbh apply again."}
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO paperboat.operator_regions(id,display_name,enabled) VALUES($1,$2,true) ON CONFLICT (id) DO NOTHING`, regionID, regionName); err != nil {
+			return nil, err
+		}
+		region = regionID
+		if _, err := tx.ExecContext(ctx, `UPDATE paperboat.installation_machines SET node_region=$2,node_region_name=$3 WHERE machine_id=$1`, id, region, regionName); err != nil {
 			return nil, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE paperboat.installation_machines SET node_region=$2 WHERE machine_id=$1`, id, region); err != nil {
-		return nil, err
-	}
-	host, err := m.Nodes.NextMachineHost(ctx, tx, region, id)
+	host, err := m.Nodes.NextMachineHost(ctx, tx, region, id, nodeID)
 	if err != nil {
 		return nil, err
 	}

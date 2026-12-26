@@ -208,7 +208,7 @@ func TestMachineNodeSlugFromNameOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kept, err := f.service.NextMachineHost(t.Context(), txLegacy, region, legacyID)
+	kept, err := f.service.NextMachineHost(t.Context(), txLegacy, region, legacyID, "")
 	_ = txLegacy.Rollback()
 	if err != nil || kept != legacyHost {
 		t.Fatalf("existing node host = %q, err = %v; want %q", kept, err, legacyHost)
@@ -232,7 +232,7 @@ func TestMachineNodeSlugFromNameOnPostgres(t *testing.T) {
 				errs[i] = err
 				return
 			}
-			host, err := f.service.NextMachineHost(t.Context(), tx, region, id)
+			host, err := f.service.NextMachineHost(t.Context(), tx, region, id, "")
 			if err != nil {
 				_ = tx.Rollback()
 				errs[i] = err
@@ -269,6 +269,103 @@ func TestMachineNodeSlugFromNameOnPostgres(t *testing.T) {
 		t.Fatalf("server row = (%q, %q), err = %v; want (main-hub-anvit, anvit)", slug, name, err)
 	}
 	if err := f.service.RemoveMachine(t.Context(), operator, twoID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMachineNodeChosenSlugOnPostgres(t *testing.T) {
+	f := newEnrollFixture(t)
+	operator, region := f.operator(), f.globalRegion()
+	f.exec(`UPDATE paperboat.operator_regions SET display_name=$2 WHERE id=$1`, region, region)
+	const domain = "nodes.example.test"
+	f.service.Names = &NodeNames{DB: f.service.database, Domain: domain, Publisher: &recordedNames{published: map[string][]string{}, reconciled: map[string][]string{}}}
+	f.service.PortProbeDial = func(context.Context, string, string) (net.Conn, error) { return nil, syscall.ECONNREFUSED }
+
+	// Wrong region prefix is refused.
+	badID := f.mainMachine("box", "93.184.216.40", region)
+	tx, err := f.store.SQL().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.service.NextMachineHost(t.Context(), tx, region, badID, "other-1")
+	_ = tx.Rollback()
+	if !refusedJoin(err) {
+		t.Fatalf("wrong prefix accepted: %v", err)
+	}
+
+	// Two concurrent joins asking for the same explicit ID: exactly one wins.
+	aID := f.mainMachine("host-a", "93.184.216.41", region)
+	bID := f.mainMachine("host-b", "93.184.216.42", region)
+	wantSlug := region + "-1"
+	hosts := make([]string, 2)
+	errs := make([]error, 2)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i, id := range []string{aID, bID} {
+		wg.Add(1)
+		go func(i int, id string) {
+			defer wg.Done()
+			<-start
+			tx, err := f.store.SQL().BeginTx(t.Context(), nil)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			host, err := f.service.NextMachineHost(t.Context(), tx, region, id, wantSlug)
+			if err != nil {
+				_ = tx.Rollback()
+				errs[i] = err
+				return
+			}
+			errs[i] = tx.Commit()
+			hosts[i] = host
+		}(i, id)
+	}
+	close(start)
+	wg.Wait()
+	winner, loser, wins := "", "", 0
+	for i, id := range []string{aID, bID} {
+		if errs[i] == nil && hosts[i] == wantSlug+"."+domain {
+			winner = id
+			wins++
+		} else if refusedJoin(errs[i]) {
+			loser = id
+		} else {
+			t.Fatalf("machine %d: host=%q err=%v", i, hosts[i], errs[i])
+		}
+	}
+	if wins != 1 || winner == "" || loser == "" {
+		t.Fatalf("want exactly 1 winner and 1 refused loser, got wins=%d hosts=%v errs=%v", wins, hosts, errs)
+	}
+
+	// Panel install command cannot steal the chosen ID while unclaimed.
+	if _, _, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, "1", "panel", true); !errors.Is(err, ErrServerExists) {
+		t.Fatalf("CreateJoin stole chosen slug: %v", err)
+	}
+
+	// Claiming binds the chosen slug, and a later retry with a different ID leaves it fixed.
+	node := newFakeClaimNode(t, "edge", fakeRelay(region), fakeEdge(region))
+	node.host = wantSlug + "." + domain
+	if err := f.claimMachine(winner, node); err != nil {
+		t.Fatal(err)
+	}
+	tx, err = f.store.SQL().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := f.service.NextMachineHost(t.Context(), tx, region, winner, region+"-2")
+	_ = tx.Rollback()
+	if err != nil || kept != wantSlug+"."+domain {
+		t.Fatalf("claimed node moved: host=%q err=%v", kept, err)
+	}
+	var slug string
+	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT slug FROM paperboat.selfhost_servers WHERE scope_kind='global' AND region=$1 AND slug=$2`, region, wantSlug).Scan(&slug); err != nil || slug != wantSlug {
+		t.Fatalf("server slug = %q, err = %v", slug, err)
+	}
+	if err := f.service.RemoveMachine(t.Context(), operator, loser); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.RemoveMachine(t.Context(), operator, badID); err != nil {
 		t.Fatal(err)
 	}
 }

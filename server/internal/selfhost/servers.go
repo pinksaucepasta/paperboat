@@ -158,26 +158,15 @@ func (s *Service) serverScope(ctx context.Context, actor string, scope Scope, id
 	return scope, err
 }
 
-// ServerChange is what a workspace changes on a server: its ID and name for everyone who has it, its switches for itself. A nil field stays.
+// ServerChange is what a workspace changes on a server: its name for everyone who has it, its switches for itself. A nil field stays.
+// The ID is fixed once the node exists because it forms the node's address.
 type ServerChange struct {
-	ID      *string `json:"id"`
 	Name    *string `json:"name"`
 	Tunnels *bool   `json:"tunnels"`
 	Relay   *bool   `json:"relay"`
 }
 
 var errServerName = invalidRegion("Name the node with 1 to %d characters.", serverNameMax)
-
-// validServerLabels checks a server's ID and name, as they are typed.
-func validServerLabels(id, name string) error {
-	if !regionIDPattern.MatchString(id) {
-		return invalidRegion("The ID takes lowercase letters, digits and dashes, at most %d. It starts with a letter and does not end with a dash.", regionSlugMax)
-	}
-	if !validLabel(name, serverNameMax) {
-		return errServerName
-	}
-	return nil
-}
 
 // serverIDFree refuses a typed ID that another server of scope has.
 func serverIDFree(find finder, scope Scope, slug, except string) error {
@@ -202,36 +191,22 @@ func (s *Service) ChangeServer(ctx context.Context, actor string, scope Scope, i
 	if err != nil {
 		return Server{}, err
 	}
-	if change.ID != nil || change.Name != nil {
-		slug, name := now.ID, now.Name
-		if change.ID != nil {
-			slug = *change.ID
-		}
-		if change.Name != nil {
-			name = *change.Name
-		}
-		if err = validServerLabels(slug, name); err != nil {
-			return Server{}, err
+	if change.Name != nil {
+		name := *change.Name
+		if !validLabel(name, serverNameMax) {
+			return Server{}, errServerName
 		}
 		err = s.withRegionTx(ctx, actor, scope, func(tx *sql.Tx) error {
 			if err := lockServerSQL(ctx, tx, id, scope); err != nil {
 				return err
 			}
-			if slug != now.ID {
-				if err := serverIDFree(findSQL(ctx, tx), scope, slug, id); err != nil {
-					return err
-				}
-				if err := lineIDFree(findSQL(ctx, tx), scope, slug); err != nil {
-					return err
-				}
-			}
-			if _, err := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_servers SET slug=$2,name=$3 WHERE server_id=$1`, id, slug, name); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_servers SET name=$2 WHERE server_id=$1`, id, name); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_installations SET name=$2 WHERE server_id=$1`, id, name); err != nil || !operator {
 				return err
 			}
-			return audit.WriteSQLTx(ctx, tx, shareEvent("server.changed", id, name, actor, scope, audit.Changed(audit.Change{Field: "id", Before: now.ID, After: slug}, audit.Change{Field: "name", Before: now.Name, After: name})...))
+			return audit.WriteSQLTx(ctx, tx, shareEvent("server.changed", id, name, actor, scope, audit.Changed(audit.Change{Field: "name", Before: now.Name, After: name})...))
 		})
 		if err != nil {
 			return Server{}, err

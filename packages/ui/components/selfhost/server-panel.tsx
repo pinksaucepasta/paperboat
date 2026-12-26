@@ -97,14 +97,12 @@ function Version({ source, server }: { source: Selfhost; server: Server }) {
   )
 }
 
-/** The server's name and ID. No address carries the ID, so both can change at any time. */
+/** The server's name can change at any time; its ID is fixed because it forms the node's address. */
 function Labels({ source, server }: { source: Selfhost; server: Server }) {
   const [name, setName] = useState(server.name)
-  const [id, setId] = useState(server.id)
-  const wrong = !validRegionId(id)
-  const changed = name.trim() !== server.name || id !== server.id
+  const changed = name.trim() !== server.name
   const save = useMutation({
-    mutationFn: () => source.change(server, { name: name.trim(), id }),
+    mutationFn: () => source.change(server, { name: name.trim() }),
     onSuccess: async () => {
       await source.refresh()
       toast.success("Saved")
@@ -116,28 +114,40 @@ function Labels({ source, server }: { source: Selfhost; server: Server }) {
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault()
-          if (changed && !wrong && name.trim() && !save.isPending) save.mutate()
+          if (changed && name.trim() && !save.isPending) save.mutate()
         }}
       >
-        <ServerLabelFields
-          name={name}
-          id={id}
-          onName={(value) => {
-            save.reset()
-            setName(value)
-          }}
-          onId={(value) => {
-            save.reset()
-            setId(value)
-          }}
-        />
+        <div className="grid grid-cols-2 gap-3">
+          <Field className="gap-1.5">
+            <FieldLabel htmlFor="server-name">Name</FieldLabel>
+            <Input
+              id="server-name"
+              placeholder="Frankfurt"
+              maxLength={80}
+              value={name}
+              onChange={(event) => {
+                save.reset()
+                setName(event.target.value)
+              }}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </Field>
+          <Field className="gap-1.5">
+            <FieldLabel>ID</FieldLabel>
+            <p className="flex h-9 items-center font-mono text-code text-muted-foreground">{server.id}</p>
+          </Field>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Fixed once the node exists (used at <span className="font-mono text-code">{server.address}</span>).
+        </p>
         {save.isError && (
           <p className="text-destructive">
             <ErrorMessage error={save.error} />
           </p>
         )}
         {changed && (
-          <Button type="submit" size="lg" className="self-end" disabled={wrong || !name.trim() || save.isPending}>
+          <Button type="submit" size="lg" className="self-end" disabled={!name.trim() || save.isPending}>
             {save.isPending ? "Saving…" : "Save"}
           </Button>
         )}

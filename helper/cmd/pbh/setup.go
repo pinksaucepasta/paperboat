@@ -318,6 +318,9 @@ var questions = []question{
 	}, func(*settings.File) bool { return true }, shownProxy, asker.proxy}, // never asked, see setProxy
 	{"parts", "What runs here", func(f *settings.File) bool { return f.Get(installation.ServerAddress) == "" }, has(installation.PartsHere), shownParts, asker.parts},
 	{"domain", "Domain", serverIn, has("PAPERBOAT_DOMAIN"), value("PAPERBOAT_DOMAIN"), asker.domain},
+	{"region_name", "Region", serverAndNodeIn, has(installation.RegionName), value(installation.RegionName), asker.regionName},
+	{"region_id", "Region ID", serverAndNodeIn, has(installation.RegionID), value(installation.RegionID), asker.regionID},
+	{"node_id", "Node ID", serverAndNodeIn, has(installation.NodeID), value(installation.NodeID), asker.nodeID},
 	{"dns", "DNS", serverIn, has(installation.DNSProvider), shownDNS, asker.dns},
 	{"email", "Email", serverIn, has("PAPERBOAT_OPERATOR_EMAIL"), value("PAPERBOAT_OPERATOR_EMAIL"), asker.email},
 	{"database", "Database", serverIn, func(f *settings.File) bool {
@@ -336,6 +339,11 @@ var questions = []question{
 func serverIn(file *settings.File) bool {
 	here, err := partsHere(file)
 	return err == nil && slices.Contains(here, installation.Server)
+}
+
+func serverAndNodeIn(file *settings.File) bool {
+	here, err := partsHere(file)
+	return err == nil && slices.Contains(here, installation.Server) && slices.Contains(here, installation.Node)
 }
 
 func has(name string) func(*settings.File) bool {
@@ -437,6 +445,74 @@ func (a asker) domain(_ context.Context, file *settings.File) error {
 		return err
 	}
 	return file.Set("PAPERBOAT_DOMAIN", strings.TrimSpace(answer))
+}
+
+func nodeDomainHint(file *settings.File) string {
+	if domain := strings.TrimSpace(file.Get("PAPERBOAT_DOMAIN")); domain != "" {
+		return domain
+	}
+	if u, err := url.Parse(file.Get(installation.ServerAddress)); err == nil && u.Hostname() != "" {
+		if domain, ok := strings.CutPrefix(u.Hostname(), "api."); ok && domain != "" {
+			return domain
+		}
+	}
+	return "<domain>"
+}
+
+func (a asker) regionName(_ context.Context, file *settings.File) error {
+	answer, err := a.text("What is this region called?", "Where the server is, for example Mumbai.", file.Get(installation.RegionName), func(v string) error {
+		_, err := installation.ValidRegionName(v)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	name, _ := installation.ValidRegionName(answer)
+	return file.Set(installation.RegionName, name)
+}
+
+func (a asker) regionID(_ context.Context, file *settings.File) error {
+	suggestion := ""
+	if name := file.Get(installation.RegionName); name != "" {
+		suggestion = installation.SlugBase(name, installation.RegionPrefixMax)
+	}
+	initial := cmp.Or(file.Get(installation.RegionID), suggestion)
+	tunnel := cmp.Or(strings.TrimSpace(file.Get("PAPERBOAT_TUNNEL_BASE_DOMAIN")), "tunnel."+nodeDomainHint(file))
+	about := fmt.Sprintf("TCP and UDP tunnels: %s.%s. Can't be changed later.", cmp.Or(initial, "mumbai"), tunnel)
+	answer, err := a.text("What is the region's ID?", about, initial, func(v string) error {
+		id := strings.TrimSpace(v)
+		if !installation.ValidNodeID(id) || len(id) > installation.NodeIDMax-2 {
+			return fmt.Errorf("use lowercase letters, digits and dashes, starting with a letter, at most %d characters", installation.NodeIDMax-2)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	id := strings.TrimSpace(answer)
+	if old := file.Get(installation.RegionID); old != "" && old != id {
+		if err := file.Set(installation.NodeID, ""); err != nil {
+			return err
+		}
+	}
+	return file.Set(installation.RegionID, id)
+}
+
+func (a asker) nodeID(_ context.Context, file *settings.File) error {
+	prefix := file.Get(installation.RegionID)
+	suggestion := prefix + "-1"
+	initial := file.Get(installation.NodeID)
+	if !strings.HasPrefix(initial, prefix+"-") {
+		initial = suggestion
+	}
+	about := fmt.Sprintf("This node: %s.%s", suggestion, nodeDomainHint(file))
+	answer, err := a.text("What is this node's ID?", about, initial, func(v string) error {
+		return installation.ValidateFullNodeID(prefix, strings.TrimSpace(v))
+	})
+	if err != nil {
+		return err
+	}
+	return file.Set(installation.NodeID, strings.TrimSpace(answer))
 }
 
 func (a asker) email(_ context.Context, file *settings.File) error {

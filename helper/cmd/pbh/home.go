@@ -371,8 +371,8 @@ func (a asker) settingsMenu(ctx context.Context, dir string, file *settings.File
 			rows = append(rows, selector.Item{ID: homeApply, Title: "Apply the changes", Action: true})
 		}
 		for _, q := range questions {
-			// The domain is in every name and link that was handed out: an installed server keeps it.
-			if q.id != "domain" && (q.here == nil || q.here(file)) {
+			// The domain, region and node ID are fixed once installed.
+			if q.id != "domain" && q.id != "region_name" && q.id != "region_id" && q.id != "node_id" && (q.here == nil || q.here(file)) {
 				rows = append(rows, selector.Item{ID: q.id, Title: q.title, Description: q.shown(file)})
 			}
 		}
@@ -419,7 +419,7 @@ func (a asker) settingsMenu(ctx context.Context, dir string, file *settings.File
 		}
 		for _, q := range questions {
 			// Another answer to where the parts run may need more: whatever is still open is asked too.
-			if q.id == chosen || q.id != "domain" && (q.here == nil || q.here(file)) && q.answered != nil && !q.answered(file) {
+			if q.id == chosen || q.id != "domain" && q.id != "region_name" && q.id != "region_id" && q.id != "node_id" && (q.here == nil || q.here(file)) && q.answered != nil && !q.answered(file) {
 				was := file.Text()
 				if err := q.ask(a, ctx, file); err != nil && !leftWithEsc(err) {
 					return err
@@ -452,7 +452,7 @@ func (a asker) applyHere(ctx context.Context) error {
 }
 
 // askedSettings are the settings the questions of setup own, as names or beginnings of names.
-var askedSettings = []string{installation.PartsHere, "PAPERBOAT_DOMAIN", installation.DNSPrefix, "PAPERBOAT_OPERATOR_EMAIL", databaseSetting, installation.StorageToS3Prefix, installation.Address,
+var askedSettings = []string{installation.PartsHere, "PAPERBOAT_DOMAIN", installation.RegionName, installation.RegionID, installation.NodeID, installation.DNSPrefix, "PAPERBOAT_OPERATOR_EMAIL", databaseSetting, installation.StorageToS3Prefix, installation.Address,
 	installation.DatabaseClients, backupPrefix, "PAPERBOAT_SMTP_", "PAPERBOAT_MAIL_FROM", installation.SupportEmail, installation.HTTPProxy, installation.HTTPSProxy}
 
 // otherSettings are the names in the file that no row shows. Their values may be secrets and are never shown.

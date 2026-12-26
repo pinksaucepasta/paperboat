@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
@@ -62,7 +63,7 @@ func TestAJoinedMachineIsHeldToWhatItRuns(t *testing.T) {
 		t.Fatal(m, err)
 	}
 	server := newMainServer(t, `["node"]`)
-	if _, err := containers.JoinInstallation(t.Context(), dir, containers.Machine{ServerURL: server.url, ControlCA: server.ca}, "pbm_1", "a", "203.0.113.7", "1"); err != nil {
+	if _, err := containers.JoinInstallation(t.Context(), dir, containers.Machine{ServerURL: server.url, ControlCA: server.ca}, "pbm_1", "a", "203.0.113.7", "1", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := joinedMachine(dir, strings.ToUpper(server.url)+"/", []installation.Part{installation.Node}); err != nil {
@@ -74,7 +75,7 @@ func TestAJoinedMachineIsHeldToWhatItRuns(t *testing.T) {
 	}
 	server2 := newMainServer(t, `["server","node"]`)
 	dir2 := t.TempDir()
-	if _, err := containers.JoinInstallation(t.Context(), dir2, containers.Machine{ServerURL: server2.url, ControlCA: server2.ca}, "pbm_1", "a", "203.0.113.7", "1"); err != nil {
+	if _, err := containers.JoinInstallation(t.Context(), dir2, containers.Machine{ServerURL: server2.url, ControlCA: server2.ca}, "pbm_1", "a", "203.0.113.7", "1", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := joinedMachine(dir2, server2.url, []installation.Part{installation.Node}); err == nil {
@@ -100,7 +101,7 @@ func TestAJoinedMachineIsHeldToWhatItRuns(t *testing.T) {
 	}
 
 	dir, page := t.TempDir(), newMainServer(t, `["console","watcher"]`)
-	if _, err := containers.JoinInstallation(t.Context(), dir, containers.Machine{ServerURL: page.url, ControlCA: page.ca}, "pbm_1", "a", "203.0.113.7", "1"); err != nil {
+	if _, err := containers.JoinInstallation(t.Context(), dir, containers.Machine{ServerURL: page.url, ControlCA: page.ca}, "pbm_1", "a", "203.0.113.7", "1", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if m, err := joinedMachine(dir, page.url, []installation.Part{installation.Watcher}); err != nil || len(m.Taking) != 1 || m.Taking[0] != installation.Console {
@@ -186,7 +187,7 @@ func TestRemoveNodeDeletesOnlyNodeFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := newMainServer(t, `["server","node"]`)
-	if _, err := containers.JoinInstallation(t.Context(), dir, containers.Machine{ServerURL: server.url, ControlCA: server.ca}, "pbm_1", "a", "203.0.113.7", "1"); err != nil {
+	if _, err := containers.JoinInstallation(t.Context(), dir, containers.Machine{ServerURL: server.url, ControlCA: server.ca}, "pbm_1", "a", "203.0.113.7", "1", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	config := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
@@ -258,5 +259,46 @@ func TestRemoveNodeDeletesOnlyNodeFiles(t *testing.T) {
 	// A second removal (a second apply) does nothing and does not fail.
 	if err := removeNode(t.Context(), dir, &out); err != nil {
 		t.Fatalf("second removal: %v", err)
+	}
+}
+
+func TestValidateNodePlaceSettingsAndFixedNotice(t *testing.T) {
+	for _, tc := range []struct {
+		text, want string
+	}{
+		{"", "PAPERBOAT_REGION_NAME is missing"},
+		{"PAPERBOAT_REGION_NAME=Mumbai\n", "PAPERBOAT_REGION_ID is missing"},
+		{"PAPERBOAT_REGION_NAME=Mumbai\nPAPERBOAT_REGION_ID=mumbai\n", "PAPERBOAT_NODE_ID is missing"},
+		{"PAPERBOAT_REGION_NAME=Mumbai\nPAPERBOAT_REGION_ID=mumbai\nPAPERBOAT_NODE_ID=other-1\n", "PAPERBOAT_NODE_ID"},
+		{"PAPERBOAT_REGION_NAME=Mumbai\nPAPERBOAT_REGION_ID=mumbai\nPAPERBOAT_NODE_ID=mumbai-1\n", ""},
+	} {
+		file, err := settings.Parse(tc.text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = validateNodePlaceSettings(file, true)
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("%q: got %v, want %q", tc.text, err, tc.want)
+		}
+	}
+
+	dir := t.TempDir()
+	m := &containers.Machine{Node: &containers.NodeSetup{Region: "mumbai", EndpointHost: "mumbai-1.example.test"}}
+	if got := nodePlaceFixedNotice(dir, m, "mumbai", "mumbai-2"); got != "" {
+		t.Fatalf("notice before node is ready: %q", got)
+	}
+	if err := selfhost.Initialize(dir, selfhost.Config{Name: "203.0.113.7", EndpointHost: "mumbai-1.example.test", Listen: "127.0.0.1:7277",
+		TunnelDomain: "tunnel.example.test", RuntimeDomain: "runtime.example.test",
+		Components: []selfhost.Component{{Capability: "relay", TCPPort: 7274, QUICPort: 7274, Region: "mumbai", FailureDomain: "203.0.113.7"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := nodePlaceFixedNotice(dir, m, "mumbai", "mumbai-1"); got != "" {
+		t.Errorf("notice for matching IDs: %q", got)
+	}
+	if got := nodePlaceFixedNotice(dir, m, "mumbai", "mumbai-2"); !strings.Contains(got, "fixed once the node exists") || !strings.Contains(got, "mumbai-1") {
+		t.Errorf("changed node ID notice: %q", got)
+	}
+	if got := nodePlaceFixedNotice(dir, m, "eu", "eu-1"); !strings.Contains(got, "fixed once the node exists") || !strings.Contains(got, "mumbai") {
+		t.Errorf("changed region ID notice: %q", got)
 	}
 }

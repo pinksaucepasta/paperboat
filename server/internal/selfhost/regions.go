@@ -13,6 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // A region is where users see the owner's servers: servers of one region back each other up, and a workspace's pair
@@ -32,7 +34,7 @@ const (
 	// regionLimit bounds the explicit regions of one scope (the implicit ones are bounded by the 256 installations).
 	regionLimit = 64
 	// regionSlugMax bounds a derived slug before its collision suffix.
-	regionSlugMax = 40
+	regionSlugMax = installation.NodeIDMax
 	// defaultRegion is the region pbh enrols with when none is named: reserved so that a derived slug never takes it.
 	defaultRegion = "selfhost"
 )
@@ -182,37 +184,8 @@ func validRegionName(name string) (string, error) {
 }
 
 // regionSlugBase derives a slug from a display name: NFKD, combining marks dropped, lowercase, runs of anything but
-// [a-z0-9] become one '-', trimmed of '-'; a result that is empty or does not start with a letter gets the prefix "r-"
-// (so "123" is "r-123"); cut to 40 characters. The result always satisfies validRegion (for an empty result, "r").
-func regionSlugBase(name string) string {
-	var b strings.Builder
-	dash := false
-	for _, r := range norm.NFKD.String(name) {
-		switch {
-		case r >= 'A' && r <= 'Z':
-			r += 'a' - 'A'
-			fallthrough
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-			dash = false
-		case unicode.Is(unicode.Mn, r):
-			// Combining marks are dropped, not separators: "Ünïcode" is "unicode"; "Lab—West" is "lab-west".
-		default:
-			if !dash && b.Len() > 0 {
-				b.WriteByte('-')
-				dash = true
-			}
-		}
-	}
-	slug := strings.Trim(b.String(), "-")
-	if slug == "" || slug[0] < 'a' || slug[0] > 'z' {
-		slug = "r-" + slug
-	}
-	if len(slug) > regionSlugMax {
-		slug = slug[:regionSlugMax]
-	}
-	return strings.TrimRight(slug, "-")
-}
+// regionSlugBase turns a display name into a lowercase DNS label base capped at regionSlugMax.
+func regionSlugBase(name string) string { return installation.SlugBase(name, regionSlugMax) }
 
 const nodePrefixMax = 24 // leaves 15 characters for the node ID
 

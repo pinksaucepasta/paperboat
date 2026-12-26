@@ -38,10 +38,11 @@ Choose **New installation**. Setup then asks:
 
 1. **What should run on this machine?** Everything, or tick the parts that run next to the server.
 2. **Which domain should Paperboat use?**
-3. **Where is its DNS managed?** Then that company's token, which setup checks.
-4. **What is your email address?** It is the first admin's address and the one certificates are made for.
-5. **How often should the database be backed up?** Then whether to save every change too, for how many days, and where.
-6. **Do you want to add a mail server?** You can skip it.
+3. **What is this region called?** Then **What is the region's ID?** (suggested from the name) and **What is this node's ID?** (suggested as `<region ID>-1`). Asked only when this machine runs the server and a node. They become the region and the node's address, such as `mumbai-1.<domain>`. The region ID and node ID are fixed once the node exists; the region's display name can be changed later in the admin panel.
+4. **Where is its DNS managed?** Then that company's token, which setup checks.
+5. **What is your email address?** It is the first admin's address and the one certificates are made for.
+6. **How often should the database be backed up?** Then whether to save every change too, for how many days, and where.
+7. **Do you want to add a mail server?** You can skip it.
 
 If your shell uses a proxy to reach the internet, setup takes it over. The list at the end shows it as **Internet proxy**, where you
 can change it or take it out.
@@ -88,7 +89,9 @@ EOF
 ```
 
 The token needs **Zone / DNS / Edit** and **Zone / Zone / Read**. The machine's public address is found by itself; to give
-another one, add `PAPERBOAT_ADDRESS`.
+another one, add `PAPERBOAT_ADDRESS`. When this machine runs the server and a node, also set `PAPERBOAT_REGION_NAME`
+(such as `Mumbai`), `PAPERBOAT_REGION_ID` (such as `mumbai`) and `PAPERBOAT_NODE_ID` (such as `mumbai-1`): `pbh apply`
+refuses a missing one instead of inventing a region or ID. The region ID and node ID are fixed once the node exists.
 
 **3.** Check the file. This downloads the images and reads your DNS records, but sets nothing up:
 

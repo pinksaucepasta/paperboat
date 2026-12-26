@@ -378,6 +378,9 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 			t.Fatalf("%s: %d %s", path, listed.Code, listed.Body.String())
 		}
 	}
+	if rejected := request("PATCH", "/v1/admin/selfhost/servers/srv_"+nodeID, `{"id":"other-id"}`, true); rejected.Code != 400 {
+		t.Fatalf("changing a node's ID was not rejected: %d %s", rejected.Code, rejected.Body.String())
+	}
 	if listed := request("GET", "/v1/admin/nodes", "", false); listed.Code != 200 || !strings.Contains(listed.Body.String(), nodeID) || strings.Contains(listed.Body.String(), "credential") {
 		t.Fatal("node list", listed.Code, listed.Body.String())
 	}
