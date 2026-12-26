@@ -110,7 +110,7 @@ export function InstallationMachines() {
             { header: "Disk", className: "w-16 tabular-nums", cell: (m) => fullestDisk(m.disks) },
             {
               header: "Version",
-              className: "hidden w-32 sm:table-cell xl:w-[12%]",
+              className: "hidden w-32 sm:table-cell xl:w-[13%]",
               cell: (m) => (
                 <span className="block truncate font-mono text-code" title={m.version}>
                   {m.version}
