@@ -73,7 +73,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
         columns={[
           {
             header: "Time",
-            className: "w-28 sm:w-36",
+            className: "w-32 sm:w-36",
             cellClassName: "whitespace-nowrap text-muted-foreground tabular-nums",
             bar: "w-24",
             info,
@@ -111,7 +111,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
                 </button>
                 <Target target={event.target} />
                 {place.personal && actor(event) && actor(event) !== "Paperboat" && (
-                  <span className="shrink-0 text-muted-foreground">by {actor(event)}</span>
+                  <span className="shrink-0 text-muted-foreground max-sm:hidden">by {actor(event)}</span>
                 )}
                 {event.result === "denied" && (
                   <>
@@ -119,7 +119,10 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
                       Denied
                     </Badge>
                     {event.reason && (
-                      <span className="min-w-0 truncate text-muted-foreground" title={reasonText(event.reason)}>
+                      <span
+                        className="min-w-0 truncate text-muted-foreground max-sm:hidden"
+                        title={reasonText(event.reason)}
+                      >
                         {reasonText(event.reason)}
                       </span>
                     )}
