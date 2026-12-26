@@ -186,14 +186,32 @@ test("every setup says how to connect, cites its docs, and ChatGPT has no local 
     expect(
       setup.steps.some((step) => step.copy?.code.includes(["jetbrains", "trae"].includes(setup.id) ? '"pb"' : url)),
     ).toBe(true)
-    expect(setup.docs.startsWith("https://")).toBe(true)
+    if (setup.id === "other") expect(setup.docs).toBeUndefined()
+    else expect(setup.docs?.startsWith("https://")).toBe(true)
   }
   expect(all.find((setup) => setup.id === "other")!.note).toContain("only what the agent needs")
-  // The dialog is read while doing: one short line per step.
-  for (const { steps, note = "", localNote = "" } of all) {
-    for (const line of [...steps.map((step) => step.text), note, localNote]) expect(line.length).toBeLessThanOrEqual(90)
+  // The dialog is read while doing: one short line per step, on Unix, Windows, and when unknown.
+  for (const variant of [all, setups(url, { windows: false }), setups(url, { windows: true })]) {
+    for (const { steps, note = "", localNote = "" } of variant) {
+      for (const line of [...steps.map((step) => step.text), note, localNote]) expect(line.length).toBeLessThanOrEqual(90)
+    }
   }
   expect(all.find((setup) => setup.id === "chatgpt")?.local).toBeUndefined()
+  expect(all.find((setup) => setup.id === "chatgpt")?.note).toBeUndefined()
+  expect(all.find((setup) => setup.id === "chatgpt")?.steps.map((step) => step.text)).toEqual([
+    "Open Plugins, press + and choose Add custom MCP server.",
+    "Paste the address and choose OAuth.",
+    'Tick "I understand and want to continue", then click Create as a plugin.',
+    "Install the plugin.",
+  ])
+  expect(all.find((setup) => setup.id === "claude-desktop")?.steps[0].text).toContain("Customize (or Plugins)")
+  expect(all.find((setup) => setup.id === "claude-desktop")?.note).toBe("On Team and Enterprise, an owner adds it first.")
+  expect(all.find((setup) => setup.id === "antigravity")?.note).toBeUndefined()
+  expect(all.find((setup) => setup.id === "antigravity")?.steps.map((step) => step.text)).toEqual([
+    "Add this to ~/.gemini/config/mcp_config.json.",
+    "Open Plugins, Installed, MCP Servers and click Authenticate.",
+    "Sign in in the browser, then paste the code it gives you.",
+  ])
   expect(all.find((setup) => setup.id === "claude-code")?.steps[0].copy?.code).toBe(
     `claude mcp add --transport http paperboat ${url}`,
   )
@@ -210,9 +228,35 @@ test("every setup says how to connect, cites its docs, and ChatGPT has no local 
   ])
   expect(all.find((setup) => setup.id === "cursor")?.note).toContain("Formerly Cursor")
   expect(all.find((setup) => setup.id === "devin-desktop")?.steps[0].text).toContain("~/.config/devin/mcp_config.json")
-  expect(JSON.parse(all.find((setup) => setup.id === "opencode")!.steps[0].copy!.code)).toEqual({
-    mcp: { paperboat: { type: "remote", url } },
+  expect(all.find((setup) => setup.id === "devin-desktop")?.steps[0].text).toContain("%APPDATA%\\devin\\mcp_config.json")
+  expect(all.find((setup) => setup.id === "zed")?.steps[0].text).toContain("~/.config/zed/settings.json")
+  expect(all.find((setup) => setup.id === "zed")?.steps[0].text).toContain("%APPDATA%\\Zed\\settings.json")
+  expect(all.find((setup) => setup.id === "goose")?.steps[0].text).toContain("~/.config/goose/config.yaml")
+  expect(all.find((setup) => setup.id === "goose")?.note).toContain("%APPDATA%\\Block\\goose\\config\\config.yaml")
+  expect(all.find((setup) => setup.id === "cline")?.steps[0].text).toContain(
+    "~/.cline/data/settings/cline_mcp_settings.json",
+  )
+  const win = setups(url, { windows: true })
+  expect(win.find((setup) => setup.id === "devin-desktop")?.steps[0].text).toBe(
+    "Add this to %APPDATA%\\devin\\mcp_config.json.",
+  )
+  expect(win.find((setup) => setup.id === "zed")?.steps[0].text).toBe("Add this to %APPDATA%\\Zed\\settings.json.")
+  expect(win.find((setup) => setup.id === "goose")?.steps[0].text).toBe(
+    "Add this under extensions in %APPDATA%\\Block\\goose\\config\\config.yaml.",
+  )
+  expect(win.find((setup) => setup.id === "goose")?.note).toBe("It asks you to sign in.")
+  expect(all.find((setup) => setup.id === "junie")?.note).toBe("Then run /mcp authorize paperboat.")
+  expect(all.find((setup) => setup.id === "droid")?.note).toBe("Then run droid mcp auth (or /mcp).")
+  expect(JSON.parse(all.find((setup) => setup.id === "lm-studio")!.steps[0].copy!.code)).toEqual({
+    mcpServers: { paperboat: { url } },
   })
+  expect(all.find((setup) => setup.id === "lm-studio")?.note).toBe("It opens the browser to sign in.")
+  expect(all.find((setup) => setup.id === "opencode")?.steps.map((step) => step.copy?.code)).toEqual([
+    `opencode mcp add paperboat --global --url ${url}`,
+    undefined,
+  ])
+  expect(all.find((setup) => setup.id === "opencode")?.steps[1].text).toContain("/mcps")
+  expect(all.find((setup) => setup.id === "opencode")?.note).toBeUndefined()
 })
 
 const real = globalThis.fetch

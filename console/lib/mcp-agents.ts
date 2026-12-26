@@ -283,10 +283,10 @@ export type Setup = {
   /** `pb mcp install <client>`: the local option; absent for clients set up only in their own settings. */
   local?: string
   localNote?: string
-  /** What the person must know first, such as the plan it needs. */
+  /** What the person must know first, such as a command to finish signing in. */
   note?: string
-  /** The vendor's documentation. */
-  docs: string
+  /** The vendor's documentation, when it has a useful page for this. */
+  docs?: string
 }
 
 const signsIn = "It asks you to sign in."
@@ -296,8 +296,10 @@ const token = "Use an API token with only what it needs."
  * One setup per client for the hosted address `url`. Every client `pb mcp install` knows is here under the same id
  * (mcpAgents in cli/cmd/pb/mcp_install.go), then the ones with settings pb can't write.
  */
-export function setups(url: string): Setup[] {
+export function setups(url: string, { windows }: { windows?: boolean } = {}): Setup[] {
   const json = (value: unknown) => JSON.stringify(value, null, 2)
+  const fileAt = (unix: string, win: string) =>
+    windows === true ? win : windows === false ? unix : `${unix} (${win} on Windows)`
   /** A client that reads its servers from a file: `entry` under `keys` in `file`. */
   const inFile = (
     id: string,
@@ -341,12 +343,12 @@ export function setups(url: string): Setup[] {
       id: "claude-desktop",
       title: "Claude Desktop",
       steps: [
-        { text: "Open Customize, then Connectors. Choose Add, then Add custom connector." },
+        { text: "Open Customize (or Plugins), then Connectors. Choose Add, then Add custom connector." },
         { text: "Paste the address, choose OAuth and sign in.", copy: address },
       ],
       local: "pb mcp install claude-desktop",
       note: "On Team and Enterprise, an owner adds it first.",
-      docs: "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
+      docs: "https://claude.com/docs/connectors/getting-started",
     },
     {
       id: "chatgpt",
@@ -354,9 +356,9 @@ export function setups(url: string): Setup[] {
       steps: [
         { text: "Open Plugins, press + and choose Add custom MCP server." },
         { text: "Paste the address and choose OAuth.", copy: address },
-        { text: "Create the plugin and install it." },
+        { text: 'Tick "I understand and want to continue", then click Create as a plugin.' },
+        { text: "Install the plugin." },
       ],
-      note: "Needs a Business, Enterprise or Edu plan.",
       docs: "https://help.openai.com/en/articles/12584461-developer-mode-and-full-mcp-apps-in-chatgpt",
     },
     {
@@ -392,28 +394,51 @@ export function setups(url: string): Setup[] {
       "https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers",
       { type: "http", url, tools: ["*"] },
     ),
-    inFile("antigravity", "Antigravity", "~/.gemini/config/mcp_config.json", "https://antigravity.google/docs/mcp", {
-      serverUrl: url,
-    }),
+    {
+      id: "antigravity",
+      title: "Antigravity",
+      steps: [
+        {
+          text: "Add this to ~/.gemini/config/mcp_config.json.",
+          copy: { label: "Settings", code: json({ mcpServers: { paperboat: { serverUrl: url } } }) },
+        },
+        { text: "Open Plugins, Installed, MCP Servers and click Authenticate." },
+        { text: "Sign in in the browser, then paste the code it gives you." },
+      ],
+      local: "pb mcp install antigravity",
+      docs: "https://antigravity.google/docs/mcp",
+    },
     inFile("gemini-cli", "Gemini CLI", "~/.gemini/settings.json", "https://geminicli.com/docs/tools/mcp-server.md", {
       httpUrl: url,
     }),
     inFile(
       "devin-desktop",
       "Devin Desktop",
-      "~/.config/devin/mcp_config.json",
-      "https://docs.devin.ai/desktop/devin-local/customizations.md",
+      fileAt("~/.config/devin/mcp_config.json", "%APPDATA%\\devin\\mcp_config.json"),
+      "https://docs.devin.ai/cli/extensibility/mcp/configuration.md",
       { url, transport: "http" },
     ),
-    inFile("zed", "Zed", "Zed’s settings.json", "https://zed.dev/docs/ai/mcp", { url }, { keys: ["context_servers"] }),
     inFile(
-      "opencode",
-      "OpenCode",
-      "~/.config/opencode/opencode.json",
-      "https://opencode.ai/docs/mcp-servers/",
-      { type: "remote", url },
-      { keys: ["mcp"] },
+      "zed",
+      "Zed",
+      fileAt("~/.config/zed/settings.json", "%APPDATA%\\Zed\\settings.json"),
+      "https://zed.dev/docs/ai/mcp",
+      { url },
+      { keys: ["context_servers"] },
     ),
+    {
+      id: "opencode",
+      title: "OpenCode",
+      steps: [
+        {
+          text: "Add it.",
+          copy: { label: "Command", code: `opencode mcp add paperboat --global --url ${url}` },
+        },
+        { text: "Run /mcps in OpenCode, select paperboat and sign in." },
+      ],
+      local: "pb mcp install opencode",
+      docs: "https://opencode.ai/docs/mcp-servers/",
+    },
     inFile(
       "kilo",
       "Kilo Code",
@@ -423,10 +448,13 @@ export function setups(url: string): Setup[] {
       { keys: ["mcp"] },
     ),
     {
-      ...inFile("cline", "Cline", "Cline’s MCP settings", "https://docs.cline.bot/mcp/mcp-overview.md", {
-        type: "streamableHttp",
-        url,
-      }),
+      ...inFile(
+        "cline",
+        "Cline",
+        "~/.cline/data/settings/cline_mcp_settings.json, or Cline’s MCP settings",
+        "https://docs.cline.bot/mcp/mcp-overview.md",
+        { type: "streamableHttp", url },
+      ),
       localNote: "For Cline CLI. In an editor, add pb mcp in Cline’s MCP Servers panel.",
     },
     inFile("kiro", "Kiro", "~/.kiro/settings/mcp.json", "https://kiro.dev/docs/mcp/configuration/"),
@@ -435,13 +463,17 @@ export function setups(url: string): Setup[] {
       "Junie",
       "~/.junie/mcp/mcp.json",
       "https://junie.jetbrains.com/docs/junie-cli-mcp-configuration.html",
+      undefined,
+      { note: "Then run /mcp authorize paperboat." },
     ),
     {
       id: "goose",
       title: "Goose",
       steps: [
         {
-          text: "Add this under extensions in Goose’s config.yaml.",
+          text: `Add this under extensions in ${
+            windows === true ? "%APPDATA%\\Block\\goose\\config\\config.yaml" : "~/.config/goose/config.yaml"
+          }.`,
           copy: {
             label: "Settings",
             code: `  paperboat:\n    name: Paperboat\n    enabled: true\n    type: streamable_http\n    uri: ${url}\n    timeout: 300`,
@@ -449,7 +481,7 @@ export function setups(url: string): Setup[] {
         },
       ],
       local: "pb mcp install goose",
-      note: signsIn,
+      note: windows === undefined ? `On Windows: %APPDATA%\\Block\\goose\\config\\config.yaml. ${signsIn}` : signsIn,
       docs: "https://goose-docs.ai/docs/getting-started/using-extensions",
     },
     inFile(
@@ -461,10 +493,14 @@ export function setups(url: string): Setup[] {
       { keys: ["amp.mcpServers"] },
     ),
     inFile("warp", "Warp", "~/.warp/.mcp.json", "https://docs.warp.dev/agents/capabilities/mcp.md"),
-    inFile("droid", "Factory Droid", "~/.factory/mcp.json", "https://docs.factory.com/harness/mcp.md", {
-      type: "http",
-      url,
-    }),
+    inFile(
+      "droid",
+      "Factory Droid",
+      "~/.factory/mcp.json",
+      "https://docs.factory.com/harness/mcp.md",
+      { type: "http", url },
+      { note: "Then run droid mcp auth (or /mcp)." },
+    ),
     {
       id: "grok",
       title: "Grok Build CLI",
@@ -502,9 +538,14 @@ export function setups(url: string): Setup[] {
       { type: "http", ...bearer },
       { note: token },
     ),
-    inFile("lm-studio", "LM Studio", "~/.lmstudio/mcp.json", "https://lmstudio.ai/docs/app/mcp", bearer, {
-      note: token,
-    }),
+    inFile(
+      "lm-studio",
+      "LM Studio",
+      "~/.lmstudio/mcp.json",
+      "https://lmstudio.ai/docs/integrations/mcp-remote.md",
+      undefined,
+      { note: "It opens the browser to sign in." },
+    ),
     inFile(
       "visual-studio",
       "Visual Studio",
@@ -544,7 +585,6 @@ export function setups(url: string): Setup[] {
       note: "No browser? Send an API token as Bearer, with only what the agent needs.",
       local: "pb mcp",
       localNote: "Add this as its command.",
-      docs: "https://modelcontextprotocol.io/clients",
     },
   ]
 }
