@@ -312,16 +312,16 @@ function TemporaryHostnames({ tunnel, over }: { tunnel: Tunnel; over: boolean })
 /** Why the plan paused it, and the ways to run it again. */
 function PlanPauseNotice({ tunnel }: { tunnel: Tunnel }) {
   if (!tunnel.paused_by_plan) return null
-  const port = isPort(tunnel) && tunnel.access_mode === "public"
+  // Free has room for web tunnels, not for public TCP and UDP ports (shared/tunnelv1 RunsOnFree).
+  const web = !tunnel.protocols?.some((protocol) => protocol === "tcp" || protocol === "udp")
   return (
     <div className="flex items-center gap-3 rounded-lg bg-surface p-4 text-sm">
       <PauseIcon weight="fill" className="size-4 shrink-0 self-start text-muted-foreground" />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <p className="font-medium">Paused: over the Free plan’s limit</p>
         <p className="text-muted-foreground">
-          {port
-            ? "Free has no public TCP and UDP tunnels. It starts again by itself when you upgrade."
-            : "It starts again by itself when you upgrade. To run it on Free, pause another tunnel and resume this one."}
+          It starts again by itself when you upgrade.
+          {web && " To run it on Free, pause another tunnel and resume this one."}
         </p>
       </div>
       <Button nativeButton={false} render={<a href={tunnel.upgrade_url || "/billing"} />}>

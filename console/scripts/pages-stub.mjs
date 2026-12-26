@@ -1899,6 +1899,9 @@ export const server = createServer((request, response) => {
     const selfhosted = request.headers.cookie?.includes("pb-stub=selfhost")
     const mail = !request.headers.cookie?.includes("pb-stub=selfhost-nomail")
     const send = (status, body, headers = {}) => {
+      // A server without plans pauses nothing for one.
+      if (selfhosted && Array.isArray(body?.data?.items))
+        body.data.items = body.data.items.map((row) => (row.paused_by_plan ? { ...row, paused_by_plan: false } : row))
       response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers })
       // The billing role exists only where plans are sold.
       const text = JSON.stringify(body)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/spf13/cobra"
 )
 
@@ -51,13 +52,17 @@ func writeTunnelTable(writer io.Writer, items []api.Tunnel, withID bool) error {
 	if err := table.Flush(); err != nil {
 		return err
 	}
+	upgrade, choose := "", ""
 	for _, item := range items {
 		if item.PausedByPlan && item.UpgradeURL != "" {
-			_, err := fmt.Fprintf(writer, "\nTunnels over the Free plan's limit start again by themselves when you upgrade: %s\nTo choose which ones run on Free, pause one and resume another.\n", item.UpgradeURL)
-			return err
+			upgrade = "\nTunnels over the Free plan's limit start again by themselves when you upgrade: " + item.UpgradeURL + "\n"
+			if tunnelv1.RunsOnFree(item.Protocols) {
+				choose = "To choose which web tunnels run on Free, pause one and resume another.\n"
+			}
 		}
 	}
-	return nil
+	_, err := io.WriteString(writer, upgrade+choose)
+	return err
 }
 
 // pausedByPlan is what every screen says about a tunnel its workspace's plan paused.

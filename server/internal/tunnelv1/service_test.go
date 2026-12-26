@@ -41,6 +41,7 @@ type fakeTunnelRepository struct {
 	addressSelfHost  bool
 	addressErr       error
 	addressChanges   map[string]tunnelshared.AddressChange
+	targets          map[string]RouteTarget
 	stateResult      MutationRecord
 	facts            HealthFacts
 	factsErr         error
@@ -127,7 +128,7 @@ func (f *fakeTunnelRepository) MakeLasting(context.Context, LastingRecord) (Muta
 func (f *fakeTunnelRepository) SettleLasting(context.Context, time.Time) error { return nil }
 
 func (f *fakeTunnelRepository) ViewFacts(context.Context, []string, []string) (ViewFacts, error) {
-	return ViewFacts{AddressChanges: f.addressChanges}, nil
+	return ViewFacts{AddressChanges: f.addressChanges, Targets: f.targets}, nil
 }
 
 func (f *fakeTunnelRepository) CheckAddress(_ context.Context, _, _, label string) (AddressCheck, error) {
@@ -313,6 +314,24 @@ func TestStatusProjectsExpiryWithoutChangingDesiredIdentity(t *testing.T) {
 	}
 	if repository.tunnel.DesiredState != DesiredActive || repository.tunnel.StableEndpointID != "endpoint_11111111-1111-4111-8111-111111111111" {
 		t.Fatal("status projection changed durable desired identity")
+	}
+}
+
+// Pausing another tunnel makes room for a web tunnel on Free, never for one with a TCP or UDP port, whatever its first route is.
+func TestStatusOffersFreeOnlyToAWebTunnelItsPlanPaused(t *testing.T) {
+	for _, c := range []struct {
+		protocols []string
+		offered   bool
+	}{{[]string{"http", "tls"}, true}, {[]string{"tcp_private"}, true}, {[]string{"tcp"}, false}, {[]string{"http", "udp"}, false}} {
+		repository := &fakeTunnelRepository{targets: map[string]RouteTarget{"tun_1": {Protocols: c.protocols}},
+			tunnel: dbsqlc.Tunnel{ID: "tun_1", AccountID: "acct_1", DesiredState: DesiredPaused, PausedByPlan: true, AccessMode: AccessPublic, SummaryCode: "paused", Generation: 1}}
+		status, err := testService(t, repository, sequentialID()).Status(context.Background(), testRequest(false), "tun_1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status.Summary != "Paused: over the Free plan's limit." || !strings.Contains(status.RepairAction, "when you upgrade") || strings.Contains(status.RepairAction, "pause another") != c.offered {
+			t.Errorf("%v: %s %s", c.protocols, status.Summary, status.RepairAction)
+		}
 	}
 }
 

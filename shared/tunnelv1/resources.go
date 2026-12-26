@@ -5,6 +5,7 @@
 package tunnelv1
 
 import (
+	"slices"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
@@ -66,6 +67,12 @@ type Tunnel struct {
 	// Lease is set while the tunnel is temporary: it ends with its lease. Domains then lists its custom domains.
 	Lease   *Lease   `json:"lease,omitempty"`
 	Domains []Domain `json:"domains,omitempty"`
+}
+
+// RunsOnFree says that a tunnel its plan paused can run on the Free plan in another's place, by the Protocols of all its
+// routes: Free has room for web tunnels, not for public TCP and UDP ports.
+func RunsOnFree(protocols []string) bool {
+	return !slices.Contains(protocols, "tcp") && !slices.Contains(protocols, "udp")
 }
 
 // Region is a region of Paperboat's edges or of the workspace's own. Online: an edge of it serves now.

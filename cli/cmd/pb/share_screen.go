@@ -56,7 +56,7 @@ func shareLinkOf(tunnel api.Tunnel, machineID string) shareLink {
 }
 
 func tunnelShareLink(tunnel api.Tunnel) shareLink {
-	return shareLink{id: tunnel.ID, name: tunnel.Name, url: tunnel.StableEndpoint, access: tunnel.AccessMode, effective: tunnel.EffectiveAccess, rules: tunnel.OpenToAccessRules, state: tunnel.DesiredState, deadline: tunnel.ExpiresAt}
+	return shareLink{byPlan: tunnel.PausedByPlan, id: tunnel.ID, name: tunnel.Name, url: tunnel.StableEndpoint, access: tunnel.AccessMode, effective: tunnel.EffectiveAccess, rules: tunnel.OpenToAccessRules, state: tunnel.DesiredState, deadline: tunnel.ExpiresAt}
 }
 
 // accessLabel says who can open a link, in the words used on every screen.

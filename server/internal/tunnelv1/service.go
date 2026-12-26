@@ -567,7 +567,15 @@ func (s *Service) Status(ctx context.Context, request tunnelapi.RequestContext, 
 		return HealthView{}, err
 	}
 	now := s.now().UTC()
-	view := projectHealth(tunnel, request.CorrelationID, now)
+	var protocols []string
+	if tunnel.PausedByPlan {
+		found, err := s.repository.ViewFacts(ctx, []string{tunnel.AccountID}, []string{tunnel.ID})
+		if err != nil {
+			return HealthView{}, err
+		}
+		protocols = found.Targets[tunnel.ID].Protocols
+	}
+	view := projectHealth(tunnel, protocols, request.CorrelationID, now)
 	facts, err := s.repository.HealthFacts(ctx, request.Actor.AccountID, tunnelID, now)
 	if err != nil {
 		return HealthView{}, err
@@ -675,7 +683,8 @@ func tunnelView(row dbsqlc.Tunnel) TunnelView {
 	return view
 }
 
-func projectHealth(tunnel dbsqlc.Tunnel, correlationID string, now time.Time) HealthView {
+// projectHealth describes the tunnel; protocols are its routes', needed only for one its plan paused.
+func projectHealth(tunnel dbsqlc.Tunnel, protocols []string, correlationID string, now time.Time) HealthView {
 	if correlationID == "" {
 		correlationID = "cor_unknown"
 	}
@@ -723,7 +732,10 @@ func projectHealth(tunnel dbsqlc.Tunnel, correlationID string, now time.Time) He
 		repairAction = "Resume the tunnel when it should accept new traffic."
 		if tunnel.PausedByPlan {
 			summary = "Paused: over the Free plan's limit."
-			repairAction = "It starts again by itself when you upgrade. To run it on Free, pause another tunnel and resume this one."
+			repairAction = "It starts again by itself when you upgrade."
+			if tunnelshared.RunsOnFree(protocols) {
+				repairAction += " To run it on Free, pause another tunnel and resume this one."
+			}
 		}
 		dimensions.Edge = HealthDimension{Status: "degraded", Code: "traffic_paused"}
 		dimensions.Route = HealthDimension{Status: "degraded", Code: "route_paused"}

@@ -74,7 +74,7 @@ RETURNING *;
 -- name: MakeTunnelLastingV1 :one
 UPDATE tunnels
 SET name = CASE WHEN sqlc.arg(name)::text = '' THEN name ELSE sqlc.arg(name)::text END, expires_at = NULL,
-    summary_code = 'pending', summary_transitioned_at = sqlc.arg(now), generation = generation + 1, updated_at = sqlc.arg(now)
+    summary_code = CASE WHEN desired_state = 'paused' THEN 'paused' ELSE 'pending' END, summary_transitioned_at = sqlc.arg(now), generation = generation + 1, updated_at = sqlc.arg(now)
 WHERE id = sqlc.arg(id) AND desired_state <> 'deleted'
 RETURNING *;
 

@@ -265,14 +265,19 @@ func (m temporaryConsoleModel) panelsContent() string {
 
 	return temporaryConsoleText(b.String())
 }
+
+// state says how the tunnel is doing. Nothing but the plan pauses a temporary one.
+func (m temporaryConsoleModel) state() string {
+	if m.lease.State == "paused" {
+		return pausedByPlan
+	}
+	return m.lease.State
+}
+
 func (m temporaryConsoleModel) content() string {
 	ui := preferences.FromContext(m.ctx).TUI
-	state := m.lease.State
-	if state == "paused" { // nothing else pauses a temporary tunnel
-		state = pausedByPlan
-	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "\n  PAPERBOAT TUNNEL\n\n  %s\n\n  Status            %s\n", m.lease.Endpoint, state)
+	fmt.Fprintf(&b, "\n  PAPERBOAT TUNNEL\n\n  %s\n\n  Status            %s\n", m.lease.Endpoint, m.state())
 	b.WriteString(m.panelsContent())
 	b.WriteByte('\n')
 	if m.browserGate != "" {
@@ -337,7 +342,7 @@ func (m temporaryConsoleModel) bindings() (open, background, tunnel, stop, leave
 }
 
 func (m temporaryConsoleModel) frame() ([]string, []string) {
-	header := []string{"PAPERBOAT TUNNEL", m.lease.Endpoint, "Status  " + m.lease.State}
+	header := []string{"PAPERBOAT TUNNEL", m.lease.Endpoint, "Status  " + m.state()}
 	footer := []string{}
 	if m.browserGate != "" {
 		footer = append(footer, m.browserGate)

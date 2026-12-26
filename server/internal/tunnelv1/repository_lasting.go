@@ -161,7 +161,11 @@ func makeLastingTx(ctx context.Context, tx *db.Tx, input LastingRecord, now time
 		map[string]any{"generation": tunnel.Generation, "desired_state": tunnel.DesiredState, "permanent": true}); err != nil {
 		return MutationRecord{}, err
 	}
-	operation, err = advanceOperation(ctx, queries, operation.ID, tunnel.ID, "connecting", 40, now)
+	if tunnel.DesiredState == DesiredPaused { // no edge serves it, so nothing is left to wait for
+		operation, err = completeOperation(ctx, queries, operation.ID, tunnel.ID, "ready", "changed", now)
+	} else {
+		operation, err = advanceOperation(ctx, queries, operation.ID, tunnel.ID, "connecting", 40, now)
+	}
 	return MutationRecord{Tunnel: tunnel, Operation: operation, Changed: true}, err
 }
 

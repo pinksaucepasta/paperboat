@@ -306,6 +306,9 @@ func TestOwnServersAndOverridesKeepTunnelsRunningPostgres(t *testing.T) {
 		w.endPro()
 		w.fit()
 		w.want("overrides", joined(w.web[:4]), 3, 0)
+		if got := w.mails("tunnels-paused:"); got != "1" {
+			t.Fatalf("%s mails when Pro ended, want 1", got)
+		}
 		// More room lets the oldest that wait run again; its end pauses them.
 		w.exec(`UPDATE paperboat.billing_workspace_grants SET amount=6 WHERE id=$1`, "publications_"+w.x)
 		w.fit()
@@ -313,6 +316,16 @@ func TestOwnServersAndOverridesKeepTunnelsRunningPostgres(t *testing.T) {
 		w.exec(`UPDATE paperboat.billing_workspace_grants SET revoked_at=now(),revoked_by='test' WHERE workspace_id='personal:'||$1`, w.user)
 		w.fit()
 		w.want("overrides ended", w.web[:2], 5, 0)
+		if got := w.mails("tunnels-paused:"); got != "2" {
+			t.Fatalf("%s mails after a second pause, want 2", got)
+		}
+		// The server that paused them stopped before it could tell: the next one does, once.
+		w.exec(`UPDATE paperboat.billing_workspaces SET tunnel_basis_next=tunnel_basis,tunnels_paused_at=now() WHERE user_id=$1`, w.user)
+		w.fit()
+		w.fit()
+		if got := w.mails("tunnels-paused:"); got != "3" {
+			t.Fatalf("%s mails after a server took over, want 3", got)
+		}
 	})
 }
 
@@ -340,4 +353,107 @@ func TestTemporaryTunnelPausedByItsPlanPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.want("chosen", []string{id}, 0, 1)
+}
+
+// Made permanent while paused, it stays paused for the same reason, and nothing is left to wait for.
+func TestPlanPausedTemporaryTunnelMadePermanentPostgres(t *testing.T) {
+	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 1 })
+	w := newProWorkspace(t, 1, 0)
+	id := "fit_perm_" + w.x
+	testutil.LeasedTunnel{ID: id, Host: testutil.EndpointLabel(id) + ".tunnels.example.test", Account: w.user, Machine: w.machine, Expires: time.Now().Add(time.Hour)}.Insert(t, w.store.SQL())
+	w.endPro()
+	w.fit()
+	w.want("Pro ended", w.web, 1, 0)
+	made, err := w.tunnels.MakeLasting(t.Context(), tunnelv1.LastingRecord{OperationID: "op_" + id, AuditEventID: "aud_" + id, TunnelID: id, Name: "kept", IdempotencyKey: id,
+		RequestHash: sha256.Sum256([]byte(id)), Account: w.user, ActorID: w.user, AuditActorID: w.user, ActorType: "user", CorrelationID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if made.Operation.State != "succeeded" || made.Tunnel.SummaryCode != "paused" || !made.Tunnel.PausedByPlan {
+		t.Fatalf("operation %s, summary %s, by plan %v", made.Operation.State, made.Tunnel.SummaryCode, made.Tunnel.PausedByPlan)
+	}
+	w.want("permanent", w.web, 1, 0)
+}
+
+// A workspace nobody looked at while it was on Pro has to fit Free all the same.
+func TestTunnelsPauseWhenTheEndOfProWasNotSeenPostgres(t *testing.T) {
+	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 1 })
+	w := newProWorkspace(t, 2, 1)
+	w.endPro()
+	w.exec(`UPDATE paperboat.billing_workspaces SET tunnel_basis=NULL WHERE user_id=$1`, w.user)
+	w.fit()
+	w.want("first look", w.web[:1], 2, 0)
+}
+
+// A tunnel that ended starts no more, takes no place and is not counted; given a new end on Pro, it runs again.
+func TestEndedTunnelPausedByItsPlanStaysEndedPostgres(t *testing.T) {
+	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 1 })
+	w := newProWorkspace(t, 4, 0)
+	w.endPro()
+	w.fit()
+	w.want("Pro ended", w.web[:1], 3, 0)
+	w.exec(`UPDATE paperboat.tunnels SET expires_at=now()-interval '1 second' WHERE id=$1`, w.web[1])
+	w.exec(`INSERT INTO paperboat.billing_workspace_grants(id,workspace_id,kind,amount,reason,created_by) VALUES('ended_'||$1,'personal:'||$2,'publications',2,'test','test')`, w.x, w.user)
+	w.fit()
+	w.want("one more place", joined(w.web[:1], w.web[2:3]), 2, 0)
+	if got := w.notices("tunnels-paused:"); !strings.HasPrefix(got, "1 tunnel is paused ") {
+		t.Fatalf("counts an ended tunnel: %q", got)
+	}
+	w.exec(`UPDATE paperboat.billing_workspace_grants SET revoked_at=now(),revoked_by='test' WHERE workspace_id='personal:'||$1`, w.user)
+	w.pay()
+	w.fit()
+	w.want("paid", joined(w.web[:1], w.web[2:]), 1, 0)
+	w.exec(`UPDATE paperboat.tunnels SET expires_at=NULL WHERE id=$1`, w.web[1])
+	w.fit()
+	w.want("extended", w.web, 0, 0)
+}
+
+// Tunnels of a machine that is offline do not count, so others may run meanwhile. When it is back, the oldest go first again.
+func TestTunnelsFitAgainWhenAMachineIsBackPostgres(t *testing.T) {
+	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 2 })
+	w := newProWorkspace(t, 4, 0)
+	w.endPro()
+	w.exec(`UPDATE paperboat.user_machines SET online=false WHERE id=$1`, w.machine)
+	w.fit()
+	w.want("Pro ended while it was offline", w.web[:2], 2, 0)
+	for _, id := range w.web[2:] {
+		if err := w.person(id, tunnelv1.DesiredActive); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.fit()
+	w.want("offline", w.web, 0, 0)
+	w.exec(`UPDATE paperboat.user_machines SET online=true WHERE id=$1`, w.machine)
+	w.fit()
+	w.want("back", w.web[:2], 2, 0)
+}
+
+// A payment that lands while the warning waits for the tunnels' lock takes the warning back.
+func TestNoWarningWhenTheEndOfProIsCalledOffPostgres(t *testing.T) {
+	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 1 })
+	w := newProWorkspace(t, 2, 0)
+	w.exec(`UPDATE paperboat.billing_workspaces SET cancel_at_period_end=true,period_end=now()+interval '1 day' WHERE user_id=$1`, w.user)
+	done := make(chan error, 1)
+	if err := w.store.InReadCommittedTx(t.Context(), func(ctx context.Context, tx *db.Tx) error {
+		if _, _, err := planlimits.LockTunnelLimitsTx(ctx, tx, w.user); err != nil {
+			return err
+		}
+		go func() { done <- w.service.FitTunnels(context.Background()) }()
+		for deadline := time.Now().Add(20 * time.Second); w.text(`SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted
+ AND (classid::bigint<<32)|objid::bigint=hashtextextended('personal:'||$1||'/publications',7311)`, w.user) == "0"; {
+			if time.Now().After(deadline) {
+				t.Fatal("the warning never waited")
+			}
+		}
+		w.pay()
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := w.notices("pro-ending:") + w.mails("pro-ending:"); got != "0" {
+		t.Fatalf("told that Pro ends after paying: %q", got)
+	}
 }
