@@ -104,12 +104,10 @@ test("each role sees only the pages the server lets it read", () => {
   expect(seen("operations")).toEqual(["Overview", "Machines", "Abuse", "Regions", "Servers", "Releases", "Settings"])
   // A server that publishes no releases has its updates under Settings.
   expect(pagesFor("operations", []).map((page) => page.title)).not.toContain("Releases")
-  // Errors and Analytics read what the operator connected; a server with its own accounts has people, not customers.
-  expect(pagesFor("admin", ["own_accounts"]).map((page) => page.title)).not.toContain("Errors")
+  // Every server records the errors it showed; Analytics reads what the operator connected.
+  expect(pagesFor("admin", ["own_accounts"]).map((page) => page.title)).toContain("Errors")
   expect(pagesFor("admin", ["own_accounts"]).map((page) => page.title)).not.toContain("Analytics")
-  expect(pagesFor("admin", ["error_tracker", "analytics"]).map((page) => page.title)).toEqual(
-    expect.arrayContaining(["Errors", "Analytics"]),
-  )
+  expect(pagesFor("admin", ["analytics"]).map((page) => page.title)).toContain("Analytics")
   expect(navigationFor("admin", ["own_accounts"]).map((group) => group.label)).toContain("People")
   expect(seen("support")).toEqual(["Overview", "Errors", "Users", "Teams", "Machines", "Settings"])
   expect(seen("billing")).toEqual(["Overview", "Errors", "Users", "Teams", "Machines", "Settings"])

@@ -56,9 +56,8 @@ const groups: { label?: string; items: Page[] }[] = [
   },
 ]
 
-/** Pages that need something the server may not have: a tracker or analytics that are connected, releases it publishes. */
+/** Pages that need something the server may not have: analytics that are connected, releases it publishes. */
 const connected: Record<string, string> = {
-  "/errors": "error_tracker",
   "/analytics": "analytics",
   "/releases": "releases",
 }

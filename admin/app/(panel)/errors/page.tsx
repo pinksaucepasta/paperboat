@@ -5,7 +5,6 @@ import { ErrorsList } from "@/components/customers/errors"
 import { CursorTable } from "@/components/cursor-table"
 import { Name } from "@/components/data-table"
 import { ListToolbar } from "@/components/list-toolbar"
-import { NotOnThisServer } from "@/components/not-on-this-server"
 import { errorHref } from "@/components/links"
 import { Page, Tabbed } from "@/components/page"
 import { Time } from "@/components/time"
@@ -15,7 +14,7 @@ import { formatCount } from "@/lib/format"
 import { referenceIn, requestIn } from "@/lib/error-search"
 import { useTab, useUrlSearch } from "@/lib/url-state"
 
-/** Every error users were shown, found by what they quote, and what the error tracker has collected. */
+/** Every error users were shown, found by what they quote, and what the error tracker has collected where one is connected. */
 export default function ErrorsPage() {
   const router = useRouter()
   const tracker = useFeature("error_tracker")
@@ -34,13 +33,6 @@ export default function ErrorsPage() {
       </p>
     ) : (
       <ErrorsList q={request} />
-    )
-  // Without a tracker only a request's errors are listed: an error's own page links here with its request id.
-  if (!tracker && !asked)
-    return (
-      <Page title="Errors">
-        <NotOnThisServer href="/overview" home="Overview" />
-      </Page>
     )
   return (
     <Page title="Errors">

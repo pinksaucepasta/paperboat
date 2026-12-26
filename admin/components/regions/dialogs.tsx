@@ -8,6 +8,7 @@ import { TitleInPlace } from "@/components/in-place"
 import type { DialogControl, RowAction } from "@/components/row-menu"
 import { act, operatorAction, useCan, type Schemas } from "@/lib/api"
 import { slug } from "@/lib/format"
+import { nothingElse } from "@/lib/servers"
 
 export type Region = Schemas["OperatorRegion"]
 
@@ -72,7 +73,7 @@ export function RegionTitle({ region }: { region: Region }) {
 }
 
 /** Everything that can be done to a region, for the menu on its page. */
-export function regionActions(region: Region, removed: () => void): RowAction[] {
+export function regionActions(region: Region, only: boolean, removed: () => void): RowAction[] {
   const body = { revision: region.revision }
   return [
     ...(region.enabled
@@ -118,7 +119,7 @@ export function regionActions(region: Region, removed: () => void): RowAction[] 
               <ActionDialog
                 {...c}
                 title={`Turn off ${region.display_name}?`}
-                description="Its nodes go out of service and everyone on them moves to other regions now. You can turn it on again and put the nodes back."
+                description={`Its nodes go out of service${only ? `. ${nothingElse}` : " and everyone on them moves to other regions now."} To undo it, turn the region on and put its nodes back in service.`}
                 target={region.id}
                 destructive
                 reason

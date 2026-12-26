@@ -53,6 +53,9 @@ export default function RegionPage() {
   const region = regions.data?.find((r) => r.id === id)
   const own = added.data?.filter((s) => s.region === id)
   const servers = nodes.data && own ? serversOf(nodes.data, own) : undefined
+  // Nothing else serves tunnels or passes traffic on: what takes this away says so.
+  const onlyRegion = regions.data?.every((r) => r.id === id || !r.enabled || r.servers === 0) ?? false
+  const only = onlyRegion && servers?.length === 1
   const selected = servers?.find((s) => s.server?.server_id === open)
   const failed = [nodes, added].find((q) => q.isError && !q.data)
   return (
@@ -89,7 +92,7 @@ export default function RegionPage() {
                 label="More"
                 actions={[
                   copyAction("region ID", id),
-                  ...(admin ? regionActions(region, () => router.replace("/regions")) : []),
+                  ...(admin ? regionActions(region, onlyRegion, () => router.replace("/regions")) : []),
                 ]}
               />
             )}
@@ -118,7 +121,7 @@ export default function RegionPage() {
                 placeholders={3}
                 rowKey={(s) => s.key}
                 empty="No nodes yet."
-                actions={admin ? (s) => serverActions(s) : undefined}
+                actions={admin ? (s) => serverActions(s, only) : undefined}
                 columns={[
                   {
                     header: "Node",
@@ -217,7 +220,9 @@ export default function RegionPage() {
           )}
           <Sheet open={Boolean(selected)} onOpenChange={(next) => !next && setOpen("")}>
             <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
-              {selected?.server && <NodePanel key={selected.key} row={selected} servers={added.data ?? []} />}
+              {selected?.server && (
+                <NodePanel key={selected.key} row={selected} only={only} servers={added.data ?? []} />
+              )}
             </SheetContent>
           </Sheet>
         </>
@@ -244,9 +249,11 @@ function nodeStatus(state: ServerState, server: NonNullable<Server["server"]>, n
 /** A node's panel: the console's, with the drain state, the admin's actions and Remove that asks why. */
 function NodePanel({
   row,
+  only,
   servers,
 }: {
   row: Server
+  only: boolean
   servers: NonNullable<ReturnType<typeof useSelfhostServers>["data"]>
 }) {
   const source = useSelfhost()
@@ -263,7 +270,7 @@ function NodePanel({
       server={server}
       servers={servers}
       status={status}
-      actions={source.manage && <ActionMenu label="More" actions={serverActions(row, true)} />}
+      actions={source.manage && <ActionMenu label="More" actions={serverActions(row, only, true)} />}
       load={<NodeLoad nodes={row.nodes} />}
       remove={
         <>
@@ -273,7 +280,7 @@ function NodePanel({
               Remove node
             </Button>
           </div>
-          {removing && <RemoveDialog row={row} {...control} />}
+          {removing && <RemoveDialog row={row} only={only} {...control} />}
         </>
       }
     />

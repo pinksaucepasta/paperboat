@@ -352,14 +352,15 @@ try {
       await open("/overview?tab=problems")
       await has("This installation")
       expect((await p.locator('a[href="/releases"]').count()) === 0, "a Releases page")
-      for (const path of ["/errors", "/analytics"]) {
-        await open(path)
-        await has("Not available on this server")
-        await main()
-          .getByRole("button", { name: "Go to Overview" })
-          .or(main().getByRole("link", { name: "Go to Overview" }))
-          .waitFor()
-      }
+      await open("/errors")
+      await main().getByPlaceholder("Paste a reference (support_…, request_…)").waitFor()
+      expect((await p.getByRole("tab", { name: "Error tracker" }).count()) === 0, "an error tracker")
+      await open("/analytics")
+      await has("Not available on this server")
+      await main()
+        .getByRole("button", { name: "Go to Overview" })
+        .or(main().getByRole("link", { name: "Go to Overview" }))
+        .waitFor()
       await shot("not-on-this-server")
     } finally {
       await p.context().close()

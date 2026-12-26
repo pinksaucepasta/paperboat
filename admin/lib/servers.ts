@@ -95,3 +95,7 @@ export const highest = (nodes: Node[], of: (n: Node) => number | undefined) => {
 /** The command for another server of the control plane itself; it prints an address and a code, and waits. */
 export const mainCommand = (region: string, number: string, host: string) =>
   `paperboat-server enroll-node -region ${region} -instance slot-${number.padStart(2, "0")} -host ${host} -config-out /etc/paperboat/node.json`
+
+/** What stops when the only node goes; machines talk to each other directly where their networks let them. */
+export const nothingElse =
+  "Nothing else can take over: tunnels and browser terminals stop, and machines that can’t reach each other directly lose their connection. The console, this panel and sign-in keep working."
