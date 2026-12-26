@@ -4,7 +4,7 @@ import { useMutation, useQueryClient, type QueryKey } from "@tanstack/react-quer
 import { toast } from "sonner"
 import { cancelPhoneSend, meQuery, useApiQuery, useMachines, usePhones, useWorkspace } from "@/lib/api"
 import { cancelRequest, fileKeys, requestsQuery, waitingText, type InboxRequest } from "@/lib/files"
-import type { PhoneMachine } from "@/lib/phones"
+import { phoneSendWords, type PhoneMachine } from "@/lib/phones"
 import { RequestFileName } from "@/components/files/request-files"
 import { formatBytes } from "@/lib/format"
 import { pauseText, transferModesLive } from "@/lib/transfer-mode"
@@ -128,8 +128,7 @@ function PhoneRow({ phone, send }: { phone: PhoneMachine; send: PhoneMachine["ap
           <span className="shrink-0 text-muted-foreground">to {phone.alias}</span>
         </div>
         <span className="text-xs text-muted-foreground">
-          {formatBytes(send.total_bytes)} · Waiting on {send.machine_name}, which must be on. If they do not arrive,
-          open Paperboat on {phone.alias}.
+          {formatBytes(send.total_bytes)} · {phoneSendWords(phone.alias, send)}
         </span>
       </div>
       <Cancel call={() => cancelPhoneSend(phone.id, send.id)} changed={["machines"]} to={phone.alias} />

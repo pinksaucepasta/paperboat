@@ -6,114 +6,38 @@ import '../core/core.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
+import '../state/page_cache.dart';
 import '../theme/space.dart';
 import '../widgets/address_marks.dart';
 import '../widgets/copy.dart';
+import 'exit_node.dart';
 import 'format.dart';
 import 'machine_info.dart';
 import 'open_url.dart';
 import 'paged_list.dart';
 
-/// One thing a machine publishes, as its row and its details show it.
-@immutable
-class Published {
-  const Published._({
-    required this.key,
-    required this.name,
-    this.network = '',
-    this.ports = '',
-    this.host,
-    this.computerIp,
-    this.phoneIp,
-    this.open = false,
-    this.isApp = false,
-    this.wakeId,
-  });
-
-  /// A published port with a name.
-  Published.app(PublishedApp app)
-    : this._(
-        key: 'app:${app.name}',
-        name: app.name,
-        network: app.host,
-        ports: '${app.port}',
-        host: app.host,
-        open: true,
-        isApp: true,
-      );
-
-  /// One of the machine's own UDP ports, which no browser opens.
-  Published.udp(Machine m, int port)
-    : this._(
-        key: 'udp:$port',
-        name: 'Port $port',
-        network: m.dnsName ?? m.address ?? '',
-        ports: '$port',
-        computerIp: m.localAddress == null ? null : '${m.localAddress}:$port',
-        phoneIp: m.address == null ? null : '${m.address}:$port',
-      );
-
-  /// A host on the machine's network, or one host of a subnet ([wakes] false: it has no page or wake of its own).
-  Published.host(LanService s, {bool wakes = false})
-    : this._(
-        key: wakes ? 'lan:${s.id}' : 'subnet:${s.target}',
-        name: s.label,
-        network: s.target == s.label ? '' : s.target,
-        ports: s.ports,
-        host: s.host,
-        computerIp: s.localAddress,
-        phoneIp: s.address,
-        open: s.opensInBrowser,
-        wakeId: wakes ? s.id : null,
-      );
-
-  final String key;
-  final String name;
-
-  /// Where it is, the first half of the row's second line.
-  final String network;
-
-  /// "22,80", '' until known.
-  final String ports;
-  final String? host, computerIp, phoneIp;
-  final bool open, isApp;
-
-  /// The service id Wake acts on; null for what cannot be woken.
-  final String? wakeId;
-
-  String get summary => [
-    if (network.isNotEmpty) network,
-    if (ports.isNotEmpty) portsText(ports),
-  ].join(' · ');
-}
-
-List<Published> _published(Machine m) => [
-  for (final app in m.apps) Published.app(app),
-  for (final port in m.udpPorts) Published.udp(m, port),
-  for (final s in m.lanServices)
-    if (s.subnet)
-      for (final h in s.hosts) Published.host(h)
-    else
-      Published.host(s, wakes: true),
-];
-
-/// What the Services tab and its details read: the machine as last listed and, for its hosts, the network card and what
-/// became of the last wake.
+/// What the Services tab and its details read: the console's list for the machine, read again while a wake or a port
+/// check is under way.
 class ServicesModel extends ChangeNotifier {
-  ServicesModel(this._core, this.machine);
+  ServicesModel(this._core, this._pages, this.machine) {
+    services = _pages.read<PublishedService>('services:${machine.id}')?.items;
+  }
 
   /// How often a wake is read again, and for how long at most: the server says `waiting` for three minutes.
   static const _every = Duration(seconds: 2);
   static const _most = 90;
 
   final Core _core;
+  final PageCache _pages;
   Machine machine;
-  Map<String, WakeStatus> wake = const {};
 
-  /// Why the network cards could not be read.
+  /// Null until the first answer.
+  List<PublishedService>? services;
+
+  /// Why the list could not be read.
   String? failed;
 
-  /// Hosts whose Wake is being asked, and why the last one asked was refused.
+  /// Devices whose Wake is being asked, and why the last one asked was refused.
   final Set<String> asking = {};
   final Map<String, String> refused = {};
 
@@ -129,52 +53,70 @@ class ServicesModel extends ChangeNotifier {
   Future<void> read() async {
     _next?.cancel();
     if (_gone) return;
-    if (machine.lanServices.any((s) => !s.subnet)) {
-      final n = ++_reads;
-      try {
-        final answer = await _core.wakeStatus(machine.id);
-        if (_gone || n != _reads) return;
-        wake = answer;
-        failed = null;
-      } catch (e) {
-        if (_gone || n != _reads) return;
-        failed = errorText(e);
-      }
-      if (wake.values.any((w) => w.state == 'waiting') && _polls++ < _most) {
-        _next = Timer(_every, read);
-      }
+    final n = ++_reads;
+    final scope = _pages.scope;
+    try {
+      final answer = await _core.servicesList(machine.id);
+      if (_gone || n != _reads || scope != _pages.scope) return;
+      services = answer;
+      failed = null;
+      _pages.write(
+        'services:${machine.id}',
+        Paged(answer, answer.length, null),
+        scope: scope,
+      );
+    } catch (e) {
+      if (_gone || n != _reads) return;
+      failed = errorText(e);
     }
+    final busy =
+        services?.any((s) => s.wakeState == 'waiting' || s.portsChecking) ??
+        false;
+    // A read that failed is tried again: it may be the one after a press, which would have shown the wake.
+    final again = busy || (failed != null && services != null);
+    if (!again)
+      _polls = 0; // the next wake or check is followed as long as the first
+    if (again && _polls++ < _most) _next = Timer(_every, read);
     notifyListeners();
   }
 
-  Future<void> press(Published p) async {
-    final id = p.wakeId!;
-    asking.add(id);
-    refused.remove(id);
+  /// [opened] as it was last read.
+  PublishedService current(PublishedService opened) {
+    for (final s in services ?? const <PublishedService>[]) {
+      if (s.key == opened.key) return s;
+      for (final d in s.devices) {
+        if (d.key == opened.key) return d;
+      }
+    }
+    return opened;
+  }
+
+  Future<void> press(PublishedService p) async {
+    asking.add(p.id);
+    refused.remove(p.id);
     notifyListeners();
     try {
-      await _core.wakeService(id);
+      await _core.wakeService(p.id);
       _polls = 0;
     } catch (e) {
-      refused[id] = switch (errorCode(e)) {
+      refused[p.id] = switch (errorCode(e)) {
         'machine_offline' => '${machine.alias} is offline.',
-        'no_mac' => _noMac(p),
+        'no_mac' =>
+          'Turn ${p.label} on once so ${machine.alias} can learn how to wake it.',
         _ => errorText(e),
       };
     }
     await read();
-    asking.remove(id);
+    asking.remove(p.id);
     notifyListeners();
   }
 
-  String _noMac(Published p) =>
-      'Turn ${p.name} on once so ${machine.alias} can learn how to wake it.';
-
-  /// The row's third line: a word only for what is known.
-  (String, Tone) state(Published p) {
+  /// The word after a row's name: only for what is known.
+  (String, Tone) state(PublishedService p) {
+    if (p.noAccess) return ('No access', Tone.idle);
     if (!machine.online) return ('Offline', Tone.idle);
-    if (asking.contains(p.wakeId)) return ('Waking', Tone.warn);
-    return switch (wake[p.wakeId]?.state) {
+    if (asking.contains(p.id)) return ('Waking', Tone.warn);
+    return switch (p.wakeState) {
       'on' => ('On', Tone.good),
       'waiting' => ('Waking', Tone.warn),
       'no_answer' => ('Offline', Tone.idle),
@@ -195,40 +137,69 @@ class ServicesModel extends ChangeNotifier {
   }
 }
 
-/// The machine's details sheet, for one published thing: its fields, then what can be done with it.
+/// "2 devices"; '' for what is no network.
+String deviceCount(PublishedService p) => p.kind != 'subnet'
+    ? ''
+    : p.hostCount == 1
+    ? '1 device'
+    : '${p.hostCount} devices';
+
+/// A row's two lines: where it is reached, then what it is and on which ports, as the console's columns say.
+String serviceSummary(PublishedService p) {
+  final where = switch (p.kind) {
+    'exit' => p.command,
+    'subnet' => [p.target, deviceCount(p)].join(' · '),
+    _ => p.host.isEmpty ? p.target : p.host,
+  };
+  final ports = p.ports.isNotEmpty
+      ? portsText(p.ports)
+      : p.portsChecking
+      ? 'checking ports…'
+      : p.kind == 'host'
+      ? 'no ports yet'
+      : '';
+  final what = p.shadowed
+      ? 'A machine named ${p.name} uses this name'
+      : [
+          // A network's devices have no type of their own.
+          if (p.id.isNotEmpty) p.type,
+          if (ports.isNotEmpty) ports,
+        ].join(' · ');
+  return [where, if (what.isNotEmpty) what].join('\n');
+}
+
+/// The machine's details sheet, for one row: its fields, then what can be done with it.
 Future<void> showServiceSheet(
   BuildContext context,
   ServicesModel model,
-  Published opened,
+  PublishedService opened,
 ) {
   final vpn = AppScope.of(context).vpn;
   return showDetailsSheet(
     context,
     listenable: Listenable.merge([model, vpn]),
-    details: (sheet) {
-      final p =
-          _published(model.machine)
-              .where((p) => p.key == opened.key)
-              .firstOrNull ??
-          opened;
-      return _details(sheet, model, p, vpnOn: vpn.state.phase == VpnPhase.on);
-    },
+    details: (sheet) => _details(
+      sheet,
+      model,
+      model.current(opened),
+      vpnOn: vpn.state.phase == VpnPhase.on,
+    ),
   );
 }
 
 List<Widget> _details(
   BuildContext context,
   ServicesModel model,
-  Published p, {
+  PublishedService p, {
   required bool vpnOn,
 }) {
   final cs = Theme.of(context).colorScheme;
   final phone = phoneMark(vpnOn: vpnOn);
   final (state, tone) = model.state(p);
   final host = p.host;
-  final mac = model.wake[p.wakeId]?.mac ?? '';
   return [
-    DetailField('Name', p.name),
+    DetailField('Name', p.label),
+    if (p.id.isNotEmpty) DetailField('Type', p.type),
     if (state.isNotEmpty)
       DetailField(
         'Status',
@@ -236,20 +207,38 @@ List<Widget> _details(
         dot: tone == Tone.good,
         dotColor: tone == Tone.warn ? cs.warning : null,
       ),
-    if (host != null)
+    if (p.kind == 'exit') ...[
+      CopyRow(label: 'Command', value: p.command, marks: const [computerMark]),
+      const ExitNodeRow(),
+    ],
+    if (host.isNotEmpty && p.kind != 'subnet')
       CopyRow(label: 'Address', value: host, marks: [phone, computerMark]),
-    if (p.computerIp != null)
+    if (p.localAddress != null)
       CopyRow(
         label: 'Computer IP',
-        value: p.computerIp!,
+        value: p.localAddress!,
         marks: const [computerMark],
       ),
-    if (p.phoneIp != null)
-      CopyRow(label: 'App IP', value: p.phoneIp!, marks: [phone]),
+    if (p.address != null)
+      CopyRow(label: 'App IP', value: p.address!, marks: [phone]),
+    if (p.target.isNotEmpty && p.target != p.label)
+      DetailField('On its network', p.target),
     if (p.ports.isNotEmpty) DetailField('Ports', p.ports.split(',').join(', ')),
-    if (mac.isNotEmpty) DetailField('Network card', mac),
-    if (p.wakeId != null || (p.open && host != null))
-      _Actions(model: model, item: p),
+    if (p.mac.isNotEmpty) DetailField('Network card', p.mac),
+    if (p.wakeable || p.opensInBrowser) _Actions(model: model, item: p),
+    if (p.kind == 'subnet') ...[
+      if (p.devices.isEmpty)
+        const DetailField('Devices', 'No devices found yet.'),
+      for (final d in p.devices)
+        ListRow(
+          item: ListItem(
+            title: d.label,
+            subtitle: serviceSummary(d),
+            subtitleLines: 3,
+            onTap: () => showServiceSheet(context, model, d),
+          ),
+        ),
+    ],
   ];
 }
 
@@ -258,24 +247,16 @@ class _Actions extends StatelessWidget {
   const _Actions({required this.model, required this.item});
 
   final ServicesModel model;
-  final Published item;
+  final PublishedService item;
 
   @override
   Widget build(BuildContext context) {
-    final host = item.open ? item.host : null;
-    final id = item.wakeId;
+    final host = item.opensInBrowser ? item.host : null;
+    final id = item.wakeable ? item.id : null;
     final m = model.machine;
-    final status = model.wake[id];
-    final waking = model.asking.contains(id) || status?.state == 'waiting';
-    final noMac = status != null && status.mac.isEmpty;
-    // Not read yet, or the read failed: then a tap reads again.
-    final unread = status == null;
-    final enabled =
-        m.online && !waking && !noMac && (!unread || model.failed != null);
-    final wake = !enabled
+    final waking = model.asking.contains(id) || item.wakeState == 'waiting';
+    final wake = !m.online || waking || item.mac.isEmpty
         ? null
-        : unread
-        ? model.read
         : () => model.press(item);
     final icon = waking && m.online
         ? const SizedBox.square(
@@ -289,7 +270,7 @@ class _Actions extends StatelessWidget {
         FilledButton(
           onPressed: () => openUrl(
             context,
-            item.isApp
+            item.kind == 'port'
                 // As the browser sheet: https once this phone's certificate is installed.
                 ? browserUrl(
                     host,
@@ -333,16 +314,15 @@ class _Actions extends StatelessWidget {
       color: theme.colorScheme.onSurfaceVariant,
     );
     final m = model.machine;
-    final status = model.wake[item.wakeId];
-    final refused = model.refused[item.wakeId];
-    final failed = m.online && !waking ? status?.state : null;
+    final refused = model.refused[item.id];
+    final failed = m.online && !waking ? item.wakeState : null;
     if (refused != null) return Text(refused, style: muted);
     if (failed == 'not_sent') {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('${m.alias} could not send the wake packet.'),
-          if (status!.error.isNotEmpty) Text(status.error, style: muted),
+          if (item.wakeError.isNotEmpty) Text(item.wakeError, style: muted),
         ],
       );
     }
@@ -352,7 +332,7 @@ class _Actions extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${item.name} did not wake up.'),
+            Text('${item.label} did not wake up.'),
             for (final (i, reason) in const [
               'Wake-on-LAN is off in its BIOS/UEFI or system settings (Windows: network adapter, Power '
                   'Management; NAS: power settings).',
@@ -378,14 +358,12 @@ class _Actions extends StatelessWidget {
     }
     final line = !m.online
         ? '${m.alias} is offline.'
-        : status == null
-        ? (model.failed == null ? '' : 'Couldn’t check. Tap Wake to retry.')
-        : status.mac.isEmpty
+        : item.mac.isEmpty
         ? 'Turn it on once so it can be woken.'
         : waking
         ? 'Checking, up to 2 minutes'
-        : status.state == 'on'
-        ? '${item.name} is on.'
+        : item.wakeState == 'on'
+        ? '${item.label} is on.'
         : 'Only works if Wake-on-LAN is on.';
     return Semantics(liveRegion: true, child: _oneLine(line, style: muted));
   }

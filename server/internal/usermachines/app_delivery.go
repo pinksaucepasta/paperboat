@@ -214,9 +214,9 @@ func (s *Service) RecordInboxAppDelivery(ctx context.Context, userID, appID, del
 // is woken, once for a delivery, so it collects the files also while its app is closed.
 func (s *Service) KeepAppDelivery(ctx context.Context, userID, appID, deliveryID string) error {
 	var address string
-	err := s.db.SQL().QueryRowContext(ctx, `UPDATE phone_deliveries SET expires_at=created_at+$4*interval '1 second' WHERE id=$1 AND user_id=$2 AND phone_id=$3 AND expires_at<created_at+$4*interval '1 second'
+	err := s.db.SQL().QueryRowContext(ctx, `UPDATE phone_deliveries SET expires_at=created_at+$4*interval '1 second',kept_at=$5 WHERE id=$1 AND user_id=$2 AND phone_id=$3 AND expires_at<created_at+$4*interval '1 second'
  RETURNING coalesce((SELECT p.push_address FROM`+signedInPhone+`WHERE p.id=phone_id),'')`,
-		deliveryID, userID, appID, s.fileTransferPolicy.RetentionSeconds).Scan(&address)
+		deliveryID, userID, appID, s.fileTransferPolicy.RetentionSeconds, s.now().UTC()).Scan(&address)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -315,7 +315,7 @@ func (s *Service) CollectAppDelivery(ctx context.Context, userID, session, deliv
 		return AppDeliveryGrant{}, err
 	}
 	var machineID string
-	err = s.db.SQL().QueryRowContext(ctx, `SELECT source_machine_id FROM phone_deliveries WHERE id=$1 AND user_id=$2 AND phone_id=$3 AND expires_at>$4`, deliveryID, userID, appID, s.now().UTC()).Scan(&machineID)
+	err = s.db.SQL().QueryRowContext(ctx, `UPDATE phone_deliveries SET collected_at=$4 WHERE id=$1 AND user_id=$2 AND phone_id=$3 AND expires_at>$4 RETURNING source_machine_id`, deliveryID, userID, appID, s.now().UTC()).Scan(&machineID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AppDeliveryGrant{}, ErrNotFound
 	}

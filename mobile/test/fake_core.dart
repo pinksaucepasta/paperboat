@@ -277,9 +277,6 @@ class FakeCore implements Core {
     return onSetServer(url);
   }
 
-  @override
-  Future<String> deviceName() async => ownPhone.alias;
-
   /// The phone in hand, which the server lists with the account's machines.
   Machine ownPhone = const Machine(
     id: 'machine_own',
@@ -405,12 +402,18 @@ class FakeCore implements Core {
   Future<void> wakeService(String serviceId) async =>
       calls.add('service.wake $serviceId');
 
-  Map<String, WakeStatus> wake = {};
+  /// What the console's Services list holds, for every machine.
+  List<PublishedService> services = const [];
+
+  /// Thrown by `services.list` while set.
+  Object? servicesError;
 
   @override
-  Future<Map<String, WakeStatus>> wakeStatus(String machineId) async {
-    calls.add('service.wakeStatus $machineId');
-    return wake;
+  Future<List<PublishedService>> servicesList(String machineId) async {
+    calls.add('services.list $machineId');
+    final error = servicesError;
+    if (error != null) throw error;
+    return services;
   }
 
   ExitNodes exits = const ExitNodes([]);
@@ -665,12 +668,6 @@ class FakeCore implements Core {
   @override
   Future<void> terminalInput(String handle, Uint8List data) async =>
       inputs.add(data);
-
-  @override
-  Future<Uint8List?> filesThumbnail(String uri) async => thumbnails[uri];
-
-  /// The pictures behind picked files' addresses.
-  final thumbnails = <String, Uint8List>{};
 
   @override
   Future<List<LocalFile>> filesPick([String source = 'files']) {
@@ -937,8 +934,13 @@ class FakeCore implements Core {
   @override
   Future<List<FileRequest>> teamRequests() async {
     calls.add('teamInbox.requests');
-    return requests;
+    final answer = requests; // as read now, however late it is given
+    await requestsGate?.future;
+    return answer;
   }
+
+  /// While set, request lists wait for it.
+  Completer<void>? requestsGate;
 
   @override
   Future<void> teamDecide(

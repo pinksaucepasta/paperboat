@@ -11,7 +11,6 @@ import '../ui/terminal/terminal_prefs.dart';
 import '../ui/terminal/terminal_themes.dart';
 import '../ui/terminal/terminal_view.dart';
 import 'cert_model.dart';
-import 'composer_model.dart';
 import 'errors.dart';
 import 'files_model.dart';
 import 'machines_model.dart';
@@ -36,7 +35,6 @@ class AppModels {
        terminalPrefs = terminalPrefs ?? TerminalPrefs(MemorySettingsStore()) {
     vpn = VpnModel(core, haptics);
     files = FilesModel(core, haptics, settings);
-    composer = ComposerModel(core, files, settings);
     machines = MachinesModel(core, () => workspace.current?.id);
     cert = CertModel(core);
     machines.addListener(_domainChanged);
@@ -63,7 +61,6 @@ class AppModels {
   final SessionModel session = SessionModel();
   late final VpnModel vpn;
   late final FilesModel files;
-  late final ComposerModel composer;
   late final MachinesModel machines;
   late final CertModel cert;
   late final TerminalHub terminals;
@@ -141,7 +138,6 @@ class AppModels {
     unawaited(
       core.appInfo().then(session.setAppInfo).catchError((Object _) {}),
     );
-    unawaited(loadDeviceName());
     unawaited(loadFeatures());
   }
 
@@ -151,16 +147,6 @@ class AppModels {
     try {
       final names = await core.serverFeatures();
       if (starts == session.starts) session.setFeatures(names);
-    } catch (_) {}
-  }
-
-  /// Reads this device's name, which the console can change too. The one shown stays when it cannot be read.
-  Future<void> loadDeviceName() async {
-    final starts = session.starts;
-    try {
-      final name = await core.deviceName();
-      // Not the answer for an account that is no longer the one in use.
-      if (starts == session.starts) session.setDeviceName(name);
     } catch (_) {}
   }
 
@@ -262,7 +248,6 @@ class AppModels {
     unawaited(core.setForeground(true).catchError((Object _) {}));
     if (session.phase != SessionPhase.signedIn) return;
     unawaited(machines.load(silent: true));
-    unawaited(loadDeviceName());
     unawaited(loadFeatures());
     unawaited(files.loadInbox());
     unawaited(files.loadShared());
@@ -348,7 +333,6 @@ class AppModels {
 
   void _reset() {
     _invalidate();
-    composer.clear();
     terminalPrefs.setAccountTheme(
       automaticTheme,
     ); // the next account has its own

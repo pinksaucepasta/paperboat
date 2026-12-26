@@ -815,6 +815,7 @@ void main() {
           'size': 100,
           'state': 'sending',
           'incoming': true,
+          'received': true,
         }),
       ),
     );

@@ -103,13 +103,10 @@ class _FilesScreenState extends State<FilesScreen> with Shown {
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
-    // The core says when a request arrives (data.changed); it cannot say how far a transfer between two machines is, or
-    // what lands in a machine's Inbox.
+    // Events are not enough for an open page: none says how far a transfer between two machines is or what lands in a
+    // machine's Inbox, and a teammate's request wakes none.
     return PollWhileShown(
-      onTick: () {
-        if (_files.serverTransfers.isNotEmpty) unawaited(_files.loadShared());
-        unawaited(_files.refreshRemote());
-      },
+      onTick: () => unawaited(_refresh(_files)),
       child: ListenableBuilder(
         listenable: Listenable.merge([models.files, models.machines]),
         builder: (context, _) {

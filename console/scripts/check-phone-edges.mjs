@@ -123,6 +123,8 @@ const phoneMachine = make("Machine", {
         file_count: 2,
         total_bytes: 3_400_000,
         expires_at: new Date(Date.now() + 86400_000).toISOString(),
+        machine_online: true,
+        overdue: false,
       },
     ],
   },
@@ -409,13 +411,24 @@ try {
           /Model Google Pixel 6a/.test(phoneText) &&
             /OS Android 16/.test(phoneText) &&
             /Version 1\.4\.0/.test(phoneText) &&
-            /Transfers 2 files to Pixel 6a 3\.\d MB · Waiting on apple/.test(phoneText) &&
+            /Transfers 2 files to Pixel 6a 3\.\d MB · Sending to Pixel 6a/.test(phoneText) &&
             /Machine ID mach_9/.test(phoneText) &&
             /Remove machine/.test(phoneText) &&
             !/Network|Terminals|Tunnels|Edge/.test(phoneText),
           phoneText,
         )
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-page-${tag}.png` })
+        const waiting = phoneMachine.app.waiting
+        phoneMachine.app.waiting = []
+        const collected = await phonePage
+          .getByText("Sending to Pixel 6a")
+          .waitFor({ state: "detached", timeout: 10_000 })
+          .then(
+            () => true,
+            () => false,
+          )
+        check(`${tag}: the row of a collected send goes by itself within seconds`, collected)
+        phoneMachine.app.waiting = waiting
         await page.getByRole("button", { name: "Edit name" }).click()
         await page.getByLabel("Name").fill("  Kitchen phone ")
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-rename-${tag}.png` })

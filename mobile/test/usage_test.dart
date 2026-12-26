@@ -70,6 +70,15 @@ void main() {
     );
   });
 
+  testWidgets('the figures update while the page is open', (tester) async {
+    final core = FakeCore()..usageSummary = usageFixture();
+    await openUsage(tester, core);
+    core.usageSummary = usageFixture(usedUp: true);
+    await tester.pump(const Duration(minutes: 1));
+    await settle(tester);
+    expect(find.text('Slowed to 1 Mbit/s until Jan 3'), findsOneWidget);
+  });
+
   testWidgets('used up says the speed and until when', (tester) async {
     await openUsage(
       tester,

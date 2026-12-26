@@ -23,7 +23,7 @@ import { sessionVerdict } from "@/lib/session-verdict"
 import { untilNotLeaving, watchLeaving } from "@/lib/session-redirect"
 import { fetchAllPages, type MachinePages } from "@/lib/machine-pages"
 import { checkResponse } from "@/lib/api-validate"
-import { isPhone } from "@/lib/phones"
+import { isPhone, phonesInterval } from "@/lib/phones"
 import { presence, presenceMatters, presenceRead } from "@/lib/presence"
 import { ApiError, isFinalRefusal } from "@/lib/api-error"
 import { traceFrom } from "@/lib/error-reference"
@@ -599,6 +599,7 @@ export function usePhones(enabled: boolean) {
   return useApiQuery({
     ...machinesQuery("personal"),
     ...presence,
+    refetchInterval: phonesInterval,
     enabled,
     select: (page: MachinePage) => page.items.filter(isPhone),
   })

@@ -15,8 +15,6 @@ enum MachineAction {
   files('Send files'),
   share('Share a file or folder'),
   details('Details'),
-  rename('Rename'),
-  changeIcon('Change icon'),
   copyAddress('Copy address'),
   copyComputerIp('Copy computer IP'),
   copyPhoneIp('Copy app IP');
@@ -112,8 +110,6 @@ class _MachineRowState extends State<MachineRow> {
       if (phone == null || !phone.own) MachineAction.files,
       if (phone == null) MachineAction.share,
       MachineAction.details,
-      if (machine.canManage) MachineAction.rename,
-      if (machine.canManage && phone == null) MachineAction.changeIcon,
       if (machine.dnsName != null) MachineAction.copyAddress,
       if (machine.localAddress != null) MachineAction.copyComputerIp,
       if (machine.address != null) MachineAction.copyPhoneIp,

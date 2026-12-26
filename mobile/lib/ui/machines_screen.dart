@@ -120,7 +120,6 @@ class _MachinesScreenState extends State<MachinesScreen> {
           child: RefreshIndicator(
             onRefresh: () {
               models.lists.refresh({'terminals'});
-              unawaited(models.loadDeviceName());
               return machines.load();
             },
             child: CustomScrollView(

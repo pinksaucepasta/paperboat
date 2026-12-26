@@ -27,8 +27,20 @@ type Phone struct {
 	WaitingBytes int64     `json:"waiting_bytes"`
 	WaitingOn    []string  `json:"waiting_on"` // those machines' names
 	// Waiting is each send that waits, oldest first.
-	Waiting []AppDelivery `json:"waiting"`
+	Waiting []WaitingDelivery `json:"waiting"`
 }
+
+// WaitingDelivery is a send as its sender sees it wait.
+type WaitingDelivery struct {
+	AppDelivery
+	// MachineOnline: the machine that keeps the files is on.
+	MachineOnline bool `json:"machine_online"`
+	// Overdue: the phone was woken more than collectWithin ago and is not taking the files.
+	Overdue bool `json:"overdue"`
+}
+
+// collectWithin is how long a woken phone has to start collecting before its sender reads that it is waited for.
+const collectWithin = time.Minute
 
 // PhoneDevice is what a phone says it runs on. A field it has not reported is left out.
 type PhoneDevice struct {
@@ -73,7 +85,8 @@ func (s *Service) phoneField(ctx context.Context, query string, args ...any) (st
 // phoneSeen is the last use after which a phone counts as online.
 func (s *Service) phoneSeen() time.Time { return s.now().UTC().Add(-appOnlineWindow) }
 
-// phones reads the user's signed-in phones among ids as machines; seen decides which are online (phoneSeen).
+// phones reads the user's signed-in phones among ids as machines; seen decides which are online (phoneSeen, so
+// seen+appOnlineWindow is now).
 func phones(ctx context.Context, tx *db.Tx, userID string, ids []string, seen time.Time) ([]UserMachine, error) {
 	if auth.ScopedToken(ctx).Valid {
 		return nil, nil
@@ -82,9 +95,10 @@ func phones(ctx context.Context, tx *db.Tx, userID string, ids []string, seen ti
  coalesce(p.model,''),coalesce(p.os_version,''),coalesce(p.app_version,''),coalesce(w.files,0),coalesce(w.bytes,0),coalesce(w.machines,''),coalesce(w.waiting,'[]'),
  coalesce((SELECT json_agg(t.tag ORDER BY t.tag) FROM workspace_policy_tags t JOIN workspace_policies o ON o.id=t.policy_id WHERE o.owner_account=p.user_id AND t.machine_id=p.id),'[]') FROM`+signedInPhone+`
  LEFT JOIN LATERAL (SELECT sum(d.file_count)::bigint AS files,sum(d.total_bytes)::bigint AS bytes,string_agg(DISTINCT m.alias,',') AS machines,
-   json_agg(json_build_object('id',d.id,'machine_id',m.id,'machine_name',m.alias,'file_count',d.file_count,'total_bytes',d.total_bytes,'expires_at',d.expires_at) ORDER BY d.created_at,d.id) AS waiting
+   json_agg(json_build_object('id',d.id,'machine_id',m.id,'machine_name',m.alias,'file_count',d.file_count,'total_bytes',d.total_bytes,'expires_at',d.expires_at,'machine_online',m.online,
+    'overdue',coalesce(d.kept_at<$4 AND (d.collected_at IS NULL OR NOT coalesce(s.last_used_at>$3,false)),false)) ORDER BY d.created_at,d.id) AS waiting
   FROM phone_deliveries d JOIN user_machines m ON m.id=d.source_machine_id WHERE d.phone_id=p.id AND d.expires_at>now() AND `+appDeliveryAllowed+`) w ON true
- WHERE p.user_id=$1 AND p.id=ANY($2::text[])`, userID, ids, seen)
+ WHERE p.user_id=$1 AND p.id=ANY($2::text[])`, userID, ids, seen, seen.Add(appOnlineWindow-collectWithin))
 	if err != nil {
 		return nil, err
 	}

@@ -184,7 +184,11 @@ func waitingWords(r api.TeamInboxRequest, thisMachine string) string {
 	case "destination_starting":
 		return "waiting on " + holder + " until Paperboat has started on " + destination
 	case "app":
-		return "waiting on " + holder + ", which must be on; if it does not arrive, open Paperboat on " + destination
+		return "sending to " + destination
+	case "app_overdue":
+		return "waiting for " + destination
+	case "app_holder_offline":
+		return "waiting for " + holder + " to come online"
 	case "delivering":
 		return "on its way to " + destination
 	}
@@ -217,7 +221,7 @@ func waitingSends(ctx context.Context, client *api.Client, account string) ([]ap
 
 // phoneSendRow shows files that wait for a phone as any other send that waits.
 func phoneSendRow(send api.PhoneSend) api.TeamInboxRequest {
-	return api.TeamInboxRequest{RequestID: send.ID, Status: "approved", Waiting: "app", HeldMachineID: send.MachineID, HeldMachineName: send.MachineName,
+	return api.TeamInboxRequest{RequestID: send.ID, Status: "approved", Waiting: send.Waits(), HeldMachineID: send.MachineID, HeldMachineName: send.MachineName,
 		DestinationMachineID: send.PhoneID, DestinationMachineName: send.PhoneName, FileCount: send.FileCount, TotalBytes: send.TotalBytes, ExpiresAt: send.ExpiresAt}
 }
 

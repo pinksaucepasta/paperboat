@@ -243,7 +243,7 @@ func (c *Core) methods() map[string]handler {
 		"machine.setDeviceType": c.setDeviceType,
 		"machine.rename":        c.renameMachine,
 		"service.wake":          c.wakeService,
-		"service.wakeStatus":    c.wakeStatus,
+		"services.list":         c.servicesList,
 		"exit.list":             c.exitList, // exit.go
 		"exit.set":              c.exitSet,
 		"vpn.routes":            c.vpnRoutes,
@@ -291,7 +291,6 @@ func (c *Core) methods() map[string]handler {
 		"ca.info":                c.caInfo,
 		"report.send":            c.reportSend, // diagnostics.go
 		"about.info":             c.aboutInfo,
-		"device.name":            c.deviceNameRead,
 		"device.rename":          c.deviceRename,
 		"push.key":               c.pushKey, // wake.go
 		"push.address":           c.pushAddress,

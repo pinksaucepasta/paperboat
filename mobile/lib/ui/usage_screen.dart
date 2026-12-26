@@ -200,7 +200,13 @@ class _UsageScreenState extends State<UsageScreen> with Shown<UsageScreen> {
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PollWhileShown(
+    every: const Duration(minutes: 1), // no event says that traffic moved
+    onTick: () => unawaited(_load()),
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final data = _data;
     final failed = _failed;
     if (data == null && failed != null) {

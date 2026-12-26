@@ -136,8 +136,9 @@ String _pauseText(ServerTransfer t) => switch (t.pauseReason) {
     'Waiting on ${t.holderName} for ${t.destinationName}. ${t.holderName} must be on when ${t.destinationName} comes back.',
   'waiting_destination_starting' =>
     'Waiting on ${t.holderName} until Paperboat has started on ${t.destinationName}.',
-  'waiting_app' =>
-    'Waiting on ${t.holderName}, which must be on. If it does not arrive, open Paperboat on ${t.destinationName}.',
+  'waiting_app' => 'Sending to ${t.destinationName}',
+  'waiting_app_overdue' => 'Waiting for ${t.destinationName}',
+  'waiting_app_holder_offline' => 'Waiting for ${t.holderName} to come online',
   'waiting_delivering' => 'On its way from ${t.holderName}.',
   'waiting_storage' => 'Waiting in storage for ${t.destinationName}.',
   'no_eligible_path' => 'These machines can’t connect directly and you have no relay. Connect them to the same network or add a relay.',
@@ -210,9 +211,14 @@ class _ServerTransferRowState extends State<ServerTransferRow> {
                   DotName(
                     t.title,
                     state: state,
-                    on: t.state == ServerTransferState.sending,
+                    // Files on their way to a phone are not a problem.
+                    on:
+                        t.state == ServerTransferState.sending ||
+                        t.pauseReason == 'waiting_app',
                     color: t.state == ServerTransferState.failed
                         ? cs.error
+                        : t.pauseReason == 'waiting_app'
+                        ? null
                         : !plain && t.state == ServerTransferState.paused
                         ? cs.warning
                         : null,

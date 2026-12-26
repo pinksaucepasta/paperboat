@@ -166,11 +166,10 @@ class _PagedListState<T> extends State<PagedList<T>>
   }
 
   /// The app asks for a read: it came back to the front, a page was chosen again, or the core says this kind of list
-  /// moved. Quiet when there are rows (they stay); a list that never loaded or failed reads again too. A list the
-  /// person has paged further keeps its rows (it would jump back to the first page).
+  /// moved. Quiet when there are rows (they stay); a list that never loaded or failed reads again too.
   void _listsMoved() {
     final kind = widget.cacheKey.split(':').first;
-    if (!_lists.covers(kind) || _pagedFurther) return;
+    if (!_lists.covers(kind)) return;
     if (shown) {
       unawaited(_load(keep: true));
     } else {
@@ -200,7 +199,10 @@ class _PagedListState<T> extends State<PagedList<T>>
   /// and a list with nothing yet shows its skeleton.
   Future<void> _load({bool keep = false}) {
     _behind = false;
-    final seen = _cache.read<T>(_key);
+    // Rows paged further stay: the first page kept of them would jump back.
+    final seen = _pagedFurther && _shownKey == _key
+        ? null
+        : _cache.read<T>(_key);
     setState(() {
       _moreError = null;
       _refreshError = null;
@@ -260,20 +262,44 @@ class _PagedListState<T> extends State<PagedList<T>>
     return shown != null && page.workspace != null && page.workspace != shown;
   }
 
+  /// What is on its way for the rows on screen is theirs no more: its answer is dropped.
+  void _drop() {
+    _generation++;
+    _moreBusy = false;
+  }
+
   Future<void> _fetch() async {
-    final generation = ++_generation;
+    _drop();
+    final generation = _generation;
     final key = _key;
     final scope = _cache.scope;
+    // A list paged further is read again as far as it was, so its rows stay where they are.
+    final deep = _pagedFurther && _shownKey == key ? _items.length : 0;
+    bool gone(Paged<T> page) =>
+        !mounted ||
+        generation != _generation ||
+        scope != _cache.scope ||
+        _stale(page);
     try {
-      final page = await widget.fetch(_q, _filter, null);
-      if (!mounted ||
-          generation != _generation ||
-          scope != _cache.scope ||
-          _stale(page)) {
-        return;
+      final first = await widget.fetch(_q, _filter, null);
+      if (gone(first)) return;
+      var page = first;
+      while (page.next != null && page.items.length < deep) {
+        final more = await widget.fetch(_q, _filter, page.next);
+        if (gone(more)) return;
+        page = Paged(
+          [...page.items, ...more.items],
+          more.total,
+          more.next,
+          workspace: more.workspace,
+        );
       }
-      _cache.write<T>(key, page, scope: scope);
-      setState(() => _show(page));
+      _cache.write<T>(key, first, scope: scope);
+      setState(() {
+        _drop(); // a next page asked for meanwhile was one of the old rows
+        _show(page);
+        _pagedFurther = page.items.length > first.items.length;
+      });
       unawaited(_fill(0));
     } catch (e) {
       if (!mounted || generation != _generation) return;
@@ -315,7 +341,12 @@ class _PagedListState<T> extends State<PagedList<T>>
     if (from == 0 && page != null) {
       _cache.write<T>(
         key,
-        Paged(filled, page.total, page.next, workspace: page.workspace),
+        Paged(
+          filled.take(page.items.length).toList(), // the first page only
+          page.total,
+          page.next,
+          workspace: page.workspace,
+        ),
         scope: scope,
       );
     }

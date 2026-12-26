@@ -16051,9 +16051,19 @@
                     "machine_name",
                     "file_count",
                     "total_bytes",
-                    "expires_at"
+                    "expires_at",
+                    "machine_online",
+                    "overdue"
                   ],
                   "properties": {
+                    "machine_online": {
+                      "type": "boolean",
+                      "description": "The machine that keeps the files is on."
+                    },
+                    "overdue": {
+                      "type": "boolean",
+                      "description": "The app machine was woken over a minute ago and is not taking the files."
+                    },
                     "id": {
                       "type": "string"
                     },

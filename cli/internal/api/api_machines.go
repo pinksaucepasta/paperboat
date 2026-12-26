@@ -34,19 +34,21 @@ type UserMachine struct {
 	// are empty then.
 	Reach *MachineReach `json:"reach,omitempty"`
 	// Tags are the machine's tags in the selected workspace's policy (tag:<name>).
-	Tags          []string   `json:"tags,omitempty"`
-	CanManage     bool       `json:"can_manage"`
-	Shared        bool       `json:"shared"`
-	ID            string     `json:"id"`
-	EnvironmentID string     `json:"environment_id"`
-	Alias         string     `json:"alias"`
-	State         string     `json:"state"`
-	SeatState     string     `json:"seat_state"`
-	Online        bool       `json:"online"`
-	LastSeenAt    *time.Time `json:"last_seen_at,omitempty"`
-	Platform      string     `json:"platform"`
-	Architecture  string     `json:"architecture"`
-	WorkspaceRoot string     `json:"workspace_root"`
+	Tags      []string `json:"tags,omitempty"`
+	CanManage bool     `json:"can_manage"`
+	// ExitNodeOffered: a manager offers the machine as an exit node.
+	ExitNodeOffered bool       `json:"exit_node_offered"`
+	Shared          bool       `json:"shared"`
+	ID              string     `json:"id"`
+	EnvironmentID   string     `json:"environment_id"`
+	Alias           string     `json:"alias"`
+	State           string     `json:"state"`
+	SeatState       string     `json:"seat_state"`
+	Online          bool       `json:"online"`
+	LastSeenAt      *time.Time `json:"last_seen_at,omitempty"`
+	Platform        string     `json:"platform"`
+	Architecture    string     `json:"architecture"`
+	WorkspaceRoot   string     `json:"workspace_root"`
 	// DeviceType is the effective type (shared/devicetype id, "" unknown); DeviceTypeDetected is what the
 	// machine reported; DeviceTypeOverride is the user's choice, nil for Automatic.
 	DeviceType         string  `json:"device_type"`
@@ -82,7 +84,7 @@ type Phone struct {
 	WaitingFiles int      `json:"waiting_files"`
 	WaitingOn    []string `json:"waiting_on"`
 	// Waiting is each send that waits for it, oldest first.
-	Waiting []AppDelivery `json:"waiting"`
+	Waiting []WaitingDelivery `json:"waiting"`
 }
 
 // MachineReach is what an account that does not see a machine's details may use on it.

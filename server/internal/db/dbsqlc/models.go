@@ -2616,6 +2616,8 @@ type PhoneDelivery struct {
 	TotalBytes      int64
 	CreatedAt       time.Time
 	ExpiresAt       time.Time
+	KeptAt          sql.NullTime
+	CollectedAt     sql.NullTime
 }
 
 type PolicyEnvMigration struct {

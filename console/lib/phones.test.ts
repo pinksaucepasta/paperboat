@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { machineSearchQuery, machinesQuery, type Machine } from "@/lib/api"
-import { isPhone, phoneSystem, waitingFiles, type PhoneMachine } from "@/lib/phones"
+import { isPhone, phoneSendWords, phonesInterval, phoneSystem, waitingFiles, type PhoneMachine } from "@/lib/phones"
 
 const computer = { id: "machine_1", alias: "nas", platform: "linux" } as Machine
 const phone = {
@@ -21,6 +21,8 @@ const phone = {
         file_count: 1,
         total_bytes: 5,
         expires_at: "2026-12-08T00:00:00Z",
+        machine_online: true,
+        overdue: false,
       },
     ],
   },
@@ -37,5 +39,21 @@ describe("phones in the machine list", () => {
     expect([phone, computer].map(isPhone)).toEqual([true, false])
     expect(phoneSystem(phone)).toBe("Android 16")
     expect(waitingFiles(phone)).toBe("1 file")
+  })
+
+  test("the phones are read every 3 s while a send waits, so its row goes by itself", () => {
+    const read = (items: Machine[]) =>
+      phonesInterval({ queryKey: ["machines", "personal"], state: { data: { items } } })
+    expect(read([phone])).toBe(3_000)
+    expect(read([computer])).toBeGreaterThan(3_000)
+  })
+
+  test("a send says it is on its way, then that it waits for the phone or the machine that keeps it", () => {
+    const send = phone.app.waiting[0]!
+    expect(phoneSendWords("Pixel", send)).toBe("Sending to Pixel")
+    expect(phoneSendWords("Pixel", { ...send, overdue: true })).toBe("Waiting for Pixel")
+    expect(phoneSendWords("Pixel", { ...send, overdue: true, machine_online: false })).toBe(
+      "Waiting for nas to come online",
+    )
   })
 })

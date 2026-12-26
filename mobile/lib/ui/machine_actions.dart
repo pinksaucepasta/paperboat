@@ -13,12 +13,10 @@ import 'files/choose_machine_sheet.dart';
 import 'files/pick_sheet.dart';
 import 'format.dart';
 import 'machine_detail_screen.dart';
-import 'machine_icon_sheet.dart';
 import 'machine_info.dart';
 import 'machine_picker.dart';
 import 'machine_row.dart';
 import 'open_url.dart';
-import 'rename_dialog.dart';
 import 'terminal/terminal_screen.dart';
 
 /// Opens [machine]'s terminals: [sessionId], a new one, or (neither) the ones open here, else its newest running session.
@@ -263,10 +261,6 @@ Future<void> runMachineAction(
       await shareNew(context, machine: machine);
     case MachineAction.details:
       await showMachineDetails(context, machine);
-    case MachineAction.rename:
-      await showRenameMachine(context, machine);
-    case MachineAction.changeIcon:
-      await showMachineIconSheet(context, machine);
     case MachineAction.copyAddress:
       copyText(context, machine.dnsName!, 'address');
     case MachineAction.copyComputerIp:
