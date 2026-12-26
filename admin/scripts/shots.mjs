@@ -63,6 +63,25 @@ export const pages = [
   ["errors", "/errors"],
   ["errors-tracker", "/errors?tab=tracker"],
   ["error", `/errors/${reference("err")}`],
+  [
+    "error-all-frames",
+    `/errors/${reference("err")}`,
+    async (p) => {
+      await p.getByRole("button", { name: "Show all 9" }).click()
+      await p.getByRole("region", { name: "Stack" }).scrollIntoViewIfNeeded()
+    },
+  ],
+  [
+    "error-details",
+    "/errors/tracker/paperboat-server/9100",
+    async (p) => {
+      await p.getByRole("button", { name: "Technical details" }).click()
+      await p.getByText("Error type").scrollIntoViewIfNeeded()
+    },
+  ],
+  ["error-tracker-down", `/errors/${reference("down")}`],
+  ["error-issue", "/errors/tracker/paperboat-server/9100"],
+  ["error-issue-down", "/errors/tracker/paperboat-server/9199"],
   ["error-bundle", `/errors/${reference("bundle")}`],
   ["machines", "/machines"],
   ["machine", "/machines/host_303"],
