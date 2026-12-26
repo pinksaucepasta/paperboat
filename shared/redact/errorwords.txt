@@ -923,6 +923,7 @@ call_request
 callback
 callback_origin
 callback_url
+callback_urls
 called
 caller
 caller_canceled
@@ -1789,6 +1790,7 @@ default_changed
 default_hostname
 default_inbound_action
 default_lifetime_days
+default_permissions
 default_route
 default_version
 defaults
@@ -2844,8 +2846,14 @@ github
 github_account_not_found
 github_accounts
 github_app
+github_app_exists
+github_app_expired
+github_app_in_settings_file
+github_app_not_found
 github_app_not_installed
 github_app_private_key
+github_app_refused
+github_app_unavailable
 github_client_id
 github_client_secret
 github_configured
@@ -3044,6 +3052,7 @@ home
 home_kept
 home_not_answering
 hook
+hook_attributes
 hop_label
 hop_source_file
 hop_source_line
@@ -6235,6 +6244,7 @@ redirect_address
 redirect_loop
 redirect_uri
 redirect_uris
+redirect_url
 redirected
 redirects
 reduction
@@ -6527,6 +6537,7 @@ request_ids
 request_incomplete
 request_limit
 request_match
+request_oauth_on_install
 request_received
 request_sha256
 request_timeout
