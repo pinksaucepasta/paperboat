@@ -195,6 +195,7 @@ func TestAccountEventsBacksOffOnErrorsAndRecovers(t *testing.T) {
 	}
 	s.next(t) // still the learning request: errors teach nothing
 	s.reply(200, `{"topics":{"inventory":1}}`)
+	nextEvent(t, p) // the first answer is announced
 	if known := s.next(t); known["inventory"] != 1 {
 		t.Fatalf("known %v", known)
 	}
