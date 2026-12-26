@@ -228,7 +228,8 @@ store it somewhere else.
 Say where the backups are, give the recovery key and pick the newest state or a moment. It installs the version that
 made the backup and checks it before the new machine takes over. When it asks, copy the old machine's files over.
 
-Without questions, give the backup file and the recovery key file: `pbh restore --from FILE --recovery-key-file FILE`.
+Without questions, give a file with the backup place's `PAPERBOAT_BACKUP_TO_` settings (or `PAPERBOAT_DATABASE_DSN`) and
+the recovery key file: `pbh restore --from FILE --recovery-key-file FILE`.
 
 **Back in time** on a running server, with your own moment:
 
@@ -269,7 +270,7 @@ restart. After that, everyone connects their account once more, and teams connec
 their repositories and the files on machines stay. Removing the app there goes back to tokens.
 
 An app that only its owner can install reaches the repositories of the GitHub account or organization that owns it. If people
-connect GitHub accounts of their own, choose that when you make it.
+connect GitHub accounts of their own, choose **Any GitHub account** when you make it.
 
 ### Error tracker
 

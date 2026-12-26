@@ -19,7 +19,7 @@ pbh update                                                                    # 
 
 The token is for one node and lasts one hour. The console shows which ports the node's firewall must let in, and checks
 them from outside once it is added.
-Ports, certificates, DNS and flood protection are described in [deploy/README.md](deploy/README.md).
+Ports and DNS are described in [docs/self-hosting.md](../docs/self-hosting.md).
 
 ## Install the server
 
