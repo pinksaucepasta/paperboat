@@ -11,7 +11,6 @@ import '../ui/terminal/terminal_prefs.dart';
 import '../ui/terminal/terminal_themes.dart';
 import '../ui/terminal/terminal_view.dart';
 import 'cert_model.dart';
-import 'composer_model.dart';
 import 'errors.dart';
 import 'files_model.dart';
 import 'machines_model.dart';
@@ -36,7 +35,6 @@ class AppModels {
        terminalPrefs = terminalPrefs ?? TerminalPrefs(MemorySettingsStore()) {
     vpn = VpnModel(core, haptics);
     files = FilesModel(core, haptics, settings);
-    composer = ComposerModel(core, files, settings);
     machines = MachinesModel(core, () => workspace.current?.id);
     cert = CertModel(core);
     machines.addListener(_domainChanged);
@@ -63,7 +61,6 @@ class AppModels {
   final SessionModel session = SessionModel();
   late final VpnModel vpn;
   late final FilesModel files;
-  late final ComposerModel composer;
   late final MachinesModel machines;
   late final CertModel cert;
   late final TerminalHub terminals;
@@ -336,7 +333,6 @@ class AppModels {
 
   void _reset() {
     _invalidate();
-    composer.clear();
     terminalPrefs.setAccountTheme(
       automaticTheme,
     ); // the next account has its own

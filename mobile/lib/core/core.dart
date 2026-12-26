@@ -142,11 +142,8 @@ abstract class Core {
   Future<void> terminalEnd(String handle);
   Future<void> terminalInput(String handle, Uint8List data);
 
-  /// [source] is "files", "photos" or "camera" (one picture).
+  /// [source] is "files" or "folder" (one).
   Future<List<LocalFile>> filesPick([String source = 'files']);
-
-  /// A small picture of a picked image, or null when it is not one.
-  Future<Uint8List?> filesThumbnail(String uri);
 
   /// With [accessMode], [people] and [lifetimeHours] ([machineInboxShare]) it ends in one link to them ([Transfer.link]), with or
   /// without a screen; more than one link takes is refused before it is sent.

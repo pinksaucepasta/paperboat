@@ -384,10 +384,6 @@ class ChannelCore implements Core {
       _files(await _call('files.pick', {'source': source}));
 
   @override
-  Future<Uint8List?> filesThumbnail(String uri) =>
-      _methods.invokeMethod<Uint8List>('files.thumbnail', {'uri': uri});
-
-  @override
   Future<String> filesSend(
     String machineId,
     List<LocalFile> files, {

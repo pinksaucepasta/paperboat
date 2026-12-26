@@ -1122,7 +1122,6 @@ class Transfer {
     this.incoming = false,
     this.path,
     this.inboxId,
-    this.paths = const [],
     this.share = false,
     this.link,
     this.linkMade = false,
@@ -1140,11 +1139,6 @@ class Transfer {
     incoming: j['incoming'] == true,
     path: ConnectionPath.parse(j['path']),
     inboxId: asText(j['inboxId']),
-    paths: [
-      if (j['paths'] case final List<Object?> paths)
-        for (final p in paths)
-          if (p is String) p,
-    ],
     share: j['share'] == true,
     link: j['link'] == null ? null : ShareLink.fromJson(asJson(j['link'])),
     linkMade: j['linkMade'] == true,
@@ -1169,9 +1163,6 @@ class Transfer {
 
   /// On a finished download: the name the file got in this device's Inbox (not always the name it had on the machine).
   final String? inboxId;
-
-  /// On a finished send to a machine: where it put the files, in the order sent.
-  final List<String> paths;
 
   /// It ends in a link to the files: [link], once it is done.
   final bool share;
