@@ -764,18 +764,8 @@ func TestANodeNobodyHasIsCheckedLikeANewOne(t *testing.T) {
 func TestATeamUsesASharedNode(t *testing.T) {
 	f := newSharedFixture(t)
 	ctx := t.Context()
-	team, member := "team-"+strings.ToLower(f.stamp[:8]), f.user("member")
-	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,display_name,generation) VALUES($1,$2,'Lisas team',1)`, team, f.lisa)
-	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true),($1,$3,1,'member',true)`, team, f.lisa, member)
-	t.Cleanup(func() {
-		f.exec(`DELETE FROM paperboat.selfhost_server_accounts WHERE scope_id=$1`, team)
-		f.exec(`DELETE FROM paperboat.workspace_edge_wakes WHERE scope_id=$1`, team)
-		f.exec(`DELETE FROM paperboat.selfhost_regions WHERE scope_id=$1`, team)
-		f.exec(`DELETE FROM paperboat.team_members WHERE team_id=$1`, team)
-		f.exec(`DELETE FROM paperboat.teams WHERE team_id=$1`, team)
-	})
-	scope, code := Scope{Kind: "team", ID: team}, f.code()
-	f.regionFor(f.lisa, scope, "lab")
+	scope, member := f.lisasTeam("member")
+	team, code := scope.ID, f.code()
 	if _, err := f.service.AddSharedServer(ctx, member, scope, code, "lab"); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("a member added a node for the team: %v", err)
 	}
@@ -963,5 +953,138 @@ func TestASharedNodeBacksUpTheOnesOfItsNewRegion(t *testing.T) {
 	}
 	if v, err := f.service.GetServer(ctx, f.lisa, Scope{}, f.server, false); err != nil || v.ID != "cabin-2" || v.Region != "cabin" || f.holds(f.lisa) != "1" {
 		t.Errorf("Lisa's node after Bob left: %+v %v", v, err)
+	}
+}
+
+// lisasTeam is a team of Lisa's with a region lab, and somebody else in it as role.
+func (f *sharedFixture) lisasTeam(role string) (Scope, string) {
+	f.t.Helper()
+	team, other := "team-"+strings.ToLower(f.stamp[:8]), f.user(role)
+	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,display_name,generation) VALUES($1,$2,'Lisas team',1)`, team, f.lisa)
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true),($1,$3,1,$4,true)`, team, f.lisa, other, role)
+	f.t.Cleanup(func() {
+		for _, table := range []string{"selfhost_server_accounts", "workspace_edge_wakes", "selfhost_regions"} {
+			f.exec(`DELETE FROM paperboat.`+table+` WHERE scope_id=$1`, team)
+		}
+		f.exec(`DELETE FROM paperboat.team_members WHERE team_id=$1`, team)
+		f.exec(`DELETE FROM paperboat.teams WHERE team_id=$1`, team)
+	})
+	scope := Scope{Kind: "team", ID: team}
+	f.regionFor(f.lisa, scope, "lab")
+	return scope, other
+}
+
+// A team that somebody is not in has the shared node in a region called like one of theirs. That claims none of their numbers on the
+// node, so nobody can find out about the team by asking for numbers.
+func TestATeamOfOthersClaimsNothingForAPerson(t *testing.T) {
+	f := newSharedFixture(t)
+	ctx := t.Context()
+	team, _ := f.lisasTeam("member")
+	f.regionFor(f.lisa, team, "cabin")
+	if _, err := f.service.AddSharedServer(ctx, f.lisa, team, f.code(), "cabin"); err != nil {
+		t.Fatal(err)
+	}
+	// Carol has the node in region office, and one of her own in region cabin.
+	f.share(f.carol)
+	f.regionFor(f.carol, Scope{}, "cabin")
+	if err := f.join(newServer(t, "cabin"), f.line(f.carol, "cabin", "1")); err != nil {
+		t.Fatal(err)
+	}
+	own := f.one(`SELECT server_id FROM paperboat.selfhost_servers WHERE scope_id=$1`, f.carol)
+	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.selfhost_servers WHERE server_id=$1`, own) })
+	f.serves(own, "93.184.216.36")
+	if _, err := f.service.SetEdgePair(ctx, f.carol, Scope{}, "self_hosted", "cabin", "office"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.tunnel(f.carol, "carols", 21001); err != nil {
+		t.Fatal(err)
+	}
+	if region, held := f.one(`SELECT entry_region FROM paperboat.tunnels WHERE account_id=$1`, f.carol), f.holds(f.carol); region != "cabin" || held != "0" {
+		t.Errorf("a tunnel in %s holds %s numbers on a node that is in office", region, held)
+	}
+	f.useOwnRegion(f.bob)
+	if err := f.tunnel(f.bob, "bobs", 21001); err != nil {
+		t.Errorf("Bob is refused a number that is free on his node: %v", err)
+	}
+}
+
+// Lisa has the node herself and through her team, in two regions. When she stops having it herself, and when she has it again, her
+// tunnels stay on it with their numbers and what is pinned to it, and are in the region she has it in now.
+func TestANodeStaysThroughATeam(t *testing.T) {
+	f := newSharedFixture(t)
+	ctx := t.Context()
+	team, _ := f.lisasTeam("member")
+	f.share(f.lisa)
+	if _, err := f.service.AddSharedServer(ctx, f.lisa, team, f.code(), "lab"); err != nil {
+		t.Fatal(err)
+	}
+	f.useOwnRegion(f.lisa)
+	if err := f.tunnel(f.lisa, "web", 21002); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`INSERT INTO paperboat.selfhost_placements(resource_kind,resource_id,installation_id) SELECT 'tunnel',t.id,i.id FROM paperboat.tunnels t,paperboat.selfhost_installations i WHERE t.account_id=$1 AND i.node_id=$2`, f.lisa, f.edge)
+	t.Cleanup(func() {
+		f.exec(`DELETE FROM paperboat.selfhost_placements WHERE resource_id IN (SELECT id FROM paperboat.tunnels WHERE account_id=$1)`, f.lisa)
+	})
+	served := func(what, region string) {
+		t.Helper()
+		got := f.one(`SELECT concat_ws(' ',t.entry_region,array_to_string(s.regions,','),(SELECT count(*) FROM paperboat.selfhost_placements p WHERE p.resource_id=t.id),
+ paperboat.edge_entry_v1(n.id,t.account_id,NULL,t.entry_region)=n.region) FROM paperboat.tunnels t JOIN paperboat.workspace_edge_sets s ON s.scope_id=t.account_id,paperboat.control_tunnel_nodes n WHERE t.account_id=$1 AND n.id=$2`, f.lisa, f.edge)
+		if want := region + " " + region + " 1 t"; got != want || f.holds(f.lisa) != "1" || !f.mayUse(f.lisa, "tunnel") {
+			t.Errorf("%s: tunnel, pair, pins and served are %q, want %q; %s numbers; may use it: %v", what, got, want, f.holds(f.lisa), f.mayUse(f.lisa, "tunnel"))
+		}
+	}
+	served("herself", "cabin")
+	if err := f.service.RemoveServer(ctx, f.lisa, Scope{}, f.server, false); err != nil {
+		t.Fatal(err)
+	}
+	served("through the team", "lab")
+	f.share(f.lisa)
+	served("herself again", "cabin")
+}
+
+// Whoever made a code loses the right to give it while somebody uses it: the code does not work.
+func TestACodeWorksOnlyWhileItsMakerMayGiveIt(t *testing.T) {
+	f := newSharedFixture(t)
+	ctx := t.Context()
+	team, admin := f.lisasTeam("admin")
+	if _, err := f.service.AddSharedServer(ctx, f.lisa, team, f.code(), "lab"); err != nil {
+		t.Fatal(err)
+	}
+	for what, change := range map[string][3]string{
+		"disabled":       {`UPDATE paperboat.users SET status='disabled' WHERE id=$1`, `UPDATE paperboat.users SET status='active' WHERE id=$1`, admin},
+		"no admin":       {`UPDATE paperboat.team_members SET role='member' WHERE account_id=$1`, `UPDATE paperboat.team_members SET role='admin' WHERE account_id=$1`, admin},
+		"team suspended": {`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, `UPDATE paperboat.teams SET suspended=false,suspended_at=NULL,suspended_by=NULL WHERE team_id=$1`, team.ID},
+	} {
+		made, err := f.service.CreateShareCode(ctx, admin, team, f.server)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, err := f.store.SQL().BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = tx.ExecContext(ctx, change[0], change[2]); err != nil {
+			_ = tx.Rollback()
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			_, err := f.service.AddSharedServer(ctx, f.carol, Scope{}, made.Code, "office")
+			done <- err
+		}()
+		select { // it waits for the change
+		case err = <-done:
+			_ = tx.Rollback()
+			t.Fatalf("%s: the code was used while the change was on its way: %v", what, err)
+		case <-time.After(time.Second):
+		}
+		if err = tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		if err = <-done; !errors.Is(err, ErrShareCode) {
+			t.Errorf("%s: %v", what, err)
+		}
+		f.exec(change[1], change[2])
 	}
 }
