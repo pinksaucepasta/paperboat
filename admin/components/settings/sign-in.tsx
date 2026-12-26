@@ -205,6 +205,7 @@ function Ways({ settings }: { settings: Settings }) {
         >
           <Switch
             id="password"
+            aria-label="Sign in with a password"
             checked={rules.password}
             disabled={rules.password && !other}
             onCheckedChange={(on) => (on ? set({ password: true }) : setAsking(true))}
@@ -217,6 +218,7 @@ function Ways({ settings }: { settings: Settings }) {
         >
           <Switch
             id="second-factor"
+            aria-label="Second factor for everyone"
             checked={rules.second_factor_required}
             onCheckedChange={(on) => set({ second_factor_required: on })}
           />

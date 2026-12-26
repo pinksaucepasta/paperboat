@@ -264,6 +264,7 @@ function When({ settings, admin }: { settings: Settings; admin: boolean }) {
           >
             <Switch
               id="automatic-updates"
+              aria-label="Update by itself"
               checked={now.automatic}
               disabled={!admin}
               onCheckedChange={(automatic) => set({ automatic })}
