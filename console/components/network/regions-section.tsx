@@ -8,7 +8,6 @@ import { regionsQuery, regionState, regionStateLabel, scopeOf } from "@/lib/netw
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
 import { useFeature } from "@/lib/features"
-import { UseSharedNode } from "@/components/network/node-sharing"
 import { NewRegionDialog } from "@/components/network/region-dialogs"
 import { StatusDot } from "@/components/status-dot"
 import { LoadError } from "@/components/load-error"
@@ -36,7 +35,6 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
   const edges = useApiQuery({ ...edgesQuery, enabled: ownServer && none })
   const relays = useApiQuery({ ...relaysQuery, enabled: ownServer && none })
   const noNode = edges.data?.length === 0 && relays.data?.length === 0
-  const [sharing, setSharing] = useShellState("network/regions-section.tsx:sharing", false)
   const create = manage && (
     <Button size="lg" onClick={() => setCreating(true)}>
       <PlusIcon data-icon="inline-start" />
@@ -118,18 +116,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
           ]}
         />
       )}
-      {creating && (
-        <NewRegionDialog
-          workspace={workspace?.id ?? ""}
-          scope={scope}
-          onClose={() => setCreating(false)}
-          onCode={() => {
-            setCreating(false)
-            setSharing(true)
-          }}
-        />
-      )}
-      {sharing && <UseSharedNode scope={scope} close={() => setSharing(false)} />}
+      {creating && <NewRegionDialog workspace={workspace?.id ?? ""} scope={scope} onClose={() => setCreating(false)} />}
     </section>
   )
 }

@@ -229,7 +229,7 @@ true''')
         family = "ubuntu" if os_id == "ubuntu" or os.environ.get("UBUNTU_CODENAME") else "debian"
         result, pm = self.run_docker()
         self.assertEqual(result.returncode, 1, result.stderr)  # stops at `docker info`: no daemon here
-        self.assertIn("Docker daemon is unavailable", result.stderr)
+        self.assertIn("Docker is not running", result.stderr)
         apt = [line for line in pm if line.startswith("apt-get")]
         self.assertEqual(apt, ["apt-get update -qq", "apt-get install -y -qq ca-certificates curl gnupg", "apt-get update -qq",
                                "apt-get install -y -qq docker-ce docker-ce-cli containerd.io"])
@@ -250,11 +250,11 @@ true''')
     def test_an_installed_docker_that_is_new_enough_is_left_alone(self):
         self.shim("docker", 'case "$1" in --version) echo "Docker version 27.5.1, build abc" ;; info) exit 1 ;; esac')
         result, pm = self.run_docker()
-        self.assertIn("Docker daemon is unavailable", result.stderr)
+        self.assertIn("Docker is not running", result.stderr)
         self.assertEqual(pm, [], "something was installed although Docker is already there")
         for version in ("20.10.24", "23.0.1", "28.1.0"):
             self.shim("docker", f'case "$1" in --version) echo "Docker version {version}, build x" ;; info) exit 1 ;; esac')
-            self.assertIn("Docker daemon is unavailable", self.run_docker()[0].stderr, version)
+            self.assertIn("Docker is not running", self.run_docker()[0].stderr, version)
 
     def test_a_docker_that_is_too_old_or_unreadable_is_refused(self):
         for output, message in (("Docker version 19.03.15, build x", "older than 20.10"), ("Docker version 20.9.1, build x", "older than 20.10"), ("podman emulation", "Could not read the installed Docker version")):

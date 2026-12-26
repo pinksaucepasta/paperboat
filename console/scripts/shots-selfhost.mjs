@@ -244,10 +244,18 @@ export const pages = [
   ["billing-gone", "/billing"],
   ["network-regions", "/network/regions", (p) => p.getByText("Europe").first().waitFor()],
   [
-    "node-code",
+    "region-code",
     "/network/regions",
-    all(inDialog("Add node"), async (p) => {
-      await press("Code")(p)
+    all(inDialog("Add region"), press("Enter the code"), async (p) => {
+      await p.getByLabel("Name").fill("Cabin")
+      await p.locator("#share-code").fill("Q4M2-7KXA")
+    }),
+  ],
+  ["node-add", "/network/regions/eu", inDialog("Add node")],
+  [
+    "node-code",
+    "/network/regions/eu",
+    all(inDialog("Add node"), press("Enter the code"), async (p) => {
       await p.locator("#share-code").fill("Q4M2-7KXA")
       await press("Continue")(p)
       await p.getByText("Anyone who can sign in to this node").waitFor()

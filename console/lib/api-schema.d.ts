@@ -10274,7 +10274,7 @@ export interface paths {
         put?: never;
         /**
          * What a share code gives
-         * @description Error codes: share_code_invalid.
+         * @description Error codes: share_code_invalid, already_shared.
          */
         post: operations["post_v1_selfhost_share_codes_inspect"];
         delete?: never;
@@ -10294,7 +10294,7 @@ export interface paths {
         put?: never;
         /**
          * Add a server with a code
-         * @description The workspace has the server from now on, like everyone else who has it. Error codes: share_code_invalid, already_shared.
+         * @description The workspace has the server from now on, like everyone else who has it, in a region of its own and under a node ID of its own there. Error codes: share_code_invalid, already_shared, region_not_found.
          */
         post: operations["post_v1_selfhost_shared_servers"];
         delete?: never;
@@ -10784,7 +10784,7 @@ export interface paths {
         head?: never;
         /**
          * Rename a server or change what it runs
-         * @description ID and name are the server's, for everyone who has it. tunnels and relay are the workspace's own switches: turning one off moves its work to its other servers, and when nobody else needs the role the server stops it at until. pbh follows at its next check-in.
+         * @description The name is the server's, for everyone who has it. The ID and the switches tunnels and relay are the workspace's own: turning one off moves its work to its other servers, and when nobody else needs the role the server stops it at until. pbh follows at its next check-in.
          */
         patch: operations["patch_v1_selfhost_servers_server_id"];
         trace?: never;
@@ -18247,7 +18247,7 @@ export interface components {
         SelfhostServer: {
             /** @description Never changes. */
             server_id: string;
-            /** @description The ID as it was typed; the same for everyone who has the server, can change at any time. */
+            /** @description The node ID, as this workspace has it; can change at any time. */
             id: string;
             name: string;
             region: string;
@@ -43297,9 +43297,6 @@ export interface operations {
                     "application/json": {
                         data: {
                             node_name: string;
-                            region: string;
-                            /** @description You already have this region: the two back each other up. */
-                            region_in_use: boolean;
                         };
                     };
                 };
@@ -43329,6 +43326,8 @@ export interface operations {
             content: {
                 "application/json": {
                     code: string;
+                    /** @description The ID of the workspace's own region the server goes into. Whoever made the code has it in a region of theirs. */
+                    region: string;
                 };
             };
         };

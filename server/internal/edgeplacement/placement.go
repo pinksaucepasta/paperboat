@@ -24,7 +24,7 @@ func Candidates(ctx context.Context, tx *db.Tx, accountID string, teamID sql.Nul
 	if ctx == nil || tx == nil || connectorprotocol.ValidateIdentifier(accountID) != nil || now.IsZero() {
 		return nil, ErrInvalid
 	}
-	rows, err := tx.Query(ctx, `SELECT n.id,n.process_epoch,coalesce(n.region,''),coalesce(n.failure_domain,''),coalesce(nullif(paperboat.own_edge_address_v1(n.id),''),n.carrier_endpoint_host),n.carrier_endpoint_tcp_port
+	rows, err := tx.Query(ctx, `SELECT n.id,n.process_epoch,coalesce(paperboat.node_region_v1(n.id,CASE WHEN $4::text IS NULL THEN 'account' ELSE 'team' END,coalesce($4::text,$1)),''),coalesce(n.failure_domain,''),coalesce(nullif(paperboat.own_edge_address_v1(n.id),''),n.carrier_endpoint_host),n.carrier_endpoint_tcp_port
 FROM control_tunnel_nodes n
 WHERE n.ready AND n.state='ready' AND n.roles @> ARRAY['edge']::text[]
 AND n.transports @> ARRAY['http2','http3']::text[]

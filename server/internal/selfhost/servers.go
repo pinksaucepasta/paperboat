@@ -35,7 +35,7 @@ type ServerRole struct {
 // Server is one server as the console lists it.
 type Server struct {
 	ServerID  string    `json:"server_id"` // never changes
-	ID        string    `json:"id"`        // as it was typed; like name the same for everyone who has it
+	ID        string    `json:"id"`        // as the workspace has it, like Region: only the name is the same for everyone who has it
 	Name      string    `json:"name"`
 	Region    string    `json:"region"`
 	Address   string    `json:"address"`
@@ -58,7 +58,7 @@ type Server struct {
 // roleUntilSQL is when a drained node leaves service, NULL otherwise.
 const roleUntilSQL = `CASE WHEN n.state IN ('draining','offline') AND n.drain_deadline>now() THEN n.drain_deadline END`
 
-const serversSQL = `SELECT v.server_id,v.slug,v.name,v.region,v.address,v.created_at,a.runs_tunnels,a.runs_relay,` + serverRunsTunnelsSQL + `,` + serverRunsRelaySQL + `,
+const serversSQL = `SELECT v.server_id,a.slug,v.name,a.region,v.address,v.created_at,a.runs_tunnels,a.runs_relay,` + serverRunsTunnelsSQL + `,` + serverRunsRelaySQL + `,
  v.ports,v.ports_firewall,v.ports_checked_at,v.ports_requested_at IS NOT NULL,
  coalesce(bool_and(i.claim_complete),false),
  coalesce(bool_or(` + installationReadySQL + `) FILTER (WHERE i.capability='tunnel'),false),coalesce(bool_or(` + installationReadySQL + `) FILTER (WHERE i.capability='relay'),false),
@@ -72,7 +72,7 @@ const serversSQL = `SELECT v.server_id,v.slug,v.name,v.region,v.address,v.create
  LEFT JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
  LEFT JOIN paperboat.node_capacity c ON c.node_id=i.node_id
  WHERE a.scope_kind=$1 AND a.scope_id=$2 AND ($3='' OR a.server_id=$3)
- GROUP BY v.server_id,a.runs_tunnels,a.runs_relay ORDER BY lower(v.name),v.server_id`
+ GROUP BY v.server_id,a.slug,a.region,a.runs_tunnels,a.runs_relay ORDER BY lower(v.name),v.server_id`
 
 // ListServers reads every server the scope has by name, whoever else has it too.
 func (s *Service) ListServers(ctx context.Context, actor string, scope Scope, operator bool) ([]Server, error) {
@@ -158,7 +158,7 @@ func (s *Service) serverScope(ctx context.Context, actor string, scope Scope, id
 	return scope, err
 }
 
-// ServerChange is what a workspace changes on a server: its ID and name for everyone who has it, its switches for itself. A nil field stays.
+// ServerChange is what a workspace changes on a server: its name for everyone who has it, its ID and switches for itself. A nil field stays.
 type ServerChange struct {
 	ID      *string `json:"id"`
 	Name    *string `json:"name"`
@@ -181,8 +181,7 @@ func validServerLabels(id, name string) error {
 
 // serverIDFree refuses a typed ID that another server of scope has.
 func serverIDFree(find finder, scope Scope, slug, except string) error {
-	err := find(`SELECT 1 FROM paperboat.selfhost_server_scopes a JOIN paperboat.selfhost_servers v ON v.server_id=a.server_id
- WHERE a.scope_kind=$1 AND a.scope_id=$2 AND v.slug=$3 AND v.server_id<>$4 LIMIT 1`, scope.Kind, scope.ID, slug, except)
+	err := find(`SELECT 1 FROM paperboat.selfhost_server_scopes WHERE scope_kind=$1 AND scope_id=$2 AND slug=$3 AND server_id<>$4 LIMIT 1`, scope.Kind, scope.ID, slug, except)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -225,7 +224,12 @@ func (s *Service) ChangeServer(ctx context.Context, actor string, scope Scope, i
 					return err
 				}
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_servers SET slug=$2,name=$3 WHERE server_id=$1`, id, slug, name); err != nil {
+			for _, table := range serverRowTables {
+				if _, err := tx.ExecContext(ctx, `UPDATE paperboat.`+table+` SET slug=$4 WHERE server_id=$1 AND scope_kind=$2 AND scope_id=$3`, id, scope.Kind, scope.ID, slug); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_servers SET name=$2 WHERE server_id=$1`, id, name); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_installations SET name=$2 WHERE server_id=$1`, id, name); err != nil || !operator {
@@ -243,6 +247,9 @@ func (s *Service) ChangeServer(ctx context.Context, actor string, scope Scope, i
 	return s.readServer(ctx, scope, id)
 }
 
+// serverRowTables are where a workspace's own row about a server can be: it is in one of them.
+var serverRowTables = []string{"selfhost_servers", "selfhost_server_accounts"}
+
 // setRoles turns the roles of a server on or off for scope. Off moves scope's work to its other servers; when nobody else needs the role
 // its node drains, and pbh stops it once the drain's deadline has passed (ServerRun). On takes it back into service. The ports are
 // checked again for what runs now.
@@ -254,7 +261,7 @@ func (s *Service) setRoles(ctx context.Context, actor string, scope Scope, now S
 			return
 		}
 		changes, turned = append(changes, audit.Change{Field: capability, Before: now, After: *wanted}), append(turned, capability)
-		for _, table := range []string{"selfhost_servers", "selfhost_server_accounts"} { // it is in one of them
+		for _, table := range serverRowTables {
 			store = append(store, fmt.Sprintf(`UPDATE paperboat.%s SET %s=%t WHERE server_id=$1 AND scope_kind=$2 AND scope_id=$3`, table, column, *wanted))
 		}
 	}

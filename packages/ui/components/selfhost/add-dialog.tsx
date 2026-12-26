@@ -26,6 +26,16 @@ function nextNumber(prefix: string, servers: Server[]) {
   return n
 }
 
+/** The way to a node that runs already: whoever has it gives a code for it. */
+export const GivenCode = ({ onCode }: { onCode: () => void }) => (
+  <p className="text-xs text-muted-foreground">
+    Did someone give you a code for their node?{" "}
+    <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={onCode}>
+      Enter the code
+    </Button>
+  </p>
+)
+
 /**
  * Add node: its name and node ID (suggested) and the ports it needs, then one command to run on it, which installs pbh and adds it here.
  * The same dialog follows it: it waits, and once the server is added shows what it runs and which ports answer. Closing it
@@ -35,11 +45,14 @@ export function AddServerDialog({
   source,
   region,
   servers,
+  onCode,
   onClose,
 }: {
   source: Selfhost
   region: { id: string; name: string; node_prefix: string }
   servers: Server[]
+  /** Where nodes are shared with a code. */
+  onCode?: () => void
   onClose: () => void
 }) {
   const [join, setJoin] = useState<Join>()
@@ -78,6 +91,7 @@ export function AddServerDialog({
             <p className="text-muted-foreground">
               A Linux machine with a public IP address: Ubuntu 22.04 or newer, or Debian 12 or newer.
             </p>
+            {onCode && <GivenCode onCode={onCode} />}
             <ServerLabelFields
               name={name}
               id={id}

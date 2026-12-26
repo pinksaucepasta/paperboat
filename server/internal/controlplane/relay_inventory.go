@@ -33,15 +33,15 @@ func (s *EdgeService) ListHostedRelays(ctx context.Context, accountID, after str
 	rows, err := s.store.SQL().QueryContext(ctx, `
 SELECT v.region, coalesce((SELECT r.display_name FROM operator_regions r WHERE r.id=v.region),v.region), `+foldStatusSQL+`
 FROM (
-  SELECT n.region,
+  SELECT x.region,
     CASE WHEN n.state='draining' OR n.drain_deadline IS NOT NULL THEN 'draining'
          WHEN n.state='ready' AND n.ready=true
            AND n.last_heartbeat_at>$3::timestamptz-interval '15 seconds'
            AND n.registry_expires_at>$3::timestamptz
            AND n.transports @> ARRAY['derp_quic']::text[]
            THEN 'ready' ELSE 'unavailable' END AS status
-  FROM control_tunnel_nodes n
-  WHERE n.roles @> ARRAY['relay']::text[] AND n.region IS NOT NULL AND n.region>$2 AND n.state<>'retired'
+  FROM control_tunnel_nodes n CROSS JOIN LATERAL (SELECT paperboat.node_region_v1(n.id,'account',$1) AS region) x
+  WHERE n.roles @> ARRAY['relay']::text[] AND x.region>$2 AND n.state<>'retired'
     AND paperboat.node_pool_eligible(n.id,$1,'relay')
 ) v
 GROUP BY v.region ORDER BY v.region LIMIT $4`, accountID, after, at, limit+1)

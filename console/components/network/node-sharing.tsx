@@ -43,8 +43,8 @@ export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>
             </DialogHeader>
             <CommandBlock command={share.data.code} label="Copy the code" />
             <p className="text-sm text-muted-foreground">
-              It is entered under Network, Regions, Add region. It works once, until{" "}
-              <Time iso={share.data.expires_at} />.
+              They enter it under Network, Regions: in Add region, or in Add node of a region they have. It works once,
+              until <Time iso={share.data.expires_at} />.
             </p>
           </DialogContent>
         </Dialog>
@@ -53,65 +53,82 @@ export function NodeShare({ scope, server }: { scope: ReturnType<typeof scopeOf>
   )
 }
 
-/** Add a node that runs already to this account too, with a code made for it. Nobody owns a node: every account that has it can make one. */
-export function UseSharedNode({ scope, close }: { scope: ReturnType<typeof scopeOf>; close: () => void }) {
+/**
+ * Add a node that runs already to this account too, with a code made for it, into a region of this account. Nobody owns a node: every
+ * account that has it can make a code.
+ */
+export function UseSharedNode({
+  scope,
+  title,
+  into,
+  ready = true,
+  close,
+  children,
+}: {
+  scope: ReturnType<typeof scopeOf>
+  title: string
+  /** Called once the person said yes to the node: uses the code with the ID of the region it goes into. */
+  into: (accept: (region: string) => Promise<unknown>) => Promise<unknown>
+  ready?: boolean
+  close: () => void
+  /** What is asked beside the code. */
+  children?: React.ReactNode
+}) {
   const queryClient = useQueryClient()
   const [code, setCode] = useState("")
   const [offer, setOffer] = useState<ShareOffer>()
   const look = useMutation({ mutationFn: () => inspectShareCode(scope, code.trim()), onSuccess: setOffer })
   const use = useMutation({
-    mutationFn: () => acceptShareCode(scope, code.trim()),
-    onSuccess: async () => {
-      await refreshNetwork(queryClient)
-      close()
-    },
+    mutationFn: () => into((region) => acceptShareCode(scope, code.trim(), region)),
+    onSuccess: close,
+    onError: () => setOffer(undefined), // back to the fields, where it can be put right
+    onSettled: () => refreshNetwork(queryClient),
   })
   const busy = look.isPending || use.isPending
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && close()}>
       <DialogContent className="gap-4 text-sm sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{offer ? `Use ${offer.node_name}?` : "Enter a node’s code"}</DialogTitle>
+          <DialogTitle>{offer ? `Use ${offer.node_name}?` : title}</DialogTitle>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
-            if (offer) use.mutate()
-            else look.mutate()
+            if (offer) return use.mutate()
+            use.reset()
+            look.mutate()
           }}
         >
           {offer ? (
-            <div className="flex flex-col gap-2">
-              <p>Anyone who can sign in to this node’s machine can read the web traffic of your tunnels on it.</p>
-              {offer.region_in_use && (
-                <p>You already have the region {offer.region}. The two will back each other up.</p>
-              )}
-            </div>
+            <p>Anyone who can sign in to this node’s machine can read the web traffic of your tunnels on it.</p>
           ) : (
-            <Field className="gap-1.5">
-              <FieldLabel htmlFor="share-code">Code</FieldLabel>
-              <Input
-                id="share-code"
-                autoFocus
-                autoComplete="off"
-                spellCheck={false}
-                maxLength={64}
-                value={code}
-                onChange={(event) => setCode(event.target.value)}
-              />
-              <p className="text-xs text-muted-foreground">
-                Any account that has the node can make a code for it, on the node’s page. The code says which node it
-                is: there is nothing to install and no address to enter.
-              </p>
-            </Field>
+            <>
+              {children}
+              <Field className="gap-1.5">
+                <FieldLabel htmlFor="share-code">Code</FieldLabel>
+                <Input
+                  id="share-code"
+                  autoFocus={!children}
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={64}
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Any account that has the node can make a code for it, on the node’s page. The code says which node it
+                  is: there is nothing to install and no address to enter.
+                </p>
+              </Field>
+            </>
           )}
           <Failed error={look.error ?? use.error} />
           <DialogFooter>
             <Button type="button" size="lg" variant="outline" disabled={busy} onClick={close}>
               Cancel
             </Button>
-            <Button type="submit" size="lg" disabled={!code.trim() || busy}>
+            <Button type="submit" size="lg" disabled={!code.trim() || !ready || busy}>
               {busy ? (offer ? "Using it…" : "Continuing…") : offer ? "Use it" : "Continue"}
             </Button>
           </DialogFooter>

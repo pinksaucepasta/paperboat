@@ -212,7 +212,7 @@ func (s *Service) openJoin(ctx context.Context, token string) (*joining, error) 
 	var expired, used, region, active bool
 	err := s.database.SQL().QueryRowContext(ctx, `SELECT t.id,coalesce(t.created_by,t.operator_id),t.region,t.slug,t.name,t.scope_kind,t.scope_id,t.expires_at<=$2,t.used_at IS NOT NULL,
  EXISTS(SELECT 1 FROM paperboat.selfhost_regions r WHERE r.scope_kind=t.scope_kind AND r.scope_id=t.scope_id AND r.slug=t.region)
-  OR t.scope_kind<>'global' AND EXISTS(SELECT 1 FROM paperboat.selfhost_servers v WHERE v.scope_kind=t.scope_kind AND v.scope_id=t.scope_id AND v.region=t.region)
+  OR t.scope_kind<>'global' AND EXISTS(SELECT 1 FROM paperboat.selfhost_server_scopes v WHERE v.scope_kind=t.scope_kind AND v.scope_id=t.scope_id AND v.region=t.region)
   OR t.scope_kind='global' AND EXISTS(SELECT 1 FROM paperboat.operator_regions r WHERE r.id=t.region),
  coalesce(u.status='active',o.status='active' AND o.role='admin',false)
  FROM paperboat.selfhost_join_tokens t LEFT JOIN paperboat.users u ON u.id=t.created_by LEFT JOIN paperboat.operator_accounts o ON o.id=t.operator_id WHERE t.token_hash=$1`, digest(token), s.now().UTC()).
@@ -429,10 +429,10 @@ func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server st
 	if err != nil {
 		return err
 	}
-	var name, region string
+	var name string
 	var nobodys bool
-	if err = tx.QueryRow(ctx, `SELECT name,region,scope_id=server_id AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_server_accounts a WHERE a.server_id=v.server_id)
- FROM paperboat.selfhost_servers v WHERE server_id=$1 FOR UPDATE`, server).Scan(&name, &region, &nobodys); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT name,scope_id=server_id AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_server_accounts a WHERE a.server_id=v.server_id)
+ FROM paperboat.selfhost_servers v WHERE server_id=$1 FOR UPDATE`, server).Scan(&name, &nobodys); err != nil {
 		return err
 	}
 	used, err := tx.Exec(ctx, `UPDATE paperboat.selfhost_join_tokens SET used_at=$2,server_id=$3 WHERE id=$1 AND used_at IS NULL AND expires_at>$2 AND installation_public_key IS NULL`, j.id, s.now().UTC(), server)
@@ -443,16 +443,20 @@ func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server st
 		return errJoinUsed
 	}
 	if !nobodys {
-		if err = s.useServer(ctx, tx, j.maker, j.scope, server, name); errors.Is(err, ErrAlreadyShared) {
+		err = s.useServer(ctx, tx, j.maker, j.scope, server, name, j.region, j.slug)
+		switch {
+		case errors.Is(err, ErrAlreadyShared):
 			return nil
+		case errors.Is(err, ErrRegionNotFound):
+			return errJoinRegion
 		}
 		return err
 	}
-	if err = mayTakeOver(ctx, tx, j, region); err != nil {
+	if err = mayTakeOver(ctx, tx, j); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_servers SET scope_kind=$2,scope_id=$3,slug=$4,name=$5,runs_tunnels=true,runs_relay=true,ports_requested_at=now() WHERE server_id=$1`,
-		server, j.scope.Kind, j.scope.ID, j.slug, j.name); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_servers SET scope_kind=$2,scope_id=$3,slug=$4,name=$5,region=$6,runs_tunnels=true,runs_relay=true,ports_requested_at=now() WHERE server_id=$1`,
+		server, j.scope.Kind, j.scope.ID, j.slug, j.name, j.region); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_installations SET scope_kind=$2,scope_id=$3,name=$4 WHERE server_id=$1`, server, j.scope.Kind, j.scope.ID, j.name); err != nil {
@@ -466,11 +470,8 @@ func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server st
 	return s.auditShare(ctx, tx, "server.enrolled", server, j.name, j.maker, j.scope)
 }
 
-// mayTakeOver checks what adding a new node checks, for a node in region that nobody has any more.
-func mayTakeOver(ctx context.Context, tx *db.Tx, j *joining, region string) error {
-	if region != j.region {
-		return &JoinError{"join_refused", fmt.Sprintf("This machine is a node in region %s, and this install command is for region %s. Run `pbh uninstall --remove-data` on it, then the install command again.", region, j.region)}
-	}
+// mayTakeOver checks what adding a new node checks, for a node that nobody has any more.
+func mayTakeOver(ctx context.Context, tx *db.Tx, j *joining) error {
 	var known bool
 	var has int
 	if err := tx.QueryRow(ctx, `SELECT `+regionKnownSQL+`,(SELECT count(*) FROM paperboat.selfhost_server_scopes WHERE scope_kind=$1 AND scope_id=$2)`, j.scope.Kind, j.scope.ID, j.region).Scan(&known, &has); err != nil {

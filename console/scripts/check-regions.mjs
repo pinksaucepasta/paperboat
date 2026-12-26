@@ -27,7 +27,7 @@ const state = {
   join: undefined,
   pool: "mixed", // the relay pool
   own: false, // the workspace's tunnels are served from home-lab
-  posts: { create: [], rename: [], join: [], change: [], check: [], remove: [], deleteRegion: [] },
+  posts: { create: [], code: [], rename: [], join: [], change: [], check: [], remove: [], deleteRegion: [] },
   inUse: false, // a workspace's regions name the region: DELETE answers 409 region_in_use
   unstubbed: new Set(),
 }
@@ -201,6 +201,19 @@ const api = createServer(async (request, response) => {
       rules(true, true).map(({ state: _, ...rule }) => rule),
     )
   if (get && path === "selfhost/servers") return ok(response, state.servers)
+  // A code for a node Bob has in his region "eu": no answer names it.
+  if (method === "POST" && path === "selfhost/share-codes/inspect")
+    return (await read(request)).code === "GOOD-CODE"
+      ? ok(response, { node_name: "Bobs box" })
+      : fail(response, 409, "share_code_invalid", "This code does not work.")
+  if (method === "POST" && path === "selfhost/shared-servers") {
+    const body = await read(request)
+    state.posts.code.push(body)
+    if (state.posts.code.length === 1) return fail(response, 409, "share_code_invalid", "Somebody was faster.")
+    const n = state.servers.filter((v) => v.region === body.region).length + 1
+    state.servers.push(server(`${body.region}-${n}`, "Bobs box", { region: body.region }))
+    return ok(response, state.servers.at(-1), 201)
+  }
   if (method === "POST" && path === "selfhost/joins") {
     const body = await read(request)
     state.posts.join.push(body)
@@ -628,7 +641,59 @@ try {
     state.posts.deleteRegion.join(),
   )
 
-  // 12. Paperboat's own regions are not listed at all (the stub still serves them: Falkenstein, Helsinki).
+  // 12. A code for somebody else's node: a new region of one's own with it, in one dialog, then another into a region that is there.
+  await page.getByRole("button", { name: "Add region" }).first().click()
+  await dialog.getByRole("button", { name: "Enter the code" }).click()
+  await dialog.getByLabel("Name").fill("Cabin")
+  const go = dialog.getByRole("button", { name: "Continue" })
+  check("code: a region and a code are needed", await go.isDisabled())
+  await dialog.getByLabel("Code").fill("BAD")
+  await go.click()
+  await dialog.getByText("This code does not work.").waitFor(slow)
+  await dialog.getByLabel("Code").fill("GOOD-CODE")
+  await screen("14-region-with-code")
+  await go.click()
+  await dialog.getByRole("heading", { name: "Use Bobs box?" }).waitFor(slow)
+  await screen("15-use-node")
+  const created = state.posts.create.length
+  check("code: nothing is made before the yes", !state.regions.length)
+  await dialog.getByRole("button", { name: "Use it" }).click()
+  await dialog.getByText("Somebody was faster.").waitFor(slow)
+  check("code: a refused code leaves no empty region", !state.regions.length)
+  check(
+    "code: after a refusal the region is still in the form",
+    (await dialog.getByLabel("Name").inputValue()) === "Cabin",
+  )
+  await go.click()
+  await dialog.getByRole("button", { name: "Use it" }).click()
+  await dialog.waitFor({ state: "detached", ...slow })
+  check(
+    "code: the node goes into the new region",
+    state.posts.create.length === created + 2 &&
+      JSON.stringify(state.posts.code.at(-1)) === '{"code":"GOOD-CODE","region":"cabin"}',
+    JSON.stringify(state.posts.code),
+  )
+  await page.locator('tr[data-region="cabin"]:visible').getByRole("link").click()
+  await page.waitForURL("**/network/regions/cabin", slow)
+  await card.getByText("Bobs box").first().waitFor(slow)
+  await card.getByRole("button", { name: "Add node" }).click()
+  await screen("16-add-node")
+  await dialog.getByRole("button", { name: "Enter the code" }).click()
+  await dialog.getByRole("heading", { name: "Add node to Cabin" }).waitFor()
+  check("code: a region that is there is not asked for", (await dialog.getByLabel("Name").count()) === 0)
+  await dialog.getByLabel("Code").fill("GOOD-CODE")
+  await screen("17-code")
+  await go.click()
+  await dialog.getByRole("button", { name: "Use it" }).click()
+  await dialog.waitFor({ state: "detached", ...slow })
+  await card.locator("tbody tr:visible").nth(1).waitFor(slow)
+  check(
+    "code: the node goes into the region of the page",
+    state.servers.map((v) => v.id).join() === "cabin-1,cabin-2",
+    state.servers.map((v) => v.id).join(),
+  )
+
+  // 13. Paperboat's own regions are not listed at all (the stub still serves them: Falkenstein, Helsinki).
   const pageText = await text(page.locator("body"))
   check(
     "managed regions: none of Paperboat's regions on the page",
