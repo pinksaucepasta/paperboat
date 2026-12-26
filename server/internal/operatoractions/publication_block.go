@@ -115,7 +115,7 @@ func blockedMessage(policy config.TransactionalMail, address, host, reason, refe
 	return transactionalmail.Compose(policy, address, "Paperboat: "+host+" was disabled", transactionalmail.Content{
 		Heading: host + " was disabled",
 		Paragraphs: []string{
-			fmt.Sprintf("Paperboat disabled %s because it violated Paperboat's acceptable use policy. Visitors now see a notice instead of your app, and the address stays disabled.", host),
+			"This address was disabled because it broke the acceptable use policy. Visitors now see a notice instead of your app.",
 			"Reason: " + reason,
 			fmt.Sprintf("Reference: %s. If you think this is a mistake, %s with that reference.", reference, contact),
 		},

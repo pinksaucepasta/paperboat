@@ -517,7 +517,7 @@ func serveNotFoundPage(conn net.Conn, config *tls.Config, browser *BrowserAccess
 func serveLookupFailedPage(conn net.Conn, config *tls.Config) {
 	serveBrandedPage(conn, config, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Connection", "close")
-		writeRefusal(w, r, http.StatusServiceUnavailable, "control_unavailable", "Paperboat couldn't look up this address", retryMessage, 2*time.Second)
+		writeRefusal(w, r, http.StatusServiceUnavailable, "control_unavailable", "Paperboat couldn’t look up this address", retryMessage, 2*time.Second)
 	})
 }
 

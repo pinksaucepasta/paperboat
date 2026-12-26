@@ -48,7 +48,7 @@ type execCommandFailure struct {
 }
 
 func (execCommandFailure) Error() string {
-	return "Remote execution did not finish. Check the machine connection and retry; the remote outcome may be unknown."
+	return "The command on the machine did not finish, so it may or may not have run. Check the machine with `pb status` before trying again."
 }
 
 func (e execCommandFailure) Unwrap() error { return e.cause }
@@ -309,7 +309,7 @@ func commandInvocationError(command *cobra.Command, err error) error {
 func terminalArgs(minimum int) cobra.PositionalArgs {
 	return func(_ *cobra.Command, values []string) error {
 		if len(values) < minimum || len(values) > 2 {
-			return fmt.Errorf("accepts between %d and 2 arg(s), received %d", minimum, len(values))
+			return fmt.Errorf("Expected between %d and 2 arguments, got %d.", minimum, len(values))
 		}
 		if len(values) == 2 && values[1] != "new" {
 			return fmt.Errorf("second argument must be `new`")

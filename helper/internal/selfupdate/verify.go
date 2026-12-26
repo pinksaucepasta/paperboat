@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path"
@@ -26,6 +27,9 @@ import (
 
 // ErrSignature means the bundle is not the one the signed release metadata names (or the metadata does not verify).
 var ErrSignature = errors.New("the self-host release does not match its signed release metadata")
+
+// ErrFetch means the signed release metadata could not be downloaded, so nothing was verified.
+var ErrFetch = errors.New("could not download the signed release metadata; check this machine's network and try again")
 
 // ErrWithdrawn means the signed release metadata says that the version must not be installed any more.
 var ErrWithdrawn = errors.New("this version was withdrawn")
@@ -85,6 +89,11 @@ func refreshed(ctx context.Context, repositoryURL string, root []byte, cacheDir 
 		return nil, fmt.Errorf("%w: %w", ErrSignature, err)
 	}
 	if err := tuf.Refresh(); err != nil {
+		var network net.Error
+		var status *metadata.ErrDownloadHTTP
+		if errors.As(err, &network) || errors.As(err, &status) {
+			return nil, fmt.Errorf("%w: %w", ErrFetch, err)
+		}
 		return nil, fmt.Errorf("%w: refresh signed metadata: %w", ErrSignature, err)
 	}
 	return tuf, nil

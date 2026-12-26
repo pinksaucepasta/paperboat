@@ -461,7 +461,7 @@ func startInstallationUpdate(ctx context.Context, dir, target string, shortStop 
 			fmt.Fprintf(out, "Every machine runs %s.\n", target)
 			return true, nil
 		default:
-			return true, commandError("the update stopped. The admin panel shows where under Settings, Updates, with Try again")
+			return true, commandError("the update stopped. In the admin panel, open Settings, Updates to see where, and choose Retry")
 		}
 		if pause(ctx, askWhileBusy); ctx.Err() != nil {
 			fmt.Fprintln(out, "The update goes on without this command. The admin panel shows it under Settings, Updates.")

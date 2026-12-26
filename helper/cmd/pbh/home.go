@@ -356,7 +356,7 @@ func (a asker) partsMenu(ctx context.Context, dir string, v *homeView) error {
 func (a asker) settingsMenu(ctx context.Context, dir string, file *settings.File) error {
 	before := file.Text()
 	selected, changed := "", []string(nil)
-	about := "Rarer ones stand only in " + settingsPath + "."
+	about := "Other settings are only in " + settingsPath + "."
 	if domain := file.Get("PAPERBOAT_DOMAIN"); domain != "" {
 		about = "The domain " + domain + " cannot change. " + about
 	}
@@ -399,7 +399,7 @@ func (a asker) settingsMenu(ctx context.Context, dir string, file *settings.File
 		case "drop":
 			return nil
 		case "others":
-			fmt.Fprintf(a.out, "These settings stand only in the file. Change them there, then choose Apply the settings here or run pbh apply.\n\n%s\n\n  %s\n", settingsPath, strings.Join(others, "\n  "))
+			fmt.Fprintf(a.out, "These settings are only in the file. Change them there, then choose Apply the settings here or run pbh apply.\n\n%s\n\n  %s\n", settingsPath, strings.Join(others, "\n  "))
 			if err := goOn(ctx, a.out); err != nil {
 				return err
 			}

@@ -293,7 +293,7 @@ export function waitingText(request: InboxRequest, to: string): string | undefin
     case "holder_offline":
       return `${holder} keeps the files and is offline. They arrive when both machines are on.`
     case "holder_signed_out":
-      return `Nobody who may send files to ${to} is signed in to pb on ${holder}. Run pb login there.`
+      return `Nobody allowed to send to ${to} is signed in on ${holder}. Run pb login there.`
     case "destination_offline":
       return `Waiting on ${holder} for ${to}. ${holder} must be on when ${to} comes back.`
     case "destination_starting":
@@ -311,7 +311,7 @@ export function waitingText(request: InboxRequest, to: string): string | undefin
 function inboxSendFailure(code: string | undefined, from: string, to: string) {
   switch (code) {
     case "holder_unavailable":
-      return "The machine chosen to keep the files can’t any more. Send again and choose another."
+      return "The machine chosen to hold these files can’t anymore. Send again."
     case "receiver_key_missing":
       return `${to} has not registered the key that waiting files are encrypted for. It does that when Paperboat starts there. Send again then.`
     case "machine_offline":
@@ -321,11 +321,11 @@ function inboxSendFailure(code: string | undefined, from: string, to: string) {
       return `${to} has no room for it.`
     case "destination_file_system_limit":
     case "file_transfer_limit_exceeded":
-      return `It is too large to send to ${to}.`
+      return `This file is too large for ${to}.`
     case "destination_busy":
       return `${to} is receiving too many files. Try again in a moment.`
     default:
-      return `${from} couldn’t send the file. Run pb send there to see why.`
+      return `${from} couldn’t send the file. Check the file on ${from} or run pb send there to see why.`
   }
 }
 
@@ -526,7 +526,7 @@ export function shareNewFiles(
       const item = items.find((entry) => entry.name === name)
       if (!item)
         throw new Error(
-          `${file.name} reached the machine but isn't in its Inbox yet. Share it from its row in a moment.`,
+          `${file.name} reached the machine but isn’t in its Inbox yet. Share it from its row in a moment.`,
         )
       return item.id
     })

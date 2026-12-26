@@ -132,14 +132,14 @@ class _ListingSectionState extends State<ListingSection> {
           ? [
               ('Open', open),
               ('Share', () => shareReceived(context, [f])),
-              ('Share link…', () => shareReceivedLink(context, [f])),
-              ('Send to…', () => sendReceived(context, [f])),
+              ('Share link', () => shareReceivedLink(context, [f])),
+              ('Send to', () => sendReceived(context, [f])),
               ('Delete', delete),
             ]
           : [
               ('Download', () => _download(context, machine, f)),
-              ('Share link…', () => showShareDialog(context, machine, [f])),
-              ('Send to…', () => _sendOn(context, machine, alias, [f])),
+              ('Share link', () => showShareDialog(context, machine, [f])),
+              ('Send to', () => _sendOn(context, machine, alias, [f])),
               ('Delete', delete),
             ],
     );
@@ -395,7 +395,7 @@ String _sendFailure(String code, String from, String to) => switch (code) {
   'not_signed_in' =>
     '$from isn’t signed in to pb as you. Run pb login there, then send again.',
   'holder_unavailable' =>
-    'The machine chosen to keep the files can’t any more. Send again.',
+    'The machine chosen to hold these files can’t anymore. Send again.',
   'receiver_key_missing' =>
     '$to has not registered the key that waiting files are encrypted for. It does that when Paperboat starts there. Send again then.',
   'lost' =>
@@ -404,11 +404,11 @@ String _sendFailure(String code, String from, String to) => switch (code) {
   'destination_storage_full' ||
   'destination_cannot_store' => '$to has no room for it.',
   'destination_file_system_limit' ||
-  'file_transfer_limit_exceeded' => 'It is too large to send to $to.',
+  'file_transfer_limit_exceeded' => 'This file is too large for $to.',
   'destination_busy' =>
     '$to is receiving too many files. Try again in a moment.',
   'inbox_file_not_found' => 'It is no longer in $from’s Inbox.',
-  _ => '$from couldn’t send it. Run pb send there to see why.',
+  _ => '$from couldn’t send the file. Check the file on $from or run pb send there to see why.',
 };
 
 /// Why the machine's Inbox could not be read, in the console's words, and what to do.
@@ -530,12 +530,12 @@ class FolderScreen extends StatelessWidget {
           onPressed: () => shareReceived(context, [folder]),
         ),
         IconButton(
-          tooltip: 'Share link…',
+          tooltip: 'Share link',
           icon: const Icon(Icons.link),
           onPressed: () => shareReceivedLink(context, [folder]),
         ),
         IconButton(
-          tooltip: 'Send to…',
+          tooltip: 'Send to',
           icon: const Icon(Icons.send_outlined),
           onPressed: () => sendReceived(context, [folder]),
         ),
@@ -546,7 +546,7 @@ class FolderScreen extends StatelessWidget {
           onPressed: () => _download(context, machine, folder),
         ),
         IconButton(
-          tooltip: 'Share link…',
+          tooltip: 'Share link',
           icon: const Icon(Icons.share_outlined),
           onPressed: () => showShareDialog(context, machine, [folder]),
         ),
@@ -878,7 +878,7 @@ class _ShareDialogState extends State<_ShareDialog> {
           ],
           if (_rules.signIn)
             Text(
-              'Anyone with the link: in Pro, or on your own edge.',
+              'Anyone with the link requires Pro or your own edge.',
               style: text.bodySmall?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),

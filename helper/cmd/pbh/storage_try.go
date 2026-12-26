@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"time"
@@ -49,6 +50,9 @@ func tryStorageWith(ctx context.Context, transport http.RoundTripper, server map
 			if errors.As(err, &place) { // without the address, which names the check's file
 				err = place.Err
 			}
+			if missing := (*net.DNSError)(nil); errors.As(err, &missing) && missing.IsNotFound {
+				return nil, fmt.Errorf("the name %s was not found; check the endpoint", target.Host)
+			}
 			return nil, fmt.Errorf("%s does not answer: %w", target.Host, err)
 		}
 		defer response.Body.Close()
@@ -59,6 +63,12 @@ func tryStorageWith(ctx context.Context, transport http.RoundTripper, server map
 		if response.StatusCode/100 != 2 {
 			var said struct{ Code, Message string }
 			if xml.Unmarshal(answer, &said) == nil && said.Code != "" {
+				switch said.Code {
+				case "InvalidAccessKeyId", "SignatureDoesNotMatch":
+					return nil, fmt.Errorf("the access key or secret key was refused (%s)", said.Code)
+				case "NoSuchBucket":
+					return nil, fmt.Errorf("the bucket was not found (%s)", said.Code)
+				}
 				return nil, fmt.Errorf("%s: %s", said.Code, said.Message)
 			}
 			return nil, fmt.Errorf("it answered %s", response.Status)
@@ -70,11 +80,10 @@ func tryStorageWith(ctx context.Context, transport http.RoundTripper, server map
 		return fmt.Errorf("a file could not be written: %w", err)
 	}
 	back, err := call(http.MethodGet, nil)
-	if err == nil && !bytes.Equal(back, content) {
-		err = errors.New("it is not what was written")
-	}
 	if err != nil {
 		err = fmt.Errorf("a file could not be read back: %w", err)
+	} else if !bytes.Equal(back, content) {
+		err = errors.New("the file read back is not what was written")
 	}
 	if _, deleteErr := call(http.MethodDelete, nil); err == nil && deleteErr != nil {
 		err = fmt.Errorf("a file could not be deleted: %w", deleteErr)

@@ -366,7 +366,7 @@ function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdent
             disabled={change.isPending}
             onChange={(event) => event.target.value && change.mutate({ account: event.target.value, on: true })}
           >
-            <option value="">Add a member…</option>
+            <option value="">Add a member</option>
             {others.map((member) => (
               <option key={member.account_id} value={member.account_id}>
                 {name(member.account_id)}

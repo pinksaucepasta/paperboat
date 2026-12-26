@@ -147,7 +147,7 @@ func normalizeValue(v string) string {
 	return strings.ToLower(strings.TrimSuffix(v, "."))
 }
 
-// applyStatus sets each record's status and observed values and returns the domain's DNS health.
+// applyStatus sets each record's status and observed values and returns the domain’s DNS health.
 func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines []string) string {
 	observed := parseObserved(observedLines)
 	// wants are the values each record accepts: its value, or for an ANAME its target's addresses.

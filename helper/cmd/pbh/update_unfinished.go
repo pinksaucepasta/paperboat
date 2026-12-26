@@ -103,7 +103,7 @@ func beginUpdate(dir string) (unlock func(), err error) {
 	}
 	u, err := readUnfinished(dir)
 	if err == nil && u != nil {
-		err = commandError("the update to " + u.To + " stopped halfway; pbh finishes it or goes back to " + u.From + " by itself within a few minutes (pbh logs shows it). Try again after that")
+		err = commandError("the update to " + u.To + " stopped halfway; pbh finishes it or goes back to " + u.From + " by itself within a few minutes (sudo journalctl -u paperboat-selfhost-update shows it). Try again after that")
 	}
 	if err != nil {
 		unlock()

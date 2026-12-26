@@ -35,7 +35,7 @@ func backupsIn(file *settings.File) (database.Backups, error) {
 			continue
 		}
 		if !databaseIn(file) {
-			return database.Backups{}, commandError(fmt.Sprintf("%s: line %d: %s: pbh backs up only a database it runs on this machine; whoever runs yours backs it up. Take the line out", settingsPath, s.Line, s.Name))
+			return database.Backups{}, commandError(fmt.Sprintf("%s: line %d: %s: pbh backs up only a database it runs on this machine; back up your external database yourself, and take this line out", settingsPath, s.Line, s.Name))
 		}
 		if !database.KnownBackupSetting(name) {
 			return database.Backups{}, commandError(fmt.Sprintf("%s: line %d: there is no setting %s", settingsPath, s.Line, s.Name))
@@ -77,7 +77,7 @@ func machineKeys(ctx context.Context, given *database.MachineKeys, unattended bo
 	if isTerminal(os.Stdin) { // a connection that dropped here must not leave a key in use that nobody saw
 		fmt.Fprint(out, "Press Enter when you have stored it")
 		if err := enter(ctx); err != nil {
-			return keys, withMessage("the recovery key was not confirmed, so the backups are not set up yet. Paperboat runs. Run pbh apply: it shows a new key", err)
+			return keys, withMessage("the recovery key was not confirmed, so the backups are not set up yet. Paperboat runs. Run pbh apply to get a new key", err)
 		}
 	}
 	return keys, saveMachineKeys(keys)

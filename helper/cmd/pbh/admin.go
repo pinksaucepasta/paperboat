@@ -87,7 +87,7 @@ func adminLink(ctx context.Context, o adminLinkOptions, out io.Writer) error {
 		return commandError("the server does not run on this machine; run pbh admin link where it does")
 	}
 	if err := containers.AdminLink(ctx, o.dir, o.email, o.resetSecondFactor, out, os.Stderr); err != nil {
-		return withMessage("the server gave no link; its reason stands above, otherwise look at pbh status", err)
+		return withMessage("the server gave no link; see its reason above, or run pbh status", err)
 	}
 	return nil
 }
@@ -102,7 +102,7 @@ func adminMachine(ctx context.Context, dir, parts string, out io.Writer) error {
 	}
 	var command strings.Builder
 	if err := containers.MachineCommand(ctx, dir, parts, &command, os.Stderr); err != nil {
-		return withMessage("the server gave no command; its reason stands above, otherwise look at pbh status", err)
+		return withMessage("the server gave no command; see its reason above, or run pbh status", err)
 	}
 	fmt.Fprintf(out, "Run this command on the machine. It works once, for one hour.\n\n%s", command.String())
 	return nil

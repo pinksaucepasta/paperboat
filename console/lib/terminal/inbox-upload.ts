@@ -57,7 +57,7 @@ async function ticketConnectConfig(
 ): Promise<{ config: Record<string, unknown>; pin: RootPin }> {
   // owner_account_id is the machine's account, whose root signs its certificate; on a team-owned machine it
   // is not the shell's owner, so only the machine is checked here and the worker verifies the certificate.
-  if (ticket.machine_id !== session.machineId) throw new Error("The ticket did not match this terminal's machine.")
+  if (ticket.machine_id !== session.machineId) throw new Error("The ticket did not match this terminal’s machine.")
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{2,127}$/.test(ticket.edge_node_id))
     throw new Error("The terminal ticket has no valid edge identity.")
   const pin = await verifyTicketKey(
@@ -225,7 +225,7 @@ export function connectWhenReady<Role extends string = TerminalRole>(
           fetchTicket: options.fetchTicket,
           onEvent: (connectionID, pin, event) => {
             if (event.type === "identity-verified" && !identityMatchesPin(event, options.session.machineId, pin))
-              settle.reject(new Error("The machine's identity did not match."))
+              settle.reject(new Error("The machine’s identity did not match."))
             else if (options.ready(event)) settle.resolve()
             else if (event.type === "state" && endStates.includes(event.state ?? "")) {
               const outcome = terminalCloseCodes[workerCloseCode(event) ?? "edge_unavailable"]

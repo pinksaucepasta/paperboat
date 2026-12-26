@@ -613,7 +613,7 @@ func writeTemporaryReady(writer io.Writer, endpoint string, target tunnellease.L
 	if strings.TrimSpace(endpoint) == "" {
 		return fmt.Errorf("%w: readiness did not include an endpoint", tunnellease.ErrSessionInvalid)
 	}
-	_, err := fmt.Fprintf(writer, "Tunnel ready\n%s -> %s\n\nPress Ctrl+C to stop\n", temporaryLink(endpoint, target), formatTemporaryTarget(target))
+	_, err := fmt.Fprintf(writer, "Tunnel ready\n%s to %s\n\nPress Ctrl+C to stop\n", temporaryLink(endpoint, target), formatTemporaryTarget(target))
 	return err
 }
 

@@ -353,7 +353,6 @@ answers
 any
 anyone
 anyway
-anywhere
 apex_routing
 api
 api-token
@@ -440,7 +439,6 @@ archived_segments
 archiving
 are
 aren't
-arg
 args
 argument
 arguments
@@ -1195,7 +1193,6 @@ claimed
 claimed_helper_id
 claimed_machine_id
 claimed_node_id
-claiming
 claims
 claims_invalid
 class_invalid
@@ -1727,7 +1724,6 @@ daily
 daily_active
 damaged
 dark
-dashboard
 dashes
 data
 data-carrier
@@ -1808,6 +1804,7 @@ delete_modify
 deleted
 deleted_teams
 deleted_user
+deletes
 deleting
 deletion
 delimiter
@@ -2563,7 +2560,6 @@ fake
 fallback
 fallback_region
 false
-family
 fanout
 far
 fatal
@@ -2757,6 +2753,7 @@ forwarded_for
 forwarding
 forwarding_failed
 found
+four
 fragment
 frame
 frame_invalid
@@ -2864,7 +2861,6 @@ give
 given
 gives
 giving
-glitchtip
 global
 gnome
 go
@@ -3093,6 +3089,7 @@ hosted_zone_id
 hostinstall
 hostname
 hostname_not_available
+hostnames
 hostruntimecmd
 hostruntimeentry
 hosts
@@ -5010,7 +5007,6 @@ overloaded
 override
 oversized
 overview
-overwrite
 own
 own_accounts
 own_domain
@@ -5106,6 +5102,7 @@ paperboat-managed
 paperboat-server
 paperboat-tuf
 paperboat_addon
+paperboat_address
 paperboat_admin_origin
 paperboat_approved_winget
 paperboat_audit_log_days
@@ -5232,11 +5229,15 @@ paperboat_runtime_terminal_stage_nanoseconds_total
 paperboat_runtime_update_operations_total
 paperboat_runtime_update_rollbacks_total
 paperboat_runtime_watchdog_failures_total
+paperboat_sentry_api_base_url
+paperboat_sentry_api_token_file
 paperboat_sentry_dsn
 paperboat_sentry_dsn_file
 paperboat_sentry_enabled
 paperboat_sentry_environment
 paperboat_sentry_instance
+paperboat_sentry_organization
+paperboat_sentry_projects
 paperboat_sentry_region
 paperboat_sentry_release
 paperboat_server_certificate_expiry_horizon_seconds
@@ -5290,6 +5291,7 @@ parent
 parent_process_id
 parent_session
 parent_span_id
+parents
 parked
 parse
 parsing
@@ -5589,7 +5591,6 @@ positional
 positive
 posix
 post
-post-deployment
 post_deploy
 postgres
 postgres_authentication
@@ -6032,6 +6033,7 @@ re-authentication
 re-enrol
 re-pairing
 re-place
+re-run
 reach
 reachable
 reachable_by_you
@@ -6389,6 +6391,7 @@ remotepath
 removal
 removal_error
 remove
+remove-data
 remove_account_ids
 remove_after_offline
 remove_at
@@ -6866,7 +6869,6 @@ runs
 runs_relay
 runs_tunnels
 runtime
-runtime-domain
 runtime_acquire
 runtime_admission
 runtime_admission_failed
@@ -7098,6 +7100,7 @@ sentry_delivery_failed
 sentry_dsn
 sentry_links
 sentry_search_url
+separate
 separated
 separators
 sequence
@@ -7369,7 +7372,6 @@ slow_consumer
 slow_down
 slow_mbit
 slug
-slugs
 small
 smaller
 smallest
@@ -7756,6 +7758,7 @@ system_service_scope
 system_sshd
 system_sshd_managed
 system_worker
+systemctl
 systemd
 systemenv
 tab
@@ -8378,7 +8381,6 @@ udp_write_start
 udpflow
 udplink
 udpsocket
-ufw
 uid
 unable
 unauthenticated

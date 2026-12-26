@@ -46,7 +46,7 @@ func readTrustFile(file trustFile, src string) ([]byte, error) {
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", commandError(fmt.Sprintf("cannot inspect %s %q", file.label, src)), err)
+		return nil, fmt.Errorf("%w: %w", commandError(fmt.Sprintf("cannot check %s %q; check the path", file.label, src)), err)
 	}
 	if !info.Mode().IsRegular() || info.Size() > maxTrustFileBytes {
 		return nil, commandError(fmt.Sprintf("%s %q must be a regular file of at most 1 MiB", file.label, src))
@@ -85,7 +85,7 @@ func stageTrustFile(dir string, file trustFile, src string) (string, error) {
 	// os.CreateTemp makes the file owner-only; rename publishes it whole.
 	tmp, err := os.CreateTemp(dir, "."+file.kind+"-*.tmp")
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", commandError(fmt.Sprintf("cannot store %s in state directory %q; check that it is writable", file.label, dir)), err)
+		return "", fmt.Errorf("%w: %w", commandError(fmt.Sprintf("cannot store %s in state directory %q; check free disk space and folder permissions", file.label, dir)), err)
 	}
 	defer os.Remove(tmp.Name())
 	_, err = tmp.Write(data)
@@ -99,7 +99,7 @@ func stageTrustFile(dir string, file trustFile, src string) (string, error) {
 		err = os.Rename(tmp.Name(), path)
 	}
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", commandError(fmt.Sprintf("cannot store %s as %q; state retained for retry", file.label, path)), err)
+		return "", fmt.Errorf("%w: %w", commandError(fmt.Sprintf("cannot store %s as %q; check free disk space, then run the command again", file.label, path)), err)
 	}
 	return path, nil
 }

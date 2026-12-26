@@ -3,6 +3,7 @@ package main
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -24,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/tufroot"
 	"github.com/spf13/cobra"
@@ -47,13 +49,14 @@ type updateSteps struct {
 // errNotSwapped is an install that failed before it changed anything: the service runs on, and there is nothing to restore.
 var errNotSwapped = errors.New("the new version could not be written")
 
-const servesUnfinished = "the new version serves, but its upgrade did not finish; nothing was rolled back, fix forward"
+const servesUnfinished = "the new version serves, but its upgrade did not finish; nothing was rolled back. Fix what the error says and run pbh apply, or update to a newer release"
 
 // runUpdate downloads and verifies the release before changing anything; swaps keeping the old version; and
 // restores it when the new one fails its health check. Every step and the exact failure reach the console/admin.
 func runUpdate(ctx context.Context, s updateSteps) error {
 	fail := func(state, step string, err error) error {
-		reference := supportref.New()
+		// The invocation's own reference, so one failed update has one: here, in the console and in the error report.
+		reference := cmp.Or(reporting.SupportReference(ctx), supportref.New())
 		s.report(state, fmt.Sprintf("%s: %v", step, err), reference)
 		return fmt.Errorf("%s (support reference %s): %w", step, reference, err)
 	}
@@ -65,6 +68,9 @@ func runUpdate(ctx context.Context, s updateSteps) error {
 	}
 	s.report("verifying", "", "")
 	if err := s.verify(ctx, bundle); err != nil {
+		if errors.Is(err, selfupdate.ErrFetch) { // nothing was verified either way
+			return fail("failed", "check the release; nothing was changed", err)
+		}
 		return fail("failed", "signature verification refused the release; nothing was changed", err)
 	}
 	binary, err := s.extract(bundle)
@@ -100,8 +106,8 @@ func runUpdate(ctx context.Context, s updateSteps) error {
 func updateApplyCommandC() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "update-apply",
-		Short: "Run an update the dashboard requested (its Update button starts this)",
-		Long: `Run the update the dashboard requested for this node, reporting each step to it. The service starts this in
+		Short: "Run the update an Update button asked for (the service starts this)",
+		Long: `Run the update the console or the admin panel requested for this node, reporting each step to it. The service starts this in
 its own systemd unit; run pbh update to update by hand.`,
 		Example: "  pbh update-apply --request REQUEST --to VERSION",
 		Args:    noArgsUsage("unexpected update-apply arguments"),
@@ -261,7 +267,7 @@ func wantedVersion(ctx context.Context, feed releaseFeed, dir string) (string, e
 	}
 	node, err := containers.OpenUpdateNode(dir)
 	if err != nil {
-		return "", withMessage("this node is not claimed yet: add it in the console first (Network, your region, Add node), then run pbh update again", err)
+		return "", withMessage("this node is not added yet: add it in the console (Network, your region, Add node) or the admin panel (Regions, the region, Add node), then run pbh update again", err)
 	}
 	wanted, err = node.ServerVersion(ctx)
 	if err != nil {
@@ -654,7 +660,7 @@ func updateLoop(ctx context.Context, dir string, out io.Writer, roles chan<- str
 			continue
 		}
 		if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", updateUnit).Run() != nil {
-			_ = node.Report(ctx, request.ID, "failed", "the update stopped before it finished (pbh restarted or the host rebooted); press Update again", supportref.New())
+			_ = node.Report(ctx, request.ID, "failed", "the update stopped before it finished (pbh restarted or the host rebooted); start the update again in the console or the admin panel", supportref.New())
 		}
 	}
 }

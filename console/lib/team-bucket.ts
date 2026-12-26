@@ -41,7 +41,7 @@ export const removeBucket = (team?: string) => api<unknown>(path(team), { method
 /** Server refusals worded for what the person can do next; a refused check carries the bucket's own words. */
 export const bucketMessage = (error: unknown) =>
   error instanceof ApiError && error.code === "team_plan_required"
-    ? "The team bucket is part of the Teams plan."
+    ? "The team bucket is part of the Team plan. Upgrade in Billing to turn it on."
     : error instanceof Error
       ? error.message
       : "The team bucket is unavailable. Try again."

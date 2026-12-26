@@ -143,7 +143,7 @@ func refusedSetting(key string) error {
 	case strings.HasSuffix(key, "_FILE"):
 		return fmt.Errorf("%s: the server reads no secret by that name", key)
 	case strings.HasPrefix(key, "PAPERBOAT_"):
-		return fmt.Errorf("The server image does not know %s.", key)
+		return fmt.Errorf("the server image does not know %s", key)
 	}
 	return fmt.Errorf("%s is not a PAPERBOAT_ setting", key)
 }

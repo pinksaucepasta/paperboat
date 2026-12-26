@@ -223,7 +223,7 @@ func writeErrorDetails(w http.ResponseWriter, r *http.Request, status int, code,
 			break
 		}
 		if errors.Is(cause, auth.ErrOutsideReach) {
-			status, code, message, causes = http.StatusForbidden, "outside_recipe_reach", "This machine's recipe does not reach that machine or action. Add it to [[reach]] and run pb recipe update.", nil
+			status, code, message, causes = http.StatusForbidden, "outside_recipe_reach", "This machine’s recipe doesn’t allow that action on that machine. Add it to `reach` in the recipe file and run `pb recipe update -f <file>`.", nil
 			break
 		}
 	}

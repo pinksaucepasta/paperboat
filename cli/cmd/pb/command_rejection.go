@@ -124,7 +124,7 @@ func (e commandRejection) Error() string {
 	case commandRejectDefaultSessionDelete:
 		return "The default session cannot be deleted. Select another closed session."
 	case commandRejectOpenSessionDelete:
-		return "close the terminal session before deleting its record."
+		return "Close the terminal session first with `pb session close <machine> <session>`, then delete it."
 	case commandRejectMissingServer:
 		return "Paperboat server is not configured; set server_url or use --server."
 	case commandRejectUpdateVerification:
@@ -144,7 +144,7 @@ func (e commandRejection) Error() string {
 	case commandRejectNoninteractiveHome:
 		return "pb requires a command or machine when used without an interactive terminal"
 	}
-	return "Paperboat could not finish the command. Check the current state before retrying."
+	return "The command did not finish. Check the current state and try again."
 }
 func (e commandRejection) Unwrap() error { return e.cause }
 
