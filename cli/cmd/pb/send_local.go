@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/folderunpack"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
@@ -228,20 +229,9 @@ func deliverFolderToThisComputer(root string, source filetransfer.Source) (strin
 			continue
 		}
 		candidate := filepath.Join(root, name)
-		if runtime.GOOS == "windows" {
-			// Windows rename never replaces an existing name, so it is the claim.
-			if _, err := os.Lstat(candidate); !errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-		} else if err := os.Mkdir(candidate, 0o700); err != nil {
-			// Claim the name first (exclusive); the rename then replaces only this empty folder.
-			if errors.Is(err, os.ErrExist) {
-				continue
-			}
-			return "", err
-		}
-		//paperboat:allow-source-policy atomic-replacement owner=file-transfer reason=self-send-folder-publish-into-claimed-name
-		if err := os.Rename(staging, candidate); err != nil {
+		if err := folderunpack.RenameNoReplace(staging, candidate); errors.Is(err, os.ErrExist) {
+			continue
+		} else if err != nil {
 			return "", err
 		}
 		keep = true

@@ -1173,6 +1173,7 @@ choose_another_subdomain
 choose_different_domain
 choose_different_hostname
 choose_different_match
+choose_people
 choose_repository
 chooses
 chosen
@@ -8322,6 +8323,7 @@ tunnel_udp
 tunnel_unavailable
 tunnel_unserved
 tunnel_update
+tunnel_without_team
 tunnelapi
 tunnelcert
 tunnelcreatejournal

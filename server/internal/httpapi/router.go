@@ -68,6 +68,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
@@ -392,6 +393,7 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/edge/runtime/carrier-admissions", opts.RuntimeCarrierAttachment)
 			mux.Handle("POST /v1/edge/runtime/carrier-observations", opts.RuntimeCarrierAttachment)
 			mux.Handle("POST /v1/edge/runtime/endpoint-admissions", opts.RuntimeCarrierAttachment)
+			mux.Handle("POST "+runtimewire.EdgeTunnelChangesPath, opts.RuntimeCarrierAttachment)
 			mux.Handle("POST "+nodemesh.HoldersPath, opts.RuntimeCarrierAttachment)
 		}
 		if opts.PrivateAccessGrant != nil {

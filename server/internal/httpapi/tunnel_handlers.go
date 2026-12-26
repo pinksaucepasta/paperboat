@@ -557,6 +557,8 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "tunnel_domain_required", "Self-hosted workspaces require a customer-owned tunnel domain. Configure a custom tunnel domain, or stop active publications and switch the workspace to managed edges.", "unchanged", false, "configure_tunnel_domain_or_pool", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrMachinePublicationDenied):
 		writeTunnelAPIError(w, r, http.StatusForbidden, "publication_not_granted", publicationNotGranted, "unchanged", false, "ask_owner", err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrTeamAccessWithoutTeam):
+		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_without_team", "This tunnel is in no team, so there is no team to open it to. Make it in a team's workspace, or let people in by email.", "unchanged", false, "choose_people", err)
 	case expectedHTTPErrorOnly(err, tunnellease.ErrPermanent):
 		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_permanent", "The tunnel was made permanent: it stays open without this command.", "unchanged", false, "none", err)
 	case expectedHTTPErrorOnly(err, tunnelapi.ErrIfMatchRequired):
