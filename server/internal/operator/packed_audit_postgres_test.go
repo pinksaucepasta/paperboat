@@ -182,7 +182,7 @@ func TestOperatorAuditResolvesTargetNamesOnPostgres(t *testing.T) {
 	exec(`INSERT INTO operator_accounts(id,email,password_hash,status,role,display_name) VALUES($1,$1||'@example.test','unused','active','admin','Ops Lead')`, opID)
 	exec(`INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'pb','laptop','cli','linux','{}','active',now(),now())`, cliID, uid)
 	exec(`INSERT INTO sessions(id,user_id,session_hash,csrf_hash,expires_at) VALUES($1,$2,'h_'||$1,'c',now()+interval '1 day')`, webID, uid)
-	exec(`INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,'Shop demo','shop-demo','https://shop-demo.example.test',$3,$2)`, tunnelID, uid, machineID)
+	exec(`INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,'Shop demo','endpoint_'||gen_random_uuid(),'https://shop-demo.example.test',$3,$2)`, tunnelID, uid, machineID)
 	exec(`INSERT INTO control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host) VALUES($1,'default','1','e1','fra-1.example.test')`, nodeID)
 	exec(`INSERT INTO installation_machines(machine_id,name,parts,public_key) VALUES($1,'control-1',ARRAY['server'],decode(repeat('01',32),'hex'))`, mainID)
 	exec(`INSERT INTO api_tokens(id,account_id,name,secret_hash,expires_at) VALUES($1,$2,'CI deploy',decode(repeat('02',32),'hex'),now()+interval '1 day')`, tokenID, uid)
