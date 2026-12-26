@@ -116,7 +116,7 @@ func TestViewCountsAllowedViewersOnPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if facts, err := f.repository.ViewFacts(ctx, []string{account}, []string{ended}); err != nil || facts.Targets[ended].Address == "" {
+	if facts, err := f.repository.ViewFacts(ctx, []string{account}, []string{ended}); err != nil || facts.Targets[ended].Target.Address == "" {
 		t.Fatalf("a deleted tunnel's target: %+v, %v", facts.Targets[ended], err)
 	}
 	if _, err := f.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,allowed_emails,updated_by_account)
