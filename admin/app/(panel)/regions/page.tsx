@@ -12,6 +12,7 @@ import { Button } from "@/components/button"
 import { useCan } from "@/lib/api"
 import { formatBytes, formatCount } from "@/lib/format"
 import { useAllPages } from "@/lib/paging"
+import { regionState, regionStateLabel } from "@/lib/selfhost"
 
 export default function RegionsPage() {
   const router = useRouter()
@@ -42,19 +43,24 @@ export default function RegionsPage() {
             columns={[
               {
                 header: "Region",
-                cell: (r) => (
-                  <Name
-                    href={regionHref(r.id)}
-                    title={r.display_name}
-                    state={
-                      !r.enabled
-                        ? { label: "Turned off" }
-                        : r.down > 0
-                          ? { label: `${r.down} not answering`, bad: true }
-                          : { label: "Running", ok: true }
-                    }
-                  />
-                ),
+                cell: (r) => {
+                  const state = regionState({ enabled: r.enabled, total: r.servers, ready: r.servers - r.down })
+                  return (
+                    <Name
+                      href={regionHref(r.id)}
+                      title={r.display_name}
+                      state={
+                        state === "off"
+                          ? { label: "Turned off" }
+                          : state === "no_nodes"
+                            ? { label: regionStateLabel.no_nodes }
+                            : state === "degraded" || state === "not_ready"
+                              ? { label: `${r.down} not answering`, bad: true }
+                              : { label: "Running", ok: true }
+                      }
+                    />
+                  )
+                },
               },
               {
                 header: "Nodes",

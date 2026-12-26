@@ -141,3 +141,29 @@ export function serverState(server: Server, now: number): ServerStatus {
   if (closed) return { ok: false, warn: true, label: closed === 1 ? "1 port is closed" : `${closed} ports are closed` }
   return { ok: true, label: "Ready" }
 }
+
+/** What a region needs: turned off, without nodes, all nodes ready, some ready, or none ready. */
+export type RegionState = "ready" | "degraded" | "not_ready" | "no_nodes" | "off"
+
+export const regionStateLabel: Record<RegionState, string> = {
+  ready: "Ready",
+  degraded: "Degraded",
+  not_ready: "Not ready",
+  no_nodes: "No nodes",
+  off: "Off",
+}
+
+export function regionState({
+  enabled = true,
+  total,
+  ready,
+}: {
+  enabled?: boolean
+  total: number
+  ready: number
+}): RegionState {
+  if (!enabled) return "off"
+  if (total === 0) return "no_nodes"
+  if (ready >= total) return "ready"
+  return ready === 0 ? "not_ready" : "degraded"
+}

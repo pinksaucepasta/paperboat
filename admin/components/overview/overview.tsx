@@ -11,6 +11,7 @@ import { useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/
 import { count, formatBytes, formatCount } from "@/lib/format"
 import { useAllPages } from "@/lib/paging"
 import { serviceParts, type ServicePart } from "@/lib/main-servers"
+import { regionState, regionStateLabel } from "@/lib/selfhost"
 import { cn } from "@/lib/utils"
 
 /** The first page: whether the service works now, and how many there are of everything. Each line opens its page. */
@@ -33,24 +34,27 @@ const wholeLine = `${whole} truncate`
 
 type Part = ServicePart
 
-const regionPart = (r: Schemas["OperatorRegion"]): Part => ({
-  key: r.id,
-  name: r.display_name,
-  href: regionHref(r.id),
-  note: [
-    count(r.machines, "machine", "machines"),
-    r.load_percent !== undefined && `${Math.round(r.load_percent)}% busy`,
-  ]
-    .filter(Boolean)
-    .join(", "),
-  ...(!r.enabled
-    ? { state: "Off", tone: "later" }
-    : r.servers === 0
-      ? { state: "No nodes", tone: "today" }
-      : r.down > 0
-        ? { state: `${r.down} of ${r.servers} not answering`, tone: r.down === r.servers ? "now" : "today" }
-        : { state: count(r.servers, "node running", "nodes running"), tone: "ok" }),
-})
+const regionPart = (r: Schemas["OperatorRegion"]): Part => {
+  const state = regionState({ enabled: r.enabled, total: r.servers, ready: r.servers - r.down })
+  return {
+    key: r.id,
+    name: r.display_name,
+    href: regionHref(r.id),
+    note: [
+      count(r.machines, "machine", "machines"),
+      r.load_percent !== undefined && `${Math.round(r.load_percent)}% busy`,
+    ]
+      .filter(Boolean)
+      .join(", "),
+    ...(state === "off"
+      ? { state: "Off", tone: "later" }
+      : state === "no_nodes"
+        ? { state: regionStateLabel.no_nodes, tone: "later" }
+        : state === "degraded" || state === "not_ready"
+          ? { state: `${r.down} of ${r.servers} not answering`, tone: state === "not_ready" ? "now" : "today" }
+          : { state: count(r.servers, "node running", "nodes running"), tone: "ok" }),
+  }
+}
 
 type MainServers = Data<"/v1/admin/main-servers">
 
