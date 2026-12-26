@@ -403,7 +403,7 @@ func TestEndedTunnelPausedByItsPlanStaysEndedPostgres(t *testing.T) {
 	w.endPro()
 	w.fit()
 	w.want("Pro ended", w.web[:1], 3, 0)
-	w.exec(`UPDATE paperboat.tunnels SET expires_at=now()-interval '1 second' WHERE id=$1`, w.web[1])
+	w.exec(`UPDATE paperboat.tunnels SET expires_at=created_at+interval '1 microsecond' WHERE id=$1`, w.web[1])
 	w.exec(`INSERT INTO paperboat.billing_workspace_grants(id,workspace_id,kind,amount,reason,created_by) VALUES('ended_'||$1,'personal:'||$2,'publications',2,'test','test')`, w.x, w.user)
 	w.fit()
 	w.want("one more place", joined(w.web[:1], w.web[2:3]), 2, 0)
@@ -425,7 +425,7 @@ func TestOnlyTunnelsThatAreOnCountPostgres(t *testing.T) {
 	if err := w.person(w.web[0], tunnelv1.DesiredPaused); err != nil {
 		t.Fatal(err)
 	}
-	w.exec(`UPDATE paperboat.tunnels SET expires_at=now()-interval '1 second' WHERE id=$1`, w.web[1])
+	w.exec(`UPDATE paperboat.tunnels SET expires_at=created_at+interval '1 microsecond' WHERE id=$1`, w.web[1])
 	w.exec(`UPDATE paperboat.billing_workspaces SET cancel_at_period_end=true,period_end=now()+interval '1 day' WHERE user_id=$1`, w.user)
 	w.fit()
 	w.endPro()
