@@ -464,6 +464,41 @@ Future<List<String>> screensFlow(
     });
   }
 
+  // Usage, the whole page: a self-hosted server first, then Paperboat's own with what it can say.
+  for (final (name, fixture) in [
+    ('39a-usage-self-hosted', usageFixture(selfHosted: true, sparse: true)),
+    (
+      '39b-usage-self-hosted-own-nodes',
+      usageFixture(selfHosted: true, ownNodes: true),
+    ),
+    ('39c-usage-managed', usageFixture()),
+    ('39d-usage-managed-own-nodes', usageFixture(ownNodes: true)),
+    ('39e-usage-slowed', usageFixture(usedUp: true)),
+    ('39f-usage-empty', usageFixture(empty: true)),
+  ]) {
+    await step(() async {
+      core = home()
+        ..onUsage = ((period, machine) => machine == null
+            ? fixture
+            : usageFixture(
+                selfHosted: fixture.noBilling,
+                sparse: name == '39a-usage-self-hosted',
+                machine: machine,
+              ))
+        ..features = fixture.noBilling ? {} : {'billing'};
+      final phone = tester.view.physicalSize;
+      tester.view.physicalSize = Size(412, 1400) * tester.view.devicePixelRatio;
+      await boot(core);
+      await goTo('Usage');
+      await shot(name);
+      if (name == '39a-usage-self-hosted') {
+        await tap(find.text('nas'));
+        await shot('39g-usage-machine');
+      }
+      tester.view.physicalSize = phone;
+    });
+  }
+
   // What a machine publishes, and a machine that publishes nothing.
   await step(() async {
     const mac = '3c:5a:b4:12:9f:01';

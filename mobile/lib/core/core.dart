@@ -128,9 +128,9 @@ abstract class Core {
   /// SSO sign-in on the web console) or `invalid_request`.
   Future<Workspace> setWorkspace(String id);
 
-  /// The selected workspace's included traffic and this period's traffic (`usage.get`); [keptUsage] as it was when
-  /// last read, kept on the device like [cachedMachines].
-  Future<UsageSummary> usage();
+  /// The selected workspace's Usage page (`usage.get`) for [period] (none: the console's default), or a [machine]'s
+  /// alone; [keptUsage] is the default page as last read, kept on the device like [cachedMachines].
+  Future<UsageSummary> usage({String? period, String? machine});
   Future<UsageSummary?> keptUsage();
 
   /// The web console's https address, for the pages the app does not show itself.

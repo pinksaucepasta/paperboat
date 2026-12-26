@@ -11,77 +11,32 @@ import '../state/list_refresh.dart';
 import '../theme/space.dart';
 import '../widgets/async_content.dart';
 import '../widgets/row_skeletons.dart';
+import '../widgets/section_header.dart';
+import '../widgets/sheets.dart';
 import '../widgets/shown.dart';
 import '../widgets/states.dart';
 import 'format.dart';
-import 'machine_actions.dart';
-import 'machine_row.dart';
 import 'open_url.dart';
+import 'usage_parts.dart';
 
-// Basic usage of the selected workspace, in the console's numbers, words and colors (console/components/usage/,
-// console/components/usage-limits.tsx); everything else is one link away on the console's Usage page.
+// The console's Usage page (console/components/usage/) in its numbers, words and colors: the included traffic, then one
+// period's traffic in total, by path, over time and by machine. A machine's row opens the same for that machine alone.
 
-/// Bytes as the console writes them (packages/ui/lib/format.ts): steps of 1000, one decimal under 100.
-String trafficBytes(int bytes) {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-  var value = bytes.toDouble();
-  var unit = 0;
-  while (value >= 1000 && unit < units.length - 1) {
-    value /= 1000;
-    unit++;
-  }
-  final digits = unit == 0 || value >= 100 ? 0 : 1;
-  return '${value.toStringAsFixed(digits)} ${units[unit]}';
-}
-
-/// "8 GB", not "8.0 GB".
-String amountText(int bytes) =>
-    trafficBytes(bytes).replaceFirst(RegExp(r'\.0(?= )'), '');
-
-/// "1.1 of 5 GB": the unit once when both share it.
-String usedOfText(int used, int amount) {
-  final [value, unit] = amountText(used).split(' ');
-  final [total, totalUnit] = amountText(amount).split(' ');
-  return '$value${unit == totalUnit ? '' : ' $unit'} of $total $totalUnit';
-}
-
-/// "512 kbit/s", "1 Mbit/s".
-String speedText(double mbit) {
-  if (mbit < 1) return '${(mbit * 1000).round()} kbit/s';
-  return '${mbit == mbit.roundToDouble() ? mbit.round() : mbit} Mbit/s';
-}
-
-const _months = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
-
-/// "Jan 3", in the phone's time zone.
-String dayText(DateTime when) {
-  final t = when.toLocal();
-  return '${_months[t.month - 1]} ${t.day}';
-}
-
-String _bucketText(DateTime start, bool hourly) {
-  if (!hourly) return dayText(start);
-  final h = start.toLocal().hour;
-  return '${h % 12 == 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'}';
-}
-
-typedef _Path = ({String label, Color color, int bytes});
-
-/// The paths to name, "Other" only when there is some.
-List<_Path> _paths(PathBytes p, ColorScheme cs) => [
-  (label: 'Direct', color: cs.pathDirect, bytes: p.direct),
-  (label: 'Relay', color: cs.pathRelay, bytes: p.relay),
-  (label: 'Edge', color: cs.pathEdge, bytes: p.edge),
-  if (p.other > 0) (label: 'Other', color: cs.pathOther, bytes: p.other),
-];
+/// The console's periods (console/lib/usage-period.ts) and its two names for the billing one.
+const _periodNames = {
+  'billing': 'This billing period',
+  'month': 'This month',
+  '24h': 'Last 24 hours',
+  '7d': 'Last 7 days',
+  '30d': 'Last 30 days',
+};
 
 /// Shows at once what was last read (this run's, else what the device kept), reads again behind it, and keeps it with
-/// a note when that fails.
+/// a note when that fails. With a [machine], that machine's usage alone, by resource.
 class UsageScreen extends StatefulWidget {
-  const UsageScreen({super.key});
+  const UsageScreen({super.key, this.machine});
+
+  final String? machine;
 
   @override
   State<UsageScreen> createState() => _UsageScreenState();
@@ -99,14 +54,24 @@ class _UsageScreenState extends State<UsageScreen> with Shown<UsageScreen> {
   var _generation = 0;
   var _behind = false;
 
+  /// The chosen period (null: the console's default) and relays and edges.
+  String? _period;
+  var _source = 'all';
+
+  /// Another period is being read; the drawn one stays until it arrives.
+  var _switching = false;
+
+  /// What the device keeps is the whole workspace's default period.
+  bool get _kept => _period == null && widget.machine == null;
+
   @override
   void initState() {
     super.initState();
     _models = AppScope.read(context);
     _refresh = _models.lists..addListener(_moved);
-    _data = _models.pages.read<UsageSummary>(_key)?.items.first;
+    if (_kept) _data = _models.pages.read<UsageSummary>(_key)?.items.first;
     unawaited(_load());
-    if (_data == null) unawaited(_showKept());
+    if (_data == null && _kept) unawaited(_showKept());
   }
 
   @override
@@ -145,25 +110,35 @@ class _UsageScreenState extends State<UsageScreen> with Shown<UsageScreen> {
     _behind = false;
     final generation = ++_generation;
     final scope = _models.pages.scope;
+    final keep = _kept;
     bool gone() =>
         !mounted || generation != _generation || scope != _models.pages.scope;
     try {
-      final reply = await _models.core.usage();
+      final reply = await _models.core.usage(
+        period: _period,
+        machine: widget.machine,
+      );
       if (gone() || _stale(reply)) return;
       final next = reply.over(_data);
-      _models.pages.write<UsageSummary>(
-        _key,
-        Paged([next], 1, null),
-        scope: scope,
-      );
+      if (keep) {
+        _models.pages.write<UsageSummary>(
+          _key,
+          Paged([next], 1, null),
+          scope: scope,
+        );
+      }
       setState(() {
         _data = next;
         _failed = null;
+        _switching = false;
       });
     } catch (e) {
       // `conflict`: the workspace changed while loading; the switch builds this screen again.
       if (gone() || errorCode(e) == 'conflict') return;
-      setState(() => _failed = errorText(e));
+      setState(() {
+        _failed = errorText(e);
+        _switching = false;
+      });
     }
   }
 
@@ -183,21 +158,14 @@ class _UsageScreenState extends State<UsageScreen> with Shown<UsageScreen> {
     unawaited(_load());
   }
 
-  Widget _console() => Center(
-    child: TextButton.icon(
-      onPressed: () {
-        final workspace = _models.workspace.current?.id ?? _data?.workspace;
-        unawaited(
-          openConsole(
-            context,
-            workspace == null ? '/usage' : '/usage?workspace=$workspace',
-          ),
-        );
-      },
-      icon: const Icon(Icons.open_in_new, size: 18),
-      label: const Text('Details in the console'),
-    ),
-  );
+  void _choosePeriod(String period) {
+    setState(() {
+      _period = period;
+      _switching = true;
+      _failed = null;
+    });
+    unawaited(_load());
+  }
 
   @override
   Widget build(BuildContext context) => PollWhileShown(
@@ -210,34 +178,29 @@ class _UsageScreenState extends State<UsageScreen> with Shown<UsageScreen> {
     final data = _data;
     final failed = _failed;
     if (data == null && failed != null) {
-      return Column(
-        children: [
-          Expanded(
-            child: LoadError(what: 'usage', message: failed, onRetry: _retry),
-          ),
-          _console(),
-          SizedBox(height: MediaQuery.paddingOf(context).bottom + Space.x2),
-        ],
-      );
+      return LoadError(what: 'usage', message: failed, onRetry: _retry);
     }
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(
-          Space.x3,
-          Space.x1,
-          Space.x3,
-          Space.x1,
-        ).add(Space.list(context, bottom: 0)),
+        padding: Space.screen(context),
         children: data == null
-            ? const [DelayedSkeleton(child: UsageSkeleton())]
-            : _cards(data, failed),
+            ? [
+                DelayedSkeleton(
+                  child: UsageSkeleton(
+                    included:
+                        widget.machine == null &&
+                        _models.session.features.contains('billing'),
+                  ),
+                ),
+              ]
+            : _sections(data, failed),
       ),
     );
   }
 
-  List<Widget> _cards(UsageSummary data, String? failed) {
+  List<Widget> _sections(UsageSummary data, String? failed) {
     final included = data.included;
     final traffic = data.traffic;
     // What is on screen is older than the last try.
@@ -245,27 +208,268 @@ class _UsageScreenState extends State<UsageScreen> with Shown<UsageScreen> {
         failed ??
         (included != null ? data.includedError : null) ??
         (traffic != null ? data.trafficError : null);
-    final cards = [
+    return [
+      if (stale != null) _StaleNote(at: data.at, message: stale),
       if (included != null)
-        _IncludedCard(included: included, traffic: traffic)
-      else if (data.includedError != null)
-        _Missing('Included traffic', data.includedError!, _retry),
-      if (traffic != null) ...[
-        _TrafficCard(traffic),
-        if (traffic.machines.isNotEmpty) _MachinesCard(traffic.machines),
-      ] else if (data.trafficError != null)
-        _Missing('Traffic', data.trafficError!, _retry),
+        ..._included(data, included)
+      else if (data.includedError != null) ...[
+        const SectionHeader('Included traffic'),
+        _Missing(data.includedError!, _retry),
+      ],
+      if (traffic != null || data.trafficError != null)
+        ..._traffic(data, traffic),
       if (included == null && traffic == null && data.error == null)
         const Padding(
           padding: EdgeInsets.all(Space.x4),
           child: Text('Usage is not shown to you in this workspace.'),
         ),
     ];
+  }
+
+  /// console/components/usage/fair-use.tsx.
+  List<Widget> _included(UsageSummary data, IncludedTraffic included) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final muted = mutedStyle(theme);
+    final amount = included.amountBytes ?? 0;
+    final until = included.resetsAt;
+    final strong = theme.textTheme.titleMedium?.copyWith(
+      fontWeight: FontWeight.w600,
+    );
     return [
-      if (stale != null) _StaleNote(at: data.at, message: stale),
-      for (final card in cards) ...[card, const SizedBox(height: Space.x2)],
-      _console(),
+      const SectionHeader('Included traffic'),
+      Padding(
+        padding: const EdgeInsets.only(left: Space.x4, right: Space.x1),
+        child: Row(
+          children: [
+            Expanded(
+              child: included.ownEdges
+                  ? Text('Unlimited', style: strong)
+                  : included.throttled
+                  ? Text(
+                      'Slowed to ${speedText(included.throttleMbit)}'
+                      '${until == null ? '' : ' until ${dayText(until)}'}',
+                      style: strong,
+                    )
+                  : Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.end,
+                      spacing: Space.x2,
+                      children: [
+                        OneLine(
+                          trafficBytes(max(0, amount - included.usedBytes)),
+                          figureStyle(theme),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: OneLine(
+                            'left of ${trafficBytes(amount)}',
+                            muted,
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+            IconButton(
+              tooltip: 'About hosted traffic',
+              icon: const Icon(Icons.info_outline, size: 20),
+              color: cs.onSurfaceVariant,
+              onPressed: () => _explain(included),
+            ),
+          ],
+        ),
+      ),
+      if (!included.ownEdges) ..._allowance(data, included, amount),
+      if (included.nearly) _more(included),
     ];
+  }
+
+  /// The bar, its split by relay and edge, and when it starts over (console/components/usage/allowance.tsx).
+  List<Widget> _allowance(
+    UsageSummary data,
+    IncludedTraffic included,
+    int amount,
+  ) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final muted = mutedStyle(theme);
+    final until = included.resetsAt;
+    final split = data.split;
+    final kinds = [
+      (label: 'Relay', color: cs.pathRelay, bytes: split?.relay ?? 0),
+      (label: 'Edge', color: cs.pathEdge, bytes: split?.edge ?? 0),
+    ];
+    return [
+      inset(
+        Semantics(
+          label: 'Included traffic used',
+          value:
+              '${trafficBytes(included.usedBytes)} of ${trafficBytes(amount)}',
+          child: Meter(
+            share: amount > 0 ? min(1.0, included.usedBytes / amount) : 1.0,
+            parts: split == null ? const [] : kinds,
+            fallback: included.throttled ? cs.usedUp : cs.primary,
+          ),
+        ),
+      ),
+      const SizedBox(height: Space.x2),
+      inset(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: Space.x4,
+          runSpacing: Space.x1,
+          children: [
+            if (split != null)
+              Legend(kinds)
+            else if (data.splitFailed)
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('Couldn’t load the split.', style: muted),
+                  TextButton(onPressed: _retry, child: const Text('Retry')),
+                ],
+              ),
+            if (until != null) Text('Resets ${dayText(until)}', style: muted),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  /// Past 80%: more, on the console's Billing page, for who may buy it.
+  Widget _more(IncludedTraffic included) {
+    final theme = Theme.of(context);
+    final workspace = _models.workspace.current?.id;
+    void billing() => unawaited(
+      openConsole(
+        context,
+        workspace == null ? '/billing' : '/billing?workspace=$workspace',
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, 0),
+      child: included.canBuy
+          ? Wrap(
+              spacing: Space.x2,
+              runSpacing: Space.x1,
+              children: [
+                if (!included.granted)
+                  FilledButton(
+                    onPressed: billing,
+                    child: const Text('Add bandwidth'),
+                  ),
+                OutlinedButton(
+                  onPressed: billing,
+                  child: Text(included.granted ? 'Subscribe' : 'Change plan'),
+                ),
+              ],
+            )
+          : Text(
+              'Ask the owner or a billing admin to add bandwidth.',
+              style: mutedStyle(theme),
+            ),
+    );
+  }
+
+  /// The card's one explanation, the console's ⓘ.
+  void _explain(IncludedTraffic f) {
+    final seats = f.seats > 0
+        ? ' (${trafficBytes(f.perSeatBytes)} × ${f.seats} seat${f.seats == 1 ? '' : 's'}, shared by the team)'
+        : '';
+    final text = f.ownEdges
+        ? 'Traffic through your own edges and relays is never counted or limited. Tunnels on them have no plan limits.'
+        : '${trafficBytes(f.amountBytes ?? 0)} a month$seats, shared by tunnels and relayed connections, plus files '
+              'uploaded through a console terminal. Direct connections and terminal typing are not counted. Past it, '
+              'speed drops to ${speedText(f.throttleMbit)} until the next billing date; nothing is cut off or billed '
+              'extra. Until then relays run at up to ${speedText(f.relayMbit)}, edges at full speed.';
+    unawaited(
+      showSheet<void>(
+        context,
+        builder: (context) {
+          final theme = Theme.of(context);
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('What counts', style: theme.textTheme.titleMedium),
+                const SizedBox(height: Space.x2),
+                Text(text, style: mutedStyle(theme)),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// console/components/usage/usage-page.tsx: the choices, then the chosen period.
+  List<Widget> _traffic(UsageSummary data, Traffic? traffic) {
+    final views = traffic?.views ?? const <String, TrafficView>{};
+    final source = views.containsKey(_source) ? _source : 'all';
+    final sources = data.noBilling
+        ? const {
+            'all': 'All nodes',
+            'managed': 'Global nodes',
+            'self_hosted': 'Own nodes',
+          }
+        : const {
+            'all': 'Combined',
+            'managed': 'Managed',
+            'self_hosted': 'Self-hosted',
+          };
+    final view = views[source];
+    return [
+      const SectionHeader('Traffic'),
+      Choices(
+        names: {for (final p in data.periods) p: _periodNames[p] ?? p},
+        selected: _switching ? _period! : data.period,
+        onSelected: _choosePeriod,
+      ),
+      if (views.length > 1)
+        Choices(
+          names: sources,
+          selected: source,
+          onSelected: (s) => setState(() => _source = s),
+        ),
+      if (_switching) const LinearProgressIndicator(),
+      if (traffic == null || view == null)
+        _Missing(data.trafficError ?? '', _retry)
+      else
+        Opacity(
+          opacity: _switching ? 0.6 : 1,
+          child: Period(view, traffic, source: source, machine: widget.machine),
+        ),
+    ];
+  }
+}
+
+/// A part that could not be read and was never shown: unknown, so no amount at all.
+class _Missing extends StatelessWidget {
+  const _Missing(this.message, this.onRetry);
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        inset(
+          Text('Not available right now', style: theme.textTheme.titleMedium),
+        ),
+        inset(Text(message, style: mutedStyle(theme))),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.only(left: Space.x1),
+            child: TextButton(onPressed: onRetry, child: const Text('Retry')),
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -286,7 +490,7 @@ class _StaleNote extends StatelessWidget {
       liveRegion: true,
       container: true,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(Space.x3, 0, Space.x3, Space.x2),
+        padding: const EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, 0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -303,533 +507,4 @@ class _StaleNote extends StatelessWidget {
       ),
     );
   }
-}
-
-/// One card: its title and what it says.
-class _Section extends StatelessWidget {
-  const _Section({required this.title, required this.children});
-
-  final String title;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card.filled(
-      margin: EdgeInsets.zero,
-      color: theme.colorScheme.surfaceContainerLow,
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: Space.x3),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _inset(
-              Semantics(
-                header: true,
-                child: Text(
-                  title,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: Space.x1),
-            ...children,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-Widget _inset(Widget child) => Padding(
-  padding: const EdgeInsets.symmetric(horizontal: Space.x4),
-  child: child,
-);
-
-/// A part that could not be read and was never shown: unknown, so no amount at all.
-class _Missing extends StatelessWidget {
-  const _Missing(this.title, this.message, this.onRetry);
-
-  final String title;
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return _Section(
-      title: title,
-      children: [
-        _inset(
-          Text('Not available right now', style: theme.textTheme.titleMedium),
-        ),
-        _inset(
-          Text(
-            message,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Padding(
-            padding: const EdgeInsets.only(left: Space.x1),
-            child: TextButton(onPressed: onRetry, child: const Text('Retry')),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _IncludedCard extends StatelessWidget {
-  const _IncludedCard({required this.included, required this.traffic});
-
-  final IncludedTraffic included;
-  final Traffic? traffic;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final muted = theme.textTheme.bodyMedium?.copyWith(
-      color: cs.onSurfaceVariant,
-    );
-    final figure = theme.textTheme.headlineSmall?.copyWith(
-      fontWeight: FontWeight.w600,
-    );
-    final amount = included.amountBytes;
-    final until = included.resetsAt;
-    if (included.ownEdges || amount == null) {
-      return _Section(
-        title: 'Included traffic',
-        children: [
-          _inset(
-            Text(
-              included.ownEdges
-                  ? 'Unlimited'
-                  : '${trafficBytes(included.usedBytes)} used',
-              style: figure,
-            ),
-          ),
-          _inset(
-            Text(
-              included.ownEdges ? 'On your own edges: no limit.' : 'No limit',
-              style: muted,
-            ),
-          ),
-        ],
-      );
-    }
-    final used = usedOfText(included.usedBytes, amount);
-    final share = amount > 0 ? min(1.0, included.usedBytes / amount) : 1.0;
-    final relay = traffic?.hostedRelayBytes ?? 0;
-    final edge = traffic?.hostedEdgeBytes ?? 0;
-    final split = [
-      (label: 'Relay', color: cs.pathRelay, bytes: relay),
-      (label: 'Edge', color: cs.pathEdge, bytes: edge),
-    ];
-    return _Section(
-      title: 'Included traffic',
-      children: [
-        _inset(
-          included.throttled
-              ? Text(
-                  'Slowed to ${speedText(included.throttleMbit)}'
-                  '${until == null ? '' : ' until ${dayText(until)}'}',
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                )
-              : Text.rich(
-                  TextSpan(
-                    text: amountText(max(0, amount - included.usedBytes)),
-                    style: figure,
-                    children: [TextSpan(text: ' left', style: muted)],
-                  ),
-                ),
-        ),
-        const SizedBox(height: Space.x2),
-        _inset(
-          Semantics(
-            label: 'Included traffic used',
-            value: used,
-            child: _Meter(
-              share: share,
-              split: split,
-              fallback: included.throttled ? cs.usedUp : cs.primary,
-            ),
-          ),
-        ),
-        const SizedBox(height: Space.x1),
-        _inset(
-          included.throttled
-              ? Text('$used used. Nothing is cut off.', style: muted)
-              : Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  spacing: Space.x3,
-                  children: [
-                    Text(used, style: muted),
-                    if (until != null)
-                      Text('Resets ${dayText(until)}', style: muted),
-                  ],
-                ),
-        ),
-        if (traffic != null) ...[
-          const SizedBox(height: Space.x1),
-          _inset(_Legend(split)),
-        ],
-      ],
-    );
-  }
-}
-
-/// The used part of the included traffic; by relay and edge when that is known.
-class _Meter extends StatelessWidget {
-  const _Meter({
-    required this.share,
-    required this.split,
-    required this.fallback,
-  });
-
-  final double share;
-  final List<_Path> split;
-  final Color fallback;
-
-  @override
-  Widget build(BuildContext context) {
-    final hosted = split.fold(0, (sum, p) => sum + p.bytes);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
-      child: ColoredBox(
-        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.1),
-        child: SizedBox(
-          height: 8,
-          child: LayoutBuilder(
-            builder: (context, box) => Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (hosted > 0)
-                  for (final p in split)
-                    Container(
-                      width: box.maxWidth * share * p.bytes / hosted,
-                      color: p.color,
-                    )
-                else
-                  Container(width: box.maxWidth * share, color: fallback),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A path's colour square, name and amount.
-class _PathLabel extends StatelessWidget {
-  const _PathLabel(this.path, {this.spread = false});
-
-  final _Path path;
-
-  /// The amount at the far end, for names one under the other.
-  final bool spread;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final small = theme.textTheme.bodySmall?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    );
-    final amount = Text(
-      trafficBytes(path.bytes),
-      style: small?.copyWith(color: theme.colorScheme.onSurface),
-    );
-    return MergeSemantics(
-      child: Row(
-        mainAxisSize: spread ? MainAxisSize.max : MainAxisSize.min,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: path.color,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Flexible(
-            fit: spread ? FlexFit.tight : FlexFit.loose,
-            child: Text(
-              path.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: small,
-            ),
-          ),
-          const SizedBox(width: Space.x1),
-          amount,
-        ],
-      ),
-    );
-  }
-}
-
-class _Legend extends StatelessWidget {
-  const _Legend(this.paths);
-
-  final List<_Path> paths;
-
-  @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: Space.x4,
-    runSpacing: Space.x1,
-    children: [for (final p in paths) _PathLabel(p)],
-  );
-}
-
-/// The period's total by path, and when it flowed.
-class _TrafficCard extends StatelessWidget {
-  const _TrafficCard(this.traffic);
-
-  final Traffic traffic;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.textTheme.bodyMedium?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    );
-    final title = switch (traffic.period) {
-      'month' => 'This month',
-      '30d' => 'Last 30 days',
-      _ => 'This billing period',
-    };
-    if (traffic.totalBytes == 0) {
-      return _Section(
-        title: title,
-        children: [_inset(Text('No traffic in this period.', style: muted))],
-      );
-    }
-    final total = Text(
-      trafficBytes(traffic.totalBytes),
-      style: theme.textTheme.headlineSmall?.copyWith(
-        fontWeight: FontWeight.w600,
-      ),
-    );
-    final paths = _paths(traffic.paths, theme.colorScheme);
-    final chart = _Chart(traffic);
-    // Large text does not fit a column beside the chart.
-    final stacked =
-        MediaQuery.textScalerOf(context).scale(14) > 14 * 1.3 ||
-        MediaQuery.sizeOf(context).width < 340;
-    return _Section(
-      title: title,
-      children: [
-        _inset(
-          stacked
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    total,
-                    _Legend(paths),
-                    const SizedBox(height: Space.x2),
-                    chart,
-                  ],
-                )
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    SizedBox(
-                      width: 128,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          total,
-                          for (final p in paths) _PathLabel(p, spread: true),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: Space.x4),
-                    Expanded(child: chart),
-                  ],
-                ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Traffic per day (or hour) as bars stacked by path, and the first and last date.
-class _Chart extends StatelessWidget {
-  const _Chart(this.traffic);
-
-  final Traffic traffic;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final small = theme.textTheme.labelSmall?.copyWith(
-      color: cs.onSurfaceVariant,
-    );
-    final series = traffic.series;
-    if (series.isEmpty) return const SizedBox.shrink();
-    final hourly = traffic.hourly;
-    String at(TrafficBucket b) => _bucketText(b.start, hourly);
-    final most = series.reduce((a, b) => b.paths.total > a.paths.total ? b : a);
-    return Semantics(
-      container: true,
-      label:
-          'Traffic per ${hourly ? 'hour' : 'day'}, ${at(series.first)} to '
-          '${at(series.last)}. Most on ${at(most)}: '
-          '${trafficBytes(most.paths.total)}.',
-      excludeSemantics: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: 64,
-            child: CustomPaint(
-              painter: _Bars(
-                [
-                  for (final b in series)
-                    [for (final p in _paths(b.paths, cs)) (p.color, p.bytes)],
-                ],
-                most.paths.total,
-                cs.outlineVariant,
-              ),
-            ),
-          ),
-          const SizedBox(height: Space.x1),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(at(series.first), style: small),
-              if (series.length > 1) Text(at(series.last), style: small),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Bars extends CustomPainter {
-  _Bars(this.bars, this.peak, this.baseline);
-
-  /// Per bucket, its parts from the bottom up.
-  final List<List<(Color, int)>> bars;
-  final int peak;
-  final Color baseline;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final slot = size.width / bars.length;
-    final width = min(24.0, slot - 2 * min(1.5, slot * 0.1));
-    final paint = Paint();
-    for (var i = 0; i < bars.length; i++) {
-      final total = bars[i].fold(0, (sum, p) => sum + p.$2);
-      if (total == 0 || peak == 0) continue;
-      final height = max(2.0, size.height * total / peak);
-      final left = i * slot + (slot - width) / 2;
-      canvas.save();
-      canvas.clipRRect(
-        RRect.fromRectAndCorners(
-          Rect.fromLTWH(left, size.height - height, width, height),
-          topLeft: const Radius.circular(3),
-          topRight: const Radius.circular(3),
-        ),
-      );
-      var bottom = size.height;
-      for (final (color, bytes) in bars[i]) {
-        if (bytes == 0) continue;
-        final part = height * bytes / total;
-        // A hairline between paths, as the console's.
-        canvas.drawRect(
-          Rect.fromLTWH(left, bottom - part, width, max(0.5, part - 1)),
-          paint..color = color,
-        );
-        bottom -= part;
-      }
-      canvas.restore();
-    }
-    canvas.drawRect(
-      Rect.fromLTWH(0, size.height, size.width, 1),
-      paint..color = baseline,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_Bars old) => old.bars != bars || old.baseline != baseline;
-}
-
-/// The machines that used most; one in the machine list shows its state there and opens its page.
-class _MachinesCard extends StatelessWidget {
-  const _MachinesCard(this.machines);
-
-  final List<MachineTraffic> machines;
-
-  @override
-  Widget build(BuildContext context) {
-    final models = AppScope.read(context);
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    return ListenableBuilder(
-      listenable: models.machines,
-      builder: (context, _) => _Section(
-        title: 'Top machines',
-        children: [
-          for (final used in machines)
-            _row(context, used, models.machines.byId(used.id), theme, cs),
-        ],
-      ),
-    );
-  }
-
-  Widget _row(
-    BuildContext context,
-    MachineTraffic used,
-    Machine? machine,
-    ThemeData theme,
-    ColorScheme cs,
-  ) => MergeSemantics(
-    child: InkWell(
-      onTap: machine == null ? null : () => openMachine(context, machine),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: Space.x4,
-            vertical: Space.x1,
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: machine != null
-                    ? MachineName(machine)
-                    : Text(
-                        used.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium,
-                      ),
-              ),
-              const SizedBox(width: Space.x3),
-              Text(
-                trafficBytes(used.bytes),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: cs.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
 }

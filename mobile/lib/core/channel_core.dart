@@ -134,15 +134,18 @@ class ChannelCore implements Core {
   }
 
   @override
-  Future<UsageSummary> usage() async => UsageSummary.fromJson(
-    await _callKept(
-      'usage',
-      'usage.get',
-      const {},
-      true,
-      (j) => UsageSummary.fromJson(j).error == null,
-    ),
-  );
+  Future<UsageSummary> usage({String? period, String? machine}) async {
+    final args = <String, Object?>{'period': ?period, 'machine': ?machine};
+    return UsageSummary.fromJson(
+      await _callKept(
+        'usage',
+        'usage.get',
+        args,
+        args.isEmpty, // only the default page is kept
+        (j) => UsageSummary.fromJson(j).error == null,
+      ),
+    );
+  }
 
   @override
   Future<UsageSummary?> keptUsage() =>
