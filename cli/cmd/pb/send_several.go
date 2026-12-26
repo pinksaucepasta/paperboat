@@ -342,10 +342,6 @@ func sendTargets(ctx context.Context, client *api.Client, refs []string, thisMac
 		}
 		tagged, usable := 0, 0
 		for _, machine := range listed {
-			// An app has tags, but "all" is every computer: files do not go to a phone unless it is named or tagged.
-			if machine.Phone != nil && len(tags) == 0 {
-				continue
-			}
 			if slices.ContainsFunc(tags, func(tag string) bool { return !slices.Contains(machine.Tags, tag) }) {
 				continue
 			}
