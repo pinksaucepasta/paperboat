@@ -1250,10 +1250,7 @@ try {
   await step("settings that are one choice are changed in their row, and the regions can be put in order", async () => {
     await open("/releases")
     await p.getByRole("switch", { name: "Update by itself" }).click()
-    await main()
-      .getByRole("button", { name: /^Day: / })
-      .waitFor({ state: "attached" })
-      .catch(() => {})
+    await p.waitForTimeout(300)
     expect(sentLast().path === "/v1/admin/updates/settings" && sentLast().body.automatic === true, "not saved")
     await main()
       .getByRole("button", { name: /^Move .* down$/ })
