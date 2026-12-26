@@ -419,19 +419,18 @@ func TestTheEndOfAnAccessTokenIsToldOnce(t *testing.T) {
 	}
 	told(person, 1)
 	told(admin, 1)
-	told(owner, 0)
-	told(deputy, 0)
-	// A new token that ends soon is told again; one whose admin left goes to the owner and the other admins.
+	told(owner, 1)
+	told(deputy, 1)
+	// A new token that ends soon is told again; whoever left or is suspended hears no more.
 	exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, admin)
 	exec(`UPDATE paperboat.team_config_repositories SET token_expires_at=now()+interval '11 days' WHERE team_id=$1`, team)
 	told(admin, 1)
-	told(owner, 1)
-	told(deputy, 1)
-	// So does one whose admin is suspended.
+	told(owner, 2)
+	told(deputy, 2)
 	exec(`UPDATE paperboat.team_members SET active=true WHERE team_id=$1 AND account_id=$2`, team, admin)
 	exec(`UPDATE paperboat.users SET status='suspended' WHERE id=$1`, admin)
 	exec(`UPDATE paperboat.team_config_repositories SET token_expires_at=now()+interval '12 days' WHERE team_id=$1`, team)
 	told(admin, 1)
-	told(owner, 2)
-	told(deputy, 2)
+	told(owner, 3)
+	told(deputy, 3)
 }

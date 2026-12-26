@@ -15,7 +15,7 @@ import (
 )
 
 // NotifyTokenExpiry tells, in the bell and by mail, whoever connected something with an access token that ends within 14
-// days, once per token. A team's is told to who connected it while they can manage the team, else to its owner and admins. The bell's
+// days, once per token. A team's is told to its owner and admins. The bell's
 // row, which outlives the token, says that it was told.
 func (s *Service) NotifyTokenExpiry(ctx context.Context) error {
 	s, err := s.current(ctx)
@@ -31,7 +31,7 @@ func (s *Service) NotifyTokenExpiry(ctx context.Context) error {
  SELECT m.account_id,c.display_name,c.team_id,c.token_expires_at,
   'github-token-ending:'||c.team_id||':'||c.external_repository_id||':'||extract(epoch FROM c.token_expires_at)::bigint||':'||m.account_id
   FROM paperboat.team_config_repositories c JOIN paperboat.teams t ON t.team_id=c.team_id AND t.deleted_at IS NULL
-  JOIN managers m ON m.team_id=c.team_id AND (m.account_id=c.connected_by OR NOT EXISTS(SELECT 1 FROM managers maker WHERE maker.team_id=c.team_id AND maker.account_id=c.connected_by))
+  JOIN managers m ON m.team_id=c.team_id
   WHERE c.ended_at IS NULL AND c.token_expires_at>now() AND c.token_expires_at<now()+interval '14 days') ending
  JOIN paperboat.users u ON u.id=ending.user_id AND u.status='active'
  WHERE NOT EXISTS(SELECT 1 FROM paperboat.announcements a WHERE a.created_by=$1 AND a.idempotency_key=ending.key) ORDER BY ending.expires_at LIMIT 200`, announcements.SystemCreator)
