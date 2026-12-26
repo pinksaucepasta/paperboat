@@ -588,7 +588,6 @@ Future<void> showShareDialog(
   builder: (_) => _ShareDialog(
     machineId: machineId,
     name: namesOf(files),
-    listed: files.length > 1 || files.first.folder,
     files: files,
   ),
 );
@@ -603,7 +602,6 @@ Future<void> showShareNewDialog(
   builder: (_) => _ShareDialog(
     machineId: machine.id,
     name: files.length == 1 ? files.first.name : countPicked(files),
-    listed: files.length > 1 || files.first.folder,
     local: files,
   ),
 );
@@ -620,16 +618,12 @@ class _ShareDialog extends StatefulWidget {
   const _ShareDialog({
     required this.machineId,
     required this.name,
-    required this.listed,
     this.files,
     this.local = const [],
   });
 
   final String machineId;
   final String name;
-
-  /// It opens as a page that lists them.
-  final bool listed;
 
   /// Where they are in the machine's Inbox; null while they are [local].
   final List<RemoteFile>? files;
