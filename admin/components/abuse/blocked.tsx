@@ -106,10 +106,10 @@ export function Blocked() {
         columns={[
           { header: "Blocked", cell: (b) => <Name title={b.value} onOpen={() => setOpen(b)} /> },
           { header: "Reason", className: "hidden w-1/5 sm:table-cell", cell: reasonOf },
-          { header: "Owner", className: "hidden w-36 lg:table-cell", cell: (b) => ownerOf(b, people) },
-          { header: "By", className: "hidden w-36 xl:table-cell", cell: (b) => b.blocked_by || "Paperboat" },
-          { header: "Until", className: "hidden w-32 sm:table-cell", cell: untilOf },
-          { header: "Since", className: "w-32", cell: (b) => <Time iso={b.created_at} relative /> },
+          { header: "Owner", className: "hidden w-36 lg:table-cell xl:w-[15%]", cell: (b) => ownerOf(b, people) },
+          { header: "By", className: "hidden w-36 xl:table-cell xl:w-[15%]", cell: (b) => b.blocked_by || "Paperboat" },
+          { header: "Until", className: "hidden w-32 sm:table-cell xl:w-[13%]", cell: untilOf },
+          { header: "Since", className: "w-32 xl:w-[13%]", cell: (b) => <Time iso={b.created_at} relative /> },
         ]}
       />
       {open && (

@@ -144,7 +144,7 @@ export function Reports() {
         actions={actionsFor}
         columns={[
           { header: "Address", cell: (r) => <Name title={r.hostname} onOpen={() => setOpen(r)} /> },
-          { header: "Reason", className: "hidden w-28 sm:table-cell", cell: (r) => reasons[r.reason] },
+          { header: "Reason", className: "hidden w-28 sm:table-cell xl:w-[12%]", cell: (r) => reasons[r.reason] },
           {
             header: "Owner",
             className: "hidden w-1/5 md:table-cell",
@@ -152,8 +152,14 @@ export function Reports() {
           },
           ...(status === "open"
             ? []
-            : [{ header: "State", className: "hidden w-28 sm:table-cell", cell: (r: Report) => states[r.status] }]),
-          { header: "Reported", className: "w-36", cell: (r) => <Time iso={r.created_at} relative /> },
+            : [
+                {
+                  header: "State",
+                  className: "hidden w-28 sm:table-cell xl:w-[12%]",
+                  cell: (r: Report) => states[r.status],
+                },
+              ]),
+          { header: "Reported", className: "w-36 xl:w-[15%]", cell: (r) => <Time iso={r.created_at} relative /> },
         ]}
       />
       {open && <ReportDialog report={open} close={() => setOpen(undefined)} />}

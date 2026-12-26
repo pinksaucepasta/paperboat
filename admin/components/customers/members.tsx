@@ -23,13 +23,17 @@ export function MembersList({ team }: { team: string }) {
       actions={(m) => [copyAction("email", m.email)]}
       columns={[
         { header: "Member", cell: (m) => <Name href={userHref(m.id)} title={m.name || m.email} /> },
-        { header: "Email", className: "hidden w-72 md:table-cell", cell: (m) => m.email },
+        { header: "Email", className: "hidden w-72 md:table-cell xl:w-[30%]", cell: (m) => m.email },
         {
           header: "Role",
-          className: "w-32",
+          className: "w-32 xl:w-[13%]",
           cell: (m) => <span className="inline-block first-letter:uppercase">{m.role.replaceAll("_", " ")}</span>,
         },
-        { header: "Joined", className: "hidden w-36 sm:table-cell", cell: (m) => <Time iso={m.joined_at} relative /> },
+        {
+          header: "Joined",
+          className: "hidden w-36 sm:table-cell xl:w-[15%]",
+          cell: (m) => <Time iso={m.joined_at} relative />,
+        },
       ]}
     />
   )

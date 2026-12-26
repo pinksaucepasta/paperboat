@@ -44,11 +44,11 @@ export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
             />
           ),
         },
-        { header: "Address", className: "hidden w-64 lg:table-cell", cell: (i) => i.endpoint_host },
-        { header: "Region", className: "hidden w-40 md:table-cell", cell: (i) => i.region },
+        { header: "Address", className: "hidden w-64 lg:table-cell xl:w-[26%]", cell: (i) => i.endpoint_host },
+        { header: "Region", className: "hidden w-40 md:table-cell xl:w-[16%]", cell: (i) => i.region },
         {
           header: "Version",
-          className: "hidden w-44 sm:table-cell",
+          className: "hidden w-44 sm:table-cell xl:w-[18%]",
           cell: (i) => (
             <>
               <span className="tabular-nums">{i.version || "Unknown"}</span>
@@ -62,7 +62,7 @@ export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
         },
         {
           header: "Last seen",
-          className: "w-36",
+          className: "w-36 xl:w-[15%]",
           cell: (i) => (i.ready ? "Now" : i.last_heartbeat_at ? <Time iso={i.last_heartbeat_at} relative /> : "Never"),
         },
       ]}

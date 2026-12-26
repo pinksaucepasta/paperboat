@@ -330,13 +330,13 @@ function Providers() {
           columns={[
             {
               header: "Provider",
-              className: "w-40",
+              className: "w-40 xl:w-[16%]",
               cell: (p) => <Name title={p.name} state={{ label: p.on ? "On" : "Off", ok: p.on }} />,
             },
             { header: "Issuer", className: "hidden truncate md:table-cell", cell: (p) => p.issuer },
             {
               header: "New accounts",
-              className: "hidden w-32 sm:table-cell",
+              className: "hidden w-32 sm:table-cell xl:w-[13%]",
               cell: (p) => (p.registrations ? "Allowed" : "No"),
             },
           ]}

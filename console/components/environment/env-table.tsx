@@ -83,7 +83,7 @@ export function EnvTable({
         },
         {
           header: "Value",
-          className: "w-24 sm:w-32",
+          className: "w-24 sm:w-32 xl:w-[13%]",
           bar: "w-14",
           cell: (row) => (
             <Tooltip>

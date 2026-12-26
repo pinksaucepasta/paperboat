@@ -50,7 +50,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
         columns={[
           {
             header: "Time",
-            className: "w-32",
+            className: "w-32 xl:w-[13%]",
             cellClassName: "whitespace-nowrap text-muted-foreground tabular-nums",
             bar: "w-24",
             info,
@@ -83,20 +83,20 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
           },
           {
             header: "Protocol",
-            className: "hidden w-28 md:table-cell",
+            className: "hidden w-28 md:table-cell xl:w-[12%]",
             cellClassName: "text-foreground",
             bar: "w-16",
             cell: (flow) => protocolText(flow.protocol),
           },
           {
             header: "Path",
-            className: "hidden w-40 lg:table-cell",
+            className: "hidden w-40 lg:table-cell xl:w-[17%]",
             bar: "w-12",
             cell: (flow) => pathText(flow.path),
           },
           {
             header: "Bytes",
-            className: "hidden w-52 text-right lg:table-cell",
+            className: "hidden w-52 text-right lg:table-cell xl:w-[21%]",
             cellClassName: "whitespace-nowrap tabular-nums",
             bar: "w-20",
             cell: (flow) => `${formatBytes(flow.bytes_up)} up, ${formatBytes(flow.bytes_down)} down`,
@@ -110,7 +110,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
           },
           {
             header: "Result",
-            className: "w-[32%] md:w-32",
+            className: "w-[32%] md:w-32 xl:w-[13%]",
             cellClassName: "text-foreground",
             bar: "w-16",
             cell: (flow) => <Result flow={flow} />,

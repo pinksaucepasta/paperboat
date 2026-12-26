@@ -78,8 +78,13 @@ export function Agents() {
                   </>
                 ),
               },
-              { header: "Permissions", className: "hidden w-[45%] sm:table-cell", bar: "w-40", cell: accessText },
-              { header: "Last used", className: "hidden w-36 sm:table-cell", bar: "w-20", cell: lastUsed },
+              {
+                header: "Permissions",
+                className: "hidden w-[45%] sm:table-cell",
+                bar: "w-40",
+                cell: accessText,
+              },
+              { header: "Last used", className: "hidden w-36 sm:table-cell xl:w-[15%]", bar: "w-20", cell: lastUsed },
             ]}
             actions={(agent) => [
               {
