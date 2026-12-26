@@ -7,6 +7,7 @@ export function Detail({
   mono,
   copy,
   control,
+  sentence,
   tip,
   children,
 }: {
@@ -17,11 +18,11 @@ export function Detail({
   copy?: string
   /** The value is its own full-width control (like the copy rows), so it is not clipped. */
   control?: boolean
+  /** A sentence people have to read whole (why something failed). Everything else is one line, whatever its length. */
+  sentence?: boolean
   children: React.ReactNode
 }) {
   const value = children || <span className="text-muted-foreground">—</span>
-  // Never cut off, a time neither, which stays on one line elsewhere.
-  const whole = "block whitespace-normal wrap-anywhere [&_time]:whitespace-normal"
   return (
     // A label is one line: its column holds the longest, and on a phone the value goes under it.
     <div className="flex min-h-11 min-w-0 items-center gap-4 border-b border-divider py-1 text-sm max-sm:flex-col max-sm:items-stretch max-sm:justify-center max-sm:gap-0.5 max-sm:py-2">
@@ -38,7 +39,12 @@ export function Detail({
         ) : control ? (
           value
         ) : (
-          <div className={whole}>{value}</div>
+          <div
+            className={sentence ? "wrap-anywhere" : "truncate"}
+            title={!sentence && typeof children === "string" ? children : undefined}
+          >
+            {value}
+          </div>
         )}
       </dd>
     </div>

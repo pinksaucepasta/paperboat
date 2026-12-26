@@ -33,8 +33,7 @@ import { TagChips } from "@/components/machine-tags"
 import { AddMachineDialog } from "@/components/add-machine-dialog"
 import { MachineRowMenus } from "@/components/machine-actions"
 import { MachineQueryProvider, useMachineQuery, useMachineUrl } from "@/components/machine-query"
-import { MachineIP, MachineNameAddress } from "@/components/machine-address"
-import { InfoTip } from "@/components/info-tip"
+import { MachineAddressStack } from "@/components/machine-address"
 import { ListToolbar, openedUrl, UrlValues } from "@/components/list-toolbar"
 import { PhoneDot, PhoneRowMenus } from "@/components/phone-rows"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
@@ -168,7 +167,6 @@ export function MachineTable() {
               <MachineRowMenus machine={machine} row={draw} />
             )
           }
-          menuClassName="w-20"
           placeholders={lastRows ?? Math.min(summary.data?.total ?? 5, cursorPageSize)}
           countKey={`machines:{workspace}:${tab}:{q}:{page}`}
           columns={machineColumns({
@@ -292,22 +290,10 @@ function machineColumns({
     },
     {
       header: "Address",
-      info: (
-        <InfoTip label="About addresses">
-          The name works everywhere, the IP on computers running pb. The app’s IP is in the machine’s details.
-        </InfoTip>
-      ),
       className: recipeTab ? "hidden w-[30%] md:table-cell xl:w-60" : "hidden w-[36%] md:table-cell xl:w-60",
       cellClassName: "text-foreground",
       bar: "w-40",
-      cell: (machine) => !isPhone(machine) && <MachineNameAddress machine={machine} />,
-    },
-    !recipeTab && {
-      header: "IP",
-      className: "hidden w-40 min-[1400px]:table-cell",
-      cellClassName: "text-foreground",
-      bar: "w-24",
-      cell: (machine) => !isPhone(machine) && <MachineIP machine={machine} />,
+      cell: (machine) => !isPhone(machine) && <MachineAddressStack machine={machine} />,
     },
     {
       header: "Running",
@@ -324,29 +310,28 @@ function machineColumns({
     },
     {
       header: "Version",
-      className: recipeTab ? "hidden w-28 xl:table-cell" : "hidden w-28 lg:table-cell",
+      className: recipeTab ? "hidden w-36 xl:table-cell" : "hidden w-36 lg:table-cell",
       cellClassName: "whitespace-nowrap",
       bar: "w-20",
-      cell: (machine) =>
-        isPhone(machine) ? (
-          <span className="block truncate font-mono text-code">{machine.app.app_version}</span>
-        ) : (
-          !machine.reach && (
-            <span className="inline-flex items-center gap-1.5 font-mono text-code">
-              {machineVersion(machine)}
-              <MachineUpdate machine={machine} />
-            </span>
-          )
-        ),
-    },
-    !recipeTab && {
-      header: "System",
-      className: "hidden w-36 min-[1400px]:table-cell",
-      bar: "w-24",
-      cell: (machine) =>
-        isPhone(machine)
-          ? phoneSystem(machine)
-          : !machine.reach && `${formatPlatform(machine.platform)} ${machine.architecture}`,
+      cell: (machine) => (
+        <div className="flex min-w-0 flex-col">
+          {isPhone(machine) ? (
+            <span className="truncate font-mono text-code">{machine.app.app_version}</span>
+          ) : (
+            !machine.reach && (
+              <span className="inline-flex items-center gap-1.5 font-mono text-code">
+                {machineVersion(machine)}
+                <MachineUpdate machine={machine} />
+              </span>
+            )
+          )}
+          <span className="truncate text-xs">
+            {isPhone(machine)
+              ? phoneSystem(machine)
+              : !machine.reach && `${formatPlatform(machine.platform)} ${machine.architecture}`}
+          </span>
+        </div>
+      ),
     },
   ]
 }

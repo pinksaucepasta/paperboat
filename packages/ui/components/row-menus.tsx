@@ -19,7 +19,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/dropdown-menu"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** One menu, shown two ways for every table row: the row's "…" button and a right-click anywhere on it. */
@@ -80,38 +79,6 @@ function MenuEntries({ entries, parts }: { entries: Entry[]; parts: typeof dropd
   })
 }
 
-function RowAction({
-  label,
-  icon: ActionIcon,
-  disabled,
-  onSelect,
-}: {
-  label: string
-  icon: Icon
-  disabled?: boolean
-  onSelect: () => void
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            aria-label={label}
-            disabled={disabled}
-            onClick={onSelect}
-            className="relative z-10 text-muted-foreground hover:text-foreground"
-          />
-        }
-      >
-        <ActionIcon className="size-4" />
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  )
-}
-
 /** The row's "…" button and its menu. */
 export function RowMenuButton({ label, entries }: { label: string; entries: Entry[] }) {
   // A menu opened while the page is still arriving stays open when the page replaces its shell.
@@ -143,14 +110,11 @@ export function RowMenuButton({ label, entries }: { label: string; entries: Entr
  */
 export function RowMenus({
   label,
-  action,
   entries,
   dialogs,
   row,
 }: {
   label: string
-  /** What the row's object is mostly for, as a button beside the "…" (a phone's Send files). */
-  action?: { label: string; icon: Icon; disabled?: boolean; onSelect: () => void }
   entries: Entry[]
   dialogs?: React.ReactNode
   row: (actions: React.ReactNode) => React.ReactElement
@@ -159,15 +123,7 @@ export function RowMenus({
   return (
     <>
       <ContextMenu>
-        <ContextMenuTrigger
-          // Right edges line up in every row: a second button grows to the left, never pushes the "…" out.
-          render={row(
-            <span className="flex items-center justify-end">
-              {action && <RowAction {...action} />}
-              {button}
-            </span>,
-          )}
-        />
+        <ContextMenuTrigger render={row(<span className="flex items-center justify-end">{button}</span>)} />
         <ContextMenuContent className="w-56">
           <MenuEntries entries={entries} parts={contextParts} />
         </ContextMenuContent>

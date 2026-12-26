@@ -306,7 +306,8 @@ try {
           await page.screenshot({ caret: "initial", path: `${shots}/machines-list-${tag}.png`, fullPage: true })
 
         // Send files on the app machine's row: the shared dialog with the app machine chosen.
-        await phone.getByRole("button", { name: "Send files to Pixel 6a" }).click()
+        await phone.getByRole("button", { name: "Actions for Pixel 6a" }).click()
+        await page.getByRole("menuitem", { name: "Send files" }).click()
         const send = page.getByRole("dialog")
         await send.locator("[data-destination=mach_9]").waitFor()
         const words = async () => (await send.innerText()).replace(/\s+/g, " ")

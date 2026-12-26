@@ -20,15 +20,13 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 
 /**
- * A phone's actions: "Send files" where a computer offers a terminal, then what a machine's menu has that applies to
- * a phone.
+ * A phone's actions: "Send files", then what a machine's menu has that applies to a phone.
  */
 function usePhoneMenu(phone: PhoneMachine) {
   const [dialog, setDialog] = useShellState<"send" | "rename" | "remove" | null>(`phone-rows.tsx:${phone.id}`, null)
   const close = () => setDialog(null)
-  const send = { label: "Send files", icon: UploadSimpleIcon, onSelect: () => setDialog("send") }
   const entries: Entry[] = [
-    { kind: "item", ...send },
+    { kind: "item", label: "Send files", icon: UploadSimpleIcon, onSelect: () => setDialog("send") },
     { kind: "separator" },
     { kind: "item", label: "Rename", icon: PencilSimpleIcon, onSelect: () => setDialog("rename") },
     { kind: "separator" },
@@ -42,7 +40,7 @@ function usePhoneMenu(phone: PhoneMachine) {
       {dialog === "remove" && <RemovePhone phone={phone} onClose={close} />}
     </>
   )
-  return { send, entries, dialogs }
+  return { entries, dialogs }
 }
 
 /** A phone's row menu in the machines table, around its row. */
@@ -53,16 +51,8 @@ export function PhoneRowMenus({
   phone: PhoneMachine
   row: (actions: React.ReactNode) => React.ReactElement
 }) {
-  const { send, entries, dialogs } = usePhoneMenu(phone)
-  return (
-    <RowMenus
-      label={`Actions for ${phone.alias}`}
-      action={{ ...send, label: `Send files to ${phone.alias}` }}
-      entries={entries}
-      dialogs={dialogs}
-      row={row}
-    />
-  )
+  const { entries, dialogs } = usePhoneMenu(phone)
+  return <RowMenus label={`Actions for ${phone.alias}`} entries={entries} dialogs={dialogs} row={row} />
 }
 
 /** The dot beside a phone's name; hovering it says whether Paperboat is open on it. */
