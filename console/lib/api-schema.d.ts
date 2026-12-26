@@ -10605,7 +10605,11 @@ export interface paths {
         /** List the GitHub repositories the team connected (owners and admins) */
         get: operations["get_v1_teams_team_id_config_repositories"];
         put?: never;
-        post?: never;
+        /**
+         * Connect the GitHub repository an access token reads
+         * @description Only on a server without a GitHub app (feature github_token), else 404 not_on_this_server. The person must be an owner or admin of the team. Takes a fine-grained personal access token that reaches exactly one private repository and cannot change it; the team's machines get it to read that repository. Also replaces the token of a connected repository. 400 github_token_classic, github_token_refused, github_token_no_repositories, github_token_many_repositories, github_token_other_repository or github_token_writes.
+         */
+        post: operations["post_v1_teams_team_id_config_repositories"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16317,6 +16321,8 @@ export interface components {
             config_repo_branch?: string;
             /** @description Only on a server without a GitHub app (feature github_token): GitHub's page for a new access token, filled in. POST /v1/github/accounts takes the token. */
             token_url?: string;
+            /** @description The same page for a team's repository, to read it. POST /v1/teams/{team_id}/config-repositories takes the token. */
+            team_token_url?: string;
         };
         MachineEnrollment: {
             id: string;
@@ -44079,6 +44085,40 @@ export interface operations {
                 };
             };
             403: components["responses"]["Error"];
+        };
+    };
+    post_v1_teams_team_id_config_repositories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The token, starting with github_pat_. It is never answered. */
+                    token: string;
+                    /** @description The connected repository this is a new token for. A token for another one is refused. */
+                    repository_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Connected. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     put_v1_teams_team_id_config_repositories_repository_id: {

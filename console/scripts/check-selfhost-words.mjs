@@ -197,7 +197,8 @@ const reports = async (stub, sent) => {
   return text
 }
 // Without a GitHub app an account is connected with an access token: the dialog, a refused token, the list after it, an
-// account whose token ended, and the page pb opens. A team's own connection needs the app and stays hidden.
+// account whose token ended, and the page pb opens. A team connects its
+// repository with a read-only one.
 try {
   const said = async (page, text) => (await page.locator("body").innerText()).includes(text)
   const connect = async (page, token) => {
@@ -231,8 +232,16 @@ try {
   await ended.context().close()
 
   const team = await open("/config", "acme")
-  for (const text of ["Team repositories", "GitHub accounts"])
-    if (await said(team, text)) fail("GitHub token", `a team shows ${text}`)
+  await team.getByText("Team repositories").first().waitFor()
+  if (await said(team, "GitHub accounts")) fail("GitHub token", "a team shows GitHub accounts")
+  await button(team, "Paste a new token").click()
+  await team.getByRole("heading", { name: "New token for acme/server-config" }).waitFor()
+  await connect(team, "github_pat_writes")
+  await team.getByRole("alert").filter({ hasText: "This token can change the repository" }).waitFor()
+  await connect(team, "github_pat_fixture")
+  await team.getByRole("dialog").waitFor({ state: "detached" })
+  await button(team, "Connect a repository").click()
+  await team.getByLabel("Access token").waitFor()
   await team.context().close()
 
   const pb = await open("/github/connect?link=link_1#fixture", "personal")

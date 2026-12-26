@@ -601,6 +601,7 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("POST /v1/machines/{machine_id}/config-assignment/approve", configAuth("machines:connect", requireCSRF(opts.Auth, configPullRevisionApprove(opts.ConfigAssignments))))
 				// Giving a team a repository hands on what the person may do at GitHub, so only they do it, in the console.
 				mux.Handle("GET /v1/teams/{team_id}/config-repositories", requireBrowserSession(opts.Auth, teamConfigRepositories(opts.ConfigAssignments)))
+				mux.Handle("POST /v1/teams/{team_id}/config-repositories", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryConnectToken(opts.ConfigAssignments))))
 				mux.Handle("PUT /v1/teams/{team_id}/config-repositories/{repository_id}", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryConnect(opts.ConfigAssignments))))
 				mux.Handle("DELETE /v1/teams/{team_id}/config-repositories/{repository_id}", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryDisconnect(opts.ConfigAssignments))))
 			}

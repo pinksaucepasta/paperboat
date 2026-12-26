@@ -195,6 +195,9 @@ func (s *Service) IssueTeamRepositoryAccess(ctx context.Context, installationID 
 		return RepositoryAccess{}, ErrRepoNotFound
 	}
 	if s.app == nil {
+		if s.cfg.GitHubTokens() { // connected while the server had an app: only an access token repairs it
+			return RepositoryAccess{}, errors.Join(ErrRepositoryUnreachable, ErrTeamConnectionsUnavailable)
+		}
 		return RepositoryAccess{}, ErrTeamConnectionsUnavailable
 	}
 	return s.app.readToken(ctx, installationID, id)

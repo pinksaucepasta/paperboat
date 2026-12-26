@@ -22,8 +22,8 @@ type ConfigRepositoryReadAccess struct {
 	Password     string    `json:"password"`
 	Capability   string    `json:"capability"`
 	ExpiresAt    time.Time `json:"expires_at"`
-	// SharedConfig replaces the credential of a GitHub account connected with an access token: this caller has shown no
-	// assignment and no consent, and that token can also write.
+	// SharedConfig replaces the credential of what was connected with an access token: this caller has shown no assignment
+	// and no consent, and GitHub cannot narrow that token.
 	SharedConfig *configsync.SharedFile `json:"shared_config,omitempty"`
 }
 
@@ -75,7 +75,7 @@ func (s *ConfigRepositoryAccessService) IssueReadAccess(ctx context.Context, use
 			if !allowed {
 				return ConfigRepositoryReadAccess{}, ErrAssignmentRepositoryRefused
 			}
-			issued, issueErr = s.issueTeam(ctx, repository)
+			issued, result.SharedConfig, issueErr = s.issueTeam(ctx, repository, true)
 		} else {
 			result.SharedConfig, issueErr = s.issuer.ReadSharedFile(ctx, userID, repository.ProviderAccountID.String, repository.ExternalRepositoryID.String, result.Branch)
 			if issueErr == nil && result.SharedConfig == nil {

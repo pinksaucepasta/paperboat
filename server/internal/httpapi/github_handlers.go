@@ -184,12 +184,7 @@ func githubConnectToken(service *pbgithub.Service) http.HandlerFunc {
 			writeJSON(w, http.StatusOK, SuccessResponse{Data: connection})
 		case errors.Is(err, pbgithub.ErrClientNotConfigured):
 			NotOnThisServer(w, r)
-		case errors.Is(err, pbgithub.ErrTokenClassic):
-			writeError(w, r, http.StatusBadRequest, "github_token_classic", "This is a classic token, which reaches everything in your GitHub account. Make a fine-grained token for only your config repository.")
-		case errors.Is(err, pbgithub.ErrTokenRefused):
-			writeError(w, r, http.StatusBadRequest, "github_token_refused", "GitHub does not accept this token. Copy the whole token, which starts with github_pat_, or make a new one.")
-		case errors.Is(err, pbgithub.ErrTokenNoRepositories):
-			writeError(w, r, http.StatusBadRequest, "github_token_no_repositories", "This token reaches no private repository. On GitHub, choose Only select repositories, then your private config repository.")
+		case writeGitHubTokenRefusal(w, r, err):
 		case expectedHTTPErrorOnly(err, pbgithub.ErrIdentityLinkedToAnotherUser):
 			writeGitHubOAuthFailure(w, r, err)
 		case errors.Is(err, pbgithub.ErrNativeLink), errors.Is(err, pbgithub.ErrNativeLinkOtherAccount), errors.Is(err, pbgithub.ErrNativeLinkExpired), errors.Is(err, pbgithub.ErrNativeLinkUsed):
@@ -198,6 +193,21 @@ func githubConnectToken(service *pbgithub.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusServiceUnavailable, "github_unavailable", "GitHub could not be asked. Try again in a moment.", err)
 		}
 	}
+}
+
+// writeGitHubTokenRefusal answers what is wrong with a pasted access token, a person's or a team's.
+func writeGitHubTokenRefusal(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case errors.Is(err, pbgithub.ErrTokenClassic):
+		writeError(w, r, http.StatusBadRequest, "github_token_classic", "This is a classic token, which reaches everything in your GitHub account. Make a fine-grained token for only your config repository.")
+	case errors.Is(err, pbgithub.ErrTokenRefused):
+		writeError(w, r, http.StatusBadRequest, "github_token_refused", "GitHub does not accept this token. Copy the whole token, which starts with github_pat_, or make a new one.")
+	case errors.Is(err, pbgithub.ErrTokenNoRepositories):
+		writeError(w, r, http.StatusBadRequest, "github_token_no_repositories", "This token reaches no private repository. On GitHub, choose Only select repositories, then your private config repository. An organization may have to approve the token first.")
+	default:
+		return false
+	}
+	return true
 }
 
 // githubDisconnect forgets one of the person's GitHub accounts. The OAuth grant itself stays listed in that account's

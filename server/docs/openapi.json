@@ -18683,6 +18683,10 @@
           "token_url": {
             "type": "string",
             "description": "Only on a server without a GitHub app (feature github_token): GitHub's page for a new access token, filled in. POST /v1/github/accounts takes the token."
+          },
+          "team_token_url": {
+            "type": "string",
+            "description": "The same page for a team's repository, to read it. POST /v1/teams/{team_id}/config-repositories takes the token."
           }
         },
         "required": [
@@ -75622,6 +75626,71 @@
             }
           }
         ]
+      },
+      "post": {
+        "summary": "Connect the GitHub repository an access token reads",
+        "description": "Only on a server without a GitHub app (feature github_token), else 404 not_on_this_server. The person must be an owner or admin of the team. Takes a fine-grained personal access token that reaches exactly one private repository and cannot change it; the team's machines get it to read that repository. Also replaces the token of a connected repository. 400 github_token_classic, github_token_refused, github_token_no_repositories, github_token_many_repositories, github_token_other_repository or github_token_writes.",
+        "operationId": "post_v1_teams_team_id_config_repositories",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "description": "The token, starting with github_pat_. It is never answered."
+                  },
+                  "repository_id": {
+                    "type": "string",
+                    "description": "The connected repository this is a new token for. A token for another one is refused."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Connected."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
       }
     },
     "/v1/teams/{team_id}/config-repositories/{repository_id}": {

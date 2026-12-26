@@ -429,7 +429,12 @@ func New(opts Options) (*App, error) {
 		},
 	)
 	configAssignmentService := controlplane.NewConfigAssignmentService(store, auditWriter, opts.Config.ConfigSync.WarningRevision)
-	configAssignmentService.SetTeamRepositoryCheck(func(ctx context.Context, userID, repositoryID string) (controlplane.TeamRepositoryGrant, error) {
+	configAssignmentService.SetTeamRepositoryCheck(func(ctx context.Context, userID, repositoryID, token string) (controlplane.TeamRepositoryGrant, error) {
+		if token != "" {
+			repository, err := githubService.TeamTokenRepository(ctx, repositoryID, token)
+			return controlplane.TeamRepositoryGrant{SealedToken: repository.Sealed, RepositoryID: repository.ID, DisplayName: repository.Owner + "/" + repository.Name,
+				CloneURL: repository.CloneURL, Branch: repository.DefaultBranch}, err
+		}
 		repository, err := githubService.TeamRepository(ctx, userID, repositoryID)
 		return controlplane.TeamRepositoryGrant{InstallationID: repository.InstallationID, RepositoryID: repository.ID, DisplayName: repository.Owner + "/" + repository.Name,
 			CloneURL: repository.CloneURL, Branch: repository.DefaultBranch}, err
@@ -484,6 +489,23 @@ func New(opts Options) (*App, error) {
 					readErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, readErr)
 				}
 				if !ok || readErr != nil {
+					return nil, readErr
+				}
+				return &configsync.SharedFile{Revision: file.Commit, Content: file.Content}, nil
+			},
+			IssueTeamToken: func(ctx context.Context, sealedToken []byte, repositoryID string) (controlplane.ScopedRepositoryCredential, error) {
+				issued, issueErr := githubService.IssueTeamTokenAccess(ctx, sealedToken, repositoryID)
+				if errors.Is(issueErr, pbgithub.ErrRepositoryUnreachable) {
+					issueErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, issueErr)
+				}
+				return controlplane.ScopedRepositoryCredential{Token: issued.Token, ExpiresAt: issued.ExpiresAt}, issueErr
+			},
+			ReadTeamShared: func(ctx context.Context, sealedToken []byte, repositoryID, branch string) (*configsync.SharedFile, error) {
+				file, readErr := githubService.ReadTeamTokenFile(ctx, sealedToken, repositoryID, branch, configsync.SharedFilePath)
+				if errors.Is(readErr, pbgithub.ErrRepositoryUnreachable) {
+					readErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, readErr)
+				}
+				if readErr != nil {
 					return nil, readErr
 				}
 				return &configsync.SharedFile{Revision: file.Commit, Content: file.Content}, nil

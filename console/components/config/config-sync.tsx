@@ -64,7 +64,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const personal = workspace?.kind !== "team"
   // A team's owners and admins connect its repositories with their own GitHub accounts, so they see them here too.
   const teamAdmin = workspace?.kind === "team" && (workspace.role === "owner" || workspace.role === "admin")
-  // Team repositories are read through the server's GitHub app. Without one a person connects with an access token.
+  // Without a GitHub app a person, and a team, connects with an access token.
   const github = useFeature("github")
   const byToken = useFeature("github_token")
   const [search, setSearch] = useShellState("config/config-sync.tsx:search", "")
@@ -146,7 +146,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
       ) : (
         <NotSetUp />
       )}
-      {github && teamAdmin && <TeamRepositories team={workspace.id} />}
+      {(github || byToken) && teamAdmin && <TeamRepositories team={workspace.id} />}
       {personal && <ConfigRepositories />}
       {(github ? personal || teamAdmin : byToken && personal) && <GitHubConnection />}
     </div>

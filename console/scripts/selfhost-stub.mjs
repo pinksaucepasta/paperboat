@@ -53,6 +53,8 @@ export const github = (...logins) => ({
   config_repo_provisioned: false,
   token_url:
     "https://github.example.test/settings/personal-access-tokens/new?name=Paperboat+config+sync&contents=write",
+  team_token_url:
+    "https://github.example.test/settings/personal-access-tokens/new?name=Paperboat+team+config&contents=read",
 })
 
 const invited = (email) => ({
@@ -180,6 +182,13 @@ export function selfhost(method, path, body, mail = true) {
       requested_at: ago(60_000),
       expires_at: ahead(9 * 60_000),
       token_url: github().token_url,
+    }
+  if (path === "teams/acme/config-repositories" && body.token === "github_pat_writes")
+    return {
+      refused: 400,
+      code: "github_token_writes",
+      message:
+        "This token can change the repository. On GitHub, set its Contents permission to Read-only and give it no other permission.",
     }
   if (path === "github/accounts")
     return body.token.startsWith("ghp_")

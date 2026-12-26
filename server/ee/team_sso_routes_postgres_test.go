@@ -211,6 +211,7 @@ func ssoBodies() map[string]string {
 		"POST /v1/apps/{app_id}/deliveries":                                        `{"terminal_session_id":"` + ssoTerminal + `","file_count":1,"declared_bytes":1}`,
 		"POST /v1/apps/{app_id}/file-transfer-descriptor":                          `{"source_machine_id":"` + ssoMachine + `","batch_id":"ssowalk_batch","file_count":1,"transfer_mode":"automatic","declared_bytes":1}`,
 		"PUT /v1/environment/layers/{machine_id}":                                  `{` + op + `,"envelope":"AA"}`,
+		"POST /v1/teams/{team_id}/config-repositories":                             `{"token":"x"}`,
 		"POST /v1/config-repositories":                                             `{"provider":"git","external_ref":"https://git.example.test/a.git"}`,
 		"POST /v1/config-repositories/{repository_id}/read-access":                 `{}`,
 		"POST /v1/config-sync/environments/{environment_id}/force":                 `{"scope":"config","expected_remote_revision":"a","expected_assignment_version":1,"action":"force_pull","confirmation":"FORCE PULL"}`,

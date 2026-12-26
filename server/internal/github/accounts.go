@@ -52,6 +52,8 @@ type Status struct {
 	ConfigRepoBranch      string    `json:"config_repo_branch,omitempty"`
 	// TokenURL is GitHub's page for an access token, filled in: this server connects accounts with one. Empty with an app.
 	TokenURL string `json:"token_url,omitempty"`
+	// TeamTokenURL is the same page for a team's repository, to read it.
+	TeamTokenURL string `json:"team_token_url,omitempty"`
 }
 
 // Connection is the account a finished connect added or renewed, among all of the person's accounts.
@@ -83,7 +85,7 @@ func (s *Service) Status(ctx context.Context, userID string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	status := Status{TokenURL: s.tokenURL(), Accounts: forEachAccount(rows, func(row dbsqlc.ListGitHubAccountsRow) Account {
+	status := Status{TokenURL: s.tokenURL(), TeamTokenURL: s.teamTokenURL(), Accounts: forEachAccount(rows, func(row dbsqlc.ListGitHubAccountsRow) Account {
 		return s.checkAccount(ctx, userID, row)
 	})}
 	repo, err := s.db.Queries().GetGitHubConfigRepoStatus(ctx, userID)

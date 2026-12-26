@@ -113,7 +113,21 @@ GitHub narrows only an app's tokens. So on such a server, and only there:
 
 With an app nothing of this applies: a machine only ever gets a token narrowed to one repository, and never the full
 one. An account connected with the other kind, before the app was added or removed, says `reconnect_required`.
-Teams connect repositories only through an app.
+
+A team on such a server connects a repository with an access token made for only that one
+(`POST /v1/teams/{team_id}/config-repositories`, owners and admins, browser session only). It is stored encrypted with the
+team's connection, not with anybody's account. Members' machines get this token itself, so PB takes it only when:
+
+- the private repositories it reaches (`GET /user/repos`) are exactly one;
+- it cannot change that one. GitHub names no permissions of a token, so PB asks for two changes that cannot succeed: a
+  branch at a commit that does not exist (Contents) and an empty deploy key (Administration). A token without the
+  permission gets a 403 that says so. An answer about the request itself means it may write; any other proves nothing,
+  and the token is not taken.
+
+What a token reaches is asked again each time it is used; whether it may write only when it is connected. A second private
+repository, a deleted or an expired token ends the connection until an owner or admin pastes a new token. Rule, membership,
+SSO, consent and removal are the app path's, and `read-access` answers `shared_config` here too. On GitHub the token belongs
+to the person who made it, and ends when they lose access to the repository there.
 
 ## Writer lease
 

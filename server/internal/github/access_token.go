@@ -30,16 +30,39 @@ var accessTokenShape = regexp.MustCompile(`^github_pat_[A-Za-z0-9_]{20,240}$`)
 // NativeLinkProof names the pb request a connection answers, by its id and the token of its console link.
 type NativeLinkProof struct{ ID, Token string }
 
-// tokenURL is GitHub's page for a new fine-grained token, filled in, on the configured GitHub web host; "" with an app.
+// noTokenPermission is in GitHub's 403 for what a fine-grained token was not given.
+const noTokenPermission = "personal access token"
+
+// tokenURL is GitHub's page for a person's new fine-grained token, and teamTokenURL for a team's: filled in, on the
+// configured GitHub web host; "" with an app.
 func (s *Service) tokenURL() string {
+	return s.tokenPage("Paperboat config sync", "Lets your machines sync your config repository.", "write")
+}
+
+func (s *Service) teamTokenURL() string {
+	return s.tokenPage("Paperboat team config", "Lets the team's machines read its config repository.", "read")
+}
+
+func (s *Service) tokenPage(name, description, contents string) string {
 	host := s.webOrigin()
 	if host == "" || !s.cfg.GitHubTokens() {
 		return ""
 	}
 	return host + "/settings/personal-access-tokens/new?" + url.Values{
-		"name": {"Paperboat config sync"}, "description": {"Lets your machines sync your config repository."},
-		"contents": {"write"}, "expires_in": {"366"},
+		"name": {name}, "description": {description}, "contents": {contents}, "expires_in": {"366"},
 	}.Encode()
+}
+
+// cleanAccessToken refuses what is not a fine-grained token before GitHub is asked.
+func cleanAccessToken(token string) (string, error) {
+	token = strings.TrimSpace(token)
+	if strings.HasPrefix(token, "ghp_") {
+		return "", ErrTokenClassic
+	}
+	if !accessTokenShape.MatchString(token) {
+		return "", ErrTokenRefused
+	}
+	return token, nil
 }
 
 // ConnectToken adds the GitHub account the access token belongs to, or replaces its token. With link it also completes
@@ -49,12 +72,9 @@ func (s *Service) ConnectToken(ctx context.Context, userID, token string, link N
 	if !ok || !s.cfg.GitHubTokens() {
 		return Connection{}, ErrClientNotConfigured
 	}
-	token = strings.TrimSpace(token)
-	if strings.HasPrefix(token, "ghp_") {
-		return Connection{}, ErrTokenClassic
-	}
-	if !accessTokenShape.MatchString(token) {
-		return Connection{}, ErrTokenRefused
+	token, err := cleanAccessToken(token)
+	if err != nil {
+		return Connection{}, err
 	}
 	account, err := s.client.CurrentUser(ctx, token)
 	if err != nil {
@@ -104,7 +124,7 @@ func tokenRefusal(err error) error {
 func accessTokenEnded(err error) bool {
 	var refused APIError
 	return credentialRefused(err) ||
-		errors.As(err, &refused) && refused.StatusCode == http.StatusForbidden && strings.Contains(refused.Message, "personal access token")
+		errors.As(err, &refused) && refused.StatusCode == http.StatusForbidden && strings.Contains(refused.Message, noTokenPermission)
 }
 
 // connectedRepository is a repository as the account it was connected through reaches it now, still private and usable.
@@ -151,20 +171,28 @@ func (s *Service) ReadRepositoryFile(ctx context.Context, userID, providerAccoun
 	if !s.cfg.GitHubTokens() {
 		return RepositoryFile{}, false, nil
 	}
-	reader, can := s.client.(repositoryFileReader)
-	accountID, parseErr := parseAccountID(providerAccountID)
-	if !can || parseErr != nil {
-		return RepositoryFile{}, true, errors.Join(ErrRepositoryAccessUnavailable, parseErr)
+	accountID, err := parseAccountID(providerAccountID)
+	if err != nil {
+		return RepositoryFile{}, true, errors.Join(ErrRepositoryAccessUnavailable, err)
 	}
 	repository, credential, err := s.connectedRepository(ctx, userID, accountID, repositoryID)
 	if err != nil {
 		return RepositoryFile{}, true, err
 	}
-	file, err = reader.ReadBranchFile(ctx, credential.token, repository.Owner, repository.Name, branch, path)
+	file, err = s.readFile(ctx, repository, credential.token, branch, path)
+	return file, true, err
+}
+
+func (s *Service) readFile(ctx context.Context, repository Repo, token, branch, path string) (RepositoryFile, error) {
+	reader, ok := s.client.(repositoryFileReader)
+	if !ok {
+		return RepositoryFile{}, ErrRepositoryAccessUnavailable
+	}
+	file, err := reader.ReadBranchFile(ctx, token, repository.Owner, repository.Name, branch, path)
 	if accessTokenEnded(err) {
 		err = errors.Join(ErrRepositoryUnreachable, err)
 	}
-	return file, true, err
+	return file, err
 }
 
 func (c HTTPClient) ReadBranchFile(ctx context.Context, token, owner, name, branch, path string) (RepositoryFile, error) {

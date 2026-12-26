@@ -15,12 +15,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/configsync"
 )
 
 // A team connects GitHub repositories of its own (team_config_repositories). Which machines use one is only the policy's
 // config_sync rules. A machine's owner then has a control_config_repositories row for it whose capability is
 // teamRepositoryCapability and whose authorization_ref is the team, and the server reads it with the GitHub App's
-// installation token: nobody's own GitHub connection is used, and nothing is ever written to it.
+// installation token, or without an app with the access token given for it: nobody's own GitHub connection is used, and
+// nothing is ever written to it.
 const teamRepositoryCapability = "team_repository"
 
 const maxTeamConfigRepositories = 50
@@ -35,7 +37,9 @@ var (
 
 // TeamRepositoryGrant is a repository the provider confirmed the person may give their team.
 type TeamRepositoryGrant struct {
+	// One of the two reads it. SealedToken is encrypted; this package never opens it.
 	InstallationID                              int64
+	SealedToken                                 []byte
 	RepositoryID, DisplayName, CloneURL, Branch string
 }
 
@@ -51,7 +55,7 @@ type TeamConfigRepository struct {
 	MachineCount int    `json:"machine_count"`
 }
 
-func (s *ConfigAssignmentService) SetTeamRepositoryCheck(check func(ctx context.Context, userID, repositoryID string) (TeamRepositoryGrant, error)) {
+func (s *ConfigAssignmentService) SetTeamRepositoryCheck(check func(ctx context.Context, userID, repositoryID, token string) (TeamRepositoryGrant, error)) {
 	s.teamRepositoryCheck = check
 }
 
@@ -99,8 +103,9 @@ func (s *ConfigAssignmentService) TeamRepositories(ctx context.Context, userID, 
 	return out, err
 }
 
-// ConnectTeamRepository gives the team a repository userID administers on GitHub, or repairs a connection that ended.
-func (s *ConfigAssignmentService) ConnectTeamRepository(ctx context.Context, userID, teamID, repositoryID string) error {
+// ConnectTeamRepository gives the team a repository userID administers on GitHub, or, without a GitHub app, the one the
+// access token reads (repositoryID may then be empty). It also repairs a connection that ended.
+func (s *ConfigAssignmentService) ConnectTeamRepository(ctx context.Context, userID, teamID, repositoryID, token string) error {
 	if s.teamRepositoryCheck == nil {
 		return ErrAssignmentUnavailable
 	}
@@ -108,7 +113,7 @@ func (s *ConfigAssignmentService) ConnectTeamRepository(ctx context.Context, use
 	if err := s.store.InTx(ctx, manager); err != nil {
 		return err
 	}
-	grant, err := s.teamRepositoryCheck(ctx, userID, repositoryID)
+	grant, err := s.teamRepositoryCheck(ctx, userID, repositoryID, token)
 	if err != nil {
 		return err
 	}
@@ -126,10 +131,10 @@ func (s *ConfigAssignmentService) ConnectTeamRepository(ctx context.Context, use
 		if others >= maxTeamConfigRepositories {
 			return ErrTeamRepositoryLimit
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO team_config_repositories(team_id,external_repository_id,installation_id,display_name,clone_url,default_branch,connected_by)
- VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(team_id,external_repository_id) DO UPDATE SET installation_id=EXCLUDED.installation_id,display_name=EXCLUDED.display_name,
- clone_url=EXCLUDED.clone_url,default_branch=EXCLUDED.default_branch,connected_by=EXCLUDED.connected_by,connected_at=now(),ended_at=NULL`,
-			teamID, grant.RepositoryID, grant.InstallationID, grant.DisplayName, grant.CloneURL, grant.Branch, userID); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO team_config_repositories(team_id,external_repository_id,installation_id,display_name,clone_url,default_branch,connected_by,token_ciphertext)
+ VALUES($1,$2,nullif($3::bigint,0),$4,$5,$6,$7,$8) ON CONFLICT(team_id,external_repository_id) DO UPDATE SET installation_id=EXCLUDED.installation_id,display_name=EXCLUDED.display_name,
+ clone_url=EXCLUDED.clone_url,default_branch=EXCLUDED.default_branch,connected_by=EXCLUDED.connected_by,token_ciphertext=EXCLUDED.token_ciphertext,connected_at=now(),ended_at=NULL`,
+			teamID, grant.RepositoryID, grant.InstallationID, grant.DisplayName, grant.CloneURL, grant.Branch, userID, grant.SealedToken); err != nil {
 			return err
 		}
 		// Machines that were told the repository is unreachable wait for this.
@@ -288,23 +293,33 @@ func ownerMayReadTeamRepository(ctx context.Context, store *db.DB, userID string
 }
 
 // issueTeam makes the credential for a repository a team connected, and keeps on the connection whether GitHub still
-// lets Paperboat read it.
-func (s *ConfigRepositoryAccessService) issueTeam(ctx context.Context, repository dbsqlc.ControlConfigRepository) (ScopedRepositoryCredential, error) {
+// lets Paperboat read it. preConsent is a caller without assignment and consent: it never gets the team's access token,
+// but the shared config file read with it.
+func (s *ConfigRepositoryAccessService) issueTeam(ctx context.Context, repository dbsqlc.ControlConfigRepository, preConsent bool) (issued ScopedRepositoryCredential, shared *configsync.SharedFile, err error) {
 	team, external := ConfigRepositoryTeam(repository), repository.ExternalRepositoryID.String
-	var installation int64
+	var installation sql.NullInt64
+	var token []byte
 	var ended bool
 	var connectedAt time.Time
-	err := s.store.SQL().QueryRowContext(ctx, `SELECT installation_id,ended_at IS NOT NULL,connected_at FROM paperboat.team_config_repositories WHERE team_id=$1 AND external_repository_id=$2`, team, external).Scan(&installation, &ended, &connectedAt)
+	err = s.store.SQL().QueryRowContext(ctx, `SELECT installation_id,token_ciphertext,ended_at IS NOT NULL,connected_at FROM paperboat.team_config_repositories WHERE team_id=$1 AND external_repository_id=$2`, team, external).Scan(&installation, &token, &ended, &connectedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ScopedRepositoryCredential{}, ErrConfigRepositoryUnreachable
+		return issued, nil, ErrConfigRepositoryUnreachable
 	}
 	if err != nil {
-		return ScopedRepositoryCredential{}, err
+		return issued, nil, err
 	}
-	issued, issueErr := s.issuer.IssueTeamRepositoryAccess(ctx, installation, external)
+	var issueErr error
+	switch {
+	case token == nil:
+		issued, issueErr = s.issuer.IssueTeamRepositoryAccess(ctx, installation.Int64, external)
+	case preConsent:
+		shared, issueErr = s.issuer.ReadTeamSharedFile(ctx, token, external, repository.DefaultBranch.String)
+	default:
+		issued, issueErr = s.issuer.IssueTeamTokenAccess(ctx, token, external)
+	}
 	if gone := errors.Is(issueErr, ErrConfigRepositoryUnreachable); gone != ended && (gone || issueErr == nil) {
 		// connected_at: not over a connection made again meanwhile.
 		_, err = s.store.SQL().ExecContext(ctx, `UPDATE paperboat.team_config_repositories SET ended_at=CASE WHEN $4 THEN now() END WHERE team_id=$1 AND external_repository_id=$2 AND connected_at=$3`, team, external, connectedAt, gone)
 	}
-	return issued, errors.Join(issueErr, err)
+	return issued, shared, errors.Join(issueErr, err)
 }

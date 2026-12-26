@@ -17,12 +17,23 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
 	"github.com/pinksaucepasta/paperboat/server/internal/testauth"
 )
 
-// A server without a GitHub app: the console's route for an access token, for itself and for a waiting pb.
+// tokenWriteClient answers whether an access token may write, as the real client does.
+type tokenWriteClient struct {
+	*pbgithub.FakeClient
+	writes bool
+}
+
+func (c *tokenWriteClient) TokenMayWrite(context.Context, string, string, string) (bool, error) {
+	return c.writes, nil
+}
+
+// A server without a GitHub app: the console's routes for an access token, for itself, for a waiting pb and for a team.
 func TestGitHubAccessTokenRoute(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -50,11 +61,17 @@ func TestGitHubAccessTokenRoute(t *testing.T) {
 	devices := auth.NewDeviceService(store, writer, cfg.CLIAuth, []string{"github-token-machine"})
 	devices.ConfigureAuthorizationEncryptionKey("test-device-recovery-key")
 	number := time.Now().UnixNano()
-	fake := &pbgithub.FakeClient{User: pbgithub.GitHubUser{ID: number, Login: "ana"}, Repos: map[string]pbgithub.Repo{"ana/config": {ID: "4242", Owner: "ana", Name: "config", Private: true}}}
+	fake := &tokenWriteClient{FakeClient: &pbgithub.FakeClient{User: pbgithub.GitHubUser{ID: number, Login: "ana"}, Repos: map[string]pbgithub.Repo{"ana/config": {ID: "4242", Owner: "ana", Name: "config", Private: true, CloneURL: "https://github.example.test/ana/config.git", DefaultBranch: "main"}}}}
 	var logs bytes.Buffer
 	serve := func(cfg config.Config) http.Handler {
+		hub := pbgithub.NewService(store, writer, fake, cfg)
+		assignments := controlplane.NewConfigAssignmentService(store, writer, "warning")
+		assignments.SetTeamRepositoryCheck(func(ctx context.Context, _, repositoryID, token string) (controlplane.TeamRepositoryGrant, error) {
+			found, err := hub.TeamTokenRepository(ctx, repositoryID, token)
+			return controlplane.TeamRepositoryGrant{SealedToken: found.Sealed, RepositoryID: found.ID, DisplayName: "ana/config", CloneURL: found.CloneURL, Branch: found.DefaultBranch}, err
+		})
 		return authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
-			Auth: accounts, DeviceAuth: devices, GitHub: pbgithub.NewService(store, writer, fake, cfg)})}
+			Auth: accounts, DeviceAuth: devices, GitHub: hub, ConfigAssignments: assignments})}
 	}
 	router := serve(cfg)
 	suffix := fmt.Sprint(number)
@@ -138,11 +155,41 @@ func TestGitHubAccessTokenRoute(t *testing.T) {
 	// Again from the console: the same account. Somebody else cannot have it.
 	request(router, "POST", path, token, cookies, "", http.StatusOK, `"login":"ana"`)
 	request(router, "POST", path, token, stranger, "", http.StatusConflict, "github_identity_conflict")
+
+	// A team's repository, by its owner only.
+	team := "token-route-" + suffix
+	for _, statement := range []string{`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`,
+		`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`} {
+		if _, err := store.SQL().ExecContext(ctx, statement, team, owner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	teamPath := "/v1/teams/" + team + "/config-repositories"
+	request(router, "POST", teamPath, token, nil, "", http.StatusUnauthorized, "unauthenticated")
+	request(router, "POST", teamPath, token, nil, pb.AccessToken, http.StatusUnauthorized, "")
+	request(router, "POST", teamPath, token, stranger, "", http.StatusForbidden, "")
+	request(router, "POST", teamPath, map[string]string{}, cookies, "", http.StatusBadRequest, "invalid_request")
+	request(router, "POST", teamPath, map[string]string{"token": "ghp_s3cret"}, cookies, "", http.StatusBadRequest, "github_token_classic")
+	request(router, "POST", teamPath, map[string]string{"token": secret, "repository_id": "7"}, cookies, "", http.StatusBadRequest, "github_token_other_repository")
+	fake.writes = true
+	request(router, "POST", teamPath, token, cookies, "", http.StatusBadRequest, "github_token_writes")
+	fake.writes = false
+	fake.Repos["ana/site"] = pbgithub.Repo{ID: "7", Owner: "ana", Name: "site", Private: true}
+	request(router, "POST", teamPath, token, cookies, "", http.StatusBadRequest, "github_token_many_repositories")
+	delete(fake.Repos, "ana/site")
+	request(router, "GET", teamPath, nil, cookies, "", http.StatusOK, `"items":[]`)
+	for range 2 { // again replaces the token
+		request(router, "POST", teamPath, token, cookies, "", http.StatusNoContent, "")
+	}
+	request(router, "GET", teamPath, nil, cookies, "", http.StatusOK, `"state":"connected"`)
+
 	fake.Repos = nil
 	request(router, "POST", path, token, cookies, "", http.StatusBadRequest, "github_token_no_repositories")
 	withApp := cfg
 	withApp.GitHub.AppID, withApp.GitHub.AppSlug = "123", "paperboat-test"
-	request(serve(withApp), "POST", path, token, cookies, "", http.StatusNotFound, "not_on_this_server")
+	for _, path := range []string{path, teamPath} {
+		request(serve(withApp), "POST", path, token, cookies, "", http.StatusNotFound, "not_on_this_server")
+	}
 	if strings.Contains(logs.String(), "s3cret") {
 		t.Fatal("the token is in the log")
 	}

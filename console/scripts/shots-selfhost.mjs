@@ -138,6 +138,19 @@ export const pages = [
       await p.getByRole("alert").waitFor()
     }),
   ],
+  ["config-team-token", "/config", undefined, false, "acme"],
+  ["config-team-token-new", "/config", inDialog("Connect a repository"), false, "acme"],
+  [
+    "config-team-token-writes",
+    "/config",
+    all(inDialog("Paste a new token"), async (p) => {
+      await p.getByLabel("Access token").fill("github_pat_writes")
+      await p.getByRole("button", { name: "Connect", exact: true }).click()
+      await p.getByRole("alert").waitFor()
+    }),
+    false,
+    "acme",
+  ],
   ["config-github-pb", "/github/connect?link=link_1#fixture", inDialog("Approve")],
   ["account", "/account"],
   [

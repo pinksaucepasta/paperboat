@@ -41,20 +41,49 @@ export function GitHubTokenDialog({
   close: () => void
 }) {
   const queryClient = useQueryClient()
-  const [token, setToken] = useState("")
   return (
-    <FormDialog
+    <TokenDialog
       title="Connect GitHub"
-      action="Connect"
-      pending="Connecting…"
+      url={url}
+      choose="your config repository"
+      note="Machines that sync get this token, so choose only the repositories you want to sync."
       close={close}
-      valid={token.trim() !== ""}
-      run={async () => {
-        const { connected_account_id, ...status } = await connectToken(token.trim(), link)
+      run={async (token) => {
+        const { connected_account_id, ...status } = await connectToken(token, link)
         queryClient.setQueryData(githubStatusQuery.queryKey, status)
         void queryClient.invalidateQueries({ queryKey: ["config-sync"] })
         onDone?.(status.accounts.find((account) => account.id === connected_account_id))
       }}
+    />
+  )
+}
+
+/** Takes a fine-grained access token: a button to GitHub's filled-in page, what to choose there, and the field. */
+export function TokenDialog({
+  title,
+  url,
+  choose,
+  note,
+  run,
+  close,
+}: {
+  title: string
+  url: string
+  /** The repository to select for the token. */
+  choose: string
+  note: string
+  run: (token: string) => Promise<unknown>
+  close: () => void
+}) {
+  const [token, setToken] = useState("")
+  return (
+    <FormDialog
+      title={title}
+      action="Connect"
+      pending="Connecting…"
+      close={close}
+      valid={token.trim() !== ""}
+      run={() => run(token.trim())}
     >
       {() => (
         <>
@@ -72,7 +101,7 @@ export function GitHubTokenDialog({
           </Button>
           <p className="text-sm text-muted-foreground">
             Under <span className="font-medium text-foreground">Repository access</span>, choose{" "}
-            <span className="font-medium text-foreground">Only select repositories</span>, then your config repository.
+            <span className="font-medium text-foreground">Only select repositories</span>, then {choose}.
           </p>
           <Field className="gap-1.5">
             <FieldLabel htmlFor="github-token">Access token</FieldLabel>
@@ -84,9 +113,7 @@ export function GitHubTokenDialog({
               value={token}
               onChange={(event) => setToken(event.target.value)}
             />
-            <p className="text-xs text-muted-foreground">
-              Machines that sync get this token, so choose only the repositories you want to sync.
-            </p>
+            <p className="text-xs text-muted-foreground">{note}</p>
           </Field>
         </>
       )}

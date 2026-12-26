@@ -2861,8 +2861,11 @@ github_required
 github_scope_denied
 github_token
 github_token_classic
+github_token_many_repositories
 github_token_no_repositories
+github_token_other_repository
 github_token_refused
+github_token_writes
 github_unavailable
 give
 given

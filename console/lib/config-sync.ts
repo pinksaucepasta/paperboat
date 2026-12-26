@@ -300,6 +300,13 @@ export const teamRepositoriesQuery = (teamId: string) =>
 /** Connects a repository by GitHub's id, or repairs an ended connection. */
 export const connectTeamRepository = (teamId: string, repositoryId: string) =>
   apiAction(`${teamRepositories(teamId)}/${encodeURIComponent(repositoryId)}`, { method: "PUT" })
+/** Connects the repository an access token reads (`GitHubStatus.team_token_url`), or gives a connected one a new token. */
+export const connectTeamToken = (teamId: string, token: string, repositoryId?: string) =>
+  apiAction(teamRepositories(teamId), {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ token, repository_id: repositoryId }),
+  })
 export const removeTeamRepository = (teamId: string, repositoryId: string) =>
   apiAction(`${teamRepositories(teamId)}/${encodeURIComponent(repositoryId)}`, { method: "DELETE" })
 
