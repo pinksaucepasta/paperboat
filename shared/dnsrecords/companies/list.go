@@ -33,11 +33,10 @@ var all = []Company{
 		{Name: "api_token", Label: "API token", Secret: true, Required: true},
 	}},
 	{Name: "bluecat", Label: "BlueCat Address Manager", Fields: []Field{
-		{Name: "server_url", Label: "Server address", Required: true},
+		{Name: "server_url", Label: "Server address, such as https://bluecat.example.com", Required: true},
 		{Name: "username", Label: "User name", Required: true},
 		{Name: "password", Label: "Password", Secret: true, Required: true},
-		{Name: "configuration_name", Label: "Configuration", Required: true},
-		{Name: "view_name", Label: "View", Required: true},
+		{Name: "view_name", Label: "View, when the domain is in more than one"},
 	}},
 	{Name: "bunny", Label: "bunny.net", NameServers: []string{"bunny.net"}, Fields: []Field{
 		{Name: "access_key", Label: "API key", Secret: true, Required: true},
@@ -46,8 +45,8 @@ var all = []Company{
 		{Name: "api_token", Label: "API token (Zone / DNS / Edit and Zone / Zone / Read)", Secret: true, Required: true},
 	}},
 	{Name: "cloudns", Label: "ClouDNS", NameServers: []string{"cloudns.net", "cloudns.uk"}, Fields: []Field{
-		{Name: "auth_id", Label: "API user ID"},
-		{Name: "sub_auth_id", Label: "API sub-user ID"},
+		{Name: "auth_id", Label: "API user ID, unless you use a sub-user"},
+		{Name: "sub_auth_id", Label: "API sub-user ID, when you use one"},
 		{Name: "auth_password", Label: "API password", Secret: true, Required: true},
 	}},
 	{Name: "connbyte", Label: "ConnByte", Fields: []Field{
@@ -70,7 +69,7 @@ var all = []Company{
 		{Name: "password", Label: "Password", Secret: true, Required: true},
 	}},
 	{Name: "directadmin", Label: "DirectAdmin", MinTTL: 300, Fields: []Field{
-		{Name: "host", Label: "Server address", Required: true},
+		{Name: "host", Label: "Server address, such as https://da.example.com:2222", Required: true},
 		{Name: "user", Label: "User name", Required: true},
 		{Name: "login_key", Label: "Login key", Secret: true, Required: true},
 	}},
@@ -98,7 +97,7 @@ var all = []Company{
 	}},
 	{Name: "dynu", Label: "Dynu", MinTTL: 300, NameServers: []string{"dynu.com"}, Fields: []Field{
 		{Name: "api_token", Label: "API key", Secret: true, Required: true},
-		{Name: "own_domain", Label: "Domain, when it is one of Dynu's own"},
+		{Name: "own_domain", Label: "Your domain as Dynu lists it", Required: true},
 	}},
 	{Name: "dynv6", Label: "dynv6", NameServers: []string{"dynv6.com"}, Fields: []Field{
 		{Name: "token", Label: "HTTP token", Secret: true, Required: true},
@@ -132,7 +131,7 @@ var all = []Company{
 	}},
 	{Name: "googleclouddns", Label: "Google Cloud DNS", NameServers: []string{"googledomains.com"}, Fields: []Field{
 		{Name: "gcp_project", Label: "Project ID", Required: true},
-		{Name: "gcp_application_default", Label: "File with the service account's JSON key", Secret: true, Required: true},
+		{Name: "gcp_application_default", Label: "File with the service account's JSON key", Secret: true, Required: true, File: true},
 	}},
 	{Name: "hetzner", Label: "Hetzner", NameServers: []string{"hetzner.com", "hetzner.de"}, Fields: []Field{
 		{Name: "api_token", Label: "API token of the project in Hetzner Console", Secret: true, Required: true},
@@ -173,7 +172,7 @@ var all = []Company{
 		{Name: "api_key", Label: "API key", Secret: true, Required: true},
 	}},
 	{Name: "mailinabox", Label: "Mail-in-a-Box", MinTTL: 300, Fields: []Field{
-		{Name: "api_url", Label: "API address", Required: true},
+		{Name: "api_url", Label: "Admin address, such as https://box.example.com/admin", Required: true},
 		{Name: "email_address", Label: "E-mail address", Required: true},
 		{Name: "password", Label: "Password", Secret: true, Required: true},
 		{Name: "totp_secret", Label: "Two-factor secret", Secret: true},
@@ -235,14 +234,14 @@ var all = []Company{
 	}},
 	{Name: "noderings", Label: "NodeRings", Fields: []Field{
 		{Name: "api_token", Label: "API token", Secret: true, Required: true},
-		{Name: "organization_id", Label: "Organisation ID", Required: true},
+		{Name: "organization_id", Label: "Organisation ID, when the token has more than one"},
 	}},
 	{Name: "oraclecloud", Label: "Oracle Cloud DNS", NameServers: []string{"oraclecloud.net"}, Fields: []Field{
 		{Name: "tenancy_ocid", Label: "Tenancy OCID", Required: true},
 		{Name: "user_ocid", Label: "User OCID", Required: true},
 		{Name: "fingerprint", Label: "Fingerprint of the key", Required: true},
 		{Name: "region", Label: "Region", Required: true},
-		{Name: "private_key", Label: "File with the private key", Secret: true, Required: true},
+		{Name: "private_key", Label: "File with the private key", Secret: true, Required: true, File: true},
 		{Name: "private_key_passphrase", Label: "Passphrase of the key", Secret: true},
 		{Name: "compartment_id", Label: "Compartment OCID"},
 	}},
@@ -260,7 +259,7 @@ var all = []Company{
 		{Name: "api_secret_key", Label: "Secret API key", Secret: true, Required: true},
 	}},
 	{Name: "powerdns", Label: "PowerDNS", Fields: []Field{
-		{Name: "server_url", Label: "Address of its API", Required: true},
+		{Name: "server_url", Label: "Address of its API, such as http://127.0.0.1:8081", Required: true},
 		{Name: "server_id", Label: "Server ID"},
 		{Name: "api_token", Label: "API key", Secret: true, Required: true},
 	}},
@@ -287,21 +286,20 @@ var all = []Company{
 		{Name: "user", Label: "Service user name", Required: true},
 		{Name: "password", Label: "Service user password", Secret: true, Required: true},
 		{Name: "account_id", Label: "Account ID", Required: true},
-		{Name: "project_name", Label: "Project", Required: true},
+		{Name: "project_name", Label: "Project name, not its ID", Required: true},
 	}},
 	{Name: "servercow", Label: "Servercow", MinTTL: 120, NameServers: []string{"servercow.de"}, Fields: []Field{
 		{Name: "username", Label: "API user name", Required: true},
 		{Name: "password", Label: "API password", Secret: true, Required: true},
 	}},
 	{Name: "simplydotcom", Label: "Simply.com", MinTTL: 300, NameServers: []string{"simply.com"}, Fields: []Field{
-		{Name: "account_name", Label: "Account name", Required: true},
 		{Name: "api_key", Label: "API key", Secret: true, Required: true},
 	}},
 	{Name: "spaceship", Label: "Spaceship", NameServers: []string{"spaceship.net"}, Fields: []Field{
 		{Name: "api_key", Label: "API key", Secret: true, Required: true},
 		{Name: "api_secret", Label: "API secret", Secret: true, Required: true},
 	}},
-	{Name: "tecnocratica", Label: "Tecnocratica", MinTTL: 300, Fields: []Field{
+	{Name: "tecnocratica", Label: "Tecnocratica (Neodigit)", MinTTL: 300, Fields: []Field{
 		{Name: "api_token", Label: "API token", Secret: true, Required: true},
 	}},
 	{Name: "tencentcloud", Label: "Tencent Cloud DNSPod", MinTTL: 600, NameServers: []string{"dnspod.net", "dnspod.com"}, Fields: []Field{
@@ -317,7 +315,7 @@ var all = []Company{
 	}},
 	{Name: "transip", Label: "TransIP", NameServers: []string{"transip.net", "transip.nl", "transip.eu"}, Fields: []Field{
 		{Name: "login", Label: "User name", Required: true},
-		{Name: "private_key", Label: "File with the private key", Secret: true, Required: true},
+		{Name: "private_key", Label: "File with the private key", Secret: true, Required: true, File: true},
 	}},
 	{Name: "vercel", Label: "Vercel", NameServers: []string{"vercel-dns.com"}, Fields: []Field{
 		{Name: "auth_api_token", Label: "API token", Secret: true, Required: true},

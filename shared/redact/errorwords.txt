@@ -90,7 +90,6 @@ account_key_reference
 account_kid
 account_mbit
 account_mismatch
-account_name
 account_not_found
 account_owns_team
 account_platform
@@ -1399,7 +1398,6 @@ configuration_changed
 configuration_delta
 configuration_generation
 configuration_invalid
-configuration_name
 configuration_not_delivered
 configuration_revision
 configuration_revoked

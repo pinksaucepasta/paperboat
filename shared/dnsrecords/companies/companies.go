@@ -19,6 +19,7 @@ var (
 type Field struct {
 	Name, Label      string
 	Secret, Required bool
+	File             bool // a key file of the company: people name the file, the setting is its content
 }
 
 // Company is a DNS company, or a kind of name server, that Paperboat can use.

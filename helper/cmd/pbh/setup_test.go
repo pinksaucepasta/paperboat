@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -271,5 +272,25 @@ func TestOwnStorageIsTried(t *testing.T) {
 		if err := a.asker().storage(t.Context(), file); err != nil || len(a.places) != 0 {
 			t.Fatal(untried, err, a.places)
 		}
+	}
+}
+
+// A key file is named by its path: the company is tried with its content, and the settings keep the path.
+func TestSetupTakesAKeyFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "key.pem")
+	if err := os.WriteFile(path, []byte("first line\nsecond line\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, _ := settings.Parse("PAPERBOAT_PARTS=server,database,storage\nPAPERBOAT_DOMAIN=boat.example.com\nPAPERBOAT_BACKUP_SCHEDULE=none\n")
+	a := &answers{t: t, given: [][2]string{{"Where is the DNS", "transip"}, {"TransIP User", "me"}, {"TransIP File", path}, {"What is your email", "you@example.com"}, {"Ready to install", "save"}}}
+	ask := a.asker()
+	ask.testKey = func(_ context.Context, _ string, fields map[string]string, _, _ string) error {
+		if fields["private_key"] != "first line\nsecond line" {
+			t.Errorf("tried with %q", fields["private_key"])
+		}
+		return nil
+	}
+	if _, err := ask.setup(t.Context(), file); err != nil || file.Get("PAPERBOAT_DNS_PRIVATE_KEY_FILE") != path || len(a.given) != 0 {
+		t.Fatal(err, a.given, file.Text())
 	}
 }

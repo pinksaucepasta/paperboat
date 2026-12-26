@@ -3,6 +3,7 @@ package dnsrecords
 import (
 	"cmp"
 
+	dme "github.com/john-k/dnsmadeeasy"
 	"github.com/libdns/alidns"
 	allinkl "github.com/libdns/all-inkl"
 	"github.com/libdns/arvancloud"
@@ -107,7 +108,7 @@ var openers = map[string]func(map[string]string) provider{
 		return &binarylane.Provider{APIToken: v["api_token"]}
 	},
 	"bluecat": func(v map[string]string) provider {
-		return &bluecat.Provider{ServerURL: v["server_url"], Username: v["username"], Password: v["password"], ConfigurationName: v["configuration_name"], ViewName: v["view_name"]}
+		return &bluecat.Provider{ServerURL: v["server_url"], Username: v["username"], Password: v["password"], ViewName: v["view_name"]}
 	},
 	"bunny": func(v map[string]string) provider {
 		return &bunny.Provider{AccessKey: v["access_key"]}
@@ -143,7 +144,7 @@ var openers = map[string]func(map[string]string) provider{
 		return &dnsimple.Provider{APIAccessToken: v["api_access_token"], AccountID: v["account_id"]}
 	},
 	"dnsmadeeasy": func(v map[string]string) provider {
-		return &dnsmadeeasy.Provider{APIKey: v["api_key"], SecretKey: v["secret_key"]}
+		return &dnsmadeeasy.Provider{APIKey: v["api_key"], SecretKey: v["secret_key"], APIEndpoint: dme.Prod}
 	},
 	"dnsupdate": func(v map[string]string) provider {
 		return &dnsupdate.Provider{Addr: v["addr"], TSIG: v["tsig"]}
@@ -236,7 +237,7 @@ var openers = map[string]func(map[string]string) provider{
 		return &namecheap.Provider{APIKey: v["api_key"], User: v["user"], ClientIP: v["client_ip"]}
 	},
 	"namedotcom": func(v map[string]string) provider {
-		return &namedotcom.Provider{Token: v["api_token"], User: v["user"]}
+		return &namedotcom.Provider{Token: v["api_token"], User: v["user"], Server: "https://api.name.com"}
 	},
 	"nameocean": func(v map[string]string) provider {
 		return &nameocean.Provider{APIKey: v["api_key"]}
@@ -300,7 +301,7 @@ var openers = map[string]func(map[string]string) provider{
 		return &servercow.Provider{Username: v["username"], Password: v["password"]}
 	},
 	"simplydotcom": func(v map[string]string) provider {
-		return &simplydotcom.Provider{AccountName: v["account_name"], APIKey: v["api_key"]}
+		return &simplydotcom.Provider{APIKey: v["api_key"]}
 	},
 	"spaceship": func(v map[string]string) provider {
 		return &libdnsspaceship.Provider{APIKey: v["api_key"], APISecret: v["api_secret"]}
