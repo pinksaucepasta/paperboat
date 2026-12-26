@@ -11,6 +11,8 @@ replay, the export is audited and needs your unlocked ENV vault. A whole copy
 in the bucket is read first, else the machine's. --archive reads what the bucket holds of a
 recording that is not all there, for when the machine is offline.
 
+On a server without plans the bucket is the server's own storage.
+
 This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
 
 ```

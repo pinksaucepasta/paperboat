@@ -24,7 +24,7 @@ status.`,
 	"pb team create": {
 		Long: `Create a team. The command prints a Checkout link, opens it in a
 browser when it can, and then waits until payment completes and the team exists. The owner uses
-one of the seats.
+one of the seats. On a server without plans there is no checkout: the team is made at once.
 
 Paying needs your agreement to the no-refund terms: without --accept-terms the command prints
 them and stops. Add --accept-terms to agree and continue.
@@ -42,6 +42,8 @@ that email address, then accept the invitation. The invitation is for the member
 expires; change the role afterwards with pb team role.
 
 The team needs a spare seat, otherwise the invitation is refused and you must add seats first.
+
+On a server without plans there are no seats, so an invitation is not refused for one.
 ` + teamGenerationNote,
 		Example: `
   pb team get acme

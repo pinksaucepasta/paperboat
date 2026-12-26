@@ -10,6 +10,9 @@ team; the team's bucket can hold an archived copy. Replay and export are audited
 before any data moves, come encrypted from the bucket, or from the machine when the bucket does
 not hold the whole recording, and are decrypted on your computer with your unlocked ENV vault (pb env unlock).
 
+On a server without plans, a finished recording is copied to the server's own storage by itself,
+when that storage is set up, and it plays from there first.
+
 With --json, this command group lists its available commands.
 
 ```

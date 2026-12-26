@@ -399,7 +399,7 @@ line (rows, commit, image tag) and keep the previous image tag until the smoke r
 
 **Error reporting on managed nodes.** `pbh` passes `PAPERBOAT_REPORTING_REQUIRED=1` to the relay and edge containers
 of a `global` claim whose host has the `sentry-dsn` file, or whose settings file says `PAPERBOAT_REPORTING_REQUIRED=1` (needs the new `pbh`, and applies when a container is created, so with the next image). Such a node
-without a usable DSN (see `helper/deploy/README.md`) serves traffic and
+without a usable DSN (see `docs/self-hosting.md`) serves traffic and
 heartbeats as before, but its private `/readyz` (edge `127.0.0.1:7278`, relay `127.0.0.1:7280`) answers 503 with
 `reporting_unconfigured`, and it logs `reporting_unconfigured` as an Error every 5 minutes. Launch checklist: on every
 managed node `curl -s 127.0.0.1:7278/metrics` and `curl -s 127.0.0.1:7280/metrics` show
@@ -620,7 +620,7 @@ its own self-hosted servers; never mixed). What the system does without help:
   edge (`worker_edge_sets`).
 
 Flood and DDoS layers (spark plan `research-edge-ddos-abuse.md`): provider scrubbing for volume, then
-pbh's nftables guard per source address (helper/deploy/README.md), then the edge's per-address and
+pbh's nftables guard per source address (helper/README.md), then the edge's per-address and
 per-name limits, then byte pacing per publication and account (`edge_ingress_limits`) and, for Free-owned publications, the Free request rates (`edge_ingress_limits.free_requests`). Paperboat-run edges only: a customer-owned self-hosted edge is sent the zero set and enforces none of them. A null-routed
 edge drops out of DNS within the 60 s TTL like any other dead edge. Gap (2026-11-11): the managed
 pair is build-host and database-test-host, and both run at Oracle Cloud (AS31898), so one provider-wide null-route or

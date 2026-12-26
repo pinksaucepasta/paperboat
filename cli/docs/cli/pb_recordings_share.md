@@ -7,7 +7,7 @@ Share a recording by link, or show and change its link
 Share one finished recording by link. --allow lets the people you name open it after they sign in
 with that email address; --team lets the members of the recording's team open it after they sign in;
 --public lets anyone who has the link open it. The workspace's plan and policy (recording_sharing)
-may refuse some of these. The link works for 7 days unless --ttl says otherwise.
+may refuse some of these. The link works for 7 days unless --ttl says otherwise. Plan limits apply only on a server with plans.
 
 Without --public, --team, --allow, --remove or --ttl the command prints the link a shared recording already
 has. With them it changes who can open that link and until when: --allow and --remove add to and

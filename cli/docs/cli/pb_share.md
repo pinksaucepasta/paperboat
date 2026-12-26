@@ -15,7 +15,7 @@ this computer is off. The link shows the copy: later changes to your files are n
 It is public unless your workspace's policy sets another default (default_access). On the Free plan a
 public link is open only to you and the people you add, who sign in. --public, --private (only you)
 and --team (teammates you grant) choose for this one, and --allow adds people by email. The link ends
-after 24 hours, or sooner with --ttl.
+after 24 hours, or sooner with --ttl. Plan limits apply only on a server with plans.
 
 A link is a tunnel: pb tunnel list shows yours, pb tunnel delete stops one, and pb tunnel access
 changes who can open it. The files stay in the Inbox when the link ends.
