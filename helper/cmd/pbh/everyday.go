@@ -81,7 +81,7 @@ func componentContainers(dir, component string) (map[string]string, error) {
 func nodeComponentContainers(dir, component string) (map[string]string, error) {
 	config, err := selfhost.ReadConfig(dir)
 	if err != nil {
-		return nil, withMessage("read the installation failed; run the self-host installer first, or pass --state-dir", err)
+		return nil, withMessage("could not read the installation; run the self-host installer first, or pass --state-dir", err)
 	}
 	found := map[string]string{}
 	running, err := selfhost.ComponentDirectories(dir)
@@ -104,7 +104,7 @@ func nodeComponentContainers(dir, component string) (map[string]string, error) {
 		return nil, commandError("this node runs neither the relay nor the edge: both are turned off in the console")
 	}
 	if len(found) == 0 {
-		return nil, commandError("this installation does not run the " + component + "; it runs " + installationMode(config))
+		return nil, commandError("this node does not run the " + component + "; it runs " + map[string]string{"relay": "the relay", "tunnel": "the edge", "both": "the relay and the edge"}[installationMode(config)])
 	}
 	return found, nil
 }
@@ -112,7 +112,7 @@ func nodeComponentContainers(dir, component string) (map[string]string, error) {
 func serverComponentContainers(dir, component string) (map[string]string, error) {
 	c, err := containers.LoadProxyConfig(dir)
 	if err != nil {
-		return nil, withMessage("read the server installation failed; run pbh apply", err)
+		return nil, withMessage("could not read the server installation; run pbh apply", err)
 	}
 	found := map[string]string{}
 	roles := []string{"server", "proxy"}
@@ -154,7 +154,7 @@ func requireContainer(ctx context.Context, component, container string) error {
 	if err := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{.Id}}", container).Run(); err != nil {
 		hint := "run pbh doctor"
 		if component == "relay" || component == "edge" {
-			hint = "add this node in the console first (Network, your region, Add node), and see there what it runs"
+			hint = "add this node in the console (Network, your region, Add node) or the admin panel (Regions, the region, Add node) first"
 		}
 		return withMessage("the "+component+" is not running yet: "+hint, err)
 	}
@@ -175,7 +175,7 @@ database is not accepted because it keeps its own log file. Needs root (it re-ru
 		Example: "  pbh journal edge",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 1 || len(args) == 1 && !slices.Contains(everyPart, args[0]) {
-				return usage("use pbh journal [" + partWords + "]")
+				return usage("use pbh journal [" + strings.Join(slices.DeleteFunc(slices.Clone(everyPart), func(part string) bool { return part == databasePart }), "|") + "]")
 			}
 			if len(args) == 1 && args[0] == databasePart {
 				return usage("the database keeps its log in a file, not in the journal: read it with pbh logs database")
@@ -308,7 +308,7 @@ func logsCommand(ctx context.Context, component string, o logsOptions, out io.Wr
 		go func() {
 			defer group.Done()
 			if err := cmd.Run(); err != nil && ctx.Err() == nil {
-				failures <- withMessage("read the "+name+" logs failed; run pbh status", err)
+				failures <- withMessage("could not read the "+name+" logs; run pbh status", err)
 			}
 			writer.flush()
 		}()
@@ -399,7 +399,7 @@ func restartCommand(ctx context.Context, component, dir string, out io.Writer) e
 	}
 	if component == "" {
 		if _, err := exec.CommandContext(ctx, "systemctl", "restart", "paperboat-selfhost.service").Output(); err != nil {
-			return withMessage("restart the service failed; run pbh status", err)
+			return withMessage("could not restart the service; run pbh status", err)
 		}
 		fmt.Fprintln(out, "Restarted paperboat-selfhost.service. Run pbh status to check it.")
 		return nil
@@ -410,7 +410,7 @@ func restartCommand(ctx context.Context, component, dir string, out io.Writer) e
 	}
 	if component == databasePart {
 		if err := database.Restart(ctx); err != nil {
-			return withMessage("restart the database failed; run pbh logs database", err)
+			return withMessage("could not restart the database; run pbh logs database", err)
 		}
 		fmt.Fprintln(out, "Restarted the database.")
 		return nil
@@ -424,7 +424,7 @@ func restartCommand(ctx context.Context, component, dir string, out io.Writer) e
 		verb = "restart" // Docker keeps these two running
 	}
 	if _, err := exec.CommandContext(ctx, "docker", verb, container).Output(); err != nil {
-		return withMessage("restart the "+component+" failed; run pbh logs "+component, err)
+		return withMessage("could not restart the "+component+"; run pbh logs "+component, err)
 	}
 	deadline := time.Now().Add(2 * time.Minute)
 	for time.Now().Before(deadline) {

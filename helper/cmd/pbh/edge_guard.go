@@ -121,7 +121,7 @@ func applyEdgeGuard(ctx context.Context, run commander, paths hostPaths) (skippe
 	}
 	if _, err := run(ctx, "nft", "-f", paths.guard); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
-			return "nftables (nft) is not installed; install it and rerun pbh install", nil
+			return "nftables (nft) is not installed; install it and run this command again", nil
 		}
 		return "", err
 	}
@@ -131,7 +131,7 @@ func applyEdgeGuard(ctx context.Context, run commander, paths hostPaths) (skippe
 // requireNft refuses an edge host without nftables, with the fix doctor names.
 func requireNft() error {
 	if _, err := exec.LookPath("nft"); err != nil {
-		return commandError("per-address connection limits need nftables, which is not installed; install nftables and run pbh install as root")
+		return commandError("per-address connection limits need nftables, which is not installed; install nftables and run this command again")
 	}
 	return nil
 }
@@ -154,7 +154,7 @@ func edgeGuardPresent(ctx context.Context, run commander) bool {
 func setupEdgeGuard(ctx context.Context, run commander, paths hostPaths, record *hostnetRecord, out io.Writer) error {
 	skipped, err := applyEdgeGuard(ctx, run, paths)
 	if err != nil {
-		return fmt.Errorf("%w: %w", commandError("applying the per-address connection limits (nftables table "+edgeGuardTable+") failed; rerun pbh install as root"), err)
+		return fmt.Errorf("%w: %w", commandError("applying the per-address connection limits failed; check that nftables works and run this command again"), err)
 	}
 	record.Guard = skipped == ""
 	if record.Guard {

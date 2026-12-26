@@ -69,7 +69,27 @@ type Error struct {
 
 func (e *Error) Error() string {
 	if e.Code != 0 {
-		return fmt.Sprintf("mail server refused the %s with code %d", e.Step, e.Code)
+		text := fmt.Sprintf("mail server refused the %s with code %d", e.Step, e.Code)
+		switch {
+		case e.Code == 534 || e.Code == 535:
+			text += ": check the user name and password"
+		case e.Code == 550 || e.Code == 553:
+			text += ": check that it accepts this sender and recipient"
+		case e.Code >= 400 && e.Code < 500:
+			text += ": it cannot take mail right now, try again in a few minutes"
+		}
+		return text
+	}
+	var missing *net.DNSError
+	var certificate *tls.CertificateVerificationError
+	var network net.Error
+	switch {
+	case errors.As(e.cause, &missing) && missing.IsNotFound:
+		return fmt.Sprintf("mail failed at the %s: the mail server's name was not found", e.Step)
+	case errors.As(e.cause, &certificate):
+		return fmt.Sprintf("mail failed at the %s: the mail server's certificate is not valid", e.Step)
+	case errors.As(e.cause, &network) && network.Timeout():
+		return fmt.Sprintf("mail failed at the %s: the mail server did not answer in time", e.Step)
 	}
 	return fmt.Sprintf("mail failed at the %s: %v", e.Step, e.cause)
 }

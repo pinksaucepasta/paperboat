@@ -315,7 +315,7 @@ if [ "$os" = linux ] && { ! command -v curl >/dev/null 2>&1 || ! ca_bundle_prese
   packages_step "Installing curl and CA certificates" ca-certificates:ca-certificates:ca-certificates:ca-certificates:ca-certificates curl:curl:curl:curl:curl || true
 fi
 # Tailscale's installer (scripts/installer.sh 399-407) stops the same way when its download tool is still missing.
-command -v curl >/dev/null 2>&1 || fail "The installer needs curl to download files. Please install curl to proceed."
+command -v curl >/dev/null 2>&1 || fail "curl is missing. Install curl and run the installer again."
 download() { curl --fail --location --show-error --silent --connect-timeout 15 --max-time "$2" --max-filesize "$3" --proto '=https' --proto-redir '=https' "$1" -o "$4"; }
 # The newest release is the one GitHub marks Latest (set only after the release is fully published).
 if [ "$requested_version" = latest ]; then
@@ -368,7 +368,7 @@ if command -v shasum >/dev/null 2>&1; then actual_sha=$(shasum -a 256 "$product_
 elif command -v sha256sum >/dev/null 2>&1; then actual_sha=$(sha256sum "$product_file" | awk '{print $1}');
 elif command -v openssl >/dev/null 2>&1; then actual_sha=$(openssl dgst -sha256 "$product_file" | awk '{print $NF}');
 else fail "shasum, sha256sum, or openssl is required"; fi
-[ "$actual_sha" = "$product_sha" ] || fail "product digest mismatch"
+[ "$actual_sha" = "$product_sha" ] || fail "the downloaded pb does not match its signed checksum; nothing was installed. Run the installer again."
 
 chmod 0755 "$product_file"
 installer_pb=$product_file
@@ -425,7 +425,7 @@ if [ "$pair" = true ] && [ "$no_systemd" = false ]; then
     resume=$(/usr/bin/plutil -extract data.resume raw -o - "$temporary/reset.json")
     resume_executable=$(/usr/bin/plutil -extract data.executable raw -o - "$temporary/reset.json")
   else
-    resume=$(pb_json_data_field "$temporary/reset.json" resume bool) || fail "reset returned invalid JSON"
+    resume=$(pb_json_data_field "$temporary/reset.json" resume bool) || fail "pb reset returned an unexpected answer; run the installer again"
     if [ "$resume" = true ]; then
       resume_executable=$(pb_json_data_field "$temporary/reset.json" executable path) || fail "reset returned invalid executable JSON"
     else
@@ -464,7 +464,7 @@ else
   if [ "$os" = darwin ] && [ -x /usr/bin/plutil ]; then
     target=$(/usr/bin/plutil -extract data.executable raw -o - "$install_result")
   else
-    target=$(pb_json_data_field "$install_result" executable path) || fail "install returned invalid JSON"
+    target=$(pb_json_data_field "$install_result" executable path) || fail "pb install returned an unexpected answer; run the installer again"
   fi
 fi
 case "$target" in /*) ;; *) fail "install returned a non-absolute executable path" ;; esac

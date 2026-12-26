@@ -367,7 +367,7 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 		if c.BehindEdge {
 			node, err := selfhost.ReadConfig(dir)
 			if err != nil {
-				return servedError{withMessage("read the node's installation in "+dir+" failed", err)}
+				return servedError{withMessage("could not read the node's installation in "+dir+"; check that folder and run pbh apply again", err)}
 			}
 			ports = openPorts(node, out)
 		}

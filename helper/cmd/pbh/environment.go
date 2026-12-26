@@ -167,7 +167,7 @@ func lineProxy(path string) (string, error) {
 	}
 	data, err := settings.ReadBounded(path)
 	if err != nil {
-		return "", withMessage("read the proxy failed; run the install command again", err)
+		return "", withMessage("could not read the proxy settings; run the install command again", err)
 	}
 	proxy := strings.TrimSpace(string(data))
 	if !containers.ValidProxy(proxy) {
@@ -241,8 +241,8 @@ func checkProxy(ctx context.Context, file *settings.File, out io.Writer) error {
 	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if used, err := containers.DockerUsesProxy(bounded); err == nil && !used {
-		fmt.Fprintf(out, "Docker does not use your internet proxy, so it may not download the images. Write this into /etc/docker/daemon.json with the values of %s, then run: sudo systemctl restart docker\n"+
-			"  {\"proxies\": {\"http-proxy\": \"…\", \"https-proxy\": \"…\"}}\n", settingsPath)
+		fmt.Fprintf(out, "Docker does not use your internet proxy, so it may not download the images. Add this to /etc/docker/daemon.json (keep what is there) with the values of %s, then run: sudo systemctl restart docker\n"+
+			"  {\"proxies\": {\"http-proxy\": \"<http proxy>\", \"https-proxy\": \"<https proxy>\"}}\n", settingsPath)
 	}
 	return nil
 }

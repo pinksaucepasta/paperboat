@@ -67,7 +67,7 @@ func (a *Account) endTest(ctx context.Context, zone string, made []Record) error
 	var failed []error
 	for i, record := range made {
 		if err := a.Delete(ctx, zone, record, made[i+1:]); err != nil {
-			failed = append(failed, fmt.Errorf("delete the test record %s %s by hand: %w", record.Type, record.Name, err))
+			failed = append(failed, fmt.Errorf("could not delete the test record %s %s; delete it at your DNS company: %w", record.Type, record.Name, err))
 		}
 	}
 	if len(failed) != 0 {
@@ -91,7 +91,7 @@ func (a *Account) settle(ctx context.Context, zone, step string, done func([]Rec
 		}
 		select {
 		case <-ctx.Done():
-			return &Error{Company: a.company.Label, Step: step, reason: "the zone " + zone + " does not show it", cause: ctx.Err()}
+			return &Error{Company: a.company.Label, Step: step, reason: "the zone " + zone + " does not show it yet; try again in a few minutes", cause: ctx.Err()}
 		case <-time.After(settlePoll):
 		}
 	}

@@ -429,7 +429,7 @@ func shownProxy(file *settings.File) string {
 func (a asker) domain(_ context.Context, file *settings.File) error {
 	answer, err := a.text("Which domain should Paperboat use?", "Everything gets a name under it, such as app.boat.example.com. A subdomain is fine.", file.Get("PAPERBOAT_DOMAIN"), func(v string) error {
 		if !containers.ValidDomain(strings.TrimSpace(v)) {
-			return errors.New("write a name such as boat.example.com, in small letters")
+			return errors.New("write a name in lowercase, such as boat.example.com")
 		}
 		return nil
 	})
@@ -459,7 +459,7 @@ func (a asker) dns(ctx context.Context, file *settings.File) error {
 	zone, servers, err := dnsrecords.Zone(lookup, a.nameServers, domain)
 	cancel()
 	if err != nil {
-		return withMessage("nobody answers for the DNS of "+domain+": check the name, or register the domain first", err)
+		return withMessage("no name server answers for "+domain+": check the name, register the domain, or check this machine's network", err)
 	}
 	about, selected := "We could not tell. Choose your DNS company.", file.Get(installation.DNSProvider)
 	if found, ok := companies.Find(servers); ok {
@@ -501,7 +501,7 @@ func (a asker) dns(ctx context.Context, file *settings.File) error {
 				fields[field.Name] = strings.TrimSpace(string(content))
 			}
 		}
-		fmt.Fprintln(a.out, "Checking the token")
+		fmt.Fprintln(a.out, "Checking the DNS settings")
 		if err = a.testKey(ctx, name, fields, zone, domain); err == nil {
 			return keepDNS(file, name, kept)
 		}
@@ -509,7 +509,7 @@ func (a asker) dns(ctx context.Context, file *settings.File) error {
 			return ctx.Err()
 		}
 		selected = name
-		a.refuse("The token does not work: " + sentence(err.Error()) + " Enter it again or choose another company.")
+		a.refuse("The DNS settings did not work: " + sentence(err.Error()) + " Check them and enter them again, or choose another company.")
 	}
 }
 

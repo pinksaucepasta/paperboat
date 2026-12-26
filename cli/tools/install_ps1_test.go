@@ -147,7 +147,7 @@ func TestInstallPowerShellRefusesBytesThatMissTheSignedDigest(t *testing.T) {
 	write(t, r.file("pb-windows-amd64.exe"), strings.Replace(fakePB, "echo", "ech0", 1), 0o755)
 	write(t, r.file("pb-windows-arm64.exe"), strings.Replace(fakePB, "echo", "ech0", 1), 0o755)
 	calls, out, err := runWindowsInstaller(t, r, false)
-	if err == nil || !strings.Contains(out, "digest mismatch") {
+	if err == nil || !strings.Contains(out, "does not match its signed checksum") {
 		t.Fatalf("tampered download was accepted: %v\n%s", err, out)
 	}
 	for _, call := range calls {

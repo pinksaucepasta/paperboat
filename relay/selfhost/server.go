@@ -318,7 +318,7 @@ func validateClaim(c Config, r ClaimRequest) error {
 	if r.ScopeType == "global" {
 		for _, v := range c.Components {
 			if v.Capability == "tunnel" && (c.TunnelDomain == "" || c.RuntimeDomain == "") {
-				return errors.New("this node was not installed for everyone. Uninstall it and run the install line of the admin panel (Regions, the region, Add node)")
+				return errors.New("this node was not installed for everyone. Run pbh uninstall --remove-data on it, which deletes its data there, then the install command of the admin panel (Regions, the region, Add node)")
 			}
 		}
 	}

@@ -1,10 +1,10 @@
 ## pbh update-apply
 
-Run an update the dashboard requested (its Update button starts this)
+Run the update an Update button asked for (the service starts this)
 
 ### Synopsis
 
-Run the update the dashboard requested for this node, reporting each step to it. The service starts this in
+Run the update the console or the admin panel requested for this node, reporting each step to it. The service starts this in
 its own systemd unit; run pbh update to update by hand.
 
 Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
