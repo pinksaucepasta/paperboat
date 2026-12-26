@@ -21,6 +21,8 @@ const loadPlans = () => import("@/components/settings/plans").then((m) => m.Plan
 const Plans = dynamic(orReload(loadPlans), { loading: () => <Skeleton className="h-24 w-full" /> })
 const loadSettingsFile = () => import("@/components/settings/settings-file").then((m) => m.SettingsFile)
 const SettingsFile = dynamic(orReload(loadSettingsFile), { loading: () => <Skeleton className="h-24 w-full" /> })
+const loadGitHub = () => import("@/components/settings/github-app").then((m) => m.GitHubApp)
+const GitHubApp = dynamic(orReload(loadGitHub), { loading: () => <Skeleton className="h-24 w-full" /> })
 const loadSignIn = () => import("@/components/settings/sign-in").then((m) => m.SignIn)
 const SignIn = dynamic(orReload(loadSignIn), { loading: () => <Skeleton className="h-24 w-full" /> })
 
@@ -30,6 +32,7 @@ const Updates = dynamic(orReload(loadUpdates), { loading: () => <Skeleton classN
 const ahead = {
   updates: loadUpdates,
   "sign-in": loadSignIn,
+  github: loadGitHub,
   file: loadSettingsFile,
   domains: loadPrivateDomains,
   plans: loadPlans,
@@ -40,6 +43,7 @@ const ahead = {
 const titles = {
   operators: "Operators",
   "sign-in": "Sign-in",
+  github: "GitHub",
   updates: "Updates",
   file: "Settings file",
   domains: "Domains",
@@ -60,7 +64,7 @@ export default function SettingsPage() {
   const publishes = useFeature("releases")
   const tabs = [
     ...(admin ? (["operators"] as const) : []),
-    ...(admin && own ? (["sign-in"] as const) : []),
+    ...(admin && own ? (["sign-in", "github"] as const) : []),
     ...(operate && !publishes ? (["updates"] as const) : []),
     ...(admin && own ? (["file"] as const) : []),
     ...(operate ? (["domains"] as const) : []),
@@ -82,6 +86,8 @@ export default function SettingsPage() {
           <Operators />
         ) : tab === "sign-in" ? (
           <SignIn />
+        ) : tab === "github" ? (
+          <GitHubApp />
         ) : tab === "updates" ? (
           <Updates />
         ) : tab === "file" ? (

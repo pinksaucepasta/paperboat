@@ -1,20 +1,23 @@
 "use client"
 
-import { DotsThreeVerticalIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react"
+import { DotsThreeVerticalIcon, KeyIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
-import { useApiQuery } from "@/lib/api"
+import { meQuery, useApiQuery } from "@/lib/api"
 import {
   connectTeamRepository,
+  connectTeamToken,
   machinesStop,
   removeTeamRepository,
+  teamReconnectPath,
   teamRepositoriesQuery,
   type TeamRepository,
 } from "@/lib/config-sync"
-import { githubStatusQuery } from "@/lib/github"
+import { githubStatusQuery, useGitHubConnect } from "@/lib/github"
 import { allowRuleHref } from "@/lib/policy-rule"
 import { ConnectGitHubPrompt, GitHubPicker } from "@/components/config/repositories"
+import { GitHubTokensLink, SignInChanged, TokenDialog } from "@/components/github/github-token"
 import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
@@ -29,7 +32,16 @@ import { Skeleton } from "@/components/ui/skeleton"
 export function TeamRepositories({ team }: { team: string }) {
   const queryClient = useQueryClient()
   const query = useApiQuery(teamRepositoriesQuery(team))
-  const [connecting, setConnecting] = useState(false)
+  // Without a GitHub app the team gives an access token, for a new repository or again for a connected one.
+  const github = useApiQuery(githubStatusQuery).data
+  const tokenUrl = github?.team_token_url
+  // Connected before the server got its GitHub app, or lost it.
+  const changed = (repository: TeamRepository) =>
+    Boolean(github) && (repository.state === "sign_in_changed" || repository.access_token !== Boolean(tokenUrl))
+  // With the app one of your own accounts shows that the repository is yours to give, so that one comes first.
+  const usable = github?.accounts.some((account) => !account.reconnect_required && !account.install_required)
+  const [connecting, setConnecting] = useState<true | TeamRepository>()
+  const again = connecting === true ? undefined : connecting
   const items = query.data?.items ?? []
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["config-sync"] })
   return (
@@ -49,6 +61,11 @@ export function TeamRepositories({ team }: { team: string }) {
         </p>
       </div>
       <div className="flex flex-col border-t border-divider">
+        {items.some(changed) && (
+          <SignInChanged byToken={Boolean(tokenUrl)}>
+            Connect the team’s repositories again so that they go on syncing. The files on machines stay.
+          </SignInChanged>
+        )}
         {query.isError ? (
           <LoadError what="team repositories" error={query.error} retry={() => query.refetch()} />
         ) : !query.data ? (
@@ -62,18 +79,38 @@ export function TeamRepositories({ team }: { team: string }) {
           </p>
         ) : (
           items.map((repository) => (
-            <Repository key={repository.repository_id} team={team} repository={repository} onChange={refresh} />
+            <Repository
+              changed={changed(repository)}
+              connectFirst={changed(repository) && !tokenUrl && !usable}
+              key={repository.repository_id}
+              team={team}
+              repository={repository}
+              newToken={tokenUrl ? () => setConnecting(repository) : undefined}
+              onChange={refresh}
+            />
           ))
         )}
-        {connecting && (
-          <ConnectDialog
-            team={team}
-            onClose={() => setConnecting(false)}
-            onDone={() => {
-              setConnecting(false)
-              void refresh()
-            }}
+        {connecting && tokenUrl ? (
+          <TokenDialog
+            title={again ? `New token for ${again.display_name}` : "Connect a repository"}
+            url={tokenUrl}
+            choose={again ? again.display_name : "the team’s config repository and no other"}
+            contents="Read-only"
+            note="The team’s machines get this token to read the repository. It ends when its maker loses access on GitHub."
+            close={() => setConnecting(undefined)}
+            run={(token) => connectTeamToken(team, token, again?.repository_id).then(refresh)}
           />
+        ) : (
+          connecting && (
+            <ConnectDialog
+              team={team}
+              onClose={() => setConnecting(undefined)}
+              onDone={() => {
+                setConnecting(undefined)
+                void refresh()
+              }}
+            />
+          )
         )}
       </div>
     </section>
@@ -83,10 +120,19 @@ export function TeamRepositories({ team }: { team: string }) {
 function Repository({
   team,
   repository,
+  changed,
+  connectFirst,
+  newToken,
   onChange,
 }: {
   team: string
   repository: TeamRepository
+  /** The server's way to GitHub is another one since. */
+  changed: boolean
+  /** Your own GitHub account has to be connected first; coming back from GitHub goes on with this repository. */
+  connectFirst: boolean
+  /** Asks for a new access token; undefined with a GitHub app. */
+  newToken?: () => void
   onChange: () => unknown
 }) {
   const [removing, setRemoving] = useState(false)
@@ -94,7 +140,11 @@ function Repository({
     mutationFn: () => connectTeamRepository(team, repository.repository_id),
     onSuccess: onChange,
   })
-  const ended = repository.state === "ended"
+  const me = useApiQuery(meQuery).data?.id ?? ""
+  const own = useApiQuery(githubStatusQuery).data?.accounts[0]?.id
+  const connect = useGitHubConnect(teamReconnectPath(team, repository.repository_id, me))
+  const leaving = connect.isPending || connect.isSuccess
+  const ended = changed || repository.state === "ended"
   return (
     <div className="flex flex-col gap-2 border-b border-divider py-2 text-sm" data-team-repository={repository.state}>
       <div className="flex min-h-10 items-center gap-3">
@@ -109,7 +159,9 @@ function Repository({
           </a>
         </div>
         {ended ? (
-          <span className="truncate text-destructive max-sm:hidden">Paperboat lost access on GitHub</span>
+          <span className="truncate text-destructive max-sm:hidden">
+            {changed ? "Not connected" : "Paperboat lost access on GitHub"}
+          </span>
         ) : (
           <span className="truncate text-muted-foreground max-lg:hidden">
             Connected {repository.connected_by && `by ${repository.connected_by} · `}
@@ -118,8 +170,20 @@ function Repository({
         )}
         <span className="hidden text-muted-foreground sm:inline">{machineCount(repository.machine_count)}</span>
         {ended ? (
-          <Button variant="outline" disabled={again.isPending} onClick={() => again.mutate()}>
-            {again.isPending ? "Connecting…" : "Connect again"}
+          <Button
+            variant="outline"
+            disabled={again.isPending || leaving}
+            onClick={newToken ?? (() => (connectFirst ? connect.mutate(own) : again.mutate()))}
+          >
+            {leaving
+              ? "Opening GitHub…"
+              : again.isPending
+                ? "Connecting…"
+                : connectFirst
+                  ? "Connect GitHub"
+                  : newToken
+                    ? "Paste a new token"
+                    : "Connect again"}
           </Button>
         ) : (
           <Button
@@ -137,15 +201,20 @@ function Repository({
             <DotsThreeVerticalIcon weight="bold" className="size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-40">
+            {newToken && (
+              <DropdownMenuItem onClick={newToken}>
+                <KeyIcon /> New token
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem variant="destructive" onClick={() => setRemoving(true)}>
               <TrashIcon /> Remove
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      {again.isError && (
+      {(again.error ?? connect.error) && (
         <p className="text-destructive">
-          <ErrorMessage error={again.error} />
+          <ErrorMessage error={again.error ?? connect.error} />
         </p>
       )}
       {removing && (
@@ -153,7 +222,17 @@ function Repository({
           open
           onOpenChange={setRemoving}
           title={`Remove ${repository.display_name}?`}
-          description={machinesStop(repository.machine_count)}
+          description={
+            <>
+              {machinesStop(repository.machine_count)}
+              {repository.access_token && (
+                <>
+                  {" "}
+                  You can <GitHubTokensLink repository={repository}>delete its key</GitHubTokensLink> on GitHub.
+                </>
+              )}
+            </>
+          }
           action="Remove"
           pending="Removing…"
           mutation={{ mutationFn: () => removeTeamRepository(team, repository.repository_id), onSuccess: onChange }}

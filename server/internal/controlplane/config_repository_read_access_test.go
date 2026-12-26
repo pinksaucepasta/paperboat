@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/configsync"
 )
 
 func TestConfigRepositoryReadAccessOwnerIsolationRevocationAndReadOnly(t *testing.T) {
@@ -93,6 +95,28 @@ func TestConfigRepositoryReadAccessOwnerIsolationRevocationAndReadOnly(t *testin
 	}}, "")
 	if _, err := goneProvider.IssueReadAccess(ctx, owner, github.ID, ""); !errors.Is(err, ErrConfigRepositoryUnreachable) || errors.Is(err, ErrConfigRepositoryAccessUncertain) || !errors.Is(err, providerFailure) {
 		t.Fatalf("gone repository = %v, want final ErrConfigRepositoryUnreachable without Uncertain", err)
+	}
+	// An account connected with an access token: this caller showed no assignment and no consent, so it gets the shared
+	// file and never the token.
+	shared := &configsync.SharedFile{Revision: "head", Content: "{}"}
+	tokenAccount := NewConfigRepositoryAccessService(store, nil, ConfigRepositoryAccessIssuerFuncs{
+		Issue: func(context.Context, string, string, string, string) (ScopedRepositoryCredential, error) {
+			t.Error("the access token was asked for")
+			return ScopedRepositoryCredential{Token: "private-fixture-token", ExpiresAt: now.Add(10 * time.Minute)}, nil
+		},
+		ReadShared: func(_ context.Context, user, account, id, branch string) (*configsync.SharedFile, error) {
+			if user != owner || account != github.ProviderAccountID.String || id != github.ExternalRepositoryID.String || branch != github.DefaultBranch.String {
+				t.Error("the shared file was not read from the connected repository")
+			}
+			return shared, nil
+		},
+	}, "")
+	tokenAccount.clock = func() time.Time { return now }
+	if access, err := tokenAccount.IssueReadAccess(ctx, owner, github.ID, ""); err != nil || access.SharedConfig != shared || access.Username != "" || access.Password != "" {
+		t.Fatalf("read access with an access token: shared=%v err=%v", access.SharedConfig, err)
+	}
+	if _, err := tokenAccount.IssueReadAccess(ctx, other, github.ID, ""); !errors.Is(err, ErrConfigRepositoryAccessInvalid) {
+		t.Fatalf("somebody else read the shared file: %v", err)
 	}
 	revoke = true
 	if _, err := service.IssueReadAccess(ctx, owner, github.ID, ""); !errors.Is(err, ErrConfigRepositoryAccessInvalid) {

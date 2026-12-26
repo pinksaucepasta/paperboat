@@ -18,8 +18,11 @@ const (
 
 // What the operator connected.
 const (
-	Mail         = "mail"          // the server sends mail
-	GitHub       = "github"        // a GitHub app: picking GitHub repositories, and team repositories
+	Mail   = "mail"   // the server sends mail
+	GitHub = "github" // a GitHub app: picking GitHub repositories
+	// GitHubToken: no GitHub app; a person connects GitHub with an access token of their own and picks from its
+	// repositories, and a team connects a repository with a token for only that one.
+	GitHubToken  = "github_token"
 	ErrorTracker = "error_tracker" // the admin panel reads an error tracker
 	Analytics    = "analytics"     // the admin panel reads PostHog
 )

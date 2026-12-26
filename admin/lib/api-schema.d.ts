@@ -7923,6 +7923,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/github/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect a GitHub account with an access token
+         * @description Only on a server without a GitHub app (feature github_token), else 404 not_on_this_server. Takes a fine-grained personal access token and adds the account it belongs to, or replaces that account's token. 400 github_token_classic, github_token_refused or github_token_no_repositories; 409 github_identity_conflict. With link_id and link_token it also completes that pb request.
+         */
+        post: operations["post_v1_github_accounts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/github/accounts/{account_id}": {
         parameters: {
             query?: never;
@@ -9899,6 +9919,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/settings/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The server's GitHub App
+         * @description Only on a server with its own accounts.
+         */
+        get: operations["get_v1_admin_settings_github"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/github/setups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Begin making a GitHub App
+         * @description Answers the page on GitHub to post the manifest to, in a form field named manifest. It comes back to the panel with a code, valid for an hour and for this session only. Error codes: github_app_exists, github_app_in_settings_file, github_app_unavailable.
+         */
+        post: operations["post_v1_admin_settings_github_setups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/github/app": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish making the GitHub App
+         * @description Exchanges the code GitHub gave for the app's credentials and stores them encrypted. They are never answered. Error codes: github_app_expired, github_app_exists, github_app_in_settings_file, github_app_refused.
+         */
+        post: operations["post_v1_admin_settings_github_app"];
+        /**
+         * Remove the GitHub App made in the panel
+         * @description People and teams connect with an access token from then on. The app stays on GitHub until it is deleted there. Error codes: github_app_not_found, github_app_in_settings_file.
+         */
+        delete: operations["delete_v1_admin_settings_github_app"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/settings/sign-in": {
         parameters: {
             query?: never;
@@ -10625,7 +10709,11 @@ export interface paths {
         /** List the GitHub repositories the team connected (owners and admins) */
         get: operations["get_v1_teams_team_id_config_repositories"];
         put?: never;
-        post?: never;
+        /**
+         * Connect the GitHub repository an access token reads
+         * @description Only on a server without a GitHub app (feature github_token), else 404 not_on_this_server. The person must be an owner or admin of the team. Takes a fine-grained personal access token that reaches exactly one private repository and cannot change it; the team's machines get it to read that repository. Also replaces the token of a connected repository. 400 github_token_classic, github_token_refused, github_token_no_repositories, github_token_many_repositories, github_token_other_repository or github_token_writes.
+         */
+        post: operations["post_v1_teams_team_id_config_repositories"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15088,6 +15176,13 @@ export interface components {
             capability: "repository_contents_read";
             /** Format: date-time */
             expires_at: string;
+            /** @description Instead of a credential (username and password are empty), for a GitHub account connected with an access token: .paperboat/config-sync.jsonc as the server read it. */
+            shared_config?: {
+                /** @description The branch's newest commit; empty when the branch has none. */
+                revision: string;
+                /** @description Empty when the file does not exist. */
+                content: string;
+            };
         };
         TerminalCodeAccess: {
             terminal_session_id: string;
@@ -16369,6 +16464,10 @@ export interface components {
             config_repo_owner?: string;
             config_repo_name?: string;
             config_repo_branch?: string;
+            /** @description Only on a server without a GitHub app (feature github_token): GitHub's page for a new access token, filled in. POST /v1/github/accounts takes the token. */
+            token_url?: string;
+            /** @description The same page for a team's repository, to read it. POST /v1/teams/{team_id}/config-repositories takes the token. */
+            team_token_url?: string;
         };
         MachineEnrollment: {
             id: string;
@@ -16629,7 +16728,7 @@ export interface components {
             role: "admin" | "support" | "billing" | "operations";
             mfa: components["schemas"]["OperatorMfaState"];
             /** @description The optional things this server has, the same list as in GET /v1/client-configuration. The panel leaves out the parts for the others. */
-            features: ("analytics" | "audit_streams" | "billing" | "error_tracker" | "github" | "mail" | "own_accounts" | "personal_bucket" | "releases" | "server_nodes" | "server_storage" | "status_page" | "team_scim" | "team_sso")[];
+            features: ("analytics" | "audit_streams" | "billing" | "error_tracker" | "github" | "github_token" | "mail" | "own_accounts" | "personal_bucket" | "releases" | "server_nodes" | "server_storage" | "status_page" | "team_scim" | "team_sso")[];
         };
         OperatorStatus: {
             /** Format: date-time */
@@ -18105,10 +18204,12 @@ export interface components {
             /** Format: date-time */
             connected_at: string;
             /**
-             * @description ended: GitHub no longer gives Paperboat access; connecting it again repairs it.
+             * @description ended: GitHub no longer gives Paperboat access. sign_in_changed: the GitHub App it was connected through was removed. Connecting it again repairs both.
              * @enum {string}
              */
-            state: "connected" | "ended";
+            state: "connected" | "ended" | "sign_in_changed";
+            /** @description Connected with an access token, not through the GitHub App. Once the server uses the other way, it has to be connected again. */
+            access_token: boolean;
             machine_count: number;
         };
         SelfhostServerRole: {
@@ -18255,6 +18356,8 @@ export interface components {
             install_required: boolean;
             /** @description GitHub refuses the stored credential (account suspended or deleted, or access revoked or expired). Start OAuth with its account_id to connect it again. The other accounts are not affected. */
             reconnect_required: boolean;
+            /** @description With reconnect_required: the server's GitHub App was added or removed after this account was connected. Connecting it again keeps its repositories and machines. */
+            sign_in_changed?: boolean;
         };
         /** @description A connected GitHub account whose repositories could not be listed. The items of the other accounts are complete. */
         GitHubAccountFailure: {
@@ -37302,6 +37405,8 @@ export interface operations {
                             requested_at: string;
                             /** Format: date-time */
                             expires_at: string;
+                            /** @description Only on a server without a GitHub app: answer the request with POST /v1/github/accounts instead of approve. The same address as in GitHubStatus. */
+                            token_url?: string;
                         };
                     };
                 };
@@ -37390,6 +37495,52 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             410: components["responses"]["Error"];
+        };
+    };
+    post_v1_github_accounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The token, starting with github_pat_. It is never answered. */
+                    token: string;
+                    /** @description The pb request this answers. */
+                    link_id?: string;
+                    /** @description The token from that request's console link. */
+                    link_token?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["GitHubStatus"] & ({
+                            /** @description The account this added or renewed. */
+                            connected_account_id: string;
+                        } & {
+                            [key: string]: unknown;
+                        });
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     delete_v1_github_accounts_account_id: {
@@ -42266,6 +42417,155 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    get_v1_admin_settings_github: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /**
+                             * @description Where the app in use comes from: none, made in the panel, or the settings file, which wins.
+                             * @enum {string}
+                             */
+                            source: "none" | "panel" | "file";
+                            name?: string;
+                            /** @description The app on GitHub. */
+                            url?: string;
+                            /** @description How many people connected a GitHub account. They connect it again after a change. */
+                            people: number;
+                            /** @description How many teams connected a repository. They connect it again after a change. */
+                            teams: number;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_settings_github_setups: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The organization that owns the app; empty for the admin's own GitHub account. */
+                    organization?: string;
+                    /** @description Other GitHub accounts can install it too. Otherwise only the account that owns it can. */
+                    everyone?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            url: string;
+                            manifest: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_settings_github_app: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                    state: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Stored; the server uses it from now on. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_admin_settings_github_app: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     get_v1_admin_settings_sign_in: {
         parameters: {
             query?: never;
@@ -44221,6 +44521,40 @@ export interface operations {
                 };
             };
             403: components["responses"]["Error"];
+        };
+    };
+    post_v1_teams_team_id_config_repositories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The token, starting with github_pat_. It is never answered. */
+                    token: string;
+                    /** @description The connected repository this is a new token for. A token for another one is refused. */
+                    repository_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Connected. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     put_v1_teams_team_id_config_repositories_repository_id: {

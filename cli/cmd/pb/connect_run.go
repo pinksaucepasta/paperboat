@@ -1078,7 +1078,7 @@ func friendlyAPIError(err error) string {
 		if apiErr.Workspace == "" {
 			return api.PublicMessage(apiErr.Code)
 		}
-		return fmt.Sprintf("The workspace %q is unavailable: it does not exist or this account is not a member of it. Run `pb switch personal` or choose another workspace.", apiErr.Workspace)
+		return fmt.Sprintf("The workspace %q is unavailable: it does not exist or this account is not a member of it. Run `pb switch` to list available workspaces, or `pb switch personal` to return to Personal.", apiErr.Workspace)
 	}
 	return ""
 }

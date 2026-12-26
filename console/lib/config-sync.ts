@@ -300,6 +300,49 @@ export const teamRepositoriesQuery = (teamId: string) =>
 /** Connects a repository by GitHub's id, or repairs an ended connection. */
 export const connectTeamRepository = (teamId: string, repositoryId: string) =>
   apiAction(`${teamRepositories(teamId)}/${encodeURIComponent(repositoryId)}`, { method: "PUT" })
+/**
+ * Where a person who first has to connect their own GitHub account comes back to (`return_to`): it names the team's repository
+ * the connect was for, and the person, so that nobody else signed in by then goes on with it.
+ */
+export const teamReconnectPath = (team: string, repository: string, person: string) =>
+  `/config?${new URLSearchParams({ workspace: team, repository, person })}`
+/** The team's repository a finished connect goes on with. `returnTo` is the server's answer, never this page's address. */
+export function teamReconnect(returnTo?: string, person?: string) {
+  const query = new URL(returnTo ?? "/", "http://console.invalid").searchParams
+  const [team, repository] = [query.get("workspace"), query.get("repository")]
+  return team && repository && person && query.get("person") === person ? { team, repository } : undefined
+}
+/** Goes on once, and only with a repository the team already has. A refusal is an answer: it is said with the name. */
+export const teamReconnectQuery = (target: ReturnType<typeof teamReconnect>) =>
+  queryOptions({
+    queryKey: ["team-reconnect", target] as const,
+    queryFn: async () => {
+      if (!target) return null
+      let name = "the team’s repository"
+      try {
+        const { items } = await api<{ items: TeamRepository[] }>(teamRepositories(target.team))
+        const repository = items.find((each) => each.repository_id === target.repository)
+        if (!repository) return null
+        name = repository.display_name
+        await connectTeamRepository(target.team, target.repository)
+        return { name }
+      } catch (error) {
+        return { name, error: error as Error }
+      }
+    },
+    enabled: Boolean(target),
+    retry: false,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+/** Connects the repository an access token reads (`GitHubStatus.team_token_url`), or gives a connected one a new token. */
+export const connectTeamToken = (teamId: string, token: string, repositoryId?: string) =>
+  apiAction(teamRepositories(teamId), {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ token, repository_id: repositoryId }),
+  })
 export const removeTeamRepository = (teamId: string, repositoryId: string) =>
   apiAction(`${teamRepositories(teamId)}/${encodeURIComponent(repositoryId)}`, { method: "DELETE" })
 
