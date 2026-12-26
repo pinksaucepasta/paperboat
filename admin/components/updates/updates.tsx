@@ -22,7 +22,7 @@ import { Label } from "@/components/label"
 import { operatorAction, post, useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
 import type { paths } from "@/lib/api-schema"
 import { useAllPages } from "@/lib/paging"
-import { behind, inOrder, stepStates, weekdays } from "@/lib/updates"
+import { behind, inOrder, stepStates } from "@/lib/updates"
 import { useSave } from "@/lib/use-save"
 
 type Updates = Data<"/v1/admin/updates">
@@ -268,7 +268,7 @@ function When({ settings, admin }: { settings: Settings; admin: boolean }) {
         <div className="border-t border-divider">
           <SettingRow
             label="Update by itself"
-            description="Once a week, when there is a new version."
+            description="Checks once a day and installs a new version when there is one."
             htmlFor="automatic-updates"
           >
             <Switch
@@ -280,28 +280,16 @@ function When({ settings, admin }: { settings: Settings; admin: boolean }) {
             />
           </SettingRow>
           {now.automatic && (
-            <>
-              <SettingRow label="Day">
-                <Choice
-                  name="update-day"
-                  title="Day"
-                  value={`${now.weekday ?? 0}`}
-                  options={weekdays.map((label, index) => ({ value: `${index}`, label }))}
-                  onChange={(day) => set({ weekday: Number(day) })}
-                  disabled={!admin}
-                />
-              </SettingRow>
-              <SettingRow label="Time">
-                <Choice
-                  name="update-hour"
-                  title="Time"
-                  value={`${now.hour ?? 0}`}
-                  options={optionsOf(hours)}
-                  onChange={(hour) => set({ hour: Number(hour) })}
-                  disabled={!admin}
-                />
-              </SettingRow>
-            </>
+            <SettingRow label="Time">
+              <Choice
+                name="update-hour"
+                title="Time"
+                value={`${now.hour ?? 0}`}
+                options={optionsOf(hours)}
+                onChange={(hour) => set({ hour: Number(hour) })}
+                disabled={!admin}
+              />
+            </SettingRow>
           )}
         </div>
       </Panel>

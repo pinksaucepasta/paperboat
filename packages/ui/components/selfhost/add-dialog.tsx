@@ -91,13 +91,12 @@ export function AddServerDialog({
                 setId(value)
               }}
             />
-            <PanelSection title="Ports it needs">
-              {ports ? <PortTable ports={ports} /> : <Skeleton className="h-[25rem] w-full" />}
+            <PanelSection title="Ports to open at your provider">
               <p className="text-muted-foreground">
-                The installer opens these in the node’s own firewall. If your cloud provider has one too (security
-                group), allow them there, from any address. To open them yourself with ufw:
+                Only if your cloud provider has its own firewall, such as a security group: allow these there, from any
+                address. On the node itself the installer opens them.
               </p>
-              {ports ? <CommandBlock command={ufwLine(ports)} /> : <Skeleton className="h-11 w-full" />}
+              {ports ? <PortTable ports={ports} /> : <Skeleton className="h-[25rem] w-full" />}
             </PanelSection>
             {create.isError && (
               <p className="text-destructive">

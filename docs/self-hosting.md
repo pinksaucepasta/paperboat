@@ -207,7 +207,7 @@ pbh update
 ```
 
 Every machine is updated, one after the other, and terminals keep running. Automatic updates are off; you can turn on
-a weekly one on the same page.
+a daily one on the same page.
 
 On the server, the new version starts beside the old one and takes over step by step. If it does not stay healthy, the
 old one keeps serving and you see why. `pbh update --to VERSION` goes to a version you name, also an older one.

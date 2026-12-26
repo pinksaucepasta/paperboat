@@ -24079,12 +24079,6 @@
           "automatic": {
             "type": "boolean"
           },
-          "weekday": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 6,
-            "description": "0 is Sunday."
-          },
           "hour": {
             "type": "integer",
             "minimum": 0,
