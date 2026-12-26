@@ -18208,6 +18208,8 @@ export interface components {
              * @enum {string}
              */
             state: "connected" | "ended";
+            /** @description Connected with an access token, not through the GitHub App. Once the server uses the other way, it has to be connected again. */
+            access_token: boolean;
             machine_count: number;
         };
         SelfhostServerRole: {
@@ -18354,6 +18356,8 @@ export interface components {
             install_required: boolean;
             /** @description GitHub refuses the stored credential (account suspended or deleted, or access revoked or expired). Start OAuth with its account_id to connect it again. The other accounts are not affected. */
             reconnect_required: boolean;
+            /** @description With reconnect_required: the server's GitHub App was added or removed after this account was connected. Connecting it again keeps its repositories and machines. */
+            sign_in_changed?: boolean;
         };
         /** @description A connected GitHub account whose repositories could not be listed. The items of the other accounts are complete. */
         GitHubAccountFailure: {

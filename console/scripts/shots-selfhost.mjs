@@ -138,6 +138,8 @@ export const pages = [
       await p.getByRole("alert").waitFor()
     }),
   ],
+  ["config-new-app", "/config", undefined, false, "personal", "selfhost-newapp"],
+  ["config-team-new-app", "/config", undefined, false, "acme", "selfhost-newapp"],
   ["config-team-token", "/config", undefined, false, "acme"],
   ["config-team-token-new", "/config", inDialog("Connect a repository"), false, "acme"],
   [

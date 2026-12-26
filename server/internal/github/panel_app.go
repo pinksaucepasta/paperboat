@@ -207,6 +207,9 @@ func (s *Service) FinishApp(ctx context.Context, admin, session, state, code str
 		if added.RowsAffected() != 1 {
 			return ErrAppExists
 		}
+		if err := s.tellAppChangeTx(ctx, tx, app.ID, true); err != nil {
+			return err
+		}
 		return s.appEventTx(ctx, tx, admin, "github_app.connected", app.Slug)
 	})
 }
@@ -218,11 +221,15 @@ func (s *Service) RemoveApp(ctx context.Context, admin string) error {
 	}
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var slug string
-		err := tx.QueryRow(ctx, `DELETE FROM github_app RETURNING slug`).Scan(&slug)
+		var id int64
+		err := tx.QueryRow(ctx, `DELETE FROM github_app RETURNING slug,app_id`).Scan(&slug, &id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrAppNone
 		}
 		if err != nil {
+			return err
+		}
+		if err := s.tellAppChangeTx(ctx, tx, id, false); err != nil {
 			return err
 		}
 		return s.appEventTx(ctx, tx, admin, "github_app.removed", slug)

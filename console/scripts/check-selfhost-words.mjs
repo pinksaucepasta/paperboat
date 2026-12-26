@@ -244,6 +244,20 @@ try {
   await team.getByLabel("Access token").waitFor()
   await team.context().close()
 
+  // The server got its GitHub App: what was connected with a token says so, with one button for GitHub.
+  for (const [workspace, row] of [
+    ["personal", '[data-github="broken"]'],
+    ["acme", '[data-team-repository="connected"]'],
+  ]) {
+    const changed = await open("/config", workspace, "selfhost-newapp")
+    await changed.getByText("This server now signs in to GitHub.").first().waitFor()
+    await Promise.all([
+      changed.waitForRequest((request) => new URL(request.url()).host === "github.example.test"),
+      changed.locator(row).first().getByRole("button", { name: "Connect GitHub" }).click(),
+    ])
+    await changed.context().close()
+  }
+
   const pb = await open("/github/connect?link=link_1#fixture", "personal")
   await button(pb, "Approve").click()
   await connect(pb, "github_pat_fixture")

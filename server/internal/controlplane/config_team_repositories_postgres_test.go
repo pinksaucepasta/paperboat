@@ -395,6 +395,28 @@ func teamConfigRepositoryFromConnectingToRemoving(t *testing.T, byToken bool) {
 	exec(`UPDATE paperboat.team_resource_bindings SET active=true WHERE team_id=$1 AND resource_id=$2`, team, machine)
 	works("the machine is back")
 
+	// The server gets a GitHub App, or loses it: connecting the same repository the other way is all it takes. The machine
+	// keeps its assignment and consent, and the credential of the way before is gone.
+	before := mustAssignment(t, service, member, machine)
+	if state().AccessToken != byToken {
+		t.Fatalf("listed %+v", state())
+	}
+	byToken = !byToken
+	if err := service.ConnectTeamRepository(ctx, owner, team, "4242", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(); got.AccessToken != byToken || got.State != "connected" || got.MachineCount != 1 {
+		t.Fatalf("connected the other way: %+v", got)
+	}
+	if after := mustAssignment(t, service, member, machine); after.ID != before.ID || after.Version != before.Version || after.RepositoryID != before.RepositoryID {
+		t.Fatalf("the assignment changed: %+v", after)
+	}
+	works("connected the other way")
+	var credentialsLeft int
+	if err := store.SQL().QueryRowContext(ctx, `SELECT num_nonnulls(installation_id,token_ciphertext) FROM paperboat.team_config_repositories WHERE team_id=$1`, team).Scan(&credentialsLeft); err != nil || credentialsLeft != 1 {
+		t.Fatalf("credentials kept=%d err=%v", credentialsLeft, err)
+	}
+
 	if err := service.DisconnectTeamRepository(ctx, owner, team, "4242"); err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +433,7 @@ func teamConfigRepositoryFromConnectingToRemoving(t *testing.T, byToken bool) {
 		t.Fatalf("credentials left after removal=%d err=%v", live, err)
 	}
 	var events int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('config.team_repository_connected','config.team_repository_disconnected')`, team).Scan(&events); err != nil || events != 4 { // 4242 connected twice and removed, 4343 connected
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('config.team_repository_connected','config.team_repository_disconnected')`, team).Scan(&events); err != nil || events != 5 { // 4242 connected three times and removed, 4343 connected
 		t.Fatalf("audit events=%d err=%v", events, err)
 	}
 }

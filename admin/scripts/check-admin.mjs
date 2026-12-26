@@ -69,7 +69,9 @@ async function signedIn(session) {
     if (
       new URL(r.url()).origin !== new URL(ORIGIN).origin &&
       !r.url().startsWith("data:") &&
-      !r.url().startsWith("blob:")
+      !r.url().startsWith("blob:") &&
+      // Making the GitHub App sends the browser there.
+      !r.url().startsWith("https://github.example.test/settings/apps/new")
     )
       noise.push(`asked ${new URL(r.url()).origin}`)
   })
@@ -1321,7 +1323,7 @@ try {
       JSON.stringify(sentLast()),
     )
     await p.goto(new URL("/settings/github", ORIGIN).href)
-    await p.getByRole("link", { name: "Back to settings" }).waitFor()
+    await p.getByRole("button", { name: "Back to settings" }).waitFor()
     await p.unroute("**/v1/admin/settings/github/setups")
   })
   await step("a new announcement keeps its dialog when the place changes", async () => {

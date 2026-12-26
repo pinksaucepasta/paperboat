@@ -112,7 +112,10 @@ GitHub narrows only an app's tokens. So on such a server, and only there:
 - PB forgetting its copy (disconnect, unassign, consent removal) does not end the token. The owner deletes it on GitHub.
 
 With an app nothing of this applies: a machine only ever gets a token narrowed to one repository, and never the full
-one. An account connected with the other kind, before the app was added or removed, says `reconnect_required`.
+one. An account connected with the other kind, before the app was added or removed, says `reconnect_required`
+and `sign_in_changed`; a team's repository says by `access_token` which kind it has. Connecting the same account or repository
+again replaces the stored credential, and repositories, assignments, consent and files stay. People and team owners and admins
+hear of the change in the bell and by mail.
 The app is the one in the server's settings, else, on a server with its own accounts, the one an admin made in the panel
 (`/v1/admin/settings/github`); every request asks which one it is.
 

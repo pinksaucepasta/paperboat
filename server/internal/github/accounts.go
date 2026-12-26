@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
@@ -20,6 +21,8 @@ import (
 var (
 	ErrAccountNotFound = errors.New("github account is not connected")
 	ErrConnectionInUse = errors.New("a machine syncs with a repository of this github account")
+	// errSignInChanged: connected with an access token before the server got its app, or through an app it no longer has.
+	errSignInChanged = fmt.Errorf("%w: the server signs in to github another way now", ErrNotConnected)
 )
 
 // ConnectionInUseError is ErrConnectionInUse with the repository that keeps the account connected.
@@ -41,6 +44,8 @@ type Account struct {
 	// ReconnectRequired: GitHub refuses the stored credential (the account was suspended or deleted, or the grant was
 	// revoked or expired), so nothing syncs through this account until it is connected again.
 	ReconnectRequired bool `json:"reconnect_required"`
+	// SignInChanged says why, when the server's GitHub App was added or removed since.
+	SignInChanged bool `json:"sign_in_changed,omitempty"`
 }
 
 // Status is the person's GitHub accounts, oldest first, and the config repository made for them.
@@ -119,7 +124,7 @@ func (s *Service) checkAccount(ctx context.Context, userID string, row dbsqlc.Li
 	case errors.Is(err, ErrAppNotInstalled):
 		account.InstallRequired = true
 	case connectionBroken(err):
-		account.ReconnectRequired = true
+		account.ReconnectRequired, account.SignInChanged = true, errors.Is(err, errSignInChanged)
 	default:
 		supportreport.ObserveFromContext(ctx, "paperboat-server", "provider_github", "provider_call", "github_connection_unavailable", err)
 	}
@@ -297,6 +302,11 @@ func (s *Service) provisionForFirstAccount(ctx context.Context, userID string, a
 	if len(rows) == 0 || rows[0].AccountID != accountID {
 		return nil
 	}
+	// Whoever connects again and syncs already needs no other repository.
+	_, err = s.db.Queries().GetGitHubAccountRepositoryInUse(ctx, dbsqlc.GetGitHubAccountRepositoryInUseParams{UserID: userID, AccountID: accountText(accountID)})
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	_, err = s.ProvisionConfigRepo(ctx, userID, "github.config_repo.connect:"+userID)
 	return err
 }
@@ -345,9 +355,6 @@ func (s *Service) accountToken(ctx context.Context, userID string, accountID int
 	if len(missingScopes(row.Scopes, s.requiredOAuthScopes())) > 0 {
 		return accountCredential{}, ErrMissingScopes
 	}
-	if row.ExpiresAt.Valid && !row.ExpiresAt.Time.After(s.now().UTC().Add(time.Minute)) {
-		return s.refreshAccountToken(ctx, userID, accountID)
-	}
 	token, err := secrets.Decrypt(s.cfg.Secrets.EncryptionKey, row.TokenCiphertext)
 	if errors.Is(err, secrets.ErrDecrypt) {
 		// Encrypted under a key that is no longer configured: a broken credential, not an outage. Connecting the
@@ -360,7 +367,10 @@ func (s *Service) accountToken(ctx context.Context, userID string, accountID int
 	// Connected before the operator added or removed the app: only the kind this server uses now is good, so an access
 	// token is never narrowed and an app's token never handed out whole.
 	if strings.HasPrefix(token, accessTokenPrefix) != s.cfg.GitHubTokens() {
-		return accountCredential{}, ErrNotConnected
+		return accountCredential{}, errSignInChanged
+	}
+	if row.ExpiresAt.Valid && !row.ExpiresAt.Time.After(s.now().UTC().Add(time.Minute)) {
+		return s.refreshAccountToken(ctx, userID, accountID)
 	}
 	credential := accountCredential{token: token, login: row.Login}
 	if row.ExpiresAt.Valid {

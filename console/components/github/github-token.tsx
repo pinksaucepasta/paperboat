@@ -2,7 +2,7 @@
 
 import { ArrowSquareOutIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useApiQuery } from "@/lib/api"
 import { connectToken, githubStatusQuery, useGitHubConnect, type GitHubAccount } from "@/lib/github"
 import { FormDialog } from "@/components/form-dialog"
@@ -26,6 +26,18 @@ export function useConnectGitHub(returnTo: string) {
     error: leave.error,
     dialog: tokenUrl && open && <GitHubTokenDialog url={tokenUrl} close={() => setOpen(false)} />,
   }
+}
+
+/** Why something connected before the server got its GitHub app, or lost it, has to be connected again. */
+export function SignInChanged({ byToken, children }: { byToken: boolean; children: ReactNode }) {
+  return (
+    <p className="border-b border-divider py-3 text-sm" data-github="sign-in-changed">
+      <span className="font-medium">
+        {byToken ? "This server now uses GitHub access tokens." : "This server now signs in to GitHub."}
+      </span>{" "}
+      <span className="text-muted-foreground">{children}</span>
+    </p>
+  )
 }
 
 /** Takes the access token a person made at `url`. `link` is the pb request this answers. */

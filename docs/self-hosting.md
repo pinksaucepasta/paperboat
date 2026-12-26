@@ -263,8 +263,8 @@ repository. That token stops working when its maker loses access to the reposito
 
 A GitHub App of your own replaces the tokens: people sign in to GitHub and pick a repository, and each machine gets access to
 one repository only. Make it in the admin panel under Settings, GitHub, with one button. There is nothing to copy and no
-restart. After that, everyone connects their account once more, and teams connect their repositories again. Removing the app
-there goes back to tokens.
+restart. After that, everyone connects their account once more, and teams connect their repositories again. Paperboat tells them, and
+their repositories and the files on machines stay. Removing the app there goes back to tokens.
 
 An app that only its owner can install reaches the repositories of the GitHub account or organization that owns it. If people
 connect GitHub accounts of their own, choose that when you make it.

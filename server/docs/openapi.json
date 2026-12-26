@@ -24730,6 +24730,7 @@
           "default_branch",
           "connected_at",
           "state",
+          "access_token",
           "machine_count"
         ],
         "properties": {
@@ -24762,6 +24763,10 @@
               "ended"
             ],
             "description": "ended: GitHub no longer gives Paperboat access; connecting it again repairs it."
+          },
+          "access_token": {
+            "type": "boolean",
+            "description": "Connected with an access token, not through the GitHub App. Once the server uses the other way, it has to be connected again."
           },
           "machine_count": {
             "type": "integer"
@@ -25213,6 +25218,10 @@
           "reconnect_required": {
             "type": "boolean",
             "description": "GitHub refuses the stored credential (account suspended or deleted, or access revoked or expired). Start OAuth with its account_id to connect it again. The other accounts are not affected."
+          },
+          "sign_in_changed": {
+            "type": "boolean",
+            "description": "With reconnect_required: the server's GitHub App was added or removed after this account was connected. Connecting it again keeps its repositories and machines."
           }
         },
         "required": [

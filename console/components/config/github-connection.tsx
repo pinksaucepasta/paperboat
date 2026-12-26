@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useApiQuery, useWorkspace } from "@/lib/api"
 import { disconnectGitHub, githubLive, githubStatusQuery, type GitHubAccount } from "@/lib/github"
-import { useConnectGitHub } from "@/components/github/github-token"
+import { SignInChanged, useConnectGitHub } from "@/components/github/github-token"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { Section } from "@/components/section"
@@ -18,6 +18,7 @@ import { ErrorMessage } from "@/components/error-reference"
 
 /** What an account needs from the person, if anything. */
 function accountState(account: GitHubAccount) {
+  if (account.sign_in_changed) return { broken: true, label: "Not connected", fix: "Connect GitHub" }
   if (account.install_required) return { broken: true, label: "App not installed", fix: "Install app" }
   if (account.reconnect_required) return { broken: true, label: "Access ended", fix: "Reconnect" }
   if (account.missing_scopes.length > 0) return { broken: true, label: "Access missing", fix: "Reconnect" }
@@ -76,6 +77,11 @@ export function GitHubConnection() {
         <p className="border-b border-divider py-2 text-sm text-muted-foreground">
           In a team, your own account only picks which repositories you connect. The team keeps them if you leave.
         </p>
+      )}
+      {accounts.some((account) => account.sign_in_changed) && (
+        <SignInChanged byToken={Boolean(byToken)}>
+          Connect your account again to go on syncing. Your repositories and the files on your machines stay.
+        </SignInChanged>
       )}
       {accounts.length === 0 && (
         <p className={`${row} text-muted-foreground`} data-github="disconnected">

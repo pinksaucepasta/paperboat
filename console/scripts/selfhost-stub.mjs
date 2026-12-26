@@ -57,6 +57,18 @@ export const github = (...logins) => ({
     "https://github.example.test/settings/personal-access-tokens/new?name=Paperboat+team+config&contents=read",
 })
 
+/** The same accounts and team repositories after an admin made the server's GitHub App. */
+export const signInChanged = {
+  "github/status": {
+    config_repo_provisioned: false,
+    accounts: github("lisa-kern").accounts.map((each) => ({
+      ...each,
+      reconnect_required: true,
+      sign_in_changed: true,
+    })),
+  },
+}
+
 const invited = (email) => ({
   invitation_id: "inv_new",
   team_id: "acme",
@@ -183,6 +195,7 @@ export function selfhost(method, path, body, mail = true) {
       expires_at: ahead(9 * 60_000),
       token_url: github().token_url,
     }
+  if (path === "github/oauth/start") return { authorization_url: "https://github.example.test/login/oauth/authorize" }
   if (path === "teams/acme/config-repositories" && body.token === "github_pat_writes")
     return {
       refused: 400,

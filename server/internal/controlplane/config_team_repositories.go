@@ -52,8 +52,10 @@ type TeamConfigRepository struct {
 	ConnectedBy   string    `json:"connected_by,omitempty"`
 	ConnectedAt   time.Time `json:"connected_at"`
 	// State is connected, or ended when GitHub no longer lets Paperboat read it: connecting it again repairs it.
-	State        string `json:"state"`
-	MachineCount int    `json:"machine_count"`
+	State string `json:"state"`
+	// AccessToken: connected with an access token, not through the GitHub App.
+	AccessToken  bool `json:"access_token"`
+	MachineCount int  `json:"machine_count"`
 }
 
 func (s *ConfigAssignmentService) SetTeamRepositoryCheck(check func(ctx context.Context, userID, repositoryID, token string) (TeamRepositoryGrant, error)) {
@@ -89,7 +91,7 @@ func (s *ConfigAssignmentService) TeamRepositories(ctx context.Context, userID, 
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT c.external_repository_id,c.display_name,c.clone_url,c.default_branch,coalesce(nullif(u.display_name,''),u.primary_email,''),c.connected_at,
- CASE WHEN c.ended_at IS NULL THEN 'connected' ELSE 'ended' END,
+ CASE WHEN c.ended_at IS NULL THEN 'connected' ELSE 'ended' END,c.token_ciphertext IS NOT NULL,
  (SELECT count(*) FROM control_config_assignments a JOIN control_config_repositories r ON r.id=a.repository_id JOIN live_user_machines m ON m.id=a.machine_id
   WHERE a.adopted_team_id=c.team_id AND a.revoked_at IS NULL AND r.external_repository_id=c.external_repository_id)::int
  FROM team_config_repositories c LEFT JOIN users u ON u.id=c.connected_by WHERE c.team_id=$1 ORDER BY lower(c.display_name),c.external_repository_id`, teamID)
@@ -97,7 +99,7 @@ func (s *ConfigAssignmentService) TeamRepositories(ctx context.Context, userID, 
 			return err
 		}
 		out, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (r TeamConfigRepository, err error) {
-			return r, row.Scan(&r.RepositoryID, &r.DisplayName, &r.URL, &r.DefaultBranch, &r.ConnectedBy, &r.ConnectedAt, &r.State, &r.MachineCount)
+			return r, row.Scan(&r.RepositoryID, &r.DisplayName, &r.URL, &r.DefaultBranch, &r.ConnectedBy, &r.ConnectedAt, &r.State, &r.AccessToken, &r.MachineCount)
 		})
 		return err
 	})

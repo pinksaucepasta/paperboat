@@ -16,7 +16,7 @@ import {
 import { githubStatusQuery } from "@/lib/github"
 import { allowRuleHref } from "@/lib/policy-rule"
 import { ConnectGitHubPrompt, GitHubPicker } from "@/components/config/repositories"
-import { TokenDialog } from "@/components/github/github-token"
+import { SignInChanged, TokenDialog, useConnectGitHub } from "@/components/github/github-token"
 import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
@@ -32,7 +32,13 @@ export function TeamRepositories({ team }: { team: string }) {
   const queryClient = useQueryClient()
   const query = useApiQuery(teamRepositoriesQuery(team))
   // Without a GitHub app the team gives an access token, for a new repository or again for a connected one.
-  const tokenUrl = useApiQuery(githubStatusQuery).data?.team_token_url
+  const github = useApiQuery(githubStatusQuery).data
+  const tokenUrl = github?.team_token_url
+  // Connected before the server got its GitHub app, or lost it.
+  const changed = (repository: TeamRepository) => Boolean(github) && repository.access_token !== Boolean(tokenUrl)
+  // With the app one of your own accounts shows that the repository is yours to give, so that one comes first.
+  const connect = useConnectGitHub("/config")
+  const usable = github?.accounts.some((account) => !account.reconnect_required && !account.install_required)
   const [connecting, setConnecting] = useState<true | TeamRepository>()
   const again = connecting === true ? undefined : connecting
   const items = query.data?.items ?? []
@@ -54,6 +60,16 @@ export function TeamRepositories({ team }: { team: string }) {
         </p>
       </div>
       <div className="flex flex-col border-t border-divider">
+        {items.some(changed) && (
+          <SignInChanged byToken={Boolean(tokenUrl)}>
+            Connect the team’s repositories again so that they go on syncing. The files on machines stay.
+          </SignInChanged>
+        )}
+        {connect.error && (
+          <p className="py-2 text-sm text-destructive">
+            <ErrorMessage error={connect.error} />
+          </p>
+        )}
         {query.isError ? (
           <LoadError what="team repositories" error={query.error} retry={() => query.refetch()} />
         ) : !query.data ? (
@@ -68,6 +84,11 @@ export function TeamRepositories({ team }: { team: string }) {
         ) : (
           items.map((repository) => (
             <Repository
+              changed={changed(repository)}
+              connectFirst={
+                changed(repository) && !tokenUrl && !usable ? () => connect.start(github?.accounts[0]?.id) : undefined
+              }
+              leaving={connect.leaving}
               key={repository.repository_id}
               team={team}
               repository={repository}
@@ -106,11 +127,19 @@ export function TeamRepositories({ team }: { team: string }) {
 function Repository({
   team,
   repository,
+  changed,
+  connectFirst,
+  leaving,
   newToken,
   onChange,
 }: {
   team: string
   repository: TeamRepository
+  /** The server's way to GitHub is another one since. */
+  changed: boolean
+  /** Leaves for GitHub to connect your own account, when that has to come first. */
+  connectFirst?: () => void
+  leaving: boolean
   /** Asks for a new access token; undefined with a GitHub app. */
   newToken?: () => void
   onChange: () => unknown
@@ -120,7 +149,7 @@ function Repository({
     mutationFn: () => connectTeamRepository(team, repository.repository_id),
     onSuccess: onChange,
   })
-  const ended = repository.state === "ended"
+  const ended = changed || repository.state === "ended"
   return (
     <div className="flex flex-col gap-2 border-b border-divider py-2 text-sm" data-team-repository={repository.state}>
       <div className="flex min-h-10 items-center gap-3">
@@ -135,7 +164,9 @@ function Repository({
           </a>
         </div>
         {ended ? (
-          <span className="truncate text-destructive max-sm:hidden">Paperboat lost access on GitHub</span>
+          <span className="truncate text-destructive max-sm:hidden">
+            {changed ? "Not connected" : "Paperboat lost access on GitHub"}
+          </span>
         ) : (
           <span className="truncate text-muted-foreground max-lg:hidden">
             Connected {repository.connected_by && `by ${repository.connected_by} · `}
@@ -144,8 +175,20 @@ function Repository({
         )}
         <span className="hidden text-muted-foreground sm:inline">{machineCount(repository.machine_count)}</span>
         {ended ? (
-          <Button variant="outline" disabled={again.isPending} onClick={newToken ?? (() => again.mutate())}>
-            {again.isPending ? "Connecting…" : newToken ? "Paste a new token" : "Connect again"}
+          <Button
+            variant="outline"
+            disabled={again.isPending || leaving}
+            onClick={newToken ?? connectFirst ?? (() => again.mutate())}
+          >
+            {leaving
+              ? "Opening GitHub…"
+              : again.isPending
+                ? "Connecting…"
+                : connectFirst
+                  ? "Connect GitHub"
+                  : newToken
+                    ? "Paste a new token"
+                    : "Connect again"}
           </Button>
         ) : (
           <Button

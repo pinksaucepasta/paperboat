@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 )
 
 func panelTestStore(t *testing.T) *db.DB {
@@ -210,6 +211,153 @@ func TestTheGitHubAppMadeInThePanel(t *testing.T) {
 	var events, leaked int
 	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*),count(*) FILTER (WHERE a::text LIKE '%s3cret%') FROM paperboat.audit_events a WHERE resource_id='paperboat-acme' AND event_type IN ('github_app.connected','github_app.removed')`).Scan(&events, &leaked); err != nil || events < 2 || leaked != 0 {
 		t.Fatalf("audit events = %d, with a secret %d, %v", events, leaked, err)
+	}
+}
+
+// pagingClient also lists repositories in pages, as connecting with an access token needs.
+type pagingClient struct{ *FakeClient }
+
+func (c pagingClient) ListReposPage(ctx context.Context, token string, _, _ int, _ bool) ([]Repo, int, error) {
+	repositories, err := c.ListRepos(ctx, token)
+	return repositories, 0, err
+}
+
+// The server gets its GitHub App, and loses it again: whoever connected before is told, sees why nothing syncs, and connects
+// the same account the new way. The stored credential is replaced, and repositories and assignments stay as they were.
+func TestConnectionsFollowTheServersWayToGitHub(t *testing.T) {
+	store := panelTestStore(t)
+	ctx := context.Background()
+	number := time.Now().UnixNano()
+	person, owner, admin, member := fmt.Sprintf("usr_way_%d", number), fmt.Sprintf("usr_way_owner_%d", number), fmt.Sprintf("usr_way_admin_%d", number), fmt.Sprintf("usr_way_member_%d", number)
+	team := fmt.Sprintf("way-%d", number)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	exec(`DELETE FROM paperboat.github_app`)
+	t.Cleanup(func() { exec(`DELETE FROM paperboat.github_app`) })
+	for _, id := range []string{person, owner, admin, member} {
+		exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,email_verified,status) VALUES($1,$1,$2,true,'active')`, id, id+"@example.test")
+	}
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'admin',true),($1,$4,1,'member',true)`, team, owner, admin, member)
+	exec(`INSERT INTO paperboat.team_config_repositories(team_id,external_repository_id,token_ciphertext,display_name,clone_url,default_branch,connected_by)
+ VALUES($1,'4242','x','acme/config','https://git.example.test/acme/config.git','main',$2)`, team, admin)
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, _ := json.Marshal(map[string]any{"id": number, "slug": "paperboat-way", "name": "Way", "client_id": "Iv1.way", "client_secret": "secret",
+		"pem": string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))})
+	gitHub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write(app)
+	}))
+	t.Cleanup(gitHub.Close)
+	cfg := tokenConfig()
+	cfg.HTTP.AdminOrigin, cfg.HTTP.BrowserLoginOrigin, cfg.HTTP.PublicBaseURL = "https://admin.example.test", "https://app.example.test", "https://api.example.test"
+	cfg.Providers.GitHub.BaseURL = gitHub.URL
+	cfg.Mail.SMTPHost, cfg.Mail.ConsoleOrigin = "smtp.example.test", "https://app.example.test"
+	client := &FakeClient{User: GitHubUser{ID: number, Login: "ana"}, Repos: map[string]Repo{
+		"ana/dotfiles": {ID: "101", Owner: "ana", Name: "dotfiles", Private: true, DefaultBranch: "main", CloneURL: "https://git.example.test/ana/dotfiles.git"}}}
+	service := NewService(store, audit.NewWriter(store), pagingClient{client}, cfg)
+	service.UseStoredApp(gitHub.Client())
+
+	accessToken := accessTokenPrefix + strings.Repeat("x", 60)
+	if _, err := service.ConnectToken(ctx, person, accessToken, NativeLinkProof{}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, "env_"+person, person)
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,seat_state) VALUES($1,$2,$3,'way','linux','arm64','/workspace','occupied')`, "mch_"+person, person, "env_"+person)
+	exec(`INSERT INTO paperboat.control_config_repositories(id,owner_user_id,provider,external_ref,external_repository_id,display_name,provider_account_id) VALUES($1,$2,'github','101','101','ana/dotfiles',$3)`, "repo_"+person, person, accountText(number))
+	exec(`INSERT INTO paperboat.control_config_assignments(id,environment_id,repository_id,machine_id) VALUES($1,$2,$3,$4)`, "asn_"+person, "env_"+person, "repo_"+person, "mch_"+person)
+	rows := func() (text string) {
+		t.Helper()
+		if err := store.SQL().QueryRowContext(ctx, `SELECT (SELECT string_agg(r::text,'|' ORDER BY id) FROM paperboat.control_config_repositories r WHERE owner_user_id=$1)||(SELECT string_agg(a::text,'|') FROM paperboat.control_config_assignments a WHERE machine_id=$2)`, person, "mch_"+person).Scan(&text); err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	before := rows()
+	stored := func() (string, bool) {
+		t.Helper()
+		var sealed, refresh []byte
+		if err := store.SQL().QueryRowContext(ctx, `SELECT token_ciphertext,refresh_token_ciphertext FROM paperboat.github_accounts WHERE user_id=$1`, person).Scan(&sealed, &refresh); err != nil {
+			t.Fatal(err)
+		}
+		token, err := secrets.Decrypt(cfg.Secrets.EncryptionKey, sealed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token, len(refresh) > 0
+	}
+	changed := func(when string, want bool) {
+		t.Helper()
+		status, err := service.Status(ctx, person)
+		if err != nil || len(status.Accounts) != 1 || status.Accounts[0].SignInChanged != want || status.Accounts[0].ReconnectRequired != want {
+			t.Fatalf("%s: %+v %v", when, status.Accounts, err)
+		}
+		if _, err := service.IssueUserRepositoryAccess(ctx, person, accountText(number), "101", "read"); want && !errors.Is(err, ErrRepositoryUnreachable) {
+			t.Fatalf("%s: a machine got %v", when, err)
+		}
+	}
+	told := func(when string, want map[string]int) {
+		t.Helper()
+		for user, want := range want {
+			var bell, mail int
+			if err := store.SQL().QueryRowContext(ctx, `SELECT (SELECT count(*) FROM paperboat.announcements WHERE audience_value=$1),(SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE payload::text LIKE '%'||$1||'@example.test%')`, user).Scan(&bell, &mail); err != nil || bell != want || mail != want {
+				t.Fatalf("%s: %s heard %d times in the bell and %d by mail, want %d: %v", when, user, bell, mail, want, err)
+			}
+		}
+	}
+	addApp := func() {
+		t.Helper()
+		setup, err := service.StartApp(ctx, "session", "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := url.Parse(setup.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := service.FinishApp(ctx, "operator_test", "session", page.Query().Get("state"), "code"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changed("connected with a token", false)
+
+	addApp()
+	changed("the app was added", true)
+	told("the app was added", map[string]int{person: 1, owner: 1, admin: 1, member: 0})
+	client.Token = OAuthToken{AccessToken: "ghu_app", RefreshToken: "ghr_app", ExpiresAt: time.Now().Add(time.Hour), RefreshExpiresAt: time.Now().Add(24 * time.Hour)}
+	if _, err := service.CompleteOAuth(ctx, person, "code", ""); err != nil {
+		t.Fatal(err)
+	}
+	changed("connected through the app", false)
+	if token, refresh := stored(); token != "ghu_app" || !refresh {
+		t.Fatalf("the access token was kept: refresh=%t", refresh)
+	}
+	if client.Created != 0 || rows() != before {
+		t.Fatalf("repositories made=%d, rows %s, before %s", client.Created, rows(), before)
+	}
+
+	// The app is removed after its token ran out: nothing asks GitHub to renew it. The team never connected the new way, so
+	// its token works again and nobody hears of it.
+	exec(`UPDATE paperboat.github_accounts SET expires_at=now()-interval '1 minute' WHERE user_id=$1`, person)
+	if err := service.RemoveApp(ctx, "operator_test"); err != nil {
+		t.Fatal(err)
+	}
+	changed("the app was removed", true)
+	told("the app was removed", map[string]int{person: 2, owner: 1, admin: 1, member: 0})
+	if _, err := service.ConnectToken(ctx, person, accessToken, NativeLinkProof{}); err != nil {
+		t.Fatal(err)
+	}
+	changed("connected with a token again", false)
+	if token, refresh := stored(); token != accessToken || refresh || rows() != before {
+		t.Fatalf("the app's sign-in was kept: refresh=%t, rows %s", refresh, rows())
 	}
 }
 
