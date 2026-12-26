@@ -23,11 +23,11 @@ func TestRenewalPaymentCopyNamesTeamPauseAndPersonalPlan(t *testing.T) {
 	if !containsAll(teamAdmin.body, "Ask the owner or a billing admin to pay in Billing.", "machines and tunnels") {
 		t.Fatalf("team admin failure copy = %q", teamAdmin.body)
 	}
-	paused := expiredRenewalCopy("Blue Team", true, true)
+	paused := expiredRenewalCopy("Blue Team", true, true, 0)
 	if paused.body != "Blue Team is paused because its payment failed. Its machines and tunnels work again as soon as it is paid." {
 		t.Fatalf("team pause copy = %q", paused.body)
 	}
-	if got := expiredRenewalCopy("", false, true).body; got != "Payment failed. This workspace is on Free until it is paid." {
+	if got := expiredRenewalCopy("", false, true, 0).body; got != "Pro ended because the payment failed. This workspace is on Free until it is paid." {
 		t.Fatalf("personal pause copy = %q", got)
 	}
 	if _, got := paidRenewalCopy("Blue Team", true, false); got != "The payment for Blue Team went through. Nothing was interrupted." {
@@ -57,7 +57,7 @@ func TestRenewalPaymentCopyClipsLongTeamNamesWithinAnnouncementLimit(t *testing.
 		if len(longName) == 128 && !strings.Contains(failed.body, "…") {
 			t.Fatalf("128-char name was not clipped: %q", failed.body)
 		}
-		paused := expiredRenewalCopy(longName, true, false)
+		paused := expiredRenewalCopy(longName, true, false, 0)
 		if n := utf8.RuneCountInString(paused.body); n > announcements.MaxBody {
 			t.Fatalf("paused body length = %d > %d: %q", n, announcements.MaxBody, paused.body)
 		}

@@ -45,11 +45,19 @@ func failedRenewalCopy(name string, team, canManage bool, deadline time.Time) re
 	}
 }
 
-func expiredRenewalCopy(name string, team, canManage bool) renewalCopy {
+// expiredRenewalCopy says that the grace is over. pausedTunnels is of a personal workspace; a team's Pro has none.
+func expiredRenewalCopy(name string, team, canManage bool, pausedTunnels int) renewalCopy {
 	if !team {
+		then := "This workspace is on Free until it is paid."
+		switch {
+		case pausedTunnels == 1:
+			then = "1 tunnel is paused. Paying brings it back."
+		case pausedTunnels > 1:
+			then = fmt.Sprintf("%d tunnels are paused. Paying brings them back.", pausedTunnels)
+		}
 		return renewalCopy{
 			title: "Pro payment failed", subject: "Paperboat: Pro payment failed", heading: "Your Pro workspace is on Free",
-			body: "Payment failed. This workspace is on Free until it is paid.",
+			body: "Pro ended because the payment failed. " + then,
 		}
 	}
 	suffix := ""
@@ -154,11 +162,18 @@ func (s *WorkspaceService) noticeRenewalPaidTx(ctx context.Context, tx *db.Tx, w
 }
 
 func (s *WorkspaceService) noticeExpiredRenewal(ctx context.Context, workspaceID string) error {
-	return s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	// READ COMMITTED: what is read after the tunnel locks is current.
+	return s.store.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		var pausedTunnels int
+		if account, ok := strings.CutPrefix(workspaceID, "personal:"); ok {
+			var err error
+			if pausedTunnels, err = tunnelsPausedByFreeTx(ctx, tx, account); err != nil {
+				return err
+			}
+		}
 		var invoiceID string
-		err := tx.QueryRow(ctx, `SELECT renewal_grace_invoice_id FROM paperboat.billing_workspaces
-WHERE id=$1 AND state IN ('past_due','unpaid') AND renewal_grace_until<=now() AND renewal_grace_invoice_id<>''
- AND renewal_grace_expired_invoice_id='' FOR UPDATE`, workspaceID).Scan(&invoiceID)
+		err := tx.QueryRow(ctx, `SELECT renewal_grace_invoice_id FROM paperboat.billing_workspaces w
+WHERE id=$1 AND `+unpaidEnd+` AND renewal_grace_expired_invoice_id='' FOR UPDATE`, workspaceID).Scan(&invoiceID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -171,7 +186,7 @@ WHERE id=$1 AND state IN ('past_due','unpaid') AND renewal_grace_until<=now() AN
 				return err
 			}
 			for _, r := range recipients {
-				copy := expiredRenewalCopy(r.name, team, r.canManage)
+				copy := expiredRenewalCopy(r.name, team, r.canManage, pausedTunnels)
 				mailTo := r.email
 				if !r.verified {
 					mailTo = ""
@@ -201,9 +216,8 @@ func (s *WorkspaceService) ReconcileExpiredRenewals(ctx context.Context, limit i
 	if limit > 128 {
 		limit = 128
 	}
-	rows, err := s.store.SQL().QueryContext(ctx, `SELECT provider_subscription_id,id FROM paperboat.billing_workspaces
-WHERE state IN ('past_due','unpaid') AND provider_subscription_id IS NOT NULL AND renewal_grace_until<=now()
- AND renewal_grace_invoice_id<>'' AND renewal_grace_expired_invoice_id=''
+	rows, err := s.store.SQL().QueryContext(ctx, `SELECT provider_subscription_id,id FROM paperboat.billing_workspaces w
+WHERE `+unpaidEnd+` AND renewal_grace_expired_invoice_id=''
 ORDER BY renewal_grace_until LIMIT $1`, limit)
 	if err != nil {
 		return err

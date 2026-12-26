@@ -470,7 +470,7 @@ VALUES($1,$2,$3,$4,'active',$5,$6,$7)`, workspace, user, f.customer, f.subscript
 	if !strings.HasPrefix(bodies[0], "Payment failed. Pro stays until ") ||
 		bodies[1] != "Your payment went through. Pro stays active." ||
 		!strings.HasPrefix(bodies[2], "Payment failed. Pro stays until ") ||
-		bodies[3] != "Payment failed. This workspace is on Free until it is paid." ||
+		bodies[3] != "Pro ended because the payment failed. This workspace is on Free until it is paid." ||
 		bodies[4] != "Payment succeeded. Pro is active again." {
 		t.Fatalf("personal bells = %v", bodies)
 	}
@@ -530,5 +530,57 @@ VALUES($1,$2,$3,$4,'past_due',$5,$6,$7,now()-interval '1 second',$8)`, workspace
 	var expiredInvoice string
 	if err := store.SQL().QueryRowContext(ctx, `SELECT renewal_grace_expired_invoice_id FROM paperboat.billing_workspaces WHERE id=$1`, workspace).Scan(&expiredInvoice); err != nil || expiredInvoice != invoice {
 		t.Fatalf("renewal_grace_expired_invoice_id = %q, want %q, err %v", expiredInvoice, invoice, err)
+	}
+}
+
+// Pro ending for a failed payment pauses tunnels: the owner is told once, whichever of the two jobs runs first, and again
+// running them (as after a restart) adds nothing. A cancelled Pro has only the pause notice.
+func TestOneNoticeWhenProEndsAndTunnelsPausePostgres(t *testing.T) {
+	const unpaid = "Pro ended because the payment failed. 2 tunnels are paused. Paying brings them back."
+	for _, c := range []struct {
+		name                     string
+		cancelled, noticeFirst   bool
+		paymentBell, tunnelsBell string
+	}{
+		{name: "tunnels paused first", paymentBell: unpaid},
+		{name: "notice first", noticeFirst: true, paymentBell: unpaid},
+		{name: "cancelled", cancelled: true, tunnelsBell: "2 tunnels are paused because Pro ended. They start again by themselves when you upgrade."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newProWorkspace(t, 4, 0)
+			w.freeRuns(2)
+			f := newRenewalFixture(t, w.store, w.user, true)
+			f.code = "pro-test-" + w.x
+			t.Cleanup(func() { f.cleanup("personal:"+w.user, "", []string{w.user}) })
+			w.exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active) VALUES($1,$1,'stripe',$1,$1,'personal_subscription','{}',true)`, f.code)
+			if c.cancelled {
+				w.endPro()
+			} else {
+				f.setSnapshot("past_due", "in_"+w.x, "open", 800, f.now)
+				w.exec(`UPDATE paperboat.billing_workspaces SET state='past_due',renewal_grace_until=now()-interval '1 second',renewal_grace_invoice_id=$2 WHERE user_id=$1`, w.user, "in_"+w.x)
+			}
+			notice := func() {
+				if err := f.service.ReconcileExpiredRenewals(t.Context(), 8); err != nil {
+					t.Fatal(err)
+				}
+			}
+			jobs := []func(){w.fit, notice}
+			if c.noticeFirst {
+				jobs = []func(){notice, w.fit}
+			}
+			for _, job := range append(jobs, jobs...) {
+				job()
+			}
+			w.want("Pro ended", w.web[:2], 2, 0)
+			if got := strings.Join(f.bellBodies(w.user), "|"); got != c.paymentBell {
+				t.Fatalf("payment bell = %q, want %q", got, c.paymentBell)
+			}
+			if got := w.notices("tunnels-paused:"); got != c.tunnelsBell {
+				t.Fatalf("tunnels bell = %q, want %q", got, c.tunnelsBell)
+			}
+			if got := f.mailCount(w.user); got != 1 {
+				t.Fatalf("%d mails, want 1", got)
+			}
+		})
 	}
 }
