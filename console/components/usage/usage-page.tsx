@@ -236,7 +236,7 @@ function Loaded({
       {/* Footnotes below the table, so they don't push the page down when the data lands. */}
       {!usage.coverage.native && (
         <p className="text-sm text-muted-foreground">
-          Not every machine reports its direct traffic yet, so direct totals may be low.
+          Some direct traffic could not be counted, so direct totals may be low.
         </p>
       )}
     </div>

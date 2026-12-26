@@ -54,6 +54,10 @@ function Bucket({ team, admin, title }: { team?: string; admin: boolean; title: 
     <div className="flex flex-col gap-10" data-team-storage>
       <Section
         title={title}
+        info={{
+          title: "What it holds",
+          body: "Recordings, and files for machines that are offline (up to 30 days).",
+        }}
         action={
           admin && bucket.data !== undefined ? (
             <span className="flex gap-2">
@@ -69,9 +73,6 @@ function Bucket({ team, admin, title }: { team?: string; admin: boolean; title: 
           ) : undefined
         }
       >
-        <p className="border-b border-divider py-3 text-sm text-muted-foreground" data-storage-holds>
-          For recordings, and files for machines that are offline (up to 30 days).
-        </p>
         {bucket.data === undefined ? (
           <Row label="Bucket">
             <Skeleton className="my-0.5 h-4 w-40" />

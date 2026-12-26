@@ -1845,12 +1845,14 @@ jobs:
         id: build
         env:
           SERVER: ${{ steps.endpoints.outputs.server }}
+          DOCS_URL: ${{ vars.PAPERBOAT_DEFAULT_DOCS_URL }}
         shell: bash
         run: |
           set -euo pipefail
           export PAPERBOAT_SELFHOST_ADDRESS_URL="$SERVER/selfhost/address"
           PAPERBOAT_SELFHOST_IMAGES=$(cat "$RUNNER_TEMP/images.txt"); export PAPERBOAT_SELFHOST_IMAGES
           export PAPERBOAT_SELFHOST_RELEASE_URL="$RELEASE_URL"
+          export PAPERBOAT_SELFHOST_DOCS_URL="$DOCS_URL"
           out="$GITHUB_WORKSPACE/.build/selfhost"
           for arch in amd64 arm64; do helper/deploy/package-selfhost.sh "$RELEASE_VERSION" "$arch" "$out"; done
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1

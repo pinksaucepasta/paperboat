@@ -8,7 +8,7 @@ import { formatBytes } from "@/lib/format"
 import { formatDuration } from "@/lib/recordings"
 import { pathText, protocolText, reasonText, type Flow, type FlowPage } from "@/lib/logs"
 import { useTimeFormat } from "@/lib/use-time-format"
-import { useCopy, CopyIcons } from "@/components/copy-button"
+import { Time } from "@/components/time"
 import { LogsInfo, type LogPlace } from "@/components/logs/logs-page"
 import { LogDrawer, LogTable, type LogQuery } from "@/components/logs/log-table"
 import { Badge } from "@/components/ui/badge"
@@ -156,12 +156,7 @@ function Result({ flow }: { flow: Flow }) {
 }
 
 function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onClose: () => void }) {
-  const time = useTimeFormat()
-  const json = useCopy(JSON.stringify(flow, null, 2))
-  const at = (iso: string) => {
-    const exact = time.exact(iso)
-    return `${exact.local} (${exact.utc})`
-  }
+  const at = (iso: string) => <Time iso={iso} second />
   const end = Date.parse(flow.ended_at ?? flow.last_seen)
   return (
     <LogDrawer
@@ -169,6 +164,7 @@ function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onC
       onOpenChange={(open) => !open && onClose()}
       rowId={flow.id}
       title={`${protocolText(flow.protocol)} to ${flow.destination.machine_name}`}
+      json={flow}
       fields={[
         ["Started", at(flow.started_at)],
         ["Ended", flow.ended_at ? at(flow.ended_at) : "Still open"],
@@ -184,10 +180,6 @@ function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onC
         ["Times", flow.count > 1 ? String(flow.count) : ""],
       ]}
     >
-      <Button variant="outline" onClick={json.copy}>
-        <CopyIcons copied={json.copied} />
-        Copy JSON
-      </Button>
       {flow.access_session_id && (
         <Button
           variant="outline"

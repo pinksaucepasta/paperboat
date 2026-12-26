@@ -338,7 +338,8 @@ export function SignInSessionsSection() {
           >
             <div className="flex min-w-0 flex-1 items-baseline gap-3">
               <span className="truncate font-medium">
-                {session.current ? `${session.client} (this one)` : session.client}
+                {session.client || "Unknown browser"}
+                {session.current && " (this one)"}
               </span>
               {session.address && (
                 <span className="hidden truncate text-muted-foreground sm:inline">{session.address}</span>
@@ -366,7 +367,7 @@ export function SignInSessionsSection() {
         <ConfirmAction
           open
           onOpenChange={(next) => !next && setEnding(undefined)}
-          title={ending === "others" ? "Sign out everywhere else?" : `Sign out ${ending.client}?`}
+          title={ending === "others" ? "Sign out everywhere else?" : `Sign out ${ending.client || "this browser"}?`}
           description="It has to sign in again."
           action="Sign out"
           pending="Signing out…"
