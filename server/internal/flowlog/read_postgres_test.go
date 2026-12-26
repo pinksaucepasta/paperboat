@@ -414,9 +414,20 @@ func TestPostgresFlowPathNamesTheNode(t *testing.T) {
 	f := newReadFixture(t)
 	region, named, plain := "fl-r-"+f.suffix, "fl-named-"+f.suffix, "fl-plain-"+f.suffix
 	t.Cleanup(func() {
-		f.exec(`DELETE FROM selfhost_installations WHERE node_id=$1`, named)
-		f.exec(`DELETE FROM control_tunnel_nodes WHERE id IN ($1,$2)`, named, plain)
-		f.exec(`DELETE FROM operator_regions WHERE id=$1`, region)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		for _, q := range []struct {
+			sql string
+			arg []any
+		}{
+			{`DELETE FROM selfhost_installations WHERE node_id=$1`, []any{named}},
+			{`DELETE FROM control_tunnel_nodes WHERE id IN ($1,$2)`, []any{named, plain}},
+			{`DELETE FROM operator_regions WHERE id=$1`, []any{region}},
+		} {
+			if _, err := f.store.SQL().ExecContext(ctx, q.sql, q.arg...); err != nil {
+				t.Error(err)
+			}
+		}
 	})
 	f.exec(`INSERT INTO operator_regions(id,display_name,enabled) VALUES($1,'Mumbai',true)`, region)
 	for _, node := range []string{named, plain} {
