@@ -99,8 +99,8 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/managed-ssh/accounts/{account_id}/rotate-user-ca": {"admin", "account_id", "", "ssh.user_key_rotated", true},
 	"GET /v1/admin/breakglass/preview":                                {"admin", "", "breakglass", "", false},
 	"POST /v1/admin/breakglass/runs":                                  {"admin", "", "breakglass", "emergency.started", true},
-	"POST /v1/admin/breakglass/keys":                                  {"admin", "", "breakglass", "emergency.keys_added", true},
-	"POST /v1/admin/breakglass/keys/drop-old":                         {"admin", "", "breakglass", "emergency.keys_removed", true},
+	"POST /v1/admin/breakglass/keys":                                  {"admin", "", "breakglass", "emergency.keys_added", false},
+	"POST /v1/admin/breakglass/keys/drop-old":                         {"admin", "", "breakglass", "emergency.keys_removed", false},
 	"GET /v1/admin/breakglass/runs/{run_id}":                          {"admin", "run_id", "", "", false},
 	"POST /v1/admin/breakglass/runs/{run_id}/cancel":                  {"admin", "run_id", "", "emergency.cancelled", true},
 

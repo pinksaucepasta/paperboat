@@ -844,7 +844,13 @@ func New(opts Options) (*App, error) {
 	var ownKeys *breakglass.OwnKeys
 	if opts.Config.ReplaceableKeys() {
 		var once sync.Once
-		ownKeys = &breakglass.OwnKeys{Add: func() error { return opts.Config.AddKeys(time.Now()) }, DropOld: opts.Config.DropOldKeys,
+		alone := func(err error) error {
+			if errors.Is(err, config.ErrStateShared) {
+				return breakglass.ErrUpdating
+			}
+			return err
+		}
+		ownKeys = &breakglass.OwnKeys{Add: func() error { return alone(opts.Config.AddKeys(time.Now())) }, DropOld: func() error { return alone(opts.Config.DropOldKeys()) },
 			Restart: func() { once.Do(func() { close(restart) }) }}
 	}
 	breakGlass, err := breakglass.New(breakglass.Config{

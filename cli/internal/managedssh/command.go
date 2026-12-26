@@ -69,7 +69,7 @@ func RunSSHCommand(ctx context.Context, stream io.ReadWriteCloser, config SSHCom
 		allowed[key.Fingerprint] = key.Algorithm
 	}
 	// Set once the host proved its key: what fails after it is the login, not the connection.
-	hostProved := false
+	hostProved, bannerShown := false, false
 	clientConfig := &ssh.ClientConfig{
 		User:              config.User,
 		Auth:              []ssh.AuthMethod{ssh.PublicKeys(config.Signer)},
@@ -87,6 +87,7 @@ func RunSSHCommand(ctx context.Context, stream io.ReadWriteCloser, config SSHCom
 		},
 		// Why a login is refused (an expired account, a machine that is shutting down) comes as a banner, which ssh prints too.
 		BannerCallback: func(message string) error {
+			bannerShown = true
 			if config.ErrorOutput != nil {
 				_, _ = io.WriteString(config.ErrorOutput, printableBanner(message))
 			}
@@ -118,7 +119,8 @@ func RunSSHCommand(ctx context.Context, stream io.ReadWriteCloser, config SSHCom
 	if handshake.err != nil {
 		closeSSHCommandInput(config.Input)
 		_ = stream.Close()
-		if hostProved {
+		// A connection that only broke is no refusal, but sshd itself hangs up after a banner that says why.
+		if hostProved && (bannerShown || !connectionBroke(handshake.err)) {
 			return &RefusedError{Reason: RefusedLogin}
 		}
 		return handshake.err
@@ -224,10 +226,15 @@ func waitSSHCommandInput(done <-chan error) bool {
 	}
 }
 
+func connectionBroke(err error) bool {
+	var network net.Error
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, net.ErrClosed) || errors.As(err, &network)
+}
+
 // printableBanner is the server's text without the control characters that could rewrite the terminal.
 func printableBanner(message string) string {
 	clean := strings.Map(func(r rune) rune {
-		if r != '\n' && r != '\t' && unicode.IsControl(r) {
+		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) {
 			return -1
 		}
 		return r

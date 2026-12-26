@@ -47,10 +47,15 @@ func (c *Config) loadGeneratedSecrets() error {
 			return fmt.Errorf("create the state directory: %w", err)
 		}
 	}
-	if err := checkStateDirectory(dir); err != nil {
+	err := checkStateDirectory(dir)
+	if err != nil {
 		return err
 	}
+	if c.stateHeld, err = holdState(dir); err != nil {
+		return fmt.Errorf("hold the state directory: %w", err)
+	}
 	def := Default()
+	keyNamed := c.CLIAuth.MintActiveKeyID != def.CLIAuth.MintActiveKeyID // then which key signs is not ours to change
 	cert := &c.Certificates
 	made := map[string]bool{}
 	if err := checkMasterKeySwitch(dir, *cert); err != nil {
@@ -71,7 +76,7 @@ func (c *Config) loadGeneratedSecrets() error {
 			},
 			func(v string) {
 				c.Secrets.MintSigningKeys = splitCSV(strings.ReplaceAll(v, "\n", ","))
-				if c.CLIAuth.MintActiveKeyID == def.CLIAuth.MintActiveKeyID { // no key was named: the first one signs
+				if !keyNamed { // the first one signs
 					c.CLIAuth.MintActiveKeyID, _, _ = strings.Cut(c.Secrets.MintSigningKeys[0], ":")
 				}
 			}},
@@ -94,7 +99,7 @@ func (c *Config) loadGeneratedSecrets() error {
 		s.assign(v)
 		made[s.file] = true
 	}
-	c.replaceableKeys = made["session_keys"] && made["encryption_key"] && made["mint_signing_keys"]
+	c.replaceableKeys = made["session_keys"] && made["encryption_key"] && made["mint_signing_keys"] && !keyNamed
 	// A key another process just linked may not be durable yet; sealed data must never depend on a lost entry.
 	return syncDir(dir)
 }

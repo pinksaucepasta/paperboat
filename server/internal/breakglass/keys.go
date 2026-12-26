@@ -8,7 +8,8 @@ import (
 )
 
 // OwnKeys are the keys of a server that made them itself (config.Config): it can put new ones beside them and drop the
-// old ones later. The server reads them only when it starts, so both end in Restart.
+// old ones later. The server reads them only when it starts, so both end in Restart. ErrUpdating: another server process
+// runs with the same files.
 type OwnKeys struct {
 	Add     func() error
 	DropOld func() error
@@ -58,6 +59,7 @@ func (s *Service) DropOldKeys(ctx context.Context, operatorID string) error {
 }
 
 func (s *Service) changeKeys(ctx context.Context, operatorID, event string, change func() error) error {
+	changed := false
 	err := s.cfg.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// While servers are replaced, two of them share the files and the other one would not know the new keys. The
 		// lock keeps an update and a run from starting in between.
@@ -77,9 +79,11 @@ func (s *Service) changeKeys(ctx context.Context, operatorID, event string, chan
 		if err := s.writeAudit(ctx, tx, "keys", operatorID, event, nil); err != nil {
 			return err
 		}
-		return change()
+		err := change()
+		changed = err == nil
+		return err
 	})
-	if err == nil {
+	if changed { // also when the commit failed: the files are what the next start reads
 		s.cfg.OwnKeys.Restart()
 	}
 	return err

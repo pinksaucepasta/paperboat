@@ -36,9 +36,19 @@ func (c Config) AddKeys(now time.Time) error {
 	})
 }
 
-// DropOldKeys leaves only the first key in every file. Nothing may be signed or sealed with another one anymore.
+// ErrStateShared: another server process runs with the same state directory, as during an update. It would not know new keys.
+var ErrStateShared = errors.New("another server process uses the state directory")
+
+// DropOldKeys leaves only the first key in every file, which has to be the one this process uses: nothing may be signed
+// or sealed with another one anymore.
 func (c Config) DropOldKeys() error {
-	return c.rewriteKeys(func(_ string, keys []string) ([]string, error) { return keys[:1], nil })
+	inUse := map[string]string{"session_keys": c.Secrets.SessionKeys[0], "mint_signing_keys": c.Secrets.MintSigningKeys[0], "encryption_key": splitCSV(c.Secrets.EncryptionKey)[0]}
+	return c.rewriteKeys(func(file string, keys []string) ([]string, error) {
+		if keys[0] != inUse[file] {
+			return nil, fmt.Errorf("%s has a newer key than the one in use: restart the server first", file)
+		}
+		return keys[:1], nil
+	})
 }
 
 func (c Config) rewriteKeys(change func(file string, keys []string) ([]string, error)) error {
@@ -49,49 +59,59 @@ func (c Config) rewriteKeys(change func(file string, keys []string) ([]string, e
 	if err := checkStateDirectory(dir); err != nil {
 		return err
 	}
-	for _, f := range replacedKeys {
-		path := filepath.Join(dir, f.file)
-		value, err := readStateFile(path)
-		if err != nil {
-			return err
+	return aloneWithState(c.stateHeld, func() error {
+		// All are written aside before the first takes its place, so a full disk changes nothing.
+		renames := []string{}
+		defer func() {
+			for _, tmp := range renames {
+				os.Remove(tmp)
+			}
+		}()
+		paths := []string{}
+		for _, f := range replacedKeys {
+			path := filepath.Join(dir, f.file)
+			value, err := readStateFile(path)
+			if err != nil {
+				return err
+			}
+			keys := strings.FieldsFunc(value, func(r rune) bool { return r == '\n' || r == ',' || r == ' ' || r == '\r' })
+			if len(keys) == 0 {
+				return fmt.Errorf("%s holds no key", path)
+			}
+			next, err := change(f.file, keys)
+			if err != nil {
+				return err
+			}
+			if len(next) == len(keys) {
+				continue
+			}
+			tmp, err := writeAside(path, strings.Join(next, f.separator))
+			if err != nil {
+				return err
+			}
+			renames, paths = append(renames, tmp), append(paths, path)
 		}
-		keys := strings.FieldsFunc(value, func(r rune) bool { return r == '\n' || r == ',' || r == ' ' || r == '\r' })
-		if len(keys) == 0 {
-			return fmt.Errorf("%s holds no key", path)
+		for i, path := range paths {
+			if err := os.Rename(renames[i], path); err != nil {
+				return fmt.Errorf("replace %s: %w", path, err)
+			}
 		}
-		next, err := change(f.file, keys)
-		if err != nil {
-			return err
-		}
-		if len(next) == len(keys) {
-			continue
-		}
-		if err := replaceStateFile(path, strings.Join(next, f.separator)); err != nil {
-			return err
-		}
-	}
-	return nil
+		return syncDir(dir)
+	})
 }
 
-// replaceStateFile writes value beside path and renames it into place: a crash leaves the old file or the new one.
-func replaceStateFile(path, value string) (err error) {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".new-*") // 0600
+// writeAside writes value to a new file (0600) beside path, to be renamed into its place.
+func writeAside(path, value string) (string, error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".new-*")
 	if err != nil {
-		return fmt.Errorf("replace %s: %w", path, err)
+		return "", fmt.Errorf("replace %s: %w", path, err)
 	}
-	defer os.Remove(tmp.Name())
 	_, err = tmp.WriteString(value + "\n")
 	if err == nil {
 		err = tmp.Sync()
 	}
-	if err = errors.Join(err, tmp.Close()); err == nil {
-		err = os.Rename(tmp.Name(), path)
+	if err = errors.Join(err, tmp.Close()); err != nil {
+		return "", fmt.Errorf("replace %s: %w", path, errors.Join(err, os.Remove(tmp.Name())))
 	}
-	if err == nil {
-		err = syncDir(filepath.Dir(path))
-	}
-	if err != nil {
-		return fmt.Errorf("replace %s: %w", path, err)
-	}
-	return nil
+	return tmp.Name(), nil
 }

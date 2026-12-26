@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -224,6 +225,17 @@ func TestServerReplacesTheKeysItMade(t *testing.T) {
 		len(both.Secrets.MintSigningKeys) != 2 || both.Secrets.MintSigningKeys[1] != before.Secrets.MintSigningKeys[0] || both.CLIAuth.MintActiveKeyID != "key-20261226-080000" {
 		t.Fatal("the new keys are not in use beside the old ones")
 	}
+	if err := both.DropOldKeys(); !errors.Is(err, ErrStateShared) {
+		t.Fatalf("while another server process uses the keys: %v", err)
+	}
+	if err := both.stateHeld.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := before.DropOldKeys(); err == nil {
+		t.Fatal("a process that does not use the new keys yet dropped the old ones")
+	}
+	before.stateHeld.Close()
+	both = load()
 	if err := both.DropOldKeys(); err != nil {
 		t.Fatal(err)
 	}
@@ -233,6 +245,10 @@ func TestServerReplacesTheKeysItMade(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(dir, ".new-*")); len(left) != 0 {
 		t.Fatalf("temporary files left: %v", left)
+	}
+	env["PAPERBOAT_MINT_ACTIVE_KEY_ID"] = strings.Split(after.Secrets.MintSigningKeys[0], ":")[0]
+	if named := load(); named.ReplaceableKeys() {
+		t.Fatal("a server whose signing key was named would keep the old one")
 	}
 	env["PAPERBOAT_SESSION_KEYS"] = "given-session-key"
 	if given := load(); given.ReplaceableKeys() || given.AddKeys(time.Now()) == nil {

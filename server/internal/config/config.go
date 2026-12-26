@@ -129,6 +129,7 @@ type Config struct {
 	Providers         Providers        `json:"providers"`
 	MCP               MCP              `json:"mcp"`
 	replaceableKeys   bool             // see ReplaceableKeys
+	stateHeld         *os.File         // the state directory, held while this process runs
 	Secrets           Secrets          `json:"secrets"`
 	ReleaseDirectory  string           `json:"release_directory"`
 	ReleaseBaseURL    string           `json:"release_base_url"`
