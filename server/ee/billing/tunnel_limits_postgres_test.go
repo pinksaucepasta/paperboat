@@ -81,6 +81,11 @@ func newProWorkspace(t *testing.T, web, tcp int) *proWorkspace {
 	return w
 }
 
+// freeRuns sets how many tunnels Free runs. After the workspace is made: opening the store loads the plans.
+func (w *proWorkspace) freeRuns(n int) {
+	limits.SetForTest(w.t, limits.Free, func(l *limits.Limits) { l.Publications = n })
+}
+
 func (w *proWorkspace) create(id, name string) error {
 	endpoint := testutil.EndpointID(id)
 	_, err := w.tunnels.Create(w.t.Context(), tunnelv1.CreateRecord{OperationID: "op_" + id, TunnelID: id, StableEndpointID: endpoint,
@@ -267,8 +272,8 @@ func TestPaymentDuringTheTunnelPauseWinsPostgres(t *testing.T) {
 }
 
 func TestFailedPaymentPausesTunnelsAfterTheGracePostgres(t *testing.T) {
-	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 2 })
 	w := newProWorkspace(t, 4, 0)
+	w.freeRuns(2)
 	// The paid period is over and Stripe has not told about the renewal yet: nothing is decided.
 	w.exec(`UPDATE paperboat.billing_workspaces SET period_end=now()-interval '5 minutes' WHERE user_id=$1`, w.user)
 	w.fit()
@@ -290,12 +295,12 @@ func TestFailedPaymentPausesTunnelsAfterTheGracePostgres(t *testing.T) {
 }
 
 func TestOwnServersAndOverridesKeepTunnelsRunningPostgres(t *testing.T) {
-	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 2 })
 	grant := func(w *proWorkspace, kind string, amount int) {
 		w.exec(`INSERT INTO paperboat.billing_workspace_grants(id,workspace_id,kind,amount,reason,created_by) VALUES($1,'personal:'||$2,$3,$4,'test','test')`, kind+"_"+w.x, w.user, kind, amount)
 	}
 	t.Run("own servers", func(t *testing.T) {
 		w := newProWorkspace(t, 4, 2)
+		w.freeRuns(2)
 		w.exec(`INSERT INTO paperboat.selfhost_pool_policies(capability,mode,scope_kind,scope_id,installation_ids) VALUES('tunnel','self-hosted-only','account',$1,'{}')`, w.user)
 		w.endPro()
 		w.fit()
@@ -306,6 +311,7 @@ func TestOwnServersAndOverridesKeepTunnelsRunningPostgres(t *testing.T) {
 	})
 	t.Run("override", func(t *testing.T) {
 		w := newProWorkspace(t, 5, 2)
+		w.freeRuns(2)
 		grant(w, "publications", 4)
 		grant(w, "raw_tunnels", 1)
 		w.endPro()
@@ -336,8 +342,8 @@ func TestOwnServersAndOverridesKeepTunnelsRunningPostgres(t *testing.T) {
 
 // A temporary tunnel can only be paused by the plan; its owner may start it again when there is room, and its end stays.
 func TestTemporaryTunnelPausedByItsPlanPostgres(t *testing.T) {
-	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 1 })
 	w := newProWorkspace(t, 1, 0)
+	w.freeRuns(1)
 	id, ends := "fit_tmp_"+w.x, time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 	testutil.LeasedTunnel{ID: id, Host: testutil.EndpointLabel(id) + ".tunnels.example.test", Account: w.user, Machine: w.machine, Expires: ends}.Insert(t, w.store.SQL())
 	if err := w.person(id, tunnelv1.DesiredPaused); !errors.Is(err, tunnelv1.ErrTemporary) {
@@ -362,8 +368,8 @@ func TestTemporaryTunnelPausedByItsPlanPostgres(t *testing.T) {
 
 // Made permanent while paused, it stays paused for the same reason, and nothing is left to wait for.
 func TestPlanPausedTemporaryTunnelMadePermanentPostgres(t *testing.T) {
-	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 1 })
 	w := newProWorkspace(t, 1, 0)
+	w.freeRuns(1)
 	id := "fit_perm_" + w.x
 	testutil.LeasedTunnel{ID: id, Host: testutil.EndpointLabel(id) + ".tunnels.example.test", Account: w.user, Machine: w.machine, Expires: time.Now().Add(time.Hour)}.Insert(t, w.store.SQL())
 	w.endPro()
@@ -382,8 +388,8 @@ func TestPlanPausedTemporaryTunnelMadePermanentPostgres(t *testing.T) {
 
 // A workspace nobody looked at while it was on Pro has to fit Free all the same.
 func TestTunnelsPauseWhenTheEndOfProWasNotSeenPostgres(t *testing.T) {
-	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 1 })
 	w := newProWorkspace(t, 2, 1)
+	w.freeRuns(1)
 	w.endPro()
 	w.exec(`UPDATE paperboat.billing_workspaces SET tunnel_basis=NULL WHERE user_id=$1`, w.user)
 	w.fit()
@@ -392,8 +398,8 @@ func TestTunnelsPauseWhenTheEndOfProWasNotSeenPostgres(t *testing.T) {
 
 // A tunnel that ended starts no more, takes no place and is not counted; given a new end on Pro, it runs again.
 func TestEndedTunnelPausedByItsPlanStaysEndedPostgres(t *testing.T) {
-	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 1 })
 	w := newProWorkspace(t, 4, 0)
+	w.freeRuns(1)
 	w.endPro()
 	w.fit()
 	w.want("Pro ended", w.web[:1], 3, 0)
@@ -445,8 +451,8 @@ func TestOnlyTunnelsThatAreOnCountPostgres(t *testing.T) {
 
 // A payment that lands while the warning waits for the tunnels' lock takes the warning back.
 func TestNoWarningWhenTheEndOfProIsCalledOffPostgres(t *testing.T) {
-	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 1 })
 	w := newProWorkspace(t, 2, 0)
+	w.freeRuns(1)
 	w.exec(`UPDATE paperboat.billing_workspaces SET cancel_at_period_end=true,period_end=now()+interval '1 day' WHERE user_id=$1`, w.user)
 	done := make(chan error, 1)
 	if err := w.store.InReadCommittedTx(t.Context(), func(ctx context.Context, tx *db.Tx) error {
