@@ -187,9 +187,9 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
 
   return (
     <div className="flex flex-col gap-10">
-      <header className="flex items-center gap-3">
+      <header className="flex flex-wrap items-center gap-3">
         <TeamAvatar name={name} />
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-1 basis-44 flex-col">
           <TeamTitle team={team.data} canRename={admin && teamLive.rename} />
           <p className="flex min-w-0 items-center gap-x-1.5 text-xs whitespace-nowrap text-muted-foreground">
             <span className="truncate">
@@ -206,13 +206,15 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
             <TeamIdLine id={team.data.team_id} />
           </p>
         </div>
-        {admin && (
-          <Button size="lg" disabled={team.data.suspended} onClick={() => setInviting(true)}>
-            <PlusIcon data-icon="inline-start" />
-            Invite members
-          </Button>
-        )}
-        <TeamIdMenu id={team.data.team_id} />
+        <div className="flex items-center gap-3">
+          {admin && (
+            <Button size="lg" disabled={team.data.suspended} onClick={() => setInviting(true)}>
+              <PlusIcon data-icon="inline-start" />
+              Invite members
+            </Button>
+          )}
+          <TeamIdMenu id={team.data.team_id} />
+        </div>
       </header>
 
       {team.data.suspended && <SuspendedNotice billing={actor === "owner" || actor === "billing"} />}
@@ -337,9 +339,9 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
   const admin = role === "owner" || role === "admin"
   return (
     <div className="flex flex-col gap-10">
-      <header className="flex items-center gap-3">
+      <header className="flex flex-wrap items-center gap-3">
         <TeamAvatar name={workspace.name} />
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-1 basis-44 flex-col">
           <PageTitle>{workspace.name}</PageTitle>
           <p className="flex items-center gap-x-1.5 text-xs text-muted-foreground">
             {roleLabels[role]} · <Skeleton className="my-0.5 h-3 w-20" />

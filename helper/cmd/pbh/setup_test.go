@@ -28,6 +28,9 @@ type answers struct {
 
 	places      []string
 	refusePlace int
+
+	mails      []string
+	refuseMail int
 }
 
 func (a *answers) next(title string) (string, error) {
@@ -107,6 +110,22 @@ func (a *answers) asker() asker {
 			if a.refusePlace > 0 {
 				a.refusePlace--
 				return errors.New("no such folder")
+			}
+			return nil
+		},
+		testStorage: func(_ context.Context, server map[string]string) error {
+			a.places = append(a.places, server["PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET"])
+			if a.refusePlace > 0 {
+				a.refusePlace--
+				return errors.New("no such bucket")
+			}
+			return nil
+		},
+		testMail: func(_ context.Context, answers map[string]string, password, to string) error {
+			a.mails = append(a.mails, answers["PAPERBOAT_SMTP_PORT"]+" "+password+" "+to)
+			if a.refuseMail > 0 {
+				a.refuseMail--
+				return errors.New("sign-in refused")
 			}
 			return nil
 		},
@@ -249,7 +268,7 @@ func TestSetupTakesTheProxyOfTheShell(t *testing.T) {
 	}
 }
 
-// The owner's S3 is tried like a backup place, in a folder of its own, and asked again when it is refused.
+// The owner's S3 is tried, also with a proxy or without a database here, and asked again when it is refused.
 func TestOwnStorageIsTried(t *testing.T) {
 	s3 := func(bucket string) [][2]string {
 		return [][2]string{{"What is the S3", "https://s3.example.com/"}, {"Which region", "eu"}, {"What is the bucket", bucket}, {"What is the access", "hidden-id"},
@@ -260,17 +279,14 @@ func TestOwnStorageIsTried(t *testing.T) {
 	if err := a.asker().storage(t.Context(), file); err != nil || len(a.given) != 0 || file.Get("PAPERBOAT_STORAGE_BUCKET") != "boat" || file.Get("PAPERBOAT_PARTS") != "database,server" {
 		t.Fatal(err, a.given)
 	}
-	if len(a.places) != 2 || a.places[0] == a.places[1] || !strings.Contains(a.places[1], "boat") {
+	if !slices.Equal(a.places, []string{"wrong", "boat"}) {
 		t.Errorf("tried %q", a.places)
 	}
-	if strings.Contains(file.Text(), "BACKUP") {
-		t.Error("the check left a backup place in the file")
-	}
-	for _, untried := range []string{"PAPERBOAT_PARTS=server,database\nPAPERBOAT_HTTPS_PROXY=http://proxy.example.test:3128\n", "PAPERBOAT_PARTS=server\n"} {
-		a = &answers{t: t, refusePlace: 1, given: s3("boat")}
-		file, _ = settings.Parse(untried)
-		if err := a.asker().storage(t.Context(), file); err != nil || len(a.places) != 0 {
-			t.Fatal(untried, err, a.places)
+	for _, other := range []string{"PAPERBOAT_PARTS=server,database\nPAPERBOAT_HTTPS_PROXY=http://proxy.example.test:3128\n", "PAPERBOAT_PARTS=server\n"} {
+		a = &answers{t: t, given: s3("boat")}
+		file, _ = settings.Parse(other)
+		if err := a.asker().storage(t.Context(), file); err != nil || !slices.Equal(a.places, []string{"boat"}) {
+			t.Fatal(other, err, a.places)
 		}
 	}
 }
@@ -292,5 +308,30 @@ func TestSetupTakesAKeyFile(t *testing.T) {
 	}
 	if _, err := ask.setup(t.Context(), file); err != nil || file.Get("PAPERBOAT_DNS_PRIVATE_KEY_FILE") != path || len(a.given) != 0 {
 		t.Fatal(err, a.given, file.Text())
+	}
+}
+
+// The mail server is tried before it is kept, a wrong password is asked for again, and a later change keeps or removes it.
+func TestSetupTriesTheMailServer(t *testing.T) {
+	file, err := settings.Parse("PAPERBOAT_OPERATOR_EMAIL=you@example.com\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := [][2]string{{"What is your mail server's", "mail.example.com"}, {"Which port", "465"}, {"What is the username", "me"}}
+	a := &answers{t: t, refuseMail: 1, given: slices.Concat([][2]string{{"Do you want to add a mail", "yes"}}, server, [][2]string{{"What is the password", ""}, {"What is the password", "hidden-one"}, {"Which address should emails", "boat@example.com"}},
+		server, [][2]string{{"What is the password", "hidden-two"}, {"Which address should emails", "ENTER"}})}
+	if err := a.asker().mail(t.Context(), file); err != nil || len(a.given) != 0 {
+		t.Fatal(err, a.given)
+	}
+	if !slices.Equal(a.mails, []string{"465 hidden-one you@example.com", "465 hidden-two you@example.com"}) || file.Get("PAPERBOAT_SMTP_PASSWORD") != "hidden-two" || file.Get("PAPERBOAT_MAIL_FROM") != "boat@example.com" {
+		t.Fatalf("mails %q, file %q", a.mails, file.Text())
+	}
+	a = &answers{t: t, given: [][2]string{{"What about your mail server", "yes"}, {"What is your mail server's", "ENTER"}, {"Which port", "587"}, {"What is the username", "ENTER"}, {"What is the password", ""}, {"Which address should emails", "ENTER"}}}
+	if err := a.asker().mail(t.Context(), file); err != nil || file.Get("PAPERBOAT_SMTP_PASSWORD") != "hidden-two" || file.Get("PAPERBOAT_SMTP_PORT") != "587" || !slices.Equal(a.mails, []string{"587 hidden-two you@example.com"}) {
+		t.Fatalf("%v, mails %q, file %q", err, a.mails, file.Text())
+	}
+	a = &answers{t: t, given: [][2]string{{"What about your mail server", "no"}}}
+	if err := a.asker().mail(t.Context(), file); err != nil || strings.Contains(file.Text(), "SMTP") {
+		t.Fatalf("%v, file %q", err, file.Text())
 	}
 }

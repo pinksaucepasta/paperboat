@@ -7,6 +7,8 @@ export const userHref = (id: string) => `/users/${encodeURIComponent(id)}`
 export const teamHref = (id: string) => `/teams/${encodeURIComponent(id)}`
 export const machineHref = (id: string) => `/machines/${encodeURIComponent(id)}`
 export const errorHref = (reference: string) => `/errors/${encodeURIComponent(reference)}`
+export const trackerHref = (project: string, issue: string) =>
+  `/errors/tracker/${encodeURIComponent(project)}/${encodeURIComponent(issue)}`
 export const regionHref = (id: string) => `/regions/${encodeURIComponent(id)}`
 
 /** Whose plan it is: `personal:<account>` or `team:<team>`. */

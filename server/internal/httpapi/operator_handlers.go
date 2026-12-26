@@ -107,6 +107,8 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/overview":                                                        {"machines", "", "overview", "", false},
 	"GET /v1/admin/support":                                                         {"support", "", "support-references", "", false},
 	"GET /v1/admin/sentry/issues":                                                   {"support", "", "sentry-issues", "", false},
+	"GET /v1/admin/sentry/issues/{project}/{issue_id}":                              {"support", "issue_id", "", "", false},
+	"GET /v1/admin/sentry/events/{event_id}":                                        {"support", "event_id", "", "", false},
 	"GET /v1/admin/status":                                                          {"operations", "", "status", "", false},
 	"GET /v1/admin/search":                                                          {"machines", "", "search", "", false},
 	"GET /v1/admin/tunnels":                                                         {"operations", "", "tunnels", "", false},
@@ -382,6 +384,12 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 	registerOperatorAnalytics(mux, opts)
 	if opts.OperatorReporting != nil {
 		mux.Handle("GET /v1/admin/sentry/issues", operatorRoute(opts, trackerIssues(opts.OperatorReporting)))
+		mux.Handle("GET /v1/admin/sentry/issues/{project}/{issue_id}", operatorRoute(opts, trackerDetail(func(r *http.Request) (operatorreporting.Detail, error) {
+			return opts.OperatorReporting.IssueDetail(r.Context(), r.PathValue("project"), r.PathValue("issue_id"))
+		})))
+		mux.Handle("GET /v1/admin/sentry/events/{event_id}", operatorRoute(opts, trackerDetail(func(r *http.Request) (operatorreporting.Detail, error) {
+			return opts.OperatorReporting.Event(r.Context(), r.PathValue("event_id"))
+		})))
 	}
 	registerOperatorInfrastructure(mux, opts)
 	registerPrivateDomains(mux, opts)
@@ -440,11 +448,32 @@ func trackerIssues(service *operatorreporting.Service) http.Handler {
 			return
 		}
 		if err != nil {
-			writeError(w, r, 503, "operator_evidence_unavailable", "The error tracker did not answer. Try again in a minute.", err)
+			writeTrackerDown(w, r, err)
 			return
 		}
 		writeJSON(w, 200, SuccessResponse{Data: page})
 	})
+}
+
+// trackerDetail is one issue or event of the error tracker.
+func trackerDetail(read func(*http.Request) (operatorreporting.Detail, error)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		detail, err := read(r)
+		switch {
+		case errors.Is(err, operatorreporting.ErrInvalid):
+			writeError(w, r, 400, "invalid_request", "Use a valid error tracker ID.")
+		case errors.Is(err, operatorreporting.ErrNotFound):
+			writeError(w, r, 404, "not_found", "The error tracker doesn’t have this error.")
+		case err != nil:
+			writeTrackerDown(w, r, err)
+		default:
+			writeJSON(w, 200, SuccessResponse{Data: detail})
+		}
+	})
+}
+
+func writeTrackerDown(w http.ResponseWriter, r *http.Request, err error) {
+	writeError(w, r, 503, "operator_evidence_unavailable", "The error tracker did not answer. Try again in a minute.", err)
 }
 
 func operatorRead(service *operator.Service, kind, param string) http.Handler {

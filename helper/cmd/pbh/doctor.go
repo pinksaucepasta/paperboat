@@ -129,6 +129,15 @@ func doctor(ctx context.Context, dir string, out io.Writer) error {
 	return broken()
 }
 
+// partRuns says whether a part of this machine runs; container is "" for the database.
+func partRuns(ctx context.Context, name, container string, run commander, databaseRunning func(context.Context) bool) bool {
+	if name == databasePart {
+		return databaseRunning(ctx)
+	}
+	state, err := run(ctx, "docker", "inspect", "-f", "{{.State.Running}}", container)
+	return err == nil && strings.TrimSpace(state) == "true"
+}
+
 // checkParts says for each part on this machine whether it runs, and returns how many problems it found.
 func checkParts(ctx context.Context, dir string, found map[string]string, run commander, databaseRunning func(context.Context) bool, out io.Writer) (problems int) {
 	for _, name := range everyPart {
@@ -136,14 +145,7 @@ func checkParts(ctx context.Context, dir string, found map[string]string, run co
 		if !here {
 			continue
 		}
-		up := false
-		if name == databasePart {
-			up = databaseRunning(ctx)
-		} else {
-			state, err := run(ctx, "docker", "inspect", "-f", "{{.State.Running}}", container)
-			up = err == nil && strings.TrimSpace(state) == "true"
-		}
-		if up {
+		if partRuns(ctx, name, container, run, databaseRunning) {
 			fmt.Fprintf(out, "ok   the %s is running\n", name)
 			continue
 		}

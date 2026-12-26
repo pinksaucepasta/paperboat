@@ -933,6 +933,59 @@ export const emergencyRun = (at: (typeof stageNames)[number] | "done", own = fal
   }),
 })
 
+/** The event the tracker does not answer for, shown below the record of reference("down"). */
+const downEvent = "d".repeat(32)
+
+/** One issue of the error tracker with a stack longer than what is open at first, and lines wider than a phone. */
+const trackerDetail = (issue: string): S["SentryDetail"] => ({
+  project: "paperboat-server",
+  id: issue,
+  short_id: "PAPERBOAT-SERVER-41",
+  title: "internal_error: network_timeout",
+  url: `https://errors.example.test/org/issues/${issue}`,
+  level: "error",
+  status: "unresolved",
+  count: 214,
+  first_seen: ago(2 * day),
+  last_seen: ago(4 * minute),
+  type: "internal_error",
+  value: "network_timeout",
+  release: "2026.12.20.1",
+  environment: "production",
+  frames: [
+    ["(*Gateway).openThroughRelayWithRetryAndBackoff", "gateway_terminal_relay.go", 214],
+    ["(*Gateway).Open", "gateway.go", 131],
+    ["(*Server).openTerminal", "terminal_handlers.go", 88],
+    ["operatorGuard.func1", "operator_handlers.go", 268],
+    ["HandlerFunc.ServeHTTP", "server.go", 2294],
+    ["(*ServeMux).ServeHTTP", "server.go", 2822],
+    ["withSupport.func1", "support_handlers.go", 81],
+    ["withTimeout.func1.1", "router_02.go", 74],
+    ["goexit", "asm_amd64.s", 1700],
+  ].map(([name, file, line], i) => ({
+    function: String(name),
+    file: String(file),
+    line: Number(line),
+    in_app: i !== 4 && i !== 5,
+  })),
+  tags: {
+    cause: "network_timeout",
+    component: "server",
+    error_chain: "fmt.wrapError,net.OpError,os.SyscallError,syscall.Errno",
+    error_message: "dial machine over relay: i/o timeout",
+    error_type: "net.OpError",
+    operation: "http_terminal",
+    outcome: "failed",
+    region: "eu",
+    stage: "connect",
+    support_reference: reference("err"),
+  },
+  breadcrumbs: [
+    { time: ago(5 * minute), category: "log", message: "relay chosen" },
+    { time: ago(4 * minute), category: "log", message: "dialing the machine through the relay, second attempt" },
+  ],
+})
+
 type Answer = { status: number; code: string; message: string }
 const refuse = (status: number, code: string, message: string): Answer => ({ status, code, message })
 const missing = refuse(404, "not_found", "The requested resource was not found.")
@@ -1522,13 +1575,32 @@ function read(w: World, url: URL, session: string): unknown {
         }),
       } satisfies S["OperatorOverview"]
     }
-    case "sentry":
+    case "sentry": {
+      const down = refuse(
+        503,
+        "operator_evidence_unavailable",
+        "The error tracker did not answer. Try again in a minute.",
+      )
+      if (id === "events") return sub === downEvent ? down : trackerDetail("9100")
+      if (sub) {
+        const issue = p.split("/")[3]
+        return issue === "9199" ? down : trackerDetail(issue)
+      }
       return paged(
         "issues",
         Array.from({ length: w.size === "none" ? 0 : 7 }, (_, i): S["SentryIssue"] => ({
           project: pick(["paperboat-server", "paperboat-native", "paperboat-console"], i),
           id: String(9100 + i),
           short_id: pick(["PAPERBOAT-SERVER", "PAPERBOAT-NATIVE", "PAPERBOAT-CONSOLE"], i) + `-${41 + i}`,
+          title: pick(
+            [
+              "internal_error: network_timeout",
+              "paperboat error log: transfer.go:88 in Sender.flush: broken_pipe (net.OpError)",
+              "TypeError: undefined is not an object (evaluating 'machine.alias')",
+              "",
+            ],
+            i,
+          ),
           url: `https://errors.example.test/org/issues/${9100 + i}`,
           level: pick(["error", "warning", "fatal"], i),
           status: i === 4 ? "resolved" : "unresolved",
@@ -1540,6 +1612,7 @@ function read(w: World, url: URL, session: string): unknown {
         (x) => x.id,
         "cursor",
       )
+    }
     case "support": {
       const kinds = [
         ["terminal", "open", "machine_unreachable"],
@@ -1593,6 +1666,7 @@ function read(w: World, url: URL, session: string): unknown {
           dropped_records: 0,
           message: "",
         } satisfies S["SupportLookupResponse"]["data"]
+      const event = id === reference("down") ? downEvent : "9f2c4e7ab1d04c55a8e3b1c2d4f5a6b7"
       return {
         support_reference: id,
         owner_id: "usr_1000",
@@ -1609,13 +1683,13 @@ function read(w: World, url: URL, session: string): unknown {
               cause: "network_timeout",
               error_type: "net.OpError",
               error_chain: ["open terminal", "dial machine over relay", "net.OpError: i/o timeout"],
-              source_file: "server/internal/browserterminal/gateway.go",
+              source_file: "gateway.go",
               source_line: 214,
               source_function: "Gateway.Open",
               request_id: `request_${reference("req0").slice(8)}`,
               correlation_id: "operation_7f3a",
               http_status: 504,
-              sentry_event_id: "9f2c4e7ab1d04c55",
+              sentry_event_id: event,
               outcome: "failed",
               severity: "error",
               release: "2026.12.20.1",
@@ -1631,7 +1705,7 @@ function read(w: World, url: URL, session: string): unknown {
         },
         truncated: false,
         diagnostic_bundle_uploaded: false,
-        sentry_links: { "9f2c4e7ab1d04c55": "https://errors.example.test/issues/?query=9f2c4e7ab1d04c55" },
+        sentry_links: { [event]: `https://errors.example.test/issues/?query=${event}` },
         sentry_search_url: "https://errors.example.test",
         dropped_records: 0,
         message: "",

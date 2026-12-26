@@ -609,7 +609,7 @@ func safeExecError(err error) string {
 		return ""
 	}
 	if errors.Is(err, resolver.ErrMachineNotFound) {
-		return "No machine has that name or ID. Run `pb machine list` to see your machines."
+		return unknownMachineMessage(err)
 	}
 	if errors.Is(err, resolver.ErrMachineAmbiguous) {
 		return "More than one machine has that name. Run `pb machine list` and retry with the machine ID."

@@ -1060,6 +1060,7 @@ catalogue_ensure_failed
 catch-all
 catch_all
 cause
+cause_code
 causetext
 cbor
 center
@@ -3224,6 +3225,7 @@ imported
 imported_at
 in
 in-memory
+in_app
 in_portal
 inbound
 inbox
@@ -3583,6 +3585,7 @@ issuance
 issuance_locked
 issuances
 issue
+issue_id
 issue_url
 issued
 issued_at
@@ -7355,6 +7358,7 @@ signinlinks
 signinrules
 signs
 signup_clicks
+sigv4
 since
 since_last_response_ms
 single

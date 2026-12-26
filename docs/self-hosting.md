@@ -30,7 +30,7 @@ curl -fsSL https://get.pprbt.dev/selfhost | sh
 ```
 
 It installs `pbh` and starts setup. Run the same command again to go on with a setup you did not finish.
-`pbh setup` changes an answer later.
+Later, `pbh` opens its home screen: what runs, updates, diagnostics, a sign-in link for the admin panel, and the settings.
 
 ## Setup
 

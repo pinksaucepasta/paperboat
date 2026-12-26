@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
@@ -25,6 +26,22 @@ func TestUnknownAndAmbiguousMachinesAreExplained(t *testing.T) {
 		failure := classifyCommandFailure(tc.err)
 		if failure.kind != commandRejected || !strings.Contains(commandFailureMessage(tc.err, failure), tc.want) {
 			t.Fatalf("kind=%v message=%q err=%v", failure.kind, commandFailureMessage(tc.err, failure), tc.err)
+		}
+	}
+}
+
+// pb discover victus said to run pb bugreport, for a machine called victus-win (2026-12-26).
+func TestAMistypedMachineIsAnsweredWithTheRightName(t *testing.T) {
+	machines := []api.UserMachine{{ID: "m1", Alias: "victus-win"}, {ID: "m2", Alias: "homelab"}}
+	for typed, want := range map[string]string{
+		"Victus":    "Did you mean victus-win?",
+		"homelba":   "Did you mean homelab?",
+		"homelab-2": "Did you mean homelab?",
+		"printer":   "Run `pb machine list` to see your machines.",
+	} {
+		_, err := resolveUserMachineIn(machines, typed)
+		if message := commandFailureMessage(err, classifyCommandFailure(err)); !errors.Is(err, resolver.ErrMachineNotFound) || message != "No machine is called "+typed+". "+want {
+			t.Errorf("message = %q, err = %v", message, err)
 		}
 	}
 }

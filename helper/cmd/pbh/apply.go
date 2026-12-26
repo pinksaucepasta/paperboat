@@ -114,9 +114,9 @@ Needs root (it re-runs itself with sudo).`,
 	return command
 }
 
-// applyCommand is `pbh apply`: it makes this machine what the settings file says. With --check it only says whether the
-// settings are good and what would change.
-func applyCommand(ctx context.Context, o applyOptions, out io.Writer) error {
+// applySettings makes this machine what the settings file says. With --check it only says whether the settings are good and
+// what would change.
+func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 	src := o.src
 	check := srcBool(src, "check")
 	tls := src.flagValue("tls")
@@ -235,8 +235,8 @@ func applyCommand(ctx context.Context, o applyOptions, out io.Writer) error {
 	if line != "" {
 		fmt.Fprintln(out, line)
 	}
-	if nodeStays {
-		c.BehindEdge = true // the node stays in front of the server
+	if nodeStays || removeNode {
+		c.BehindEdge = true // the node is in front of the server, until removeNode has taken it away
 	}
 	if err := checkProxy(ctx, file, out); err != nil {
 		return err

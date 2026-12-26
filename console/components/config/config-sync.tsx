@@ -227,7 +227,10 @@ function AllMachines(props: {
       )}
       {idle.total > 0 && (
         <div className="flex flex-col gap-3">
-          <TextButton className="self-start text-muted-foreground" onClick={() => setShowIdle(!showIdle)}>
+          <TextButton
+            className="inline-flex items-center gap-1.5 self-start text-sm text-muted-foreground"
+            onClick={() => setShowIdle(!showIdle)}
+          >
             <CaretRightIcon data-icon="inline-start" className={showIdle ? "rotate-90" : undefined} />
             Not syncing · {idle.total}
           </TextButton>

@@ -174,7 +174,7 @@ func applyDatabaseAlone(ctx context.Context, file *settings.File, unattended boo
 	if err != nil {
 		return withMessage("the database could not be set up: "+err.Error(), err)
 	}
-	keys, err := machineKeys(nil, unattended, out)
+	keys, err := machineKeys(ctx, nil, unattended, out)
 	if err != nil {
 		return err
 	}

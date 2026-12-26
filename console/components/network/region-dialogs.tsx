@@ -32,10 +32,13 @@ export function NewRegionDialog({
   workspace,
   scope,
   onClose,
+  onCode,
 }: {
   workspace: string
   scope: Scope
   onClose: () => void
+  /** Another account gave a code for its node, which brings its region along. */
+  onCode: () => void
 }) {
   const queryClient = useQueryClient()
   const [name, setName] = useState("")
@@ -101,6 +104,12 @@ export function NewRegionDialog({
           )}
         </p>
       </Field>
+      <p className="text-xs text-muted-foreground">
+        Did someone give you a code for their node? It brings its region along.{" "}
+        <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={onCode}>
+          Enter the code
+        </Button>
+      </p>
     </RegionForm>
   )
 }

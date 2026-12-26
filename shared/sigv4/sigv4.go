@@ -1,4 +1,5 @@
-package auditstream
+// Package sigv4 signs S3 requests.
+package sigv4
 
 import (
 	"crypto/hmac"
@@ -12,10 +13,10 @@ import (
 	"time"
 )
 
-// signV4 signs an S3 request with AWS Signature Version 4 (header form), the scheme every
+// Sign signs an S3 request with AWS Signature Version 4 (header form), the scheme every
 // S3-compatible store accepts: AWS S3, Cloudflare R2, Backblaze B2, MinIO, GCS interop.
 // payloadHash is the hex SHA-256 of the body; the request must carry Host already.
-func signV4(req *http.Request, accessKey, secretKey, region string, payloadHash string, now time.Time) {
+func Sign(req *http.Request, accessKey, secretKey, region string, payloadHash string, now time.Time) {
 	stamp, day := now.UTC().Format("20060102T150405Z"), now.UTC().Format("20060102")
 	req.Header.Set("X-Amz-Date", stamp)
 	req.Header.Set("X-Amz-Content-Sha256", payloadHash)
@@ -36,9 +37,9 @@ func signV4(req *http.Request, accessKey, secretKey, region string, payloadHash 
 		canonicalHeaders.WriteString(n + ":" + values[n] + "\n")
 	}
 	signed := strings.Join(names, ";")
-	canonical := strings.Join([]string{req.Method, canonicalPath(req.URL.Path), canonicalQuery(req.URL.Query()), canonicalHeaders.String(), signed, payloadHash}, "\n")
+	canonical := strings.Join([]string{req.Method, Path(req.URL.Path), canonicalQuery(req.URL.Query()), canonicalHeaders.String(), signed, payloadHash}, "\n")
 	scope := day + "/" + region + "/s3/aws4_request"
-	toSign := "AWS4-HMAC-SHA256\n" + stamp + "\n" + scope + "\n" + hexSHA([]byte(canonical))
+	toSign := "AWS4-HMAC-SHA256\n" + stamp + "\n" + scope + "\n" + Hash([]byte(canonical))
 	key := hmacSHA([]byte("AWS4"+secretKey), day)
 	for _, part := range []string{region, "s3", "aws4_request"} {
 		key = hmacSHA(key, part)
@@ -55,9 +56,9 @@ func trimAll(v []string) []string {
 	return out
 }
 
-// canonicalPath URI-encodes every byte but the unreserved ones and '/', as AWS requires (S3 does
-// not encode twice). Requests must be sent with the same encoding (see objectURL).
-func canonicalPath(p string) string {
+// Path URI-encodes every byte but the unreserved ones and '/', as AWS requires (S3 does
+// not encode twice). Requests must be sent with the same encoding (URL.RawPath).
+func Path(p string) string {
 	if p == "" {
 		return "/"
 	}
@@ -94,7 +95,8 @@ func awsEscape(s string) string {
 	return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
 }
 
-func hexSHA(b []byte) string {
+// Hash is the hex SHA-256 of a body.
+func Hash(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }

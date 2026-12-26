@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/pem"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -189,7 +190,7 @@ func TestRemoveNodeDeletesOnlyNodeFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
-		Images: containers.ServerImages{Server: "example.test/server:1", Proxy: "caddy:2", Console: "example.test/console:1"}}
+		Images: containers.ServerImages{Server: "example.test/server:1", Proxy: "caddy:2", Console: "example.test/console:1"}, BehindEdge: true}
 	if err := containers.SaveServerConfig(dir, config); err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +217,8 @@ func TestRemoveNodeDeletesOnlyNodeFiles(t *testing.T) {
 	systemctlCommand = func(context.Context, string, ...string) (string, error) { return "", nil }
 	defer func() { systemctlCommand = previous }()
 	previousRemover := hostNetworkRemover
-	hostNetworkRemover = func(context.Context, string, io.Writer) error { return nil }
+	firewall := errors.New("the firewall refused")
+	hostNetworkRemover = func(context.Context, string, io.Writer) error { return firewall }
 	defer func() { hostNetworkRemover = previousRemover }()
 	unit := filepath.Join(t.TempDir(), "paperboat-selfhost.service")
 	previousUnit := serviceUnitFile
@@ -224,8 +226,18 @@ func TestRemoveNodeDeletesOnlyNodeFiles(t *testing.T) {
 	defer func() { serviceUnitFile = previousUnit }()
 
 	var out strings.Builder
+	if err := removeNode(t.Context(), dir, &out); !errors.Is(err, firewall) {
+		t.Fatal(err)
+	}
+	if m, err := containers.LoadMachine(dir); err != nil || !slices.Contains(m.Parts, installation.Node) {
+		t.Fatalf("a node that is still here was forgotten: %+v %v", m.Parts, err)
+	}
+	firewall = nil
 	if err := removeNode(t.Context(), dir, &out); err != nil {
 		t.Fatal(err)
+	}
+	if c, err := containers.LoadProxyConfig(dir); err != nil || c.BehindEdge {
+		t.Errorf("the server does not serve port 443 itself: %v", err)
 	}
 	for _, name := range nodeFiles {
 		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
