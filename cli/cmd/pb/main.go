@@ -100,6 +100,7 @@ func mainExit() (exitCode int) {
 	}()
 	dnsfile.Open(localapi.DNSFile())
 	errorreport.UseCommand(os.Args[1:])
+	errorreport.UseServerAccess(errorreport.ServerAccess{Sign: signReport})
 	reporter := errorreport.FromEnvironment()
 	restoreReporter := errorreport.Install(reporter)
 	defer restoreReporter()

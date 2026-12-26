@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { CopyButton, CopyText, copyShown } from "@/components/copy-button"
 import { useParams } from "next/navigation"
-import { errorActions, errorColumns, errorWords } from "@/components/customers/errors"
+import { errorActions, errorColumns, errorWhile, errorWords } from "@/components/customers/errors"
 import { MachinesList } from "@/components/customers/machines"
 import { Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
@@ -107,7 +107,7 @@ function Occurrence({ record: r, report }: { record: Record; report?: string }) 
   const d = query.data
   const seen = r.group_occurrences ?? 0
   return (
-    <Panel title={`${errorWords(r.operation)}, in ${r.component}`}>
+    <Panel title={errorWhile(r)}>
       <ErrorView
         glance={[
           ["When", <Time key="t" iso={r.at} relative />],

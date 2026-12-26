@@ -83,11 +83,12 @@ class AppModels {
   late final StreamSubscription<CoreEvent> _events;
   late bool _errorReports;
 
-  /// What the core decided about reports to Paperboat; false until it has answered.
-  final reportsAllowed = ValueNotifier(false);
+  /// Where the core decided that reports go; nobody until it has answered.
+  final reportsTo = ValueNotifier(ReportsTo.nobody);
 
-  /// Whether the app sends its error reports: the core allows them and the person has not turned them off.
-  bool get sendsReports => reportsAllowed.value && settings.errorReports;
+  /// Where the app sends its error reports: where the core decided, and nowhere while the person has them off.
+  ReportsTo get sendsReports =>
+      settings.errorReports ? reportsTo.value : ReportsTo.nobody;
 
   Future<void> start() async {
     session.starting();
@@ -120,8 +121,7 @@ class AppModels {
 
   void _setServer(CoreState state) {
     session.setServer(state);
-    settings.setOtherServer(state.customServer);
-    reportsAllowed.value = state.reportsAllowed;
+    reportsTo.value = state.reportsTo;
   }
 
   /// The Settings switch for error reports also governs the core's.
@@ -299,7 +299,7 @@ class AppModels {
       case UpdateEvent():
         session.setUpdateRequired(true);
       case final ReportsEvent e:
-        reportsAllowed.value = e.allowed;
+        reportsTo.value = e.to;
       case final NetworkEvent e:
         session.setOnline(e.online);
       case final MaintenanceEvent e:

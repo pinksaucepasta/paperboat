@@ -1243,6 +1243,9 @@ client_limit
 client_name
 client_refresh_redemptions
 client_report
+client_report_account_per_hour
+client_report_machine_per_hour
+client_reports
 client_secret
 client_secret_cipher
 client_secret_ciphertext
@@ -1257,6 +1260,7 @@ client_update_policy_unavailable
 clientauthority
 clientcaps
 clienthello
+clientreport
 clients
 clientupdate
 cliout

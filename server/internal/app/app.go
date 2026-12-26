@@ -872,7 +872,7 @@ func New(opts Options) (*App, error) {
 		operatorActions.UseOwnAccounts(signIn.OperatorChangedTx)
 		teamService.UseLinks()
 		apiTokens.UseOwnAccounts()
-		parts.Features = append(parts.Features, serverfeature.OwnAccounts)
+		parts.Features = append(parts.Features, serverfeature.OwnAccounts, serverfeature.ClientReports)
 	}
 	restart := make(chan struct{})
 	var ownKeys *breakglass.OwnKeys

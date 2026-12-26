@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -575,6 +576,17 @@ func NewRouter(opts Options) http.Handler {
 					ratelimit.NewPerHour(opts.Config.RateLimits.DiagnosticUploadMachinePerHour, opts.Config.RateLimits.DiagnosticUploadMachinePerHour, opts.Config.RateLimits.MaxClients),
 					ratelimit.NewPerHour(opts.Config.RateLimits.DiagnosticUploadAccountPerHour, opts.Config.RateLimits.DiagnosticUploadAccountPerHour, opts.Config.RateLimits.MaxClients))))
 				mux.Handle("POST /v1/diagnostic-upload-intents/{intent_id}/complete", diagnosticAuth(diagnosticUploadIntentComplete(opts.DiagnosticUploads)))
+			}
+			// Only a server that has the feature takes the clients' reports: with the hosted one they go to our error tracker.
+			if slices.Contains(opts.Features, serverfeature.ClientReports) && opts.SupportReports != nil && opts.DeviceAuth != nil {
+				var identities machineRequestVerifier
+				if opts.Enrollment != nil {
+					identities = opts.Enrollment
+				}
+				limits := opts.Config.RateLimits
+				mux.Handle("POST /v1/error-reports", clientReport(opts.SupportReports, opts.DeviceAuth, identities,
+					ratelimit.NewPerHour(limits.ClientReportMachinePerHour, limits.ClientReportMachinePerHour, limits.MaxClients),
+					ratelimit.NewPerHour(limits.ClientReportAccountPerHour, limits.ClientReportAccountPerHour, limits.MaxClients)))
 			}
 			if opts.ConfigAssignments != nil {
 				configAuth := func(scope string, next http.Handler) http.Handler {

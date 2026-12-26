@@ -982,6 +982,9 @@ class WorkspaceList {
 }
 
 /// The result of `core.init`.
+/// Where this phone's error reports go, as the core decided.
+enum ReportsTo { nobody, paperboat, server }
+
 @immutable
 class CoreState {
   const CoreState({
@@ -993,6 +996,7 @@ class CoreState {
     this.workspace,
     this.updateRequired = false,
     this.reportsAllowed = false,
+    this.reportsToServer = false,
     this.notice,
   });
 
@@ -1009,6 +1013,7 @@ class CoreState {
         : Workspace.fromJson(asJson(j['workspace'])),
     updateRequired: j['updateRequired'] == true,
     reportsAllowed: j['reportsAllowed'] == true,
+    reportsToServer: j['reportsToServer'] == true,
     notice: asText(j['notice']),
   );
 
@@ -1028,6 +1033,15 @@ class CoreState {
 
   /// The core's decision: every account signed in on this device is on the build's own server, and at least one is.
   final bool reportsAllowed;
+
+  /// The core's decision: the account in use is on a server of its own, which takes the error reports itself.
+  final bool reportsToServer;
+
+  ReportsTo get reportsTo => reportsAllowed
+      ? ReportsTo.paperboat
+      : reportsToServer
+      ? ReportsTo.server
+      : ReportsTo.nobody;
 
   /// What did not finish because Android stopped the app; said once.
   final String? notice;

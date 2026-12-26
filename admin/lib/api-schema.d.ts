@@ -3396,6 +3396,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/error-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take one error report of pb or the app on a self-hosted server
+         * @description Only a server with client_reports among its features has it. A paired machine signs with its machine identity and proof instead of a bearer token. The report holds fixed words only; one outside them is refused.
+         */
+        post: operations["post_v1_error_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/diagnostic-upload-intents": {
         parameters: {
             query?: never;
@@ -16652,7 +16672,7 @@ export interface components {
             role: "admin" | "support" | "billing" | "operations";
             mfa: components["schemas"]["OperatorMfaState"];
             /** @description The optional things this server has, the same list as in GET /v1/client-configuration. The panel leaves out the parts for the others. */
-            features: ("analytics" | "audit_streams" | "billing" | "error_tracker" | "github" | "github_token" | "mail" | "own_accounts" | "personal_bucket" | "releases" | "server_nodes" | "server_storage" | "status_page" | "team_scim" | "team_sso")[];
+            features: ("analytics" | "audit_streams" | "billing" | "client_reports" | "error_tracker" | "github" | "github_token" | "mail" | "own_accounts" | "personal_bucket" | "releases" | "server_nodes" | "server_storage" | "status_page" | "team_scim" | "team_sso")[];
         };
         OperatorStatus: {
             /** Format: date-time */
@@ -25883,6 +25903,52 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_error_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    support_reference: string;
+                    /** @enum {string} */
+                    component: "paperboat-cli" | "paperboat-daemon" | "paperboat-mobile";
+                    release: string;
+                    /** @description One of the fixed operations of shared/clientreport, as are stage, code and cause. */
+                    operation: string;
+                    stage: string;
+                    code: string;
+                    cause: string;
+                    error_type: string;
+                    error_chain?: string[];
+                    errno?: number;
+                    http_status?: number;
+                    /** @description A source file of the program, never a path on the device. */
+                    source_file?: string;
+                    source_function?: string;
+                    source_line?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The report was taken. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };
