@@ -72,7 +72,11 @@ class ServicesModel extends ChangeNotifier {
     final busy =
         services?.any((s) => s.wakeState == 'waiting' || s.portsChecking) ??
         false;
-    if (busy && _polls++ < _most) _next = Timer(_every, read);
+    // A read that failed is tried again: it may be the one after a press, which would have shown the wake.
+    final again = busy || (failed != null && services != null);
+    if (!again)
+      _polls = 0; // the next wake or check is followed as long as the first
+    if (again && _polls++ < _most) _next = Timer(_every, read);
     notifyListeners();
   }
 

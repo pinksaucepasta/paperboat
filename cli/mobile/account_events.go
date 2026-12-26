@@ -158,9 +158,8 @@ func (e *accountEvents) sleep(ctx context.Context, d time.Duration) bool {
 }
 
 // run is the loop. known is what the server last said of each waited topic; nil means "learn them now": the first
-// request names every topic at generation 0, the answer is every generation that exists, and none of it is news.
-// shortcut: an account with no generation at all is held for the whole wait on that first request, and a change in
-// it lands in the learning answer, unannounced; the app has read its lists by then, so upgrade when it matters.
+// request names every topic at generation 0 and the answer is every generation that exists. It is announced like any
+// other: a change may have come after the app read its lists and before this answer, which alone would tell of it.
 func (e *accountEvents) run(ctx context.Context) {
 	var known map[string]int64
 	_, scope := e.s.selected()
@@ -200,8 +199,7 @@ func (e *accountEvents) run(ctx context.Context) {
 			continue
 		}
 		backoff = 0
-		learning := known == nil
-		if learning {
+		if known == nil {
 			known = map[string]int64{}
 			for topic := range topicKinds {
 				known[topic] = 0
@@ -217,7 +215,6 @@ func (e *accountEvents) run(ctx context.Context) {
 			}
 		}
 		switch {
-		case learning:
 		case len(kinds) > 0:
 			if e.core.signedIn(e.s) { // the answer may land after the session signed out
 				e.core.emit("data.changed", map[string]any{"kinds": slices.Sorted(maps.Keys(kinds))})

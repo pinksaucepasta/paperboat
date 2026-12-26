@@ -62,6 +62,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             override fun onListen(arguments: Any?, sink: EventChannel.EventSink) {
                 events = sink
                 CoreHolder.addListener(listener)
+                NetworkWatcher.current?.let(listener) // the watcher says only changes: this UI may be newer than the last
                 FilesOpenActivity.opener = { sink.success(mapOf("type" to "open", "page" to "files")) }
                 serverLink?.let { serverLink = null; onServerLink(it) }
             }

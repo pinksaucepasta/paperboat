@@ -120,8 +120,9 @@ func kindsOf(t *testing.T, event map[string]any) []string {
 	return kinds
 }
 
-// learn answers the first request, which names every waited topic at 0 and gets the current generations back.
-func learn(t *testing.T, s *eventsServer) {
+// learn answers the first request, which names every waited topic at 0 and gets the current generations back. The
+// answer is announced: a change may have come after the app read its lists and before this.
+func learn(t *testing.T, s *eventsServer, p *apiPlatform) {
 	t.Helper()
 	first := s.next(t)
 	if len(first) != len(topicKinds) {
@@ -133,16 +134,19 @@ func learn(t *testing.T, s *eventsServer) {
 		}
 	}
 	s.reply(200, `{"topics":{"inventory":4,"tunnel_routes":2,"stored_files":9}}`)
+	if kinds := kindsOf(t, nextEvent(t, p)); !slices.Equal(kinds, []string{"machines", "terminals", "tunnels"}) {
+		t.Fatalf("learned kinds %v; want [machines terminals tunnels]", kinds)
+	}
 }
 
-func TestAccountEventsFirstAnswerIsSilentThenMovedTopicsEmitOnceMapped(t *testing.T) {
+func TestAccountEventsFirstAnswerIsAnnouncedThenMovedTopicsEmitOnceMapped(t *testing.T) {
 	c, p, s, delays := eventsCore(t)
 	startEvents(c)
-	learn(t, s)
+	learn(t, s, p)
 
-	known := s.next(t) // the loop passed the learning answer: it announced nothing
-	if len(p.events) != 0 || known["inventory"] != 4 || known["tunnel_routes"] != 2 || known["tunnels"] != 0 {
-		t.Fatalf("known %v, %d events after learning; want the learned generations and no event", known, len(p.events))
+	known := s.next(t)
+	if known["inventory"] != 4 || known["tunnel_routes"] != 2 || known["tunnels"] != 0 {
+		t.Fatalf("known %v; want the learned generations", known)
 	}
 	if _, asked := known["stored_files"]; asked {
 		t.Fatalf("known %v waits on stored_files, which the app does not read from events", known)
@@ -221,7 +225,7 @@ func TestAccountEventsBackoffIsBounded(t *testing.T) {
 func TestAccountEventsPauseInTheBackgroundAndCatchUpOnReturn(t *testing.T) {
 	c, p, s, _ := eventsCore(t)
 	startEvents(c)
-	learn(t, s)
+	learn(t, s, p)
 	s.next(t) // held
 
 	call(t, c, "app.foreground", `{"foreground":false}`)
@@ -254,10 +258,10 @@ func TestAccountEventsStartPausedWhenTheAppIsInTheBackground(t *testing.T) {
 	s.next(t)
 }
 
-func TestAccountEventsRestartForAnotherWorkspaceLearnsAgainSilently(t *testing.T) {
+func TestAccountEventsRestartForAnotherWorkspaceLearnsAgain(t *testing.T) {
 	c, p, s, _ := eventsCore(t)
 	e := startEvents(c)
-	learn(t, s)
+	learn(t, s, p)
 	s.next(t) // held for the old workspace
 
 	e.s.scopeMu.Lock()
@@ -276,15 +280,16 @@ func TestAccountEventsRestartForAnotherWorkspaceLearnsAgainSilently(t *testing.T
 		}
 	}
 	s.reply(200, `{"topics":{"inventory":40,"tunnels":7}}`)
-	if known := s.next(t); known["inventory"] != 40 || known["tunnels"] != 7 || len(p.events) != 0 {
-		t.Fatalf("known %v, %d events; want the new workspace's generations, announced as nothing", known, len(p.events))
+	nextEvent(t, p)
+	if known := s.next(t); known["inventory"] != 40 || known["tunnels"] != 7 {
+		t.Fatalf("known %v; want the new workspace's generations", known)
 	}
 }
 
 func TestAccountEventsStopLeavesNothingRunning(t *testing.T) {
-	c, _, s, _ := eventsCore(t)
+	c, p, s, _ := eventsCore(t)
 	e := startEvents(c)
-	learn(t, s)
+	learn(t, s, p)
 	s.next(t) // held
 
 	stopped := make(chan struct{})
@@ -369,7 +374,7 @@ func TestAccountEventsStopWhenTheSignInIsGoneFromSecureStorage(t *testing.T) {
 func TestAccountEventsDoNotAnnounceAfterSignOut(t *testing.T) {
 	c, p, s, _ := eventsCore(t)
 	startEvents(c)
-	learn(t, s)
+	learn(t, s, p)
 	s.next(t) // held
 	c.mu.Lock()
 	signedOut := c.session
