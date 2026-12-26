@@ -163,7 +163,7 @@ export default function RegionPage() {
                   },
                   {
                     header: "Version",
-                    className: "hidden w-48 lg:table-cell",
+                    className: "hidden w-44 lg:table-cell",
                     cell: (s) => {
                       const { version, note, bad, running } = updateOf(s)
                       // One word beside the version; which version, or what happened, is in its tooltip.
@@ -191,7 +191,7 @@ export default function RegionPage() {
                   },
                   {
                     header: "Machines connected",
-                    className: "hidden w-36 sm:table-cell",
+                    className: "hidden w-40 sm:table-cell",
                     cell: (s) => formatCount(sum(s.nodes, (n) => n.carriers)),
                   },
                   {

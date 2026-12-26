@@ -201,7 +201,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
               },
               {
                 header: "Type",
-                className: "hidden w-24 xl:table-cell min-[1400px]:w-[8%]",
+                className: "hidden w-28 xl:table-cell min-[1400px]:w-[9%]",
                 cellClassName: "whitespace-nowrap text-foreground",
                 bar: "w-8",
                 cell: typeOf,

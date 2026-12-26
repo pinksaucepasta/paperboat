@@ -143,13 +143,13 @@ export default function AnnouncementsPage() {
               { header: "Where", className: "hidden w-20 sm:table-cell", cell: (r) => places[r.place] },
               {
                 header: "Who gets it",
-                className: "hidden w-40 md:table-cell",
+                className: "hidden w-32 md:table-cell",
                 cell: (r) => <AudienceName {...r.audience} />,
               },
-              { header: "Reached", className: "hidden w-28 lg:table-cell", cell: (r) => r.reached },
+              { header: "Reached", className: "hidden w-32 lg:table-cell", cell: (r) => r.reached },
               {
                 header: "State",
-                className: "w-32 sm:w-48",
+                className: "w-32 sm:w-52",
                 cell: (r) => (
                   <>
                     <span className={r.state === "live" ? "text-foreground" : undefined}>{states[r.state]}</span>

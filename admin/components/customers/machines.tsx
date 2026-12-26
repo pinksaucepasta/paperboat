@@ -71,7 +71,7 @@ export function MachinesList({
                   ),
               },
             ]),
-        { header: "System", className: "hidden w-44 md:table-cell xl:w-[17%]", cell: systemOf },
+        { header: "System", className: "hidden w-44 md:table-cell xl:w-[18%]", cell: systemOf },
         {
           header: "Version",
           className: "hidden w-60 lg:table-cell xl:w-[26%]",
@@ -90,7 +90,7 @@ export function MachinesList({
             </>
           ),
         },
-        { header: "Last seen", className: "w-32 xl:w-[12%]", cell: (m) => <LastSeen machine={m} /> },
+        { header: "Last seen", className: "w-32 xl:w-[11%]", cell: (m) => <LastSeen machine={m} /> },
       ]}
     />
   )
