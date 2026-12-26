@@ -314,12 +314,10 @@ try {
         await send.locator("[data-destination=mach_9]").waitFor()
         const words = async () => (await send.innerText()).replace(/\s+/g, " ")
         check(
-          `${tag}: the row's Send files has the app machine chosen and says what happens when the app is closed`,
+          `${tag}: the row's Send files has the app machine chosen, without a note about it`,
           /To Pixel 6a/.test(await words()) &&
-            /Machine that keeps the files until then\s+apple/.test(await words()) &&
-            /Pixel 6a is offline\. apple keeps the files for up to 7 days and hands them over when you open Paperboat there\. apple must be on at that time/.test(
-              await words(),
-            ),
+            /Machine that keeps the files\s+apple/.test(await words()) &&
+            !/keeps the files for up to/.test(await words()),
           await words(),
         )
         await send.getByRole("button", { name: "Add machine" }).click()
@@ -493,9 +491,7 @@ try {
           check(`${tag}: the open picker leaves Send free`, await page.locator("[data-destination-picker]").isVisible())
         else await page.keyboard.press("Escape")
         await sendTo.getByRole("button", { name: "Send", exact: true }).click()
-        await sendTo
-          .getByText("apple has 1 file for Pixel 6a. Open Paperboat there to get it. apple must be on at that time.")
-          .waitFor()
+        await sendTo.getByText("Sending 1 file to Pixel 6a.").waitFor()
         check(`${tag}: the machine is asked to hold the file for that app machine`, sends.at(-1) === "mach_9")
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-inbox-done-${tag}.png` })
         await sendTo.getByRole("button", { name: "Done" }).click()

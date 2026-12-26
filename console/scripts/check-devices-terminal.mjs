@@ -56,7 +56,7 @@ for (const [name, viewport] of [
   pass(
     `${name} / the send dialog has the app machine chosen and names a holding machine`,
     (await send.locator("[data-destination]", { hasText: "Pixel 9" }).count()) === 1 &&
-      (await send.getByText("Machine that keeps the files until then").count()) === 1,
+      (await send.getByText("Machine that keeps the files").count()) === 1,
   )
   await page.screenshot({ path: `${shots}/${name}-send-to-phone.png` })
   await page.keyboard.press("Escape")

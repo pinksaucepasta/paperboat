@@ -130,9 +130,9 @@ function statusLine(runs: Run[], busy: boolean, from?: string) {
   const arrived = uploads.filter((entry) => entry.state === "sent").map((entry) => entry.file)
   const sent = arrived.length
   if (!sent) return `Nothing was sent to ${destination.label}.`
-  // A closed phone has nothing yet: the line says where the files are and what brings them over.
+  // A closed phone is being woken for them.
   if (destination.kind === "phone" && !destination.online)
-    return `${holder} has ${countItems(arrived)} for ${destination.label}. Open Paperboat there to get ${sent === 1 ? "it" : "them"}. ${holder} must be on at that time.`
+    return `Sending ${countItems(arrived)} to ${destination.label}.`
   if (takesLater(destination))
     return holder
       ? `${holder} has ${countItems(arrived)} for ${destination.label} and sends ${sent === 1 ? "it" : "them"} when ${backText(destination)}. ${holder} must be on at that time.`
@@ -462,7 +462,7 @@ export function SendFilesDialog({
             )}
             {needsHolder && known && holder && (
               <Field className="gap-1.5">
-                <FieldLabel>Machine that keeps the files until then</FieldLabel>
+                <FieldLabel>Machine that keeps the files</FieldLabel>
                 <Choice
                   field
                   min={1}
@@ -478,7 +478,6 @@ export function SendFilesDialog({
               selected={selected}
               usable={usable.length > 0}
               pending={pending}
-              phoneHolder={inbox?.machine.alias ?? holder?.alias}
               later={{
                 offline: later,
                 known,
@@ -536,25 +535,20 @@ function SendNote({
   selected,
   usable,
   pending,
-  phoneHolder: holder,
   later,
 }: {
   selected: Destination[]
   usable: boolean
   pending: boolean
-  phoneHolder?: string
   later: Later
 }) {
-  const closed = selected.filter((entry) => entry.kind === "phone" && !entry.online)
   const text = !selected.length
     ? pending || usable
       ? undefined
       : "No machine can receive files right now. Bring a computer online to send."
-    : closed.length && holder
-      ? `${closed.length === 1 ? `${closed[0].label} is` : "Some app machines are"} offline. ${holder} keeps the files for up to 7 days and hands them over when you open Paperboat there. ${holder} must be on at that time.`
-      : selected.length === 1 && selected[0].kind === "machine" && !later.offline.length
-        ? `Files land in ${selected[0].machine.platform === "darwin" ? "~/Paperboat/Inbox" : "Downloads/Paperboat"} on ${selected[0].label}, unless another folder was chosen there.`
-        : undefined
+    : selected.length === 1 && selected[0].kind === "machine" && !later.offline.length
+      ? `Files land in ${selected[0].machine.platform === "darwin" ? "~/Paperboat/Inbox" : "Downloads/Paperboat"} on ${selected[0].label}, unless another folder was chosen there.`
+      : undefined
   return [text, later.offline.length > 0 && laterNote(later)].map(
     (line, index) =>
       line && (
