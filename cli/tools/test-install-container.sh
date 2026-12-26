@@ -59,7 +59,7 @@ for image in "${images[@]}"; do
   echo "$out" | grep -q '^/usr/bin/ssh-keygen$\|^/usr/sbin/ssh-keygen$\|/ssh-keygen$' || fail "$image: ssh-keygen is not installed afterwards: $out"
   echo "$out" | grep -qx 'install --json' || fail "$image: pb install was not run: $out"
   out=$(run tampered "$prepare; sh /install.sh --no-setup 2>&1; echo rc=\$?; ls /tmp/pb-calls 2>&1 || true") || fail "$image: container run failed: $out"
-  echo "$out" | grep -q 'product digest mismatch' || fail "$image: a tampered product was not refused: $out"
+  echo "$out" | grep -q 'does not match its signed checksum' || fail "$image: a tampered product was not refused: $out"
   echo "$out" | grep -q 'No such file' || fail "$image: pb ran although the product was tampered: $out"
   echo "ok $image"
 done

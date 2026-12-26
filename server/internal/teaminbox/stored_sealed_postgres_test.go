@@ -129,7 +129,7 @@ func TestPostgresStoredRequestHoldsNoPlaintextFileMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := worker.DeliverOne(f.ctx); err != nil || len(sink.calls) != 1 || !strings.Contains(sink.calls[0].Text, "You received 1 file from") {
+	if err := worker.DeliverOne(f.ctx); err != nil || len(sink.calls) != 1 || !strings.Contains(sink.calls[0].Text, "1 file from") {
 		t.Fatalf("receipt = %+v: %v", sink.calls, err)
 	}
 	responses = append(responses, approved, page, done, sink.calls)

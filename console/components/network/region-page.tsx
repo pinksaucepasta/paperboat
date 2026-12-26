@@ -180,7 +180,7 @@ export function RegionPage({ id }: { id?: string }) {
         <UseSharedNode
           scope={scope}
           title={`Add node to ${region.name}`}
-          into={(use) => use(region.id)}
+          into={(accept) => accept(region.id)}
           close={() => setDialog(undefined)}
         />
       )}

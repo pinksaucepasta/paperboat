@@ -126,46 +126,47 @@ function Before({ cancelled }: { cancelled?: Run }) {
       <Panel title="After a break-in">
         <p className="max-w-prose text-sm text-muted-foreground">
           If somebody got into this server, they may have copied its secret keys, and a new password does not stop
-          those. This replaces every key and signs everyone out. First the new keys must be on the server, beside the
-          old ones.
+          those. This replaces every key and signs everyone out.{" "}
+          {p?.own_keys
+            ? "First the server makes the new keys, then you replace the old ones."
+            : "First the new keys must be on the server, beside the old ones."}
         </p>
         {cancelled && (
           <p className="text-sm text-muted-foreground">
             The last run was cancelled <Time iso={cancelled.updated_at} relative />. A new one finishes what it left.
           </p>
         )}
-        <ul className="border-t border-divider text-sm" data-emergency-checks>
-          {!p &&
-            [0, 1, 2].map((n) => (
-              <li key={n} className="flex min-h-14 items-center border-b border-divider">
-                <Skeleton className="h-4 w-64" />
+        {/* A server that makes its keys itself has nothing to prepare by hand. */}
+        {!p?.own_keys && (
+          <ul className="border-t border-divider text-sm" data-emergency-checks>
+            {!p &&
+              [0, 1, 2].map((n) => (
+                <li key={n} className="flex min-h-14 items-center border-b border-divider">
+                  <Skeleton className="h-4 w-64" />
+                </li>
+              ))}
+            {p?.checks.map((c) => (
+              <li
+                key={c.name}
+                className="flex min-h-14 items-center gap-3 border-b border-divider py-2.5"
+                data-check={c.name}
+                data-ok={c.ok}
+              >
+                {c.ok ? (
+                  <CheckCircleIcon weight="fill" className="size-5 shrink-0 text-success" />
+                ) : (
+                  <CircleIcon className="size-5 shrink-0 text-muted-foreground" />
+                )}
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="font-medium">{keys[c.name]?.title ?? c.name}</span>
+                  <span className="wrap-anywhere text-muted-foreground">
+                    {c.ok ? "The new one is on the server." : (keys[c.name]?.step ?? c.detail)}
+                  </span>
+                </span>
               </li>
             ))}
-          {p?.checks.map((c) => (
-            <li
-              key={c.name}
-              className="flex min-h-14 items-center gap-3 border-b border-divider py-2.5"
-              data-check={c.name}
-              data-ok={c.ok}
-            >
-              {c.ok ? (
-                <CheckCircleIcon weight="fill" className="size-5 shrink-0 text-success" />
-              ) : (
-                <CircleIcon className="size-5 shrink-0 text-muted-foreground" />
-              )}
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="font-medium">{keys[c.name]?.title ?? c.name}</span>
-                <span className="wrap-anywhere text-muted-foreground">
-                  {c.ok
-                    ? "The new one is on the server."
-                    : p.own_keys
-                      ? "Only the old one so far."
-                      : (keys[c.name]?.step ?? c.detail)}
-                </span>
-              </span>
-            </li>
-          ))}
-        </ul>
+          </ul>
+        )}
       </Panel>
       {p && missing.length > 0 && p.own_keys && <MakeKeys />}
       {p && missing.length === 0 && <Start preview={p} />}
@@ -479,6 +480,8 @@ function SigningKeys() {
     ["signing-keys"],
     "/v1/admin/mint/signing-keys",
   )
+  // Only the key in use: nothing here can be revoked.
+  if (signing.data && signing.data.items.every((k) => k.active)) return null
   return (
     <Panel
       title="Keys that sign machine credentials"

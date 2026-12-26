@@ -108,10 +108,10 @@ export function NewRegionDialog({
         scope={scope}
         title="Add region with a shared node"
         ready={ready}
-        into={async (use) => {
+        into={async (accept) => {
           const made = await createRegion(scope, name.trim(), id)
           try {
-            return await use(made.id)
+            return await accept(made.id)
           } catch (error) {
             // Without its node the region is not wanted. If the node did get there, the server refuses this.
             await deleteRegion(scope, made).catch(() => {})

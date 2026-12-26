@@ -66,10 +66,9 @@ type NeedsShortStop struct{ Message string }
 
 func (e *NeedsShortStop) Error() string { return e.Message }
 
-// Settings are when and in which order updates run. Hour is UTC; weekday 0 is Sunday.
+// Settings are when and in which order updates run. They run once a day; Hour is UTC.
 type Settings struct {
 	Automatic   bool     `json:"automatic"`
-	Weekday     int      `json:"weekday"`
 	Hour        int      `json:"hour"`
 	RegionOrder []string `json:"region_order"`
 }
@@ -82,7 +81,7 @@ func (s Settings) valid() bool {
 		}
 		seen[region] = true
 	}
-	return s.Weekday >= 0 && s.Weekday <= 6 && s.Hour >= 0 && s.Hour <= 23 && len(s.RegionOrder) <= 100
+	return s.Hour >= 0 && s.Hour <= 23 && len(s.RegionOrder) <= 100
 }
 
 func (s *Service) settings(ctx context.Context) (Settings, error) {

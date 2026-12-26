@@ -68,7 +68,7 @@ export function UseSharedNode({
   scope: ReturnType<typeof scopeOf>
   title: string
   /** Called once the person said yes to the node: uses the code with the ID of the region it goes into. */
-  into: (use: (region: string) => Promise<unknown>) => Promise<unknown>
+  into: (accept: (region: string) => Promise<unknown>) => Promise<unknown>
   ready?: boolean
   close: () => void
   /** What is asked beside the code. */

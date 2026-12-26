@@ -344,7 +344,7 @@ export function CaptureDetail({
     <div className="flex flex-col gap-4" data-capture-detail={record.id}>
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" className="-ml-2 lg:hidden" onClick={onBack}>
+          <Button variant="outline" className="lg:hidden" onClick={onBack}>
             <ArrowLeftIcon data-icon="inline-start" />
             Requests
           </Button>
