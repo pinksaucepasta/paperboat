@@ -1,0 +1,28 @@
+.nh
+.TH "PBH-SERVE" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pbh-serve - Run the node in the foreground (the systemd unit runs this)
+
+
+.SH SYNOPSIS
+\fBpbh serve [flags]\fP
+
+
+.SH DESCRIPTION
+Run the installed node in the foreground: reapply the host firewall rules, serve the claim API on
+the address chosen at install, and supervise the relay and edge containers until SIGINT or
+SIGTERM. The paperboat-selfhost systemd unit runs this; run it by hand only to debug.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for serve
+
+.PP
+\fB--state-dir\fP="/var/lib/paperboat-selfhost"
+	installation state directory
+
+
+.SH SEE ALSO
+\fBpbh(1)\fP

@@ -1,8 +1,6 @@
 # pb command reference
 
-Generated from the public CLI command definitions. Do not edit individual pages; run `make cli-docs` after updating command help.
-
-Read the [CLI guide](../cli.md) for interactive use, scripting, installation of man pages, and recovery.
+Generated from the public CLI command definitions. Do not edit individual pages.
 
 | Command | Description |
 | --- | --- |

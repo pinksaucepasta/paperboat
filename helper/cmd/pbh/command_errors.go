@@ -3,13 +3,11 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"slices"
-	"strings"
 )
 
 // usageExitCode is what a mistyped command line exits with, as pb does.
@@ -56,25 +54,6 @@ func (e usageError) Error() string { return e.message.Error() }
 func (e usageError) Unwrap() error { return e.message }
 
 func usage(message string) error { return usageError{commandError(message)} }
-
-// parseFlags parses a command's flags. done means the command stops here: --help was printed, or err says what is
-// wrong with the command line.
-func parseFlags(fs *flag.FlagSet, args []string, out io.Writer) (done bool, err error) {
-	fs.SetOutput(io.Discard)
-	err = fs.Parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		printHelp(out, fs.Name(), fs)
-		return true, nil
-	}
-	if err != nil {
-		message := err.Error()
-		if name, ok := strings.CutPrefix(message, "flag provided but not defined: -"); ok {
-			message = "unknown flag --" + name
-		}
-		return true, usage(fmt.Sprintf("%s: %s; run pbh %s --help", fs.Name(), message, fs.Name()))
-	}
-	return false, nil
-}
 
 // serviceCommand reports whether systemd runs this command, so its stderr is the journal: the log that keeps the
 // structured diagnostic records. Every other command writes to the operator's terminal.

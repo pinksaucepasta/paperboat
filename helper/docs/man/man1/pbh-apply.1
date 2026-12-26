@@ -1,0 +1,103 @@
+.nh
+.TH "PBH-APPLY" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pbh-apply - Make this machine what /etc/paperboat/paperboat.env says (--check only checks)
+
+
+.SH SYNOPSIS
+\fBpbh apply [flags]\fP
+
+
+.SH DESCRIPTION
+Make this machine what the settings file /etc/paperboat/paperboat.env says: the parts named in
+PAPERBOAT_PARTS, with the settings of the server and of pbh in one file. KEY=VALUE lines with # comments, owner root,
+mode 0600; a secret is NAME=value or NAME_FILE=<path>, and containers get only its path. A name nobody knows is
+refused. The new server checks the file before anything changes; then it starts beside the serving one (see pbh update
+--help). --server-image REF rolls out a server build that is not a signed release. --check says whether the settings are good and what would change, and changes nothing.
+Needs root (it re-runs itself with sudo).
+
+
+.SH OPTIONS
+\fB--admin-image\fP=""
+	admin panel container image (default: the one this pbh release lists)
+
+.PP
+\fB--check\fP
+	check the settings and say what would change, without changing anything
+
+.PP
+\fB--console-image\fP=""
+	console container image (default: the one this pbh release lists)
+
+.PP
+\fB--edge-image\fP=""
+	edge container image (default: the one this pbh release lists)
+
+.PP
+\fB--force\fP
+	upgrade without traffic steps: the new server takes every request as soon as it is ready
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for apply
+
+.PP
+\fB--hold\fP=""
+	how long each traffic step of an upgrade lasts before the next (default 2m0s; PAPERBOAT_UPGRADE_HOLD)
+
+.PP
+\fB--no-service\fP
+	write the configuration without starting anything (isolated testing)
+
+.PP
+\fB--proxy-image\fP=""
+	Caddy container image (default: the one this pbh release lists)
+
+.PP
+\fB--relay-image\fP=""
+	relay container image (default: the one this pbh release lists)
+
+.PP
+\fB--restoring\fP
+	only start the server and see that it is ready; pbh restore uses it before it goes on with a restored database
+
+.PP
+\fB--schema-skew-ok\fP
+	a schema-skew check passed for going back to this older server on the database's newer schema
+
+.PP
+\fB--server-image\fP=""
+	server container image, NAME@sha256:DIGEST or a local image ID (default: the one this pbh release lists)
+
+.PP
+\fB--short-stop\fP
+	stop the server before the new one starts, on a machine without room for two; the old one comes back if the new one fails
+
+.PP
+\fB--state-dir\fP="/var/lib/paperboat-selfhost"
+	protected installation directory
+
+.PP
+\fB--steps\fP=""
+	the traffic steps of an upgrade, percent of new clients, such as 5,25,50; 100% always follows (default 5,25,50; PAPERBOAT_UPGRADE_STEPS)
+
+.PP
+\fB--tls\fP=""
+	acme: Let's Encrypt certificates (default); internal: the proxy's own CA, for tests
+
+.PP
+\fB--unattended\fP
+	nobody reads what this prints: show no key and no password (updates)
+
+
+.SH EXAMPLE
+.EX
+  pbh apply --check
+  pbh apply
+  pbh apply --server-image registry.example.test/paperboat/server@sha256:<digest> --hold 10m
+.EE
+
+
+.SH SEE ALSO
+\fBpbh(1)\fP

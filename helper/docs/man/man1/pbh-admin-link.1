@@ -1,0 +1,35 @@
+.nh
+.TH "PBH-ADMIN-LINK" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pbh-admin-link - Print a one-time link into the admin panel, for the first or a locked-out admin
+
+
+.SH SYNOPSIS
+\fBpbh admin link [flags]\fP
+
+
+.SH DESCRIPTION
+Print a one-time link into the admin panel: for the first admin while there is none, otherwise for an admin who is
+locked out. It works once, for one hour. Run it on the machine of the server. Needs root (it re-runs itself with sudo).
+
+
+.SH OPTIONS
+\fB--email\fP=""
+	the admin's address (default: PAPERBOAT_OPERATOR_EMAIL)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for link
+
+.PP
+\fB--reset-second-factor\fP
+	also remove the admin's second factor; they set up a new one
+
+.PP
+\fB--state-dir\fP="/var/lib/paperboat-selfhost"
+	installation state directory
+
+
+.SH SEE ALSO
+\fBpbh-admin(1)\fP

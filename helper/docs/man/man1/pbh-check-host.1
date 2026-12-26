@@ -1,0 +1,45 @@
+.nh
+.TH "PBH-CHECK-HOST" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pbh-check-host - Check that this operating system and architecture are supported
+
+
+.SH SYNOPSIS
+\fBpbh check-host [flags]\fP
+
+
+.SH DESCRIPTION
+Check that this operating system and architecture are supported, and with an install command's --api and
+join token that this machine can use the command (as root, when it is a node already). Changes nothing.
+
+
+.SH OPTIONS
+\fB--api\fP=""
+	address of the Paperboat server that made the install command
+
+.PP
+\fB--control-ca\fP=""
+	CA certificate file for a private control plane (default: public roots)
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for check-host
+
+.PP
+\fB--join-file\fP=""
+	file with the install command's join token; the installer writes it
+
+.PP
+\fB--proxy-file\fP=""
+	file with this network's internet proxy, such as http://proxy.example.com:3128; the installer writes it, and pbh keeps it in the settings file
+
+
+.SH EXAMPLE
+.EX
+  pbh check-host --api https://api.example.test --join-file /root/pb-join-token
+.EE
+
+
+.SH SEE ALSO
+\fBpbh(1)\fP

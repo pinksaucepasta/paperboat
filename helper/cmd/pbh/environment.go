@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -144,8 +143,7 @@ func useOwnEnvironment() {
 
 // lineProxy is the proxy of an install line, "" without one. The installer hands it over in a file: it may hold a password, and
 // everybody on the machine can read a command line.
-func lineProxy(fs *flag.FlagSet) (string, error) {
-	path := fs.Lookup("proxy-file").Value.String()
+func lineProxy(path string) (string, error) {
 	if path == "" {
 		return "", nil
 	}

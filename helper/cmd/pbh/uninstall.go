@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -13,36 +12,72 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/helper/docs"
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
+	"github.com/spf13/cobra"
 )
 
-func uninstall(ctx context.Context, args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("uninstall", flag.ContinueOnError)
-	removeData := fs.Bool("remove-data", false, "also delete protected identity, credentials and configuration")
-	yes := fs.Bool("yes", false, "with --remove-data: delete without asking")
-	if done, err := parseFlags(fs, args, out); done {
-		return err
+func uninstallCommandC() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "uninstall",
+		Short: "Remove the service and containers",
+		Long: `Stop the service and remove its containers, host firewall rules and the pbh
+executables. On a machine that runs the server it asks first, because uninstalling stops the server for everyone;
+--yes answers without asking, and without a terminal --yes is required. To remove only the node, take edge and
+relay out of PAPERBOAT_PARTS in /etc/paperboat/paperboat.env and run pbh apply. Protected identity,
+credentials and configuration are kept for a reinstall unless --remove-data is given, which deletes them
+permanently: it asks first on a terminal, and needs --yes without one. Remove the server in the console too
+(Network, its region, the server), or in the admin panel (Regions). Needs root (it re-runs itself with sudo).`,
+		Example: `  pbh uninstall
+  pbh uninstall --remove-data --yes`,
+		Args: noArgsUsage("unexpected uninstall arguments"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			removeData, _ := cmd.Flags().GetBool("remove-data")
+			yes, _ := cmd.Flags().GetBool("yes")
+			return uninstall(cmd.Context(), removeData, yes, cmd.OutOrStdout())
+		},
 	}
-	if fs.NArg() != 0 {
-		return usage("unexpected uninstall arguments")
-	}
-	ask := *removeData && !*yes
+	command.Flags().Bool("remove-data", false, "also delete protected identity, credentials and configuration")
+	command.Flags().Bool("yes", false, "without asking: delete the data (with --remove-data), and uninstall a server here")
+	return command
+}
+
+// serverHere reports whether this machine runs the server (or its pages, or
+// the database pbh made), so pbh uninstall stops the whole Paperboat here,
+// not only a node. Tests replace it.
+var serverHere = func() bool {
+	return containers.ServerInstalled(defaultState) || containers.PagesInstalled(defaultState) || databaseIsOurs()
+}
+
+const nodeOnlyWay = "To remove only the node, take edge and relay out of PAPERBOAT_PARTS in /etc/paperboat/paperboat.env and run pbh apply."
+
+func uninstall(ctx context.Context, removeData, yes bool, out io.Writer) error {
+	ask := removeData && !yes
+	askServer := serverHere() && !yes
 	if ask && confirmInput() == nil {
 		return usage("not a terminal: add --yes to delete the data without asking")
 	}
+	if askServer && !ask && confirmInput() == nil {
+		return usage("not a terminal: add --yes to uninstall the Paperboat server here. " + nodeOnlyWay)
+	}
 	if !isRoot() {
-		return elevate(ctx, append([]string{"uninstall"}, args...), out)
+		return elevate(ctx, invocationArgs, out)
 	}
 	if ask && !askYes(confirmInput(), out, "Delete everything Paperboat keeps on this machine (identity, keys, settings, files and the database pbh made)? This cannot be undone.") {
 		fmt.Fprintln(out, "Nothing changed.")
 		return nil
 	}
+	if askServer && !askYes(confirmInput(), out, "This machine runs your Paperboat server, not only a node. Uninstalling stops it for everyone. Continue?") {
+		fmt.Fprintln(out, nodeOnlyWay)
+		fmt.Fprintln(out, "Nothing changed.")
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, serviceCommandTimeout+45*time.Second) // the stop drains the edge
 	defer cancel()
-	return runUninstall(ctx, uninstallEnvFor(), *removeData, out)
+	return runUninstall(ctx, uninstallEnvFor(), removeData, out)
 }
 
 // isRoot, uninstallEnvFor and confirmInput are what the command line wires to the real host; tests replace them.
@@ -68,6 +103,7 @@ type uninstallEnv struct {
 	teardown            func(context.Context) error
 	removeLogs          func(context.Context, io.Writer) error
 	removeLocal         func() error
+	removeManuals       func() error
 }
 
 func defaultUninstallEnv() uninstallEnv {
@@ -89,6 +125,9 @@ func defaultUninstallEnv() uninstallEnv {
 			return err
 		},
 		removeLogs: containers.RemoveJournalSetup,
+		removeManuals: func() error {
+			return pbhdocs.Remove(manualDirectory)
+		},
 		removeLocal: func() error {
 			if _, err := containers.LoadMachine(defaultState); containers.ServerInstalled(defaultState) || databaseIsOurs() || !errors.Is(err, os.ErrNotExist) {
 				return removeMainLocal(defaultState)
@@ -162,6 +201,11 @@ func runUninstall(ctx context.Context, env uninstallEnv, removeData bool, out io
 	}
 	if err := os.Remove(env.binary); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
+	}
+	if env.removeManuals != nil {
+		if err := env.removeManuals(); err != nil {
+			return withMessage("removing pbh's manuals failed; fix the cause and rerun pbh uninstall", err)
+		}
 	}
 	if removeData {
 		if err := env.removeLocal(); err != nil {

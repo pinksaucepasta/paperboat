@@ -1,0 +1,34 @@
+.nh
+.TH "PBH-ADMIN-MACHINE" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pbh-admin-machine - Print the install command for the machine of the console, admin panel or watcher
+
+
+.SH SYNOPSIS
+\fBpbh admin machine <parts> [flags]\fP
+
+
+.SH DESCRIPTION
+Print the command that adds another machine for the console, the admin panel or the watcher, as "Add a machine" in the
+admin panel does: for when the admin panel itself goes there. It works once, for one hour. Run it on the machine of the server.
+Needs root (it re-runs itself with sudo).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for machine
+
+.PP
+\fB--state-dir\fP="/var/lib/paperboat-selfhost"
+	installation state directory
+
+
+.SH EXAMPLE
+.EX
+  pbh admin machine console,admin
+.EE
+
+
+.SH SEE ALSO
+\fBpbh-admin(1)\fP

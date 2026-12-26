@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"maps"
@@ -22,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
+	"github.com/spf13/cobra"
 )
 
 const maxLogLines = 10000
@@ -33,20 +33,6 @@ var everyPart = append(slices.Clone(containers.Components), databasePart)
 const databasePart = string(installation.Database)
 
 var partWords = strings.Join(everyPart, "|")
-
-// splitComponent takes the optional part word out of args, wherever it stands among the flags.
-func splitComponent(args []string) (component string, rest []string, err error) {
-	for _, arg := range args {
-		if !slices.Contains(everyPart, arg) {
-			rest = append(rest, arg)
-		} else if component != "" {
-			return "", nil, usage("name at most one part: " + partWords)
-		} else {
-			component = arg
-		}
-	}
-	return component, rest, nil
-}
 
 // componentContainers are the containers of the parts in dir that component names (all of them when empty), keyed by
 // the part's name. The database runs outside Docker: its container is "".
@@ -175,69 +161,124 @@ func requireContainer(ctx context.Context, component, container string) error {
 	return nil
 }
 
+func journalCommandC() *cobra.Command {
+	return &cobra.Command{
+		Use:   "journal [part]",
+		Short: "Size the host journal that keeps the logs (install runs it too)",
+		Long: `Size the host journal that keeps the containers' logs, the way pbh install and update do: logs are capped by
+size only (the oldest lines go first, with no age limit) and the journal never takes its disk below a free-space
+floor. PAPERBOAT_LOG_MAX_SIZE (default 32G) sets the cap and PAPERBOAT_LOG_KEEP_FREE (default 10G) the floor, both in
+the settings file; a value set once is kept. Logs survive every container recreate: read them with
+journalctl -t paperboat-edge (or -server, and so on). Named a part (` + partWords + `), it also prints
+that container's Docker logging as JSON; the database has no container and keeps its own log. Needs root (it re-runs
+itself with sudo).`,
+		Example: "  pbh journal edge",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 1 || len(args) == 1 && !slices.Contains(everyPart, args[0]) {
+				return usage("use pbh journal [" + partWords + "]")
+			}
+			if len(args) == 1 && args[0] == databasePart {
+				return usage("the database keeps its log in a file, not in the journal: read it with pbh logs database")
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			component := ""
+			if len(args) == 1 {
+				component = args[0]
+			}
+			return journalCommand(cmd.Context(), component, cmd.OutOrStdout())
+		},
+	}
+}
+
 // journalCommand is `pbh journal`: the log setup pbh install runs, on its own. Named a component, it prints that
 // container's Docker logging as JSON on out, and its report goes to stderr.
-func journalCommand(ctx context.Context, args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("journal", flag.ContinueOnError)
-	if done, err := parseFlags(fs, args, out); done {
-		return err
-	}
-	if fs.NArg() > 1 || fs.NArg() == 1 && !slices.Contains(everyPart, fs.Arg(0)) {
-		return usage("use pbh journal [" + partWords + "]")
-	}
-	if fs.Arg(0) == databasePart {
-		return usage("the database keeps its log in a file, not in the journal: read it with pbh logs database")
-	}
+func journalCommand(ctx context.Context, component string, out io.Writer) error {
 	if os.Geteuid() != 0 {
-		return elevated(ctx, append([]string{"journal"}, args...), out)
+		return elevatedHere(ctx, out)
 	}
 	report := out
-	if fs.NArg() == 1 {
+	if component != "" {
 		report = os.Stderr
 	}
 	journald, err := containers.SetupJournal(ctx, pbhSetting, report)
 	if err != nil {
 		return commandError("the log size setting is invalid: " + err.Error() + "; fix it in the settings file and rerun pbh journal")
 	}
-	if fs.NArg() == 1 {
-		return json.NewEncoder(out).Encode(containers.ContainerLogging(journald, fs.Arg(0)))
+	if component != "" {
+		return json.NewEncoder(out).Encode(containers.ContainerLogging(journald, component))
 	}
 	return nil
 }
 
+func logsCommandC() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "logs [part]",
+		Short: "Show the logs of the parts here, or of one (--follow, --since, --lines)",
+		Long: `Show the logs of the parts on this machine. Name one (` + partWords + `), or none
+for all of them, each line marked with its part. --lines (default 200, at most 10000) bounds what is read and --since
+(for example 10m) the containers' lines; the database's log is a file, so only --lines bounds it. --follow keeps
+streaming until interrupted. Needs root (it re-runs itself with sudo).`,
+		Example: `  pbh logs --since 1h server
+  pbh logs --follow relay`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 1 {
+				return usage("name at most one part: " + partWords)
+			}
+			if len(args) == 1 && !slices.Contains(everyPart, args[0]) {
+				return usage("unexpected logs arguments; use pbh logs [--follow] [" + partWords + "]")
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			component := ""
+			if len(args) == 1 {
+				component = args[0]
+			}
+			follow, _ := cmd.Flags().GetBool("follow")
+			since, _ := cmd.Flags().GetDuration("since")
+			lines, _ := cmd.Flags().GetInt("lines")
+			dir, _ := cmd.Flags().GetString("state-dir")
+			return logsCommand(cmd.Context(), component, logsOptions{dir: dir, follow: follow, since: since, lines: lines}, cmd.OutOrStdout())
+		},
+	}
+	command.Flags().Bool("follow", false, "keep streaming new lines until interrupted")
+	command.Flags().Duration("since", 0, "only lines newer than this, for example 10m or 2h")
+	command.Flags().Int("lines", 200, "most recent lines to show per component (at most "+strconv.Itoa(maxLogLines)+")")
+	command.Flags().String("state-dir", defaultState, "installation state directory")
+	return command
+}
+
+type logsOptions struct {
+	dir    string
+	follow bool
+	since  time.Duration
+	lines  int
+}
+
 // logsCommand is `pbh logs`: docker logs of each part's container, bounded by --lines and --since, and the end of the
 // database's log file.
-func logsCommand(ctx context.Context, args []string, out io.Writer) error {
-	component, rest, err := splitComponent(args)
-	if err != nil {
-		return err
+func logsCommand(ctx context.Context, component string, o logsOptions, out io.Writer) error {
+	follow, since, lines, dir := o.follow, o.since, o.lines, o.dir
+	if dir == "" {
+		dir = defaultState
 	}
-	fs := flag.NewFlagSet("logs", flag.ContinueOnError)
-	follow := fs.Bool("follow", false, "keep streaming new lines until interrupted")
-	since := fs.Duration("since", 0, "only lines newer than this, for example 10m or 2h")
-	lines := fs.Int("lines", 200, "most recent lines to show per component (at most "+strconv.Itoa(maxLogLines)+")")
-	dir := fs.String("state-dir", defaultState, "installation state directory")
-	if done, err := parseFlags(fs, rest, out); done {
-		return err
-	}
-	if fs.NArg() != 0 {
-		return usage("unexpected logs arguments; use pbh logs [--follow] [" + partWords + "]")
-	}
-	if *lines < 1 || *lines > maxLogLines || *since < 0 {
+	if lines < 1 || lines > maxLogLines || since < 0 {
 		return usage("--lines must be 1 to " + strconv.Itoa(maxLogLines) + " and --since must not be negative")
 	}
-	if os.Geteuid() != 0 && *dir == defaultState {
-		return elevated(ctx, append([]string{"logs"}, args...), out)
+	if os.Geteuid() != 0 && dir == defaultState {
+		return elevatedHere(ctx, out)
 	}
-	targets, err := componentContainers(*dir, component)
+	targets, err := componentContainers(dir, component)
 	if err != nil {
 		return err
 	}
-	dockerArgs := []string{"logs", "--tail", strconv.Itoa(*lines)}
-	if *since > 0 {
+	dockerArgs := []string{"logs", "--tail", strconv.Itoa(lines)}
+	if since > 0 {
 		dockerArgs = append(dockerArgs, "--since", since.String())
 	}
-	if *follow {
+	if follow {
 		dockerArgs = append(dockerArgs, "--follow")
 	}
 	for name, container := range targets {
@@ -255,8 +296,8 @@ func logsCommand(ctx context.Context, args []string, out io.Writer) error {
 		}
 		cmd := exec.CommandContext(ctx, "docker", append(append([]string{}, dockerArgs...), container)...)
 		if name == databasePart { // a plain file: --lines bounds it, --since cannot
-			tail := []string{"-n", strconv.Itoa(*lines), database.LogFile}
-			if *follow {
+			tail := []string{"-n", strconv.Itoa(lines), database.LogFile}
+			if follow {
 				tail = append([]string{"-F"}, tail...)
 			}
 			cmd = exec.CommandContext(ctx, "tail", tail...)
@@ -319,21 +360,42 @@ func (w *prefixWriter) emit(line []byte) {
 
 // restartCommand is `pbh restart`: the whole service, or one component. A stopped component container is brought
 // back by the service itself (it waits for the node to be ready again), so restart waits for that.
-func restartCommand(ctx context.Context, args []string, out io.Writer) error {
-	component, rest, err := splitComponent(args)
-	if err != nil {
-		return err
+func restartCommandC() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "restart [part]",
+		Short: "Restart the service, or only one part",
+		Long: `Restart the paperboat-selfhost service, or only one part when named (` + partWords + `);
+restart waits until a named container runs. Needs root (it re-runs itself with sudo).`,
+		Example: `  pbh restart
+  pbh restart edge`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 1 {
+				return usage("name at most one part: " + partWords)
+			}
+			if len(args) == 1 && !slices.Contains(everyPart, args[0]) {
+				return usage("unexpected restart arguments; use pbh restart [" + partWords + "]")
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			component := ""
+			if len(args) == 1 {
+				component = args[0]
+			}
+			dir, _ := cmd.Flags().GetString("state-dir")
+			return restartCommand(cmd.Context(), component, dir, cmd.OutOrStdout())
+		},
 	}
-	fs := flag.NewFlagSet("restart", flag.ContinueOnError)
-	dir := fs.String("state-dir", defaultState, "installation state directory")
-	if done, err := parseFlags(fs, rest, out); done {
-		return err
+	command.Flags().String("state-dir", defaultState, "installation state directory")
+	return command
+}
+
+func restartCommand(ctx context.Context, component, dir string, out io.Writer) error {
+	if dir == "" {
+		dir = defaultState
 	}
-	if fs.NArg() != 0 {
-		return usage("unexpected restart arguments; use pbh restart [" + partWords + "]")
-	}
-	if os.Geteuid() != 0 && *dir == defaultState {
-		return elevated(ctx, append([]string{"restart"}, args...), out)
+	if os.Geteuid() != 0 && dir == defaultState {
+		return elevatedHere(ctx, out)
 	}
 	if component == "" {
 		if _, err := exec.CommandContext(ctx, "systemctl", "restart", "paperboat-selfhost.service").Output(); err != nil {
@@ -342,7 +404,7 @@ func restartCommand(ctx context.Context, args []string, out io.Writer) error {
 		fmt.Fprintln(out, "Restarted paperboat-selfhost.service. Run pbh status to check it.")
 		return nil
 	}
-	targets, err := componentContainers(*dir, component)
+	targets, err := componentContainers(dir, component)
 	if err != nil {
 		return err
 	}

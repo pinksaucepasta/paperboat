@@ -65,14 +65,14 @@ func TestMistypedCommandLineIsAUsageError(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"logs", "--lines", "many"}, `invalid value "many" for flag -lines`},
-		{[]string{"restart", "--state-dir"}, "flag needs an argument: -state-dir"},
-		{[]string{"install", "--no-service=perhaps"}, `invalid boolean value "perhaps" for -no-service`},
+		{[]string{"logs", "--lines", "many"}, `invalid argument "many" for "--lines" flag`},
+		{[]string{"restart", "--state-dir"}, "flag needs an argument: --state-dir"},
+		{[]string{"install", "--no-service=perhaps"}, `invalid argument "perhaps" for "--no-service" flag`},
 		{[]string{"logs", "--lines", "0"}, "--lines must be 1 to"},
 		{[]string{"logs", "relay", "edge"}, "at most one part"},
 		{[]string{"uninstall", "--remove-data"}, "add --yes"},
 		{[]string{"doctor", "extra"}, "unexpected doctor arguments"},
-		{[]string{"status", "--bogus"}, "status accepts no arguments"},
+		{[]string{"status", "--bogus"}, "unknown flag --bogus"},
 		{[]string{"--bogus"}, "unknown flag --bogus; run pbh help"},
 		{[]string{"bogus"}, "unknown command; run pbh help"},
 		{nil, "pbh help lists every command"},

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -120,13 +119,13 @@ func matchStoredTrustFile(dir string, file trustFile, flagName, src, stored stri
 
 // stageInstallFiles copies the trust files given to a fresh install into the
 // state directory and points the configuration at the copies.
-func stageInstallFiles(dir string, fs *flag.FlagSet, c selfhost.Config) (selfhost.Config, error) {
+func stageInstallFiles(dir string, src flagSource, c selfhost.Config) (selfhost.Config, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return c, err
 	}
 	var err error
-	if src := fs.Lookup("control-ca").Value.String(); src != "" {
-		if c.ControlCA, err = stageTrustFile(dir, controlCAFile, src); err != nil {
+	if ca := src.flagValue("control-ca"); ca != "" {
+		if c.ControlCA, err = stageTrustFile(dir, controlCAFile, ca); err != nil {
 			return c, err
 		}
 	}

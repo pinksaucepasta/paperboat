@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/pem"
-	"flag"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -128,9 +127,6 @@ func newMainServer(t *testing.T, parts string) mainServer {
 	return mainServer{s.URL, ca}
 }
 
-func newJoinTestFlags(ca string) *flag.FlagSet {
-	fs := flag.NewFlagSet("install", flag.ContinueOnError)
-	fs.String("control-ca", ca, "")
-	fs.String("endpoint-host", "", "")
-	return fs
+func newJoinTestFlags(ca string) valuesFlags {
+	return valuesFlags{"control-ca": ca}
 }

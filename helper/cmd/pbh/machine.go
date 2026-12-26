@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -86,8 +85,16 @@ func applyMachine(ctx context.Context, in machineInstall, out io.Writer) error {
 	}
 	switch {
 	case !runsNode && !containers.ServerInstalled(in.dir):
+		if nodeInstalled(in.dir) { // the settings file no longer names the node: take it off this machine
+			if err := dropNode(ctx, in.dir, out); err != nil {
+				return err
+			}
+		}
 		return installService(ctx) // it reports and watches
 	case !runsNode:
+		if nodeInstalled(in.dir) { // the settings file no longer names the node: take it off this machine
+			return dropNode(ctx, in.dir, out)
+		}
 		return nil
 	case ready:
 		return updateNodeImages(ctx, in, out)
@@ -130,6 +137,9 @@ func applyPages(ctx context.Context, in machineInstall, m containers.Machine, re
 	}
 	switch {
 	case !in.pages.BehindEdge:
+		if nodeInstalled(in.dir) { // the settings file no longer names the node: take it off this machine
+			return dropNode(ctx, in.dir, out)
+		}
 		return nil
 	case ready:
 		return updateNodeImages(ctx, in, out)
@@ -345,11 +355,11 @@ func dropNode(ctx context.Context, dir string, out io.Writer) error {
 
 // installMachine is pbh install with the line of the admin panel's Main servers: the parts and the server's address go into the
 // settings file, then the machine joins.
-func installMachine(ctx context.Context, fs *flag.FlagSet, dir, api, code string, images containers.Images, noService bool, out io.Writer) error {
+func installMachine(ctx context.Context, src flagSource, dir, api, code string, images containers.Images, noService bool, out io.Writer) error {
 	if noService {
 		return usage("this install command needs the service: run it without --no-service")
 	}
-	ca := fs.Lookup("control-ca").Value.String()
+	ca := src.flagValue("control-ca")
 	parts, err := containers.CodeParts(ctx, api, ca, code)
 	if err != nil {
 		return joinError(err)
@@ -394,7 +404,7 @@ func installMachine(ctx context.Context, fs *flag.FlagSet, dir, api, code string
 	if err := errors.Join(file.Set(installation.PartsHere, partNames(parts)), file.Set(installation.ServerAddress, server)); err != nil {
 		return err
 	}
-	if host := fs.Lookup("endpoint-host").Value.String(); host != "" {
+	if host := src.flagValue("endpoint-host"); host != "" {
 		if err := file.Set(installation.Address, host); err != nil {
 			return err
 		}

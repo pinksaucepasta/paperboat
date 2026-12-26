@@ -1,0 +1,32 @@
+## pbh update-apply
+
+Run an update the dashboard requested (its Update button starts this)
+
+### Synopsis
+
+Run the update the dashboard requested for this node, reporting each step to it. The service starts this in
+its own systemd unit; run pbh update to update by hand.
+
+```
+pbh update-apply [flags]
+```
+
+### Examples
+
+```
+  pbh update-apply --request REQUEST --to VERSION
+```
+
+### Options
+
+```
+  -h, --help               help for update-apply
+      --request string     update request id
+      --state-dir string   installation state directory (default "/var/lib/paperboat-selfhost")
+      --to string          release version
+```
+
+### SEE ALSO
+
+* [pbh](pbh.md)	 - Install and manage your own Paperboat on this host
+

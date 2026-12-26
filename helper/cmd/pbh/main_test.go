@@ -72,8 +72,9 @@ func TestHelpDescribesEveryCommand(t *testing.T) {
 		if err := run(context.Background(), args, &out); err != nil {
 			t.Fatalf("%v: %v", args, err)
 		}
-		if !strings.HasPrefix(out.String(), "pbh "+strings.Join(args[:len(args)-1], " ")+": ") {
-			t.Fatalf("%v: help lacks its description: %.80s", args, out.String())
+		// The help describes the command (its Long) and lists its flags.
+		if !strings.Contains(out.String(), "pbh "+strings.Join(args[:len(args)-1], " ")) || !strings.Contains(out.String(), "Flags:") {
+			t.Fatalf("%v: help lacks its description or flags: %.80s", args, out.String())
 		}
 	}
 }

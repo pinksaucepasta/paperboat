@@ -1,0 +1,55 @@
+.nh
+.TH "PBH" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pbh - Install and manage your own Paperboat on this host
+
+
+.SH SYNOPSIS
+\fBpbh [flags]\fP
+
+
+.SH DESCRIPTION
+Installs and manages your own Paperboat on this host: this machine can run
+your own Paperboat (the parts in /etc/paperboat/paperboat.env), be a node of
+one, or hold its database.
+
+.PP
+Parts: server, console, admin, proxy, storage, relay, edge, database (the database when pbh runs it).
+
+.PP
+Add --debug to any command to also print its structured diagnostic records.
+pbh reports its own errors to Paperboat. Add --no-telemetry to a command to
+send it none; setup, install and restore keep that as PAPERBOAT_TELEMETRY=off
+in /etc/paperboat/paperboat.env. For the first admin, or an admin who is
+locked out, \fBpbh admin link\fR prints a one-time link into the admin panel.
+
+
+.SH OPTIONS
+\fB--debug\fP
+	also print structured diagnostic records
+
+.PP
+\fB-h\fP, \fB--help\fP
+	help for pbh
+
+.PP
+\fB--no-telemetry\fP
+	send no error reports to Paperboat
+
+.PP
+\fB-v\fP, \fB--version\fP
+	version for pbh
+
+
+.SH EXAMPLE
+.EX
+  pbh setup             ask what to set up here
+  pbh apply --check     say whether the settings are good, changing nothing
+  pbh doctor            check the parts on this machine
+  pbh logs --follow relay
+.EE
+
+
+.SH SEE ALSO
+\fBpbh-admin(1)\fP, \fBpbh-apply(1)\fP, \fBpbh-check-host(1)\fP, \fBpbh-completion(1)\fP, \fBpbh-doctor(1)\fP, \fBpbh-install(1)\fP, \fBpbh-journal(1)\fP, \fBpbh-logs(1)\fP, \fBpbh-maintenance(1)\fP, \fBpbh-restart(1)\fP, \fBpbh-restore(1)\fP, \fBpbh-serve(1)\fP, \fBpbh-setup(1)\fP, \fBpbh-status(1)\fP, \fBpbh-uninstall(1)\fP, \fBpbh-update(1)\fP, \fBpbh-update-apply(1)\fP, \fBpbh-version(1)\fP

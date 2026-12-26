@@ -1,0 +1,34 @@
+.nh
+.TH "PBH-SETUP" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pbh-setup - Ask what to set up here, or show the settings to change (also plain pbh)
+
+
+.SH SYNOPSIS
+\fBpbh setup [flags]\fP
+
+
+.SH DESCRIPTION
+Ask what this machine becomes: your own Paperboat, one restored from a backup, or a part of one. The answers go into
+/etc/paperboat/paperboat.env. Run it again to go on where you stopped, or to change a line. Needs a terminal and root (it
+re-runs itself with sudo).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for setup
+
+.PP
+\fB--proxy-file\fP=""
+	a file with the internet proxy to use (the installer passes the one of its shell)
+
+
+.SH EXAMPLE
+.EX
+  pbh setup
+.EE
+
+
+.SH SEE ALSO
+\fBpbh(1)\fP
