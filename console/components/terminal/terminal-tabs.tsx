@@ -248,9 +248,11 @@ function PaneView({
       onPointerDownCapture={(event) => {
         if (active) return
         terminals.select(pane.key)
-        // A press beside the terminal (its line, its margin) moves the keyboard too.
+        // A press beside the terminal (its line, its margin) moves the keyboard too, unless it selected text.
         const element = event.currentTarget
-        element.addEventListener("click", () => terminals.keyboardHere(), { once: true })
+        element.addEventListener("click", () => window.getSelection()?.isCollapsed && terminals.keyboardHere(), {
+          once: true,
+        })
       }}
       onFocusCapture={(event) => {
         // A terminal takes the focus as it starts; only the pane with the keyboard keeps it.
