@@ -17,3 +17,7 @@ export function fullestDisk(disks: Machine["disks"]) {
   const shares = disks.filter((disk) => disk.bytes > 0).map((disk) => disk.used_bytes / disk.bytes)
   return shares.length > 0 ? `${Math.round(Math.max(...shares) * 100)}%` : "Unknown"
 }
+
+/** "Server, console, admin panel": a capital to start with, the rest as in a sentence. */
+export const runs = (parts: Machine["parts"]) =>
+  parts.map((part, index) => (index ? partNames[part].toLowerCase() : partNames[part])).join(", ")

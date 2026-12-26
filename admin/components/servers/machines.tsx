@@ -1,12 +1,11 @@
 "use client"
 
-import { CopyText, copyShown } from "@/components/copy-button"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { CommandBlock } from "@/components/command-block"
 import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
-import { Facts, Panel } from "@/components/page"
+import { Copied, Facts, Panel } from "@/components/page"
 import { StatusDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import { Time } from "@/components/time"
@@ -16,23 +15,21 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/d
 import { Label } from "@/components/label"
 import { ApiError, operatorAction, useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
-import { fullestDisk, partNames } from "@/lib/main-servers"
+import { fullestDisk, partNames, runs } from "@/lib/main-servers"
+import { useUrlParam } from "@/lib/url-state"
 
 type Machine = Schemas["MainServer"]
 type Part = Machine["parts"][number]
 type Servers = Data<"/v1/admin/main-servers">
 type Elsewhere = Servers["elsewhere"][number]
 
-// "Server, console, admin panel": a capital to start with, the rest as in a sentence.
-const runs = (parts: Part[]) =>
-  parts.map((part, index) => (index ? partNames[part].toLowerCase() : partNames[part])).join(", ")
 const elsewhereNames = { database: "Database", storage: "File storage" }
 
 /** Every machine that runs a part of this installation, as its pbh reports it. */
 export function InstallationMachines() {
   const admin = useCan("admin")
   const servers = useApiQuery<Servers>(["main-servers"], "/v1/admin/main-servers", 30_000)
-  const [opened, setOpened] = useState<string>()
+  const [opened, setOpened] = useUrlParam("machine")
   const [adding, setAdding] = useState(false)
   // A server without reports from its machines has no such list.
   if (servers.error instanceof ApiError && servers.error.code === "not_on_this_server") return null
@@ -92,7 +89,7 @@ export function InstallationMachines() {
         />
       )}
       {servers.data && servers.data.elsewhere.length > 0 && <ElsewhereList items={servers.data.elsewhere} />}
-      {machine && <MachineDialog machine={machine} admin={admin} close={() => setOpened(undefined)} />}
+      {machine && <MachineDialog machine={machine} admin={admin} close={() => setOpened("")} />}
       {adding && <AddMachine open onOpenChange={setAdding} />}
     </Panel>
   )
@@ -147,12 +144,7 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
           single
           rows={[
             ["Runs", runs(m.parts)],
-            [
-              "Address",
-              <span key="a" className="wrap-anywhere">
-                {m.address}
-              </span>,
-            ],
+            ["Address", <Copied key="a" value={m.address} />],
             [
               "Version",
               <span key="v" className="font-mono text-code">
@@ -196,12 +188,7 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
             ],
             m.storage_folder !== undefined && [
               "Folder to back up files",
-              <CopyText
-                key="f"
-                value={m.storage_folder ?? ""}
-                title={m.storage_folder}
-                className={`font-mono text-code ${copyShown}`}
-              />,
+              <Copied key="f" value={m.storage_folder ?? ""} />,
             ],
             m.problems > 0 && ["Open problems", m.problems],
           ]}

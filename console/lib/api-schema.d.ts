@@ -14409,6 +14409,8 @@ export interface components {
             ban_reason?: string;
             /** Format: date-time */
             banned_at?: string;
+            /** @description They can open the admin panel, so they cannot be banned. */
+            operator: boolean;
         };
         OperatorTeamMember: {
             id: string;
@@ -17484,6 +17486,8 @@ export interface components {
             teams: components["schemas"]["OperatorAccountTeam"][];
             /** @description OpenAbuseReports counts unanswered reports about addresses they serve now. */
             open_abuse_reports: number;
+            /** @description They can open the admin panel, so they cannot be banned. */
+            operator: boolean;
         };
         OperatorTeamRecord: {
             id: string;

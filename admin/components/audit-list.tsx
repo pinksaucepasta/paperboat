@@ -5,7 +5,7 @@ import { CopyIcons, CopyText, copyShown, useCopy } from "@/components/copy-butto
 import { CursorTable } from "@/components/cursor-table"
 import { Name } from "@/components/data-table"
 import { machineHref, RecordLink, regionHref, teamHref, userHref } from "@/components/links"
-import { Facts } from "@/components/page"
+import { Copied, Facts } from "@/components/page"
 import { Time } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
@@ -133,11 +133,11 @@ function EventDialog({ event: e, close }: { event: AuditEvent; close: () => void
               e.machine && <RecordLink href={machineHref(e.machine.id)}>{e.machine.name}</RecordLink>,
             ],
             Boolean(e.ip) && ["IP address", e.ip],
-            Boolean(e.user_agent) && ["Browser", e.user_agent],
-            Boolean(e.request_id) && [
-              "Request ID",
-              <CopyText key="r" value={e.request_id ?? ""} title={e.request_id} className={copyShown} />,
+            Boolean(e.user_agent) && [
+              "Browser",
+              <CopyText key="b" value={e.user_agent ?? ""} title={e.user_agent} className={copyShown} />,
             ],
+            Boolean(e.request_id) && ["Request ID", <Copied key="r" value={e.request_id ?? ""} />],
           ]}
         />
         {(e.changes ?? []).length > 0 && (

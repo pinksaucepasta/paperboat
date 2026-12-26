@@ -583,6 +583,8 @@ func operatorMutationError(w http.ResponseWriter, r *http.Request, err error) bo
 		writeError(w, r, 409, limit.Code(), planLimitMessage(limit))
 	case expectedHTTPErrorOnly(err, operatoractions.ErrForbidden):
 		writeError(w, r, 403, "forbidden", "This staff role cannot perform this action.")
+	case expectedHTTPErrorOnly(err, operatoractions.ErrStaff):
+		writeError(w, r, 409, "operator_conflict", "They can open the admin panel. Shut them out under Settings, Operators first.")
 	case expectedHTTPErrorOnly(err, operatoractions.ErrInvalid):
 		writeError(w, r, 400, "invalid_request", "Use the documented fields and current target revision.")
 	case expectedHTTPErrorOnly(err, operatoractions.ErrNotFound):

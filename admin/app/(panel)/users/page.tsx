@@ -27,6 +27,8 @@ const banAction = (a: Schemas["OperatorAccount"]): RowAction[] => {
     revision: a.version,
   } as const
   if (a.status === "deleted") return []
+  // Whoever can open this panel is shut out of it before a ban; the user's page says so.
+  if (a.operator) return []
   return a.status === "suspended"
     ? [{ key: "unban", label: "Lift ban", dialog: (c) => <UnbanDialog {...c} customer={customer} /> }]
     : [

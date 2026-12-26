@@ -50,6 +50,7 @@ const versions = ["2026.12.20.1", "2026.12.20.1", "2026.12.20.1", "2026.12.11.2"
 const plans = ["", "pro-month", "", "", "pro-year", ""]
 
 const user = (i: number): S["OperatorAccount"] => ({
+  operator: false,
   id: person(i).id,
   display_name: person(i).name,
   primary_email: person(i).email,

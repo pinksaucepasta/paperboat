@@ -27,6 +27,8 @@ var (
 	ErrInvalid   = errors.New("invalid operator action")
 	ErrNotFound  = errors.New("operator action target not found")
 	ErrConflict  = errors.New("operator action conflict")
+	// ErrStaff: whoever can open the admin panel, yourself included, is taken out of it before they can be banned.
+	ErrStaff = errors.New("the account can open the admin panel")
 )
 
 type Input struct {
@@ -171,7 +173,7 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 			if err = lockSignInTx(ctx, tx, target); err != nil {
 				return err
 			}
-			if err = accountAction(ctx, tx, actorID, target, kind == "account_ban", input.Revision, &result); err != nil {
+			if err = accountAction(ctx, tx, target, kind == "account_ban", input.Revision, &result); err != nil {
 				return err
 			}
 			if kind == "account_ban" {
@@ -327,10 +329,7 @@ func operatorNoRowsOnly(err error) bool {
 // NoRowsOnly is shared with the actions an edition adds: err says there is no row, and nothing else.
 var NoRowsOnly = operatorNoRowsOnly
 
-func accountAction(ctx context.Context, tx *db.Tx, actor, target string, ban bool, revision int64, out *Result) error {
-	if ban && actor == target {
-		return ErrForbidden
-	}
+func accountAction(ctx context.Context, tx *db.Tx, target string, ban bool, revision int64, out *Result) error {
 	var status string
 	var version int64
 	if err := tx.QueryRow(ctx, `SELECT status,version FROM users WHERE id=$1 FOR UPDATE`, target).Scan(&status, &version); err != nil {
@@ -345,6 +344,13 @@ func accountAction(ctx context.Context, tx *db.Tx, actor, target string, ban boo
 	if revision != version {
 		return ErrConflict
 	}
+	if ban {
+		if staff, err := operatorauth.StaffTx(ctx, tx, target); err != nil {
+			return err
+		} else if staff {
+			return ErrStaff
+		}
+	}
 	wanted := "active"
 	if ban {
 		wanted = "suspended"
@@ -356,9 +362,6 @@ func accountAction(ctx context.Context, tx *db.Tx, actor, target string, ban boo
 		version++
 	}
 	if ban {
-		if err := operatorauth.AccountEndsTx(ctx, tx, target); err != nil {
-			return mapStaffError(err) // the last admin stays
-		}
 		if err := RevokeUserAuthority(ctx, tx, target, "account_suspended"); err != nil {
 			return err
 		}

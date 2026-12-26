@@ -44,7 +44,13 @@ function CityDialog({ server, ...control }: { server: Server } & DialogControl) 
       valid={city.trim() !== ""}
       run={(h) => onEach(server.nodes, h, "site", () => ({ site: city.trim() }))}
     >
-      <TextField label="City" value={city} onChange={setCity} maxLength={80} hint="Users see it beside the region." />
+      <TextField
+        label="City"
+        value={city}
+        onChange={setCity}
+        maxLength={80}
+        hint="The public status page shows it beside the region."
+      />
     </ActionDialog>
   )
 }
@@ -87,7 +93,7 @@ function UpdateDialog({ server, to, ...control }: { server: SelfhostServer; to: 
 }
 
 /** What an admin can do to a node: in the row's menu all of it; its panel has Update and Remove of its own. */
-export function serverActions(row: Server, inPanel = false): RowAction[] {
+export function serverActions(row: Server, statusPage: boolean, inPanel = false): RowAction[] {
   const { nodes, server, name, host } = row
   const on = onNodes(row)
   const out = on.filter((n) => n.state === "draining" || (n.state === "offline" && !n.ready))
@@ -127,12 +133,16 @@ export function serverActions(row: Server, inPanel = false): RowAction[] {
       : []),
     ...(nodes.length > 0
       ? [
-          {
-            key: "city",
-            label: "Set city",
-            icon: MapPinIcon,
-            dialog: (c: DialogControl) => <CityDialog {...c} server={row} />,
-          },
+          ...(statusPage
+            ? [
+                {
+                  key: "city",
+                  label: "City on the status page",
+                  icon: MapPinIcon,
+                  dialog: (c: DialogControl) => <CityDialog {...c} server={row} />,
+                },
+              ]
+            : []),
           {
             key: "check",
             label: "Check public address again",

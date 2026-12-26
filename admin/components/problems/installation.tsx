@@ -4,8 +4,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { ErrorBlock } from "@/components/error-block"
 import { errorToastOf } from "@/components/error-reference"
 import { OneLine } from "@/components/one-line"
-import { Panel } from "@/components/page"
+import { NeedsAttention, Panel } from "@/components/page"
 import { ActionMenu } from "@/components/row-menu"
+import { StatusDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
@@ -26,12 +27,21 @@ export function InstallationProblems() {
   const data = query.data
   return (
     <>
+      <NeedsAttention
+        items={[
+          data !== undefined &&
+            !data.mail && {
+              key: "mail",
+              title: "You get no mail about problems",
+              detail: "No mail server is set, so they show only on this page. Add one with pbh setup.",
+            },
+        ]}
+      />
       <Panel title="This installation">
         {query.isError && !data ? (
           <ErrorBlock what="the problems" error={query.error} retry={() => query.refetch()} />
         ) : (
           <>
-            {data && !data.mail && <p className="text-sm text-muted-foreground">Mail is off, so nobody is told.</p>}
             <ul className="border-t border-divider" data-installation-problems={data?.open.length}>
               {!data && (
                 <li className={row}>
@@ -42,7 +52,10 @@ export function InstallationProblems() {
                 <Open key={problem.problem_id} problem={problem} />
               ))}
               {data?.open.length === 0 && (
-                <li className={cn(row, "text-muted-foreground")}>Nothing is wrong right now.</li>
+                <li className={row}>
+                  <StatusDot online />
+                  <span className="text-muted-foreground">Nothing is wrong right now.</span>
+                </li>
               )}
             </ul>
           </>

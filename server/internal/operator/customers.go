@@ -35,6 +35,8 @@ type Account struct {
 	// BanReason (the operator's reference) and BannedAt are set while an operator's ban is running.
 	BanReason string     `json:"ban_reason,omitempty"`
 	BannedAt  *time.Time `json:"banned_at,omitempty"`
+	// Operator: they can open the admin panel, so they cannot be banned.
+	Operator bool `json:"operator"`
 }
 
 type AccountPage struct {
@@ -71,12 +73,13 @@ const accountColumns = `u.primary_email,u.display_name,u.status,u.version,` + pl
  (SELECT count(*) FROM user_machines m WHERE m.user_id=u.id AND ` + liveMachine + `),
  greatest(u.created_at,(SELECT max(CASE WHEN s.revoked_at IS NULL THEN s.updated_at ELSE s.created_at END) FROM sessions s WHERE s.user_id=u.id),
   (SELECT max(coalesce(c.last_used_at,c.created_at)) FROM cli_client_sessions c WHERE c.user_id=u.id AND c.user_machine_id IS NULL)),
- u.created_at,coalesce(b.reason,''),b.banned_at`
+ u.created_at,coalesce(b.reason,''),b.banned_at,
+ EXISTS(SELECT 1 FROM operator_accounts o WHERE o.user_id=u.id AND o.status='active')`
 const accountJoins = ` LEFT JOIN billing_workspaces w ON w.user_id=u.id
  LEFT JOIN bans b ON b.subject_kind='user' AND b.subject_id=u.id AND b.lifted_at IS NULL`
 
 func (v *Account) fields() []any {
-	return []any{&v.ID, &v.PrimaryEmail, &v.DisplayName, &v.Status, &v.Version, &v.Plan, &v.BillingState, &v.Machines, &v.LastSeenAt, &v.CreatedAt, &v.BanReason, &v.BannedAt}
+	return []any{&v.ID, &v.PrimaryEmail, &v.DisplayName, &v.Status, &v.Version, &v.Plan, &v.BillingState, &v.Machines, &v.LastSeenAt, &v.CreatedAt, &v.BanReason, &v.BannedAt, &v.Operator}
 }
 
 // stateFilter is the State filter of a customer list: without one, everybody but the deleted.
@@ -173,7 +176,7 @@ const teamJoins = ` JOIN users o ON o.id=t.owner_account LEFT JOIN billing_works
  LEFT JOIN bans b ON b.subject_kind='team' AND b.subject_id=t.team_id AND b.lifted_at IS NULL`
 
 func (v *TeamSummary) fields() []any {
-	return []any{&v.ID, &v.Name, &v.Owner.ID, &v.Owner.Name, &v.Owner.Email, &v.Generation, &v.Suspended, &v.DeletedAt, &v.Plan, &v.BillingState, &v.Seats, &v.Members, &v.Machines, &v.CreatedAt, &v.BanReason, &v.BannedAt}
+	return []any{&v.ID, &v.Name, &v.Owner.ID, &v.Owner.Name, &v.Owner.Email, &v.Generation, &v.Suspended, &v.DeletedAt, &v.Plan, &v.BillingState, &v.Seats, &v.Members, &v.Machines, &v.CreatedAt, &v.BanReason, &v.BannedAt, &v.Operator}
 }
 
 // readTeams filters: q (name, id or the owner's email contains), state (active, banned, deleted).

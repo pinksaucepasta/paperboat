@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { count, formatBytes, formatCount } from "@/lib/format"
 import { useAllPages } from "@/lib/paging"
-import { fullestDisk } from "@/lib/main-servers"
+import { fullestDisk, partNames, runs } from "@/lib/main-servers"
 import { useOpenProblems } from "@/lib/problems"
 import { cn } from "@/lib/utils"
 
@@ -65,7 +65,7 @@ function NewestProblems() {
         ))}
         {open?.length === 0 && (
           <li className={row}>
-            <LevelDot tone="ok" />
+            <StatusDot online />
             <span className="text-muted-foreground">Nothing is wrong right now.</span>
           </li>
         )}
@@ -86,6 +86,7 @@ type Part = {
   key: string
   name: string
   note?: string
+  load?: string
   state: string
   tone: "ok" | "now" | "today" | "later"
   href: string
@@ -124,35 +125,29 @@ const load = (m: MainServers["machines"][number]) =>
     .filter(Boolean)
     .join(", ")
 
-/** The server's own parts, each with the load of the machine it runs on. */
-function serviceParts(own: MainServers, server: Part, mail: Part): Part[] {
-  const on = (part: "server" | "database" | "console" | "storage", name: string): Part | undefined => {
-    const m = own.machines.find((machine) => machine.parts.includes(part))
-    if (!m) return undefined
-    const [state, tone] = m.silent
-      ? (["Not answering", "now"] as const)
-      : m.problems
-        ? (["Has a problem", "today"] as const)
-        : (["Running", "ok"] as const)
-    return { key: part, name, href: "/servers", note: load(m), state, tone }
-  }
-  const away = own.elsewhere.find((e) => e.kind === "storage")
-  const storage: Part | undefined = away
-    ? {
-        key: "storage",
-        name: "File storage",
-        href: "/servers",
-        note: away.address,
-        state: away.reachable ? "Running" : "Not answering",
-        tone: away.reachable ? "ok" : "now",
-      }
-    : on("storage", "File storage")
-  // A server that answers shows its machine's load; one that does not says so.
-  const running = on("server", "Server")
-  const first = running && server.tone === "ok" ? running : { ...server, note: running?.note ?? server.note }
-  return [first, on("database", "Database"), on("console", "Console"), storage, mail].filter(
-    (part) => part !== undefined,
-  )
+/** Each machine that runs a part of the server, with what it runs. A node's machine is in its region. */
+function machineParts(own: MainServers, server: Part): Part[] {
+  const machines = own.machines
+    .filter((m) => m.parts.some((part) => part !== "node"))
+    .map((m): Part => {
+      const [state, tone] = m.silent
+        ? (["Not answering", "now"] as const)
+        : m.parts.includes("server") && server.tone !== "ok"
+          ? (["Server not ready", "now"] as const)
+          : m.problems
+            ? (["Has a problem", "today"] as const)
+            : (["Running", "ok"] as const)
+      const href = `/servers?machine=${encodeURIComponent(m.machine_id)}`
+      return { key: m.machine_id, name: m.name, href, note: runs(m.parts), load: load(m), state, tone }
+    })
+  const away = own.elsewhere.map((e): Part => ({
+    key: e.kind,
+    name: partNames[e.kind],
+    href: "/servers",
+    note: e.address,
+    ...(e.reachable ? { state: "Running", tone: "ok" } : { state: "Not answering", tone: "now" }),
+  }))
+  return [...(own.machines.some((m) => m.parts.includes("server")) ? [] : [server]), ...machines, ...away]
 }
 
 /** The parts of the service, each with its state. */
@@ -182,7 +177,7 @@ function Service() {
   }
   const parts: Part[] | undefined =
     status.data && regions.data && mains.data
-      ? [...serviceParts(mains.data, server, mail), ...regions.data.map(regionPart)]
+      ? [...machineParts(mains.data, server), mail, ...regions.data.map(regionPart)]
       : undefined
   return (
     <Panel title="Service">
@@ -212,7 +207,14 @@ function Service() {
                   }
                 />
               </span>
-              {p.note && <span className="truncate text-xs text-muted-foreground">{p.note}</span>}
+              {[p.note, p.load].map(
+                (line) =>
+                  line && (
+                    <span key={line} className="text-xs wrap-anywhere text-muted-foreground">
+                      {line}
+                    </span>
+                  ),
+              )}
             </span>
             {/* The dot says running and off; anything else needs its word. */}
             {p.state !== "Running" && p.state !== "Off" && (

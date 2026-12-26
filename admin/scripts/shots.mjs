@@ -183,12 +183,7 @@ export const pages = [
       "selfhost-passwords-off",
       "/settings?tab=sign-in",
       async (p) => {
-        await p.getByRole("button", { name: "Change", exact: true }).nth(1).click()
-        await p
-          .getByRole("dialog")
-          .getByRole("button", { name: /^Password: / })
-          .click()
-        await p.getByRole("menuitemradio", { name: "Off", exact: true }).click()
+        await p.getByRole("switch", { name: "Sign in with a password" }).click()
         await p.getByRole("link", { name: "Show them" }).waitFor()
       },
     ],

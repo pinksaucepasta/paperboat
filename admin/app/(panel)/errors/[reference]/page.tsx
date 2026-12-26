@@ -9,7 +9,7 @@ import { Table } from "@/components/data-table"
 import { Details } from "@/components/details"
 import { ErrorBlock } from "@/components/error-block"
 import { RecordLink, userHref } from "@/components/links"
-import { Facts, Page, Panel, RecordHeader } from "@/components/page"
+import { Copied, Facts, Page, Panel, RecordHeader } from "@/components/page"
 import { ActionMenu, copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
@@ -159,7 +159,7 @@ function Occurrence({ record: r, report }: { record: Record; report?: string }) 
           Boolean(r.error_type) && ["Error type", r.error_type],
           Boolean(r.http_status) && ["Answer", r.http_status],
           Boolean(r.errno) && ["System error", r.errno],
-          Boolean(r.correlation_id) && ["Operation", r.correlation_id],
+          Boolean(r.correlation_id) && ["Operation", <Copied key="o" value={r.correlation_id ?? ""} />],
           [
             "Report",
             r.sentry_event_id && report ? (

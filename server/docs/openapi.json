@@ -12024,7 +12024,8 @@
           "billing_state",
           "machines",
           "last_seen_at",
-          "created_at"
+          "created_at",
+          "operator"
         ],
         "properties": {
           "id": {
@@ -12074,6 +12075,10 @@
           "banned_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "operator": {
+            "type": "boolean",
+            "description": "They can open the admin panel, so they cannot be banned."
           }
         }
       },
@@ -22704,7 +22709,8 @@
           "created_at",
           "email_verified",
           "teams",
-          "open_abuse_reports"
+          "open_abuse_reports",
+          "operator"
         ],
         "properties": {
           "id": {
@@ -22771,6 +22777,10 @@
           "open_abuse_reports": {
             "type": "integer",
             "description": "OpenAbuseReports counts unanswered reports about addresses they serve now."
+          },
+          "operator": {
+            "type": "boolean",
+            "description": "They can open the admin panel, so they cannot be banned."
           }
         }
       },

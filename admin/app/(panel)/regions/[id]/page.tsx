@@ -14,7 +14,7 @@ import { RemoveDialog, serverActions } from "@/components/regions/server-actions
 import { ActionMenu, copyAction, type DialogControl } from "@/components/row-menu"
 import { Button } from "@/components/button"
 import { Sheet, SheetContent } from "@/components/sheet"
-import { useCan } from "@/lib/api"
+import { useCan, useFeature } from "@/lib/api"
 import { count, formatBytes, formatCount } from "@/lib/format"
 import { orReload, useLoadWhenIdle } from "@/lib/load-later"
 import { useAllPages } from "@/lib/paging"
@@ -43,6 +43,7 @@ export default function RegionPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
   const admin = useCan("admin")
+  const statusPage = useFeature("status_page")
   const [adding, setAdding] = useState(false)
   const regions = useAllPages<Region>("/v1/admin/regions", "items", 30_000)
   const nodes = useAllPages<Node>(`/v1/admin/nodes?region=${encodeURIComponent(id)}`, "items", 10_000)
@@ -113,7 +114,7 @@ export default function RegionPage() {
                 placeholders={3}
                 rowKey={(s) => s.key}
                 empty="No nodes yet."
-                actions={admin ? (s) => serverActions(s) : undefined}
+                actions={admin ? (s) => serverActions(s, statusPage) : undefined}
                 columns={[
                   {
                     header: "Node",
@@ -245,6 +246,7 @@ function NodePanel({
   servers: NonNullable<ReturnType<typeof useSelfhostServers>["data"]>
 }) {
   const source = useSelfhost()
+  const statusPage = useFeature("status_page")
   const now = useNow()
   const [removing, setRemoving] = useState(false)
   const server = row.server!
@@ -258,7 +260,7 @@ function NodePanel({
       server={server}
       servers={servers}
       status={status}
-      actions={source.manage && <ActionMenu label="More" actions={serverActions(row, true)} />}
+      actions={source.manage && <ActionMenu label="More" actions={serverActions(row, statusPage, true)} />}
       load={<NodeLoad nodes={row.nodes} />}
       remove={
         <>

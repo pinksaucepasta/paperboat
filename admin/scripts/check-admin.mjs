@@ -1247,6 +1247,35 @@ try {
       }
     },
   )
+  await step("settings that are one choice are changed in their row, and the regions can be put in order", async () => {
+    await open("/releases")
+    await p.getByRole("switch", { name: "Update by itself" }).click()
+    await main()
+      .getByRole("button", { name: /^Day: / })
+      .waitFor({ state: "attached" })
+      .catch(() => {})
+    expect(sentLast().path === "/v1/admin/updates/settings" && sentLast().body.automatic === true, "not saved")
+    await main()
+      .getByRole("button", { name: /^Move .* down$/ })
+      .first()
+      .click()
+    await p.waitForTimeout(300)
+    expect(sentLast().body.region_order?.length > 1, JSON.stringify(sentLast()))
+    await open("/settings?tab=sign-in")
+    await p.getByRole("switch", { name: "Sign in with a password" }).click()
+    await dialog().getByText("could not sign in any more").waitFor()
+  })
+  await step("a new announcement keeps its dialog when the place changes", async () => {
+    await open("/announcements")
+    await p.getByRole("button", { name: "New announcement" }).click()
+    const box = await dialog().elementHandle()
+    await dialog()
+      .getByRole("button", { name: /^Where: / })
+      .click()
+    expect((await p.getByRole("menuitemradio", { name: "By mail" }).count()) === 0, "mail is offered")
+    await p.getByRole("menuitemradio", { name: "Above every page" }).click()
+    expect(await box.evaluate((el) => el.isConnected), "the dialog was replaced")
+  })
   await step("a server without billing never speaks of plans", async () => {
     const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/]
     const found = []

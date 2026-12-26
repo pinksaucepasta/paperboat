@@ -11,6 +11,7 @@ import { LevelDot } from "@/components/problems/level-dot"
 import { IncidentDialog } from "@/components/problems/status-page"
 import { StuckWork } from "@/components/problems/stuck-work"
 import { ActionMenu } from "@/components/row-menu"
+import { StatusDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -65,7 +66,12 @@ export function OpenProblems() {
           {data?.open.map((p) => (
             <Open key={p.seq} p={p} tell={() => setTelling(p)} />
           ))}
-          {data?.open.length === 0 && <li className={cn(row, "text-muted-foreground")}>Nothing is wrong right now.</li>}
+          {data?.open.length === 0 && (
+            <li className={row}>
+              <StatusDot online />
+              <span className="text-muted-foreground">Nothing is wrong right now.</span>
+            </li>
+          )}
         </ul>
       </Panel>
       <StuckWork />

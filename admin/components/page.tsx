@@ -1,4 +1,5 @@
 import { CommandSearch } from "@/components/command-search"
+import { CopyText, copyShown } from "@/components/copy-button"
 import { Detail } from "@/components/detail"
 import { Crumb, CrumbLink, HeaderBar } from "@/components/header-bar"
 import { PageMain, PageTitle } from "@/components/page-main"
@@ -143,6 +144,11 @@ export function Panel({
     </section>
   )
 }
+
+/** An ID, a code or a path among the facts: one line, whole on hover, copied with a click. */
+export const Copied = ({ value }: { value: string }) => (
+  <CopyText value={value} title={value} className={`font-mono text-code ${copyShown}`} />
+)
 
 export type Fact = [label: string, value: React.ReactNode] | false | undefined | null
 
