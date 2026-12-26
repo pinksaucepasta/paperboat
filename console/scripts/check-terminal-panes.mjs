@@ -759,49 +759,66 @@ async function interrupts() {
       await page.evaluate(() => window.getSelection().removeAllRanges())
     }
   })
-  /** Selects in the terminal, then: Ctrl+C copies once, and the next one interrupts. */
-  const copiesOnce = async (id) => {
-    expect((await selected()) !== "", "the mouse selected nothing")
-    const got = await press("Control+c")
-    expect(got === "{}", { sent: got })
-    expect((await clipboard()).trim(), "nothing was copied")
-    expect((await selected()) === "", `still selected: ${await selected()}`)
-    const next = await press("Control+c")
-    expect(next === only(id, "\x03"), { next })
-  }
-  await step("text dragged over in a terminal is copied by Ctrl+C; the next one interrupts", async () => {
-    await click(left.id)
-    await emptyClipboard()
-    const box = await host(left.id).locator(".term-row").first().boundingBox()
-    await page.mouse.move(box.x + 2, box.y + box.height / 2)
+  /** The first row of a pane's screen, which the stub wrote: "ready <terminal>". */
+  const row = (id) => host(id).locator(".term-row", { hasText: `ready ${id}` })
+  const dragOver = async (id) => {
+    const box = await row(id).boundingBox()
+    await page.mouse.move(box.x + 1, box.y + box.height / 2)
     await page.mouse.down()
     await page.mouse.move(box.x + 90, box.y + box.height / 2, { steps: 10 })
     await page.mouse.up()
     await settle(page)
-    await copiesOnce(left.id)
-  })
-  await step("a double-clicked word is copied by Ctrl+C; the next one interrupts", async () => {
+  }
+  const doubleClick = async (id) => {
+    await row(id).dblclick({ position: { x: 20, y: 5 } })
+    await settle(page)
+  }
+  /** With text selected in the terminal: Ctrl+C copies it once, and the next one interrupts. */
+  const copiesOnce = async (id, copied) => {
+    expect((await selected()).startsWith("ready"), `the mouse selected ${JSON.stringify(await selected())}`)
+    const got = await press("Control+c")
+    expect(got === "{}", { sent: got })
+    expect(copied.test(await clipboard()), `copied ${JSON.stringify(await clipboard())}`)
+    expect((await selected()) === "", `still selected: ${await selected()}`)
+    const next = await press("Control+c")
+    expect(next === only(id, "\x03"), { next })
+  }
+  await step("text dragged over in a pane without the keyboard stays selected; Ctrl+C copies it once", async () => {
     await click(right.id)
     await emptyClipboard()
-    await host(right.id)
-      .locator(".term-row")
-      .first()
-      .dblclick({ position: { x: 20, y: 5 } })
-    await settle(page)
-    await copiesOnce(right.id)
+    await dragOver(left.id)
+    expect((await active(page)).id === left.id, await panes(page))
+    await copiesOnce(left.id, /^ready/)
+  })
+  await step("a double-clicked word stays selected; Ctrl+C copies it once", async () => {
+    await click(right.id)
+    await emptyClipboard()
+    await doubleClick(right.id)
+    await copiesOnce(right.id, /^ready$/)
   })
   await step("Ctrl+Shift+C copies and never reaches the shell", async () => {
     await click(left.id)
     expect((await press("Control+Shift+C")) === "{}", "sent with nothing selected")
     await emptyClipboard()
-    await host(left.id)
-      .locator(".term-row")
-      .first()
-      .dblclick({ position: { x: 20, y: 5 } })
-    await settle(page)
-    expect((await selected()) !== "", "the mouse selected nothing")
+    await doubleClick(left.id)
     expect((await press("Control+Shift+C")) === "{}", "sent with a word selected")
-    expect((await clipboard()).trim(), "nothing was copied")
+    expect((await clipboard()) === "ready", `copied ${JSON.stringify(await clipboard())}`)
+  })
+  await step("with text selected, typing and pasting still reach the shell", async () => {
+    await click(left.id)
+    expect((await selected()) === "", "a click left the text selected")
+    await page.evaluate(() => navigator.clipboard.writeText("pasted"))
+    for (const [keys, sent] of [
+      ["x", "x"],
+      ["Enter", "\r"],
+      ["Control+v", "pasted"],
+    ]) {
+      await dragOver(left.id)
+      expect((await selected()).startsWith("ready"), `before ${keys}: ${JSON.stringify(await selected())}`)
+      const got = await press(keys)
+      expect(got === only(left.id, sent), { keys, got })
+      expect((await selected()) === "", `still selected after ${keys}`)
+    }
   })
   await step("with both panes flooded, Ctrl+C reaches the pane with the keyboard and no other", async () => {
     await click(left.id)
@@ -852,6 +869,7 @@ async function interrupts() {
     ]) {
       await word.dblclick({ position: { x: 20, y: 5 } })
       await settle(mac.page)
+      expect((await mac.page.evaluate(() => window.getSelection().toString())) === "ready", "no word is selected")
       const from = await mark(mac.page)
       await mac.page.keyboard.press(keys)
       await settle(mac.page)
