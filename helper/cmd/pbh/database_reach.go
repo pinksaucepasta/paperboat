@@ -115,7 +115,7 @@ func reachDatabase(ctx context.Context, value string, check bool, place func(nam
 	}
 	if check {
 		if err := checkExisting(ctx, connection); err != nil {
-			return "", withMessage("the database cannot be used: "+err.Error(), err)
+			return "", commandError("the database cannot be used: " + err.Error())
 		}
 	}
 	return placeCertificates(connection, place)

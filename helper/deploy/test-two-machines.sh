@@ -153,7 +153,7 @@ part back
 
 uninstalled() {
 step "uninstall leaves nothing on the second machine"
-there "$lib/pbh" uninstall --remove-data --yes >"$work/gone" && grep -q "Main servers" "$work/gone" || fail "it does not say where to remove the machine"
+there "$lib/pbh" uninstall --remove-data --yes >"$work/gone" && grep -q "Servers, this machine" "$work/gone" || fail "it does not say where to remove the machine"
 [ -z "$(there docker ps -aq)$(there docker volume ls -q)" ] || fail "containers or volumes are still there"
 there test ! -e "$state" || fail "$state is still there"
 }
