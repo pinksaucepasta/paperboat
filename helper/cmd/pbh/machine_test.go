@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"io"
@@ -282,7 +283,7 @@ func TestValidateNodePlaceSettingsAndFixedNotice(t *testing.T) {
 		}
 	}
 
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "state")
 	m := &containers.Machine{Node: &containers.NodeSetup{Region: "mumbai", EndpointHost: "mumbai-1.example.test"}}
 	if got := nodePlaceFixedNotice(dir, m, "mumbai", "mumbai-2"); got != "" {
 		t.Fatalf("notice before node is ready: %q", got)
@@ -290,6 +291,25 @@ func TestValidateNodePlaceSettingsAndFixedNotice(t *testing.T) {
 	if err := selfhost.Initialize(dir, selfhost.Config{Name: "203.0.113.7", EndpointHost: "mumbai-1.example.test", Listen: "127.0.0.1:7277",
 		TunnelDomain: "tunnel.example.test", RuntimeDomain: "runtime.example.test",
 		Components: []selfhost.Component{{Capability: "relay", TCPPort: 31445, QUICPort: 31446, Region: "mumbai", FailureDomain: "203.0.113.7"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := nodePlaceFixedNotice(dir, m, "mumbai", "mumbai-2"); got != "" {
+		t.Fatalf("notice before runtime is ready: %q", got)
+	}
+	statePath := filepath.Join(dir, "selfhost.json")
+	raw, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state map[string]any
+	if err := json.Unmarshal(raw, &state); err != nil {
+		t.Fatal(err)
+	}
+	state["runtime_ready"] = true
+	if raw, err = json.Marshal(state); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statePath, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if got := nodePlaceFixedNotice(dir, m, "mumbai", "mumbai-1"); got != "" {
