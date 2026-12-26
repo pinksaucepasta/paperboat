@@ -398,6 +398,7 @@ github.com/pinksaucepasta/paperboat/shared/client/discovery
 github.com/pinksaucepasta/paperboat/shared/client/session
 github.com/pinksaucepasta/paperboat/shared/client/state
 github.com/pinksaucepasta/paperboat/shared/clientcaps
+github.com/pinksaucepasta/paperboat/shared/clientreport
 github.com/pinksaucepasta/paperboat/shared/clientupdate
 github.com/pinksaucepasta/paperboat/shared/cliusage
 github.com/pinksaucepasta/paperboat/shared/clockleeway

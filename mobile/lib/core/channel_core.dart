@@ -83,6 +83,21 @@ class ChannelCore implements Core {
   @override
   Future<void> setErrorReports(bool on) => _call('reporting.set', {'on': on});
 
+  @override
+  Future<void> reportError({
+    required String type,
+    String? file,
+    String? function,
+    int? line,
+    String? reference,
+  }) => _call('reporting.event', {
+    'type': type,
+    'file': ?file,
+    'function': ?function,
+    'line': ?line,
+    'reference': ?reference,
+  });
+
   /// What the device keeps so the app opens on it before the network answers: the machine list and the first page of
   /// each list, as the core's own JSON, under `cache.` keys. [forgetCached] counts, so a reply that was on its way
   /// when it ran (a sign-out, a switch) is not kept.

@@ -15,13 +15,24 @@ export const errorWords = (code: string) => {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
+const programs: Record<string, string> = {
+  "paperboat-server": "the server",
+  "paperboat-cli": "pb",
+  "paperboat-daemon": "pb’s background service",
+  "paperboat-mobile": "the app",
+}
+
+/** What was being done, and in which program. */
+export const errorWhile = (r: { operation: string; component: string }) =>
+  `${errorWords(r.operation)}, in ${programs[r.component] ?? r.component}`
+
 /** The columns of a list of errors; `owned` leaves out who was shown them, on their own page. */
 export const errorColumns = (owned?: boolean): Column<Shown>[] => [
   { header: "Error", cell: (r) => <Name href={errorHref(r.support_reference)} title={errorWords(r.code)} /> },
   {
     header: "While",
     className: "hidden w-52 xl:table-cell",
-    cell: (r) => `${errorWords(r.operation)}, in ${r.component}`,
+    cell: errorWhile,
   },
   ...(owned
     ? []

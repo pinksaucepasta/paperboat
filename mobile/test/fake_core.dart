@@ -366,6 +366,16 @@ class FakeCore implements Core {
   }
 
   @override
+  Future<void> reportError({
+    required String type,
+    String? file,
+    String? function,
+    int? line,
+    String? reference,
+  }) async =>
+      calls.add('reporting.event $type $file $function $line $reference');
+
+  @override
   Future<void> setForeground(bool foreground) async =>
       calls.add('app.foreground $foreground');
 

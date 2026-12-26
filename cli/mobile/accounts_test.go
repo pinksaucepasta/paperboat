@@ -5,6 +5,7 @@ package mobile
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -309,7 +310,7 @@ func allowReports(t *testing.T) {
 }
 
 // Reports, and the crash the last run left, went to us before any sign-in and from a phone with one account on our
-// server and one elsewhere. They go only while every account signed in is on the build's own server.
+// server and one elsewhere. They go to us only while every account signed in is on the build's own server.
 func TestReportsOnlyWhileEveryAccountIsOnTheBuildsServer(t *testing.T) {
 	const own, other = "https://api.example.test", "https://pb.example.test"
 	crash := "panic: x\n\ngoroutine 9 [running]:\ngithub.com/pinksaucepasta/paperboat/cli/mobile.(*Core).boom(0x1)\n\t/src/cli/mobile/core.go:12 +0x1\n"
@@ -319,12 +320,13 @@ func TestReportsOnlyWhileEveryAccountIsOnTheBuildsServer(t *testing.T) {
 		chosen     string   // the server chosen on the sign-in screen
 		unreadable bool
 		allowed    bool
+		toServer   bool // reported to the account's own server, never to us
 	}{
 		{name: "not signed in"},
 		{name: "own server", accounts: []string{own}, allowed: true},
 		{name: "two accounts on the own server", accounts: []string{own, own}, allowed: true},
-		{name: "other server", accounts: []string{other}},
-		{name: "own and other", accounts: []string{own, other}},
+		{name: "other server", accounts: []string{other}, toServer: true},
+		{name: "own and other", accounts: []string{own, other}, toServer: true},
 		{name: "other and own", accounts: []string{other, own}},
 		{name: "own, and a slot that cannot be read", accounts: []string{own}, unreadable: true},
 		{name: "signing in to another server", chosen: other},
@@ -333,7 +335,7 @@ func TestReportsOnlyWhileEveryAccountIsOnTheBuildsServer(t *testing.T) {
 			sent := &sentEvents{}
 			defer errorreport.Install(errorreport.NewReporterOn(sent))()
 			t.Setenv("PB_TELEMETRY", "off")
-			t.Cleanup(func() { reportsAllowed.Store(false) })
+			t.Cleanup(resetReports)
 			// Not t.TempDir: Close does not wait for a session's last background write, which may land during the cleanup.
 			dir, err := os.MkdirTemp("", "reports")
 			if err != nil {
@@ -379,8 +381,11 @@ func TestReportsOnlyWhileEveryAccountIsOnTheBuildsServer(t *testing.T) {
 			if tc.allowed {
 				want = 2 // the crash and the failure
 			}
-			if c.ReportsAllowed() != tc.allowed || reported != tc.allowed || events != want || call(t, c, "core.state", "{}")["reportsAllowed"] != tc.allowed {
+			if c.ReportsAllowed() != tc.allowed || reported != (tc.allowed || tc.toServer) || events != want {
 				t.Fatalf("allowed %t, reported %t, %d events; want %t and %d", c.ReportsAllowed(), reported, events, tc.allowed, want)
+			}
+			if state := call(t, c, "core.state", "{}"); state["reportsAllowed"] != tc.allowed || state["reportsToServer"] != tc.toServer {
+				t.Fatalf("core.state = %v", state)
 			}
 			if left, err := os.ReadFile(path); err != nil || len(left) != 0 {
 				t.Fatalf("the crash file still holds %q, %v", left, err)
@@ -401,6 +406,85 @@ func TestReportsOnlyWhileEveryAccountIsOnTheBuildsServer(t *testing.T) {
 				t.Fatalf("after a sign-out allowed = %t, want %t", c.ReportsAllowed(), still)
 			}
 		})
+	}
+}
+
+func resetReports() {
+	reportsOff.Store(false)
+	reportsAllowed.Store(false)
+	reportsServer.Store(nil)
+	errorreport.UseServer("")
+}
+
+// roundTrip is a server that answers in the test's own process.
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// The app with a server of the person's own sent no error reports. The core's and the app's go to that server, signed
+// with the account's sign-in there and never to us, until the person turns them off.
+func TestReportsGoToTheAccountsOwnServer(t *testing.T) {
+	const server = "https://api.boat.example.test"
+	sent := &sentEvents{}
+	defer errorreport.Install(errorreport.NewReporterOn(sent))()
+	t.Setenv("PB_TELEMETRY", "off")
+	t.Cleanup(resetReports)
+	p := &apiPlatform{eventPlatform: eventPlatform{events: make(chan map[string]any, 1024)}, secrets: map[string]string{}}
+	c, err := New(t.TempDir(), "https://api.example.test", "Test device", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	reports := make(chan string, 16)
+	c.reportsVia = roundTrip(func(r *http.Request) (*http.Response, error) {
+		answer := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Request: r, Body: io.NopCloser(strings.NewReader(`{"data":{"features":["client_reports"]}}`))}
+		if r.Method == http.MethodPost {
+			body, _ := io.ReadAll(r.Body)
+			reports <- r.URL.String() + " " + r.Header.Get("Authorization") + " " + string(body)
+			answer.StatusCode = http.StatusNoContent
+		}
+		return answer, nil
+	})
+	c.issuer, c.customServer = server, true
+	signInSlot(t, c, "acct_me")
+	c.decideReports()
+	next := func(words ...string) {
+		t.Helper()
+		select {
+		case got := <-reports:
+			for _, word := range append(words, server+"/v1/error-reports Bearer a-acct_me ", `"component":"paperboat-mobile"`) {
+				if !strings.Contains(got, word) {
+					t.Fatalf("report %q has no %q", got, word)
+				}
+			}
+			if strings.Contains(got, "secret") {
+				t.Fatalf("the report holds the error's text: %q", got)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the account's server got no report")
+		}
+	}
+	if _, reported := c.report("inbox", errors.New("secret.txt is broken")); !reported {
+		t.Fatal("the core's failure was not reported")
+	}
+	next()
+	appError := `{"type":"StateError","file":"lib/ui/files_screen.dart","function":"FilesScreen.build","line":12}`
+	call(t, c, "reporting.event", appError)
+	next(`"error_type":"StateError"`, `"source_file":"lib/ui/files_screen.dart"`, `"source_line":12`)
+	call(t, c, "reporting.set", `{"on":false}`)
+	call(t, c, "reporting.event", appError)
+	if _, reported := c.report("terminal", errors.New("broken")); reported {
+		t.Fatal("turned off, a failure was reported")
+	}
+	select {
+	case got := <-reports:
+		t.Fatalf("turned off, %q was sent", got)
+	case <-time.After(200 * time.Millisecond):
+	}
+	sent.mu.Lock()
+	defer sent.mu.Unlock()
+	if len(sent.events) != 0 {
+		t.Fatalf("%d events came to us from an account on another server", len(sent.events))
 	}
 }
 

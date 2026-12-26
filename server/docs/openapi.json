@@ -19649,6 +19649,7 @@
                 "analytics",
                 "audit_streams",
                 "billing",
+                "client_reports",
                 "error_tracker",
                 "github",
                 "github_token",
@@ -39713,6 +39714,133 @@
             "$ref": "#/components/responses/Error"
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/error-reports": {
+      "post": {
+        "summary": "Take one error report of pb or the app on a self-hosted server",
+        "description": "Only a server with client_reports among its features has it. A paired machine signs with its machine identity and proof instead of a bearer token. The report holds fixed words only; one outside them is refused.",
+        "operationId": "post_v1_error_report",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "diagnostics:upload"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "support_reference",
+                  "component",
+                  "release",
+                  "operation",
+                  "stage",
+                  "code",
+                  "cause",
+                  "error_type"
+                ],
+                "properties": {
+                  "support_reference": {
+                    "type": "string",
+                    "pattern": "^support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "component": {
+                    "type": "string",
+                    "enum": [
+                      "paperboat-cli",
+                      "paperboat-daemon",
+                      "paperboat-mobile"
+                    ]
+                  },
+                  "release": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._+:-]{1,128}$"
+                  },
+                  "operation": {
+                    "type": "string",
+                    "description": "One of the fixed operations of shared/clientreport, as are stage, code and cause."
+                  },
+                  "stage": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "cause": {
+                    "type": "string"
+                  },
+                  "error_type": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_]{1,64}$"
+                  },
+                  "error_chain": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_]{1,64}$"
+                    }
+                  },
+                  "errno": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                  },
+                  "http_status": {
+                    "type": "integer",
+                    "minimum": 400,
+                    "maximum": 599
+                  },
+                  "source_file": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_./-]*$",
+                    "description": "A source file of the program, never a path on the device."
+                  },
+                  "source_function": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_.]*$"
+                  },
+                  "source_line": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The report was taken."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
             "$ref": "#/components/responses/Error"
           },
           "503": {

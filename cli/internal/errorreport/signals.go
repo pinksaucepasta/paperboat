@@ -3,6 +3,7 @@ package errorreport
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/clientreport"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/redact"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
@@ -38,25 +39,8 @@ func Current() *Reporter { return process.Load() }
 func safeComponent(s string) bool {
 	return s == "paperboat-cli" || s == "paperboat-daemon" || s == "pb" || s == "paperboatd" || s == "paperboat-mobile"
 }
-func Component(s string) string {
-	if s == "paperboatd" || s == "paperboat-daemon" {
-		return "paperboat-daemon"
-	}
-	if s == "paperboat-mobile" {
-		return s
-	}
-	return "paperboat-cli"
-}
-func Operation(s string) string {
-	switch s {
-	case "bandwidth", "relay_latency", "peer_stream", "peer_probe", "machine_pairing", "tunnel_observation", "private_authorization", "tunnel_attachment", "runtime_observation", "authorization_keys", "browser_authorization", "revocation_refresh", "peer_network", "recording", "accessor_discovery", "helper_enrollment", "config_sync", "identity_renewal", "machine_control", "peer_identity", "environment_enrollment", "tunnel_enrollment", "connector_admission", "tunnel_bootstrap", "inspector_authorization", "component_start", "component_shutdown", "component_rollback", "route_transition", "exec", "sftp", "rsync", "environments", "team", "desktop", "ping", "relay", "auth", "inbox", "session", "sessions", "machine", "pair", "setup", "uninstall", "install", "send", "share", "transfer", "wait", "bugreport", "resolve", "tag", "approve", "service", "edge", "route", "origin", "dns", "certificate", "access", "login", "logout", "project", "workspace", "connect", "terminal", "ssh", "scp", "serve", "tunnel", "env", "vault", "config", "sync", "update", "doctor", "status", "version", "help", "daemon", "control_request", "runtime_lifecycle", "diagnostic", "whois":
-		return s
-	}
-	if strings.HasPrefix(s, "__runtime-") || s == "__host" || s == "__sessions" || s == "__userdir" {
-		return "daemon"
-	}
-	return "command"
-}
+func Component(s string) string { return clientreport.Component(s) }
+func Operation(s string) string { return clientreport.Operation(s) }
 func Outcome(s string) string {
 	switch s {
 	case "success", "failed", "rejected", "canceled", "state_change":
@@ -626,13 +610,7 @@ func safeSpanStatus(value any) sentry.SpanStatus {
 	}
 	return sentry.SpanStatusUndefined
 }
-func lifecycleCode(code string) string {
-	switch code {
-	case "ready", "stopped", "recovered", "approval_pending", "identity_renewed", "start_failed", "start_canceled", "start_deadline", "shutdown_failed", "shutdown_canceled", "shutdown_deadline", "rollback_failed", "rollback_canceled", "rollback_deadline", "route_state", "route_stale":
-		return code
-	}
-	return "lifecycle_state"
-}
+func lifecycleCode(code string) string { return clientreport.LifecycleCode(code) }
 func (r *Reporter) Lifecycle(ctx context.Context, dimension, name, code, outcome string) {
 	ctx = context.WithValue(ctx, lifecycleDimensionKey{}, lifecycleDimension(dimension))
 	operation := Operation(name)

@@ -175,6 +175,8 @@
   "diagnostic_upload_account_per_hour": 20,
   "diagnostic_upload_machine_bytes_per_day": 104857600,
   "diagnostic_upload_account_bytes_per_day": 1073741824,
+  "client_report_machine_per_hour": 30,
+  "client_report_account_per_hour": 120,
   "peer_network_config_max_inflight": 64,
   "abuse_reports_per_minute": 5,
   "abuse_reports_burst": 10,

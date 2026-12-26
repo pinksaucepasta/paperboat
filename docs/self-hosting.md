@@ -299,8 +299,12 @@ PAPERBOAT_SENTRY_API_TOKEN_FILE=/etc/paperboat/tracker-token
 
 Without these four the Errors page shows only what Paperboat itself recorded.
 
-`pb` and the Paperboat app send no error reports to us either when they are used with your server. Someone who wants to help
-us can turn them on for a computer with `pb config set telemetry on`, or in the app's settings.
+`pb` and the Paperboat app send their error reports to your server, never to us. You find them in the admin panel under Errors,
+with the program, its version and the person whose computer or phone it was; no tracker is needed. With `PAPERBOAT_SENTRY_DSN`
+set on the server they go to your tracker too. A report says what failed and where in the program. It holds no error text, no
+names, addresses, files or terminal text, and it is kept for seven days. The first ones are sent once the person has signed in or
+the computer is paired. To turn them off, run `pb config set telemetry off` on a computer, or turn off Send error reports in the
+app's settings. A computer that uses both your server and ours sends its reports nowhere when it cannot tell which one they are about.
 
 `pbh` itself is different: it reports its own errors to us, from installing and setup to updates and crashes. A report holds
 what failed and where in `pbh`, its version, and a random number for the machine that means nothing elsewhere. It holds no host
