@@ -302,6 +302,13 @@ func (s *Service) nodeNameFree(ctx context.Context, tx *sql.Tx, scope Scope, id 
 		return err
 	}
 	err := s.hostFree(ctx, tx, s.Names.NodeName(id), []byte{})
+	if err == nil {
+		var taken bool
+		taken, err = s.machineSlugTaken(ctx, tx, id)
+		if err == nil && taken {
+			err = errMachineName
+		}
+	}
 	if errors.Is(err, errMachineName) {
 		err = &regionError{message: fmt.Sprintf("Another node still has the address %s. Choose another node ID.", s.Names.NodeName(id)), base: ErrServerExists}
 	}

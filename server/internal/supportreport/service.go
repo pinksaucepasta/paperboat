@@ -10,7 +10,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -851,7 +850,7 @@ func cleanStack(stack *sentry.Stacktrace) *sentry.Stacktrace {
 		if line < 1 || line > 1_000_000 {
 			line = 0
 		}
-		out.Frames = append(out.Frames, sentry.Frame{Function: reporting.SafeSourceFunction(f.Function), Module: reporting.SafeSourceFunction(f.Module), Filename: safeSourceFile(frameFilename(f)), Lineno: line, InApp: f.InApp})
+		out.Frames = append(out.Frames, sentry.Frame{Function: reporting.SafeSourceFunction(f.Function), Module: reporting.SafeSourceFunction(f.Module), Filename: frameFilename(f), Lineno: line, InApp: f.InApp})
 	}
 	return out
 }
@@ -863,7 +862,7 @@ func sanitize(e *sentry.Event) *sentry.Event {
 	if ref := e.Tags["correlation_id"]; ref != "" && serverdiagnostics.NormalizeRequestID(ref) == "" {
 		return nil
 	}
-	if file := e.Tags["source_file"]; file != "" && safeSourceFile(file) != file {
+	if file := e.Tags["source_file"]; file != "" && !reporting.ValidSourceFile(file) {
 		return nil
 	}
 	if function := e.Tags["source_function"]; function != "" && reporting.SafeSourceFunction(function) != function {
@@ -990,7 +989,7 @@ func sourceLocation(stack *sentry.Stacktrace) (string, string, int) {
 		if sourceWrapper(function) {
 			continue
 		}
-		return safeSourceFile(frameFilename(f)), reporting.SafeSourceFunction(f.Function), safeSourceLine(f.Lineno)
+		return frameFilename(f), reporting.SafeSourceFunction(f.Function), safeSourceLine(f.Lineno)
 	}
 	return "", "", 0
 }
@@ -1013,14 +1012,10 @@ func safeSourceLine(line int) int {
 }
 
 func frameFilename(frame sentry.Frame) string {
-	path := frame.Filename
-	if path == "" {
-		path = frame.AbsPath
+	if frame.AbsPath != "" && (frame.Filename == "" || !strings.ContainsAny(frame.Filename, `/\`) && strings.ContainsAny(frame.AbsPath, `/\`)) {
+		return reporting.SafeSourceFile(frame.AbsPath)
 	}
-	if path == "" {
-		return ""
-	}
-	return filepath.Base(path)
+	return reporting.SafeSourceFile(frame.Filename)
 }
 
 func (s *Service) close(ctx context.Context) {

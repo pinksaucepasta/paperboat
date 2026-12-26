@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { count, formatBytes, formatCount } from "@/lib/format"
 import { useAllPages } from "@/lib/paging"
-import { fullestDisk, partNames, runs } from "@/lib/main-servers"
+import { serviceParts, type ServicePart } from "@/lib/main-servers"
 import { useOpenProblems } from "@/lib/problems"
 import { cn } from "@/lib/utils"
 
@@ -84,15 +84,7 @@ function NewestProblems() {
   )
 }
 
-type Part = {
-  key: string
-  name: string
-  note?: string
-  load?: string
-  state: string
-  tone: "ok" | "now" | "today" | "later"
-  href: string
-}
+type Part = ServicePart
 
 const regionPart = (r: Schemas["OperatorRegion"]): Part => ({
   key: r.id,
@@ -114,43 +106,6 @@ const regionPart = (r: Schemas["OperatorRegion"]): Part => ({
 })
 
 type MainServers = Data<"/v1/admin/main-servers">
-
-/** "Processor 9%, memory 55%, disk 41%", as far as the machine reports them. */
-const load = (m: MainServers["machines"][number]) =>
-  [
-    m.cpu_percent !== undefined && `Processor ${Math.round(m.cpu_percent)}%`,
-    m.memory_bytes &&
-      m.memory_used_bytes !== undefined &&
-      `memory ${Math.round((m.memory_used_bytes / m.memory_bytes) * 100)}%`,
-    m.disks.length > 0 && `disk ${fullestDisk(m.disks)}`,
-  ]
-    .filter(Boolean)
-    .join(", ")
-
-/** Each machine that runs a part of the server, with what it runs. A node's machine is in its region. */
-function machineParts(own: MainServers, server: Part): Part[] {
-  const machines = own.machines
-    .filter((m) => m.parts.some((part) => part !== "node"))
-    .map((m): Part => {
-      const [state, tone] = m.silent
-        ? (["Not answering", "now"] as const)
-        : m.parts.includes("server") && server.tone !== "ok"
-          ? (["Server not ready", "now"] as const)
-          : m.problems
-            ? (["Has a problem", "today"] as const)
-            : (["Running", "ok"] as const)
-      const href = `/servers?machine=${encodeURIComponent(m.machine_id)}`
-      return { key: m.machine_id, name: m.name, href, note: runs(m.parts), load: load(m), state, tone }
-    })
-  const away = own.elsewhere.map((e): Part => ({
-    key: e.kind,
-    name: partNames[e.kind],
-    href: "/servers",
-    note: e.address,
-    ...(e.reachable ? { state: "Running", tone: "ok" } : { state: "Not answering", tone: "now" }),
-  }))
-  return [...(own.machines.some((m) => m.parts.includes("server")) ? [] : [server]), ...machines, ...away]
-}
 
 const shownParts = 10
 
@@ -182,7 +137,7 @@ function Service() {
   }
   const parts: Part[] | undefined =
     status.data && regions.data && mains.data
-      ? [...machineParts(mains.data, server), mail, ...regions.data.map(regionPart)]
+      ? [...serviceParts(mains.data, server), mail, ...regions.data.map(regionPart)]
       : undefined
   // What is wrong is never behind the button.
   const wrong = (p: Part) => p.tone === "now" || p.tone === "today"
@@ -216,14 +171,7 @@ function Service() {
                   }
                 />
               </span>
-              {[p.note, p.load].map(
-                (line) =>
-                  line && (
-                    <span key={line} className="text-xs wrap-anywhere text-muted-foreground">
-                      {line}
-                    </span>
-                  ),
-              )}
+              {p.note && <span className="text-xs wrap-anywhere text-muted-foreground">{p.note}</span>}
             </span>
             {/* The dot says running and off; anything else needs its word. */}
             {p.state !== "Running" && p.state !== "Off" && (

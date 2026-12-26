@@ -385,8 +385,8 @@ func (m *Machines) code(ctx context.Context, from rowReader, text string) (c cod
 	return c, err
 }
 
-// node is how the machine's node is set up. Its DNS name carries a piece of the machine's id, so it is the same on every try and
-// never the name of another machine.
+// node is how the machine's node is set up. Its DNS name takes the next free number in its region, or keeps the name an
+// existing node already has.
 func (m *Machines) node(ctx context.Context, tx *sql.Tx, id string, parts []string) (*Node, error) {
 	if !slices.Contains(parts, string(installation.Node)) {
 		return nil, nil
@@ -407,7 +407,11 @@ func (m *Machines) node(ctx context.Context, tx *sql.Tx, id string, parts []stri
 	if _, err := tx.ExecContext(ctx, `UPDATE paperboat.installation_machines SET node_region=$2 WHERE machine_id=$1`, id, region); err != nil {
 		return nil, err
 	}
-	node := &Node{Region: region, TunnelDomain: m.TunnelDomain, RuntimeDomain: m.RuntimeDomain, EndpointHost: m.Nodes.MachineHost(region, id)}
+	host, err := m.Nodes.NextMachineHost(ctx, tx, region, id)
+	if err != nil {
+		return nil, err
+	}
+	node := &Node{Region: region, TunnelDomain: m.TunnelDomain, RuntimeDomain: m.RuntimeDomain, EndpointHost: host}
 	return node, nil
 }
 

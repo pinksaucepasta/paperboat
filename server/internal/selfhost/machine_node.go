@@ -34,28 +34,162 @@ var (
 // machineNode is what the server gave the machine: a claim that says anything else is refused.
 type machineNode struct{ id, name, address, region, host string }
 
-// MachineHost is the name of the node of machine id in region, "" when this server makes no DNS names: then it is the machine's
-// address. Nobody typed an ID for it, so the name takes a piece of the machine's.
-func (s *Service) MachineHost(region, id string) string {
-	if s.Names == nil {
-		return ""
-	}
-	return s.Names.NodeName(region + "-" + id[len(id)-8:])
+type sqlQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-func (s *Service) readMachine(ctx context.Context, from interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}, id, lock string) (m machineNode, key []byte, err error) {
+// NextMachineHost chooses the DNS name of the node of machine id in region inside tx: an existing node keeps the name it
+// already has, and a new node takes the next free number in its region (as add-dialog.tsx nextNumber). It returns ""
+// when this server makes no DNS names. It takes the global scope lock so concurrent joins and panel lines never collide.
+func (s *Service) NextMachineHost(ctx context.Context, tx *sql.Tx, region, id string) (string, error) {
+	if s.Names == nil {
+		return "", nil
+	}
+	if err := lockScope(ctx, tx, globalScope); err != nil {
+		return "", err
+	}
+	var key []byte
+	if err := tx.QueryRowContext(ctx, `SELECT node_public_key FROM paperboat.installation_machines WHERE machine_id=$1`, id).Scan(&key); err != nil {
+		return "", err
+	}
+	return s.machineHost(ctx, tx, region, id, key)
+}
+
+func (s *Service) machineHost(ctx context.Context, q sqlQuerier, region, id string, key []byte) (string, error) {
+	if s.Names == nil {
+		return "", nil
+	}
+	if len(key) > 0 {
+		var host string
+		err := q.QueryRowContext(ctx, `SELECT n.endpoint_host FROM paperboat.selfhost_installations i
+ JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
+ WHERE i.installation_public_key=$1 AND i.scope_kind='global' AND i.state='active' AND n.endpoint_host<>'' LIMIT 1`, key).Scan(&host)
+		if err == nil {
+			return host, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+	}
+	assigned, err := s.assignUnclaimedSlugs(ctx, q, region)
+	if err != nil {
+		return "", err
+	}
+	slug, ok := assigned[id]
+	if !ok {
+		return "", ErrMachineNotFound
+	}
+	return s.Names.NodeName(slug), nil
+}
+
+// assignUnclaimedSlugs assigns the next free <prefix>-<n> slug to each unclaimed node machine in region, ordered by
+// (joined_at, machine_id) so retries and concurrent joins agree without a migration.
+func (s *Service) assignUnclaimedSlugs(ctx context.Context, q sqlQuerier, region string) (map[string]string, error) {
+	if region == "" {
+		return map[string]string{}, nil
+	}
+	var regionName string
+	if err := q.QueryRowContext(ctx, `SELECT display_name FROM paperboat.operator_regions WHERE id=$1`, region).Scan(&regionName); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	prefix := NodePrefix(region, regionName)
+	taken := map[string]bool{}
+	rows, err := q.QueryContext(ctx, `SELECT slug FROM paperboat.selfhost_servers WHERE scope_kind='global' AND scope_id='global'
+ UNION SELECT slug FROM paperboat.selfhost_join_tokens WHERE scope_kind='global' AND scope_id='global' AND used_at IS NULL AND expires_at>now()
+ UNION SELECT split_part(n.endpoint_host,'.',1) FROM paperboat.selfhost_installations i
+  JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
+  WHERE i.scope_kind='global' AND i.state='active' AND n.endpoint_host<>''`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var slug string
+		if err = rows.Scan(&slug); err != nil {
+			return nil, errors.Join(err, rows.Close())
+		}
+		taken[slug] = true
+	}
+	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	rows, err = q.QueryContext(ctx, `SELECT machine_id FROM paperboat.installation_machines
+ WHERE 'node'=ANY(parts) AND node_region=$1 AND node_public_key IS NULL ORDER BY joined_at,machine_id`, region)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for rows.Next() {
+		var machineID string
+		if err = rows.Scan(&machineID); err != nil {
+			return nil, errors.Join(err, rows.Close())
+		}
+		n := 1
+		for {
+			slug := prefix + "-" + strconv.Itoa(n)
+			if !taken[slug] && s.Names.ownName(s.Names.NodeName(slug)) {
+				taken[slug] = true
+				out[machineID] = slug
+				break
+			}
+			n++
+		}
+	}
+	return out, errors.Join(rows.Err(), rows.Close())
+}
+
+// machineSlugTaken reports whether an unclaimed machine already holds want as its assigned node ID.
+func (s *Service) machineSlugTaken(ctx context.Context, q sqlQuerier, want string) (bool, error) {
+	if s.Names == nil {
+		return false, nil
+	}
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT node_region FROM paperboat.installation_machines
+ WHERE 'node'=ANY(parts) AND node_public_key IS NULL AND node_region IS NOT NULL ORDER BY 1`)
+	if err != nil {
+		return false, err
+	}
+	var regions []string
+	for rows.Next() {
+		var region string
+		if err = rows.Scan(&region); err != nil {
+			return nil, errors.Join(err, rows.Close())
+		}
+		regions = append(regions, region)
+	}
+	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+		return false, err
+	}
+	for _, region := range regions {
+		assigned, err := s.assignUnclaimedSlugs(ctx, q, region)
+		if err != nil {
+			return false, err
+		}
+		for _, slug := range assigned {
+			if slug == want {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+func (s *Service) readMachine(ctx context.Context, from sqlQuerier, id, lock string) (m machineNode, key []byte, err error) {
 	err = from.QueryRowContext(ctx, `SELECT name,address,coalesce(node_region,''),node_public_key FROM paperboat.installation_machines
  WHERE machine_id=$1 AND 'node'=ANY(parts)`+lock, id).Scan(&m.name, &m.address, &m.region, &key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, nil, ErrMachineNotFound
 	}
+	if err != nil {
+		return m, nil, err
+	}
 	m.id = id
-	if m.host = s.MachineHost(m.region, id); m.host == "" {
+	if m.host, err = s.machineHost(ctx, from, m.region, id, key); err != nil {
+		return m, nil, err
+	}
+	if m.host == "" {
 		m.host = m.address
 	}
-	return m, key, err
+	return m, key, nil
 }
 
 // ClaimMachine claims the node of machine id, whose pbh made code. The caller proved that the machine asks.
@@ -119,8 +253,14 @@ func (s *Service) bindMachine(ctx context.Context, tx *sql.Tx, m *machineNode, k
 	return oneRow(tx.ExecContext(ctx, `UPDATE paperboat.installation_machines SET node_public_key=$2 WHERE machine_id=$1`, m.id, key))
 }
 
-// addMachineServer stores the server the panel shows for the node of a machine, or finds it on a retry. Its ID comes from its name.
-func addMachineServer(ctx context.Context, tx *sql.Tx, m *machineNode, key []byte, scope Scope) (string, error) {
+// addMachineServer stores the server the panel shows for the node of a machine, or finds it on a retry. When the server
+// assigns DNS names its ID matches the node's host label so the panel's nextNumber skips it; otherwise it comes from its name.
+func (s *Service) addMachineServer(ctx context.Context, tx *sql.Tx, m *machineNode, key []byte, scope Scope) (string, error) {
+	if s.Names != nil {
+		if slug, ok := strings.CutSuffix(m.host, "."+s.Names.Domain); ok && slug != "" {
+			return addServer(ctx, tx, key, scope, slug, m.name, m.region, m.address)
+		}
+	}
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, `SELECT coalesce(json_object_agg(slug,true),'{}') FROM paperboat.selfhost_servers WHERE scope_kind=$1 AND scope_id=$2`, scope.Kind, scope.ID).Scan(&raw); err != nil {
 		return "", err

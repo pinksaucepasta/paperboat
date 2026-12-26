@@ -486,7 +486,7 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 	name, server := i.Name, sql.NullString{}
 	if machine != nil {
 		name = machine.name
-		if server.String, e = addMachineServer(ctx, tx, machine, key, scope); e != nil {
+		if server.String, e = s.addMachineServer(ctx, tx, machine, key, scope); e != nil {
 			return nil, "", e
 		}
 		server.Valid = true

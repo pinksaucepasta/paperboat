@@ -510,7 +510,7 @@ func sanitize(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			tags[key] = value
 		}
 	}
-	if value := event.Tags["source_file"]; validSourceFile(value) {
+	if value := event.Tags["source_file"]; reporting.ValidSourceFile(value) {
 		tags["source_file"] = value
 	}
 	if value := event.Tags["source_function"]; value != "" && reporting.SafeSourceFunction(value) == value {
