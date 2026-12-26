@@ -177,14 +177,7 @@ export function RegionPage({ id }: { id?: string }) {
         />
       )}
       {region && all.data && dialog === "code" && (
-        <UseSharedNode
-          scope={scope}
-          title={`Add node to ${region.name}`}
-          region={region}
-          servers={all.data}
-          into={(accept) => accept(region.id)}
-          close={() => setDialog(undefined)}
-        />
+        <UseSharedNode scope={scope} region={region} servers={all.data} close={() => setDialog(undefined)} />
       )}
       {region && dialog === "remove" && (
         <RemoveRegionAction

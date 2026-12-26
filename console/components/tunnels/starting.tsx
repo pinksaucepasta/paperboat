@@ -23,7 +23,7 @@ export function Starting({
   machineName: string
   /** The port it forwards to; absent for a shared file, which the machine serves itself. */
   port?: number
-  /** A line under the address, such as how a shared file opens. */
+  /** A line under the address, such as what a shared file needs. */
   note?: React.ReactNode
   /** What went live, for the heading ("report.html is live"); a plain tunnel otherwise. */
   label?: string
