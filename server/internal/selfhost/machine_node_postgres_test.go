@@ -214,7 +214,7 @@ func TestMachineNodeSlugFromNameOnPostgres(t *testing.T) {
 		t.Fatalf("existing node host = %q, err = %v; want %q", kept, err, legacyHost)
 	}
 
-	// Two new machines named "anvit" allocating concurrently get main-hub-anvit and main-hub-anvit-2.
+	// Two new machines named "anvit" allocating concurrently get <region>-anvit and <region>-anvit-2 (from region ID, not display_name).
 	firstID := f.mainMachine("anvit", "93.184.216.35", region)
 	secondID := f.mainMachine("anvit", "93.184.216.36", region)
 	ids := []string{firstID, secondID}
@@ -248,25 +248,26 @@ func TestMachineNodeSlugFromNameOnPostgres(t *testing.T) {
 		t.Fatalf("concurrent NextMachineHost errors: %v", errs)
 	}
 	byHost := map[string]string{hosts[0]: ids[0], hosts[1]: ids[1]}
-	oneID, twoID := byHost["main-hub-anvit."+domain], byHost["main-hub-anvit-2."+domain]
+	firstSlug, secondSlug := region+"-anvit", region+"-anvit-2"
+	oneID, twoID := byHost[firstSlug+"."+domain], byHost[secondSlug+"."+domain]
 	if oneID == "" || twoID == "" || oneID == twoID {
-		t.Fatalf("concurrent hosts = %v; want main-hub-anvit and main-hub-anvit-2", hosts)
+		t.Fatalf("concurrent hosts = %v; want %s and %s", hosts, firstSlug, secondSlug)
 	}
 
 	// A panel install line cannot take the ID held by an unclaimed machine.
 	if _, _, err := f.service.CreateJoin(t.Context(), operator, Scope{}, region, "anvit", "panel", true); !errors.Is(err, ErrServerExists) {
-		t.Fatalf("CreateJoin for main-hub-anvit succeeded or gave wrong error: %v", err)
+		t.Fatalf("CreateJoin for %s succeeded or gave wrong error: %v", firstSlug, err)
 	}
 
-	// Claiming the machine assigned main-hub-anvit stores that slug and keeps the host name as its display name.
+	// Claiming the machine assigned <region>-anvit stores that slug and keeps the host name as its display name.
 	oneNode := newFakeClaimNode(t, "anvit", fakeRelay(region), fakeEdge(region))
-	oneNode.host = "main-hub-anvit." + domain
+	oneNode.host = firstSlug + "." + domain
 	if err := f.claimMachine(oneID, oneNode); err != nil {
 		t.Fatal(err)
 	}
 	var slug, name string
-	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT slug,name FROM paperboat.selfhost_servers WHERE scope_kind='global' AND region=$1 AND slug='main-hub-anvit'`, region).Scan(&slug, &name); err != nil || slug != "main-hub-anvit" || name != "anvit" {
-		t.Fatalf("server row = (%q, %q), err = %v; want (main-hub-anvit, anvit)", slug, name, err)
+	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT slug,name FROM paperboat.selfhost_servers WHERE scope_kind='global' AND region=$1 AND slug=$2`, region, firstSlug).Scan(&slug, &name); err != nil || slug != firstSlug || name != "anvit" {
+		t.Fatalf("server row = (%q, %q), err = %v; want (%s, anvit)", slug, name, err, firstSlug)
 	}
 	if err := f.service.RemoveMachine(t.Context(), operator, twoID); err != nil {
 		t.Fatal(err)

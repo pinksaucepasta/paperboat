@@ -255,11 +255,11 @@ func TestTheIDOfANodeForEveryoneIsItsName(t *testing.T) {
 			t.Fatalf("the node ID %s: %v", node, err)
 		}
 	}
-	f.exec(`UPDATE paperboat.operator_regions SET display_name='Machine' WHERE id=$1`, region) // machine-1 is a computer's name
-	if _, err := line("1"); !errors.Is(err, ErrInvalid) {
+	f.exec(`INSERT INTO paperboat.operator_regions(id,display_name) VALUES('machine','Machine')`) // machine-1 is a computer's name
+	f.t.Cleanup(func() { f.exec(`DELETE FROM paperboat.operator_regions WHERE id='machine'`) })
+	if _, _, err := f.service.CreateJoin(t.Context(), operator, Scope{}, "machine", "1", "Rack", true); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("the address of a computer: %v", err)
 	}
-	f.exec(`UPDATE paperboat.operator_regions SET display_name=id WHERE id=$1`, region)
 	// Two at the same moment: one is refused.
 	id := region + "-1"
 	var tokens [2]string
