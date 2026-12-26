@@ -28,7 +28,7 @@ export const transferModes: Record<TransferMode, { label: string; detail: string
 export function pauseText(reason: string | undefined, to: string): string {
   if (reason === "destination_offline") return `${to} is offline. It continues when it is back.`
   if (reason === "no_eligible_path")
-    return "Waiting for a direct connection or your relay. These machines can’t connect directly and you have no relay of your own."
+    return "These machines can’t connect directly and you have no relay. Connect them to the same network or add a relay."
   return "Paused"
 }
 

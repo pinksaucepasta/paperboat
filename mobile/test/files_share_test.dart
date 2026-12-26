@@ -155,7 +155,7 @@ void main() {
     await shareNew(tester, core);
     expect(find.text('Anyone with the link'), findsNothing);
     expect(
-      find.text('Anyone with the link: in Pro, or on your own edge.'),
+      find.text('Anyone with the link requires Pro or your own edge.'),
       findsOneWidget,
     );
     await tap(tester, 'Create link');
@@ -189,7 +189,7 @@ void main() {
     await openFiles(tester);
     await tester.tap(find.byTooltip('Actions for report.pdf'));
     await settle(tester);
-    await tap(tester, 'Share link…');
+    await tap(tester, 'Share link');
     expect(core.calls, contains('inbox.localFiles f1'));
     await tap(tester, 'Create link');
     expect(core.calls, contains('files.send m1 public 24'));

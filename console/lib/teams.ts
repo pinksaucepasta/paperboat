@@ -106,7 +106,7 @@ async function teamRows<T>(team: string, list: string, signal: AbortSignal): Pro
     if (!next.next_cursor) return rows
     cursor = next.next_cursor
   }
-  throw new Error(`The team's ${list} list is too long to load.`)
+  throw new Error(`The team’s ${list} list is too long to load.`)
 }
 
 export const teamQuery = (team: string) =>

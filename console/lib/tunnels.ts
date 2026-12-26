@@ -536,6 +536,6 @@ export function addressChangeReason(code: string | undefined): string {
     case "tunnel_deleted":
       return "The tunnel was deleted."
     default:
-      return "The new address wasn't ready in time. Try again."
+      return "The new address wasn’t ready in time. Try again."
   }
 }

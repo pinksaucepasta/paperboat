@@ -12,7 +12,7 @@ import '../widgets/section_header.dart';
 import 'open_url.dart';
 
 /// About: what is installed (version, revision, server, device) with one button that copies it for support, the
-/// privacy policy, and the open-source licences (Tailscale AboutView.kt:83-103, NetBird AboutFragment.java).
+/// privacy policy, and the open-source licenses (Tailscale AboutView.kt:83-103, NetBird AboutFragment.java).
 class AboutScreen extends StatefulWidget {
   const AboutScreen({super.key});
 
@@ -125,7 +125,7 @@ class _AboutScreenState extends State<AboutScreen> {
                 _policyRow(),
                 NavRow(
                   icon: Icons.description_outlined,
-                  title: 'Open-source licences',
+                  title: 'Open-source licenses',
                   subtitle: 'The libraries Paperboat is built with',
                   onTap: () => showLicensePage(
                     context: context,

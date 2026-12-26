@@ -44,7 +44,7 @@ func accountPreferencesPatch(service *accountprefs.Service) http.HandlerFunc {
 		case errors.Is(err, accountprefs.ErrInvalidName):
 			writeError(w, r, http.StatusBadRequest, "invalid_display_name", "Name must be 1 to 64 characters, with no control characters.")
 		case errors.Is(err, accountprefs.ErrInvalid):
-			writeError(w, r, http.StatusBadRequest, "invalid_preference", "file_transfer_mode must be automatic or unlimited, and terminal_theme a theme's id or automatic.")
+			writeError(w, r, http.StatusBadRequest, "invalid_preference", "Choose automatic or unlimited for file transfers, and a valid terminal theme.")
 		case err != nil:
 			writeError(w, r, http.StatusInternalServerError, "preferences_unavailable", "Your preferences could not be saved. Retry.", err)
 		default:

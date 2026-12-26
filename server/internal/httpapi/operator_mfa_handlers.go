@@ -16,7 +16,7 @@ func registerOperatorMFA(mux *http.ServeMux, opts Options) {
 	step := func(pattern string, withCode bool, run func(w http.ResponseWriter, r *http.Request, token, csrf, code string) (any, time.Time, error)) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if !operatorOriginAllowed(r, opts) {
-				writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
+				writeError(w, r, 403, "origin_failed", "This request didn’t come from the admin panel. Reload the panel and try again.")
 				return
 			}
 			code := ""
@@ -70,7 +70,7 @@ func registerOperatorMFA(mux *http.ServeMux, opts Options) {
 	})
 	mux.HandleFunc("POST /v1/operator/name", func(w http.ResponseWriter, r *http.Request) {
 		if !operatorOriginAllowed(r, opts) {
-			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
+			writeError(w, r, 403, "origin_failed", "This request didn’t come from the admin panel. Reload the panel and try again.")
 			return
 		}
 		var body struct {
@@ -88,7 +88,7 @@ func registerOperatorMFA(mux *http.ServeMux, opts Options) {
 	})
 	mux.HandleFunc("POST /v1/operator/password", func(w http.ResponseWriter, r *http.Request) {
 		if !operatorOriginAllowed(r, opts) {
-			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
+			writeError(w, r, 403, "origin_failed", "This request didn’t come from the admin panel. Reload the panel and try again.")
 			return
 		}
 		var body struct {

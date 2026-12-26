@@ -990,7 +990,7 @@ Future<List<String>> screensFlow(
     );
     await shot('33-remote-inbox');
     await tap(find.byTooltip('Actions for backup.tar'));
-    await tap(find.text('Share link…'));
+    await tap(find.text('Share link'));
     await tap(find.text('Create link'));
     await shot('33b-share-link-dialog');
   });

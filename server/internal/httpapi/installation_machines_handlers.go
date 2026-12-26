@@ -81,7 +81,7 @@ func registerInstallationMachines(mux *http.ServeMux, opts Options) {
 			err = json.Unmarshal(raw, &out.Settings)
 		}
 		if err != nil {
-			writeError(w, r, http.StatusServiceUnavailable, "operator_unavailable", "The settings could not be read. Run pbh apply on the server's machine.", err)
+			writeError(w, r, http.StatusServiceUnavailable, "operator_unavailable", "The settings could not be read. Run pbh apply on the server’s machine.", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: out})

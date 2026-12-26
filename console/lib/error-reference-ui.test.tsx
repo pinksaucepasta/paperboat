@@ -95,7 +95,7 @@ test("no text promises a reference the page does not show", () => {
   expect(root).not.toContain("Reference:")
   expect(renderToStaticMarkup(<GlobalError error={new Error("render")} />)).toContain("Reference:")
   const bug = renderToStaticMarkup(<RouteError error={new Error("render")} retry={() => {}} />)
-  expect(bug).toContain("send us the reference below")
+  expect(bug).toContain("share the reference below with support")
   expect(bug).toContain("Reference:")
   // An answer that cannot be read is a fault: it is reported, and its reference is there to give to support.
   const unreadable = (() => {

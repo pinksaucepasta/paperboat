@@ -96,7 +96,7 @@ func ArchivedPath(recordingID string) string {
 }
 
 var (
-	ErrInvalid = errors.New("invalid bucket configuration")
+	ErrInvalid = errors.New("The bucket settings are not valid.")
 
 	regionPattern = lazyre.New(`^[A-Za-z0-9-]{1,32}$`)
 	bucketPattern = lazyre.New(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
@@ -110,22 +110,22 @@ var (
 func (in Input) Validate() error {
 	u, err := url.Parse(in.Endpoint)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || len(in.Endpoint) > 512 {
-		return fmt.Errorf("%w: the endpoint must be an https address without a path", ErrInvalid)
+		return invalidBucket("The endpoint must be an https address without a path.")
 	}
 	if !publicHost(u.Hostname()) {
-		return fmt.Errorf("%w: the endpoint must be a public host name or address", ErrInvalid)
+		return invalidBucket("The endpoint must be a public host name or address.")
 	}
 	switch {
 	case !regionPattern.MatchString(in.Region):
-		return fmt.Errorf("%w: the region is letters, digits and dashes", ErrInvalid)
+		return invalidBucket("The region is letters, digits and dashes.")
 	case !bucketPattern.MatchString(in.Bucket):
-		return fmt.Errorf("%w: the bucket name is not valid", ErrInvalid)
+		return invalidBucket("The bucket name is not valid.")
 	case len(in.Prefix) > 128 || !prefixPattern.MatchString(in.Prefix) || slices.Contains(strings.Split(in.Prefix, "/"), "..") || slices.Contains(strings.Split(in.Prefix, "/"), "."):
-		return fmt.Errorf("%w: the prefix is folder names separated by slashes", ErrInvalid)
+		return invalidBucket("The prefix is folder names separated by slashes.")
 	case !keyPattern.MatchString(in.AccessKeyID):
-		return fmt.Errorf("%w: the access key ID is not valid", ErrInvalid)
+		return invalidBucket("The access key ID is not valid.")
 	case len(in.SecretAccessKey) > 256:
-		return fmt.Errorf("%w: the secret access key is too long", ErrInvalid)
+		return invalidBucket("The secret access key is too long.")
 	}
 	return nil
 }
@@ -165,3 +165,11 @@ func (s Segment) Validate() error {
 	}
 	return nil
 }
+
+// invalidError is a bucket setting the owner can fix; its text is the sentence the console shows.
+type invalidError struct{ message string }
+
+func (e invalidError) Error() string        { return e.message }
+func (e invalidError) Is(target error) bool { return target == ErrInvalid }
+
+func invalidBucket(message string) error { return invalidError{message: message} }

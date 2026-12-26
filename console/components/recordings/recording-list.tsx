@@ -352,7 +352,7 @@ function RecordingMenu({
   )
 }
 
-/** A team without the Teams plan: its recordings need it (the personal workspace's never do). */
+/** A team without the Team plan: its recordings need it (the personal workspace's never do). */
 function TeamsOnly() {
   return (
     <Empty className="py-16" data-recordings-upgrade>
@@ -360,7 +360,7 @@ function TeamsOnly() {
         <EmptyMedia variant="icon">
           <UsersThreeIcon />
         </EmptyMedia>
-        <EmptyTitle>Team recordings are part of Teams</EmptyTitle>
+        <EmptyTitle>Team recordings are part of the Team plan</EmptyTitle>
         <EmptyDescription>Upgrade this team to record its terminal sessions and replay them here.</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>

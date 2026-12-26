@@ -30,7 +30,8 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
                   ? "cancelMaintenance"
                   : null
   if (!route) return err(404, "not_found", "Not found.")
-  if (post && !isSameOrigin(request)) return err(403, "origin_failed", "Origin is not allowed.")
+  if (post && !isSameOrigin(request))
+    return err(403, "origin_failed", "This request didn’t come from the admin panel. Reload the panel and try again.")
 
   const session = readCookie(request.headers.get("cookie"), sessionCookie)
   if (!session) return err(401, "unauthenticated", "Sign in again.")

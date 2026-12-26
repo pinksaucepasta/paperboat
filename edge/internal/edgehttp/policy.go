@@ -413,7 +413,7 @@ func configureProxyDiagnostics(proxy *httputil.ReverseProxy, observe func(contex
 	}
 }
 
-const tunnelStartingMessage = "This tunnel is starting. Retry in a moment."
+const tunnelStartingMessage = "This tunnel is starting. Try again in a moment."
 
 // tunnelOffline reports a tunnel host (a request's Host, any form) the server lists as stopped serving.
 func (p *Policy) tunnelOffline(value string) bool {
@@ -435,15 +435,15 @@ func (f originFailure) Error() string { return "origin failed: " + string(f) }
 func (f originFailure) page() (int, string) {
 	switch f {
 	case connectorprotocol.OriginRefused:
-		return http.StatusBadGateway, "Nothing is listening on this app's port on its machine. Its owner can start the app or fix the route's port."
+		return http.StatusBadGateway, "Nothing is listening on this app’s port on its machine. Its owner can start the app or fix the route’s port."
 	case connectorprotocol.OriginTimeout:
-		return http.StatusGatewayTimeout, "The app's machine could not connect to it in time. Its owner can check that the app is healthy."
+		return http.StatusGatewayTimeout, "The app’s machine could not connect to it in time. Its owner can check that the app is healthy."
 	case connectorprotocol.OriginTLS:
-		return http.StatusBadGateway, "The app's TLS certificate was not accepted. Its owner can pin it (pb tunnel route update <tunnel> <route> --tls-verification pinned), give its CA, or point the route at http://."
+		return http.StatusBadGateway, "This app’s TLS certificate wasn’t accepted. Its owner can pin the certificate, add its CA, or use an http:// address for the app."
 	case connectorprotocol.OriginCertificateChanged:
 		return http.StatusBadGateway, "The app presented a different certificate from the one pinned for it, so Paperboat refused the connection. If its owner replaced it, they can re-pin the route."
 	}
-	return http.StatusBadGateway, "The app's machine cannot reach the app's address. Its owner can check the route's origin."
+	return http.StatusBadGateway, "The app’s machine cannot reach the app’s address. Its owner can check the route’s origin."
 }
 
 // errOriginRedirectLoop: the origin sent the visitor back to the URL it asked for (IsSelfRedirect).
@@ -469,10 +469,9 @@ func clientLeft(request *http.Request) bool {
 	return ctx.Err() != nil && context.Cause(ctx) == context.Canceled
 }
 
-const originRedirectLoopMessage = "This app redirects to HTTPS, but Paperboat already serves it over HTTPS, so the browser would loop forever. " +
-	"Its owner can point the route at the app's HTTPS port (for example https://localhost:443) or turn off the app's own HTTP-to-HTTPS redirect."
+const originRedirectLoopMessage = "This app redirects to HTTPS, which creates a loop because Paperboat already serves HTTPS. Its owner can use the app’s HTTPS address or turn off its redirect."
 
-const tunnelReconnectingMessage = "This app lost its connection to Paperboat for a moment and is reconnecting. Retry in a few seconds."
+const tunnelReconnectingMessage = "This app lost its connection to Paperboat for a moment and is reconnecting. Try again in a few seconds."
 const tunnelOfflineMessage = "The machine serving this tunnel is offline or asleep. This link comes back on the same URL when the machine wakes."
 const requestBodyIdleMessage = "The upload stopped sending data, so Paperboat ended the request. Check your connection and try again."
 
@@ -497,13 +496,13 @@ const (
 // writeIPRestricted answers a client address the owner's IP lists refuse; the visitor is not told
 // which list or entry matched.
 func writeIPRestricted(w http.ResponseWriter, r *http.Request) {
-	writeRefusal(w, r, http.StatusForbidden, "ip_restricted", "Access restricted", "Access to this link is restricted.", 0)
+	writeRefusal(w, r, http.StatusForbidden, "ip_restricted", "Access restricted", "Your network doesn’t have access to this link. Ask the owner to allow your IP address.", 0)
 }
 
 // writeServerWithheld answers a route the server withheld for its own failure (control.ErrServerWithheld): the
 // server reported it; the visitor gets an honest 503 that reloads itself, never the 404 of a name that does not exist.
 func writeServerWithheld(w http.ResponseWriter, r *http.Request) {
-	writeRefusal(w, r, http.StatusServiceUnavailable, "control_unavailable", "Paperboat couldn't look up this address", retryMessage, 5*time.Second)
+	writeRefusal(w, r, http.StatusServiceUnavailable, "control_unavailable", "Paperboat couldn’t look up this address", "Wait a moment and reload the page.", 5*time.Second)
 }
 
 // writeBlockedRefusal answers a hostname an operator took down: the fixed page, never the origin. A
@@ -513,7 +512,7 @@ func writeBlockedRefusal(w http.ResponseWriter, r *http.Request, legal bool) {
 	if legal {
 		status = http.StatusUnavailableForLegalReasons
 	}
-	writeRefusal(w, r, status, "publication_blocked", "This link was disabled", "Paperboat disabled this address because it violated Paperboat's acceptable use policy.", 0)
+	writeRefusal(w, r, status, "publication_blocked", "This link was disabled", "This address was disabled for violating the acceptable use policy.", 0)
 }
 
 const upstreamUnavailableMessage = "Paperboat could not reach the app behind this address. If you own the app, start it and try again."
@@ -875,7 +874,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		ticket, valid := browserTerminalTicket(r.Header)
 		if !valid || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") == "" {
-			writeErrorPage(w, http.StatusForbidden, "This terminal link has expired. Open the terminal again from the Paperboat console.")
+			writeErrorPage(w, http.StatusForbidden, "This terminal link expired. Open the terminal again from the console.")
 			return
 		}
 		p.serveBrowserTerminal(w, r, host, matched, ticket)

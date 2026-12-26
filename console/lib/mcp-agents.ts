@@ -71,7 +71,7 @@ export const writeToolsets = [
   {
     id: "network",
     title: "Services and local devices",
-    allows: "Find and wake devices on a machine's network, and unpublish services. Publishing one asks you each time.",
+    allows: "Find and wake devices on a machine’s network, and unpublish services. Publishing one asks you each time.",
   },
   { id: "sessions", title: "Terminal sessions", allows: "Close terminal sessions. It asks you each time." },
   { id: "team", title: "Teams", allows: "Invite people to your teams. It asks you each time." },
@@ -188,7 +188,7 @@ export function toolTitle(name: string) {
 const sentences = {
   pending: "",
   approved: "Approved. Tell the agent to try again; it can run this call once.",
-  denied: "Denied. The agent can't run this call.",
+  denied: "Denied. The agent can’t run this action.",
   expired: "This approval expired. Ask the agent to try again for a new one.",
   used: "Approved, and the agent has already run it once.",
 } satisfies Record<McpApproval["state"], string>
@@ -379,7 +379,7 @@ export function setups(url: string): Setup[] {
       "https://docs.devin.ai/desktop/devin-local/customizations.md",
       { url, transport: "http" },
     ),
-    inFile("zed", "Zed", "Zed's settings.json", "https://zed.dev/docs/ai/mcp", { url }, { keys: ["context_servers"] }),
+    inFile("zed", "Zed", "Zed’s settings.json", "https://zed.dev/docs/ai/mcp", { url }, { keys: ["context_servers"] }),
     inFile(
       "opencode",
       "OpenCode",
@@ -397,11 +397,11 @@ export function setups(url: string): Setup[] {
       { keys: ["mcp"] },
     ),
     {
-      ...inFile("cline", "Cline", "Cline's MCP settings", "https://docs.cline.bot/mcp/mcp-overview.md", {
+      ...inFile("cline", "Cline", "Cline’s MCP settings", "https://docs.cline.bot/mcp/mcp-overview.md", {
         type: "streamableHttp",
         url,
       }),
-      localNote: "For Cline CLI. In an editor, add pb mcp in Cline's MCP Servers panel.",
+      localNote: "For Cline CLI. In an editor, add pb mcp in Cline’s MCP Servers panel.",
     },
     inFile("kiro", "Kiro", "~/.kiro/settings/mcp.json", "https://kiro.dev/docs/mcp/configuration/"),
     inFile(
@@ -415,7 +415,7 @@ export function setups(url: string): Setup[] {
       title: "Goose",
       steps: [
         {
-          text: "Add this under extensions in Goose's config.yaml.",
+          text: "Add this under extensions in Goose’s config.yaml.",
           copy: {
             label: "Settings",
             code: `  paperboat:\n    name: Paperboat\n    enabled: true\n    type: streamable_http\n    uri: ${url}\n    timeout: 300`,
@@ -496,7 +496,7 @@ export function setups(url: string): Setup[] {
           copy: { label: "Settings", code: json({ mcpServers: { paperboat: { command: "pb", args: ["mcp"] } } }) },
         },
       ],
-      note: "If it can't find pb, give the full path.",
+      note: "If it can’t find pb, give the full path.",
       docs: "https://www.jetbrains.com/help/ai-assistant/mcp.html",
     },
     {
@@ -508,7 +508,7 @@ export function setups(url: string): Setup[] {
           copy: { label: "Settings", code: json({ mcpServers: { paperboat: { command: "pb", args: ["mcp"] } } }) },
         },
       ],
-      note: "If it can't find pb, give the full path.",
+      note: "If it can’t find pb, give the full path.",
       docs: "https://docs.trae.ai/ide/add-mcp-servers",
     },
     {

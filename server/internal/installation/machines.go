@@ -87,7 +87,7 @@ func validParts(parts []string) bool {
 	return len(parts) > 0 && (!seen[string(installation.Storage)] || seen[string(installation.Server)])
 }
 
-// CommandLine made a code with `pbh admin machine` on the server's machine, before anybody can sign in to the admin panel. The code is
+// CommandLine made a code with `pbh admin machine` on the server’s machine, before anybody can sign in to the admin panel. The code is
 // checked and works like one from the admin panel.
 const CommandLine = "pbh admin machine"
 

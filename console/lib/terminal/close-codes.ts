@@ -47,7 +47,7 @@ export const terminalCloseCodes: Readonly<Record<CloseCode, CloseOutcome>> = {
   edge_unavailable: { phase: "reconnect", message: "The connection was interrupted." },
   terminal_service_unavailable: {
     phase: "reconnect",
-    message: "The machine's terminal service is not responding. This resumes when it answers.",
+    message: "The machine’s terminal service is not responding. This resumes when it answers.",
   },
   // 4301: pb update replaced the machine's generation this connection ran on and that one stopped serving it;
   // the new one serves already, so reattach at once (sequence replay keeps the screen).

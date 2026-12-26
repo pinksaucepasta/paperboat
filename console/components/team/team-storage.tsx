@@ -44,7 +44,7 @@ function Bucket({ team, admin, title }: { team?: string; admin: boolean; title: 
   if (bucket.error instanceof ApiError && bucket.error.code === "team_plan_required")
     return (
       <p className="rounded-lg bg-surface px-4 py-3 text-sm text-muted-foreground" data-storage-upgrade>
-        The team bucket is part of the Teams plan.{" "}
+        The team bucket is part of the Team plan. Upgrade in Billing to turn it on.{" "}
         <Link href="/billing" className="text-foreground underline underline-offset-4">
           Upgrade
         </Link>

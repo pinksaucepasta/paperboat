@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 
 import '../core/reporting.dart';
 
-const genericError = 'Something went wrong in Paperboat. Try again.';
+const genericError = 'Paperboat couldn’t finish that. Try again.';
 
 /// The sentence to show for a failed core call: the core's own message, as it is. A failure with a support
 /// reference (the PlatformException's details) is reported with that reference (tag support_reference) once it is shown.
