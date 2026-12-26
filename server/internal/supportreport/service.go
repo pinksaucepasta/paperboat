@@ -3,6 +3,7 @@
 package supportreport
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/getsentry/sentry-go"
 	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 )
 
@@ -197,7 +199,7 @@ func New(store Store, cfg Config) (*Service, error) {
 	}
 	release := cfg.Release
 	if release == "" {
-		release = "development"
+		release = cmp.Or(buildinfo.Version, "development")
 	}
 	if !tokenPattern.MatchString(release) {
 		return nil, ErrInvalid
