@@ -389,6 +389,15 @@ try {
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-files-${tag}.png` })
         await page.keyboard.press("Escape")
         await send.waitFor({ state: "detached" })
+        // The row menu and its remove dialog, pictured.
+        await phone.getByRole("button", { name: "Actions for Pixel 6a" }).click()
+        await page.getByRole("menuitem", { name: "Remove machine" }).waitFor()
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-menu-${tag}.png` })
+        await page.getByRole("menuitem", { name: "Remove machine" }).click()
+        await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor()
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-menu-remove-${tag}.png` })
+        await page.keyboard.press("Escape")
+        await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor({ state: "detached" })
         // The app machine's icon is chosen with the computer's own Edit item and dialog.
         await phone.getByRole("button", { name: "Actions for Pixel 6a" }).click()
         await page.getByRole("menuitem", { name: "Edit" }).click()
@@ -446,7 +455,12 @@ try {
             !/Network|Terminals|Tunnels|Edge/.test(phoneText),
           phoneText,
         )
-        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-page-${tag}.png` })
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-page-${tag}.png`, fullPage: true })
+        await phonePage.getByRole("button", { name: "Remove machine" }).click()
+        await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor()
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-page-remove-${tag}.png` })
+        await page.keyboard.press("Escape")
+        await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor({ state: "detached" })
         phoneMachine.online = false
         const away = await phonePage
           .getByText("Waiting for Pixel 6a")
