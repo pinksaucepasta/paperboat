@@ -9,7 +9,7 @@
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
 import { machineTicket } from "./machine-stub.mjs"
-import { selfhost, selfhostFeatures } from "./selfhost-stub.mjs"
+import { github, selfhost, selfhostFeatures } from "./selfhost-stub.mjs"
 
 const spec = JSON.parse(readFileSync(new URL("../../server/docs/openapi.json", import.meta.url), "utf8"))
 const now = Date.now()
@@ -1894,6 +1894,8 @@ export const server = createServer((request, response) => {
       const own = selfhost(request.method, path, raw ? JSON.parse(raw) : {}, mail)
       if (path === "auth/methods" && request.headers.cookie.includes("pb-stub=selfhost-nofactor"))
         own.second_factor.on = false
+      if (path === "github/status" && request.headers.cookie.includes("pb-stub=selfhost-nogithub"))
+        return send(200, { data: github() })
       if (own?.refused) return send(own.refused, { error: { code: own.code, message: own.message } })
       if (own !== undefined) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: own }))
       // What such a server does not sell it does not have.

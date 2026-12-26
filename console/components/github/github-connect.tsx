@@ -3,7 +3,7 @@
 import { CheckCircleIcon, CircleNotchIcon, GithubLogoIcon, XCircleIcon } from "@phosphor-icons/react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
-import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { ApiError } from "@/lib/api"
 import {
   approveLink,
@@ -18,6 +18,7 @@ import {
 } from "@/lib/github"
 import { safeReturnPath } from "@/lib/return-path"
 import { useTimeFormat } from "@/lib/use-time-format"
+import { GitHubTokenDialog } from "@/components/github/github-token"
 import { BrandScreen, Heading, Outcome, brandPrimary, brandSecondary } from "@/components/brand-screen"
 import { Button } from "@/components/button"
 import { ErrorMessage, ErrorReference } from "@/components/error-reference"
@@ -67,7 +68,11 @@ function Review({ link, token }: { link: string; token: string }) {
     onSuccess: ({ authorization_url }) => window.location.assign(authorization_url),
   })
   const cancel = useMutation({ mutationFn: () => cancelLink(link, token) })
+  const [pasting, setPasting] = useState(false)
+  /** Connected with an access token, on a server without a GitHub app. */
+  const [connected, setConnected] = useState<{ login?: string }>()
 
+  if (connected) return <Connected login={connected.login} byPb />
   if (review.isPending) return <CircleNotchIcon className="mx-auto size-5 animate-spin text-white/75" />
   if (review.isError) return <Problem error={review.error} />
   if (cancel.isSuccess) {
@@ -124,12 +129,29 @@ function Review({ link, token }: { link: string; token: string }) {
           size="lg"
           className={`flex-1 ${brandPrimary}`}
           disabled={approve.isPending || cancel.isPending}
-          onClick={() => approve.mutate()}
+          onClick={() => (data.token_url ? setPasting(true) : approve.mutate())}
         >
           {approve.isPending ? "Opening GitHub…" : "Approve"}
         </Button>
       </div>
+      {data.token_url && pasting && (
+        <GitHubTokenDialog
+          url={data.token_url}
+          link={{ id: link, token }}
+          onDone={(account) => setConnected({ login: account?.login })}
+          close={() => setPasting(false)}
+        />
+      )}
     </div>
+  )
+}
+
+function Connected({ login, byPb }: { login?: string; byPb: boolean }) {
+  return (
+    <Outcome icon={<CheckCircleIcon className="size-8 text-white" />} title="GitHub connected">
+      Connected as <span className="font-medium text-white">{login ?? "your GitHub account"}</span>.
+      {byPb && " If you started this from pb, return to your terminal."}
+    </Outcome>
   )
 }
 
@@ -284,10 +306,7 @@ export function GitHubCallback() {
           // Coming back from an installation (setup_action) it is still missing, so it was put elsewhere: no loop.
           <InstallApp account={account} returnTo={returnTo} auto={!setup} />
         ) : finish.data ? (
-          <Outcome icon={<CheckCircleIcon className="size-8 text-white" />} title="GitHub connected">
-            Connected as <span className="font-medium text-white">{account?.login ?? "your GitHub account"}</span>.
-            {!finish.data.return_to && " If you started this from pb, return to your terminal."}
-          </Outcome>
+          <Connected login={account?.login} byPb={!finish.data.return_to} />
         ) : installed ? (
           <InstallReturn requested={setup === "request"} />
         ) : errorCode || !code || !state ? (

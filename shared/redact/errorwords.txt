@@ -1198,6 +1198,7 @@ claiming
 claims
 claims_invalid
 class_invalid
+classic
 classify
 clean
 clean_shutdown
@@ -2856,6 +2857,10 @@ github_oauth_tokens
 github_reconnect_required
 github_required
 github_scope_denied
+github_token
+github_token_classic
+github_token_no_repositories
+github_token_refused
 github_unavailable
 give
 given
@@ -3795,6 +3800,7 @@ link_id
 link_incomplete
 link_invalid
 link_local
+link_token
 link_url
 linked
 linking
@@ -7291,6 +7297,7 @@ shorten
 shorter
 shortly
 shorttemp
+should
 show
 shown
 shows

@@ -13952,6 +13952,25 @@
           "expires_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "shared_config": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Instead of a credential (username and password are empty), for a GitHub account connected with an access token: .paperboat/config-sync.jsonc as the server read it.",
+            "required": [
+              "revision",
+              "content"
+            ],
+            "properties": {
+              "revision": {
+                "type": "string",
+                "description": "The branch's newest commit; empty when the branch has none."
+              },
+              "content": {
+                "type": "string",
+                "description": "Empty when the file does not exist."
+              }
+            }
           }
         }
       },
@@ -18660,6 +18679,10 @@
           },
           "config_repo_branch": {
             "type": "string"
+          },
+          "token_url": {
+            "type": "string",
+            "description": "Only on a server without a GitHub app (feature github_token): GitHub's page for a new access token, filled in. POST /v1/github/accounts takes the token."
           }
         },
         "required": [
@@ -19531,6 +19554,7 @@
                 "billing",
                 "error_tracker",
                 "github",
+                "github_token",
                 "mail",
                 "own_accounts",
                 "personal_bucket",
@@ -62382,6 +62406,10 @@
                         "expires_at": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "token_url": {
+                          "type": "string",
+                          "description": "Only on a server without a GitHub app: answer the request with POST /v1/github/accounts instead of approve. The same address as in GitHubStatus."
                         }
                       },
                       "required": [
@@ -62578,6 +62606,110 @@
             "$ref": "#/components/responses/Error"
           },
           "410": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/github/accounts": {
+      "post": {
+        "summary": "Connect a GitHub account with an access token",
+        "description": "Only on a server without a GitHub app (feature github_token), else 404 not_on_this_server. Takes a fine-grained personal access token and adds the account it belongs to, or replaces that account's token. 400 github_token_classic, github_token_refused or github_token_no_repositories; 409 github_identity_conflict. With link_id and link_token it also completes that pb request.",
+        "operationId": "post_v1_github_accounts",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "description": "The token, starting with github_pat_. It is never answered."
+                  },
+                  "link_id": {
+                    "type": "string",
+                    "description": "The pb request this answers."
+                  },
+                  "link_token": {
+                    "type": "string",
+                    "description": "The token from that request's console link."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/GitHubStatus"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": true,
+                          "properties": {
+                            "connected_account_id": {
+                              "type": "string",
+                              "description": "The account this added or renewed."
+                            }
+                          },
+                          "required": [
+                            "connected_account_id"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         }

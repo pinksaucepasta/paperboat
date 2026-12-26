@@ -5,6 +5,16 @@ package configsync
 
 import "time"
 
+// SharedFilePath is the config file every machine of a repository shares.
+const SharedFilePath = ".paperboat/config-sync.jsonc"
+
+// SharedFile is that file as the control plane read it, for a repository whose credential it does not hand out for
+// reading. Revision is the branch's commit, empty when the branch has none; Content is empty when there is no such file.
+type SharedFile struct {
+	Revision string `json:"revision"`
+	Content  string `json:"content"`
+}
+
 // RepositoryAccess is the short-lived, scoped access a machine receives for one assignment's repository.
 type RepositoryAccess struct {
 	RepositoryID  string    `json:"repository_id"`

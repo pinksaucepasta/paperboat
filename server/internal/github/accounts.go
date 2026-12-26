@@ -50,6 +50,8 @@ type Status struct {
 	ConfigRepoOwner       string    `json:"config_repo_owner,omitempty"`
 	ConfigRepoName        string    `json:"config_repo_name,omitempty"`
 	ConfigRepoBranch      string    `json:"config_repo_branch,omitempty"`
+	// TokenURL is GitHub's page for an access token, filled in: this server connects accounts with one. Empty with an app.
+	TokenURL string `json:"token_url,omitempty"`
 }
 
 // Connection is the account a finished connect added or renewed, among all of the person's accounts.
@@ -81,7 +83,7 @@ func (s *Service) Status(ctx context.Context, userID string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	status := Status{Accounts: forEachAccount(rows, func(row dbsqlc.ListGitHubAccountsRow) Account {
+	status := Status{TokenURL: s.tokenURL(), Accounts: forEachAccount(rows, func(row dbsqlc.ListGitHubAccountsRow) Account {
 		return s.checkAccount(ctx, userID, row)
 	})}
 	repo, err := s.db.Queries().GetGitHubConfigRepoStatus(ctx, userID)
@@ -123,13 +125,23 @@ func connectionBroken(err error) bool {
 	return errors.Is(err, ErrNotConnected) || credentialRefused(err)
 }
 
-// requireApp refuses, with AppNotInstalledError, when a GitHub App is configured and missing from the account. It
-// returns the account's login as GitHub has it now, and keeps a changed one.
+// requireApp refuses, with AppNotInstalledError, when a GitHub App is configured and missing from the account. Without an
+// app it only asks whether GitHub still accepts the person's access token. It returns the account's login as GitHub has
+// it now, and keeps a changed one.
 func (s *Service) requireApp(ctx context.Context, userID string, accountID int64, credential accountCredential) (string, error) {
-	if strings.TrimSpace(s.cfg.GitHub.AppID) == "" {
+	var installed bool
+	var login string
+	var err error
+	switch {
+	case s.cfg.GitHubTokens():
+		var account GitHubUser
+		account, err = s.client.CurrentUser(ctx, credential.token)
+		installed, login = true, account.Login
+	case strings.TrimSpace(s.cfg.GitHub.AppID) == "":
 		return credential.login, nil
+	default:
+		installed, login, err = s.client.AppInstalled(ctx, credential.token, accountID)
 	}
-	installed, login, err := s.client.AppInstalled(ctx, credential.token, accountID)
 	if err != nil {
 		return credential.login, err
 	}
@@ -331,6 +343,11 @@ func (s *Service) accountToken(ctx context.Context, userID string, accountID int
 	if err != nil {
 		return accountCredential{}, err
 	}
+	// Connected before the operator added or removed the app: only the kind this server uses now is good, so an access
+	// token is never narrowed and an app's token never handed out whole.
+	if strings.HasPrefix(token, accessTokenPrefix) != s.cfg.GitHubTokens() {
+		return accountCredential{}, ErrNotConnected
+	}
 	credential := accountCredential{token: token, login: row.Login}
 	if row.ExpiresAt.Valid {
 		credential.expiresAt = row.ExpiresAt.Time.UTC()
@@ -401,6 +418,8 @@ func (s *Service) ResolvePrivateRepository(ctx context.Context, userID, external
 }
 
 func accountText(accountID int64) string { return strconv.FormatInt(accountID, 10) }
+
+func parseAccountID(text string) (int64, error) { return strconv.ParseInt(text, 10, 64) }
 
 func nonNil(values []string) []string {
 	if values == nil {

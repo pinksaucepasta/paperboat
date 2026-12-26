@@ -93,6 +93,28 @@ JSON path keys preserve repository slashes and dots, for example
 escaped as in any JSON string, for example `"local_path": "%APPDATA%\\MyApp\\settings.json"`.
 The user files have one HuJSON reader; assignment and runtime HTTP bodies are plain JSON.
 
+## GitHub accounts connected with an access token
+
+A server without a GitHub app or sign-in client (feature `github_token` instead of `github`) connects a GitHub account
+with a fine-grained personal access token its owner makes on GitHub and gives the console once
+(`POST /v1/github/accounts`, browser session only). Classic tokens are refused: they reach the whole account. The token is
+stored encrypted, never answered to a browser, and never renewed: once it expires or is deleted the account says
+`reconnect_required`.
+
+GitHub narrows only an app's tokens. So on such a server, and only there:
+
+- The machine gets that access token itself from `POST /v1/config/repository-access`, also for reading. Everything that
+  guards the app path still holds: the owner's own assigned machine, current consent and warning revision, a repository
+  the owner connected through that account. The token reaches every repository the owner chose for it, which is why the
+  dialog says to choose only the ones to sync.
+- `read-access` below asks for neither assignment nor consent, so it never answers with that token. It returns the shared
+  config file the server read (`shared_config`), with an empty username and password.
+- PB forgetting its copy (disconnect, unassign, consent removal) does not end the token. The owner deletes it on GitHub.
+
+With an app nothing of this applies: a machine only ever gets a token narrowed to one repository, and never the full
+one. An account connected with the other kind, before the app was added or removed, says `reconnect_required`.
+Teams connect repositories only through an app.
+
 ## Writer lease
 
 One repository has at most one current writer. A lease binds repository, assignment,
@@ -164,7 +186,8 @@ repository version again after issuance, and grants only `repository_contents_re
 It does not authorize machine filesystem access, publish, or bypass mapped-root consent.
 The response is never cached; client access expires within five minutes (provider
 credential expiration remains provider-authoritative). GitHub returns its scoped read
-token for the registered HTTPS endpoint; custom Git returns no provider secrets.
+token for the registered HTTPS endpoint, or `shared_config` for an account connected with an access token; custom Git
+returns no provider secrets.
 The browser proxy must not expose this native credential endpoint.
 
 Native CLI conflict comparison uses the exact current assignment/version, path, conflict

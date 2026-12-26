@@ -126,7 +126,19 @@ export const pages = [
     },
   ],
   ["config-sync", "/config"],
-  ["config-add-repository", "/config", inDialog("Connect")],
+  ["config-add-repository", "/config", inDialog("Connect a repository")],
+  ["config-github-none", "/config", undefined, false, "personal", "selfhost-nogithub"],
+  ["config-github-token", "/config", inDialog("Connect account"), false, "personal", "selfhost-nogithub"],
+  [
+    "config-github-classic",
+    "/config",
+    all(inDialog("Reconnect"), async (p) => {
+      await p.getByLabel("Access token").fill("ghp_classic")
+      await p.getByRole("button", { name: "Connect", exact: true }).click()
+      await p.getByRole("alert").waitFor()
+    }),
+  ],
+  ["config-github-pb", "/github/connect?link=link_1#fixture", inDialog("Approve")],
   ["account", "/account"],
   [
     "account-password",

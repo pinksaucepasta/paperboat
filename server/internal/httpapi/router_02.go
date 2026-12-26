@@ -475,6 +475,8 @@ var signInRoutes = map[string]bool{
 	"GET /oauth2/authorize":                      true,
 	"POST /oauth2/token":                         true,
 	"POST /oauth2/revoke":                        true,
+	// Each try asks GitHub whose the pasted token is.
+	"POST /v1/github/accounts": true,
 	// Each join with a good token makes this server dial an address.
 	"POST /v1/selfhost/join": true, "POST /v1/selfhost/installation/join": true, "POST /v1/selfhost/installation/node": true, "POST /v1/selfhost/installation/pages": true,
 }

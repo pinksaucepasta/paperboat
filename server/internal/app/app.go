@@ -104,6 +104,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
+	"github.com/pinksaucepasta/paperboat/shared/configsync"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 )
@@ -476,6 +477,16 @@ func New(opts Options) (*App, error) {
 					issueErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, issueErr)
 				}
 				return controlplane.ScopedRepositoryCredential{Token: issued.Token, ExpiresAt: issued.ExpiresAt}, issueErr
+			},
+			ReadShared: func(ctx context.Context, userID, providerAccountID, repositoryID, branch string) (*configsync.SharedFile, error) {
+				file, ok, readErr := githubService.ReadRepositoryFile(ctx, userID, providerAccountID, repositoryID, branch, configsync.SharedFilePath)
+				if errors.Is(readErr, pbgithub.ErrRepositoryUnreachable) {
+					readErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, readErr)
+				}
+				if !ok || readErr != nil {
+					return nil, readErr
+				}
+				return &configsync.SharedFile{Revision: file.Commit, Content: file.Content}, nil
 			},
 			IssueTeam: func(ctx context.Context, installationID int64, repositoryID string) (controlplane.ScopedRepositoryCredential, error) {
 				issued, issueErr := githubService.IssueTeamRepositoryAccess(ctx, installationID, repositoryID)

@@ -6,7 +6,7 @@ const day = 24 * hour
 const ago = (ms) => new Date(now - ms).toISOString()
 const ahead = (ms) => new Date(now + ms).toISOString()
 
-export const selfhostFeatures = ["own_accounts", "mail", "server_storage", "personal_bucket"]
+export const selfhostFeatures = ["own_accounts", "mail", "server_storage", "personal_bucket", "github_token"]
 
 const recovery_codes = Array.from({ length: 10 }, (_, i) => `k4${i}d-92mf-xq7p-h3ta`)
 const port = (protocol, ports, use, optional = false) => ({ protocol, ports, use, optional, state: "open" })
@@ -38,6 +38,22 @@ const server = {
 // A node added by its code is listed like any other.
 const added = { ...server, server_id: "srv_added", id: "hetzner-1", name: "hetzner-1", address: "203.0.113.40" }
 const signedIn = { state: "signed_in" }
+
+/** The accounts connected with an access token; kern-studio's has expired. */
+export const github = (...logins) => ({
+  accounts: logins.map((login, i) => ({
+    id: String(i + 1),
+    login,
+    scopes: [],
+    missing_scopes: [],
+    last_validated_at: ago(day),
+    install_required: false,
+    reconnect_required: login === "kern-studio",
+  })),
+  config_repo_provisioned: false,
+  token_url:
+    "https://github.example.test/settings/personal-access-tokens/new?name=Paperboat+config+sync&contents=write",
+})
 
 const invited = (email) => ({
   invitation_id: "inv_new",
@@ -108,8 +124,25 @@ export function selfhost(method, path, body, mail = true) {
       redirect_address: "http://127.0.0.1:52817",
       expires_at: ahead(10 * 60_000),
     },
-    // No GitHub app: repositories by their Git address.
-    "github/status": { connected: false, missing_scopes: [] },
+    // No GitHub app: accounts connected with an access token, one of them ended.
+    "github/status": github("lisa-kern", "kern-studio"),
+    "config-repositories/candidates": {
+      items: ["dotfiles", "machine-config"].map((name) => ({
+        provider: "github",
+        external_id: `gh_${name}`,
+        display_name: `lisa-kern/${name}`,
+        default_branch: "main",
+      })),
+      failed_accounts: [
+        {
+          account_id: "2",
+          login: "kern-studio",
+          code: "github_reconnect_required",
+          message: "GitHub no longer accepts this connection. Connect the account again.",
+        },
+      ],
+      next_cursor: "",
+    },
     "config-repositories": {
       items: [
         {
@@ -140,6 +173,23 @@ export function selfhost(method, path, body, mail = true) {
       last_sent_at: null,
       delivery_state: "unconfigured",
     }
+  if (path === "github/native-links/link_1/review")
+    return {
+      account_email: "lisa@example.test",
+      machine_name: "box-1",
+      requested_at: ago(60_000),
+      expires_at: ahead(9 * 60_000),
+      token_url: github().token_url,
+    }
+  if (path === "github/accounts")
+    return body.token.startsWith("ghp_")
+      ? {
+          refused: 400,
+          code: "github_token_classic",
+          message:
+            "This is a classic token, which reaches everything in your GitHub account. Make a fine-grained token for only your config repository.",
+        }
+      : { ...github("lisa-kern"), connected_account_id: "1" }
   if (path === "auth/password/sign-in")
     return {
       state: body.email?.startsWith("factor")

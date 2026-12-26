@@ -1127,6 +1127,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		}
 		mux.Handle("GET /v1/github/status", requireAuth(opts.Auth, githubStatus(opts.GitHub)))
 		mux.Handle("DELETE /v1/github/accounts/{account_id}", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubDisconnect(opts.GitHub))))
+		mux.Handle("POST /v1/github/accounts", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubConnectToken(opts.GitHub))))
 		mux.Handle("GET /v1/github/repositories", userAuth("machines:read", githubRepositories(opts.GitHub)))
 		mux.Handle("POST /v1/github/oauth/start", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubOAuthStart(opts.Auth, opts.GitHub))))
 		mux.Handle("GET /v1/github/oauth/callback", githubOAuthBrowserCallback(opts.GitHub))

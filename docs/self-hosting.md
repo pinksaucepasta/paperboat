@@ -257,8 +257,9 @@ Add the settings to the file, then run `pbh apply`.
 
 ### GitHub
 
-Config sync works with any Git URL and needs none of this. A GitHub App of your own lets people pick their GitHub
-repositories, and lets teams connect theirs.
+Config sync needs none of this. It works with any Git URL, and people connect their GitHub account with an access token
+they make on GitHub. A GitHub App of your own replaces the token with a sign-in, gives each machine access to one
+repository only, and lets teams connect theirs. After adding it, everyone connects their account once more.
 
 Create the App on GitHub with the callback address `https://api.<your domain>/v1/github/oauth/callback` and, for
 repositories, read and write access to Contents and Administration. Then set:

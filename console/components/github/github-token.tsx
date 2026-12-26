@@ -1,0 +1,95 @@
+"use client"
+
+import { ArrowSquareOutIcon } from "@phosphor-icons/react"
+import { useQueryClient } from "@tanstack/react-query"
+import { useState } from "react"
+import { useApiQuery } from "@/lib/api"
+import { connectToken, githubStatusQuery, useGitHubConnect, type GitHubAccount } from "@/lib/github"
+import { FormDialog } from "@/components/form-dialog"
+import { Button } from "@/components/button"
+import { Input } from "@/components/input"
+import { Field, FieldLabel } from "@/components/ui/field"
+
+/**
+ * Connect a GitHub account, or connect one (its id) again: leaves for GitHub, or, on a server without a GitHub app, opens
+ * the dialog that takes an access token. The caller renders `dialog`.
+ */
+export function useConnectGitHub(returnTo: string) {
+  const leave = useGitHubConnect(returnTo)
+  const tokenUrl = useApiQuery(githubStatusQuery).data?.token_url
+  const [open, setOpen] = useState(false)
+  return {
+    start: (account?: string) => (tokenUrl ? setOpen(true) : leave.mutate(account)),
+    /** Busy from the click until the browser has left for GitHub (success only starts the navigation). */
+    leaving: leave.isPending || leave.isSuccess,
+    account: leave.variables,
+    error: leave.error,
+    dialog: tokenUrl && open && <GitHubTokenDialog url={tokenUrl} close={() => setOpen(false)} />,
+  }
+}
+
+/** Takes the access token a person made at `url`. `link` is the pb request this answers. */
+export function GitHubTokenDialog({
+  url,
+  link,
+  onDone,
+  close,
+}: {
+  url: string
+  link?: { id: string; token: string }
+  onDone?: (account?: GitHubAccount) => void
+  close: () => void
+}) {
+  const queryClient = useQueryClient()
+  const [token, setToken] = useState("")
+  return (
+    <FormDialog
+      title="Connect GitHub"
+      action="Connect"
+      pending="Connecting…"
+      close={close}
+      valid={token.trim() !== ""}
+      run={async () => {
+        const { connected_account_id, ...status } = await connectToken(token.trim(), link)
+        queryClient.setQueryData(githubStatusQuery.queryKey, status)
+        void queryClient.invalidateQueries({ queryKey: ["config-sync"] })
+        onDone?.(status.accounts.find((account) => account.id === connected_account_id))
+      }}
+    >
+      {() => (
+        <>
+          <p className="text-sm text-muted-foreground">Make an access token on GitHub, then paste it here.</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            className="self-start"
+            nativeButton={false}
+            render={<a href={url} target="_blank" rel="noreferrer noopener" />}
+          >
+            Make a token on GitHub
+            <ArrowSquareOutIcon data-icon="inline-end" />
+          </Button>
+          <p className="text-sm text-muted-foreground">
+            Under <span className="font-medium text-foreground">Repository access</span>, choose{" "}
+            <span className="font-medium text-foreground">Only select repositories</span>, then your config repository.
+          </p>
+          <Field className="gap-1.5">
+            <FieldLabel htmlFor="github-token">Access token</FieldLabel>
+            <Input
+              id="github-token"
+              type="password"
+              autoComplete="off"
+              maxLength={255}
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">
+              Machines that sync get this token, so choose only the repositories you want to sync.
+            </p>
+          </Field>
+        </>
+      )}
+    </FormDialog>
+  )
+}

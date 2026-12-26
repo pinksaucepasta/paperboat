@@ -38,6 +38,9 @@ type ScopedRepositoryCredential struct {
 type ConfigRepositoryAccessIssuer interface {
 	// IssueRepositoryAccess uses the person's provider account the repository was connected through.
 	IssueRepositoryAccess(ctx context.Context, userID, providerAccountID, repositoryID, contentsPermission string) (ScopedRepositoryCredential, error)
+	// ReadSharedFile reads the shared config file for an account whose credential cannot be narrowed to reading; nil when
+	// it can, and IssueRepositoryAccess is the way.
+	ReadSharedFile(ctx context.Context, userID, providerAccountID, repositoryID, branch string) (*configsync.SharedFile, error)
 	// IssueTeamRepositoryAccess reads one repository through an installation of the provider's App.
 	IssueTeamRepositoryAccess(ctx context.Context, installationID int64, repositoryID string) (ScopedRepositoryCredential, error)
 }
@@ -45,6 +48,15 @@ type ConfigRepositoryAccessIssuer interface {
 type ConfigRepositoryAccessIssuerFuncs struct {
 	Issue     func(ctx context.Context, userID, providerAccountID, repositoryID, contentsPermission string) (ScopedRepositoryCredential, error)
 	IssueTeam func(context.Context, int64, string) (ScopedRepositoryCredential, error)
+	// ReadShared may be nil: every credential can be narrowed.
+	ReadShared func(ctx context.Context, userID, providerAccountID, repositoryID, branch string) (*configsync.SharedFile, error)
+}
+
+func (f ConfigRepositoryAccessIssuerFuncs) ReadSharedFile(ctx context.Context, userID, providerAccountID, repositoryID, branch string) (*configsync.SharedFile, error) {
+	if f.ReadShared == nil {
+		return nil, nil
+	}
+	return f.ReadShared(ctx, userID, providerAccountID, repositoryID, branch)
 }
 
 func (f ConfigRepositoryAccessIssuerFuncs) IssueTeamRepositoryAccess(ctx context.Context, installationID int64, repositoryID string) (ScopedRepositoryCredential, error) {

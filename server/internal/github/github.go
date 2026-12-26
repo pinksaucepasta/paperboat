@@ -69,6 +69,8 @@ type OAuthExchangeInput struct {
 type GitHubUser struct {
 	ID    int64
 	Login string
+	// TokenExpiresAt is when the token that asked ends, if GitHub said so.
+	TokenExpiresAt time.Time
 }
 
 type Repo struct {
@@ -260,6 +262,9 @@ func githubOutcomeUncertain(err error) bool {
 // token/scoped) to that repository and contents at the asked level (read for
 // fetch, write for publish). The user token itself never leaves the server; if
 // narrowing fails the request is refused, never answered with the full token.
+// Without an app (config.GitHubTokens) GitHub has no such narrowing: the machine
+// gets the access token the person made for this, which its owner limited to the
+// repositories they chose. Callers that only read get ReadRepositoryFile instead.
 func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, providerAccountID, repositoryID, contentsPermission string) (RepositoryAccess, error) {
 	if contentsPermission != "read" && contentsPermission != "write" {
 		return RepositoryAccess{}, ErrRepositoryAccessUnavailable
@@ -268,46 +273,27 @@ func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, provide
 	if parseErr != nil || numericID <= 0 {
 		return RepositoryAccess{}, ErrRepoNotFound
 	}
-	scoper := s.repositoryTokenScoper()
-	if scoper == nil {
+	tokens, scoper := s.cfg.GitHubTokens(), s.repositoryTokenScoper()
+	if scoper == nil && !tokens {
 		return RepositoryAccess{}, ErrRepositoryAccessUnavailable
 	}
-	accountID, parseErr := strconv.ParseInt(providerAccountID, 10, 64)
+	accountID, parseErr := parseAccountID(providerAccountID)
 	if parseErr != nil {
 		return RepositoryAccess{}, errors.Join(ErrRepositoryUnreachable, ErrNotConnected)
 	}
-	// Refreshes an expiring user token first.
-	credential, err := s.accountToken(ctx, userID, accountID)
+	repository, credential, err := s.connectedRepository(ctx, userID, accountID, repositoryID)
+	if err != nil {
+		return RepositoryAccess{}, err
+	}
 	token, providerExpiry := credential.token, credential.expiresAt
-	if err != nil {
-		// No stored connection, a refresh GitHub refused, or a token missing required scopes: only reconnecting helps.
-		if errors.Is(err, ErrNotConnected) || errors.Is(err, ErrMissingScopes) {
-			return RepositoryAccess{}, errors.Join(ErrRepositoryUnreachable, err)
+	scoped, expiresAt := token, s.now().UTC().Add(15*time.Minute)
+	if !tokens {
+		if scoped, expiresAt, err = scoper.ScopeRepositoryToken(ctx, token, repository.Owner, repository.Name, numericID, contentsPermission); err != nil {
+			return RepositoryAccess{}, err
 		}
-		return RepositoryAccess{}, err
-	}
-	repository, err := s.repositoryByID(ctx, token, repositoryID)
-	if err != nil {
-		// GET /repositories/{id} with the owner's current user token answered 404 (normalizeGitHubError maps only 404
-		// to ErrRepoNotFound): the repository was deleted, or neither the user nor the App installation reaches it any
-		// more; GitHub answers 404, not 403, for a private repository the caller cannot see. That is final until the
-		// owner reconnects or picks another repository. A 401/403/5xx here stays retryable: it can be a token that
-		// expired in flight, a rate limit or an outage.
-		if errors.Is(err, ErrRepoNotFound) {
-			return RepositoryAccess{}, errors.Join(ErrRepositoryUnreachable, err)
+		if scoped == "" || scoped == token {
+			return RepositoryAccess{}, ErrRepositoryAccessUnavailable
 		}
-		return RepositoryAccess{}, err
-	}
-	if !repository.Private || repository.CloneURL == "" || repository.DefaultBranch == "" || repository.Owner == "" || repository.Name == "" {
-		// Made public (config repositories must stay private) or no longer a usable repository.
-		return RepositoryAccess{}, errors.Join(ErrRepositoryUnreachable, ErrRepoNotFound)
-	}
-	scoped, expiresAt, err := scoper.ScopeRepositoryToken(ctx, token, repository.Owner, repository.Name, numericID, contentsPermission)
-	if err != nil {
-		return RepositoryAccess{}, err
-	}
-	if scoped == "" || scoped == token {
-		return RepositoryAccess{}, ErrRepositoryAccessUnavailable
 	}
 	if limit := s.now().UTC().Add(15 * time.Minute); expiresAt.After(limit) {
 		expiresAt = limit
@@ -322,7 +308,7 @@ func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, provide
 // permissions and do not carry classic OAuth scopes. Classic OAuth
 // integrations still require the configured scopes.
 func (s *Service) requiredOAuthScopes() []string {
-	if strings.TrimSpace(s.cfg.GitHub.AppID) != "" {
+	if strings.TrimSpace(s.cfg.GitHub.AppID) != "" || s.cfg.GitHubTokens() {
 		return nil
 	}
 	return s.cfg.GitHub.OAuthScopes
@@ -473,11 +459,11 @@ func (c HTTPClient) CurrentUser(ctx context.Context, token string) (GitHubUser, 
 	if err != nil {
 		return GitHubUser{}, err
 	}
-	user, _, err := client.Users.Get(ctx, "")
+	user, response, err := client.Users.Get(ctx, "")
 	if err != nil {
 		return GitHubUser{}, normalizeGitHubOAuthError(err)
 	}
-	return GitHubUser{ID: user.GetID(), Login: user.GetLogin()}, nil
+	return GitHubUser{ID: user.GetID(), Login: user.GetLogin(), TokenExpiresAt: response.TokenExpiration.Time}, nil
 }
 
 func (c HTTPClient) GetRepo(ctx context.Context, token, owner, name string) (Repo, error) {
@@ -869,16 +855,22 @@ type AppNotInstalledError struct{ ConnectAt string }
 func (AppNotInstalledError) Error() string { return ErrAppNotInstalled.Error() }
 func (AppNotInstalledError) Unwrap() error { return ErrAppNotInstalled }
 
-// avatarURL is the account's public avatar on the configured GitHub web host.
-func (s *Service) avatarURL(login string) string {
-	if login == "" {
-		return ""
-	}
+// webOrigin is the configured GitHub web host, "" without one.
+func (s *Service) webOrigin() string {
 	authorize, err := url.Parse(s.cfg.GitHub.OAuthAuthorizeURL)
 	if err != nil || authorize.Scheme == "" || authorize.Host == "" {
 		return ""
 	}
-	return authorize.Scheme + "://" + authorize.Host + "/" + url.PathEscape(login) + ".png"
+	return authorize.Scheme + "://" + authorize.Host
+}
+
+// avatarURL is the account's public avatar on the configured GitHub web host.
+func (s *Service) avatarURL(login string) string {
+	host := s.webOrigin()
+	if login == "" || host == "" {
+		return ""
+	}
+	return host + "/" + url.PathEscape(login) + ".png"
 }
 
 type FakeClient struct {

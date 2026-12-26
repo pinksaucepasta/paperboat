@@ -37,6 +37,8 @@ type NativeLinkReview struct {
 	MachineName  string    `json:"machine_name"`
 	RequestedAt  time.Time `json:"requested_at"`
 	ExpiresAt    time.Time `json:"expires_at"`
+	// TokenURL: the person answers this request with an access token (Status.TokenURL, ConnectToken).
+	TokenURL string `json:"token_url,omitempty"`
 }
 
 type NativeLink struct {
@@ -71,8 +73,10 @@ func (s *Service) ConsoleOrigin() string {
 }
 
 func (s *Service) StartNativeLink(ctx context.Context, user, client string) (NativeLink, error) {
-	if _, err := s.OAuthAuthorizeURL("check", s.DefaultCallbackURL()); err != nil {
-		return NativeLink{}, err
+	if !s.cfg.GitHubTokens() {
+		if _, err := s.OAuthAuthorizeURL("check", s.DefaultCallbackURL()); err != nil {
+			return NativeLink{}, err
+		}
 	}
 	if s.ConsoleOrigin() == "" {
 		return NativeLink{}, ErrClientNotConfigured
@@ -124,7 +128,7 @@ func (s *Service) NativeLinkStatus(ctx context.Context, user, client, id string,
 // ReviewNativeLink shows the signed-in console user the CLI's request. It changes nothing,
 // so a reload, a link temporary tunnel or a second tab never spends the request.
 func (s *Service) ReviewNativeLink(ctx context.Context, viewer, id, token string) (NativeLinkReview, error) {
-	var review NativeLinkReview
+	review := NativeLinkReview{TokenURL: s.tokenURL()}
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		_, err := s.pendingNativeLink(ctx, tx, viewer, id, token)
 		if err != nil {
@@ -142,6 +146,9 @@ func (s *Service) ReviewNativeLink(ctx context.Context, viewer, id, token string
 // ApproveNativeLink spends the request once and returns where the browser goes to authorize
 // GitHub. state is the OAuth state the caller also puts in this browser's cookie; CompleteConnect finds the request by it.
 func (s *Service) ApproveNativeLink(ctx context.Context, viewer, id, token, state string) (string, error) {
+	if s.cfg.GitHubTokens() { // nothing to authorize, and the request stays open for ConnectToken
+		return "", ErrClientNotConfigured
+	}
 	if err := s.decideNativeLink(ctx, viewer, id, token, "authorizing", nativeHash(state)); err != nil {
 		return "", err
 	}

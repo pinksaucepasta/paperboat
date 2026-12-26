@@ -7883,6 +7883,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/github/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect a GitHub account with an access token
+         * @description Only on a server without a GitHub app (feature github_token), else 404 not_on_this_server. Takes a fine-grained personal access token and adds the account it belongs to, or replaces that account's token. 400 github_token_classic, github_token_refused or github_token_no_repositories; 409 github_identity_conflict. With link_id and link_token it also completes that pb request.
+         */
+        post: operations["post_v1_github_accounts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/github/accounts/{account_id}": {
         parameters: {
             query?: never;
@@ -15007,6 +15027,13 @@ export interface components {
             capability: "repository_contents_read";
             /** Format: date-time */
             expires_at: string;
+            /** @description Instead of a credential (username and password are empty), for a GitHub account connected with an access token: .paperboat/config-sync.jsonc as the server read it. */
+            shared_config?: {
+                /** @description The branch's newest commit; empty when the branch has none. */
+                revision: string;
+                /** @description Empty when the file does not exist. */
+                content: string;
+            };
         };
         TerminalCodeAccess: {
             terminal_session_id: string;
@@ -16288,6 +16315,8 @@ export interface components {
             config_repo_owner?: string;
             config_repo_name?: string;
             config_repo_branch?: string;
+            /** @description Only on a server without a GitHub app (feature github_token): GitHub's page for a new access token, filled in. POST /v1/github/accounts takes the token. */
+            token_url?: string;
         };
         MachineEnrollment: {
             id: string;
@@ -16548,7 +16577,7 @@ export interface components {
             role: "admin" | "support" | "billing" | "operations";
             mfa: components["schemas"]["OperatorMfaState"];
             /** @description The optional things this server has, the same list as in GET /v1/client-configuration. The panel leaves out the parts for the others. */
-            features: ("analytics" | "audit_streams" | "billing" | "error_tracker" | "github" | "mail" | "own_accounts" | "personal_bucket" | "releases" | "server_nodes" | "server_storage" | "status_page" | "team_scim" | "team_sso")[];
+            features: ("analytics" | "audit_streams" | "billing" | "error_tracker" | "github" | "github_token" | "mail" | "own_accounts" | "personal_bucket" | "releases" | "server_nodes" | "server_storage" | "status_page" | "team_scim" | "team_sso")[];
         };
         OperatorStatus: {
             /** Format: date-time */
@@ -37082,6 +37111,8 @@ export interface operations {
                             requested_at: string;
                             /** Format: date-time */
                             expires_at: string;
+                            /** @description Only on a server without a GitHub app: answer the request with POST /v1/github/accounts instead of approve. The same address as in GitHubStatus. */
+                            token_url?: string;
                         };
                     };
                 };
@@ -37170,6 +37201,52 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             410: components["responses"]["Error"];
+        };
+    };
+    post_v1_github_accounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The token, starting with github_pat_. It is never answered. */
+                    token: string;
+                    /** @description The pb request this answers. */
+                    link_id?: string;
+                    /** @description The token from that request's console link. */
+                    link_token?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["GitHubStatus"] & ({
+                            /** @description The account this added or renewed. */
+                            connected_account_id: string;
+                        } & {
+                            [key: string]: unknown;
+                        });
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     delete_v1_github_accounts_account_id: {
