@@ -1586,6 +1586,16 @@ function answer(path, url, scenario, wrote) {
           expires_at: ahead(9 * minute),
           created_at: ago(minute),
         }
+  if ((m = path.match(/^machine-enrollments\/([^/]+)$/)))
+    return named("MachineEnrollment", {
+      id: m[1],
+      operation_id: "op_enr_stub",
+      state: "awaiting_bootstrap",
+      generation: 1,
+      expires_at: ahead(15 * minute),
+      created_at: ago(minute),
+      updated_at: ago(minute),
+    })
   return wrote ? {} : answerFor(path)
 }
 
@@ -1611,6 +1621,21 @@ const cidr = (entry) => (entry.includes("/") ? entry : `${entry}/32`)
 /** What a page's own actions change, kept in memory: the check scripts read it back. Undefined: not a known write. */
 function change(method, path, body) {
   let m
+  if (method === "POST" && path === "machine-enrollments") {
+    return named("MachineEnrollmentStart", {
+      id: "enr_stub",
+      operation_id: "op_enr_stub",
+      state: "awaiting_bootstrap",
+      generation: 1,
+      bootstrap_token: "stub-token",
+      bootstrap_command: "curl -fsSL https://get.example.test | PB_TOKEN='stub-token' sh",
+      server_url: "https://api.example.test",
+      expires_at: ahead(15 * minute),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+  }
+  if (method === "POST" && path.match(/^machine-enrollments\/[^/]+\/cancel$/)) return {}
   if (method === "POST" && path === "tunnels" && body.lease) {
     const created = temporary(`new${state.temporaries.length}`, `fresh-breeze-${state.temporaries.length}`, {
       created_by_host_id: body.lease.owner_machine_id,
