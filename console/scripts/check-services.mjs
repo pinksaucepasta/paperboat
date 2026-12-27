@@ -156,10 +156,7 @@ try {
   await dialog.getByLabel("Name", { exact: true }).fill("tv")
   log(await seen(shows("tv.boats.example.test")), "a device has the short name")
   await shows("tv.boats.example.test").click()
-  log(
-    await page.getByRole("menuitemradio", { name: /apps only/ }).isDisabled(),
-    "and cannot be named on every machine",
-  )
+  log(await page.getByRole("menuitemradio", { name: /apps only/ }).isDisabled(), "and cannot be named on every machine")
   await page.getByRole("menuitemradio", { name: /^tv\.homelab\.boats/ }).click()
   log(await seen(shows("tv.homelab.boats.example.test")), "or the name under its machine")
   await button(dialog, "Cancel").click()
