@@ -178,8 +178,9 @@ attackers bounce floods off (DNS, NTP, SNMP, Memcached and similar) is refused w
 or changed.
 
 A target that is cloud metadata, link-local, multicast, reserved, unspecified or a translated address
-(`shared/lanaddr.TunnelBlocked`) is refused with 400 `target_refused` when it is an IP address. The machine checks
-every target again at each connection, after resolving a name, and reports such a route as `blocked`.
+(`shared/lanaddr.TunnelBlocked`) is refused with 400 `target_refused` when it is an IP address. Every tunnel except private TCP
+serves the machine itself: a target other than `localhost` or a loopback address is refused the same way, and the
+machine does not probe one. The machine checks every target again at each connection, after resolving a name, and reports a refused route as `blocked`.
 
 The server's response to `POST /v1/tunnels` with a `lease` includes the durable create operation ID in
 the safe `X-Paperboat-Operation-ID` header on both the 202 operation response and an

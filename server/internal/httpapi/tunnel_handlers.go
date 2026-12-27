@@ -613,7 +613,7 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 		writeTunnelAPIError(w, r, http.StatusForbidden, "address_blocked", "This tunnel’s address is disabled and can’t be changed. If you think this is a mistake, contact support.", "unchanged", false, "contact_support", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
 		writeTunnelAPIError(w, r, http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk", err)
-	case expectedHTTPErrorOnly(err, tunnelv1.ErrTargetBlocked):
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrTargetBlocked, tunnelv1.ErrTargetElsewhere):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrRegionChoice):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "region_not_available", err.Error(), "unchanged", false, "choose_another_region", err)

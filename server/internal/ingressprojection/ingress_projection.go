@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"time"
 
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -300,7 +301,7 @@ func completeIngressProjection(d *wire.IngressDecision, now time.Time) error {
 		if err != nil {
 			return wire.ErrIngressDenied
 		}
-		if host == "localhost" {
+		if strings.EqualFold(host, "localhost") {
 			host = "127.0.0.1"
 		}
 		ip := net.ParseIP(host)

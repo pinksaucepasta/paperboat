@@ -11,7 +11,8 @@ const (
 	OriginTimeout            = "timeout"
 	OriginTLS                = "tls"
 	OriginCertificateChanged = "certificate_changed"
-	// OriginBlocked is an address no tunnel opens (lanaddr.TunnelBlocked), or Paperboat's own port on the machine.
+	// OriginBlocked is an address no tunnel opens (lanaddr.TunnelBlocked), another device for a tunnel that
+	// only serves its own machine, or Paperboat's own port there.
 	OriginBlocked = "blocked"
 	// OriginUDPOverTCP is no failure: a UDP route is served, but over the machine's TCP connection, which is slower.
 	OriginUDPOverTCP  = "udp_over_tcp"

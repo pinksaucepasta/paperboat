@@ -532,6 +532,10 @@ func (e *EngineTunnels) ProbeOrigin(ctx context.Context, route hoststate.TunnelC
 	if route.Protocol == "udp" {
 		return e.udp.Check(route.ID)
 	}
+	// Only a private TCP tunnel reaches another device (IngressBinding.Validate), so no other one is probed there.
+	if route.Protocol != "tcp_private" && route.OriginScheme != "unix" && route.OriginScheme != "file" && !connectorprotocol.OriginHostIsLoopback(route.OriginAddress) {
+		return errors.Join(tunnelmanager.ErrOriginUnavailable, tunnelmanager.ErrOriginBlocked)
+	}
 	return e.Prober.ProbeOrigin(ctx, route)
 }
 

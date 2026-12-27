@@ -75,7 +75,7 @@ WHERE tunnel_route_origin_health.observed_at<=EXCLUDED.observed_at`, route.Route
 			case "certificate_changed":
 				message = "The app behind this route presents a different certificate from the pinned one; Paperboat refuses it until the route is re-pinned."
 			case wire.OriginBlocked:
-				message = "This route points at an address tunnels never open."
+				message = "This route points at an address its tunnel does not open."
 			}
 			if !isUnreachable {
 				level, logCode, message = "info", "tunnel_origin_recovered", "The local app for this route is reachable again."

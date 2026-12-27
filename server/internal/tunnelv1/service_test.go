@@ -387,6 +387,37 @@ func TestOriginValidationRefusesBlockedAddresses(t *testing.T) {
 	}
 }
 
+// Only a private TCP tunnel reaches another device; for the rest the edge refuses it, so it is refused when asked for.
+func TestTargetOnAnotherDeviceIsRefusedUnlessPrivateTCP(t *testing.T) {
+	create := func(access, scheme, address string) error {
+		return ValidateCreateRequest(CreateTunnelRequest{Name: "demo", AccessMode: access, Origin: OriginRequest{Scheme: scheme, Address: address}})
+	}
+	for _, address := range []string{"192.168.31.20:8000", "nas.example.test:8000", "[fd00::20]:8000"} {
+		for _, c := range [][2]string{{"public", "http"}, {"private", "https"}, {"team", "h2c"}, {"", "http"}, {"public", "tcp"}, {"public", "udp"}} {
+			if err := create(c[0], c[1], address); !errors.Is(err, ErrTargetElsewhere) {
+				t.Errorf("create %s %s://%s: %v", c[0], c[1], address, err)
+			}
+		}
+		if err := create("private", "tcp", address); err != nil {
+			t.Errorf("private tcp://%s refused: %v", address, err)
+		}
+		for protocol, scheme := range map[string]string{"http": "http", "tcp": "tcp", "tls": "tcp", "udp": "udp"} {
+			route := dbsqlc.TunnelRoute{Protocol: protocol, OriginScheme: scheme, OriginAddress: address}
+			if err := validateEffectiveRouteCandidate(dbsqlc.Tunnel{AccessMode: AccessPublic}, route); !errors.Is(err, ErrTargetElsewhere) {
+				t.Errorf("%s route to %s: %v", protocol, address, err)
+			}
+		}
+	}
+	for _, address := range []string{"localhost:3000", "LOCALHOST:3000", "127.0.0.1:3000", "[::1]:3000"} {
+		if err := create("public", "http", address); err != nil {
+			t.Errorf("%s refused: %v", address, err)
+		}
+	}
+	if err := create("public", "unix", "/run/app.sock"); err != nil {
+		t.Errorf("unix socket refused: %v", err)
+	}
+}
+
 func TestOriginValidationAcceptsH2CAndUnixSchemes(t *testing.T) {
 	if err := validateOriginRequest(OriginRequest{Scheme: "h2c", Address: "127.0.0.1:3000"}); err != nil {
 		t.Fatalf("h2c origin rejected: %v", err)

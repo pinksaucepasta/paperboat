@@ -148,6 +148,15 @@ func ValidateCreateRequest(input CreateTunnelRequest) error {
 		if _, err := normalizeOriginRequest(*input.UDPOrigin); err != nil {
 			return err
 		}
+		if err := checkTargetHere("udp", "udp", input.UDPOrigin.Address); err != nil {
+			return err
+		}
+	}
+	accessMode := strings.ToLower(strings.TrimSpace(input.AccessMode))
+	if accessMode != "" || origin.Scheme != "tcp" { // the default access is known only when the machine creates it
+		if err := checkTargetHere(createProtocol(accessMode, origin.Scheme), origin.Scheme, origin.Address); err != nil {
+			return err
+		}
 	}
 	return checkAddressChoice(input, origin.Scheme)
 }
@@ -817,7 +826,26 @@ func normalizeAccessMode(value string) (string, error) {
 }
 
 // ErrTargetBlocked is a target no tunnel opens (lanaddr.TunnelBlocked); the text is for the person who asked for it.
-var ErrTargetBlocked = errors.New("A tunnel can't point at this address: cloud metadata, link-local, multicast and reserved addresses are never opened. Use localhost or the device's own address.")
+var ErrTargetBlocked = errors.New("A tunnel can't point at this address: cloud metadata, link-local, multicast and reserved addresses are never opened. Use the app's own address, such as localhost:3000.")
+
+// ErrTargetElsewhere is a target on another device, which only a private TCP tunnel reaches: every edge refuses the others
+// (connectorprotocol.IngressBinding.Validate). The text is for the person who asked for it.
+var ErrTargetElsewhere = errors.New("A tunnel can only point at an app on the machine itself, such as localhost:3000.")
+
+func checkTargetHere(protocol, scheme, address string) error {
+	if protocol == "private_tcp" || scheme == "unix" || scheme == "file" || wire.OriginHostIsLoopback(address) {
+		return nil
+	}
+	return ErrTargetElsewhere
+}
+
+// createProtocol is the route protocol createInitialRoute gives a new tunnel, as far as checkTargetHere asks.
+func createProtocol(accessMode, scheme string) string {
+	if accessMode == AccessPrivate && scheme == "tcp" {
+		return "private_tcp"
+	}
+	return scheme
+}
 
 func validateOriginRequest(origin OriginRequest) error {
 	if len(origin.Address) == 0 || len(origin.Address) > 512 || origin.Address != strings.TrimSpace(origin.Address) || strings.ContainsAny(origin.Address, "\r\n\t\x00") {

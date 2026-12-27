@@ -577,7 +577,7 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 		status, code, message, outcome, retryable, action = http.StatusConflict, "region_not_available", "No node of this region can be reached from the internet yet. A new node is checked within a minute; its page under Network shows which ports are closed. Then add the domain again.", "unchanged", true, "retry"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk"
-	case expectedHTTPErrorOnly(err, tunnelv1.ErrTargetBlocked):
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrTargetBlocked, tunnelv1.ErrTargetElsewhere):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrForeignHostname):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "hostname_not_available", err.Error(), "unchanged", false, "fix_request"

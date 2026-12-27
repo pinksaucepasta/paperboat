@@ -233,7 +233,7 @@ func originSummary(reason string) string {
 	case "certificate_changed":
 		return "The tunnel is connected, but the app presents a different certificate from the one pinned for its route, so Paperboat refuses it."
 	case wire.OriginBlocked:
-		return "The route points at an address tunnels never open: cloud metadata, link-local, multicast, reserved, or Paperboat's own port on the machine."
+		return "The route points at an address this tunnel does not open: it serves an app on its own machine, and never Paperboat's own port."
 	}
 	return "The tunnel is connected but its local app is not reachable."
 }

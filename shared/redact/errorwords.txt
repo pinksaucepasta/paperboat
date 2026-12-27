@@ -3928,6 +3928,7 @@ local_transport_unavailable
 localapi
 localappdata
 localdaemon
+localhost
 localmachine
 localsystem
 localtestroot

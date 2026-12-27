@@ -698,6 +698,9 @@ UPDATE paperboat.tunnel_certificate_records c SET route_id=moved.route_id FROM m
 // tunnel-access, host-match, and origin semantics atomic across partial
 // updates.
 func validateEffectiveRouteCandidate(tunnel dbsqlc.Tunnel, candidate dbsqlc.TunnelRoute) error {
+	if err := checkTargetHere(candidate.Protocol, candidate.OriginScheme, candidate.OriginAddress); err != nil {
+		return err
+	}
 	if rules, err := tunnelrouterules.Decode(candidate.RewriteRules); candidate.Protocol != "http" && (err != nil || !rules.Empty()) {
 		return fmt.Errorf("%w: rewrite rules apply to http routes only; clear them before changing the protocol", ErrInvalidInput)
 	}
