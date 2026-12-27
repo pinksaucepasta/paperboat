@@ -27,6 +27,19 @@ func PortOrder() (known, others []int) {
 	return known, others
 }
 
+// The bounds of one call to the Mac's root service, which refuses anything over them.
+const (
+	SweepPart   = 256    // ports: done well inside the call's two minutes, at the slowest pace there is
+	SweepAtOnce = 512    // connects at once
+	SweepRate   = 20_000 // starts a second
+)
+
+// Sweepable is whether every port of addr may be asked: only a device with a private address on this machine's own
+// networks, never this machine, a broadcast address or what Refused names.
+func Sweepable(addr netip.Addr, own []netip.Prefix) bool {
+	return Refused(addr, own) == "" && addr.Unmap().IsPrivate() && OnOwnNetwork(addr, own)
+}
+
 // SweepDial is the dial of a full check: a refused port is reported at once on every system.
 var SweepDial = (&net.Dialer{Control: quickRefusal}).DialContext
 
@@ -88,6 +101,8 @@ func (s *sweep) pass(ctx context.Context, ports []int, retry bool) (lost []int, 
 	queue := slices.Clone(ports)
 	running := 0
 	next := time.Now()
+	pace := time.NewTimer(time.Hour) // one for the pass: reset before each wait
+	defer pace.Stop()
 	for {
 		var a answer
 		start := len(queue) > 0 && running < t.InFlight && ctx.Err() == nil
@@ -106,8 +121,9 @@ func (s *sweep) pass(ctx context.Context, ports []int, retry bool) (lost []int, 
 			if t.PerSecond > 0 {
 				next = next.Add(time.Second / time.Duration(t.PerSecond))
 				if wait := time.Until(next); wait > 0 {
+					pace.Reset(wait)
 					select {
-					case <-time.After(wait):
+					case <-pace.C:
 					case <-ctx.Done():
 						continue
 					}

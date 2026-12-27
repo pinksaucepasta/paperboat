@@ -52,7 +52,8 @@ type lanRequestService struct {
 	up          func(ctx context.Context, host string, ports []int) (bool, error)
 	online      func() bool // the control plane is reachable; nil: assume so
 
-	sweep func(ctx context.Context, addr netip.Addr, ports []int, tempo *lanscan.Tempo) ([]int, error)
+	sweep      func(ctx context.Context, addr netip.Addr, ports []int, tempo *lanscan.Tempo) ([]int, error)
+	interfaces func() ([]netip.Prefix, error)
 
 	scanning sync.Mutex
 	lan      lanWatch
@@ -76,7 +77,7 @@ func newLANRequestService(base *url.URL, transport http.RoundTripper, credential
 	prober := lanscan.NewProber()
 	prober.Dial = dialLAN
 	subscription := events.Subscribe(machineevents.TopicLANRequests)
-	return &lanRequestService{client: client, operationID: operationID, events: subscription, online: subscription.Healthy, scan: scanLAN, probe: prober.Probe, wake: wakeLAN, neighbor: macOf, up: prober.Up, sweep: sweepLAN, used: make(chan wire.UsedPort, lanUsedAtOnce),
+	return &lanRequestService{client: client, operationID: operationID, events: subscription, online: subscription.Healthy, scan: scanLAN, probe: prober.Probe, wake: wakeLAN, neighbor: macOf, up: prober.Up, sweep: sweepLAN, interfaces: lanscan.InterfacePrefixes, used: make(chan wire.UsedPort, lanUsedAtOnce),
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
 		}, done: make(chan struct{})}

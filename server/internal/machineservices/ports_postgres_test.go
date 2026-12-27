@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
@@ -106,5 +107,30 @@ func TestChangingAPublishedTargetOnPostgres(t *testing.T) {
 	requests, e := f.s.LANRequests(f.ctx, f.machine)
 	if e != nil || requests.Check == nil || requests.Check.Target != "10.0.0.7" {
 		t.Fatalf("the new target is checked: %+v %v", requests.Check, e)
+	}
+}
+
+// A check is asked only of a device that exists, and only so many of one person or one machine.
+func TestPortCheckRequestsAreCheckedAndLimitedOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	subnet := f.mustPublish(wire.ServicePublish{Kind: wire.KindSubnet, Name: "lan", Target: "10.0.0.0/24", MachineID: f.machine})
+	for ip, want := range map[string]error{"": wire.ErrInvalid, "nas.example.test": wire.ErrInvalid, "10.0.0.99": machineservices.ErrServiceNotFound} {
+		if e := f.s.RequestPortCheck(f.ctx, f.owner, f.personal, subnet.ID, ip); !errors.Is(e, want) {
+			t.Errorf("ip %q: %v, want %v", ip, e, want)
+		}
+	}
+	first := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "10.0.0.5", MachineID: f.machine})
+	second := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "tv", Target: "10.0.0.6", MachineID: f.machine})
+	f.exec(`UPDATE paperboat.machine_port_names SET ports_full_at=now()-interval '1 hour',ports_full_requested_at=NULL WHERE machine_id=$1`, f.machine)
+	f.s.PortChecksByMachine = ratelimit.New(1, 1, 10)
+	if e := f.s.RequestPortCheck(f.ctx, f.owner, f.personal, first.ID, ""); e != nil {
+		t.Fatal(e)
+	}
+	var limited *machineservices.CheckLimitError
+	if e := f.s.RequestPortCheck(f.ctx, f.owner, f.personal, second.ID, ""); !errors.As(e, &limited) || limited.Wait <= 0 {
+		t.Fatalf("the second check: %v", e)
+	}
+	if e := f.s.RequestPortCheck(f.ctx, f.owner, f.personal, first.ID, ""); e != nil {
+		t.Fatalf("opening a device already asked for costs nothing: %v", e)
 	}
 }

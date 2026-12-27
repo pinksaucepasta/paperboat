@@ -70394,6 +70394,12 @@
           },
           "409": {
             "description": "no_mac: only a host service whose MAC its machine has learned can be woken."
+          },
+          "400": {
+            "description": "invalid: ip is not an address, or is set for a host service or missing for a network."
+          },
+          "429": {
+            "description": "rate_limited: too many checks asked by this person or of this machine; Retry-After says when."
           }
         },
         "parameters": [
