@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils"
 
 /** A value that never wraps: one line that scrolls sideways, and the fade it goes out under at the right edge. */
 export const scrollLine = "no-scrollbar min-w-0 flex-1 overflow-x-auto whitespace-pre"
-export const lineFade = "rounded-r-lg bg-linear-to-l from-muted from-60% to-transparent pl-8"
+export const lineFade = "bg-linear-to-l from-muted from-60% to-transparent pl-8"
 
 /**
  * The command is the click target: clicking anywhere on it copies it. A command never wraps: it
@@ -54,7 +54,8 @@ export function CommandBlock({
           // The command's own type and padding: the icon sits on the middle of its first line, one or several.
           "pointer-events-none absolute inset-y-0 right-0 flex items-start py-3 pr-3 text-xs leading-relaxed",
           // A line that scrolls sideways fades out under the button; wrapped text ends before it.
-          !wrap && cn(lineFade, "group-hover/copy:from-accent"),
+          // Rounded as the block's own corners, which it covers here.
+          !wrap && cn(lineFade, "rounded-r-lg group-hover/copy:from-accent"),
         )}
       >
         <button
