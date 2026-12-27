@@ -1,0 +1,336 @@
+// Browser check of the token form, a recipe's token after creating and rotating it (one line), the vault picker with many
+// vaults, the list of people that saves each change at once, and a failure toast. Takes their pictures. Runs against
+// scripts/pages-stub.mjs; what the stub lacks is answered here. Nothing real is read or changed.
+//   ORIGIN=<console on the stub> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [SHOTS=<folder>] node scripts/check-one-line.mjs
+import { mkdirSync } from "node:fs"
+import { complete, schemaOf } from "./pages-stub.mjs"
+
+const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
+const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
+const shots = process.env.SHOTS
+if (shots) mkdirSync(shots, { recursive: true })
+let failed = 0
+const pass = (step, ok, detail = "") => {
+  if (!ok) failed++
+  console.log(`${ok ? "PASS" : "FAIL"}  ${step}${detail ? `  (${detail})` : ""}`)
+}
+
+const token = `pbr_abcdefghij_${"k234567".repeat(8).slice(0, 52)}`
+const apiToken = `pbt_${"m234567".repeat(10).slice(0, 60)}`
+const reference = "support_0123abcd-0123-4123-8123-0123456789ab"
+const vaults = Array.from({ length: 120 }, (_, i) => `vault-${String(i + 1).padStart(3, "0")}`)
+
+/** In place of the browser's encryption worker. */
+function vaultWorker(token) {
+  const replies = {
+    unlock: () => ({}),
+    "record-names": () => ({ names: [{ name: "API_TOKEN" }] }),
+    "recipe-token": () => ({ id: "abcdefghij", token, auth: "YXV0aA==", public_key: "cHVibGlj" }),
+  }
+  self.onmessage = ({ data: { id, request } }) => {
+    const reply = replies[JSON.parse(request).action]
+    self.postMessage({ id, reply: JSON.stringify(reply ? { data: reply() } : { error: "Not stubbed." }) })
+  }
+}
+
+const json = (route, path, method, data) =>
+  route.fulfill({ json: complete(schemaOf(path, method), { data }), headers: { etag: '"1"' } })
+const refuse = (route, status, error) =>
+  route.fulfill({ status, json: { error: { support_reference: reference, ...error } } })
+const recipe = {
+  id: "rcp_ci",
+  name: "ci",
+  workspace: "personal",
+  revision: 1,
+  token: "pbr_abcdefghij_…",
+  source: '{\n  "tags": ["ci"]\n}\n',
+  recipe: {},
+  machines: 0,
+  public_key: "cHVibGlj",
+}
+
+async function open(browser, device, me) {
+  const context = await browser.newContext({ ...device, colorScheme: "light", reducedMotion: "reduce" })
+  await context.addCookies([
+    { name: "pb-dev-session", value: "rows", url: origin },
+    { name: "pb-workspace", value: "personal", url: origin },
+  ])
+  await context.route("**/environment-vault/worker.js*", (route) =>
+    route.fulfill({ contentType: "text/javascript", body: `(${vaultWorker})(${JSON.stringify(token)})` }),
+  )
+  const answer = (pattern, method, path, data) =>
+    context.route(pattern, (route) =>
+      route.request().method() === method ? json(route, path, method.toLowerCase(), data()) : route.fallback(),
+    )
+  await answer(/\/api\/v1\/environment-vault(\?|$)/, "GET", "environment-vault", () => ({
+    issuer: "https://api.example.test",
+    vault: {
+      issuer: "https://api.example.test",
+      account_id: me.id,
+      generation: 1,
+      document_id: `sha256:${"0".repeat(64)}`,
+      envelope: "sealed",
+    },
+  }))
+  await answer(/\/api\/v1\/environment\/grants/, "GET", "environment/grants", () => ({ grants: [] }))
+  await answer(/\/api\/v1\/environment\/records/, "GET", "environment/records", () => ({
+    records: [
+      {
+        workspace_id: "personal",
+        owner_kind: "personal",
+        owner_id: me.id,
+        machine_id: "",
+        record_id: "rec_1",
+        sequence: 1,
+        key_epoch: 1,
+        revision: 1,
+      },
+    ],
+  }))
+  await answer(/\/workspaces\/personal\/env-vaults(\?|$)/, "GET", "workspaces/personal/env-vaults", () => ({
+    vaults: vaults.map((name) => ({ name, key_epoch: 1, revision: 1, wraps: [], recipes: [] })),
+  }))
+  await answer(/\/workspaces\/personal\/recipes\/ci(\?|$)/, "GET", "workspaces/personal/recipes/ci", () => ({
+    recipe,
+    machines: [],
+  }))
+  await answer(/\/workspaces\/personal\/recipes$/, "POST", "workspaces/personal/recipes", () => ({ recipe }))
+  await context.route(/\/workspaces\/personal\/recipes\/ci\/rotate$/, (route) =>
+    route.request().postDataJSON().confirm
+      ? json(route, "workspaces/personal/recipes/ci/rotate", "post", { recipe })
+      : refuse(route, 409, {
+          code: "confirmation_required",
+          message: "Confirm this.",
+          details: { confirm: "a1b2", impact: { machines: [] } },
+        }),
+  )
+  await answer(/\/workspaces\/personal\/api-tokens$/, "POST", "workspaces/personal/api-tokens", () => ({
+    secret: apiToken,
+  }))
+  const page = await context.newPage()
+  page.setDefaultTimeout(30_000)
+  page.on("pageerror", (error) => pass("no page error", false, error.message.slice(0, 160)))
+  return { context, page }
+}
+
+const shot = async (page, name) => {
+  if (!shots) return
+  await page.waitForTimeout(500) // colours and popovers settle
+  await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true })
+}
+/** Whether what `locator` holds is on one line. */
+const oneLine = (locator) =>
+  locator.evaluate((element) => element.getClientRects().length > 0 && element.offsetHeight < 30)
+const posted = (page, method, path) =>
+  page.waitForRequest((request) => request.method() === method && path.test(new URL(request.url()).pathname))
+
+/** Fills the token form up to Limited with one area and one machine action. */
+async function limited(page) {
+  await page.goto(`${origin}/access/tokens/new`, { timeout: 90_000 })
+  await page.locator("#token-name").fill("ci-runner")
+  await page.getByRole("button", { name: "Limited", exact: true }).click()
+  await page
+    .getByRole("group", { name: "Machines", exact: true })
+    .getByRole("button", { name: "Read", exact: true })
+    .click()
+}
+const create = async (page) => {
+  const [request] = await Promise.all([
+    posted(page, "POST", /\/api-tokens$/),
+    page.getByRole("button", { name: "Create token" }).click(),
+  ])
+  await page.locator("[data-secret]").waitFor()
+  return request.postDataJSON()
+}
+const machines = (page) => page.getByRole("button", { name: /^Machines / })
+
+async function tokens(page, view) {
+  await page.goto(`${origin}/access/tokens/new`, { timeout: 90_000 })
+  await page.locator("#token-name").fill("ci-runner")
+  await page.getByRole("button", { name: "Full access", exact: true }).click()
+  pass(`${view}: Full access has no Machines row`, (await machines(page).count()) === 0)
+  await shot(page, `token-new-full-${view}`)
+  const full = await create(page)
+  pass(`${view}: Full access sends no limits`, !full.scope && !full.permissions, JSON.stringify(full))
+  await shot(page, `token-created-${view}`)
+
+  await limited(page)
+  pass(`${view}: without a machine action there is no Machines row`, (await machines(page).count()) === 0)
+  await page.getByRole("checkbox", { name: "Terminal", exact: true }).click()
+  pass(`${view}: with one it reads All machines`, (await machines(page).innerText()).trim() === "All machines")
+  const pick = async () => {
+    await machines(page).click()
+    await page.getByRole("option").first().click() // a tag
+    await page.getByRole("option").nth(1).click() // a machine
+    await page.keyboard.press("Escape")
+  }
+  await pick()
+  await shot(page, `token-new-limited-${view}`)
+  const chips = page.getByRole("button", { name: /^Remove / })
+  pass(`${view}: the two chosen are chips`, (await chips.count()) === 2)
+  await chips.first().click()
+  await chips.first().click()
+  pass(`${view}: removing all reads All machines`, (await machines(page).innerText()).trim() === "All machines")
+  const all = await create(page)
+  pass(`${view}: all machines is sent as machine:*`, all.scope[0].dst.join() === "machine:*", JSON.stringify(all))
+
+  await limited(page)
+  await page.getByRole("checkbox", { name: "Terminal", exact: true }).click()
+  await pick()
+  const some = await create(page)
+  pass(
+    `${view}: the chosen ones are sent as they are`,
+    some.scope[0].dst.length === 2 &&
+      some.scope[0].dst[0].startsWith("tag:") &&
+      !some.scope[0].dst.includes("machine:*"),
+    JSON.stringify(some),
+  )
+}
+
+async function recipes(page, view) {
+  await page.goto(`${origin}/recipes/new`, { timeout: 90_000 })
+  await page.locator("#recipe-name").fill("ci")
+  await page.locator("#recipe-file:visible").fill(recipe.source)
+  await page.getByRole("button", { name: "Create recipe" }).click()
+  const secret = page.locator("[data-secret]")
+  await secret.waitFor()
+  pass(`${view}: the recipe's token is on one line`, await oneLine(secret))
+  const [card, main] = await Promise.all([
+    secret.evaluate((element) => element.closest(".bg-muted").getBoundingClientRect().width),
+    page.locator("main").evaluate((element) => element.clientWidth),
+  ])
+  pass(`${view}: the created recipe fills the page`, card > main - 80, `${card} of ${main}`)
+  await shot(page, `recipe-created-${view}`)
+
+  await page.goto(`${origin}/recipes/ci`)
+  await page.getByRole("button", { name: "Rotate token" }).first().click()
+  const dialog = page.locator("[role=dialog], [role=alertdialog]")
+  await dialog.locator("input").fill("a1b2")
+  await dialog.getByRole("button", { name: "Rotate token" }).click()
+  await dialog.locator("[data-secret]").waitFor()
+  pass(`${view}: the token in the dialog is on one line`, await oneLine(dialog.locator("[data-secret]")))
+  await shot(page, `token-dialog-${view}`)
+}
+
+async function vaultPicker(page, view) {
+  await page.goto(`${origin}/environment`, { timeout: 90_000 })
+  await page.getByLabel("Environment password").fill("anything at all here")
+  await page.getByRole("button", { name: "Unlock" }).click()
+  await page
+    .getByRole("button", { name: /^Actions for / })
+    .first()
+    .click()
+  await page.getByRole("menuitem", { name: /Copy or move/ }).click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("button", { name: "Vault", exact: true }).click()
+  await dialog.getByRole("button", { name: "Choose vault" }).click()
+  await page.getByRole("option").first().waitFor()
+  pass(`${view}: every vault is in one list`, (await page.getByRole("option").count()) === vaults.length)
+  await shot(page, `vault-picker-${view}`)
+  await page.getByPlaceholder("Search vaults").fill("vault-117")
+  pass(`${view}: typing finds a vault`, (await page.getByRole("option").count()) === 1)
+  await page.keyboard.press("Enter")
+  pass(`${view}: the field names it`, (await dialog.getByRole("button", { name: "vault-117" }).count()) === 1)
+}
+
+async function people(context, page, view) {
+  await page.goto(`${origin}/tunnels/tunnel_p1`, { timeout: 90_000 })
+  const access = page.getByRole("button", { name: /^Who can open it/ })
+  await access.click()
+  await page.getByRole("menuitemradio", { name: /People I choose/ }).click()
+  const list = page.locator("[data-viewer-access]")
+  const field = list.getByRole("textbox")
+  const sent = []
+  page.on("request", (request) => {
+    if (request.method() === "PUT" && request.url().includes("/browser-access/")) sent.push(request.postDataJSON())
+  })
+  // A slow save: the second address is typed while the first is on its way.
+  const slow = async (route) => {
+    if (route.request().method() === "PUT") await new Promise((done) => setTimeout(done, 1_500))
+    await route.fallback()
+  }
+  await context.route(/\/browser-access\/policies\//, slow)
+  await field.fill("ana@example.test")
+  await field.press("Enter")
+  await field.pressSequentially("ben@example.test")
+  await field.press("Enter")
+  await list.getByRole("button", { name: "Remove ben@example.test" }).waitFor()
+  pass(
+    `${view}: two addresses typed quickly are both saved`,
+    sent.length === 2 &&
+      sent[1].allowed_emails.join() === "ana@example.test,ben@example.test" &&
+      sent[1].expected_generation === sent[0].expected_generation + 1,
+    JSON.stringify(sent),
+  )
+  await page.waitForFunction(() => document.querySelector("[data-viewer-access] input").value === "")
+  pass(`${view}: the field is empty once saved`, true)
+  pass(`${view}: there is no Save button`, (await list.getByRole("button", { name: /^Sav/ }).count()) === 0)
+  await context.unroute(/\/browser-access\/policies\//, slow)
+  await shot(page, `people-${view}`)
+
+  const no = (route) =>
+    route.request().method() === "PUT"
+      ? refuse(route, 500, { code: "internal_error", message: "The server could not save it." })
+      : route.fallback()
+  await context.route(/\/browser-access\/policies\//, no)
+  await field.fill("cara@example.test")
+  await field.press("Enter")
+  await list.getByRole("alert").waitFor()
+  pass(`${view}: a refused address stays in the field`, (await field.inputValue()) === "cara@example.test")
+  pass(
+    `${view}: it is not listed`,
+    (await list.getByRole("button", { name: "Remove cara@example.test" }).count()) === 0,
+  )
+  await shot(page, `people-refused-${view}`)
+  await context.unroute(/\/browser-access\/policies\//, no)
+  await field.fill("")
+
+  // A failure toast: ending the list is refused.
+  const closed = (route) =>
+    route.request().method() === "PATCH"
+      ? refuse(route, 500, { code: "internal_error", message: "The server could not do this." })
+      : route.fallback()
+  await context.route(/\/api\/v1\/tunnels\/tunnel_p1$/, closed)
+  await access.click()
+  await page.getByRole("menuitemradio", { name: /^Only me/ }).click()
+  await page.getByRole("alertdialog").getByRole("button", { name: "Only me" }).click()
+  const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Couldn’t change who can open it" })
+  await toast.locator("[data-error-reference]").waitFor()
+  pass(`${view}: “Reference:” is on one line`, await oneLine(toast.getByText("Reference:", { exact: true })))
+  pass(`${view}: the reference is on one line`, await oneLine(toast.locator("[data-error-reference]")))
+  await shot(page, `error-toast-${view}`)
+  await context.unroute(/\/api\/v1\/tunnels\/tunnel_p1$/, closed)
+
+  for (const name of ["ben@example.test", "ana@example.test"]) {
+    const [request] = await Promise.all([
+      posted(page, "PUT", /\/browser-access\//),
+      list.getByRole("button", { name: `Remove ${name}` }).click(),
+    ])
+    pass(`${view}: the X saves at once`, !(request.postDataJSON().allowed_emails ?? []).includes(name))
+    await list.getByRole("button", { name: `Remove ${name}` }).waitFor({ state: "detached" })
+  }
+}
+
+const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
+const views = {
+  1440: { viewport: { width: 1440, height: 900 } },
+  390: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
+}
+for (const [view, device] of Object.entries(views)) {
+  const probe = await browser.newContext()
+  await probe.addCookies([{ name: "pb-dev-session", value: "rows", url: origin }])
+  const me = (await (await probe.request.get(`${origin}/api/v1/me`, { timeout: 90_000 })).json()).data
+  await probe.close()
+  for (const run of [tokens, recipes, vaultPicker, people]) {
+    const { context, page } = await open(browser, device, me)
+    try {
+      await (run === people ? people(context, page, view) : run(page, view))
+    } catch (error) {
+      pass(`${view}: ${run.name} finished`, false, String(error.message).split("\n").slice(0, 3).join(" | "))
+      await shot(page, `failed-${run.name}-${view}`)
+    }
+    await context.close()
+  }
+}
+await browser.close()
+process.exit(failed ? 1 : 0)
