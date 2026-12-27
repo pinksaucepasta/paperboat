@@ -19,13 +19,13 @@ import (
 )
 
 // Published LAN hosts work in every app on the device: each has the laptop's 127.100.128.x address as 100.127.128.x,
-// and its name (<service>.<machine>, or <address>.<machine> in a published subnet) resolves to it. A connection there
+// and its name (<service>.<machine> or just <service>, or <address>.<machine> in a published subnet) resolves to it. A connection there
 // goes to the same port of the host through the publishing machine (lanroute.Router.OpenService), which checks it again.
 
 // lanHost is one published host: a host service, or a host of a published subnet (id is then its lanroute.HostID).
 type lanHost struct {
 	id     string
-	name   string // <service>.<machine>.<domain>; empty while the machine's name means two machines
+	name   string // <service>.<machine>.<domain> or <service>.<domain>; empty while that means two
 	ports  string // known ports; any port can be tried
 	online bool
 	web    bool // the gateway serves its name (host services, as on a laptop)
@@ -46,7 +46,7 @@ func serviceAddress(assigned string) (netip.Addr, bool) {
 
 // servedHosts are the hosts of the listing by address and by name. An address two workspaces both gave out stays with
 // the first one listed, as on a laptop.
-func servedHosts(machines []api.UserMachine, services []api.MachineServicesMachine, owner map[string]string, domain string) (map[netip.Addr]lanHost, map[string]netip.Addr) {
+func servedHosts(machines []api.UserMachine, services []api.MachineServicesMachine, owner map[string]string, serviceNames map[string][]string, domain string) (map[netip.Addr]lanHost, map[string]netip.Addr) {
 	online := map[string]bool{}
 	for _, m := range machines {
 		online[m.ID] = m.Online && m.State == "online" && m.NetworkApproved
@@ -54,27 +54,39 @@ func servedHosts(machines []api.UserMachine, services []api.MachineServicesMachi
 	hosts, names := map[netip.Addr]lanHost{}, map[string]netip.Addr{}
 	for _, machine := range services {
 		alias := strings.ToLower(machine.Alias)
-		add := func(id, label, address, ports string, web bool) {
+		add := func(id string, called []string, address, ports string, web bool) {
 			addr, ok := serviceAddress(address)
 			if _, taken := hosts[addr]; !ok || taken {
 				return
 			}
 			host := lanHost{id: id, ports: ports, online: online[machine.MachineID], web: web}
-			if domain != "" && owner[alias] == machine.MachineID {
-				host.name = label + "." + alias + "." + domain
-				names[host.name] = addr
+			if domain == "" {
+				called = nil
+			}
+			for _, name := range called {
+				names[name+"."+domain] = addr
+			}
+			if domain != "" && owner[alias] == machine.MachineID { // its Paperboat address under its machine, for ssh
+				names[address+"."+alias+"."+domain] = addr
+			}
+			if len(called) > 0 {
+				host.name = called[0] + "." + domain
 			}
 			hosts[addr] = host
 		}
 		for _, service := range machine.LANServices {
 			if service.Kind == wire.KindHost {
-				add(service.ID, strings.ToLower(service.Name), service.Address, service.Ports, true)
+				add(service.ID, serviceNames[service.ID], service.Address, service.Ports, true)
 			}
 		}
 		for _, service := range machine.LANServices {
 			for _, host := range service.Hosts {
 				if ip, err := netip.ParseAddr(host.IP); err == nil && service.Kind == wire.KindSubnet {
-					add(lanroute.HostID(service.ID, host.Address), lanaddr.HostLabels(ip), host.Address, host.Ports, false)
+					var called []string
+					if owner[alias] == machine.MachineID {
+						called = []string{lanaddr.HostLabels(ip) + "." + alias}
+					}
+					add(lanroute.HostID(service.ID, host.Address), called, host.Address, host.Ports, false)
 				}
 			}
 		}
@@ -203,7 +215,7 @@ func (c *Core) servicesList(a arguments) (any, error) {
 func serviceRow(s api.Service, machine api.UserMachine, listings []api.MachineServicesMachine, names sshnames.Endings) map[string]any {
 	row := map[string]any{
 		"id": s.ID, "name": s.Name, "kind": s.Kind, "host": strings.Replace(names.BrowserHost(s.FQDN), ".*.", ".<any machine>.", 1),
-		"target": s.Target, "ports": s.Ports, "portsChecking": s.PortsChecking, "shadowed": s.Shadowed, "hostCount": s.HostCount, "mac": s.MAC,
+		"target": s.Target, "ports": s.Ports, "portsChecking": s.PortsChecking, "hostCount": s.HostCount, "mac": s.MAC,
 		"noAccess": s.Scope != wire.ScopeAllMachines && !s.ReachableByYou, "everyMachine": s.Scope == wire.ScopeAllMachines,
 	}
 	if s.Wake != nil {
@@ -220,6 +232,8 @@ func serviceRow(s api.Service, machine api.UserMachine, listings []api.MachineSe
 		if addr, ok := serviceAddress(s.Address); ok {
 			row["address"], row["localAddress"] = addr.String(), s.Address
 		}
+	case s.Kind == wire.KindHostPort: // by its name only
+		row["ports"] = strconv.Itoa(s.Port)
 	default:
 		row["devices"] = subnetDevices(s.ID, listings, names)
 	}

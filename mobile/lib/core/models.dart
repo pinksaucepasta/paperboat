@@ -101,7 +101,6 @@ class PublishedService {
     this.portsChecking = false,
     this.address,
     this.localAddress,
-    this.shadowed = false,
     this.noAccess = false,
     this.everyMachine = false,
     this.hostCount = 0,
@@ -122,7 +121,6 @@ class PublishedService {
     portsChecking: j['portsChecking'] == true,
     address: asText(j['address']),
     localAddress: asText(j['localAddress']),
-    shadowed: j['shadowed'] == true,
     noAccess: j['noAccess'] == true,
     everyMachine: j['everyMachine'] == true,
     hostCount: asInt(j['hostCount']),
@@ -139,7 +137,7 @@ class PublishedService {
   final String id;
   final String name;
 
-  /// `port` (an app), `host` (a device), `subnet` (a network) or `exit` (the machine as an exit node).
+  /// `port` (an app), `host_port` (an app on another device), `host` (a device), `subnet` (a network) or `exit` (the machine as an exit node).
   final String kind;
 
   /// Its name under the domain shown, `<service>.<machine>.<domain>`.
@@ -157,7 +155,7 @@ class PublishedService {
 
   /// The computer IP, 127.100.x.y: the same on a computer running pb.
   final String? localAddress;
-  final bool shadowed, noAccess, everyMachine;
+  final bool noAccess, everyMachine;
 
   /// A network's devices that have an address.
   final int hostCount;
@@ -177,7 +175,7 @@ class PublishedService {
 
   /// The console's Type (service-types.tsx).
   String get type => switch (kind) {
-    'port' => 'App',
+    'port' || 'host_port' => 'App',
     'host' => 'Device',
     'subnet' => 'Network',
     _ => 'Exit node',
@@ -188,7 +186,7 @@ class PublishedService {
   /// Its name opens in a browser: an app or a device, not one of a network's (their names are for ssh).
   bool get opensInBrowser =>
       id.isNotEmpty &&
-      (kind == 'port' || kind == 'host') &&
+      (kind == 'port' || kind == 'host_port' || kind == 'host') &&
       !everyMachine &&
       host.isNotEmpty;
 }

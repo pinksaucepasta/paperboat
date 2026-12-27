@@ -31,7 +31,7 @@ func namedNeighbors(items []wire.Neighbor) ([]byte, error) {
 // than the one its address is kept for.
 func nameSubnetHostsTx(ctx context.Context, tx *sql.Tx, service string, found []byte) error {
 	_, e := tx.ExecContext(ctx, `UPDATE paperboat.machine_subnet_hosts h SET name=coalesce(nullif(i->>'known',''),h.name),label=i->>'label' FROM jsonb_array_elements($2::jsonb) i
-	 WHERE h.service_id=$1 AND host(h.ip)=i->>'ip' AND jsonb_array_length(i->'sources')>0 AND (h.mac IS NULL OR coalesce(i->>'mac','')='' OR h.mac=(i->>'mac')::macaddr)
+	 WHERE h.service_id=$1 AND host(h.ip)=i->>'ip' AND i->'sources'->>0 IS NOT NULL AND (h.mac IS NULL OR coalesce(i->>'mac','')='' OR h.mac=(i->>'mac')::macaddr)
 	  AND (h.name,h.label) IS DISTINCT FROM (coalesce(nullif(i->>'known',''),h.name),i->>'label')`, service, found)
 	return e
 }

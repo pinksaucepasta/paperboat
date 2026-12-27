@@ -342,6 +342,7 @@ export function TerminalRoom({
   // One request at a time: the button waits, and stays waiting for a moment after a start, so an impatient second click
   // cannot land on the Stop that takes its place.
   const [choosingPassword, setChoosingPassword] = useState(false)
+  const queryClient = useQueryClient()
   const record = useMutation({
     mutationFn: async (want: "start" | "stop") => {
       const code =
@@ -352,7 +353,8 @@ export function TerminalRoom({
       return code
     },
     onSuccess: (code) => {
-      if (code) toast.error(recordingControlSentence(code))
+      if (code) return void toast.error(recordingControlSentence(code))
+      void queryClient.invalidateQueries({ queryKey: ["recordings"] })
     },
     onError: (error) => {
       // No environment password yet: it is chosen here, and the recording starts.

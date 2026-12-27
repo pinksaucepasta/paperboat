@@ -6,8 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -175,16 +173,14 @@ func (s *Service) RecordDiscovery(ctx context.Context, machine string, report wi
 		if e != nil {
 			return e
 		}
-		result, e := tx.ExecContext(ctx, `UPDATE paperboat.machine_lan_discoveries SET state=CASE WHEN $3='' THEN 'done' ELSE 'failed' END,error=$3,
- items=CASE WHEN $3='' THEN $2::jsonb ELSE '[]'::jsonb END,finished_at=now() WHERE machine_id=$1 AND state='pending' AND requested_at=$4`,
-			machine, items, report.Error, report.RequestedAt)
-		if e != nil {
-			return e
-		}
-		if n, e := result.RowsAffected(); e != nil {
-			return e
-		} else if n == 0 {
+		var warm bool
+		e = tx.QueryRowContext(ctx, `UPDATE paperboat.machine_lan_discoveries SET state=CASE WHEN $3='' THEN 'done' ELSE 'failed' END,error=$3,
+ items=CASE WHEN $3='' THEN $2::jsonb ELSE '[]'::jsonb END,finished_at=now() WHERE machine_id=$1 AND state='pending' AND requested_at=$4 RETURNING warm`,
+			machine, items, report.Error, report.RequestedAt).Scan(&warm)
+		if machineServiceRowMissing(e) {
 			return ErrNotRequested
+		} else if e != nil {
+			return e
 		}
 		if report.Error == "" {
 			if e = learnScannedMACs(ctx, tx, machine, items); e != nil {
@@ -202,6 +198,18 @@ func (s *Service) RecordDiscovery(ctx context.Context, machine string, report wi
 				return e
 			}
 			added = added || more
+		}
+		if report.Error == "" {
+			if e = learnHostMACsTx(ctx, tx, machine, items); e != nil {
+				return e
+			}
+		}
+		if report.Error == "" && warm { // only a complete scan says who is gone
+			changed, e := presenceTx(ctx, tx, machine, items, wire.Sighting{Complete: true})
+			if e != nil {
+				return e
+			}
+			added = added || changed
 		}
 		if added {
 			if e = publishSubnetHostsTx(ctx, tx, machine); e != nil {
@@ -250,42 +258,28 @@ func (s *Service) RecordMAC(ctx context.Context, machine string, l wire.LearnedM
 	})
 }
 
-// RecordProbe adds the open ports a machine found on one of its host services (the check it was asked for, by
-// requested_at) and ends the check; an error report only ends it. Viewers learn the new ports at once.
+// RecordProbe takes in one check of a device's ports (the common ones it was asked for, by requested_at, or all of
+// them) and ends it; an error report only ends it. Viewers learn the new ports at once.
 func (s *Service) RecordProbe(ctx context.Context, machine string, p wire.ProbeReport) error {
-	open := make([]string, len(p.OpenPorts))
-	for i, port := range p.OpenPorts {
-		open[i] = strconv.Itoa(port)
-	}
 	return db.RetrySerializable(ctx, func() (resultErr error) {
 		tx, e := db.BeginSerializable(ctx, s.DB)
 		if e != nil {
 			return e
 		}
 		defer captureServiceRollback(tx, &resultErr)
-		// A host service, or the host of a subnet service the check was for.
-		var ports string
-		subnet := false
-		e = tx.QueryRowContext(ctx, `SELECT coalesce(n.ports,''),false FROM paperboat.machine_port_names n WHERE n.id=$1 AND n.machine_id=$2 AND n.kind='host' AND n.target=$4 AND n.ports_check_requested_at=$3
- UNION ALL SELECT coalesce(h.ports,''),true FROM paperboat.machine_subnet_hosts h JOIN paperboat.machine_port_names n ON n.id=h.service_id
- WHERE n.id=$1 AND n.machine_id=$2 AND n.kind='subnet' AND host(h.ip)=$4 AND h.ports_check_requested_at=$3`,
-			p.ServiceID, machine, p.RequestedAt, p.Target).Scan(&ports, &subnet)
-		if machineServiceRowMissing(e) {
-			return ErrNotRequested
-		} else if e != nil {
-			return e
-		}
-		ports = unionPorts(ports, strings.Join(open, ","))
-		if ports = unionPorts(ports, wire.UDPPorts(p.OpenUDPPorts)); subnet {
-			_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_subnet_hosts SET ports=nullif($2,''),ports_check_requested_at=NULL WHERE service_id=$1 AND ip=$3::inet`, p.ServiceID, ports, p.Target)
-		} else {
-			_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET ports=nullif($2,''),ports_check_requested_at=NULL,mac=coalesce(mac,nullif($3,'')::macaddr) WHERE id=$1`, p.ServiceID, ports, p.MAC)
-		}
+		changed, e := recordProbeTx(ctx, tx, machine, p)
 		if e != nil {
 			return e
 		}
-		if e = publishPortNames(ctx, tx, "", workspace.Scope{}, wire.ScopeMachine, machine); e != nil {
-			return e
+		if p.Full { // the machine fetches the next one
+			if _, e = tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'lan_requests')`, machine); e != nil {
+				return e
+			}
+		}
+		if changed || !p.Full { // a common-port check also ends ports_checking
+			if e = publishPortNames(ctx, tx, "", workspace.Scope{}, wire.ScopeMachine, machine); e != nil {
+				return e
+			}
 		}
 		return tx.Commit()
 	})
@@ -337,6 +331,9 @@ func (s *Service) LANRequests(ctx context.Context, machine string) (out wire.LAN
 		return out, e
 	}
 	if out.Watch, e = watchedTx(ctx, tx, machine); e != nil {
+		return out, e
+	}
+	if out.Check, e = nextCheckTx(ctx, tx, machine); e != nil {
 		return out, e
 	}
 	return out, tx.Commit()
@@ -466,7 +463,7 @@ func blockedServices(ctx context.Context, tx *sql.Tx, actor string, machines []s
 	return out, json.Unmarshal(raw, &out)
 }
 
-// viewerLAN returns, for the listed machines, the host and subnet services the viewer may reach (with the hosts of a
+// viewerLAN returns, for the listed machines, the host, subnet and host_port services the viewer may reach (with the hosts of a
 // subnet that have an address) and whether each machine is an exit node the viewer may use.
 func viewerLAN(ctx context.Context, tx *sql.Tx, actor string, machines []string) (lan map[string][]wire.LANService, exits map[string]bool, resultErr error) {
 	lan, exits = map[string][]wire.LANService{}, map[string]bool{}
@@ -477,26 +474,26 @@ func viewerLAN(ctx context.Context, tx *sql.Tx, actor string, machines []string)
 	if e != nil {
 		return nil, nil, e
 	}
-	rows, e := tx.QueryContext(ctx, `WITH m AS MATERIALIZED (SELECT id,exit_node_offered AND EXISTS(SELECT 1 FROM paperboat.machine_exit_authorities($2,id)) AS exit
+	rows, e := tx.QueryContext(ctx, `WITH m AS MATERIALIZED (SELECT id,alias,exit_node_offered AND EXISTS(SELECT 1 FROM paperboat.machine_exit_authorities($2,id)) AS exit
  FROM paperboat.user_machines WHERE id IN (SELECT jsonb_array_elements_text($1::jsonb)))
-SELECT m.id,m.exit,coalesce(n.id,''),coalesce(n.name,''),coalesce(n.kind,''),coalesce(n.target,''),coalesce(n.ports,''),coalesce(host(n.address),''),
+SELECT m.id,m.exit,coalesce(n.id,''),coalesce(n.name,''),coalesce(n.kind,''),coalesce(n.scope,''),coalesce(n.port,0),m.alias,coalesce(n.device,''),coalesce(n.device_scope,''),coalesce(n.target,''),coalesce(n.ports,''),coalesce(host(n.address),''),
  coalesce((SELECT jsonb_agg(jsonb_build_object('ip',host(h.ip),'address',host(h.address),'ports',coalesce(h.ports,''),'name',`+shownHostName+`,
   'ports_checking',coalesce(h.ports_check_requested_at>now()-$3::integer*interval '1 second',false)) ORDER BY h.ip) FROM paperboat.machine_subnet_hosts h WHERE h.service_id=n.id),'[]'::jsonb),coalesce(n.workspaces,'[]'::jsonb)
 FROM m LEFT JOIN LATERAL (SELECT p.*,(SELECT jsonb_agg(coalesce(w.team,'personal') ORDER BY w.team NULLS FIRST) FROM (SELECT NULL::text AS team
   UNION ALL SELECT b.team_id FROM paperboat.team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=p.machine_id AND b.active) w
-  WHERE paperboat.service_reach_allowed($2,w.team,p.id,NULL)) AS workspaces
- FROM paperboat.machine_port_names p WHERE p.machine_id=m.id AND p.kind<>'port' OFFSET 0) n ON n.workspaces IS NOT NULL
+  WHERE paperboat.service_reach_allowed($2,w.team,p.id,NULL)) AS workspaces,d.name AS device,d.scope AS device_scope
+ FROM paperboat.machine_port_names p LEFT JOIN paperboat.machine_port_names d ON d.id=p.device_id WHERE p.machine_id=m.id AND p.kind<>'port' OFFSET 0) n ON n.workspaces IS NOT NULL
 WHERE m.exit OR n.id IS NOT NULL ORDER BY m.id,n.name`, encoded, actor, seconds(subnetProbeWait))
 	if e != nil {
 		return nil, nil, e
 	}
 	defer func() { resultErr = withServiceCleanupFailure(resultErr, rows.Close()) }()
 	for rows.Next() {
-		var machine string
+		var machine, nameScope, alias, device, deviceScope string
 		var exit bool
 		var l wire.LANService
 		var hosts, workspaces []byte
-		if e = rows.Scan(&machine, &exit, &l.ID, &l.Name, &l.Kind, &l.Target, &l.Ports, &l.Address, &hosts, &workspaces); e != nil {
+		if e = rows.Scan(&machine, &exit, &l.ID, &l.Name, &l.Kind, &nameScope, &l.Port, &alias, &device, &deviceScope, &l.Target, &l.Ports, &l.Address, &hosts, &workspaces); e != nil {
 			return nil, nil, e
 		}
 		exits[machine] = exit
@@ -506,6 +503,11 @@ WHERE m.exit OR n.id IS NOT NULL ORDER BY m.id,n.name`, encoded, actor, seconds(
 		if e = errors.Join(json.Unmarshal(hosts, &l.Hosts), json.Unmarshal(workspaces, &l.Workspaces)); e != nil {
 			return nil, nil, e
 		}
+		under := []string{strings.ToLower(alias)}
+		if device != "" {
+			under = wire.ServiceNames(device, deviceScope, under)
+		}
+		l.Names = wire.ServiceNames(l.Name, nameScope, under)
 		if len(l.Hosts) == 0 {
 			l.Hosts = nil
 		}

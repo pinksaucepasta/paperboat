@@ -32,6 +32,19 @@ func scanLAN(ctx context.Context, warm bool) ([]wire.Neighbor, error) {
 	return found.Items, err
 }
 
+// sweepLAN checks ports of one device (lanscan.SweepPorts). On a Mac paperboatd's (root) does it, as its admin socket
+// is not for a connection a port.
+func sweepLAN(ctx context.Context, addr netip.Addr, ports []int, tempo *lanscan.Tempo) ([]int, error) {
+	if !lanThroughRoot {
+		return lanscan.SweepPorts(ctx, lanscan.SweepDial, addr, ports, tempo), nil
+	}
+	found, err := scanThroughRoot(ctx, adminapi.LANScanArgs{Sweep: &adminapi.LANSweep{Address: addr, Ports: ports, Tempo: *tempo}})
+	if found.Tempo != nil {
+		*tempo = *found.Tempo
+	}
+	return found.Open, err
+}
+
 // macOf is the neighbour table's MAC for target, from paperboatd on a Mac for the same reason.
 func macOf(ctx context.Context, target netip.Addr) (string, error) {
 	if !lanThroughRoot {

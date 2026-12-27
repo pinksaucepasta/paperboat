@@ -1070,7 +1070,7 @@ func friendlyAPIError(err error) string {
 			message += "; your team's policy does not allow this machine to hold files for it"
 		}
 		return message
-	case "holder_unavailable", "receiver_key_missing": // the server's sentence says what the machine needs
+	case "holder_unavailable", "receiver_key_missing", "machine_name_conflict": // the server's sentence says what the machine needs, or what has the name
 		return cmp.Or(apiErr.ServerMessage, apiErr.Message)
 	case "machine_revoked":
 		return "this machine has been disconnected or revoked; reconnect it from Machines in the console"

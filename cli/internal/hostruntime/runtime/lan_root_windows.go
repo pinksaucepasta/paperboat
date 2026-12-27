@@ -1,7 +1,9 @@
 package runtime
 
 import (
+	"context"
 	"net"
+	"net/netip"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanscan"
 )
@@ -13,3 +15,8 @@ var (
 	macOf   = lanscan.Lookup
 	dialLAN = (&net.Dialer{}).DialContext
 )
+
+// sweepLAN checks ports of one device (lanscan.SweepPorts).
+func sweepLAN(ctx context.Context, addr netip.Addr, ports []int, tempo *lanscan.Tempo) ([]int, error) {
+	return lanscan.SweepPorts(ctx, lanscan.SweepDial, addr, ports, tempo), nil
+}

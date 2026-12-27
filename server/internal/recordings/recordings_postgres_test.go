@@ -386,8 +386,11 @@ func TestPostgresRecordingsEndToEnd(t *testing.T) {
 		t.Fatalf("replay after losing the rule = %v", err)
 	}
 	apply(f.prod, recording.KindDeleted, recording.Report{RecordingID: recID, Reason: recording.ReasonRetention})
-	if l, _ := f.s.List(f.ctx, f.owner, f.team, Filter{SessionID: "sess_1"}); l.Total != 1 || l.Recordings[0].State != recording.StateDeleted {
+	if l, _ := f.s.List(f.ctx, f.owner, f.team, Filter{SessionID: "sess_1", Deleted: true}); l.Total != 1 || l.Recordings[0].State != recording.StateDeleted {
 		t.Fatalf("deleted recording = %+v", l)
+	}
+	if l, _ := f.s.List(f.ctx, f.owner, f.team, Filter{SessionID: "sess_1"}); l.Total != 0 || len(l.Recordings) != 0 {
+		t.Fatalf("a deleted recording is listed without being asked for: %+v", l)
 	}
 
 	// Admins-only manual start, and a role change, move the topic.

@@ -52,8 +52,12 @@ type lanRequestService struct {
 	up          func(ctx context.Context, host string, ports []int) (bool, error)
 	online      func() bool // the control plane is reachable; nil: assume so
 
+	sweep func(ctx context.Context, addr netip.Addr, ports []int, tempo *lanscan.Tempo) ([]int, error)
+
 	scanning sync.Mutex
 	lan      lanWatch
+	used     chan wire.UsedPort
+	checking *lanCheck // under mu
 
 	mu      sync.Mutex
 	unknown []wire.MACRequest // published hosts whose MAC the server does not have, from the last fetch
@@ -72,7 +76,7 @@ func newLANRequestService(base *url.URL, transport http.RoundTripper, credential
 	prober := lanscan.NewProber()
 	prober.Dial = dialLAN
 	subscription := events.Subscribe(machineevents.TopicLANRequests)
-	return &lanRequestService{client: client, operationID: operationID, events: subscription, online: subscription.Healthy, scan: scanLAN, probe: prober.Probe, wake: wakeLAN, neighbor: macOf, up: prober.Up,
+	return &lanRequestService{client: client, operationID: operationID, events: subscription, online: subscription.Healthy, scan: scanLAN, probe: prober.Probe, wake: wakeLAN, neighbor: macOf, up: prober.Up, sweep: sweepLAN, used: make(chan wire.UsedPort, lanUsedAtOnce),
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
 		}, done: make(chan struct{})}
@@ -95,6 +99,10 @@ func (s *lanRequestService) Start(ctx context.Context) error {
 		learner.Go(func() {
 			defer safego.Report()
 			s.watchLoop(run)
+		})
+		learner.Go(func() {
+			defer safego.Report()
+			s.reportUsed(run)
 		})
 		learner.Go(func() {
 			defer safego.Report()
@@ -184,6 +192,9 @@ func (s *lanRequestService) pull(ctx context.Context) (more bool, resultErr erro
 	s.unknown = requests.MACs[:min(len(requests.MACs), lanMACsAtOnce)]
 	s.watch = requests.Watch
 	s.mu.Unlock()
+	if requests.Check != nil {
+		s.startCheck(ctx, *requests.Check)
+	}
 	var failures error
 	for _, wake := range requests.Wakes[:min(len(requests.Wakes), lanWakesPerPull)] {
 		if err := s.runWake(ctx, wake); err != nil {
@@ -279,6 +290,9 @@ func (s *lanRequestService) stopWatches() {
 	s.mu.Lock()
 	for _, cancel := range s.watches {
 		cancel()
+	}
+	if s.checking != nil {
+		s.checking.cancel()
 	}
 	s.mu.Unlock()
 	s.watching.Wait()

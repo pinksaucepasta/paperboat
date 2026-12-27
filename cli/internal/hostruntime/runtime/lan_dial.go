@@ -56,6 +56,8 @@ type lanDialer struct {
 	// follows and movedFrom find a published device that no longer answers where it was (lanRequestService); nil: none.
 	follows   func(ip netip.Addr) bool
 	movedFrom func(ctx context.Context, ip netip.Addr) bool
+	// reached hears which port of a published or found device a connection just opened; nil: nobody does.
+	reached func(target string, port int)
 
 	mu     sync.Mutex
 	scopes map[lanScopeKey]lanScope
@@ -221,6 +223,10 @@ func (d *lanDialer) Dial(ctx context.Context, binding nativeprivate.Binding) (ne
 		conn, err := d.dial(dialCtx, "tcp", netip.AddrPortFrom(addr, port).String())
 		cancel()
 		if err == nil {
+			if d.reached != nil && binding.ResourceKind == nativeprivate.KindLANService {
+				host, _, _ := net.SplitHostPort(binding.TargetAddress)
+				d.reached(host, int(port))
+			}
 			return conn, nil
 		}
 		failures = errors.Join(failures, err)

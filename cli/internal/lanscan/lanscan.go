@@ -70,14 +70,14 @@ func Scan(ctx context.Context, warm bool) ([]wire.Neighbor, error) {
 }
 
 func scan(ctx context.Context, warm bool, own []netip.Prefix, from sources) ([]wire.Neighbor, error) {
+	before, _ := from.table() // failing again below, it is reported there
+	whole := from.names.wants(before, own, time.Now())
 	greeted := make(chan error, 1)
 	greeted <- nil
 	if warm { // beside mDNS: a sweep that answers a failed dial has to be quick
 		<-greeted
 		go func() { greeted <- from.greet(ctx) }()
 	}
-	before, _ := from.table() // failing again below, it is reported there
-	whole := from.names.wants(before, own, time.Now())
 	upnp := make(chan map[netip.Addr]facts, 1)
 	go func() { // beside mDNS, in the same time
 		defer safego.Report()

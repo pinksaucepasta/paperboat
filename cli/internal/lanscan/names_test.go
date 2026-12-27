@@ -130,7 +130,7 @@ func TestMDNSNamesByType(t *testing.T) {
 			t.Fatalf("%s: nothing read", instance)
 		}
 		names, models := append(ranked(hint.names), ""), append(ranked(hint.models), "")
-		if names[0] != tc.name || models[0] != tc.model || hint.kind != tc.kind || len(hint.services) != 1 {
+		if names[0] != tc.name || models[0] != tc.model || hint.kind != tc.kind || len(hint.services) != 1 && !strings.Contains(instance, "_androidtvremote2") { // a type longer than the 15 a report takes
 			t.Errorf("%s: names %q, models %q, kind %q, services %v", instance, names, models, hint.kind, hint.services)
 		}
 	}

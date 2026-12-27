@@ -1,6 +1,7 @@
 package daemoncmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/netip"
@@ -25,17 +26,20 @@ import (
 
 // servedLANHosts are a machine's published LAN hosts: its host services first, so they win when there are more hosts
 // than this computer serves.
-func servedLANHosts(services []api.LANService) []daemonrpc.ServiceUpdate {
+func servedLANHosts(services []api.LANService, names map[string][]string) []daemonrpc.ServiceUpdate {
 	var named, found []daemonrpc.ServiceUpdate
 	for _, service := range services {
 		if service.ID == "" {
 			continue
 		}
-		if service.Kind == "host" {
-			named = append(named, daemonrpc.ServiceUpdate{ID: service.ID, Name: service.Name, Address: service.Address, Ports: service.Ports})
+		if service.Kind == wire.KindHostPort {
+			found = append(found, daemonrpc.ServiceUpdate{ID: service.ID, Name: service.Name, Names: names[service.ID], Port: service.Port})
+		}
+		if service.Kind == wire.KindHost {
+			named = append(named, daemonrpc.ServiceUpdate{ID: service.ID, Name: service.Name, Address: service.Address, Ports: service.Ports, Names: names[service.ID]})
 		}
 		for _, host := range service.Hosts {
-			if ip, err := netip.ParseAddr(host.IP); err == nil && service.Kind == "subnet" {
+			if ip, err := netip.ParseAddr(host.IP); err == nil && service.Kind == wire.KindSubnet {
 				found = append(found, daemonrpc.ServiceUpdate{ID: lanroute.HostID(service.ID, host.Address), Name: lanaddr.HostLabels(ip), Address: host.Address, Ports: host.Ports, SubnetHost: true})
 			}
 		}
@@ -43,8 +47,23 @@ func servedLANHosts(services []api.LANService) []daemonrpc.ServiceUpdate {
 	return append(named, found...)
 }
 
-// maxServicePorts bounds the listeners of one service; a wider set listens on its lowest ports.
-const maxServicePorts = 64
+// serviceHostnames are the name a published LAN host's listeners go by, always the one under its machine, and the names that
+// lead to it: machines that share a name answer for neither. Without a name the host keeps its address.
+func (c *Coordinator) serviceHostnames(peer *daemonrpc.PeerUpdate, service daemonrpc.ServiceUpdate, owner map[string]string) (listener string, named []string) {
+	alias := strings.ToLower(peer.GetAlias())
+	listener = strings.ToLower(service.Name) + "." + alias + "." + c.localDomain()
+	if service.SubnetHost && owner[alias] == peer.GetPeerId() {
+		return listener, []string{listener}
+	}
+	for _, name := range service.Names {
+		named = append(named, name+"."+c.localDomain())
+	}
+	return listener, named
+}
+
+// maxServicePorts bounds the listeners of one service. Each is a socket the root guard holds and a few firewall rules,
+// out of MaxServiceListeners for the whole computer (4096, also what systemd keeps across an update).
+const maxServicePorts = wire.MaxListedPorts
 
 // serviceRouteKey names one service listener; a changed name or port is a new listener.
 func serviceRouteKey(machineID, serviceID, hostname string, port int, udp bool) string {
@@ -64,27 +83,27 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 		if peer == nil || !peer.GetApproved() || !peer.GetOnline() || peer.GetAlias() == "" {
 			continue
 		}
-		// Machines that share a name answer for neither: their services keep their addresses, without a name.
-		named := machineNames.Owner[strings.ToLower(peer.GetAlias())] == peer.GetPeerId()
 		for _, service := range peer.GetServices() {
 			set, udpSet, parseErr := parseServicePorts(service.Ports)
-			hostname := strings.ToLower(service.Name) + "." + strings.ToLower(peer.GetAlias()) + "." + c.localDomain()
+			hostname, named := c.serviceHostnames(peer, service, machineNames.Owner)
 			label := strings.ToLower(service.Name)
 			if parseErr != nil || service.ID == "" || !service.SubnetHost && (!splitdns.ValidBrowserLabel(label) || splitdns.NumericBrowserLabel(label)) {
 				diagnosticlog.TryWarn("a published service the server listed is invalid; it is left out", "error", parseErr)
 				continue
 			}
-			if _, exists := names[hostname]; exists || len(set)+len(udpSet) == 0 {
-				continue // a name clash leaves the service out alone; a service with no ports yet listens nowhere
+			if len(set)+len(udpSet) == 0 {
+				continue // a service with no ports yet, and an app on another device, listen nowhere
 			}
+			named = slices.DeleteFunc(named, func(name string) bool { return names[name].IsValid() }) // another's already
 			if services >= machineguard.MaxRoutedServices {
 				skipped++
 				continue
 			}
 			services++
 			serve := func(route *guardedRoute, key string) {
-				if wanted[key] = route; named {
-					names[hostname] = route.address
+				wanted[key] = route
+				for _, name := range named {
+					names[name] = route.address
 				}
 				if route.address.String() != service.Address {
 					moved[service.ID] = route.address.String()
@@ -99,7 +118,7 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 			if addrErr != nil || !machineloopback.ServiceHost(preferred) {
 				preferred = netip.AddrFrom4([4]byte{127, 100, 128, 0}) // none: the guard picks a free address
 			}
-			tcpPorts := set.ports(maxServicePorts)
+			tcpPorts := set.listened(maxServicePorts)
 			for i, port := range slices.Concat(tcpPorts, udpSet.ports(maxServicePorts-len(tcpPorts))) {
 				udp := i >= len(tcpPorts)
 				if listeners >= machineguard.MaxServiceListeners {
@@ -137,28 +156,30 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 	return conflicted, nil
 }
 
-// addServiceBrowserRoutesLocked routes each service's name through the browser gateway: <service>.<machine> at its
-// default web port and <port>.<service>.<machine> at any port (splitdns.ResolveBrowserRoute), dialed with
+// addServiceBrowserRoutesLocked routes each service's names through the browser gateway: <service>.<machine> and a short name
+// <service>, at its default web port and <port>.<name> at any port (splitdns.ResolveBrowserRoute), dialed with
 // DialService. c.mu held.
 func (c *Coordinator) addServiceBrowserRoutesLocked(peers []*daemonrpc.PeerUpdate, machineNames daemonrpc.MachineNames, routes map[string]splitdns.BrowserRoute, aliases *browserAliasSet) {
 	if c.cfg.DialService == nil {
 		return
 	}
 	for _, peer := range peers {
-		if peer == nil || !peer.GetApproved() || !peer.GetOnline() || machineNames.Owner[strings.ToLower(peer.GetAlias())] != peer.GetPeerId() {
+		if peer == nil || !peer.GetApproved() || !peer.GetOnline() {
 			continue
 		}
 		for _, service := range peer.GetServices() {
 			_, _, parseErr := parseServicePorts(service.Ports)
-			name := strings.ToLower(service.Name) + "." + strings.ToLower(peer.GetAlias()) + "." + c.localDomain()
+			_, named := c.serviceHostnames(peer, service, machineNames.Owner)
 			if parseErr != nil || service.ID == "" || service.SubnetHost { // a subnet's host is opened by its address
 				continue
 			}
-			if _, exists := routes[name]; exists || !aliases.add(name, splitdns.BrowserGatewayHostname) {
-				continue
+			port := cmp.Or(service.Port, wire.DefaultWebPort(service.Ports))
+			for _, name := range named {
+				if _, exists := routes[name]; exists || !aliases.add(name, splitdns.BrowserGatewayHostname) {
+					continue
+				}
+				routes[name] = splitdns.BrowserRoute{Address: splitdns.ServiceDialKey(service.ID), Port: port, MachineID: peer.GetPeerId(), ServiceID: service.ID, HTTPS: wire.WebPortTLS(port), OnePort: service.Port != 0}
 			}
-			port := wire.DefaultWebPort(service.Ports)
-			routes[name] = splitdns.BrowserRoute{Address: splitdns.ServiceDialKey(service.ID), Port: port, MachineID: peer.GetPeerId(), ServiceID: service.ID, HTTPS: wire.WebPortTLS(port)}
 		}
 	}
 }

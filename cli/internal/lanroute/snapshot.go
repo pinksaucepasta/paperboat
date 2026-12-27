@@ -6,27 +6,112 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
+// Names are the names that lead to each listed LAN host on this computer, by service ID and without the domain, the one to show
+// first. The server derives them (wire.ServiceNames); here a name has to end in its own machine's name, which must mean that
+// machine alone (owner has the names that mean one machine, shared those that mean several), or start in the selected
+// workspace's short names, where no machine's name counts: a machine somebody shares can have the name of a service.
+func Names[T any](machines []api.MachineServicesMachine, owner map[string]string, shared map[string]T, workspace string) map[string][]string {
+	free := freeName(machines, owner, shared)
+	out, used := map[string][]string{}, map[string]bool{}
+	for _, machine := range machines {
+		alias := strings.ToLower(machine.Alias)
+		for _, item := range machine.LANServices {
+			for _, name := range item.Names {
+				name = strings.ToLower(name)
+				labels := strings.Split(name, ".")
+				last := labels[len(labels)-1]
+				if len(labels) > 1 && last == alias {
+					if owner[alias] != machine.MachineID {
+						continue
+					}
+				} else if !free(last) || workspace != "" && !slices.Contains(item.Workspaces, workspace) {
+					continue
+				}
+				if used[name] || slices.ContainsFunc(labels, func(label string) bool { return label != alias && !wire.ValidPortName(label) }) {
+					continue
+				}
+				used[name] = true
+				out[item.ID] = append(out[item.ID], name)
+			}
+		}
+	}
+	return out
+}
+
+// freeName reports a name as no machine's, so that it can be a service's short one.
+func freeName[T any](machines []api.MachineServicesMachine, owner map[string]string, shared map[string]T) func(string) bool {
+	taken := map[string]bool{"gateway": true}
+	for _, machine := range machines {
+		taken[strings.ToLower(machine.Alias)] = true
+	}
+	return func(name string) bool {
+		_, several := shared[name]
+		return !several && !taken[name] && owner[name] == ""
+	}
+}
+
+// ShortNames are the names of services that stand alone (<name>.<domain>) and lead to one on this computer: those of names,
+// and those of the ports of the selected workspace's machines. Sorted.
+func ShortNames[T any](machines []api.MachineServicesMachine, names map[string][]string, owner map[string]string, shared map[string]T) []string {
+	free := freeName(machines, owner, shared)
+	var short []string
+	for _, all := range names {
+		for _, name := range all {
+			if !strings.Contains(name, ".") {
+				short = append(short, name)
+			}
+		}
+	}
+	for _, machine := range machines {
+		for _, port := range machine.TopLevelNames {
+			if owner[strings.ToLower(machine.Alias)] == machine.MachineID && wire.ValidPortName(port.Name) && free(port.Name) {
+				short = append(short, port.Name)
+			}
+		}
+	}
+	slices.Sort(short)
+	return slices.Compact(short)
+}
+
 // FromSnapshot are the viewer snapshot's LAN services as routes. owner is which machine each lower-cased name means:
-// machines that share a name answer for neither, so their services have no name, only an address.
-func FromSnapshot(machines []api.MachineServicesMachine, owner map[string]string, domain string) []Service {
+// machines that share a name answer for neither, so their services have no name, only an address. names are Names.
+func FromSnapshot(machines []api.MachineServicesMachine, owner map[string]string, names map[string][]string, domain string) []Service {
 	var out []Service
 	for _, machine := range machines {
 		alias := strings.ToLower(machine.Alias)
 		for _, item := range machine.LANServices {
 			service := Service{ID: item.ID, MachineID: machine.MachineID, Machine: machine.Alias, Kind: item.Kind, Target: item.Target}
-			if len(item.Hosts) > 0 {
-				service.Hosts = make(map[string]string, len(item.Hosts))
-				for _, host := range item.Hosts {
-					service.Hosts[host.Address] = host.IP
+			if item.Kind == wire.KindHostPort {
+				service.Kind, service.Port = wire.KindHost, uint16(item.Port) // its names are the browser's: no Hosts, so SSH and the proxy never take them
+			}
+			if domain != "" && item.Kind == wire.KindSubnet && owner[alias] == machine.MachineID {
+				service.Hosts = []string{alias + "." + domain}
+				if len(item.Hosts) > 0 {
+					service.LANIPs = make(map[string]string, len(item.Hosts))
+					for _, host := range item.Hosts {
+						service.LANIPs[host.Address] = host.IP
+					}
 				}
 			}
 			if domain != "" && owner[alias] == machine.MachineID {
-				service.Host = alias + "." + domain
-				if item.Kind == "host" {
-					service.Host = strings.ToLower(item.Name) + "." + service.Host
+				service.ByAddress = map[string]string{}
+				if item.Address != "" {
+					service.ByAddress[item.Address+"."+alias+"."+domain] = item.Target
+				}
+				for _, host := range item.Hosts {
+					service.ByAddress[host.Address+"."+alias+"."+domain] = host.IP
+				}
+			}
+			for _, name := range names[item.ID] {
+				if domain != "" && item.Kind == wire.KindHost {
+					service.Hosts = append(service.Hosts, name+"."+domain)
+					if !strings.Contains(name, ".") {
+						service.Short = name
+					}
 				}
 			}
 			out = append(out, service)

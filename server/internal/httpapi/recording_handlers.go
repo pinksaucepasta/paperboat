@@ -106,7 +106,7 @@ func recordingHandler(s *recordings.Service, action string) http.HandlerFunc {
 		switch action {
 		case "list":
 			q := r.URL.Query()
-			f := recordings.Filter{MachineID: q.Get("machine"), SessionID: q.Get("session"), Kind: q.Get("kind")}
+			f := recordings.Filter{MachineID: q.Get("machine"), SessionID: q.Get("session"), Kind: q.Get("kind"), Deleted: q.Get("deleted") == "true"}
 			if f.Limit, err = queryInt(r, "limit", 0); err == nil {
 				f.Offset, err = queryInt(r, "offset", 0)
 			}
