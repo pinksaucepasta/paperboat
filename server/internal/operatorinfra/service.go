@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"log/slog"
 	"net/netip"
 	"regexp"
@@ -72,11 +73,7 @@ type RegionMutation struct {
 	Reason      string `json:"reason"`
 	Revision    int64  `json:"revision"`
 }
-type RegionPage struct {
-	Total     int64    `json:"total"`
-	Items     []Region `json:"items"`
-	NextAfter string   `json:"next_after,omitempty"`
-}
+type RegionPage = paging.Page[Region]
 type Node struct {
 	NodeGeneration    int64      `json:"node_generation"`
 	ObservedAt        *time.Time `json:"observed_at,omitempty"`
@@ -124,11 +121,7 @@ type NodeMutation struct {
 type NodeMutationResult struct {
 	Node Node `json:"node"`
 }
-type NodePage struct {
-	Total     int64  `json:"total"`
-	Items     []Node `json:"items"`
-	NextAfter string `json:"next_after,omitempty"`
-}
+type NodePage = paging.Page[Node]
 
 func (s *Service) MutateRegion(ctx context.Context, actor, key string, in RegionMutation) (Region, error) {
 	var out Region
@@ -323,11 +316,13 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 
 func (s *Service) ListRegions(ctx context.Context, actor, after string, limit int) (RegionPage, error) {
 	var out RegionPage
-	if limit < 1 || limit > 100 || (after != "" && !identifier.MatchString(after)) {
+	cursors := paging.List{Name: "admin-regions"}
+	after, cursorErr := cursors.Key(after)
+	if cursorErr != nil || limit < 1 || limit > paging.MaximumLimit || (after != "" && !identifier.MatchString(after)) {
 		return out, ErrInvalid
 	}
 	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		out = RegionPage{Items: []Region{}}
+		out = paging.New[Region](nil)
 		if err := allowRead(ctx, tx, actor); err != nil {
 			return err
 		}
@@ -354,7 +349,7 @@ func (s *Service) ListRegions(ctx context.Context, actor, after string, limit in
 			}
 			v.NodePrefix = selfhost.NodePrefix(v.ID)
 			if len(out.Items) == limit {
-				out.NextAfter = out.Items[len(out.Items)-1].ID
+				out.NextCursor = cursors.Cursor(out.Items[len(out.Items)-1].ID)
 				break
 			}
 			out.Items = append(out.Items, v)
@@ -372,11 +367,13 @@ func (s *Service) ListNodes(ctx context.Context, actor, region, after string, li
 	if region != "" && !regionIdentifier.MatchString(region) {
 		return out, ErrInvalid
 	}
-	if limit < 1 || limit > 100 || (after != "" && !identifier.MatchString(after)) {
+	cursors := paging.List{Name: "admin-nodes", Owner: region}
+	after, cursorErr := cursors.Key(after)
+	if cursorErr != nil || limit < 1 || limit > paging.MaximumLimit || (after != "" && !identifier.MatchString(after)) {
 		return out, ErrInvalid
 	}
 	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		out = NodePage{Items: []Node{}}
+		out = paging.New[Node](nil)
 		if err := allowRead(ctx, tx, actor); err != nil {
 			return err
 		}
@@ -403,7 +400,7 @@ func (s *Service) ListNodes(ctx context.Context, actor, region, after string, li
 			}
 			v.Forward = forwardStats(forward)
 			if len(out.Items) == limit {
-				out.NextAfter = out.Items[len(out.Items)-1].ID
+				out.NextCursor = cursors.Cursor(out.Items[len(out.Items)-1].ID)
 				break
 			}
 			out.Items = append(out.Items, v)

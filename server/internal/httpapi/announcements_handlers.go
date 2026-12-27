@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
@@ -20,24 +19,11 @@ func registerOperatorAnnouncements(mux *http.ServeMux, opts Options) {
 
 func operatorAnnouncementList(s *announcements.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		limit, after := 50, int64(0)
-		if raw := r.URL.Query().Get("limit"); raw != "" {
-			n, err := strconv.Atoi(raw)
-			if err != nil || n < 1 || n > 100 {
-				writeError(w, r, 400, "invalid_request", "Limit must be between 1 and 100.")
-				return
-			}
-			limit = n
+		limit, ok := operatorPageLimit(w, r)
+		if !ok {
+			return
 		}
-		if raw := r.URL.Query().Get("after"); raw != "" {
-			n, err := strconv.ParseInt(raw, 10, 64)
-			if err != nil || n < 1 {
-				writeError(w, r, 400, "invalid_request", "After must be a cursor from a previous page.")
-				return
-			}
-			after = n
-		}
-		page, err := s.List(r.Context(), r.URL.Query().Get("state"), after, limit)
+		page, err := s.List(r.Context(), r.URL.Query().Get("state"), r.URL.Query().Get("cursor"), limit)
 		if err != nil {
 			writeAnnouncementError(w, r, err)
 			return

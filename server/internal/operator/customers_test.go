@@ -88,20 +88,20 @@ func TestCustomerRecordsAndSearchOnPostgres(t *testing.T) {
  SELECT 'occ_'||$2::text||g,$1,$3,'f','','','r1',now()-g*interval '1 minute',now()+interval '1 day','','disabled' FROM generate_series(1,2) g`, ann, x, reference)
 
 		accounts := read("support", "accounts", "q="+x, "", 1).(AccountPage)
-		if accounts.Total != 2 || len(accounts.Accounts) != 1 || accounts.Accounts[0].ID != bob || accounts.Accounts[0].Plan != "" || accounts.NextAfter == "" {
+		if accounts.Count() != 2 || len(accounts.Items) != 1 || accounts.Items[0].ID != bob || accounts.Items[0].Plan != "" || accounts.NextCursor == "" {
 			t.Fatalf("newest account first, the deleted one hidden: %+v", accounts)
 		}
-		rest := read("support", "accounts", "q="+x, accounts.NextAfter, 1).(AccountPage)
-		if len(rest.Accounts) != 1 || rest.NextAfter != "" {
+		rest := read("support", "accounts", "q="+x, accounts.NextCursor, 1).(AccountPage)
+		if len(rest.Items) != 1 || rest.NextCursor != "" {
 			t.Fatalf("second page: %+v", rest)
 		}
-		if a := rest.Accounts[0]; a.ID != ann || a.Plan != "pro-monthly" || a.Machines != 2 || time.Since(a.LastSeenAt) < 59*time.Minute || time.Since(a.LastSeenAt) > 61*time.Minute {
+		if a := rest.Items[0]; a.ID != ann || a.Plan != "pro-monthly" || a.Machines != 2 || time.Since(a.LastSeenAt) < 59*time.Minute || time.Since(a.LastSeenAt) > 61*time.Minute {
 			t.Fatalf("the account's line: %+v", a)
 		}
-		if got := read("support", "accounts", "state=deleted&q="+x, "", 5).(AccountPage); got.Total != 1 || got.Accounts[0].Status != "deleted" {
+		if got := read("support", "accounts", "state=deleted&q="+x, "", 5).(AccountPage); got.Count() != 1 || got.Items[0].Status != "deleted" {
 			t.Fatalf("deleted accounts: %+v", got)
 		}
-		if got := read("support", "accounts", "plan=pro&q="+x, "", 5).(AccountPage); got.Total != 1 || got.Accounts[0].ID != ann {
+		if got := read("support", "accounts", "plan=pro&q="+x, "", 5).(AccountPage); got.Count() != 1 || got.Items[0].ID != ann {
 			t.Fatalf("paying accounts: %+v", got)
 		}
 		record := read("support", "account", ann, "", 1).(AccountRecord)
@@ -112,22 +112,22 @@ func TestCustomerRecordsAndSearchOnPostgres(t *testing.T) {
 			t.Fatalf("a free account's page: %+v", got)
 		}
 		sessions := read("admin", "account_sessions", ann, "", 5).(SessionPage)
-		if len(sessions.Sessions) != 2 || sessions.Sessions[0].Kind != "browser" || sessions.Sessions[1].Kind != "cli" || sessions.Sessions[1].Name != "Work laptop" {
+		if len(sessions.Items) != 2 || sessions.Items[0].Kind != "browser" || sessions.Items[1].Kind != "cli" || sessions.Items[1].Name != "Work laptop" {
 			t.Fatalf("sign-ins: %+v", sessions)
 		}
 		teams := read("support", "teams", "q=Shop "+x, "", 5).(TeamPage)
-		if teams.Total != 1 || teams.Teams[0].Owner.ID != ann || teams.Teams[0].Members != 2 {
+		if teams.Count() != 1 || teams.Items[0].Owner.ID != ann || teams.Items[0].Members != 2 {
 			t.Fatalf("teams: %+v", teams)
 		}
 		if got := read("support", "team", team, "", 1).(TeamRecord); got.Name != "Shop "+x || got.Owner.Name != "Ann" {
 			t.Fatalf("the team's page: %+v", got)
 		}
 		machines := read("support", "machines", "account="+ann, "", 5).(MachinePage)
-		if machines.Total != 2 || machines.Machines[0].Alias != "box" || !machines.Machines[0].Ready || time.Since(*machines.Machines[0].LastSeenAt) > time.Hour || machines.Machines[1].Ready || machines.Machines[0].Owner.Email == "" {
+		if machines.Count() != 2 || machines.Items[0].Alias != "box" || !machines.Items[0].Ready || time.Since(*machines.Items[0].LastSeenAt) > time.Hour || machines.Items[1].Ready || machines.Items[0].Owner.Email == "" {
 			t.Fatalf("machines, online first, the removed one hidden: %+v", machines)
 		}
 		for state, want := range map[string]string{"online": "box", "offline": "mac", "removed": "old"} {
-			if got := read("support", "machines", "account="+ann+"&state="+state, "", 5).(MachinePage); got.Total != 1 || got.Machines[0].Alias != want {
+			if got := read("support", "machines", "account="+ann+"&state="+state, "", 5).(MachinePage); got.Count() != 1 || got.Items[0].Alias != want {
 				t.Fatalf("%s machines: %+v", state, got)
 			}
 		}
@@ -136,12 +136,12 @@ func TestCustomerRecordsAndSearchOnPostgres(t *testing.T) {
 			t.Fatalf("a machine below the oldest allowed version: %+v", got)
 		}
 		for _, filter := range []string{"account=" + ann, "machine=" + box} {
-			if got := read("operations", "tunnels", filter, "", 5).(TunnelPage); got.Total != 1 || got.Tunnels[0].Address != host || !got.Tunnels[0].Blocked || got.Tunnels[0].MachineName != "box" {
+			if got := read("operations", "tunnels", filter, "", 5).(TunnelPage); got.Count() != 1 || got.Items[0].Address != host || !got.Items[0].Blocked || got.Items[0].MachineName != "box" {
 				t.Fatalf("tunnels by %s: %+v", filter, got)
 			}
 		}
 		errorsShown := read("support", "support_references", "account="+ann, "", 5).(SupportReferencePage)
-		if errorsShown.Total != 1 || errorsShown.References[0].Reference != reference || errorsShown.References[0].Reports != 2 || errorsShown.References[0].Code != "no_region" {
+		if errorsShown.Count() != 1 || errorsShown.Items[0].Reference != reference || errorsShown.Items[0].Reports != 2 || errorsShown.Items[0].Code != "no_region" {
 			t.Fatalf("errors the account was shown: %+v", errorsShown)
 		}
 		// The same request failed for nobody known, Ann saw another error five minutes earlier, and one an hour earlier.
@@ -160,7 +160,7 @@ func TestCustomerRecordsAndSearchOnPostgres(t *testing.T) {
 		shown := func(filter string) string {
 			t.Helper()
 			var got []string
-			for _, r := range read("support", "support_references", filter, "", 50).(SupportReferencePage).References {
+			for _, r := range read("support", "support_references", filter, "", 50).(SupportReferencePage).Items {
 				got = append(got, r.Reference+" "+r.Owner.Name)
 			}
 			return strings.Join(got, ",")
@@ -276,8 +276,8 @@ func TestCustomerListsWithAHundredThousandCustomersOnPostgres(t *testing.T) {
 			}
 		}
 		page := read("support", "accounts", "", "", 100).(AccountPage)
-		if !page.TotalCapped && page.Total < n || page.NextAfter == "" {
-			t.Fatalf("total=%d next=%q", page.Total, page.NextAfter)
+		if !page.TotalCapped && int64(page.Count()) < int64(n) || page.NextCursor == "" {
+			t.Fatalf("total=%d next=%q", page.Count(), page.NextCursor)
 		}
 	})
 }

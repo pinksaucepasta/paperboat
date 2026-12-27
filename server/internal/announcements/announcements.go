@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -356,23 +358,28 @@ func (s *Service) Retract(ctx context.Context, actor, key, id string) (Announcem
 }
 
 // Page is one page of the operator's list, newest first.
-type Page struct {
-	Announcements []Announcement `json:"announcements"`
-	NextAfter     string         `json:"next_after,omitempty"`
-	Total         int64          `json:"total"`
-}
+type Page = paging.Page[Announcement]
 
 // List pages announcements by sequence, newest first; state filters (scheduled, live, ended, retracted; empty is all).
-func (s *Service) List(ctx context.Context, state string, after int64, limit int) (Page, error) {
+func (s *Service) List(ctx context.Context, state, cursor string, limit int) (Page, error) {
+	cursors := paging.List{Name: "admin-announcements"}
+	key, err := cursors.Key(cursor)
+	after, numberErr := int64(0), error(nil)
+	if key != "" {
+		after, numberErr = strconv.ParseInt(key, 10, 64)
+	}
+	if err != nil || numberErr != nil || after < 0 || limit < 1 || limit > paging.MaximumLimit {
+		return Page{}, ErrInvalid
+	}
 	switch state {
 	case "", "scheduled", "live", "ended", "retracted":
 	default:
 		return Page{}, ErrInvalid
 	}
 	const stateOf = `CASE WHEN retracted_at IS NOT NULL THEN 'retracted' WHEN ends_at IS NOT NULL AND ends_at<=now() THEN 'ended' WHEN starts_at>now() THEN 'scheduled' ELSE 'live' END`
-	page := Page{Announcements: []Announcement{}}
+	page := paging.New[Announcement](nil)
 	// System notices (node updates) are not operators' announcements: they reach the bells, not this list.
-	err := s.store.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.announcements WHERE created_by<>'system' AND ($1='' OR `+stateOf+`=$1)`, state).Scan(&page.Total)
+	err = s.store.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.announcements WHERE created_by<>'system' AND ($1='' OR `+stateOf+`=$1)`, state).Scan(&page.Total)
 	if err != nil {
 		return Page{}, err
 	}
@@ -389,11 +396,11 @@ func (s *Service) List(ctx context.Context, state string, after int64, limit int
 			&a.StartsAt, &a.EndsAt, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt, &a.RetractedAt, &a.State, &a.Reads, &a.Dismissals, &seq); err != nil {
 			return Page{}, err
 		}
-		if len(page.Announcements) == limit {
-			page.NextAfter = fmt.Sprint(lastSeq)
+		if len(page.Items) == limit {
+			page.NextCursor = cursors.Cursor(strconv.FormatInt(lastSeq, 10))
 			break
 		}
-		page.Announcements = append(page.Announcements, a)
+		page.Items = append(page.Items, a)
 		lastSeq = seq
 	}
 	return page, rows.Err()

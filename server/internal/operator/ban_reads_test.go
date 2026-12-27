@@ -84,7 +84,7 @@ func TestBanFieldsRecentAddressesAndBlockList(t *testing.T) {
 	}
 
 	v, err := service.Read(ctx, support, "accounts", filter("q", "usr_bn_", "state", "banned"), "", 10)
-	if err != nil || len(v.(AccountPage).Accounts) != 1 || v.(AccountPage).Accounts[0].ID != bannedID || v.(AccountPage).Accounts[0].BanReason != "ABUSE-17" || v.(AccountPage).Accounts[0].BannedAt == nil {
+	if err != nil || len(v.(AccountPage).Items) != 1 || v.(AccountPage).Items[0].ID != bannedID || v.(AccountPage).Items[0].BanReason != "ABUSE-17" || v.(AccountPage).Items[0].BannedAt == nil {
 		t.Fatalf("the banned account in the list: %+v %v", v, err)
 	}
 	if v, err = service.Read(ctx, support, "account", bannedID, "", 10); err != nil || v.(AccountRecord).BanReason != "ABUSE-17" {
@@ -93,7 +93,7 @@ func TestBanFieldsRecentAddressesAndBlockList(t *testing.T) {
 	if v, err = service.Read(ctx, support, "account", freeID, "", 10); err != nil || v.(AccountRecord).BanReason != "" || v.(AccountRecord).BannedAt != nil {
 		t.Fatalf("an account without a ban: %+v %v", v, err)
 	}
-	if v, err = service.Read(ctx, support, "teams", filter("q", team, "state", "banned"), "", 10); err != nil || len(v.(TeamPage).Teams) != 1 || v.(TeamPage).Teams[0].BanReason != "ABUSE-17" {
+	if v, err = service.Read(ctx, support, "teams", filter("q", team, "state", "banned"), "", 10); err != nil || len(v.(TeamPage).Items) != 1 || v.(TeamPage).Items[0].BanReason != "ABUSE-17" {
 		t.Fatalf("the banned team in the list: %+v %v", v, err)
 	}
 	if v, err = service.Read(ctx, support, "team", team, "", 10); err != nil || v.(TeamRecord).BanReason != "ABUSE-17" {
@@ -118,15 +118,15 @@ func TestBanFieldsRecentAddressesAndBlockList(t *testing.T) {
 	// The block list: newest first, paged, with the running/ended filter.
 	page, err := service.Read(ctx, admin, "blocks", filter("q", "blk:"+suffix), "", 1)
 	first := page.(BlockPage)
-	if err != nil || len(first.Blocks) != 1 || first.NextAfter == "" || first.Total != 3 {
+	if err != nil || len(first.Items) != 1 || first.NextCursor == "" || first.Count() != 3 {
 		t.Fatalf("first page: %+v %v", first, err)
 	}
-	rest, err := service.Read(ctx, admin, "blocks", filter("q", "blk:"+suffix), first.NextAfter, 100)
-	if err != nil || rest.(BlockPage).NextAfter != "" {
+	rest, err := service.Read(ctx, admin, "blocks", filter("q", "blk:"+suffix), first.NextCursor, 100)
+	if err != nil || rest.(BlockPage).NextCursor != "" {
 		t.Fatalf("second page: %+v %v", rest, err)
 	}
 	ours := map[string]Block{}
-	for _, b := range append(first.Blocks, rest.(BlockPage).Blocks...) {
+	for _, b := range append(first.Items, rest.(BlockPage).Items...) {
 		ours[strings.TrimSuffix(b.ID, suffix)] = b
 	}
 	if len(ours) != 3 || !ours["ipb_bn1_"].Running || ours["ipb_bn1_"].Kind != "ip" || !ours["ipb_bn2_"].Running {
@@ -136,14 +136,14 @@ func TestBanFieldsRecentAddressesAndBlockList(t *testing.T) {
 		t.Fatalf("a blocked address: %+v", ours)
 	}
 	// Whoever may block an address but not a network sees the addresses alone.
-	if v, err = service.Read(ctx, operations, "blocks", filter("q", "blk:"+suffix), "", 10); err != nil || v.(BlockPage).Total != 1 || v.(BlockPage).Blocks[0].Kind != "address" {
+	if v, err = service.Read(ctx, operations, "blocks", filter("q", "blk:"+suffix), "", 10); err != nil || v.(BlockPage).Count() != 1 || v.(BlockPage).Items[0].Kind != "address" {
 		t.Fatalf("blocks for the operations role: %+v %v", v, err)
 	}
 	running, err := service.Read(ctx, admin, "blocks", "", "", 100)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, b := range running.(BlockPage).Blocks {
+	for _, b := range running.(BlockPage).Items {
 		if !b.Running {
 			t.Fatalf("an ended block in the running list: %+v", b)
 		}
@@ -152,7 +152,7 @@ func TestBanFieldsRecentAddressesAndBlockList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, b := range ended.(BlockPage).Blocks {
+	for _, b := range ended.(BlockPage).Items {
 		if b.Running {
 			t.Fatalf("a running block in the ended list: %+v", b)
 		}

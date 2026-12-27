@@ -48,9 +48,9 @@ func TestOverviewCountsWhatTheListsShowOnPostgres(t *testing.T) {
 			{"direct traffic this month", after.TrafficMonth.DirectBytes - before.TrafficMonth.DirectBytes, 220},
 			{"relay traffic this month", after.TrafficMonth.RelayBytes - before.TrafficMonth.RelayBytes, 42},
 			{"edge traffic this month", after.TrafficMonth.EdgeBytes - before.TrafficMonth.EdgeBytes, 25},
-			{"the users' list of unpaid", read("support", "accounts", "state=unpaid", "", 1).(AccountPage).Total, after.Users.Unpaid},
-			{"the teams' list of unpaid", read("support", "teams", "state=unpaid", "", 1).(TeamPage).Total, after.Teams.Unpaid},
-			{"the list of online machines", read("support", "machines", "state=online", "", 1).(MachinePage).Total, after.Machines.Online},
+			{"the users' list of unpaid", int64(read("support", "accounts", "state=unpaid", "", 1).(AccountPage).Count()), after.Users.Unpaid},
+			{"the teams' list of unpaid", int64(read("support", "teams", "state=unpaid", "", 1).(TeamPage).Count()), after.Teams.Unpaid},
+			{"the list of online machines", int64(read("support", "machines", "state=online", "", 1).(MachinePage).Count()), after.Machines.Online},
 		} {
 			if c.got != c.want {
 				t.Errorf("%s: %d, want %d", c.what, c.got, c.want)

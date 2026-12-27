@@ -65,20 +65,20 @@ func TestOperatorAuditReadsReachPackedEvents(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					if page == 0 && filter.Get("actor") != "none" && len(got.Events) == 0 {
+					if page == 0 && filter.Get("actor") != "none" && len(got.Items) == 0 {
 						t.Fatalf("%s finds nothing", filter.Encode())
 					}
 					raw, _ := json.Marshal(got)
 					out[filter.Encode()+" after "+after] = string(raw)
-					after = got.NextAfter
+					after = got.NextCursor
 				}
 			}
 			named, err := readAudit(ctx, tx, "action=user.signed_in&about=maya", "", 1)
 			if err != nil {
 				return err
 			}
-			if len(named.Events) != 1 || named.Events[0].Actor.DisplayName != "Maya" || named.Events[0].Target.DisplayName != "Maya" || named.Events[0].Target.Name != "po_1@example.test" {
-				t.Fatalf("a person is not found and shown by name: %+v", named.Events)
+			if len(named.Items) != 1 || named.Items[0].Actor.DisplayName != "Maya" || named.Items[0].Target.DisplayName != "Maya" || named.Items[0].Target.Name != "po_1@example.test" {
+				t.Fatalf("a person is not found and shown by name: %+v", named.Items)
 			}
 			got, err := readAccountIPs(ctx, tx, "po_1")
 			raw, _ := json.Marshal(got)
@@ -208,7 +208,7 @@ func TestOperatorAuditResolvesTargetNamesOnPostgres(t *testing.T) {
 			return err
 		}
 		seen := 0
-		for _, e := range page.Events {
+		for _, e := range page.Items {
 			switch e.ID {
 			case "aud_an_" + x + "_cli", "aud_an_" + x + "_web":
 				seen++

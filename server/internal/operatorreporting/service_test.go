@@ -39,10 +39,10 @@ func TestIssuesOfTheConfiguredProjectsOnly(t *testing.T) {
 	s := New(Config{BaseURL: server.URL + "/", Organization: "org", Projects: []string{"native", "server"}, Token: "test-token"})
 	s.client.Transport = server.Client().Transport
 	page, err := s.ListIssues(t.Context(), "0:50:0", 10)
-	if err != nil || len(page.Issues) != 1 || page.NextCursor != "0:100:0" {
+	if err != nil || len(page.Items) != 1 || page.NextCursor != "0:100:0" {
 		t.Fatalf("%+v %v", page, err)
 	}
-	if v := page.Issues[0]; v.ShortID != "PB-1" || v.Title != "the title" || v.Count != 2 || v.Project != "native" || v.URL != server.URL+"/org/issues/42" {
+	if v := page.Items[0]; v.ShortID != "PB-1" || v.Title != "the title" || v.Count != 2 || v.Project != "native" || v.URL != server.URL+"/org/issues/42" {
 		t.Fatalf("issue %+v", v)
 	}
 	if out, _ := json.Marshal(page); strings.Contains(string(out), "private") {

@@ -332,11 +332,11 @@ func TestPlanAudienceAndValidationPostgres(t *testing.T) {
 		t.Fatal("bob (pro) should see pro and not free")
 	}
 
-	page, err := f.svc.List(f.ctx, "live", 0, 2)
-	if err != nil || len(page.Announcements) != 2 || page.NextAfter == "" || page.Total < 3 {
-		t.Fatalf("list = %d rows next %q total %d, %v", len(page.Announcements), page.NextAfter, page.Total, err)
+	page, err := f.svc.List(f.ctx, "live", "", 2)
+	if err != nil || len(page.Items) != 2 || page.NextCursor == "" || page.Count() < 3 {
+		t.Fatalf("list = %d rows next %q total %d, %v", len(page.Items), page.NextCursor, page.Count(), err)
 	}
-	if _, err = f.svc.List(f.ctx, "sleeping", 0, 2); !errors.Is(err, ErrInvalid) {
+	if _, err = f.svc.List(f.ctx, "sleeping", "", 2); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("list state = %v, want ErrInvalid", err)
 	}
 }

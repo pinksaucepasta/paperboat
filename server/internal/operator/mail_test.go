@@ -53,11 +53,11 @@ func TestFailedMailIsListedAndRedrivenOncePostgres(t *testing.T) {
 	}
 	page := value.(MailFailurePage)
 	var listed []string
-	for _, m := range page.Mails {
+	for _, m := range page.Items {
 		listed = append(listed, m.ID)
 	}
-	if page.Total < 1 || !slices.Contains(listed, failedID) || slices.Contains(listed, sentID) {
-		t.Fatalf("failed-mail list = %v (total %d), want %s and not %s", listed, page.Total, failedID, sentID)
+	if page.Count() < 1 || !slices.Contains(listed, failedID) || slices.Contains(listed, sentID) {
+		t.Fatalf("failed-mail list = %v (total %d), want %s and not %s", listed, page.Count(), failedID, sentID)
 	}
 
 	if err := service.RedriveMail(ctx, "", sentID); !errors.Is(err, ErrNotFound) {

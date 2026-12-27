@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -49,10 +50,9 @@ type CapacityPage struct {
 	Today      string             `json:"today"`       // the UTC day "today" means
 	MonthStart string             `json:"month_start"` // the first UTC day of the month "this month" means
 	Thresholds CapacityThresholds `json:"thresholds"`
-	Total      int64              `json:"total"` // every node the page could list
 	Summary    CapacitySummary    `json:"summary"`
-	Items      []NodeCapacity     `json:"items"`
-	NextAfter  string             `json:"next_after,omitempty"`
+	// Items are by node id; Total is every node the list could page through.
+	paging.Page[NodeCapacity]
 }
 
 // SetNodeCapacity sets the warning thresholds (one place: config.NodeCapacity).
@@ -112,8 +112,13 @@ WHERE p.period_start<=$1 AND p.period_end>$1 AND p.included_bytes IS NOT NULL AN
 func (s *Service) readCapacity(ctx context.Context, tx *db.Tx, after string, limit int) (CapacityPage, error) {
 	now := s.now().UTC()
 	today, monthStart := now.Format("2006-01-02"), now.Format("2006-01")+"-01"
-	page := CapacityPage{ObservedAt: now, Today: today, MonthStart: monthStart, Items: []NodeCapacity{},
+	page := CapacityPage{ObservedAt: now, Today: today, MonthStart: monthStart, Page: paging.New[NodeCapacity](nil),
 		Thresholds: CapacityThresholds{s.capacity.MonthlyTrafficBytes, s.capacity.TrafficWarnFraction, s.capacity.EdgeCPUWarnPercent, s.capacity.RelayRSSWarnBytes, int64(cpuSustainedWindow.Seconds())}}
+	cursors := paging.List{Name: "admin-capacity"}
+	after, err := cursors.Key(after)
+	if err != nil {
+		return page, ErrInvalid
+	}
 	if err := tx.QueryRow(ctx, `SELECT count(*)`+capacityNodes).Scan(&page.Total); err != nil {
 		return page, err
 	}
@@ -185,7 +190,7 @@ func (s *Service) readCapacity(ctx context.Context, tx *db.Tx, after string, lim
 		page.Items = append(page.Items, v)
 	}
 	if len(page.Items) > limit {
-		page.Items, page.NextAfter = page.Items[:limit], page.Items[limit-1].ID
+		page.Items, page.NextCursor = page.Items[:limit], cursors.Cursor(page.Items[limit-1].ID)
 	}
 	return page, rows.Err()
 }

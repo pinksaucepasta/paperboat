@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -23,11 +24,7 @@ type OperatorSummary struct {
 	LastSignInAt *time.Time `json:"last_sign_in_at,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 }
-type OperatorPage struct {
-	Counted
-	Operators []OperatorSummary `json:"operators"`
-	NextAfter string            `json:"next_after,omitempty"`
-}
+type OperatorPage = paging.Page[OperatorSummary]
 type OperatorSession struct {
 	ID         string    `json:"id"`
 	CreatedAt  time.Time `json:"created_at"`
@@ -37,16 +34,14 @@ type OperatorSession struct {
 type OperatorSessions struct {
 	OperatorID string `json:"operator_id"`
 	Email      string `json:"email"`
-	Counted
-	Sessions  []OperatorSession `json:"sessions"`
-	NextAfter string            `json:"next_after,omitempty"`
+	paging.Page[OperatorSession]
 }
 
 func readOperators(ctx context.Context, tx *db.Tx, target, after string, limit int) (p OperatorPage, err error) {
 	if target != "" {
 		return p, ErrInvalid
 	}
-	p.Counted, p.Operators, p.NextAfter, err = newest(ctx, tx, rowSet{from: ` operator_accounts a WHERE true`}, "a.created_at", "a.id", `a.email,a.display_name,a.role,a.status,
+	p, err = newest(ctx, tx, rowSet{from: ` operator_accounts a WHERE true`}, paging.List{Name: "admin-operators"}, "a.created_at", "a.id", `a.email,a.display_name,a.role,a.status,
  CASE WHEN a.user_id IS NULL THEN EXISTS(SELECT 1 FROM operator_totp t WHERE t.operator_id=a.id AND t.confirmed_at IS NOT NULL)
  ELSE EXISTS(SELECT 1 FROM user_totp t WHERE t.user_id=a.user_id AND t.confirmed_at IS NOT NULL) END,
  EXISTS(SELECT 1 FROM operator_invitations i WHERE i.operator_id=a.id AND i.expires_at>now()),
@@ -66,7 +61,7 @@ func readOperatorSessions(ctx context.Context, tx *db.Tx, id, after string, limi
 	}
 	rows := rowSet{from: ` operator_sessions s WHERE s.revoked_at IS NULL AND s.expires_at>now()`}
 	rows.and(`s.operator_id=?`, id)
-	p.Counted, p.Sessions, p.NextAfter, err = newest(ctx, tx, rows, "s.created_at", "encode(s.token_hash,'hex')",
+	p.Page, err = newest(ctx, tx, rows, paging.List{Name: "admin-operator-sessions", Owner: id}, "s.created_at", "encode(s.token_hash,'hex')",
 		`s.created_at,s.expires_at,s.mfa_pending FROM p JOIN operator_sessions s ON s.token_hash=decode(p.id,'hex')`, after, limit,
 		func(v *OperatorSession) []any { return []any{&v.ID, &v.CreatedAt, &v.ExpiresAt, &v.MFAPending} })
 	return p, err

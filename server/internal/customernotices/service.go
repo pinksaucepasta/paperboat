@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -212,24 +214,34 @@ func (s *Service) queue(ctx context.Context, id string, in Input, subject string
 }
 
 // List pages sent notices newest first.
-func (s *Service) List(ctx context.Context, after int64, limit int) ([]Notice, string, error) {
+func (s *Service) List(ctx context.Context, cursor string, limit int) (paging.Page[Notice], error) {
+	var none paging.Page[Notice]
+	cursors := paging.List{Name: "admin-notices"}
+	key, err := cursors.Key(cursor)
+	after, numberErr := int64(0), error(nil)
+	if key != "" {
+		after, numberErr = strconv.ParseInt(key, 10, 64)
+	}
+	if err != nil || numberErr != nil || after < 0 || limit < 1 || limit > paging.MaximumLimit {
+		return none, ErrInvalid
+	}
 	rows, err := s.store.Pool().Query(ctx, `SELECT id,kind,audience_kind,audience_value,subject,html,recipients,late,created_by,created_at,queued_at,seq FROM paperboat.customer_notices WHERE ($1=0 OR seq<$1) ORDER BY seq DESC LIMIT $2`, after, limit+1)
 	if err != nil {
-		return nil, "", err
+		return none, err
 	}
 	defer rows.Close()
-	out, next, last := []Notice{}, "", int64(0)
+	page, last := paging.New[Notice](nil), int64(0)
 	for rows.Next() {
 		var n Notice
 		var seq int64
 		if err := rows.Scan(&n.ID, &n.Kind, &n.AudienceKind, &n.AudienceValue, &n.Subject, &n.HTML, &n.Recipients, &n.Late, &n.CreatedBy, &n.CreatedAt, &n.QueuedAt, &seq); err != nil {
-			return nil, "", err
+			return none, err
 		}
-		if len(out) == limit {
-			next = fmt.Sprint(last)
+		if len(page.Items) == limit {
+			page.NextCursor = cursors.Cursor(strconv.FormatInt(last, 10))
 			break
 		}
-		out, last = append(out, n), seq
+		page.Items, last = append(page.Items, n), seq
 	}
-	return out, next, rows.Err()
+	return page, rows.Err()
 }

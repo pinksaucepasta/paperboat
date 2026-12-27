@@ -160,7 +160,7 @@ func TestReadUsesCurrentDatabaseRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	enrolled := map[string]bool{}
-	for _, o := range listed.(OperatorPage).Operators {
+	for _, o := range listed.(OperatorPage).Items {
 		enrolled[o.ID] = o.MFAEnrolled
 	}
 	if on, found := enrolled["own_"+actorID]; !on || !found || enrolled[actorID] {

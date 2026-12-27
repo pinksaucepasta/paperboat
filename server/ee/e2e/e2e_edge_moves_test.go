@@ -40,7 +40,7 @@ func TestE2EEdgeMoves(t *testing.T) {
 				return err
 			}
 			ids := map[any]any{}
-			list, _ := data["installations"].([]any)
+			list, _ := data["items"].([]any)
 			for _, item := range list {
 				if node, _ := item.(map[string]any); node["ready"] == true {
 					ids[node["capability"]] = node["installation_id"]

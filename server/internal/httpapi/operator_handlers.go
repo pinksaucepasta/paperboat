@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/http"
 	"net/url"
@@ -442,11 +443,17 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 // trackerIssues lists what the error tracker has collected, also what no customer was shown.
 func trackerIssues(service *operatorreporting.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		limit, ok := operatorPageLimit(w, r, 100)
+		limit, ok := operatorPageLimit(w, r)
 		if !ok {
 			return
 		}
-		page, err := service.ListIssues(r.Context(), r.URL.Query().Get("cursor"), limit)
+		cursors := paging.List{Name: "admin-issues"}
+		from, cursorErr := cursors.Key(r.URL.Query().Get("cursor"))
+		if cursorErr != nil {
+			writeError(w, r, 400, "invalid_request", "Use a valid page.")
+			return
+		}
+		page, err := service.ListIssues(r.Context(), from, limit)
 		if errors.Is(err, operatorreporting.ErrInvalid) {
 			writeError(w, r, 400, "invalid_request", "Use a valid page.")
 			return
@@ -454,6 +461,9 @@ func trackerIssues(service *operatorreporting.Service) http.Handler {
 		if err != nil {
 			writeTrackerDown(w, r, err)
 			return
+		}
+		if page.NextCursor != "" {
+			page.NextCursor = cursors.Cursor(page.NextCursor)
 		}
 		writeJSON(w, 200, SuccessResponse{Data: page})
 	})
@@ -483,7 +493,7 @@ func writeTrackerDown(w http.ResponseWriter, r *http.Request, err error) {
 func operatorRead(service *operator.Service, kind, param string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, _ := principalFromContext(r.Context())
-		limit, ok := operatorPageLimit(w, r, 100)
+		limit, ok := operatorPageLimit(w, r)
 		if !ok {
 			return
 		}
@@ -491,7 +501,7 @@ func operatorRead(service *operator.Service, kind, param string) http.Handler {
 		if keys, ok := operatorListFilters[kind]; ok {
 			target = operatorFilterTarget(r.URL.Query(), keys)
 		}
-		result, err := service.Read(r.Context(), p.User, kind, target, r.URL.Query().Get("after"), limit)
+		result, err := service.Read(r.Context(), p.User, kind, target, r.URL.Query().Get("cursor"), limit)
 		if err != nil {
 			writeOperatorReadError(w, r, err)
 			return

@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"slices"
 	"time"
 
@@ -105,11 +106,7 @@ type Block struct {
 }
 
 // BlockPage lists the blocks, newest first.
-type BlockPage struct {
-	Counted
-	Blocks    []Block `json:"blocks"`
-	NextAfter string  `json:"next_after,omitempty"`
-}
+type BlockPage = paging.Page[Block]
 
 const (
 	ipBlockRows = `SELECT i.id,'ip' AS kind,host(i.cidr)||CASE WHEN masklen(i.cidr)=CASE family(i.cidr) WHEN 4 THEN 32 ELSE 128 END THEN '' ELSE '/'||masklen(i.cidr) END AS value,i.reason,false AS legal,NULL::text AS account_id,
@@ -133,16 +130,16 @@ func readBlocks(ctx context.Context, tx *db.Tx, role auth.Role, target, after st
 	}
 	rows.search(f["q"], "k.value", "k.reason")
 	var owners []*Person
-	p.Counted, p.Blocks, p.NextAfter, err = newest(ctx, tx, rows, "k.created_at", "k.id", `k.kind,k.value,k.reason,k.legal,coalesce(u.id,''),coalesce(u.display_name,''),coalesce(u.primary_email,''),
+	p, err = newest(ctx, tx, rows, paging.List{Name: "admin-blocks"}, "k.created_at", "k.id", `k.kind,k.value,k.reason,k.legal,coalesce(u.id,''),coalesce(u.display_name,''),coalesce(u.primary_email,''),
  coalesce(nullif(a.display_name,''),a.email,''),k.created_at,k.expires_at,k.running,k.revision FROM p JOIN (`+from+`) k ON k.id=p.id LEFT JOIN users u ON u.id=k.account_id LEFT JOIN operator_accounts a ON a.id=k.created_by`, after, limit,
 		func(v *Block) []any {
 			o := new(Person)
 			owners = append(owners, o)
 			return []any{&v.ID, &v.Kind, &v.Value, &v.Reason, &v.Legal, &o.ID, &o.Name, &o.Email, &v.BlockedBy, &v.CreatedAt, &v.ExpiresAt, &v.Running, &v.Revision}
 		})
-	for i := range p.Blocks {
+	for i := range p.Items {
 		if owners[i].ID != "" {
-			p.Blocks[i].Owner = owners[i]
+			p.Items[i].Owner = owners[i]
 		}
 	}
 	return p, err

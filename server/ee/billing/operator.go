@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 
 	"crypto/sha256"
 	"database/sql"
@@ -72,11 +73,7 @@ type Product struct {
 	Version           int64  `json:"version"`
 }
 
-type ProductPage struct {
-	Total    int64     `json:"total"`
-	Products []Product `json:"products"`
-	Next     string    `json:"next,omitempty"`
-}
+type ProductPage = paging.Page[Product]
 
 type OperatorService struct {
 	store     *db.DB
@@ -89,18 +86,18 @@ func NewOperatorService(store *db.DB, catalogue *CatalogueService) *OperatorServ
 }
 
 func (s *OperatorService) ListProducts(ctx context.Context, actorID, after string, limit int) (ProductPage, error) {
-	if len(after) > 128 || (after != "" && !billingCodePattern.MatchString(after)) {
+	cursors := paging.List{Name: "admin-products"}
+	after, cursorErr := cursors.Key(after)
+	if cursorErr != nil || len(after) > 128 || (after != "" && !billingCodePattern.MatchString(after)) {
 		return ProductPage{}, ErrOperatorBillingInvalid
 	}
 	if limit <= 0 {
-		limit = 50
+		limit = paging.DefaultLimit
 	}
-	if limit > 100 {
-		limit = 100
-	}
+	limit = min(limit, paging.MaximumLimit)
 	var out ProductPage
 	err := s.store.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
-		out = ProductPage{Products: []Product{}}
+		out = paging.New[Product](nil)
 		if err := requireBillingRole(ctx, tx, actorID, false); err != nil {
 			return err
 		}

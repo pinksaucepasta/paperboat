@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"maps"
 	"slices"
@@ -18,10 +19,7 @@ import (
 )
 
 // AuditPage is one page of the whole audit log, newest first, in the shape the customers' logs have.
-type AuditPage struct {
-	Events    []activity.Event `json:"events"`
-	NextAfter string           `json:"next_after,omitempty"`
-}
+type AuditPage = paging.Page[activity.Event]
 
 // recordOpened is the one read that is an event. It is left out unless it is asked for: it would drown the actions.
 const recordOpened = "customer_record.opened"
@@ -331,7 +329,8 @@ func fillNames(ctx context.Context, tx *db.Tx, targets map[string][]*activity.Ta
 
 // readAudit is one page of the events the filters in target select. The cursor is the last event's sequence.
 func readAudit(ctx context.Context, tx *db.Tx, target, after string, limit int) (AuditPage, error) {
-	page := AuditPage{}
+	page := paging.New[activity.Event](nil)
+	cursors := paging.List{Name: "admin-audit"}
 	read, err := auditRead(ctx, tx, target)
 	if err != nil {
 		return page, err
@@ -343,17 +342,15 @@ func readAudit(ctx context.Context, tx *db.Tx, target, after string, limit int) 
 	if f["action"] == "" { // the list only; an export has every event
 		read.LeaveOutConnections(append(audit.TypesSaying(f["about"]), f["about"]))
 	}
-	if after != "" {
-		if read.Below, err = strconv.ParseInt(after, 10, 64); err != nil || read.Below < 1 {
+	if key, keyErr := cursors.Key(after); keyErr != nil {
+		return page, ErrInvalid
+	} else if key != "" {
+		if read.Below, err = strconv.ParseInt(key, 10, 64); err != nil || read.Below < 1 {
 			return page, ErrInvalid
 		}
 	}
-	page.Events, err = auditPage(ctx, tx, read, limit+1)
-	if len(page.Events) > limit {
-		page.Events = page.Events[:limit]
-		page.NextAfter = strconv.FormatInt(page.Events[limit-1].Sequence(), 10)
-	}
-	return page, err
+	events, err := auditPage(ctx, tx, read, limit+1)
+	return paging.Cut(events, limit, func(e activity.Event) string { return cursors.Cursor(strconv.FormatInt(e.Sequence(), 10)) }), err
 }
 
 // ExportAudit writes the events the filters select, newest first and at most max, to w (activity.Formats). Each page is read

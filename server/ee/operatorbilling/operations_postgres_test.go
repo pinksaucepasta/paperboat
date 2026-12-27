@@ -39,7 +39,7 @@ func TestBillingOperationsAreReadByBillingStaffPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page := got.(BillingOperationPage); page.Total != 1 || len(page.Operations) != 1 || page.Operations[0].ID != key || page.Operations[0].WorkspaceID != workspace {
+	if page := got.(BillingOperationPage); page.Count() != 1 || len(page.Items) != 1 || page.Items[0].ID != key || page.Items[0].WorkspaceID != workspace {
 		t.Fatalf("page = %+v", page)
 	}
 	for _, role := range []string{"operations", "support"} {

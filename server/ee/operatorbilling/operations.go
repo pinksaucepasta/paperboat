@@ -2,6 +2,7 @@ package operatorbilling
 
 import (
 	"context"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -19,11 +20,7 @@ type BillingOperation struct {
 	UpdatedAt           time.Time  `json:"updated_at"`
 }
 
-type BillingOperationPage struct {
-	operator.Counted
-	Operations []BillingOperation `json:"operations"`
-	NextAfter  string             `json:"next_after,omitempty"`
-}
+type BillingOperationPage = paging.Page[BillingOperation]
 
 // readBillingOperations filters: state, and workspace for one customer's page.
 func readBillingOperations(ctx context.Context, tx *db.Tx, target, after string, limit int) (p BillingOperationPage, err error) {
@@ -38,7 +35,7 @@ func readBillingOperations(ctx context.Context, tx *db.Tx, target, after string,
 	if f["workspace"] != "" {
 		rows.And(`o.workspace_id=?`, f["workspace"])
 	}
-	p.Counted, p.Operations, p.NextAfter, err = operator.Newest(ctx, tx, rows, "o.created_at", "o.idempotency_key",
+	p, err = operator.Newest(ctx, tx, rows, paging.List{Name: "admin-billing-operations"}, "o.created_at", "o.idempotency_key",
 		`o.workspace_id,o.kind,o.state,o.provider_attempted_at,o.created_at,o.updated_at FROM p JOIN billing_workspace_operations o ON o.idempotency_key=p.id`, after, limit,
 		func(v *BillingOperation) []any {
 			return []any{&v.ID, &v.WorkspaceID, &v.Kind, &v.State, &v.ProviderAttemptedAt, &v.CreatedAt, &v.UpdatedAt}

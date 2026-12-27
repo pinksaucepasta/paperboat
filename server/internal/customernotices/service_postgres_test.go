@@ -123,8 +123,8 @@ func TestSendReachesTheAudienceOnce(t *testing.T) {
 	if _, err = s.Send(ctx, operator, "breach2-"+x, breach); !errors.Is(err, announcements.ErrInvalid) {
 		t.Fatalf("a team that does not exist: %v", err)
 	}
-	page, _, err := s.List(ctx, 0, 100)
-	if err != nil || len(page) < 2 {
-		t.Fatalf("list = %d err=%v", len(page), err)
+	page, err := s.List(ctx, "", 100)
+	if err != nil || len(page.Items) < 2 {
+		t.Fatalf("list = %d err=%v", len(page.Items), err)
 	}
 }
