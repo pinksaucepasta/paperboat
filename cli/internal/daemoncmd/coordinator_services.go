@@ -1,6 +1,7 @@
 package daemoncmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/netip"
@@ -31,11 +32,14 @@ func servedLANHosts(services []api.LANService, names map[string][]string) []daem
 		if service.ID == "" {
 			continue
 		}
-		if service.Kind == "host" {
+		if service.Kind == wire.KindHostPort {
+			found = append(found, daemonrpc.ServiceUpdate{ID: service.ID, Name: service.Name, Names: names[service.ID], Port: service.Port})
+		}
+		if service.Kind == wire.KindHost {
 			named = append(named, daemonrpc.ServiceUpdate{ID: service.ID, Name: service.Name, Address: service.Address, Ports: service.Ports, Names: names[service.ID]})
 		}
 		for _, host := range service.Hosts {
-			if ip, err := netip.ParseAddr(host.IP); err == nil && service.Kind == "subnet" {
+			if ip, err := netip.ParseAddr(host.IP); err == nil && service.Kind == wire.KindSubnet {
 				found = append(found, daemonrpc.ServiceUpdate{ID: lanroute.HostID(service.ID, ip), Name: lanaddr.HostLabels(ip), Address: host.Address, Ports: host.Ports, SubnetHost: true})
 			}
 		}
@@ -87,7 +91,7 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 				continue
 			}
 			if len(set)+len(udpSet) == 0 {
-				continue // a service with no ports yet listens nowhere
+				continue // a service with no ports yet, and an app on another device, listen nowhere
 			}
 			named = slices.DeleteFunc(named, func(name string) bool { return names[name].IsValid() }) // another's already
 			if services >= machineguard.MaxRoutedServices {
@@ -163,12 +167,12 @@ func (c *Coordinator) addServiceBrowserRoutesLocked(peers []*daemonrpc.PeerUpdat
 			if parseErr != nil || service.ID == "" || service.SubnetHost { // a subnet's host is opened by its address
 				continue
 			}
-			port := wire.DefaultWebPort(service.Ports)
+			port := cmp.Or(service.Port, wire.DefaultWebPort(service.Ports))
 			for _, name := range named {
 				if _, exists := routes[name]; exists || !aliases.add(name, splitdns.BrowserGatewayHostname) {
 					continue
 				}
-				routes[name] = splitdns.BrowserRoute{Address: splitdns.ServiceDialKey(service.ID), Port: port, MachineID: peer.GetPeerId(), ServiceID: service.ID, HTTPS: wire.WebPortTLS(port)}
+				routes[name] = splitdns.BrowserRoute{Address: splitdns.ServiceDialKey(service.ID), Port: port, MachineID: peer.GetPeerId(), ServiceID: service.ID, HTTPS: wire.WebPortTLS(port), OnePort: service.Port != 0}
 			}
 		}
 	}

@@ -95,6 +95,7 @@ type Service struct {
 	Short     string   // host: the one of them that is <name>.<domain>, without the domain
 	Kind      string   // "host" or "subnet"
 	Target    string   // host: IP literal or DNS name; subnet: canonical CIDR
+	Port      uint16   // the only one it opens (an app on another device, for browsers alone), 0 for any
 }
 
 // HostID is the ID one host of a published subnet goes by on this computer (OpenService, its local address).
@@ -411,7 +412,7 @@ func (r *Router) service(id string, port uint16) (target Target, machine, host s
 		}
 	}
 	r.mu.RUnlock()
-	if !ok || port == 0 {
+	if !ok || port == 0 || service.Port != 0 && port != service.Port {
 		return Target{}, "", "", &Refusal{Err: ErrNotPublished, Message: "This service is no longer published. `pb service ls` lists what you can reach."}
 	}
 	name := host

@@ -316,7 +316,9 @@ func (c *Coordinator) applyInventoryLocked(ctx context.Context, machines []api.U
 	}
 	for _, service := range byID { // a published LAN host holds a claim like a machine
 		for _, lan := range servedLANHosts(service.LANServices, serviceNames) {
-			claimMachines = append(claimMachines, machineguard.ServiceClaimPrefix+lan.ID)
+			if lan.Port == 0 {
+				claimMachines = append(claimMachines, machineguard.ServiceClaimPrefix+lan.ID)
+			}
 		}
 	}
 	machineAliases := make(map[string]int, len(machines))

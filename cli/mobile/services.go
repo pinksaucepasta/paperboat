@@ -229,6 +229,8 @@ func serviceRow(s api.Service, machine api.UserMachine, listings []api.MachineSe
 		if addr, ok := serviceAddress(s.Address); ok {
 			row["address"], row["localAddress"] = addr.String(), s.Address
 		}
+	case s.Kind == wire.KindHostPort: // by its name only
+		row["ports"] = strconv.Itoa(s.Port)
 	default:
 		row["devices"] = subnetDevices(s.ID, listings, names)
 	}

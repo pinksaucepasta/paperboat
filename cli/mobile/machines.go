@@ -207,11 +207,11 @@ func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineSer
 		for _, lan := range service.LANServices {
 			for _, name := range names[lan.ID] {
 				host := name + "." + domain
-				if _, exists := routes[host]; lan.Kind != wire.KindHost || exists || len(routes) >= maxBrowserRoutes {
+				if _, exists := routes[host]; lan.Kind == wire.KindSubnet || exists || len(routes) >= maxBrowserRoutes {
 					continue
 				}
-				port := wire.DefaultWebPort(lan.Ports)
-				routes[host] = splitdns.BrowserRoute{Address: splitdns.ServiceDialKey(lan.ID), Port: port, MachineID: m.ID, ServiceID: lan.ID, HTTPS: wire.WebPortTLS(port)}
+				port := cmp.Or(lan.Port, wire.DefaultWebPort(lan.Ports))
+				routes[host] = splitdns.BrowserRoute{Address: splitdns.ServiceDialKey(lan.ID), Port: port, MachineID: m.ID, ServiceID: lan.ID, HTTPS: wire.WebPortTLS(port), OnePort: lan.Port != 0}
 			}
 		}
 	}

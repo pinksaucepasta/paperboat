@@ -328,8 +328,19 @@ func TestNamesNeverTakeAMachinesName(t *testing.T) {
 	if other := Names(services, owner, shared, "team-b"); !slices.Equal(other["svc_nas"], []string{"nas.home"}) {
 		t.Errorf("names = %v in a workspace that has none of them", other)
 	}
+	services[0].LANServices = append(services[0].LANServices, api.LANService{ID: "svc_web", Name: "web", Kind: "host_port", Names: []string{"web", "web.nas", "web.nas.home"}, Target: "192.168.1.5", Port: 8000, Workspaces: []string{"team-a"}})
+	names = Names(services, owner, shared, "team-a")
+	if !slices.Equal(names["svc_web"], []string{"web", "web.nas", "web.nas.home"}) {
+		t.Errorf("an app on a device is named %q", names["svc_web"])
+	}
 	router := NewRouter(nil)
 	router.SetServices(FromSnapshot(services, owner, names, "example.test"))
+	if target, _, _, err := router.service("svc_web", 8000); err != nil || target.Address != "192.168.1.5:8000" || target.ServiceID != "svc_web" {
+		t.Errorf("an app on a device: %+v %v", target, err)
+	}
+	if target, _, _, err := router.service("svc_web", 22); err == nil {
+		t.Errorf("an app on a device opens another port: %+v", target)
+	}
 	if got := router.Short(); len(got) != 1 || got[0] != "nas" {
 		t.Errorf("Short() = %v", got)
 	}
@@ -338,7 +349,7 @@ func TestNamesNeverTakeAMachinesName(t *testing.T) {
 			t.Errorf("%s: %+v %v", name, target, err)
 		}
 	}
-	for _, name := range []string{"box.example.test", "home.example.test", "tv.example.test", "tv.twin.example.test", "long.example.test"} {
+	for _, name := range []string{"box.example.test", "home.example.test", "tv.example.test", "tv.twin.example.test", "long.example.test", "web.example.test", "web.nas.home.example.test"} {
 		if target, err := router.Resolve(name, 22); err == nil {
 			t.Errorf("%s leads to %+v", name, target)
 		}

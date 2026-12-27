@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +42,7 @@ func TestCoordinatorServesPublishedServicesPerPort(t *testing.T) {
 		{ID: "svc_bad", Name: "bad", Names: []string{"bad.home"}, Ports: "all"},                         // not a known port list
 		{ID: "svc_num", Name: "123", Address: "127.100.130.9", Ports: "22"},                             // a port, not a name: left out alone
 		{ID: "svc_tv", Name: "tv", Address: "127.100.130.11", Ports: "8096", Names: []string{"tv", "tv.home"}},
+		{ID: "svc_web", Name: "web", Names: []string{"web", "web.tv", "web.tv.home"}, Port: 8000}, // an app on another device: a name for browsers alone
 		{ID: "svc_und", Name: "my_db", Names: []string{"my_db.home"}, Address: "127.100.130.10", Ports: "22"},
 	}}
 	if err := coordinator.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
@@ -52,6 +54,11 @@ func TestCoordinatorServesPublishedServicesPerPort(t *testing.T) {
 	_, empty := names.names["new.home."+testBrowserDomain]
 	tv, long := names.names["tv."+testBrowserDomain], names.names["tv.home."+testBrowserDomain]
 	address := names.addresses[445]
+	for name := range names.names {
+		if strings.HasPrefix(name, "web.") {
+			t.Errorf("%s has an address", name)
+		}
+	}
 	names.mu.Unlock()
 	// nas 22 and 445, tv 8096, cam 554 (the fake guard echoes the preferred address; the real one claims a /17 one).
 	if tv != netip.MustParseAddr("127.100.130.11") || long != tv {

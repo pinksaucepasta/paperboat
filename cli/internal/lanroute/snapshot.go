@@ -85,11 +85,14 @@ func FromSnapshot(machines []api.MachineServicesMachine, owner map[string]string
 		alias := strings.ToLower(machine.Alias)
 		for _, item := range machine.LANServices {
 			service := Service{ID: item.ID, MachineID: machine.MachineID, Machine: machine.Alias, Kind: item.Kind, Target: item.Target}
+			if item.Kind == wire.KindHostPort {
+				service.Kind, service.Port = wire.KindHost, uint16(item.Port) // its names are the browser's: no Hosts, so SSH and the proxy never take them
+			}
 			if domain != "" && item.Kind == wire.KindSubnet && owner[alias] == machine.MachineID {
 				service.Hosts = []string{alias + "." + domain}
 			}
 			for _, name := range names[item.ID] {
-				if domain != "" && item.Kind != wire.KindSubnet {
+				if domain != "" && item.Kind == wire.KindHost {
 					service.Hosts = append(service.Hosts, name+"."+domain)
 					if !strings.Contains(name, ".") {
 						service.Short = name
