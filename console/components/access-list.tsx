@@ -54,7 +54,6 @@ export function AccessList({
     <div className="flex min-w-0 flex-col gap-3">
       <EmailField
         disabled={disabled}
-        refused={Boolean(refused)}
         onStart={() => setRefused(undefined)}
         onAdd={(added) => onChange((now) => [...now, ...added.filter((entry) => !now.includes(entry))])}
         onRefused={(error) => setRefused({ error })}
@@ -103,14 +102,11 @@ const addresses = (text: string) =>
 /** Enter, comma, space or Tab adds what's typed (several at once when pasted); the list below shows them. */
 function EmailField({
   disabled,
-  refused,
   onStart,
   onAdd,
   onRefused,
 }: {
   disabled: boolean
-  /** The server said no to what is in the field. */
-  refused: boolean
   onStart: () => void
   onAdd: (emails: string[]) => void | Promise<unknown>
   onRefused: (error: unknown) => void
@@ -120,6 +116,8 @@ function EmailField({
   const inputRef = useRef<HTMLInputElement>(null)
   // Sent and not yet answered: the same address is not sent twice.
   const sending = useRef(new Set<string>())
+  // What the field held when the server last said no to it.
+  const rejected = useRef("")
 
   const commit = (text: string) => {
     const parts = addresses(text)
@@ -155,7 +153,7 @@ function EmailField({
       (failure) => {
         done()
         // Back into the field, before whatever was typed since.
-        setDraft((now) => [kept, without(now, added)].filter(Boolean).join(" "))
+        setDraft((now) => (rejected.current = [kept, without(now, added)].filter(Boolean).join(" ")))
         onRefused(failure)
       },
     )
@@ -193,8 +191,8 @@ function EmailField({
               commit(draft)
             }
           }}
-          // Not after a refusal: leaving the field is not asking again.
-          onBlur={() => !refused && draft.trim() && commit(draft)}
+          // Leaving the field does not send a refused address again.
+          onBlur={() => draft.trim() && draft !== rejected.current && commit(draft)}
           onPaste={(event) => {
             const text = event.clipboardData.getData("text")
             if (/[\s,;]/.test(text.trim())) {
