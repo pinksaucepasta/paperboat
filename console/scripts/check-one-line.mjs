@@ -1,5 +1,5 @@
 // Browser check of the token form, a recipe's token after creating and rotating it (one line), the vault picker with many
-// vaults, the ssh commands of a published network, the list of people that saves each change at once, and a failure toast. Takes their pictures. Runs against
+// vaults, the ssh commands of a published network, the services table, the list of people that saves each change at once, and a failure toast. Takes their pictures. Runs against
 // scripts/pages-stub.mjs; what the stub lacks is answered here. Nothing real is read or changed.
 //   ORIGIN=<console on the stub> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [SHOTS=<folder>] node scripts/check-one-line.mjs
 import { mkdirSync } from "node:fs"
@@ -385,6 +385,48 @@ async function network(context, page, view) {
   await shot(page, `network-device-${view}`)
 }
 
+/** The services table at the widths people use: the machine is in the line under the name, and no port is cut. */
+async function table(context, page, view) {
+  const base = {
+    scope: "machine",
+    machine_id: "m1",
+    machine_alias: "victus-win",
+    can_manage: true,
+    reachable_by_you: true,
+    created_by: { id: "acc_0", display_name: "Ana Kovač", email: "ana@example.test" },
+    created_at: "2026-01-01T00:00:00Z",
+  }
+  const named = (name) => ({ name, id: `svc_${name}`, fqdn: `${name}.victus-win.boats.example.test` })
+  const items = [
+    { ...base, ...named("cameras"), kind: "host", target: "192.168.31.133", ports: "22,5000,5001,8080" },
+    { ...base, ...named("office"), kind: "subnet", target: "192.168.31.0/24", ports: "", host_count: 3 },
+  ]
+  await context.route(/\/api\/v1\/services\?/, (route) =>
+    json(route, "services", "get", {
+      items,
+      total: 2,
+      pagination: { limit: 50, offset: 0, total: 2, next_offset: null },
+    }),
+  )
+  const whole = (locator) =>
+    locator.evaluate((element) => {
+      for (let at = element; at && at.tagName !== "TR"; at = at.parentElement)
+        if (at.scrollWidth > at.clientWidth + 1 && getComputedStyle(at).display !== "inline") return false
+      return true
+    })
+  await page.goto(`${origin}/?tab=services`, { timeout: 90_000 })
+  for (const width of view === "1440" ? [1440, 1280, 1024] : [390]) {
+    await page.setViewportSize({ width, height: 900 })
+    const row = page.getByRole("row").filter({ hasText: "cameras" })
+    await row.getByText("via victus-win").waitFor()
+    if (width >= 1024) {
+      pass(`${width}: every port is shown`, await whole(row.getByText("22, 5000, 5001, 8080")))
+      pass(`${width}: the machine under the name is whole`, await whole(row.getByText("via victus-win")))
+    }
+    await shot(page, `services-table-${width}`)
+  }
+}
+
 const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
 const views = {
   1440: { viewport: { width: 1440, height: 900 } },
@@ -395,10 +437,10 @@ for (const [view, device] of Object.entries(views)) {
   await probe.addCookies([{ name: "pb-dev-session", value: "rows", url: origin }])
   const me = (await (await probe.request.get(`${origin}/api/v1/me`, { timeout: 90_000 })).json()).data
   await probe.close()
-  for (const run of [tokens, recipes, vaultPicker, network, people]) {
+  for (const run of [tokens, recipes, vaultPicker, network, table, people]) {
     const { context, page } = await open(browser, device, me)
     try {
-      await (run === people || run === network ? run(context, page, view) : run(page, view))
+      await ([people, network, table].includes(run) ? run(context, page, view) : run(page, view))
     } catch (error) {
       pass(`${view}: ${run.name} finished`, false, String(error.message).split("\n").slice(0, 3).join(" | "))
       await shot(page, `failed-${run.name}-${view}`)
