@@ -437,6 +437,13 @@ func (s *Service) SetExitNode(ctx context.Context, actor, machine string, offere
 			}
 			return tx.Commit()
 		}
+		event := "machine.exit_node_withdrawn"
+		if offered {
+			event = "machine.exit_node_offered"
+		}
+		if e = recordMachine(ctx, tx, actor, event, machine); e != nil {
+			return e
+		}
 		if e = publishPortNames(ctx, tx, actor, workspace.Scope{}, wire.ScopeMachine, machine); e != nil {
 			return e
 		}

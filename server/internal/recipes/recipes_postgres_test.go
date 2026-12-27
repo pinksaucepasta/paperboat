@@ -288,6 +288,11 @@ func TestRecipeVaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	moved()
+	var changes int
+	if err := f.service.db.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='vault.values_changed'
+ AND activity_workspace_id='personal:'||$1 AND activity_target_name='canary-env'`, f.account).Scan(&changes); err != nil || changes != 2 {
+		t.Fatalf("vault changes in the activity log: %d %v", changes, err)
+	}
 	// The machine reads the vault with nobody online.
 	state, err := f.service.MachineRecipe(f.ctx, created.ID, "")
 	if err != nil || len(state.Vaults) != 1 || string(state.Vaults[0].Envelope) != "values-1b" || string(state.Vaults[0].Wrapped) != "recipe-wrap" {
