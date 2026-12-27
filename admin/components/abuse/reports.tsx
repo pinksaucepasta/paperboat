@@ -111,7 +111,7 @@ export function Reports() {
   const list = useCursorList<Data<"/v1/admin/abuse-reports">>(
     "/v1/admin/abuse-reports",
     { hostname, status: status === "all" ? "" : status, reason },
-    { cursor: "cursor", refetchMs: 60_000 },
+    { refetchMs: 60_000 },
   )
   return (
     <div className="flex flex-col gap-3">

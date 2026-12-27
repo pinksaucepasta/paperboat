@@ -194,7 +194,7 @@ export const fileKeys = {
 /** Every file and folder of the Inbox, newest first: the machine answers 200 at a time. */
 const listInbox = async (machineId: string, workspace: string) => {
   const files = new Map<string, InboxListing["items"][number]>()
-  for (let offset = 0; ; ) {
+  for (let offset = 0; ;) {
     const page = await machines.request<InboxListing>(machineId, workspace, { action: "inbox-list", offset })
     // One that arrived while reading moves the others on: each is listed once.
     for (const file of page.items) files.set(file.id, file)

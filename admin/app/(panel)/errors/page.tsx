@@ -73,16 +73,12 @@ export default function ErrorsPage() {
   )
 }
 
-type Issue = Data<"/v1/admin/sentry/issues">["issues"][number]
+type Issue = Data<"/v1/admin/sentry/issues">["items"][number]
 
 /** The issues of the error tracker, also those no user was shown. */
 function TrackerIssues() {
   const router = useRouter()
-  const list = useCursorList<Data<"/v1/admin/sentry/issues">>(
-    "/v1/admin/sentry/issues",
-    {},
-    { cursor: "cursor", refetchMs: 60_000 },
-  )
+  const list = useCursorList<Data<"/v1/admin/sentry/issues">>("/v1/admin/sentry/issues", {}, { refetchMs: 60_000 })
   return (
     <CursorTable
       what="the error tracker’s issues"

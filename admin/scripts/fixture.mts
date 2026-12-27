@@ -1022,11 +1022,7 @@ const refuse = (status: number, code: string, message: string): Answer => ({ sta
 const missing = refuse(404, "not_found", "The requested resource was not found.")
 
 /** A page of a list as the server cuts it: `limit` and the id its cursor names, after which it goes on. */
-function paged<T>(
-  items: T[],
-  url: URL,
-  id: (item: T) => string,
-): { items: T[]; total: number; next_cursor?: string } {
+function paged<T>(items: T[], url: URL, id: (item: T) => string): { items: T[]; total: number; next_cursor?: string } {
   const after = url.searchParams.get("cursor")
   const limit = Number(url.searchParams.get("limit") ?? 50)
   const from = after ? items.findIndex((item) => id(item) === after) + 1 : 0
@@ -1351,8 +1347,7 @@ function read(w: World, url: URL, session: string): unknown {
         ...w.floors[q("component") ?? "pb"],
       } satisfies S["AdminClientUpdatePolicy"]
     case "release-authority": {
-      if (id === "requests")
-        return { items: w.requests, pagination: { total: w.requests.length, next_offset: null } }
+      if (id === "requests") return { items: w.requests, pagination: { total: w.requests.length, next_offset: null } }
       const bundles =
         w.size === "none"
           ? []
@@ -1630,7 +1625,6 @@ function read(w: World, url: URL, session: string): unknown {
         })),
         url,
         (x) => x.id,
-        "cursor",
       )
     }
     case "support": {

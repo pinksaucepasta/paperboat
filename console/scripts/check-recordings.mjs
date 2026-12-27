@@ -324,9 +324,9 @@ try {
     let live
     for (let i = 0; i < 20 && !live; i++) {
       await page.waitForTimeout(1000)
-      live = (
-        await get(`teams/${encodeURIComponent(team)}/recordings?session=${session}`)
-      ).body?.data?.items?.find((r) => r.state === "recording")
+      live = (await get(`teams/${encodeURIComponent(team)}/recordings?session=${session}`)).body?.data?.items?.find(
+        (r) => r.state === "recording",
+      )
     }
     log(Boolean(live), "the server lists the live recording", live?.id ?? "")
     await page.getByRole("button", { name: "Stop recording" }).click()

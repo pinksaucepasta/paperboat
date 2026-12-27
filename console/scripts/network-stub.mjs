@@ -340,7 +340,11 @@ export async function startNetworkStub() {
       if (path === "selfhost/regions") return ok(response, regions())
       if (path === "selfhost/servers") {
         const servers = state.noRegions ? [] : state.servers
-        return ok(response, { items: servers, total: servers.length, pagination: { total: servers.length, next_offset: null } })
+        return ok(response, {
+          items: servers,
+          total: servers.length,
+          pagination: { total: servers.length, next_offset: null },
+        })
       }
       if (path === "selfhost/installations")
         return ok(response, { items: [], pagination: page(), counts: { ready: 0, enrolled: 0, pending: 0 } }) // no pool of your own
