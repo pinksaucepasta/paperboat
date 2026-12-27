@@ -3,15 +3,34 @@ package hostruntimecmd
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"os"
 	"runtime"
+	"slices"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanscan"
 )
 
-// lanScan and lanLookup are lanscan's (test seams).
-var lanScan, lanLookup = lanscan.Scan, lanscan.Lookup
+// lanScan, lanLookup and lanSweep are lanscan's (test seams).
+var lanScan, lanLookup, lanSweep = lanscan.Scan, lanscan.Lookup, sweepOwnSubnet
+
+// sweepOwnSubnet is one part of a full port check: only a host on this Mac's own networks, within fixed bounds.
+func sweepOwnSubnet(ctx context.Context, sweep adminapi.LANSweep) ([]int, error) {
+	own, err := lanscan.InterfacePrefixes()
+	if err != nil {
+		return nil, err
+	}
+	if reason := lanscan.Refused(sweep.Address, own); reason != "" || !sweep.Address.IsPrivate() || !lanscan.OnOwnNetwork(sweep.Address, own) {
+		return nil, fmt.Errorf("%w: %s is not a host of this Mac's own networks", lanscan.ErrRefusedTarget, sweep.Address)
+	}
+	if len(sweep.Ports) > 1024 || sweep.Parallel < 1 || sweep.Parallel > 64 || sweep.PerSecond < 10 || sweep.PerSecond > 500 ||
+		slices.ContainsFunc(sweep.Ports, func(port int) bool { return port < 1 || port > 65535 }) {
+		return nil, fmt.Errorf("%w: a port check outside its bounds", lanscan.ErrRefusedTarget)
+	}
+	return lanscan.SweepPorts(ctx, (&net.Dialer{}).DialContext, sweep.Address, sweep.Ports, sweep.Parallel, sweep.PerSecond), nil
+}
 
 // LANScan is OpLANScan, on a Mac only: macOS 27 gives a program below ours an empty neighbour table without an error,
 // and keeps the local network from it until the person allows it. A root launchd daemon is exempt from both (Apple
@@ -19,6 +38,10 @@ var lanScan, lanLookup = lanscan.Scan, lanscan.Lookup
 func (d *paperboatd) LANScan(ctx context.Context, args adminapi.LANScanArgs) (adminapi.LANScan, error) {
 	if runtime.GOOS != "darwin" || !d.platform.Root() {
 		return adminapi.LANScan{}, adminapi.ErrNotRoot
+	}
+	if args.Sweep != nil {
+		open, err := lanSweep(ctx, *args.Sweep)
+		return adminapi.LANScan{Open: open}, err
 	}
 	if args.MACOf.IsValid() {
 		mac, err := lanLookup(ctx, args.MACOf)

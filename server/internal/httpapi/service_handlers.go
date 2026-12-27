@@ -215,6 +215,27 @@ func serviceWake(s *machineservices.Service) http.HandlerFunc {
 	}
 }
 
+// servicePortCheck serves POST /v1/services/{service_id}/check {ip?}: somebody opened the device, so the publishing
+// machine checks all its ports next (not more than once in some minutes).
+func servicePortCheck(s *machineservices.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := servicePrincipal(w, r)
+		if !ok {
+			return
+		}
+		var in wire.PortCheck
+		if !decodeServiceBody(r, &in) {
+			serviceError(w, r, wire.ErrInvalid)
+			return
+		}
+		if e := s.RequestPortCheck(r.Context(), actor, serviceWorkspace(r), r.PathValue("service_id"), in.IP); e != nil {
+			serviceError(w, r, e)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, SuccessResponse{Data: map[string]string{"state": wire.DiscoveryPending}})
+	}
+}
+
 // machineDiscover serves POST /v1/machines/{machine_id}/discover {warm}: the machine lists its LAN neighbours.
 func machineDiscover(s *machineservices.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -350,6 +371,8 @@ func runtimeDiscoveries(identities machineRequestVerifier, s *machineservices.Se
 			e = s.RecordProbe(r.Context(), machine, *in.Probe)
 		} else if e == nil && in.Learned != nil {
 			e = s.RecordMAC(r.Context(), machine, *in.Learned)
+		} else if e == nil && in.Used != nil {
+			e = s.RecordUsed(r.Context(), machine, *in.Used)
 		} else if e == nil && in.Woke != nil {
 			e = s.RecordWake(r.Context(), machine, *in.Woke)
 		} else if e == nil {

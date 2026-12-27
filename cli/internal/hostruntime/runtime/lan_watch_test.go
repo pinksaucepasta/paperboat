@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	clientconfig "github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanscan"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
@@ -179,5 +180,33 @@ func TestLANDialLooksForAMovedDevice(t *testing.T) {
 	}
 	if !slices.Equal(x.scans, []bool{true}) {
 		t.Fatalf("scans %v", x.scans)
+	}
+}
+
+// A full check reports every open port of a private device, keeps the first of too many, and gives up when the device
+// stops answering. A name that leads to the internet is never swept.
+func TestLANFullCheck(t *testing.T) {
+	x := newWatchTest(t)
+	x.neighbor = func(context.Context, netip.Addr) (string, error) { return "", nil }
+	x.lookup = func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("93.184.216.34")}, nil
+	}
+	open := 2
+	x.sweep = func(_ context.Context, _ netip.Addr, ports []int, _, _ int) (out []int, _ error) {
+		return ports[:min(open, len(ports))], nil
+	}
+	x.answers["10.0.0.5"] = true
+	request := wire.ProbeRequest{ServiceID: "svc", Target: "10.0.0.5", Full: true, Urgent: true}
+	got, err := x.checkPorts(t.Context(), request)
+	if err != nil || len(got) != 2*((65535+lanCheckChunk-1)/lanCheckChunk) {
+		t.Fatalf("%d open, %v", len(got), err)
+	}
+	x.answers["10.0.0.5"] = false
+	if _, err = x.checkPorts(t.Context(), request); err == nil {
+		t.Fatal("a device that went away was checked to the end")
+	}
+	request.Target = "nas.example.test"
+	if _, err = x.checkPorts(t.Context(), request); !errors.Is(err, lanscan.ErrRefusedTarget) {
+		t.Fatalf("a public address: %v", err)
 	}
 }

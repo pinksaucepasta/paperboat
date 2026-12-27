@@ -2099,6 +2099,12 @@ type MachinePortName struct {
 	Mac                   net.HardwareAddr
 	PortsCheckRequestedAt sql.NullTime
 	GoneAt                sql.NullTime
+	PortsKept             sql.NullString
+	PortsRemoved          sql.NullString
+	PortsMissed           []byte
+	PortsMore             bool
+	PortsFullAt           sql.NullTime
+	PortsFullRequestedAt  sql.NullTime
 }
 
 type MachineServiceDiscoveryPolicy struct {
@@ -2182,6 +2188,10 @@ type MachineSubnetHost struct {
 	Mac                   net.HardwareAddr
 	GoneAt                sql.NullTime
 	FirstSeen             time.Time
+	PortsMissed           []byte
+	PortsMore             bool
+	PortsFullAt           sql.NullTime
+	PortsFullRequestedAt  sql.NullTime
 }
 
 type MachineTopicGeneration struct {

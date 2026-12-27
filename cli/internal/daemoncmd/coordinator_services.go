@@ -43,8 +43,9 @@ func servedLANHosts(services []api.LANService) []daemonrpc.ServiceUpdate {
 	return append(named, found...)
 }
 
-// maxServicePorts bounds the listeners of one service; a wider set listens on its lowest ports.
-const maxServicePorts = 64
+// maxServicePorts bounds the listeners of one service. Each is a socket the root guard holds and a few firewall rules,
+// out of MaxServiceListeners for the whole computer (4096, also what systemd keeps across an update).
+const maxServicePorts = wire.MaxListedPorts
 
 // serviceRouteKey names one service listener; a changed name or port is a new listener.
 func serviceRouteKey(machineID, serviceID, hostname string, port int, udp bool) string {
@@ -99,7 +100,7 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 			if addrErr != nil || !machineloopback.ServiceHost(preferred) {
 				preferred = netip.AddrFrom4([4]byte{127, 100, 128, 0}) // none: the guard picks a free address
 			}
-			tcpPorts := set.ports(maxServicePorts)
+			tcpPorts := set.listened(maxServicePorts)
 			for i, port := range slices.Concat(tcpPorts, udpSet.ports(maxServicePorts-len(tcpPorts))) {
 				udp := i >= len(tcpPorts)
 				if listeners >= machineguard.MaxServiceListeners {

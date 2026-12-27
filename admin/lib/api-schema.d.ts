@@ -9388,6 +9388,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/services/{service_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a device's ports
+         * @description Somebody opened the device: the publishing machine checks all its ports next, unless it did a short while ago. A host service, or with ip the found device of a subnet service. Whoever may reach the service, or manages its machine.
+         */
+        post: operations["post_v1_services_service_id_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/machines/{machine_id}/discover": {
         parameters: {
             query?: never;
@@ -17364,8 +17384,10 @@ export interface components {
             port?: number;
             /** @description host: an IP address or DNS name; subnet: a CIDR. */
             target?: string;
-            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all. */
+            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
             ports?: string;
+            /** @description The device has more open ports than are listed. */
+            ports_more?: boolean;
             /** @description The publishing machine is checking the host's common ports; open ones join ports. */
             ports_checking: boolean;
             /** @description host: the server's preferred client address (127.100.128.1-127.100.255.254), unique in the workspace. */
@@ -17406,7 +17428,7 @@ export interface components {
             ip: string;
             /** @description Its client address (127.100.128.1-127.100.255.254), unique in the workspace. */
             address: string;
-            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all. */
+            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
             ports: string;
             /** @description A hint from the last scan, for display only; absent when there is none. */
             name?: string;
@@ -17415,6 +17437,8 @@ export interface components {
              * @description Set while the publishing machine no longer sees the device on its network, saying since when; it keeps its address.
              */
             last_seen?: string;
+            /** @description The device has more open ports than are listed. */
+            ports_more?: boolean;
             /** @description The publishing machine is checking the host's common ports; open ones join ports. */
             ports_checking: boolean;
         };
@@ -17452,7 +17476,7 @@ export interface components {
             /** @enum {string} */
             kind: "host" | "subnet";
             target: string;
-            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all. */
+            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
             ports: string;
             /** @description host: the server's preferred client address. */
             address?: string;
@@ -17523,6 +17547,16 @@ export interface components {
                 service_id: string;
                 target: string;
             }[];
+            /** @description The one device whose every TCP port the machine checks next; absent when none is due. */
+            check?: {
+                service_id: string;
+                target: string;
+                /** Format: date-time */
+                requested_at: string;
+                full?: boolean;
+                /** @description Somebody opened the device and waits. */
+                urgent?: boolean;
+            };
             /** @description What the machine scans for by itself; both empty, it does not scan. */
             watch: {
                 /** @description Its published subnets. */
@@ -17547,6 +17581,10 @@ export interface components {
                 requested_at: string;
                 /** @description The probed target, telling a subnet's hosts apart. */
                 target: string;
+                /** @description Every TCP port was checked. */
+                full?: boolean;
+                /** @description More ports were open than are reported. */
+                more?: boolean;
                 open_ports: number[];
                 /** @description UDP ports whose service answered a question in its own protocol (DNS, NTP). */
                 open_udp_ports: number[];
@@ -17568,6 +17606,10 @@ export interface components {
                 follow: boolean;
                 /** @description Items are everything that answers: a device not listed is gone. */
                 complete: boolean;
+            };
+            used?: {
+                target: string;
+                port: number;
             };
             learned?: {
                 service_id: string;
@@ -41418,6 +41460,64 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Queued for the publishing machine. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @enum {string} */
+                            state: "pending";
+                        };
+                    };
+                };
+            };
+            /** @description Exact resource access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no_mac: only a host service whose MAC its machine has learned can be woken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_v1_services_service_id_check: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                service_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description A subnet service: the device's address on its network. */
+                    ip?: string;
+                };
+            };
+        };
         responses: {
             /** @description Queued for the publishing machine. */
             202: {

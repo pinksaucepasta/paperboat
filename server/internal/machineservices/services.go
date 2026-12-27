@@ -97,7 +97,7 @@ SELECT c.id,coalesce(c.machine_id,''),c.alias,c.name,c.kind,c.scope,coalesce(c.p
  (SELECT count(*) FROM paperboat.machine_subnet_hosts h WHERE h.service_id=c.id),c.k,c.total,
  CASE WHEN w.error<>'' THEN 'not_sent' WHEN w.answered THEN 'on' WHEN NOT w.answered THEN 'no_answer'
   WHEN NOT w.taken AND w.requested_at<now()-interval '30 seconds' THEN 'not_sent' WHEN w.requested_at>now()-interval '3 minutes' THEN 'waiting' ELSE '' END,
- w.requested_at,coalesce(w.error,''),c.gone_at
+ w.requested_at,coalesce(w.error,''),c.gone_at,c.ports_more
 FROM counted c LEFT JOIN paperboat.users u ON u.id=c.created_by
  LEFT JOIN paperboat.machine_lan_wakes w ON w.service_id=c.id AND w.requested_at>now()-interval '10 minutes'
 WHERE $7='' OR (c.k,c.id)>($8::text,$7::text)
@@ -208,7 +208,7 @@ func (s *Service) servicesTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		var woken sql.NullTime
 		if e = rows.Scan(&r.ID, &r.MachineID, &r.MachineAlias, &r.Name, &r.Kind, &r.Scope, &r.Port, &r.Target, &r.Ports, &r.PortsChecking, &r.Address, &r.MAC,
 			&r.CreatedBy.ID, &r.CreatedBy.DisplayName, &r.CreatedAt, &r.Shadowed, &r.CanManage, &r.ReachableByYou, &r.HostCount, &r.key, &total,
-			&wake.State, &woken, &wake.Error, &r.LastSeen); e != nil {
+			&wake.State, &woken, &wake.Error, &r.LastSeen, &r.PortsMore); e != nil {
 			return nil, 0, e
 		}
 		if wake.State != "" {
@@ -325,6 +325,9 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, in w
 		}
 		_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET port=nullif($2::integer,0),ports=nullif($3,''),
  ports_check_requested_at=CASE WHEN kind='host' THEN now() END WHERE id=$1`, id, in.Port, ports)
+		if e == nil && in.Ports != "" {
+			e = keepPortsTx(ctx, tx, id, in.Ports, "")
+		}
 		if e == nil && in.Port != held.Port { // a deny on the service follows it, also once it is unpublished
 			_, e = tx.ExecContext(ctx, `UPDATE paperboat.workspace_policy_rules SET service_port=$2 WHERE target_kind='service' AND target_id=$1`, id, in.Port)
 		}
@@ -332,6 +335,7 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, in w
 		if e = workspaceServiceLimitTx(ctx, tx, team, owner); e != nil {
 			return "", e
 		}
+		named := in.Ports
 		if in.Kind == wire.KindHost {
 			var hinted string
 			if hinted, e = discoveredPortsTx(ctx, tx, in.MachineID, in.Target); e != nil {
@@ -342,6 +346,9 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, in w
 		e = tx.QueryRowContext(ctx, insertServiceSQL+` RETURNING id`, in.Name, in.Port, in.MachineID, actor, in.Kind, in.Target, in.Ports).Scan(&id)
 		if refused := (*pgconn.PgError)(nil); errors.As(e, &refused) && refused.ConstraintName == "machine_port_names_address_check" {
 			e = ErrServiceLimit // every address of the workspace is in use
+		}
+		if e == nil && named != "" {
+			e = keepPortsTx(ctx, tx, id, named, "")
 		}
 	}
 	if e == nil && in.Kind == wire.KindSubnet {
@@ -512,6 +519,9 @@ func (s *Service) ChangeService(ctx context.Context, actor string, scope workspa
 			if _, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET ports=nullif($2,'') WHERE id=$1`, id, ports); e != nil {
 				return e
 			}
+			if e = keepPortsTx(ctx, tx, id, add, remove); e != nil {
+				return e
+			}
 		}
 		if e = publishPortNames(ctx, tx, actor, scope, c.scope, c.machine); e != nil {
 			return e
@@ -540,6 +550,25 @@ func renameServiceTx(ctx context.Context, tx *sql.Tx, actor string, scope worksp
 		return e
 	}
 	_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET name=$2 WHERE id=$1`, id, name)
+	return e
+}
+
+// keepPortsTx remembers what a person did to a service's ports: added ones are kept when a check finds them closed,
+// removed ones are not put back by a check or a connection.
+func keepPortsTx(ctx context.Context, tx *sql.Tx, id, add, remove string) error {
+	var kept, removed string
+	e := tx.QueryRowContext(ctx, `SELECT coalesce(ports_kept,''),coalesce(ports_removed,'') FROM paperboat.machine_port_names WHERE id=$1`, id).Scan(&kept, &removed)
+	if e != nil {
+		return e
+	}
+	// A set past the bounds keeps what it was: these are only what was said about the ports.
+	if added, e := wire.RemovePorts(unionPorts(kept, add), remove); e == nil {
+		kept = added
+	}
+	if taken, e := wire.RemovePorts(unionPorts(removed, remove), add); e == nil {
+		removed = taken
+	}
+	_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET ports_kept=nullif($2,''),ports_removed=nullif($3,''),ports_missed=NULL WHERE id=$1`, id, kept, removed)
 	return e
 }
 

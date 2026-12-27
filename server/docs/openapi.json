@@ -21969,7 +21969,11 @@
           "ports": {
             "type": "string",
             "maxLength": 1024,
-            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all."
+            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away."
+          },
+          "ports_more": {
+            "type": "boolean",
+            "description": "The device has more open ports than are listed."
           },
           "ports_checking": {
             "type": "boolean",
@@ -22083,7 +22087,7 @@
           "ports": {
             "type": "string",
             "maxLength": 1024,
-            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all."
+            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away."
           },
           "name": {
             "type": "string",
@@ -22093,6 +22097,10 @@
             "type": "string",
             "format": "date-time",
             "description": "Set while the publishing machine no longer sees the device on its network, saying since when; it keeps its address."
+          },
+          "ports_more": {
+            "type": "boolean",
+            "description": "The device has more open ports than are listed."
           },
           "ports_checking": {
             "type": "boolean",
@@ -22211,7 +22219,7 @@
           },
           "ports": {
             "type": "string",
-            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all."
+            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away."
           },
           "address": {
             "type": "string",
@@ -22484,6 +22492,35 @@
             },
             "description": "Host services whose MAC is unknown: report each once the neighbour table holds it."
           },
+          "check": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The one device whose every TCP port the machine checks next; absent when none is due.",
+            "properties": {
+              "service_id": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "requested_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "full": {
+                "type": "boolean"
+              },
+              "urgent": {
+                "type": "boolean",
+                "description": "Somebody opened the device and waits."
+              }
+            },
+            "required": [
+              "service_id",
+              "target",
+              "requested_at"
+            ]
+          },
           "watch": {
             "type": "object",
             "additionalProperties": false,
@@ -22536,7 +22573,7 @@
       "RuntimeDiscoveryReport": {
         "type": "object",
         "additionalProperties": false,
-        "description": "A discovery result (requested_at with items, or error), a common-port check result (probe alone), the MAC of a host service (learned alone), or what became of a wake request (woke alone), or what the machine's own scan sees (seen alone, answered 200). Body at most 256 KiB.",
+        "description": "A discovery result (requested_at with items, or error), a common-port check result (probe alone), the MAC of a host service (learned alone), or what became of a wake request (woke alone), or what the machine's own scan sees (seen alone, answered 200), or a port it just connected to (used alone). Body at most 256 KiB.",
         "properties": {
           "requested_at": {
             "type": "string",
@@ -22571,9 +22608,17 @@
                 "maxLength": 253,
                 "description": "The probed target, telling a subnet's hosts apart."
               },
+              "full": {
+                "type": "boolean",
+                "description": "Every TCP port was checked."
+              },
+              "more": {
+                "type": "boolean",
+                "description": "More ports were open than are reported."
+              },
               "open_ports": {
                 "type": "array",
-                "maxItems": 64,
+                "maxItems": 128,
                 "items": {
                   "type": "integer",
                   "minimum": 1,
@@ -22582,7 +22627,7 @@
               },
               "open_udp_ports": {
                 "type": "array",
-                "maxItems": 64,
+                "maxItems": 128,
                 "description": "UDP ports whose service answered a question in its own protocol (DNS, NTP).",
                 "items": {
                   "type": "integer",
@@ -22659,6 +22704,26 @@
               "items",
               "follow",
               "complete"
+            ]
+          },
+          "used": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 253
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            },
+            "required": [
+              "target",
+              "port"
             ]
           },
           "learned": {
@@ -70213,6 +70278,97 @@
             "bearerAccess": []
           }
         ]
+      }
+    },
+    "/v1/services/{service_id}/check": {
+      "post": {
+        "operationId": "post_v1_services_service_id_check",
+        "responses": {
+          "202": {
+            "description": "Queued for the publishing machine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "pending"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Exact resource access denied"
+          },
+          "404": {
+            "description": "not_found"
+          },
+          "409": {
+            "description": "no_mac: only a host service whose MAC its machine has learned can be woken."
+          }
+        },
+        "parameters": [
+          {
+            "name": "service_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ],
+        "summary": "Check a device's ports",
+        "description": "Somebody opened the device: the publishing machine checks all its ports next, unless it did a short while ago. A host service, or with ip the found device of a subnet service. Whoever may reach the service, or manages its machine.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "ip": {
+                    "type": "string",
+                    "description": "A subnet service: the device's address on its network."
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/machines/{machine_id}/discover": {

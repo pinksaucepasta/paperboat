@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -242,42 +240,28 @@ func (s *Service) RecordMAC(ctx context.Context, machine string, l wire.LearnedM
 	})
 }
 
-// RecordProbe adds the open ports a machine found on one of its host services (the check it was asked for, by
-// requested_at) and ends the check; an error report only ends it. Viewers learn the new ports at once.
+// RecordProbe takes in one check of a device's ports (the common ones it was asked for, by requested_at, or all of
+// them) and ends it; an error report only ends it. Viewers learn the new ports at once.
 func (s *Service) RecordProbe(ctx context.Context, machine string, p wire.ProbeReport) error {
-	open := make([]string, len(p.OpenPorts))
-	for i, port := range p.OpenPorts {
-		open[i] = strconv.Itoa(port)
-	}
 	return db.RetrySerializable(ctx, func() (resultErr error) {
 		tx, e := db.BeginSerializable(ctx, s.DB)
 		if e != nil {
 			return e
 		}
 		defer captureServiceRollback(tx, &resultErr)
-		// A host service, or the host of a subnet service the check was for.
-		var ports string
-		subnet := false
-		e = tx.QueryRowContext(ctx, `SELECT coalesce(n.ports,''),false FROM paperboat.machine_port_names n WHERE n.id=$1 AND n.machine_id=$2 AND n.kind='host' AND n.target=$4 AND n.ports_check_requested_at=$3
- UNION ALL SELECT coalesce(h.ports,''),true FROM paperboat.machine_subnet_hosts h JOIN paperboat.machine_port_names n ON n.id=h.service_id
- WHERE n.id=$1 AND n.machine_id=$2 AND n.kind='subnet' AND host(h.ip)=$4 AND h.ports_check_requested_at=$3`,
-			p.ServiceID, machine, p.RequestedAt, p.Target).Scan(&ports, &subnet)
-		if machineServiceRowMissing(e) {
-			return ErrNotRequested
-		} else if e != nil {
-			return e
-		}
-		ports = unionPorts(ports, strings.Join(open, ","))
-		if ports = unionPorts(ports, wire.UDPPorts(p.OpenUDPPorts)); subnet {
-			_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_subnet_hosts SET ports=nullif($2,''),ports_check_requested_at=NULL WHERE service_id=$1 AND ip=$3::inet`, p.ServiceID, ports, p.Target)
-		} else {
-			_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET ports=nullif($2,''),ports_check_requested_at=NULL,mac=coalesce(mac,nullif($3,'')::macaddr) WHERE id=$1`, p.ServiceID, ports, p.MAC)
-		}
+		changed, e := recordProbeTx(ctx, tx, machine, p)
 		if e != nil {
 			return e
 		}
-		if e = publishPortNames(ctx, tx, "", workspace.Scope{}, wire.ScopeMachine, machine); e != nil {
-			return e
+		if p.Full { // the machine fetches the next one
+			if _, e = tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'lan_requests')`, machine); e != nil {
+				return e
+			}
+		}
+		if changed || !p.Full { // a common-port check also ends ports_checking
+			if e = publishPortNames(ctx, tx, "", workspace.Scope{}, wire.ScopeMachine, machine); e != nil {
+				return e
+			}
 		}
 		return tx.Commit()
 	})
@@ -329,6 +313,9 @@ func (s *Service) LANRequests(ctx context.Context, machine string) (out wire.LAN
 		return out, e
 	}
 	if out.Watch, e = watchedTx(ctx, tx, machine); e != nil {
+		return out, e
+	}
+	if out.Check, e = nextCheckTx(ctx, tx, machine); e != nil {
 		return out, e
 	}
 	return out, tx.Commit()

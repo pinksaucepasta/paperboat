@@ -24,9 +24,10 @@ const (
 
 // Bounds of one service and of one discovery report.
 const (
-	MaxPortRanges    = 32
-	MaxServicePorts  = 1024
-	maxProbePorts    = 64
+	MaxPortRanges   = 128
+	MaxServicePorts = 1024
+	// MaxListedPorts bounds the open ports one check reports, and the listeners a computer opens for one device.
+	MaxListedPorts   = 128
 	maxPortsText     = 1024
 	MaxNeighbors     = 1024
 	MaxNeighborNames = 8
@@ -53,6 +54,12 @@ type ServicePublish struct {
 	Target    string `json:"target,omitempty"`
 	Ports     string `json:"ports,omitempty"`
 	Scope     string `json:"scope,omitempty"`
+}
+
+// PortCheck is the body of POST /v1/services/{service_id}/check: somebody opened the device, so all its ports are
+// checked next. IP names the found device of a subnet service; empty for a host service.
+type PortCheck struct {
+	IP string `json:"ip,omitempty"`
 }
 
 // SubnetHostAdd is the body of POST /v1/services/{service_id}/hosts: one address inside the subnet.
@@ -96,7 +103,9 @@ type Service struct {
 	// Wake is the last Wake-on-LAN request of the past ten minutes and what became of it.
 	Wake *WakeState `json:"wake,omitempty"`
 	// LastSeen is set while the publishing machine no longer sees a host service's device on its network: since when.
-	LastSeen  *time.Time     `json:"last_seen,omitempty"`
+	LastSeen *time.Time `json:"last_seen,omitempty"`
+	// PortsMore: the device has more open ports than are listed.
+	PortsMore bool           `json:"ports_more,omitempty"`
 	CreatedBy ServiceCreator `json:"created_by"`
 	CreatedAt time.Time      `json:"created_at"`
 	// Shadowed: a top-level name whose label is also a machine's name; <name>.<domain> opens that machine.
@@ -133,6 +142,8 @@ type SubnetHost struct {
 	// LastSeen is set while the publishing machine no longer sees the device on its network: since when. It keeps its
 	// address.
 	LastSeen *time.Time `json:"last_seen,omitempty"`
+	// PortsMore: the device has more open ports than are listed.
+	PortsMore bool `json:"ports_more,omitempty"`
 }
 
 // Neighbor is one LAN neighbour a machine found on demand (ARP/neighbour table and mDNS answers).
@@ -184,6 +195,14 @@ type DiscoveryReport struct {
 	Learned     *LearnedMAC  `json:"learned,omitempty"`
 	Woke        *WakeReport  `json:"woke,omitempty"`
 	Seen        *Sighting    `json:"seen,omitempty"`
+	Used        *UsedPort    `json:"used,omitempty"`
+}
+
+// UsedPort is a TCP port the machine just connected to on a published device or a found one, by the device's address or
+// name, so a port nothing listed yet joins the list.
+type UsedPort struct {
+	Target string `json:"target"`
+	Port   int    `json:"port"`
 }
 
 // Sighting is what a publishing machine sees of the devices on its network, sent without being asked, when it changed.
@@ -265,6 +284,9 @@ type ProbeReport struct {
 	Error        string `json:"error,omitempty"`
 	// MAC is the target's, when the machine's neighbour table holds it.
 	MAC string `json:"mac,omitempty"`
+	// Full: every TCP port was checked, so a listed one that is not here was closed. More: more were open than fit.
+	Full bool `json:"full,omitempty"`
+	More bool `json:"more,omitempty"`
 }
 
 // LANRequests is what a machine fetches from /v1/runtime-lan-requests when its lan_requests topic moves: a pending
@@ -277,6 +299,8 @@ type LANRequests struct {
 	MACs      []MACRequest      `json:"macs"`
 	// Watch is what the machine scans for by itself; nil or empty, it does not scan.
 	Watch LANWatch `json:"watch"`
+	// Check is the one device whose every TCP port the machine checks next, when one is due.
+	Check *ProbeRequest `json:"check,omitempty"`
 }
 
 // MACRequest asks the publishing machine to report Target's MAC once its neighbour table holds it.
@@ -291,6 +315,9 @@ type ProbeRequest struct {
 	ServiceID   string    `json:"service_id"`
 	Target      string    `json:"target"`
 	RequestedAt time.Time `json:"requested_at"`
+	// Full: every TCP port (LANRequests.Check). Urgent: somebody opened the device and waits.
+	Full   bool `json:"full,omitempty"`
+	Urgent bool `json:"urgent,omitempty"`
 }
 
 type DiscoveryRequest struct {
@@ -521,10 +548,11 @@ func formatPorts(spans []portSpan) (string, error) {
 			out[i] += udpSuffix
 		}
 	}
-	if len(merged) > MaxPortRanges || count > MaxServicePorts {
+	text := strings.Join(out, ",")
+	if len(merged) > MaxPortRanges || count > MaxServicePorts || len(text) > maxPortsText {
 		return "", ErrInvalid
 	}
-	return strings.Join(out, ","), nil
+	return text, nil
 }
 
 func portNumber(s string) (int, bool) {
@@ -700,6 +728,13 @@ var mdnsType = lazyre.New(`^_[a-z0-9-]{1,15}\._(tcp|udp)$`)
 // ValidateDiscoveryReport checks a machine's discovery report and returns it canonical (addresses and MACs in
 // their canonical text, published_service_id cleared: the server sets it).
 func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
+	if u := in.Used; u != nil {
+		if in.Seen != nil || in.Probe != nil || in.Learned != nil || in.Woke != nil || !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" ||
+			u.Target == "" || len(u.Target) > maxNameHint || u.Port < 1 || u.Port > 65535 {
+			return in, ErrInvalid
+		}
+		return in, nil
+	}
 	if seen := in.Seen; seen != nil {
 		if in.Probe != nil || in.Learned != nil || in.Woke != nil || !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" || len(seen.Items) > MaxNeighbors {
 			return in, ErrInvalid
@@ -733,7 +768,7 @@ func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 	if in.Probe != nil {
 		p := in.Probe
 		if !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" || p.ServiceID == "" || len(p.ServiceID) > 64 || p.Target == "" || len(p.Target) > maxNameHint || p.RequestedAt.IsZero() ||
-			len(p.OpenPorts) > maxProbePorts || len(p.OpenUDPPorts) > maxProbePorts || len(p.Error) > maxReportError || !printable(p.Error) || (p.Error != "" && len(p.OpenPorts)+len(p.OpenUDPPorts) > 0) {
+			len(p.OpenPorts) > MaxListedPorts || len(p.OpenUDPPorts) > MaxListedPorts || len(p.Error) > maxReportError || !printable(p.Error) || (p.Error != "" && len(p.OpenPorts)+len(p.OpenUDPPorts) > 0) {
 			return in, ErrInvalid
 		}
 		for _, port := range slices.Concat(p.OpenPorts, p.OpenUDPPorts) {

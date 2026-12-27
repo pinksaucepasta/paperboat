@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,14 +96,18 @@ func TestParsePorts(t *testing.T) {
 			t.Errorf("%q: %v %v", value, set.ports(100), err)
 		}
 	}
-	for _, value := range []string{"all", "0", "65536", "80,22", "22,22", "22,23", "22-22", "30-20", " 22", "022", "22,", ",22", "a", "22-", "1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51,53,55,57,59,61,63,65"} {
+	var odd []string
+	for port := range maxPortRanges + 1 {
+		odd = append(odd, strconv.Itoa(2*port+1))
+	}
+	for _, value := range []string{"all", "0", "65536", "80,22", "22,22", "22,23", "22-22", "30-20", " 22", "022", "22,", ",22", "a", "22-", strings.Trim(strings.Join(odd, ","), ",")} {
 		if _, err := parsePorts(value); err == nil {
 			t.Errorf("%q accepted", value)
 		}
 	}
 	wide, _ := parsePorts("1000-9000")
-	if got := wide.ports(maxServicePorts); len(got) != maxServicePorts || got[0] != 1000 {
-		t.Fatalf("wide range: %d ports from %d", len(got), got[0])
+	if got := wide.listened(maxServicePorts); len(got) != maxServicePorts || got[0] != 1000 || !slices.Contains(got, 8080) {
+		t.Fatalf("wide range: %d ports from %d, want the web ports among them", len(got), got[0])
 	}
 }
 
