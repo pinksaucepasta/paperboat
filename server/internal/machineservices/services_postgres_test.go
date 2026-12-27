@@ -838,8 +838,8 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 	if page, e = f.s.SubnetHosts(f.ctx, f.owner, f.personal, lab.ID, "", 10, 0); e != nil || page.Total != 4 {
 		t.Fatalf("list after the second scan %+v %v", page, e)
 	}
-	nas, missed := page.Items[1], page.Items[3]
-	if page.Items[0].IP != "10.0.0.30" || page.Items[0].LastSeen != nil || nas.Name != "nas" || nas.ServiceID == "" || nas.Address != "127.100.128.1" ||
+	nas, found, missed := page.Items[0], page.Items[1], page.Items[3]
+	if found.IP != "10.0.0.30" || found.LastSeen != nil || nas.Name != "nas" || nas.ServiceID == "" || nas.Address != "127.100.128.1" ||
 		missed.IP != "10.0.0.40" || missed.LastSeen == nil || missed.Address != "127.100.128.4" {
 		t.Fatalf("list after the second scan %+v", page.Items)
 	}
