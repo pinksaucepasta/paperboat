@@ -28,8 +28,8 @@ func TestFoundAndHandAddedPortsOnPostgres(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	if requests, e := f.s.LANRequests(f.ctx, f.machine); e != nil || requests.Check == nil || !requests.Check.Full || requests.Check.Urgent || requests.Check.Target != "10.0.0.5" {
-		t.Fatalf("a new device is checked: %+v %v", requests.Check, e)
+	if requests, e := f.s.LANRequests(f.ctx, f.machine); e != nil || requests.Check == nil || !requests.Check.Full || !requests.Check.Urgent || requests.Check.Target != "10.0.0.5" {
+		t.Fatalf("a new device is checked at once: %+v %v", requests.Check, e)
 	}
 	check(80, 8123)
 	if got := ports(); got != "22,80,8123" {

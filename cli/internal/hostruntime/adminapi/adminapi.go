@@ -20,6 +20,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanscan"
 	services "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
@@ -202,10 +203,9 @@ type LANScanArgs struct {
 
 // LANSweep is part of a check of one device's ports. paperboatd bounds the ports, the connections at once and the rate.
 type LANSweep struct {
-	Address   netip.Addr `json:"address"`
-	Ports     []int      `json:"ports"`
-	Parallel  int        `json:"parallel"`
-	PerSecond int        `json:"per_second"`
+	Address netip.Addr    `json:"address"`
+	Ports   []int         `json:"ports"`
+	Tempo   lanscan.Tempo `json:"tempo"`
 }
 
 // LANOpenArgs names one host this machine already admitted: TCP or UDP for a socket connected to it, or Wake for the socket its
@@ -227,6 +227,7 @@ type LANScan struct {
 	Items []services.Neighbor `json:"items"`
 	MAC   string              `json:"mac,omitempty"` // MACOf's answer
 	Open  []int               `json:"open,omitempty"`
+	Tempo *lanscan.Tempo      `json:"tempo,omitempty"` // Sweep's, for the next part
 }
 
 // Response is the answer. Error is a user-facing sentence; Code is stable for the CLI.

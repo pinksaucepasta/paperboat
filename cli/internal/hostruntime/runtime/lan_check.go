@@ -15,15 +15,17 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// The full check of one device's TCP ports, one device at a time (LANRequests.Check).
+// The full check of one device's TCP ports, one device at a time (LANRequests.Check). One somebody waits for goes as
+// fast as the device keeps up (lanscan.Tempo); one by itself stays gentle enough for an old printer.
+var (
+	lanOpenedTempo = lanscan.Tempo{Max: 512}
+	lanSlowTempo   = lanscan.Tempo{Max: 16, PerSecond: 100} // about eleven minutes a device
+)
+
 const (
-	// A device somebody opened: every port in about two minutes.
-	lanOpenedRate, lanOpenedParallel = 500, 64
-	// By itself: gentle enough for an old printer, about eleven minutes a device.
-	lanSlowRate, lanSlowParallel = 100, 16
-	lanCheckChunk                = 512 // ports between two looks at whether the device is still there
-	lanCheckGoneAfter            = 2   // looks in a row without it
-	lanUsedAtOnce                = 64  // reached ports waiting to be reported
+	lanOpenedChunk, lanSlowChunk = 1024, 512 // ports between two looks at whether the device is still there
+	lanCheckGoneAfter            = 2         // looks in a row without it
+	lanUsedAtOnce                = 64        // reached ports waiting to be reported
 	lanUsedRemembered            = 4096
 )
 
@@ -69,7 +71,7 @@ func (s *lanRequestService) startCheck(ctx context.Context, request wire.ProbeRe
 	})
 }
 
-// checkPorts is every open TCP port of the request's device, in lanscan.AllPorts order. Only a device on a private
+// checkPorts is every open TCP port of the request's device, the web and well-known ones first. Only a device on a private
 // network is checked like this: a published name that leads to the internet is somebody else's machine.
 func (s *lanRequestService) checkPorts(ctx context.Context, request wire.ProbeRequest) ([]int, error) {
 	addr, err := s.targetAddr(ctx, request.Target)
@@ -79,16 +81,22 @@ func (s *lanRequestService) checkPorts(ctx context.Context, request wire.ProbeRe
 	if !addr.Unmap().IsPrivate() {
 		return nil, fmt.Errorf("%w: only a device with a private address has all its ports checked", lanscan.ErrRefusedTarget)
 	}
-	rate, parallel := lanSlowRate, lanSlowParallel
+	tempo, size := lanSlowTempo, lanSlowChunk
 	if request.Urgent {
-		rate, parallel = lanOpenedRate, lanOpenedParallel
+		tempo, size = lanOpenedTempo, lanOpenedChunk
 	}
+	known, others := lanscan.PortOrder()
 	var open []int
 	gone := 0
-	for chunk := range slices.Chunk(lanscan.AllPorts(), lanCheckChunk) {
-		found, err := s.sweep(ctx, addr.Unmap(), chunk, parallel, rate)
+	for index, chunk := range append([][]int{known}, slices.Collect(slices.Chunk(others, size))...) {
+		found, err := s.sweep(ctx, addr.Unmap(), chunk, &tempo)
 		if err != nil {
 			return nil, err
+		}
+		if index == 0 && request.Urgent {
+			for _, port := range found {
+				s.reached(request.Target, port) // listed now, not when every port has been asked
+			}
 		}
 		open = append(open, found...)
 		if ctx.Err() != nil {
@@ -100,6 +108,12 @@ func (s *lanRequestService) checkPorts(ctx context.Context, request wire.ProbeRe
 			return nil, errors.New("the device stopped answering")
 		}
 	}
+	// The others were asked in no order: listed ascending, so that too many are cut at the same place every time.
+	listed := 0
+	for listed < len(open) && slices.Contains(known, open[listed]) {
+		listed++
+	}
+	slices.Sort(open[listed:])
 	return open, nil
 }
 

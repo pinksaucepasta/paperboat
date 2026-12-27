@@ -34,11 +34,14 @@ func scanLAN(ctx context.Context, warm bool) ([]wire.Neighbor, error) {
 
 // sweepLAN checks ports of one device (lanscan.SweepPorts). On a Mac paperboatd's (root) does it, as its admin socket
 // is not for a connection a port.
-func sweepLAN(ctx context.Context, addr netip.Addr, ports []int, parallel, perSecond int) ([]int, error) {
+func sweepLAN(ctx context.Context, addr netip.Addr, ports []int, tempo *lanscan.Tempo) ([]int, error) {
 	if !lanThroughRoot {
-		return lanscan.SweepPorts(ctx, (&net.Dialer{}).DialContext, addr, ports, parallel, perSecond), nil
+		return lanscan.SweepPorts(ctx, lanscan.SweepDial, addr, ports, tempo), nil
 	}
-	found, err := scanThroughRoot(ctx, adminapi.LANScanArgs{Sweep: &adminapi.LANSweep{Address: addr, Ports: ports, Parallel: parallel, PerSecond: perSecond}})
+	found, err := scanThroughRoot(ctx, adminapi.LANScanArgs{Sweep: &adminapi.LANSweep{Address: addr, Ports: ports, Tempo: *tempo}})
+	if found.Tempo != nil {
+		*tempo = *found.Tempo
+	}
 	return found.Open, err
 }
 

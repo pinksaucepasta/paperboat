@@ -52,7 +52,7 @@ type lanRequestService struct {
 	up          func(ctx context.Context, host string, ports []int) (bool, error)
 	online      func() bool // the control plane is reachable; nil: assume so
 
-	sweep func(ctx context.Context, addr netip.Addr, ports []int, parallel, perSecond int) ([]int, error)
+	sweep func(ctx context.Context, addr netip.Addr, ports []int, tempo *lanscan.Tempo) ([]int, error)
 
 	scanning sync.Mutex
 	lan      lanWatch

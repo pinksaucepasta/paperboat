@@ -181,10 +181,11 @@ func usedDeviceRowsTx(ctx context.Context, tx *sql.Tx, machine, target string) (
 }
 
 // nextCheckTx is the one device whose every port the machine checks next: one somebody opened, then one never checked,
-// then the one checked longest ago. A device that is gone waits.
+// then the one checked longest ago. A device that is gone waits. Urgent: somebody waits for it (opened, or a device
+// just published), so the machine goes fast.
 func nextCheckTx(ctx context.Context, tx *sql.Tx, machine string) (*wire.ProbeRequest, error) {
 	out := wire.ProbeRequest{Full: true}
-	e := tx.QueryRowContext(ctx, `SELECT id,target,coalesce(asked,now()),asked IS NOT NULL FROM (
+	e := tx.QueryRowContext(ctx, `SELECT id,target,coalesce(asked,now()),asked IS NOT NULL OR o=0 AND checked IS NULL FROM (
 	 SELECT 0 AS o,id,target,ports_full_requested_at AS asked,ports_full_at AS checked,$2::integer AS every FROM paperboat.machine_port_names
 	  WHERE machine_id=$1 AND kind='host' AND gone_at IS NULL
 	 UNION ALL SELECT 1,n.id,host(h.ip),h.ports_full_requested_at,h.ports_full_at,$3::integer FROM paperboat.machine_subnet_hosts h

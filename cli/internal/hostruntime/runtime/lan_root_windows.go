@@ -17,6 +17,6 @@ var (
 )
 
 // sweepLAN checks ports of one device (lanscan.SweepPorts).
-func sweepLAN(ctx context.Context, addr netip.Addr, ports []int, parallel, perSecond int) ([]int, error) {
-	return lanscan.SweepPorts(ctx, dialLAN, addr, ports, parallel, perSecond), nil
+func sweepLAN(ctx context.Context, addr netip.Addr, ports []int, tempo *lanscan.Tempo) ([]int, error) {
+	return lanscan.SweepPorts(ctx, lanscan.SweepDial, addr, ports, tempo), nil
 }
