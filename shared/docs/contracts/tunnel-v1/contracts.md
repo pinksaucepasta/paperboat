@@ -177,6 +177,10 @@ attackers bounce floods off (DNS, NTP, SNMP, Memcached and similar) is refused w
 `origin.acknowledge_abuse_risk: true`; the question is asked when the target is set
 or changed.
 
+A target that is cloud metadata, link-local, multicast, reserved, unspecified or a translated address
+(`shared/lanaddr.TunnelBlocked`) is refused with 400 `target_refused` when it is an IP address. The machine checks
+every target again at each connection, after resolving a name, and reports such a route as `blocked`.
+
 The server's response to `POST /v1/tunnels` with a `lease` includes the durable create operation ID in
 the safe `X-Paperboat-Operation-ID` header on both the 202 operation response and an
 exact 200 replay. The CLI observes that operation while the stable host runtime resumes

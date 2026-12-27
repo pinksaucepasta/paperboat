@@ -54,6 +54,7 @@ type udpOrigin struct {
 	channels []udpEdgeChannel // newest last
 	closed   bool
 
+	blocked atomic.Bool // its address is one no tunnel opens
 	refused atomic.Bool // the last thing heard from the service's port was a refusal
 }
 
@@ -125,6 +126,9 @@ func (u *UDPOrigins) Check(routeID string) error {
 	u.mu.Lock()
 	origin := u.origins[routeID]
 	u.mu.Unlock()
+	if origin != nil && origin.blocked.Load() {
+		return errors.Join(ErrOriginUnavailable, ErrOriginBlocked)
+	}
 	if origin != nil && origin.refused.Load() {
 		return ErrUDPRefused
 	}
@@ -285,12 +289,18 @@ func (o *udpOrigin) resolve(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(ErrInvalidConfig, err)
 	}
+	address := netip.AddrPortFrom(addresses[0].Unmap(), uint16(number))
+	blocked := originBlocked(address, "") // Paperboat's own port is TCP
+	o.blocked.Store(blocked != nil)
+	if blocked != nil {
+		return errors.Join(ErrOriginUnavailable, blocked)
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.fallback == fallback && o.address.IsValid() && fallback.IsValid() {
 		return nil // localhost may already have switched to its other address
 	}
-	o.address, o.fallback = netip.AddrPortFrom(addresses[0].Unmap(), uint16(number)), fallback
+	o.address, o.fallback = address, fallback
 	return nil
 }
 

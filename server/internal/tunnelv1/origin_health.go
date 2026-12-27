@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 // OriginHealthMaxAge is how long an unreachable report keeps the tunnel's origin down. The host
@@ -24,7 +25,7 @@ type OriginRouteReport struct {
 	TunnelID   string
 	RouteID    string
 	State      string // "ready" or "unreachable"
-	Code       string // refused, timeout, unreachable, tls, redirect_loop or certificate_changed when unreachable; "" or udp_over_tcp when ready
+	Code       string // refused, timeout, unreachable, tls, redirect_loop, certificate_changed or blocked when unreachable; "" or udp_over_tcp when ready
 	ObservedAt time.Time
 }
 
@@ -73,6 +74,8 @@ WHERE tunnel_route_origin_health.observed_at<=EXCLUDED.observed_at`, route.Route
 				message = "The app behind this route redirects visitors to HTTPS on the address they already use, so browsers loop."
 			case "certificate_changed":
 				message = "The app behind this route presents a different certificate from the pinned one; Paperboat refuses it until the route is re-pinned."
+			case wire.OriginBlocked:
+				message = "This route points at an address tunnels never open."
 			}
 			if !isUnreachable {
 				level, logCode, message = "info", "tunnel_origin_recovered", "The local app for this route is reachable again."

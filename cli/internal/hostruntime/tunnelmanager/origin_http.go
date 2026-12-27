@@ -26,6 +26,7 @@ var ErrOriginRequestInvalid = errors.New("invalid origin HTTP request")
 // this final trust boundary.
 type OriginHTTPTransport struct {
 	Dialer  OriginDialer
+	Own     string // LocalhostDialer.Own
 	TLS     OriginTLSProvider
 	Observe func(OriginProbeObservation)
 	// InboxPath is the machine's Inbox folder, whose files a "file" origin serves (file_origin.go).
@@ -129,7 +130,7 @@ func (t *OriginHTTPTransport) transportFor(ctx context.Context, route hoststate.
 	t.mu.Unlock()
 	dialer := t.Dialer
 	if dialer == nil {
-		dialer = &LocalhostDialer{Dialer: net.Dialer{Timeout: time.Duration(route.ConnectTimeoutMs) * time.Millisecond, KeepAlive: 30 * time.Second}}
+		dialer = &LocalhostDialer{Dialer: net.Dialer{Timeout: time.Duration(route.ConnectTimeoutMs) * time.Millisecond, KeepAlive: 30 * time.Second}, Own: t.Own}
 	}
 	var transport originRoundTripper
 	standard := &http.Transport{
@@ -228,7 +229,7 @@ func (t *OriginHTTPTransport) newGeneration() *OriginHTTPTransport {
 	if t == nil {
 		return nil
 	}
-	return &OriginHTTPTransport{Dialer: t.Dialer, TLS: t.TLS, Observe: t.Observe, InboxPath: t.InboxPath, KeepControlPlaneHeaders: t.KeepControlPlaneHeaders, Stamp: t.Stamp, transports: make(map[string]originRoundTripper)}
+	return &OriginHTTPTransport{Dialer: t.Dialer, Own: t.Own, TLS: t.TLS, Observe: t.Observe, InboxPath: t.InboxPath, KeepControlPlaneHeaders: t.KeepControlPlaneHeaders, Stamp: t.Stamp, transports: make(map[string]originRoundTripper)}
 }
 
 func (t *OriginHTTPTransport) CloseIdleConnections() {

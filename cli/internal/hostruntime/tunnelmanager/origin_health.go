@@ -134,6 +134,9 @@ func originHealthCode(reason originhealth.Reason, err error) string {
 	if errors.As(err, &changed) {
 		return sharedprotocol.OriginCertificateChanged
 	}
+	if errors.Is(err, ErrOriginBlocked) {
+		return sharedprotocol.OriginBlocked
+	}
 	if errors.As(err, &unknownAuthority) || errors.As(err, &hostname) || errors.As(err, &invalid) || errors.As(err, &verification) || errors.As(err, &record) {
 		return sharedprotocol.OriginTLS
 	}

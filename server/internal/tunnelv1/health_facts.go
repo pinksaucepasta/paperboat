@@ -212,7 +212,7 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 
 func originCode(reason string) string {
 	switch reason {
-	case "refused", "timeout", "unreachable", "tls", "redirect_loop", "certificate_changed":
+	case "refused", "timeout", "unreachable", "tls", "redirect_loop", "certificate_changed", wire.OriginBlocked:
 		return "origin_" + reason
 	}
 	return "origin_unreachable"
@@ -232,6 +232,8 @@ func originSummary(reason string) string {
 		return "The tunnel is connected, but the app redirects visitors to HTTPS on the address they already use, so browsers loop."
 	case "certificate_changed":
 		return "The tunnel is connected, but the app presents a different certificate from the one pinned for its route, so Paperboat refuses it."
+	case wire.OriginBlocked:
+		return "The route points at an address tunnels never open: cloud metadata, link-local, multicast, reserved, or Paperboat's own port on the machine."
 	}
 	return "The tunnel is connected but its local app is not reachable."
 }
@@ -248,6 +250,8 @@ func originAction(reason string) string {
 		return "Trust the app's certificate (route TLS settings: custom CA) or use an http origin for this route."
 	case "certificate_changed":
 		return "If you replaced the app's certificate, re-pin it: `pb tunnel route update <tunnel> <route> --tls-verification pinned` shows the new one. If you did not, something is intercepting the connection."
+	case wire.OriginBlocked:
+		return "Point the route at your app's own address: `pb tunnel route update <tunnel> <route> --to http://localhost:3000`."
 	case "redirect_loop":
 		return "Point the route at the app's HTTPS port (`pb tunnel route update <tunnel> <route> --to https://localhost:443`) or turn off the app's own HTTP-to-HTTPS redirect."
 	}

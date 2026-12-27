@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"net/url"
 	"path"
 	"regexp"
@@ -28,6 +29,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelendpoint"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
 var tunnelNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
@@ -813,6 +816,9 @@ func normalizeAccessMode(value string) (string, error) {
 	return value, nil
 }
 
+// ErrTargetBlocked is a target no tunnel opens (lanaddr.TunnelBlocked); the text is for the person who asked for it.
+var ErrTargetBlocked = errors.New("A tunnel can't point at this address: cloud metadata, link-local, multicast and reserved addresses are never opened. Use localhost or the device's own address.")
+
 func validateOriginRequest(origin OriginRequest) error {
 	if len(origin.Address) == 0 || len(origin.Address) > 512 || origin.Address != strings.TrimSpace(origin.Address) || strings.ContainsAny(origin.Address, "\r\n\t\x00") {
 		return fmt.Errorf("%w: origin.address is not canonical", ErrInvalidInput)
@@ -821,6 +827,10 @@ func validateOriginRequest(origin OriginRequest) error {
 	case "http", "https", "h2c", "tcp", "udp":
 		if err := validateHostPort(origin.Address); err != nil {
 			return fmt.Errorf("%w: origin.address: %v", ErrInvalidInput, err)
+		}
+		// A name is checked by the machine, at every connection.
+		if ip, err := netip.ParseAddr(wire.OriginHost(origin.Address)); err == nil && lanaddr.TunnelBlocked(ip) {
+			return ErrTargetBlocked
 		}
 	case "unix":
 		if !strings.HasPrefix(origin.Address, "/") || path.Clean(origin.Address) != origin.Address {

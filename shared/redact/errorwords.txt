@@ -281,9 +281,11 @@ allow_private_access
 allow_sleep
 allowance
 allowance_bytes
+allowance_per_seat_bytes
 allowance_period_end
 allowance_period_start
 allowance_resets_at
+allowance_seats
 allowance_used
 allowed
 allowed_email_count
@@ -382,10 +384,11 @@ api_version
 apitokens
 app
 app_delivery_limit
+app_holder_offline
 app_id
 app_not_found
+app_overdue
 app_slug
-app_version
 appears
 append_after_commit
 append_before_commit
@@ -4077,6 +4080,7 @@ machine_not_in_workspace
 machine_not_ready
 machine_offline
 machine_offline_reconcile_failed
+machine_online
 machine_operation_mismatch
 machine_owner_not_member
 machine_pairing
@@ -4475,6 +4479,7 @@ mtls
 mtls_credential_reference
 mtu
 much
+multicast
 multiple
 must
 mutable
@@ -4947,6 +4952,7 @@ organization_id
 origin
 origin_address
 origin_binding
+origin_blocked
 origin_blocked_expired
 origin_certificate_changed
 origin_connect_failed
@@ -4981,7 +4987,6 @@ os
 os_boot_id
 os_error
 os_user
-os_version
 ospeer
 other
 other_node
@@ -5988,6 +5993,7 @@ purge_uninstall_services_failed
 purge_uninstall_sessions_failed
 purpose
 push
+push_address_missing
 push_only
 push_public_key
 push_repository_id
@@ -8809,7 +8815,6 @@ wait_transport
 waited
 waited_ms
 waiting
-waiting_app
 waiting_bytes
 waiting_dns
 waiting_files

@@ -105,6 +105,7 @@ func TestOriginHealthCodeNamesTheFailure(t *testing.T) {
 		{originhealth.ReasonOther, errors.New("boom"), "unreachable"},
 		{originhealth.ReasonOther, x509.UnknownAuthorityError{}, "tls"},
 		{originhealth.ReasonOther, &CertificateChangedError{}, "certificate_changed"},
+		{originhealth.ReasonOther, errors.Join(ErrOriginUnavailable, ErrOriginBlocked), "blocked"},
 	}
 	for _, tc := range cases {
 		got := originHealthCode(tc.reason, tc.err)
@@ -114,7 +115,7 @@ func TestOriginHealthCodeNamesTheFailure(t *testing.T) {
 		// The edge's page table (edge/internal/edgehttp) is keyed by the producer codes in
 		// shared/connectorprotocol/origin_failure.go; the shared list var was deleted, so the
 		// test keeps the same enumeration from the live constants.
-		producerCodes := []string{sharedprotocol.OriginRefused, sharedprotocol.OriginTimeout, sharedprotocol.OriginTLS, sharedprotocol.OriginCertificateChanged, sharedprotocol.OriginUnreachable}
+		producerCodes := []string{sharedprotocol.OriginRefused, sharedprotocol.OriginTimeout, sharedprotocol.OriginTLS, sharedprotocol.OriginCertificateChanged, sharedprotocol.OriginBlocked, sharedprotocol.OriginUnreachable}
 		if !slices.Contains(producerCodes, got) {
 			t.Errorf("%v: code %q is not a connectorprotocol origin-failure code", tc.err, got)
 		}

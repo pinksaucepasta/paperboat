@@ -442,6 +442,8 @@ func (f originFailure) page() (int, string) {
 		return http.StatusBadGateway, "This app’s TLS certificate wasn’t accepted. Its owner can pin the certificate, add its CA, or use an http:// address for the app."
 	case connectorprotocol.OriginCertificateChanged:
 		return http.StatusBadGateway, "The app presented a different certificate from the one pinned for it, so Paperboat refused the connection. If its owner replaced it, they can re-pin the route."
+	case connectorprotocol.OriginBlocked:
+		return http.StatusBadGateway, "This tunnel points at an address Paperboat never opens. Its owner can point it at the app’s own address."
 	}
 	return http.StatusBadGateway, "The app’s machine cannot reach the app’s address. Its owner can check the route’s origin."
 }

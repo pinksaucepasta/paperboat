@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"path"
 	"strconv"
@@ -28,6 +29,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
 var (
@@ -885,7 +887,12 @@ func validLeaseHostPort(raw string, allowPrivate bool) bool {
 	if ip == nil || ip.IsUnspecified() {
 		return false
 	}
-	return ip.IsLoopback() || allowPrivate && ip.IsPrivate()
+	return ip.IsLoopback() || allowPrivate && ip.IsPrivate() && !blockedTarget(host)
+}
+
+func blockedTarget(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	return err != nil || lanaddr.TunnelBlocked(ip)
 }
 
 func validLeaseUnixPath(raw string) bool {

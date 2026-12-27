@@ -368,6 +368,25 @@ func TestOriginValidationAcceptsPrivateLoopbackAndIPv6(t *testing.T) {
 	}
 }
 
+// Every create and route change passes validateOriginRequest or normalizeRouteOrigin.
+func TestOriginValidationRefusesBlockedAddresses(t *testing.T) {
+	for _, scheme := range []string{"http", "https", "h2c", "tcp", "udp"} {
+		for _, address := range []string{"169.254.169.254:80", "[fe80::1]:80", "224.0.0.1:80", "0.0.0.0:3000", "[64:ff9b::a9fe:a9fe]:80", "[::ffff:169.254.169.254]:80"} {
+			if err := validateOriginRequest(OriginRequest{Scheme: scheme, Address: address}); !errors.Is(err, ErrTargetBlocked) {
+				t.Errorf("create %s://%s: %v", scheme, address, err)
+			}
+			if _, err := normalizeRouteOrigin(RouteOriginRequest{Scheme: scheme, Address: address}); !errors.Is(err, ErrTargetBlocked) {
+				t.Errorf("route %s://%s: %v", scheme, address, err)
+			}
+		}
+		for _, address := range []string{"127.0.0.1:80", "[::1]:80", "192.168.31.20:8000", "10.0.0.5:80", "nas.example.test:80"} {
+			if err := validateOriginRequest(OriginRequest{Scheme: scheme, Address: address}); err != nil {
+				t.Errorf("%s://%s refused: %v", scheme, address, err)
+			}
+		}
+	}
+}
+
 func TestOriginValidationAcceptsH2CAndUnixSchemes(t *testing.T) {
 	if err := validateOriginRequest(OriginRequest{Scheme: "h2c", Address: "127.0.0.1:3000"}); err != nil {
 		t.Fatalf("h2c origin rejected: %v", err)

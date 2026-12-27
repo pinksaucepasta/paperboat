@@ -409,7 +409,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		runtimeObservation.sender.carriers = attachment
 		// Engine tunnels forward to their origins with the routes' TLS settings (custom CA, mTLS from
 		// the origin-credentials store) and the daemon's shared inspector store and registry.
-		prober, streams, originErr := tunnelmanager.NewOriginRuntime(tunnelmanager.CredentialStoreOriginSecretResolver{Store: clientconfig.FileSecretStore{Dir: filepath.Join(runtimeConfig.StateRoot, "origin-credentials")}})
+		prober, streams, originErr := tunnelmanager.NewOriginRuntime(tunnelmanager.CredentialStoreOriginSecretResolver{Store: clientconfig.FileSecretStore{Dir: filepath.Join(runtimeConfig.StateRoot, "origin-credentials")}}, listen)
 		if originErr != nil {
 			return nil, errors.Join(ErrProductionInvalid, originErr)
 		}
