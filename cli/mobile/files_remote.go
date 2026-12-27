@@ -38,7 +38,6 @@ const (
 	maxDownloads        = 2                // Inbox downloads running at once; more wait for a slot
 	downloadMinProgress = 64 << 10         // bytes a download must bring per downloadIdle, or it has stalled
 	staleStaging        = 10 * time.Minute // a staging file untouched this long was left by a killed app
-	maxTeamInboxRows    = 1000             // requests or transfers read across pages
 	deleteTimeout       = 15 * time.Second
 	removedMachineLabel = "a removed machine" // console aliasOf
 )
@@ -695,15 +694,14 @@ func (c *Core) askInboxSends(parent context.Context, s *session, machineID strin
 	return rows, nil
 }
 
-// teamInboxRequests is every pending request addressed to the user (the console's "Waiting for you"), up to
-// maxTeamInboxRows.
+// teamInboxRequests is every pending request addressed to the user (the console's "Waiting for you").
 func (c *Core) teamInboxRequests(arguments) (any, error) {
 	client, ctx, cancel, done, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
 	defer cancel()
-	requests, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {"pending"}, "owner": {"mine"}}, maxTeamInboxRows)
+	requests, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {"pending"}, "owner": {"mine"}}, 0)
 	if err != nil {
 		return nil, remoteFailure("Paperboat could not list the files waiting for you", err)
 	}
@@ -811,13 +809,9 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 		return nil, err
 	}
 	defer cancel()
-	var requests []api.TeamInboxRequest
-	for _, state := range []string{"approved", "pending", "consumed"} {
-		page, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {state}}, maxTeamInboxRows)
-		if err != nil {
-			return nil, remoteFailure("Paperboat could not list your transfers", err)
-		}
-		requests = append(requests, page...)
+	requests, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {"transfer"}}, 0)
+	if err != nil {
+		return nil, remoteFailure("Paperboat could not list your transfers", err)
 	}
 	phones, err := client.PhoneSends(ctx) // the person's own, whatever the workspace, as phones.list
 	if err != nil {

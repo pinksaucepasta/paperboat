@@ -679,7 +679,7 @@ func TestTeamInboxRequestsAndDecide(t *testing.T) {
 			if r.URL.Query().Get("state") != "pending" || r.URL.Query().Get("owner") != "mine" {
 				t.Errorf("query = %s", r.URL.RawQuery)
 			}
-			_, _ = io.WriteString(w, `{"data":{"requests":[`+row+`],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`)
+			_, _ = io.WriteString(w, `{"data":{"items":[`+row+`],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/team-inbox/requests/req_1":
 			_, _ = io.WriteString(w, `{"data":`+row+`}`)
 		case r.URL.Path == "/v1/team-inbox/requests/req_1/approve" || r.URL.Path == "/v1/team-inbox/requests/req_1/decline":
@@ -757,11 +757,11 @@ func TestTeamInboxTransfersFollowTheConsolesFilter(t *testing.T) {
 			_, _ = fmt.Fprintf(w, `{"data":{"items":[{"id":"machine_2","alias":"Pixel","app":{"waiting":[{"id":"delivery_1","machine_id":"mch_n","machine_name":"nas","file_count":3,"total_bytes":9,"expires_at":%q,"machine_online":true,"overdue":false}]}}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`, future)
 			return
 		}
-		page, known := map[string][]string{"approved": rows, "pending": pending, "consumed": consumed}[r.URL.Query().Get("state")]
-		if !known {
+		page := slices.Concat(rows, pending, consumed)
+		if r.URL.Query().Get("state") != "transfer" {
 			t.Errorf("query = %s", r.URL.RawQuery)
 		}
-		_, _ = fmt.Fprintf(w, `{"data":{"requests":[%s],"pagination":{"limit":200,"offset":0,"total":%d,"next_offset":null}}}`, strings.Join(page, ","), len(page))
+		_, _ = fmt.Fprintf(w, `{"data":{"items":[%s],"pagination":{"limit":200,"offset":0,"total":%d,"next_offset":null}}}`, strings.Join(page, ","), len(page))
 	})
 	out := call(t, c, "teamInbox.transfers", `{}`)
 	transfers := out["transfers"].([]any)

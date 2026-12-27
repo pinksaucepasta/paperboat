@@ -29,7 +29,7 @@ const usageAnswer = `{"data":{"coverage":{"native":true},"totals":{"upload_bytes
 "series":[
 {"start":"2026-12-06T00:00:00Z","upload_bytes":10,"download_bytes":20,"by_path":[{"mode":"edge","hosting":"managed","upload_bytes":10,"download_bytes":20}]},
 {"start":"2026-12-04T00:00:00Z","upload_bytes":1,"download_bytes":2,"by_path":[{"mode":"direct","hosting":"none","upload_bytes":1,"download_bytes":2}]}],
-"resources":[
+"items":[
 {"resource_kind":"terminal","resource_id":"t1","resource_name":"work","machine_id":"mch_b","machine_name":"nas","upload_bytes":10,"download_bytes":10,
 "paths":[{"mode":"direct","hosting":"none","upload_bytes":10,"download_bytes":10}]},
 {"resource_kind":"tunnel","resource_id":"p1","resource_name":"api","machine_id":"mch_a","machine_name":"homelab","upload_bytes":100,"download_bytes":100,
@@ -212,7 +212,7 @@ func TestBreakdownAsTheConsole(t *testing.T) {
 // Who sees which choice of relays and edges, and whether there is billing at all.
 func TestUsageTellsServersApart(t *testing.T) {
 	usage := func(paths string) string {
-		return `{"data":{"totals":{"upload_bytes":0,"download_bytes":30,"by_path":[` + paths + `]},"series":[],"resources":[]}}`
+		return `{"data":{"totals":{"upload_bytes":0,"download_bytes":30,"by_path":[` + paths + `]},"series":[],"items":[]}}`
 	}
 	server := `{"mode":"relay","hosting":"managed","download_bytes":10}`
 	own := `{"mode":"edge","hosting":"self_hosted","download_bytes":20}`

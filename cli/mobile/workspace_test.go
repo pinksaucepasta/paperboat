@@ -83,11 +83,11 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/v1/terminal-sessions/details":
 		_, _ = io.WriteString(w, `{"data":{"grants":[]}}`)
 	case r.URL.Path == "/v1/terminal-sessions":
-		_, _ = io.WriteString(w, `{"data":{"sessions":[],"pagination":{"limit":`+r.URL.Query().Get("limit")+`,"offset":0,"total":0,"next_offset":null}}}`)
+		_, _ = io.WriteString(w, `{"data":{"items":[],"pagination":{"limit":`+r.URL.Query().Get("limit")+`,"offset":0,"total":0,"next_offset":null}}}`)
 	case r.URL.Path == "/v1/tunnels":
 		_, _ = io.WriteString(w, `{"data":{"items":[],"total":0}}`)
 	case r.URL.Path == "/v1/team-inbox/requests":
-		_, _ = io.WriteString(w, `{"data":{"requests":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
+		_, _ = io.WriteString(w, `{"data":{"items":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
 	case r.URL.Path == "/v1/machines/mch_p/terminal-sessions":
 		_, _ = io.WriteString(w, `{"data":{"items":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
 	case r.URL.Path == "/v1/client-configuration":
