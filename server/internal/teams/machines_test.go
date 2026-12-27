@@ -199,7 +199,7 @@ func TestPostgresTeamMachineAuthority(t *testing.T) {
 	if current.MachineCount != 1 {
 		t.Fatalf("machine_count after unshare = %d, want 1", current.MachineCount)
 	}
-	if page, e := s.Machines(ctx, owner, team, "", 100); e != nil || page.Total != 1 || page.Items[0].MachineID != machine {
+	if page, e := s.Machines(ctx, owner, team, "", 100); e != nil || page.Count() != 1 || page.Items[0].MachineID != machine {
 		t.Fatalf("team machines after unshare: %+v, %v", page, e)
 	}
 	// Transfer is explicit, and requires both personal ownership and team admin authority.

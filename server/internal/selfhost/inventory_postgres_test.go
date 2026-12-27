@@ -75,20 +75,20 @@ func TestScopedInstallationInventoryPaginationOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(first.Installations) != 200 || first.Pagination.Total != 300 || first.Pagination.NextOffset == nil || *first.Pagination.NextOffset != 200 || first.Counts.Enrolled != 200 || first.Counts.Pending != 100 || first.Counts.Ready != 200 {
-		t.Fatalf("first page: size=%d pagination=%+v counts=%+v", len(first.Installations), first.Pagination, first.Counts)
+	if len(first.Items) != 200 || first.Pagination.Total != 300 || first.Pagination.NextOffset == nil || *first.Pagination.NextOffset != 200 || first.Counts.Enrolled != 200 || first.Counts.Pending != 100 || first.Counts.Ready != 200 {
+		t.Fatalf("first page: size=%d pagination=%+v counts=%+v", len(first.Items), first.Pagination, first.Counts)
 	}
 	second, err := service.ListScopedInventory(ctx, owner, Scope{}, false, InventoryOptions{Limit: 200, Offset: 200, Q: "Registry"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(second.Installations) != 100 || second.Pagination.NextOffset != nil || second.Pagination.Total != 300 || second.Counts != first.Counts {
+	if len(second.Items) != 100 || second.Pagination.NextOffset != nil || second.Pagination.Total != 300 || second.Counts != first.Counts {
 		t.Fatalf("second page: %+v", second.Pagination)
 	}
 	seen := map[string]bool{}
 	previous := ""
 	for _, page := range []InstallationInventory{first, second} {
-		for _, i := range page.Installations {
+		for _, i := range page.Items {
 			order := i.Name + "\x00" + i.Capability + "\x00" + i.InstallationID
 			if seen[i.InstallationID] || order <= previous {
 				t.Fatal("unstable or duplicate paged inventory")
@@ -100,10 +100,10 @@ func TestScopedInstallationInventoryPaginationOnPostgres(t *testing.T) {
 	// sort=newest (the console's Network page): the most recently created installation first, same total.
 	exec(`UPDATE paperboat.selfhost_installations SET created_at=now()-make_interval(mins=>substr(id,length(id)-3)::int) WHERE id LIKE $1||'_installation_%'`, prefix)
 	newest, err := service.ListScopedInventory(ctx, owner, Scope{}, false, InventoryOptions{Limit: 3, Q: "Registry", Newest: true})
-	if err != nil || newest.Pagination.Total != 300 || len(newest.Installations) != 3 {
+	if err != nil || newest.Pagination.Total != 300 || len(newest.Items) != 3 {
 		t.Fatalf("newest first: %+v, %v", newest.Pagination, err)
 	}
-	for i, installation := range newest.Installations {
+	for i, installation := range newest.Items {
 		if want := fmt.Sprintf("%s_installation_%04d", prefix, i+1); installation.InstallationID != want {
 			t.Fatalf("newest first item %d is %s, want %s", i, installation.InstallationID, want)
 		}
@@ -116,7 +116,7 @@ func TestScopedInstallationInventoryPaginationOnPostgres(t *testing.T) {
 			if err != nil || page.Pagination.Total != 300 {
 				t.Fatalf("cursor page %d (newest=%v): %+v %v", pages, newest, page.Pagination, err)
 			}
-			for _, i := range page.Installations {
+			for _, i := range page.Items {
 				if walked[i.InstallationID] {
 					t.Fatalf("cursor repeated %s (newest=%v)", i.InstallationID, newest)
 				}
@@ -133,17 +133,17 @@ func TestScopedInstallationInventoryPaginationOnPostgres(t *testing.T) {
 	// One region's machines are counted and paged on their own (the console's region page).
 	exec(`UPDATE paperboat.control_tunnel_nodes SET region='lab' WHERE left(id,length($1))=$1 AND right(id,1)='7'`, prefix)
 	lab, err := service.ListScopedInventory(ctx, owner, Scope{}, false, InventoryOptions{Limit: 20, Q: "Registry", Region: "lab"})
-	if err != nil || lab.Pagination.Total != 30 || len(lab.Installations) != 20 || lab.Installations[0].Region != "lab" || lab.Installations[19].Region != "lab" {
+	if err != nil || lab.Pagination.Total != 30 || len(lab.Items) != 20 || lab.Items[0].Region != "lab" || lab.Items[19].Region != "lab" {
 		t.Fatalf("one region: %+v %v", lab.Pagination, err)
 	}
 	ready := true
 	filtered, err := service.ListScopedInventory(ctx, owner, Scope{}, false, InventoryOptions{Limit: 1, Q: "Registry", Capability: "relay", EnrollmentState: "enrolled", Ready: &ready})
-	if err != nil || filtered.Pagination.Total != 100 || filtered.Counts.Ready != 100 || len(filtered.Installations) != 1 {
+	if err != nil || filtered.Pagination.Total != 100 || filtered.Counts.Ready != 100 || len(filtered.Items) != 1 {
 		t.Fatalf("filters before limit: %+v %v", filtered, err)
 	}
 	ready = false
 	pending, err := service.ListScopedInventory(ctx, owner, Scope{}, false, InventoryOptions{Limit: 1, Offset: 100, Q: "Registry", EnrollmentState: "pending", Ready: &ready})
-	if err != nil || pending.Pagination.Total != 100 || pending.Counts.Pending != 100 || pending.Counts.Ready != 0 || len(pending.Installations) != 0 || pending.Pagination.NextOffset != nil {
+	if err != nil || pending.Pagination.Total != 100 || pending.Counts.Pending != 100 || pending.Counts.Ready != 0 || len(pending.Items) != 0 || pending.Pagination.NextOffset != nil {
 		t.Fatalf("pending filtered exhausted page: %+v %v", pending, err)
 	}
 	literal, err := service.ListScopedInventory(ctx, owner, Scope{}, false, InventoryOptions{Q: "%"})
@@ -165,7 +165,7 @@ func TestScopedInstallationInventoryPaginationOnPostgres(t *testing.T) {
 	}
 	exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, owner)
 	all, err = service.ListScopedInventory(ctx, owner, Scope{}, false, InventoryOptions{Offset: 300})
-	if err != nil || all.Pagination.Total != 151 || len(all.Installations) != 0 {
+	if err != nil || all.Pagination.Total != 151 || len(all.Items) != 0 {
 		t.Fatalf("revoked Team count/page: %s %v", fmt.Sprint(all.Pagination), err)
 	}
 	if _, err = service.GetInstallation(ctx, owner, visible.InstallationID, false); !errors.Is(err, ErrInstallationNotFound) {
@@ -221,7 +221,7 @@ func TestGlobalInstallationsHiddenFromCustomers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !inventoryHas(customerInventory, own.InstallationID) || inventoryHas(customerInventory, global.InstallationID) {
-		t.Fatalf("customer ListScopedInventory: %+v", customerInventory.Installations)
+		t.Fatalf("customer ListScopedInventory: %+v", customerInventory.Items)
 	}
 	if _, err = service.GetInstallation(ctx, owner, global.InstallationID, false); !errors.Is(err, ErrInstallationNotFound) {
 		t.Fatalf("customer GetInstallation of global: %v", err)
@@ -242,7 +242,7 @@ func TestGlobalInstallationsHiddenFromCustomers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !inventoryHas(operatorInventory, global.InstallationID) {
-		t.Fatalf("operator ListScopedInventory lost global: %+v", operatorInventory.Installations)
+		t.Fatalf("operator ListScopedInventory lost global: %+v", operatorInventory.Items)
 	}
 	if got, err := service.GetInstallation(ctx, owner, global.InstallationID, true); err != nil || got.InstallationID != global.InstallationID {
 		t.Fatalf("operator GetInstallation of global: %+v %v", got, err)
@@ -259,7 +259,7 @@ func listsInstallation(list []Installation, id string) bool {
 }
 
 func inventoryHas(inventory InstallationInventory, id string) bool {
-	for _, i := range inventory.Installations {
+	for _, i := range inventory.Items {
 		if i.InstallationID == id {
 			return true
 		}

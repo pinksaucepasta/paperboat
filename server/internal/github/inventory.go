@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"slices"
 	"strconv"
 
@@ -59,7 +60,7 @@ func (s *Service) RepositoryInventory(ctx context.Context, userID, cursor string
 	if !ok {
 		return RepositoryPage{}, ErrRepositoryAccessUnavailable
 	}
-	if userID == "" || limit < 1 || limit > 100 {
+	if userID == "" || limit < 1 || limit > paging.MaximumLimit {
 		return RepositoryPage{}, ErrRepoNotFound
 	}
 	rows, err := s.db.Queries().ListGitHubAccounts(ctx, userID)
@@ -69,7 +70,7 @@ func (s *Service) RepositoryInventory(ctx context.Context, userID, cursor string
 	if len(rows) == 0 {
 		return RepositoryPage{}, ErrNotConnected
 	}
-	position := repositoryCursor{User: userID, Limit: limit, Private: private, PerAccount: max(1, limit/len(rows))}
+	position := repositoryCursor{User: userID, Limit: limit, Private: private, PerAccount: min(100, max(1, limit/len(rows)))} // GitHub answers at most 100 a page
 	for _, row := range rows {
 		position.Accounts = append(position.Accounts, accountPage{ID: row.AccountID, Page: 1})
 	}

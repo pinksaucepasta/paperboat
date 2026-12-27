@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"log/slog"
 	"net/http"
@@ -354,7 +355,7 @@ func machinesList(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		opts, ok := readMachineListQuery(w, r)
+		opts, ok := readMachineListQuery(w, r, p.User.ID)
 		if !ok {
 			return
 		}
@@ -375,11 +376,10 @@ func machinesList(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, 500, "internal_error", "Unable to list machines.", err)
 			return
 		}
-		// pagination (offset) is what released daemons read; next_cursor and total are the keyset form.
-		data := map[string]any{"items": items, "total": total, "pagination": inventoryPagination(opts.Limit, opts.Offset, total, len(items))}
+		data := paging.ByOffset(items, opts.Limit, opts.Offset, total)
 		if more && len(items) > 0 {
 			last := items[len(items)-1].Position()
-			data["next_cursor"] = encodeKeyCursor(last.Key, last.ID)
+			data.NextCursor = cursorList(r, "machines", p.User.ID).Cursor(last.Key, last.ID)
 		}
 		writeJSON(w, 200, SuccessResponse{Data: data})
 	}
@@ -387,7 +387,7 @@ func machinesList(service *usermachines.Service) http.HandlerFunc {
 
 // readMachineListQuery reads GET /v1/machines: the inventory filters, platform (linux, macos, windows, android, app), tag (a
 // workspace policy tag, with or without "tag:"), and either offset or cursor (keyset: online machines first, then by alias, then id).
-func readMachineListQuery(w http.ResponseWriter, r *http.Request) (usermachines.InventoryOptions, bool) {
+func readMachineListQuery(w http.ResponseWriter, r *http.Request, account string) (usermachines.InventoryOptions, bool) {
 	values := r.URL.Query()
 	bad := func() (usermachines.InventoryOptions, bool) {
 		writeError(w, r, 400, "invalid_inventory_query", "Use one valid limit (1–200), an offset or a cursor, and supported inventory filters.")
@@ -396,7 +396,7 @@ func readMachineListQuery(w http.ResponseWriter, r *http.Request) (usermachines.
 	if len(values["platform"]) > 1 || len(values["tag"]) > 1 || len(values["source"]) > 1 {
 		return bad()
 	}
-	query, after, ok := readKeysetInventoryQuery(w, r, []string{"online", "offline", "pending"}, "platform", "tag", "source")
+	query, after, ok := readKeysetInventoryQuery(w, r, cursorList(r, "machines", account), []string{"online", "offline", "pending"}, "platform", "tag", "source")
 	if !ok {
 		return usermachines.InventoryOptions{}, false
 	}
@@ -964,7 +964,7 @@ func userMachineTerminalSessionsList(service *usermachines.Service) http.Handler
 		if userMachineTerminalSessionError(w, r, err) {
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": items, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(items))}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: paging.ByOffset(items, query.Limit, query.Offset, total)})
 	}
 }
 

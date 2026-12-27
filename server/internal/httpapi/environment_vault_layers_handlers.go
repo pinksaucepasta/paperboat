@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 )
 
@@ -72,7 +73,7 @@ func registerEnvironmentVaultLayerRoutes(mux *http.ServeMux, service environment
 			return
 		}
 		noStore(w)
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"items": items, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(items))}})
+		writeJSON(w, 200, SuccessResponse{Data: paging.ByOffset(items, query.Limit, query.Offset, total)})
 	})))
 	mux.Handle("PUT /v1/environment/layers/{machine_id}", write(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := vaultScopePrincipal(w, r)

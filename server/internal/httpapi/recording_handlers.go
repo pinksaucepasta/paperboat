@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 	"net/http"
 	"strings"
@@ -107,8 +108,8 @@ func recordingHandler(s *recordings.Service, action string) http.HandlerFunc {
 		case "list":
 			q := r.URL.Query()
 			f := recordings.Filter{MachineID: q.Get("machine"), SessionID: q.Get("session"), Kind: q.Get("kind")}
-			if f.Limit, err = queryInt(r, "limit", 0); err == nil {
-				f.Offset, err = queryInt(r, "offset", 0)
+			if f.Limit, err = paging.Limit(q); err == nil {
+				f.Offset, err = paging.Offset(q)
 			}
 			if err != nil {
 				err = recordings.ErrInvalid

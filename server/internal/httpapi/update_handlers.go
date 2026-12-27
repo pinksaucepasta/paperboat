@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/http"
 	"time"
@@ -78,7 +79,7 @@ func userMachineMaintenanceApprovalsList(service *usermachines.Service) http.Han
 			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to list maintenance approvals.", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"approvals": result, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(result))}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: paging.ByOffset(result, query.Limit, query.Offset, total)})
 	}
 }
 

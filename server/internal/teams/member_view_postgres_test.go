@@ -88,10 +88,10 @@ func TestPlainMemberSeesOnlyWhatTheyReach(t *testing.T) {
 		t.Errorf("the owner's tags: %+v %v", all, err)
 	}
 	machines, err := f.service.Machines(f.ctx, plain, f.team, "", 0)
-	if err != nil || machines.Total != 1 || len(machines.Items) != 1 || machines.Items[0].MachineID != f.db1 {
+	if err != nil || machines.Count() != 1 || len(machines.Items) != 1 || machines.Items[0].MachineID != f.db1 {
 		t.Errorf("team machines: %+v %v", machines, err)
 	}
-	if all, err := f.service.Machines(f.ctx, auditor, f.team, "", 0); err != nil || all.Total != 4 {
+	if all, err := f.service.Machines(f.ctx, auditor, f.team, "", 0); err != nil || all.Count() != 4 {
 		t.Errorf("the auditor's team machines: %+v %v", all, err)
 	}
 	team, err := f.service.Get(f.ctx, plain, f.team)
@@ -102,7 +102,7 @@ func TestPlainMemberSeesOnlyWhatTheyReach(t *testing.T) {
 	if raw, _ := json.Marshal(view); strings.Contains(string(raw), f.runner) {
 		t.Errorf("the team names a machine they cannot reach: %s", raw)
 	}
-	if view.MachineCount != machines.Total || view.GrantCount != 0 || view.MemberCount != 6 {
+	if view.MachineCount != machines.Count() || view.GrantCount != 0 || view.MemberCount != 6 {
 		t.Errorf("counts %d machines, %d grants, %d members", view.MachineCount, view.GrantCount, view.MemberCount)
 	}
 	if team, err = f.service.Get(f.ctx, auditor, f.team); err != nil || len(ViewFor(team, auditor).MachineGrants) != 2 {
@@ -162,7 +162,7 @@ func TestSharerManagesOnlyTheirMachine(t *testing.T) {
 	if len(view.MachineGrants) != 1 || view.MachineGrants[0].MachineID != f.web1 || view.MachineGrants[0].AccountID != f.other || view.MachineCount != 1 {
 		t.Errorf("team: %+v, %d machines", view.MachineGrants, view.MachineCount)
 	}
-	if page, err := f.service.Machines(f.ctx, f.member, f.team, "", 0); err != nil || page.Total != 1 || page.Items[0].MachineID != f.web1 {
+	if page, err := f.service.Machines(f.ctx, f.member, f.team, "", 0); err != nil || page.Count() != 1 || page.Items[0].MachineID != f.web1 {
 		t.Errorf("machines: %+v %v", page, err)
 	}
 	tags, err := f.service.WorkspaceTagList(f.ctx, f.member, f.team)
@@ -236,10 +236,10 @@ func TestGrantPageShowsAMemberTheirOwn(t *testing.T) {
 	})
 	f.save(`{"rules": [{"src": ["user:` + f.email(plain) + `"], "dst": ["env:team"], "allow": ["env_read"]}, {"src": ["user:` + f.email(f.other) + `"], "dst": ["env:team"], "allow": ["env_read"]}]}`)
 	page, err := f.service.Grants(f.ctx, plain, f.team, "", 0)
-	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].AccountID != plain {
+	if err != nil || page.Count() != 1 || len(page.Items) != 1 || page.Items[0].AccountID != plain {
 		t.Errorf("a member's grants: %+v %v", page, err)
 	}
-	if page, err = f.service.Grants(f.ctx, f.owner, f.team, "", 0); err != nil || page.Total != 2 {
+	if page, err = f.service.Grants(f.ctx, f.owner, f.team, "", 0); err != nil || page.Count() != 2 {
 		t.Errorf("the owner's grants: %+v %v", page, err)
 	}
 }

@@ -1,14 +1,13 @@
 package httpapi
 
 import (
-	"encoding/base64"
-	"encoding/json"
-	"errors"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 )
 
 type inventoryQuery struct {
@@ -18,7 +17,7 @@ type inventoryQuery struct {
 }
 
 func readInventoryQuery(w http.ResponseWriter, r *http.Request, states []string, allowClosed bool, extraKeys ...string) (inventoryQuery, bool) {
-	out := inventoryQuery{Limit: 50}
+	out := inventoryQuery{}
 	values := r.URL.Query()
 	bad := func() (inventoryQuery, bool) {
 		writeError(w, r, 400, "invalid_inventory_query", "Use one valid limit (1–200), nonnegative offset, and supported inventory filters.")
@@ -41,19 +40,12 @@ func readInventoryQuery(w http.ResponseWriter, r *http.Request, states []string,
 	if values.Has("cursor") {
 		return bad()
 	}
-	if raw, ok := values["limit"]; ok {
-		n, e := strconv.Atoi(raw[0])
-		if e != nil || n < 1 || n > 200 {
-			return bad()
-		}
-		out.Limit = n
+	var err error
+	if out.Limit, err = paging.Limit(values); err != nil {
+		return bad()
 	}
-	if raw, ok := values["offset"]; ok {
-		n, e := strconv.Atoi(raw[0])
-		if e != nil || n < 0 || n > 2147483647 {
-			return bad()
-		}
-		out.Offset = n
+	if out.Offset, err = paging.Offset(values); err != nil {
+		return bad()
 	}
 	out.Q = values.Get("q")
 	if !utf8.ValidString(out.Q) || len(out.Q) > 160 || strings.ContainsRune(out.Q, '\x00') {
@@ -91,14 +83,6 @@ func readInventoryQuery(w http.ResponseWriter, r *http.Request, states []string,
 	return out, true
 }
 
-func inventoryPagination(limit, offset, total, count int) map[string]any {
-	var next any
-	if count > 0 && offset+count < total {
-		next = offset + count
-	}
-	return map[string]any{"limit": limit, "offset": offset, "total": total, "next_offset": next}
-}
-
 // Cursor collections use the same filter validation but reject offset semantics.
 func readCursorInventoryQuery(w http.ResponseWriter, r *http.Request, states []string, extraKeys ...string) (inventoryQuery, bool) {
 	values := r.URL.Query()
@@ -125,44 +109,26 @@ func readMachineIDFilter(w http.ResponseWriter, r *http.Request) (string, bool) 
 	return machineID, true
 }
 
-// encodeKeyCursor is a keyset list's next_cursor: the last row's sort key and id.
-func encodeKeyCursor(key, id string) string {
-	raw, _ := json.Marshal([2]string{key, id})
-	return base64.RawURLEncoding.EncodeToString(raw)
-}
-
-func decodeKeyCursor(cursor string) (string, string, error) {
-	if len(cursor) > 512 {
-		return "", "", errors.New("cursor too long")
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(cursor)
-	if err != nil {
-		return "", "", err
-	}
-	var pair [2]string
-	if err := json.Unmarshal(raw, &pair); err != nil || pair[1] == "" || !utf8.ValidString(pair[0]) {
-		return "", "", errors.New("cursor is invalid")
-	}
-	return pair[0], pair[1], nil
+// cursorList names one list of this request's account in its workspace: its cursor pages no other list.
+func cursorList(r *http.Request, name, account string) paging.List {
+	return paging.List{Name: name, Owner: account + "/" + serviceWorkspace(r).ID}
 }
 
 // readKeysetInventoryQuery is readInventoryQuery for a list that also pages by cursor (next_cursor from the
 // previous page, never with offset): the cursor's sort key and id, or nil without one.
-func readKeysetInventoryQuery(w http.ResponseWriter, r *http.Request, states []string, extraKeys ...string) (inventoryQuery, *[2]string, bool) {
+func readKeysetInventoryQuery(w http.ResponseWriter, r *http.Request, list paging.List, states []string, extraKeys ...string) (inventoryQuery, []string, bool) {
 	values := r.URL.Query()
-	cursor := values.Get("cursor")
-	if len(values["cursor"]) > 1 || (cursor != "" && values.Has("offset")) {
+	bad := func() (inventoryQuery, []string, bool) {
 		writeError(w, r, 400, "invalid_inventory_query", "Use one valid limit (1–200), an offset or a cursor, and supported inventory filters.")
 		return inventoryQuery{}, nil, false
 	}
-	var after *[2]string
-	if cursor != "" {
-		key, id, err := decodeKeyCursor(cursor)
-		if err != nil {
-			writeError(w, r, 400, "invalid_inventory_query", "Use one valid limit (1–200), an offset or a cursor, and supported inventory filters.")
-			return inventoryQuery{}, nil, false
-		}
-		after = &[2]string{key, id}
+	cursor := values.Get("cursor")
+	if len(values["cursor"]) > 1 || (cursor != "" && values.Has("offset")) {
+		return bad()
+	}
+	after, err := list.Position(cursor, 2)
+	if err != nil {
+		return bad()
 	}
 	cloned := r.Clone(r.Context())
 	urlCopy := *r.URL

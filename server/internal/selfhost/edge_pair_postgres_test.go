@@ -502,7 +502,7 @@ func TestInstallationItemsCarryRegion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, installations := range map[string][]Installation{"list": list, "inventory": inventory.Installations} {
+	for name, installations := range map[string][]Installation{"list": list, "inventory": inventory.Items} {
 		seen := false
 		for _, installation := range installations {
 			if installation.InstallationID == f.s1 {

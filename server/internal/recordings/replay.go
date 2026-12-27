@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
@@ -30,7 +31,7 @@ type Filter struct {
 	Offset          int
 }
 
-const maxListLimit = 200
+const maxListLimit = paging.MaximumLimit
 
 // List is GET /v1/teams/{team}/recordings: owners and admins see every recording of the team, other members those
 // on machines where they may replay.
@@ -96,6 +97,9 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 		}
 		return s.commandKeysTx(ctx, tx, account, team, &out)
 	})
+	if err == nil {
+		out.Pagination = paging.Offsets(f.Limit, f.Offset, len(out.Recordings), int(out.Total))
+	}
 	return out, err
 }
 

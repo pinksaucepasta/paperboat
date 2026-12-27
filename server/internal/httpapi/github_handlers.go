@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"net/url"
 	"strings"
@@ -294,8 +295,8 @@ func githubRepositories(service *pbgithub.Service) http.HandlerFunc {
 		if !valid {
 			return
 		}
-		if query.Limit > 100 || query.Q != "" || query.Owner != "" || r.URL.Query().Has("offset") {
-			writeError(w, r, 400, "invalid_inventory_query", "Use cursor and limit between 1 and 100.")
+		if query.Q != "" || query.Owner != "" || r.URL.Query().Has("offset") {
+			writeError(w, r, 400, "invalid_inventory_query", "Use cursor and limit between 1 and 200.")
 			return
 		}
 		page, err := service.RepositoryInventory(r.Context(), p.User.ID, r.URL.Query().Get("cursor"), query.Limit, false)
@@ -322,7 +323,10 @@ func githubRepositories(service *pbgithub.Service) http.HandlerFunc {
 				Private:       repo.Private,
 			})
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": out, "next_cursor": page.NextCursor, "failed_accounts": page.Failed}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: struct {
+			paging.Page[repositoryResponse]
+			Failed any `json:"failed_accounts"`
+		}{paging.Page[repositoryResponse]{Items: out, NextCursor: page.NextCursor}, page.Failed}})
 	}
 }
 

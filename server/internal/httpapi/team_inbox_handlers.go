@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"time"
 
@@ -115,7 +116,7 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 			teamInboxError(w, r, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"requests": out.Requests, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(out.Requests))}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: paging.ByOffset(out.Requests, query.Limit, query.Offset, total)})
 	})))
 	mux.Handle("GET /v1/team-inbox/send-mode", read(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := principal(w, r)

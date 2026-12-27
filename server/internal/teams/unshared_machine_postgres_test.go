@@ -7,8 +7,8 @@ import "testing"
 func TestPostgresUnsharedMachineLeavesTheTeamPages(t *testing.T) {
 	f := newPolicyFixture(t)
 	before, err := f.service.Machines(f.ctx, f.owner, f.team, "", 100)
-	if err != nil || before.Total < 2 {
-		t.Fatalf("fixture machines: total %d, err %v", before.Total, err)
+	if err != nil || before.Count() < 2 {
+		t.Fatalf("fixture machines: total %d, err %v", before.Count(), err)
 	}
 	unshared := before.Items[0].MachineID
 	f.exec(`UPDATE paperboat.team_resource_bindings SET active=false,generation=generation+1 WHERE team_id=$1 AND resource_kind='machine' AND resource_id=$2`, f.team, unshared)
@@ -25,7 +25,7 @@ func TestPostgresUnsharedMachineLeavesTheTeamPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page.Total != before.Total-1 || len(page.Items) != before.Total-1 || summary.MachineCount != before.Total-1 {
-		t.Fatalf("after unsharing one of %d machines: page total %d, listed %d, machine_count %d; want %d", before.Total, page.Total, len(page.Items), summary.MachineCount, before.Total-1)
+	if page.Count() != before.Count()-1 || len(page.Items) != before.Count()-1 || summary.MachineCount != before.Count()-1 {
+		t.Fatalf("after unsharing one of %d machines: page total %d, listed %d, machine_count %d; want %d", before.Count(), page.Count(), len(page.Items), summary.MachineCount, before.Count()-1)
 	}
 }

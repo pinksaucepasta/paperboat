@@ -16,7 +16,6 @@ var (
 	DecodeStrictJSON      = decodeStrictJSON
 	LimitJSON             = limitEnvironmentJSON
 	ReadInventoryQuery    = readInventoryQuery
-	InventoryPagination   = inventoryPagination
 	PrincipalFromContext  = principalFromContext
 	AccountFromRequest    = vaultScopePrincipal
 	RequireAuth           = requireAuth

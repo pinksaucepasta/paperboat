@@ -274,8 +274,8 @@ func (f *sharedFixture) manages(account string, has bool) {
 	if _, err := f.service.GetInstallation(ctx, account, installation, false); (err == nil) != has {
 		f.t.Errorf("%s reads its installation: %v", account, err)
 	}
-	if list, err := f.service.ListScopedInventory(ctx, account, Scope{Kind: "account"}, false, InventoryOptions{}); err != nil || (len(list.Installations) == 2) != has || has && (list.Installations[0].ScopeID != account || list.Installations[0].Region != f.regionOf(account)) {
-		f.t.Errorf("%s lists %+v %v", account, list.Installations, err)
+	if list, err := f.service.ListScopedInventory(ctx, account, Scope{Kind: "account"}, false, InventoryOptions{}); err != nil || (len(list.Items) == 2) != has || has && (list.Items[0].ScopeID != account || list.Items[0].Region != f.regionOf(account)) {
+		f.t.Errorf("%s lists %+v %v", account, list.Items, err)
 	}
 	if n := f.one(`SELECT count(*)::text FROM paperboat.audit_events WHERE event_type='server.update_requested' AND actor_user_id=$1 AND activity_workspace_id<>'personal:'||$1`, account); n != "0" {
 		f.t.Errorf("what %s asked for is in the activity of another account", account)
@@ -454,7 +454,7 @@ func TestEachAccountCallsTheNodeWhatItLikes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		raw, err := json.Marshal([]any{servers, listed, one, newest.Installations, pool})
+		raw, err := json.Marshal([]any{servers, listed, one, newest.Items, pool})
 		if err != nil {
 			t.Fatal(err)
 		}

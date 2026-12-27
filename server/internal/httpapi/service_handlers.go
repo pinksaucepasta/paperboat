@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/http"
 	"strconv"
@@ -105,7 +106,7 @@ func services(s *machineservices.Service) http.HandlerFunc {
 			writeJSON(w, 200, SuccessResponse{Data: out})
 			return
 		}
-		query, after, ok := readKeysetInventoryQuery(w, r, nil, "machine_id")
+		query, after, ok := readKeysetInventoryQuery(w, r, cursorList(r, "services", actor), nil, "machine_id")
 		if !ok {
 			return
 		}
@@ -122,9 +123,9 @@ func services(s *machineservices.Service) http.HandlerFunc {
 			serviceError(w, r, e)
 			return
 		}
-		data := map[string]any{"items": page.Items, "total": page.Total, "pagination": inventoryPagination(query.Limit, query.Offset, page.Total, len(page.Items))}
+		data := paging.ByOffset(page.Items, query.Limit, query.Offset, page.Total)
 		if page.More {
-			data["next_cursor"] = encodeKeyCursor(page.NextKey, page.NextID)
+			data.NextCursor = cursorList(r, "services", actor).Cursor(page.NextKey, page.NextID)
 		}
 		writeJSON(w, 200, SuccessResponse{Data: data})
 	}
@@ -196,7 +197,7 @@ func serviceHosts(s *machineservices.Service) http.HandlerFunc {
 			serviceError(w, r, e)
 			return
 		}
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"items": page.Items, "total": page.Total, "pagination": inventoryPagination(query.Limit, query.Offset, page.Total, len(page.Items))}})
+		writeJSON(w, 200, SuccessResponse{Data: paging.ByOffset(page.Items, query.Limit, query.Offset, page.Total)})
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/http"
 	"strconv"
@@ -237,7 +238,7 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		if e == nil {
 			var inventory selfhost.InstallationInventory
 			inventory, e = h.Service.ListScopedInventory(r.Context(), actor, scope, operator, options)
-			h.markUpdates(r.Context(), inventory.Installations)
+			h.markUpdates(r.Context(), inventory.Items)
 			out = inventory
 		}
 	case r.Method == "GET" && r.PathValue("installationID") != "":
@@ -294,7 +295,7 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 
 func selfhostInventoryOptions(r *http.Request) (selfhost.InventoryOptions, error) {
 	q := r.URL.Query()
-	options := selfhost.InventoryOptions{Limit: 50, Q: q.Get("q"), Capability: q.Get("capability"), EnrollmentState: q.Get("enrollment_state"), Region: q.Get("region")}
+	options := selfhost.InventoryOptions{Q: q.Get("q"), Capability: q.Get("capability"), EnrollmentState: q.Get("enrollment_state"), Region: q.Get("region")}
 	for key, values := range q {
 		switch key {
 		case "scope_kind", "scope_id", "limit", "offset", "cursor", "q", "region", "capability", "enrollment_state", "ready", "sort":
@@ -318,21 +319,14 @@ func selfhostInventoryOptions(r *http.Request) (selfhost.InventoryOptions, error
 	if id := q.Get("scope_id"); len(id) > 128 || !utf8.ValidString(id) || strings.ContainsRune(id, '\x00') || (id != "" && q.Get("scope_kind") == "") {
 		return options, selfhost.ErrInvalid
 	}
-	if q.Has("limit") {
-		n, err := strconv.Atoi(q.Get("limit"))
-		if err != nil || n < 1 || n > 200 {
-			return options, selfhost.ErrInvalid
-		}
-		options.Limit = n
+	var err error
+	if options.Limit, err = paging.Limit(q); err != nil {
+		return options, selfhost.ErrInvalid
+	}
+	if options.Offset, err = paging.Offset(q); err != nil {
+		return options, selfhost.ErrInvalid
 	}
 	options.After = q.Get("cursor")
-	if q.Has("offset") {
-		n, err := strconv.Atoi(q.Get("offset"))
-		if err != nil || n < 0 || n > 2147483647 {
-			return options, selfhost.ErrInvalid
-		}
-		options.Offset = n
-	}
 	if q.Has("ready") {
 		switch q.Get("ready") {
 		case "true":

@@ -110,8 +110,8 @@ func TestPostgresTeamAtTenThousandMembers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.Total != len(full.Members) {
-			t.Fatalf("page total %d, full read %d", p.Total, len(full.Members))
+		if p.Count() != len(full.Members) {
+			t.Fatalf("page total %d, full read %d", p.Count(), len(full.Members))
 		}
 		paged = append(paged, p.Items...)
 		if p.NextCursor == "" {

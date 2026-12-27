@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"log/slog"
 	"net/http"
@@ -121,7 +122,7 @@ func TestTeamMachineAuthenticatedHTTPLifecycle(t *testing.T) {
 	if _, sent := identity["members"]; sent || identity["member_count"] != float64(1) || identity["my_role"] != "owner" {
 		t.Fatalf("team detail carries member rows or lacks the count and role: %v", identity)
 	}
-	var memberPage teams.Page[teams.Member]
+	var memberPage paging.Page[teams.Member]
 	call(ownerToken, http.MethodGet, "/v1/teams/"+teamID+"/members", nil, 200, &memberPage)
 	var firstRow map[string]any
 	call(ownerToken, http.MethodGet, "/v1/teams/"+teamID+"/members?limit=1", nil, 200, &firstRow)
@@ -129,7 +130,7 @@ func TestTeamMachineAuthenticatedHTTPLifecycle(t *testing.T) {
 	call(ownerToken, http.MethodGet, "/v1/teams/"+teamID+"/members?limit=0", nil, 400, nil)
 	call(ownerToken, http.MethodGet, "/v1/teams/"+teamID+"/members?cursor=bogus", nil, 400, nil)
 	call(memberToken, http.MethodGet, "/v1/teams/"+teamID+"/members", nil, 403, nil)
-	if first["email"] != ownerEmail || first["display_name"] != "Owner" || identity["display_name"] != teamID || memberPage.Total != 1 {
+	if first["email"] != ownerEmail || first["display_name"] != "Owner" || identity["display_name"] != teamID || memberPage.Count() != 1 {
 		t.Fatal("team identity contract missing")
 	}
 	if _, err := time.Parse(time.RFC3339Nano, first["joined_at"].(string)); err != nil {

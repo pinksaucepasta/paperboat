@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"path"
 	"strconv"
 	"strings"
@@ -73,7 +74,7 @@ func (s *ConfigAssignmentService) SetRepositoryCatalog(catalog ConfigRepositoryC
 }
 
 func (s *ConfigAssignmentService) RepositoryCandidateInventory(ctx context.Context, userID, cursor string, limit int) (ConfigRepositoryCandidatePage, error) {
-	if userID == "" || limit < 1 || limit > 100 {
+	if userID == "" || limit < 1 || limit > paging.MaximumLimit {
 		return ConfigRepositoryCandidatePage{}, ErrAssignmentForbidden
 	}
 	if s.repositoryCatalog == nil {

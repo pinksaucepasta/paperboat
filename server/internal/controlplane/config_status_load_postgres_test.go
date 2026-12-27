@@ -146,16 +146,16 @@ func (f *loadConfigFixture) pageAll(m *loadConfigMachine, limit int) (seen, tota
 		if err != nil {
 			return 0, 0, err
 		}
-		if len(page.Environments) > limit {
-			return 0, 0, fmt.Errorf("a page of %d rows for limit %d", len(page.Environments), limit)
+		if len(page.Items) > limit {
+			return 0, 0, fmt.Errorf("a page of %d rows for limit %d", len(page.Items), limit)
 		}
-		for _, e := range page.Environments {
+		for _, e := range page.Items {
 			if ids[e.EnvironmentID] {
 				return 0, 0, fmt.Errorf("environment %s listed twice", e.EnvironmentID)
 			}
 			ids[e.EnvironmentID] = true
 		}
-		total, _ = page.Pagination["total"].(int)
+		total = page.Pagination.Total
 		if page.Next == nil {
 			return len(ids), total, nil
 		}

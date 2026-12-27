@@ -2,6 +2,7 @@ package routes
 
 import (
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/http"
 	"net/url"
@@ -95,7 +96,7 @@ func workspaceBillingProducts(s *billing.WorkspaceService) http.HandlerFunc {
 			workspaceBillingError(w, r, err)
 			return
 		}
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"items": result.Items, "pagination": inventoryPagination(query.Limit, query.Offset, result.Total, len(result.Items))}})
+		writeJSON(w, 200, SuccessResponse{Data: paging.ByOffset(result.Items, query.Limit, query.Offset, result.Total)})
 	}
 }
 

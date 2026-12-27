@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -85,14 +86,8 @@ type FleetUpdateMachine struct {
 // separate administrative surface because account owners must not be able to
 // alter a signed release policy.
 type FleetUpdateSummary struct {
-	Items      []FleetUpdateMachine `json:"items"`
-	Counts     map[string]uint64    `json:"counts"`
-	Pagination struct {
-		Limit      int  `json:"limit"`
-		Offset     int  `json:"offset"`
-		Total      int  `json:"total"`
-		NextOffset *int `json:"next_offset"`
-	} `json:"pagination"`
+	paging.Page[FleetUpdateMachine]
+	Counts map[string]uint64 `json:"counts"`
 }
 
 // ValidateUpdateObservation checks a reported observation; now, when set, also bounds ObservedAt.
@@ -246,7 +241,7 @@ func (s *Service) GetUpdateObservation(ctx context.Context, userID, userMachineI
 // FleetUpdateSummary pages the selected workspace and counts the complete filtered
 // inventory in one snapshot. Missing observations are explicitly not_reporting.
 func (s *Service) FleetUpdateSummary(ctx context.Context, userID string, options InventoryOptions) (FleetUpdateSummary, error) {
-	result := FleetUpdateSummary{Items: []FleetUpdateMachine{}, Counts: map[string]uint64{}}
+	result := FleetUpdateSummary{Page: paging.New[FleetUpdateMachine](nil), Counts: map[string]uint64{}}
 	if strings.TrimSpace(userID) == "" || options.Limit < 1 || options.Limit > 200 || options.Offset < 0 || options.Offset > 2147483647 || !utf8.ValidString(options.Q) || len(options.Q) > 160 || strings.ContainsRune(options.Q, '\x00') || options.Owner != "" || options.Closed != nil {
 		return result, ErrUpdateObservationInvalid
 	}
@@ -290,7 +285,7 @@ func (s *Service) FleetUpdateSummary(ctx context.Context, userID string, options
 			return result, err
 		}
 		result.Counts[state] = count
-		result.Pagination.Total += int(count)
+		total += int(count)
 	}
 	err = errors.Join(counts.Err(), counts.Close())
 	if err != nil {
@@ -323,11 +318,7 @@ func (s *Service) FleetUpdateSummary(ctx context.Context, userID string, options
 	if err = tx.Commit(); err != nil {
 		return result, err
 	}
-	result.Pagination.Limit = options.Limit
-	result.Pagination.Offset = options.Offset
-	if next := options.Offset + len(result.Items); len(result.Items) > 0 && next < result.Pagination.Total {
-		result.Pagination.NextOffset = &next
-	}
+	result.Page = paging.ByOffset(result.Items, options.Limit, options.Offset, total)
 	return result, nil
 }
 

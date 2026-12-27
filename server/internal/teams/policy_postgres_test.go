@@ -249,14 +249,14 @@ func TestPolicySaveReviewAndRights(t *testing.T) {
 	}
 	page, err := f.service.PolicyVersions(f.ctx, f.admin, f.team, 0, "")
 	versions := page.Items
-	if err != nil || len(versions) != 3 || page.Total != 3 || versions[0].Kind != "restored" || versions[1].Message != "exec for all" || versions[1].Gained != 4 || versions[0].Lost != 4 {
+	if err != nil || len(versions) != 3 || page.Count() != 3 || versions[0].Kind != "restored" || versions[1].Message != "exec for all" || versions[1].Gained != 4 || versions[0].Lost != 4 {
 		t.Fatalf("%+v %v", versions, err)
 	}
 	// Paging one version at a time walks 3, 2, 1 with the total kept; another list's cursor is refused.
 	var walked []uint64
 	for cursor := ""; ; {
 		one, err := f.service.PolicyVersions(f.ctx, f.admin, f.team, 1, cursor)
-		if err != nil || len(one.Items) != 1 || one.Total != 3 {
+		if err != nil || len(one.Items) != 1 || one.Count() != 3 {
 			t.Fatalf("version page after %q: %+v %v", cursor, one, err)
 		}
 		walked = append(walked, one.Items[0].Version)

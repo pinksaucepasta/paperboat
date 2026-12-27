@@ -109,11 +109,17 @@ func New[T any](items []T) Page[T] {
 // ByOffset is a page read at offset of a list of total rows.
 func ByOffset[T any](items []T, limit, offset, total int) Page[T] {
 	page := New(items)
-	page.Total, page.Pagination = &total, &Pagination{Limit: limit, Offset: offset, Total: total}
-	if next := offset + len(items); len(items) > 0 && next < total {
-		page.Pagination.NextOffset = &next
-	}
+	page.Total, page.Pagination = &total, Offsets(limit, offset, len(items), total)
 	return page
+}
+
+// Offsets is where a page of count rows read at offset stands in total rows.
+func Offsets(limit, offset, count, total int) *Pagination {
+	p := &Pagination{Limit: limit, Offset: offset, Total: total}
+	if next := offset + count; count > 0 && next < total {
+		p.NextOffset = &next
+	}
+	return p
 }
 
 // Cut makes a page from a read of up to limit+1 rows: a row past the limit means more follow, and next_cursor
@@ -125,4 +131,12 @@ func Cut[T any](rows []T, limit int, cursor func(last T) string) Page[T] {
 	page := New(rows[:limit])
 	page.NextCursor = cursor(rows[limit-1])
 	return page
+}
+
+// Count is Total, or 0 where the list is not counted.
+func (p Page[T]) Count() int {
+	if p.Total == nil {
+		return 0
+	}
+	return *p.Total
 }

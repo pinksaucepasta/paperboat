@@ -252,7 +252,7 @@ func TestConfigCustomRepositoryRulesAccessAndRevocation(t *testing.T) {
 		if statusErr != nil {
 			t.Fatal(statusErr)
 		}
-		for _, machine := range account.Environments {
+		for _, machine := range account.Items {
 			if machine.MachineID == identity.MachineID {
 				return len(machine.Conflicts)
 			}

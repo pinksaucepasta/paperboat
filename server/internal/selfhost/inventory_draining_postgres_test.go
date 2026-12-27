@@ -29,7 +29,7 @@ func TestInstallationsReportDraining(t *testing.T) {
 		for _, i := range l {
 			list[i.InstallationID] = i
 		}
-		for _, i := range inv.Installations {
+		for _, i := range inv.Items {
 			inventory[i.InstallationID] = i
 		}
 		for _, id := range []string{draining.InstallationID, steady.InstallationID} {

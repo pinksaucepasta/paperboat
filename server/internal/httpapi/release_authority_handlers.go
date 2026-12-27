@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/http"
 
@@ -25,7 +26,7 @@ func releaseAuthorityRequests(service *releaseauthority.Service) http.HandlerFun
 			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to read release authority requests.", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"requests": items, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(items))}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: paging.ByOffset(items, query.Limit, query.Offset, total)})
 	}
 }
 func releaseAuthorityRequestCreate(service *releaseauthority.Service) http.HandlerFunc {
@@ -85,7 +86,7 @@ func releaseAuthorityBundles(service *releaseauthority.Service) http.HandlerFunc
 			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to read release authority decisions.", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"bundles": items, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(items))}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: paging.ByOffset(items, query.Limit, query.Offset, total)})
 	}
 }
 

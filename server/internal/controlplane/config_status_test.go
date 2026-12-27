@@ -159,7 +159,7 @@ func TestConfigAccountStatusUsesCanonicalAssignmentsConsentAndStatus(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.State != "consent_required" || len(status.Environments) != 2 {
+	if status.State != "consent_required" || len(status.Items) != 2 {
 		t.Fatalf("status = %#v", status)
 	}
 	for _, test := range []struct {
@@ -167,19 +167,19 @@ func TestConfigAccountStatusUsesCanonicalAssignmentsConsentAndStatus(t *testing.
 		total int
 	}{{"", 2}, {"healthy", 1}, {"consent_required", 1}, {"conflict", 0}, {"configured", 2}, {"attention", 1}, {"settled", 1}} {
 		page, err := service.AccountInventory(ctx, user, ConfigStatusInventoryOptions{Limit: 1, State: test.state})
-		if err != nil || page.Pagination["total"] != test.total || len(page.Environments) > 1 {
+		if err != nil || page.Pagination.Total != test.total || len(page.Items) > 1 {
 			t.Fatalf("status page state=%s total=%v err=%v", test.state, page.Pagination, err)
 		}
-		if test.total > 1 && page.Pagination["next_offset"] != 1 {
+		if test.total > 1 && (page.Pagination.NextOffset == nil || *page.Pagination.NextOffset != 1) {
 			t.Fatal("status continuation missing")
 		}
-		if group := map[string]string{"attention": "consent_required", "settled": "healthy"}[test.state]; group != "" && page.Environments[0].State != group {
-			t.Fatalf("state=%s listed %s", test.state, page.Environments[0].State)
+		if group := map[string]string{"attention": "consent_required", "settled": "healthy"}[test.state]; group != "" && page.Items[0].State != group {
+			t.Fatalf("state=%s listed %s", test.state, page.Items[0].State)
 		}
-		if counts := page.Pagination["counts"].(map[string]int); test.state == "configured" && (counts["healthy"] != 1 || counts["consent_required"] != 1) {
+		if counts := page.Counts; test.state == "configured" && (counts["healthy"] != 1 || counts["consent_required"] != 1) {
 			t.Fatalf("configured counts %v", counts)
 		}
-		if len(page.Environments) > 0 && slices.Contains(ConfigStatusStates, test.state) && page.Environments[0].State != test.state {
+		if len(page.Items) > 0 && slices.Contains(ConfigStatusStates, test.state) && page.Items[0].State != test.state {
 			t.Fatal("filter applied after limit")
 		}
 	}
@@ -188,10 +188,10 @@ func TestConfigAccountStatusUsesCanonicalAssignmentsConsentAndStatus(t *testing.
 	opts := ConfigStatusInventoryOptions{Limit: 1}
 	for pages := 0; ; pages++ {
 		page, err := service.AccountInventory(ctx, user, opts)
-		if err != nil || page.Pagination["total"] != 2 || len(page.Environments) != 1 || pages > 2 {
-			t.Fatalf("cursor page %d: %v rows, pagination %v, %v", pages, len(page.Environments), page.Pagination, err)
+		if err != nil || page.Pagination.Total != 2 || len(page.Items) != 1 || pages > 2 {
+			t.Fatalf("cursor page %d: %v rows, pagination %v, %v", pages, len(page.Items), page.Pagination, err)
 		}
-		walked = append(walked, page.Environments[0].EnvironmentID)
+		walked = append(walked, page.Items[0].EnvironmentID)
 		if page.Next == nil {
 			break
 		}
@@ -206,15 +206,15 @@ func TestConfigAccountStatusUsesCanonicalAssignmentsConsentAndStatus(t *testing.
 			t.Fatal(err)
 		}
 		if environment == "unrelated_environment" {
-			if len(page.Environments) != 0 || page.Pagination["total"] != 0 {
+			if len(page.Items) != 0 || page.Pagination.Total != 0 {
 				t.Fatal("foreign exact status disclosed")
 			}
-		} else if len(page.Environments) != 1 || page.Environments[0].EnvironmentID != environment || page.Pagination["total"] != 1 {
+		} else if len(page.Items) != 1 || page.Items[0].EnvironmentID != environment || page.Pagination.Total != 1 {
 			t.Fatalf("exact status=%#v", page)
 		}
 	}
 	one, err := service.AccountInventory(ctx, user, ConfigStatusInventoryOptions{Limit: 10, MachineID: "machine_a_machine_" + suffix})
-	if err != nil || len(one.Environments) != 1 || one.Environments[0].EnvironmentID != machineAEnvironment || one.Pagination["total"] != 1 {
+	if err != nil || len(one.Items) != 1 || one.Items[0].EnvironmentID != machineAEnvironment || one.Pagination.Total != 1 {
 		t.Fatalf("machine filter: %#v %v", one, err)
 	}
 	// Revoked, tombstoned and missing machines never appear; an unbound environment is not standalone.
@@ -242,7 +242,7 @@ func TestConfigAccountStatusUsesCanonicalAssignmentsConsentAndStatus(t *testing.
 				t.Fatal(err)
 			}
 			ids := map[string]bool{}
-			for _, env := range got.Environments {
+			for _, env := range got.Items {
 				ids[env.EnvironmentID] = true
 			}
 			if len(ids) != 1 || !ids[machineAEnvironment] || ids[unbound] || ids[machineEnvironment] {
@@ -251,7 +251,7 @@ func TestConfigAccountStatusUsesCanonicalAssignmentsConsentAndStatus(t *testing.
 		}
 	}
 	states := map[string]string{}
-	for _, environment := range status.Environments {
+	for _, environment := range status.Items {
 		states[environment.EnvironmentID] = environment.State
 	}
 	if states[machineAEnvironment] != "healthy" || states[machineEnvironment] != "consent_required" {

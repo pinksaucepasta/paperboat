@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
-	"strconv"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
@@ -16,9 +16,9 @@ type teamAPI interface {
 	GrantMachine(context.Context, string, string, teams.MachineGrantRequest) (teams.Team, error)
 	List(context.Context, string) ([]teams.Team, error)
 	Get(context.Context, string, string) (teams.Team, error)
-	Members(context.Context, string, string, string, string, int) (teams.Page[teams.Member], error)
-	Grants(context.Context, string, string, string, int) (teams.Page[teams.Grant], error)
-	Machines(context.Context, string, string, string, int) (teams.Page[teams.MachineBinding], error)
+	Members(context.Context, string, string, string, string, int) (paging.Page[teams.Member], error)
+	Grants(context.Context, string, string, string, int) (paging.Page[teams.Grant], error)
+	Machines(context.Context, string, string, string, int) (paging.Page[teams.MachineBinding], error)
 	Mutate(context.Context, string, string, teams.MutationRequest) (teams.Team, error)
 	Invite(context.Context, string, string, teams.InviteRequest) (teams.Invitation, error)
 	Accept(context.Context, string, string, teams.AcceptRequest) (teams.Team, error)
@@ -48,7 +48,8 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 				out = teams.Matrix()
 			case "members", "grants", "machines":
 				var limit int
-				if limit, err = pageLimitParam(r, teams.MaximumPageLimit); err != nil {
+				if limit, err = paging.Limit(r.URL.Query()); err != nil {
+					err = teams.ErrInvalid
 					break
 				}
 				cursor := r.URL.Query().Get("cursor")
@@ -222,17 +223,4 @@ func teamViewFor(out any, account string) any {
 		return views
 	}
 	return out
-}
-
-// pageLimitParam reads ?limit (absent means the service default, 0).
-func pageLimitParam(r *http.Request, maximum int) (int, error) {
-	raw := r.URL.Query().Get("limit")
-	if raw == "" {
-		return 0, nil
-	}
-	limit, err := strconv.Atoi(raw)
-	if err != nil || limit < 1 || limit > maximum {
-		return 0, teams.ErrInvalid
-	}
-	return limit, nil
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -114,13 +115,13 @@ type membersTeamHTTPStub struct {
 	err                 error
 }
 
-func (s *membersTeamHTTPStub) Members(_ context.Context, actor, team, _, cursor string, limit int) (teams.Page[teams.Member], error) {
+func (s *membersTeamHTTPStub) Members(_ context.Context, actor, team, _, cursor string, limit int) (paging.Page[teams.Member], error) {
 	s.calls++
 	s.actor = actor
 	s.team = team
 	s.cursor = cursor
 	s.limit = limit
-	return teams.Page[teams.Member]{Items: []teams.Member{}}, s.err
+	return paging.Page[teams.Member]{Items: []teams.Member{}}, s.err
 }
 func TestTeamMembersHTTP(t *testing.T) {
 	s := &membersTeamHTTPStub{}

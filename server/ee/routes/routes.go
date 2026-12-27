@@ -23,7 +23,6 @@ var (
 	decodeStrictJSON     = httpapi.DecodeStrictJSON
 	limitEnvironmentJSON = httpapi.LimitJSON
 	readInventoryQuery   = httpapi.ReadInventoryQuery
-	inventoryPagination  = httpapi.InventoryPagination
 	principalFromContext = httpapi.PrincipalFromContext
 	vaultScopePrincipal  = httpapi.AccountFromRequest
 	requireAuth          = httpapi.RequireAuth
