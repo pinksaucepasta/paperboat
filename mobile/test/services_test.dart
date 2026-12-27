@@ -370,7 +370,7 @@ void main() {
     await tester.tap(find.text('homelab'));
     await settle(tester);
     expect(core.calls, contains('exit.set m1'));
-    expect(find.text('Through homelab'), findsOneWidget);
+    expect(find.text('homelab'), findsOneWidget);
   });
 
   test('an exit node that cannot carry traffic says it is blocked', () {

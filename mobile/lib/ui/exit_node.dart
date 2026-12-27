@@ -59,7 +59,8 @@ class ExitNodeRow extends StatelessWidget {
         ),
       );
 
-  /// No chevron, and the icon on the title's line: the value gets the card's whole width.
+  /// No chevron, and the icon on the title's line: the value gets the card's whole width. It is the machine's name
+  /// alone, which "Through " would cut at large text.
   Widget _half(
     BuildContext context,
     ExitNode? exit, {
@@ -101,11 +102,7 @@ class ExitNodeRow extends StatelessWidget {
                   ],
                 ),
                 Text(
-                  exit == null
-                      ? 'None'
-                      : on && exit.active
-                      ? exitWord(exit)
-                      : exit.alias,
+                  exit?.alias ?? 'None',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: text.bodyMedium?.copyWith(color: quiet),
