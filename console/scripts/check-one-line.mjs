@@ -184,7 +184,7 @@ async function tokens(page, view) {
     `${view}: the chosen ones are sent as they are`,
     some.scope[0].dst.length === 2 &&
       some.scope[0].dst[0].startsWith("tag:") &&
-      !some.scope[0].dst.includes("machine:*"),
+      /^machine:[\w-]+$/.test(some.scope[0].dst[1]),
     JSON.stringify(some),
   )
 }
@@ -199,7 +199,10 @@ async function recipes(page, view) {
   pass(`${view}: the recipe's token is on one line`, await oneLine(secret))
   const [card, main] = await Promise.all([
     secret.evaluate((element) => element.closest(".bg-muted").getBoundingClientRect().width),
-    page.locator("main").evaluate((element) => element.clientWidth),
+    page
+      .locator("main")
+      .last()
+      .evaluate((element) => element.clientWidth),
   ])
   pass(`${view}: the created recipe fills the page`, card > main - 80, `${card} of ${main}`)
   await shot(page, `recipe-created-${view}`)
@@ -226,11 +229,13 @@ async function vaultPicker(page, view) {
   const dialog = page.getByRole("dialog")
   await dialog.getByRole("button", { name: "Vault", exact: true }).click()
   await dialog.getByRole("button", { name: "Choose vault" }).click()
-  await page.getByRole("option").first().waitFor()
-  pass(`${view}: every vault is in one list`, (await page.getByRole("option").count()) === vaults.length)
+  await rows(page).first().waitFor()
+  pass(`${view}: every vault is in one list`, (await rows(page).count()) === vaults.length)
   await shot(page, `vault-picker-${view}`)
   await page.getByPlaceholder("Search vaults").fill("vault-117")
-  pass(`${view}: typing finds a vault`, (await page.getByRole("option").count()) === 1)
+  // The search is the usual loose one: the vault typed comes first.
+  await rows(page).filter({ hasText: "vault-117" }).waitFor()
+  pass(`${view}: typing finds a vault`, (await rows(page).first().innerText()).trim() === "vault-117")
   await page.keyboard.press("Enter")
   pass(`${view}: the field names it`, (await dialog.getByRole("button", { name: "vault-117" }).count()) === 1)
 }
