@@ -36,7 +36,7 @@ const states: Record<ServerNode["state"], string> = {
 export function MainServers() {
   const admin = useCan("admin")
   const [adding, setAdding] = useState(false)
-  const servers = useAllPages<ServerNode>("/v1/admin/server-nodes", "nodes", (all) =>
+  const servers = useAllPages<ServerNode>("/v1/admin/server-nodes", (all) =>
     all?.some((n) => n.state !== "active") ? 5000 : 15_000,
   )
   const rows: Row[] | undefined = servers.data && [

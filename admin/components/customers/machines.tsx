@@ -48,7 +48,7 @@ export function MachinesList({
     <CursorTable
       what="machines"
       list={list}
-      rows={(d) => d.machines}
+      rows={(d) => d.items}
       rowKey={(m) => m.id}
       empty={empty}
       actions={(m) => [copyAction("machine ID", m.id)]}

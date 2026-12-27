@@ -1,5 +1,6 @@
 "use client"
 
+import { useAllPages } from "@/lib/paging"
 import { PlusIcon, DownloadSimpleIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { Name, Table } from "@/components/data-table"
@@ -47,23 +48,15 @@ function Releases() {
     admin ? "/v1/admin/client-update-policy" : null,
   )
   // Signing is optional: a server without it answers that it is not set up, and the page leaves it out.
-  const requests = useApiQuery<{ requests: Request[] }>(
-    ["signing", "requests"],
-    admin ? "/v1/admin/release-authority/requests?limit=200" : null,
-    60_000,
-  )
-  const bundles = useApiQuery<{ bundles: SignedDecision[] }>(
-    ["signing", "bundles"],
-    admin ? "/v1/admin/release-authority/bundles?limit=200" : null,
-    60_000,
-  )
-  const signed = bundles.data?.bundles
+  const requests = useAllPages<Request>(admin ? "/v1/admin/release-authority/requests" : null, 60_000)
+  const bundles = useAllPages<SignedDecision>(admin ? "/v1/admin/release-authority/bundles" : null, 60_000)
+  const signed = bundles.data
   const current = rollouts.data?.rollouts[0]
   const total = versions.data?.machines ?? 0
   return (
     <Page title="Releases">
       <NeedsAttention
-        items={byDecision((requests.data?.requests ?? []).filter((r) => r.status === "pending")).map((group) => ({
+        items={byDecision((requests.data ?? []).filter((r) => r.status === "pending")).map((group) => ({
           key: group[0].id,
           title: `Waits for signatures: ${asked(group)}`,
           detail: `${group.length > 1 ? `${group.map(targetName).join("; ")}. ` : ""}Send the request to the signers, then add the file they return.`,

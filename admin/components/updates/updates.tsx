@@ -252,7 +252,7 @@ type Region = Schemas["OperatorRegion"]
 
 /** When updates run by themselves and which region is first; each is changed in its row. */
 function When({ settings, admin }: { settings: Settings; admin: boolean }) {
-  const regions = useAllPages<Region>("/v1/admin/regions", "items")
+  const regions = useAllPages<Region>("/v1/admin/regions")
   const { save, shown } = useSave<Settings>("/v1/admin/updates/settings", "updates", ["updates"])
   const now = shown ?? settings
   const set = (change: Partial<Settings>) => save({ ...now, ...change })

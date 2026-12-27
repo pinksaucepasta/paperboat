@@ -5,13 +5,7 @@ import { ErrorBlock } from "@/components/error-block"
 import { ListPager } from "@/components/list-pager"
 import { pageSize, type CursorList } from "@/lib/paging"
 
-type Page = {
-  next_after?: string
-  next_cursor?: string
-  total?: number
-  total_capped?: boolean
-  pagination?: { total: number }
-}
+type Page = { next_cursor?: string; total?: number; total_capped?: boolean; pagination?: { total: number } }
 
 /** The shared Table over one of the panel's server-paged lists: loading, an error with Retry, empty, and its pages. */
 export function CursorTable<P extends Page, R>({

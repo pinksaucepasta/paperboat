@@ -25,7 +25,7 @@ export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
       what="their nodes"
       list={list}
       rows={(d) =>
-        [...Map.groupBy(d.installations, (i) => i.endpoint_host || i.installation_id).values()].map(([first]) => first)
+        [...Map.groupBy(d.items, (i) => i.endpoint_host || i.installation_id).values()].map(([first]) => first)
       }
       rowKey={(i) => i.installation_id}
       empty="They run no nodes of their own."

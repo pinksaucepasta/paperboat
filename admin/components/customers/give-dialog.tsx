@@ -44,7 +44,7 @@ export function GiveDialog({
   const [amount, setAmount] = useState("")
   const [until, setUntil] = useState("")
   const now = useNow()
-  const products = useAllPages<Product>("/v1/admin/billing/products", "products")
+  const products = useAllPages<Product>("/v1/admin/billing/products")
   const plans = (products.data ?? []).filter((p) => p.active && p.catalog_type === `${scope}_subscription`)
   const plan = product || (plans[0]?.code ?? "")
   const ends = futureTime(until, now)

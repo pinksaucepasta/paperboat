@@ -179,7 +179,7 @@ function PlanName({ plan }: { plan: Plan }) {
 
 /** What we sell and what is included. */
 export function Plans() {
-  const products = useAllPages<Product>("/v1/admin/billing/products", "products")
+  const products = useAllPages<Product>("/v1/admin/billing/products")
   const plans = useApiQuery<Data<"/v1/admin/plans">>(["plans"], "/v1/admin/plans")
   const failed = [products, plans].find((q) => q.isError && !q.data)
   if (failed?.error) return <ErrorBlock what="the plans" error={failed.error} retry={() => failed.refetch()} />

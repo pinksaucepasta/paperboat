@@ -25,7 +25,7 @@ export function BlockAddressDialog({
     ["blocks-of", address],
     `/v1/admin/blocks?state=ended&q=${encodeURIComponent(address)}`,
   )
-  const revision = before.data?.blocks.find((b) => b.kind === "address" && b.value === address)?.revision ?? 1
+  const revision = before.data?.items.find((b) => b.kind === "address" && b.value === address)?.revision ?? 1
   return (
     <ActionDialog
       {...control}

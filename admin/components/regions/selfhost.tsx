@@ -2,13 +2,14 @@
 
 import { useQueryClient } from "@tanstack/react-query"
 import { act, useApiQuery, useCan, type Schemas } from "@/lib/api"
+import { useAllPages } from "@/lib/paging"
 import { settling, type Role, type Selfhost, type Server } from "@/lib/selfhost"
 
 export const serverPath = (serverId: string) => `/v1/admin/selfhost/servers/${encodeURIComponent(serverId)}`
 
 /** Every node for everyone that was added with its install command, of every region. */
 export const useSelfhostServers = () =>
-  useApiQuery<Schemas["SelfhostServer"][]>(["selfhost", "servers"], "/v1/admin/selfhost/servers", (servers) =>
+  useAllPages<Schemas["SelfhostServer"]>("/v1/admin/selfhost/servers", (servers) =>
     servers?.some(settling) ? 3000 : 10_000,
   )
 

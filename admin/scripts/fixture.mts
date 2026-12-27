@@ -1021,27 +1021,24 @@ type Answer = { status: number; code: string; message: string }
 const refuse = (status: number, code: string, message: string): Answer => ({ status, code, message })
 const missing = refuse(404, "not_found", "The requested resource was not found.")
 
-/** A page of a list as the server cuts it: `limit` and the id after which it goes on. */
-function paged<K extends string, T>(
-  key: K,
+/** A page of a list as the server cuts it: `limit` and the id its cursor names, after which it goes on. */
+function paged<T>(
   items: T[],
   url: URL,
   id: (item: T) => string,
-  cursor = "after",
-): Record<K, T[]> & { total: number; next_after?: string; next?: string; next_cursor?: string } {
-  const after = url.searchParams.get(cursor)
+): { items: T[]; total: number; next_cursor?: string } {
+  const after = url.searchParams.get("cursor")
   const limit = Number(url.searchParams.get("limit") ?? 50)
   const from = after ? items.findIndex((item) => id(item) === after) + 1 : 0
   const rows = items.slice(from, from + limit)
-  const next =
-    from + limit < items.length ? { next_after: id(rows[rows.length - 1]), next_cursor: id(rows[rows.length - 1]) } : {}
-  return { [key]: rows, total: items.length, ...next } as Record<K, T[]> & { total: number }
+  const next = from + limit < items.length ? { next_cursor: id(rows[rows.length - 1]) } : {}
+  return { items: rows, total: items.length, ...next }
 }
 const matches = (q: string | null, ...fields: string[]) =>
   !q || fields.some((f) => f.toLowerCase().includes(q.toLowerCase()))
 
 const installationsPage = (rows: S["SelfhostInstallation"][]) => ({
-  installations: rows,
+  items: rows,
   pagination: { limit: 200, offset: 0, total: rows.length, next_offset: null },
   counts: { ready: rows.length, enrolled: rows.length, pending: 0 },
 })
@@ -1065,7 +1062,6 @@ function read(w: World, url: URL, session: string): unknown {
     case "accounts": {
       if (!id)
         return paged(
-          "accounts",
           w.users.filter(
             (u) =>
               matches(q("q"), u.display_name, u.primary_email) &&
@@ -1083,7 +1079,6 @@ function read(w: World, url: URL, session: string): unknown {
       if (sub === "servers") return installationsPage(customerServers())
       if (sub === "sessions")
         return paged(
-          "sessions",
           [
             {
               id: "s1",
@@ -1138,7 +1133,6 @@ function read(w: World, url: URL, session: string): unknown {
     case "teams": {
       if (!id)
         return paged(
-          "teams",
           w.teams.filter(
             (t) =>
               matches(q("q"), t.name, t.owner.email, t.owner.name) &&
@@ -1152,7 +1146,6 @@ function read(w: World, url: URL, session: string): unknown {
       if (sub === "servers") return installationsPage(customerServers())
       if (sub === "members")
         return paged(
-          "members",
           Array.from({ length: found.members }, (_, i): S["OperatorTeamMember"] => ({
             ...person(i),
             role: i === 1 ? "owner" : i % 4 ? "member" : "admin",
@@ -1194,7 +1187,7 @@ function read(w: World, url: URL, session: string): unknown {
         )
         // A person's own machines are as many as the list of people says.
         const own = w.users.find((u) => u.id === q("account"))
-        return paged("machines", own ? rows.slice(0, own.machines) : rows, url, (m) => m.id)
+        return paged(own ? rows.slice(0, own.machines) : rows, url, (m) => m.id)
       }
       const found = w.machines.find((m) => m.id === id)
       return found
@@ -1210,10 +1203,9 @@ function read(w: World, url: URL, session: string): unknown {
         : missing
     }
     case "tunnels":
-      return paged("tunnels", w.tunnels, url, (t) => t.id)
+      return paged(w.tunnels, url, (t) => t.id)
     case "abuse-reports":
       return paged(
-        "reports",
         w.reports.filter(
           (r) =>
             matches(q("hostname"), r.hostname) &&
@@ -1222,11 +1214,9 @@ function read(w: World, url: URL, session: string): unknown {
         ),
         url,
         (r) => r.id,
-        "cursor",
       )
     case "blocks":
       return paged(
-        "blocks",
         w.blocks.filter((b) => matches(q("q"), b.value) && b.running === (q("state") !== "ended")),
         url,
         (b) => b.id,
@@ -1271,10 +1261,9 @@ function read(w: World, url: URL, session: string): unknown {
         })),
       } satisfies S["OperatorCapacityPage"]
     case "regions":
-      return paged("items", w.regions, url, (r) => r.id)
+      return paged(w.regions, url, (r) => r.id)
     case "nodes":
       return paged(
-        "items",
         w.nodes.filter((n) => !q("region") || n.region_id === q("region")),
         url,
         (n) => n.id,
@@ -1282,7 +1271,7 @@ function read(w: World, url: URL, session: string): unknown {
     case "private-domains":
       return { items: w.privateDomains }
     case "server-nodes":
-      return paged("nodes", w.mainServers, url, (n) => n.id)
+      return paged(w.mainServers, url, (n) => n.id)
     case "problems":
       return { checked_at: ago(30_000), mail: true, open: [], fixed: [] }
     case "main-servers": {
@@ -1306,7 +1295,7 @@ function read(w: World, url: URL, session: string): unknown {
     case "selfhost":
       if (id === "ports") return portRules(true, true, []).map(({ state: _, ...rule }) => rule)
       if (id === "joins") return w.join ?? refuse(404, "join_not_found", "Join not found.")
-      return w.servers
+      return { items: w.servers, total: w.servers.length, pagination: { total: w.servers.length, next_offset: null } }
     case "fleet": {
       const rows = versionsRows(w)
       const machines = rows.reduce((n, r) => n + r.machines, 0)
@@ -1363,7 +1352,7 @@ function read(w: World, url: URL, session: string): unknown {
       } satisfies S["AdminClientUpdatePolicy"]
     case "release-authority": {
       if (id === "requests")
-        return { requests: w.requests, pagination: { total: w.requests.length, next_offset: null } }
+        return { items: w.requests, pagination: { total: w.requests.length, next_offset: null } }
       const bundles =
         w.size === "none"
           ? []
@@ -1378,12 +1367,12 @@ function read(w: World, url: URL, session: string): unknown {
               rollout_percentage: 50,
               imported_at: ago(3 * day),
             }))
-      return { bundles, pagination: { total: bundles.length, next_offset: null } }
+      return { items: bundles, pagination: { total: bundles.length, next_offset: null } }
     }
     case "announcements":
-      return paged("announcements", w.announcements, url, (a) => a.id)
+      return paged(w.announcements, url, (a) => a.id)
     case "notices":
-      return paged("notices", w.mails, url, (m) => m.id ?? "")
+      return paged(w.mails, url, (m) => m.id ?? "")
     case "analytics": {
       const n = Number(q("days") ?? 30)
       const scale = w.size === "none" ? 0 : 1
@@ -1469,7 +1458,6 @@ function read(w: World, url: URL, session: string): unknown {
     }
     case "audit":
       return paged(
-        "events",
         w.events.filter(
           (e) =>
             matches(q("about"), e.target.name ?? "", e.target.id, e.action, e.request_id ?? "") &&
@@ -1486,7 +1474,6 @@ function read(w: World, url: URL, session: string): unknown {
     case "operators":
       if (sub === "sessions")
         return paged(
-          "sessions",
           [
             {
               id: "a".repeat(64),
@@ -1504,7 +1491,7 @@ function read(w: World, url: URL, session: string): unknown {
           url,
           (s) => s.id,
         )
-      return paged("operators", w.operators, url, (o) => o.id)
+      return paged(w.operators, url, (o) => o.id)
     case "plans": {
       const now = w.plans.find((x) => x.plan === id)?.limits
       if (sub !== "above" || !now) return { plans: w.plans }
@@ -1519,7 +1506,7 @@ function read(w: World, url: URL, session: string): unknown {
       }
     }
     case "billing": {
-      if (id === "products") return paged("products", w.products, url, (x) => x.code)
+      if (id === "products") return paged(w.products, url, (x) => x.code)
       if (id === "workspace-operations") {
         const all: S["OperatorBillingOperation"][] = w.stuck
           ? [
@@ -1535,7 +1522,6 @@ function read(w: World, url: URL, session: string): unknown {
             ]
           : []
         return paged(
-          "operations",
           all.filter((o) => !q("workspace") || o.workspace_id === q("workspace")),
           url,
           (o) => o.id,
@@ -1622,7 +1608,6 @@ function read(w: World, url: URL, session: string): unknown {
         return issue === "9199" ? down : trackerDetail(issue)
       }
       return paged(
-        "issues",
         Array.from({ length: w.size === "none" ? 0 : 7 }, (_, i): S["SentryIssue"] => ({
           project: pick(["paperboat-server", "paperboat-native", "paperboat-console"], i),
           id: String(9100 + i),
@@ -1682,7 +1667,6 @@ function read(w: World, url: URL, session: string): unknown {
                 r.request === shown.find((x) => x.support_reference === q("related"))?.request)),
         )
         return paged(
-          "references",
           rows.map((r) => ({ ...r, request: undefined })),
           url,
           (r) => r.support_reference,
@@ -1763,14 +1747,12 @@ function read(w: World, url: URL, session: string): unknown {
       } satisfies S["OperatorStatus"]
     case "transactional-mails":
       return paged(
-        "mails",
         w.stuck ? [{ id: "mail_1", attempts: 5, first_attempt_at: ago(5 * hour), created_at: ago(5 * hour) }] : [],
         url,
         (m) => m.id,
       )
     case "control-operations":
       return paged(
-        "operations",
         w.stuck
           ? [
               {

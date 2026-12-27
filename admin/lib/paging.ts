@@ -2,18 +2,12 @@
 
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
+import { allItems } from "@/lib/all-items"
 import { api, useApiQuery, type ApiError } from "@/lib/api"
 
 export const pageSize = 50
 
-type Page = {
-  total?: number
-  total_capped?: boolean
-  next_after?: string
-  next_cursor?: string
-  next?: string
-  pagination?: { total: number; next_offset: number | null; next_cursor?: string }
-}
+type Page = { next_cursor?: string }
 
 export type CursorList<T> = UseQueryResult<T, ApiError> & { page: number; hasNext: boolean; go: (page: number) => void }
 
@@ -25,20 +19,17 @@ export type CursorList<T> = UseQueryResult<T, ApiError> & { page: number; hasNex
 export function useCursorList<T extends Page>(
   path: string | null,
   filters: Record<string, string> = {},
-  {
-    cursor = "after",
-    refetchMs,
-  }: { cursor?: "after" | "cursor"; refetchMs?: number | ((data: T | undefined) => number) } = {},
+  { refetchMs }: { refetchMs?: number | ((data: T | undefined) => number) } = {},
 ): CursorList<T> {
   const cursors = (useSearchParams().get("after") ?? "").split(",").filter(Boolean)
   const page = cursors.length + 1
   const params = new URLSearchParams(Object.entries(filters).filter(([, value]) => value))
   params.set("limit", String(pageSize))
-  if (page > 1) params.set(cursor, cursors[page - 2])
+  if (page > 1) params.set("cursor", cursors[page - 2])
   const query = params.toString()
   const result = useApiQuery<T>(["list", path, query], path && `${path}?${query}`, refetchMs)
   const data = result.data
-  const next = data?.next_after ?? data?.next_cursor ?? data?.next ?? data?.pagination?.next_cursor
+  const next = data?.next_cursor
   return {
     ...result,
     page,
@@ -54,33 +45,13 @@ export function useCursorList<T extends Page>(
   }
 }
 
-type AnyPage = { next_after?: string; next?: string } & Record<string, unknown>
-
-/**
- * Every item of a small list we write ourselves (regions, plans): follows the cursors page by page.
- * shortcut: stops after 1000 items; a list that grows past that needs a search on the server.
- */
-export function useAllPages<T>(
-  path: string | null,
-  key: string,
-  refetchMs?: number | ((items: T[] | undefined) => number),
-) {
+/** Every item of a list shown or chosen from whole (regions, plans): read page by page to the last. */
+export function useAllPages<T>(path: string | null, refetchMs?: number | ((items: T[] | undefined) => number)) {
   return useQuery<T[], ApiError>({
     queryKey: ["all", path],
     enabled: path !== null,
     refetchInterval: typeof refetchMs === "function" ? (query) => refetchMs(query.state.data) : refetchMs,
-    queryFn: async ({ signal }) => {
-      const items: T[] = []
-      let after = ""
-      do {
-        const page: AnyPage = await api(
-          `${path}${path!.includes("?") ? "&" : "?"}limit=100${after && `&after=${encodeURIComponent(after)}`}`,
-          signal,
-        )
-        items.push(...(page[key] as T[]))
-        after = page.next_after ?? page.next ?? ""
-      } while (after && items.length < 1000)
-      return items
-    },
+    queryFn: ({ signal }) =>
+      allItems<T>((at) => api(`${path}${path!.includes("?") ? "&" : "?"}${new URLSearchParams(at)}`, signal)),
   })
 }

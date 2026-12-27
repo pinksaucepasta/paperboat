@@ -138,7 +138,7 @@ export function Reports() {
       <CursorTable
         what="the reports"
         list={list}
-        rows={(d) => d.reports}
+        rows={(d) => d.items}
         rowKey={(r) => r.id}
         empty={hostname || reason ? "No reports match." : status === "open" ? "No open reports." : "No reports."}
         actions={actionsFor}

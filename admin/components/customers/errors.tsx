@@ -74,7 +74,7 @@ export function ErrorsList({
     <CursorTable
       what="the errors"
       list={list}
-      rows={(d) => d.references}
+      rows={(d) => d.items}
       rowKey={(r) => r.support_reference}
       empty={
         q

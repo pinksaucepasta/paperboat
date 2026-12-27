@@ -87,7 +87,7 @@ function TrackerIssues() {
     <CursorTable
       what="the error tracker’s issues"
       list={list}
-      rows={(d) => d.issues}
+      rows={(d) => d.items}
       rowKey={(i: Issue) => `${i.project}/${i.id}`}
       empty="No errors."
       columns={[

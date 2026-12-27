@@ -1,12 +1,13 @@
 "use client"
 
+import { useAllPages } from "@/lib/paging"
 import { useState } from "react"
 import { toast } from "sonner"
 import { ActionDialog } from "@/components/action-dialog"
 import { ChoiceField, TextField } from "@/components/fields"
 import { teamName } from "@/components/links"
 import type { DialogControl } from "@/components/row-menu"
-import { operatorAction, useApiQuery, type Data } from "@/lib/api"
+import { operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
 
 // Only on a server with its own accounts: inviting a person, a link for a forgotten password, and a team made for someone.
 
@@ -24,8 +25,7 @@ const mailed = (link: Link) => {
 export function InvitePerson(control: DialogControl) {
   const [email, setEmail] = useState("")
   const [team, setTeam] = useState(none)
-  const teams =
-    useApiQuery<Data<"/v1/admin/teams">>(["teams", "for-invite"], "/v1/admin/teams?state=active").data?.teams ?? []
+  const teams = useAllPages<Schemas["OperatorTeam"]>("/v1/admin/teams?state=active").data ?? []
   const to = email.trim()
   return (
     <ActionDialog<Link>
@@ -96,7 +96,7 @@ export function NewTeam(control: DialogControl) {
     ["accounts", "owner", owner],
     isEmail(owner) ? `/v1/admin/accounts?q=${encodeURIComponent(owner)}` : null,
   )
-  const account = found.data?.accounts.find(
+  const account = found.data?.items.find(
     (each) => each.primary_email.toLowerCase() === owner && each.status === "active",
   )
   const unknown = isEmail(owner) && found.data !== undefined && !account

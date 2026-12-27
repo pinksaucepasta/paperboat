@@ -113,7 +113,7 @@ export function AuditList({ filters, empty = "Nothing yet." }: { filters: Record
       <CursorTable
         what="the audit log"
         list={list}
-        rows={(d) => d.events}
+        rows={(d) => d.items}
         rowKey={(e) => e.id}
         empty={empty}
         columns={[

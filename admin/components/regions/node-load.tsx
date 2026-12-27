@@ -1,5 +1,6 @@
 "use client"
 
+import { allItems } from "@/lib/all-items"
 import { WarningIcon, WarningOctagonIcon } from "@phosphor-icons/react"
 import { useQuery } from "@tanstack/react-query"
 import { ErrorBlock } from "@/components/error-block"
@@ -23,16 +24,13 @@ function useCapacity(enabled: boolean) {
     enabled,
     refetchInterval: 30_000,
     queryFn: async ({ signal }) => {
-      const all = await api<Capacity>("/v1/admin/infrastructure/capacity?limit=100", signal)
-      for (let after = all.next_after; after && all.items.length < 1000;) {
-        const page = await api<Capacity>(
-          `/v1/admin/infrastructure/capacity?limit=100&after=${encodeURIComponent(after)}`,
-          signal,
-        )
-        all.items.push(...page.items)
-        after = page.next_after
-      }
-      return all
+      let first: Capacity | undefined
+      const items = await allItems<Capacity["items"][number]>(async (at) => {
+        const page = await api<Capacity>(`/v1/admin/infrastructure/capacity?${new URLSearchParams(at)}`, signal)
+        first ??= page
+        return page
+      })
+      return { ...first!, items }
     },
   })
 }

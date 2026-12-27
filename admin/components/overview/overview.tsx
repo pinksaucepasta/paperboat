@@ -128,7 +128,7 @@ function Service() {
 
 /** One row per region with its nodes and machines; hidden when there is none. */
 function Regions() {
-  const regions = useAllPages<Schemas["OperatorRegion"]>("/v1/admin/regions", "items", 60_000)
+  const regions = useAllPages<Schemas["OperatorRegion"]>("/v1/admin/regions", 60_000)
   if (regions.isError && !regions.data)
     return <ErrorBlock what="the regions" error={regions.error} retry={() => regions.refetch()} />
   if (!regions.data || regions.data.length === 0) return null
