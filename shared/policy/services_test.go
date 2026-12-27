@@ -377,8 +377,9 @@ func TestAddressRulesDecide(t *testing.T) {
 	if who := c.WhoCan(service("sv-lan"), ActionPrivateAccess); len(who) != 2 || who[0].Target != "service:web1/lan/192.168.31.50" || who[1].Target != "service:web1/lan" {
 		t.Errorf("who can: %+v", who)
 	}
-	if seen := c.SeenBy("bo"); len(seen.x.inv.Services) != 1 || seen.x.inv.Services[0].ID != "sv-lan" {
-		t.Errorf("seen: %+v", seen.x.inv.Services)
+	// bo published nas; of web1 the network is known, not the Device in it.
+	if seen := c.SeenBy("bo").x.inv.Services; len(seen) != 2 || seen[0].ID != "sv-nas" || seen[1].ID != "sv-lan" {
+		t.Errorf("seen: %+v", seen)
 	}
 }
 
