@@ -33,10 +33,13 @@ type Read struct {
 	terms     [][]int32          // a chunk holding a match has one of each group
 }
 
-// InWorkspace limits r to one workspace key (team:<id>, personal:<account>).
+// InWorkspace limits r to what the people of one workspace key (team:<id>, personal:<account>) may see: its events,
+// without those of what only Paperboat's own staff do.
 func (r *Read) InWorkspace(key string) {
 	r.workspace = &key
 	r.where = append(r.where, `activity_workspace_id=`+r.arg(key))
+	staff := TypesIn(Operators)
+	r.Filter(`event_type<>ALL(?::text[])`, staff, func(e *Head) bool { return !slices.Contains(staff, e.EventType) })
 }
 
 // Own limits a read to what one person did, and to what happened on machines of theirs since each is theirs.

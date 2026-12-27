@@ -135,6 +135,11 @@ func WriteTunnelTx(ctx context.Context, q *dbsqlc.Queries, event dbsqlc.InsertTu
 	actor, token := through(ctx, ActorType(event.ActorType))
 	client := ClientFrom(ctx)
 	event.ActorType, event.ActorTokenID = string(actor), token
+	if testing.Testing() {
+		if err := reachesALog(event.EventType, event.ResourceType, actor); err != nil {
+			return err
+		}
+	}
 	event.ClientIp, event.UserAgent = truncate(client.IP, 64), truncate(client.UserAgent, 256)
 	_, err := q.InsertTunnelAuditEvent(ctx, event)
 	return err
@@ -180,8 +185,13 @@ func (t sqlTx) Exec(ctx context.Context, query string, args ...any) (pgconn.Comm
 
 func write(ctx context.Context, q *dbsqlc.Queries, event Event) error {
 	// Every test that writes an event checks it against the catalog, so a new type cannot ship without its area.
-	if testing.Testing() && !Known(event.EventType) {
-		return fmt.Errorf("audit event type %q is not in the catalog (server/internal/audit/catalog.go)", event.EventType)
+	if testing.Testing() {
+		if !Known(event.EventType) {
+			return fmt.Errorf("audit event type %q is not in the catalog (server/internal/audit/catalog.go)", event.EventType)
+		}
+		if err := reachesALog(event.EventType, event.ResourceType, event.ActorType); err != nil {
+			return err
+		}
 	}
 	if event.ID == "" {
 		event.ID = newID("event")
