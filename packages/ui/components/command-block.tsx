@@ -3,6 +3,10 @@
 import { CopyIcons, useCopy } from "@/components/copy-button"
 import { cn } from "@/lib/utils"
 
+/** A value that never wraps: one line that scrolls sideways, and the fade it goes out under at the right edge. */
+export const scrollLine = "no-scrollbar min-w-0 flex-1 overflow-x-auto whitespace-pre"
+export const lineFade = "rounded-r-lg bg-linear-to-l from-muted from-60% to-transparent pl-8"
+
 /**
  * The command is the click target: clicking anywhere on it copies it. A command never wraps: it
  * stays one line (one per command when there are several) and scrolls sideways under the copy
@@ -28,12 +32,12 @@ export function CommandBlock({
     >
       <code
         className={cn(
-          "no-scrollbar min-w-0 flex-1 py-3 pr-12 pl-3.5 font-mono text-xs leading-relaxed",
+          "py-3 pr-12 pl-3.5 font-mono text-xs leading-relaxed",
           wrap === "words"
-            ? "break-words whitespace-pre-wrap"
+            ? "min-w-0 flex-1 break-words whitespace-pre-wrap"
             : wrap
-              ? "break-all whitespace-normal"
-              : "overflow-x-auto whitespace-pre",
+              ? "min-w-0 flex-1 break-all whitespace-normal"
+              : scrollLine,
         )}
       >
         {wrap === "words"
@@ -50,7 +54,7 @@ export function CommandBlock({
           // The command's own type and padding: the icon sits on the middle of its first line, one or several.
           "pointer-events-none absolute inset-y-0 right-0 flex items-start py-3 pr-3 text-xs leading-relaxed",
           // A line that scrolls sideways fades out under the button; wrapped text ends before it.
-          !wrap && "rounded-r-lg bg-linear-to-l from-muted from-60% to-transparent pl-8 group-hover/copy:from-accent",
+          !wrap && cn(lineFade, "group-hover/copy:from-accent"),
         )}
       >
         <button
