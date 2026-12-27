@@ -32,6 +32,28 @@ abstract final class Motion {
       reduced(context) ? Duration.zero : duration;
 }
 
+/// [AnimatedSize] that is left out while animations are off: with a zero duration it throws when its child changes
+/// size.
+class MotionSize extends StatelessWidget {
+  const MotionSize({
+    super.key,
+    this.alignment = Alignment.center,
+    required this.child,
+  });
+
+  final AlignmentGeometry alignment;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Motion.reduced(context)
+      ? child
+      : AnimatedSize(
+          duration: Motion.short4,
+          alignment: alignment,
+          child: child,
+        );
+}
+
 /// Best-effort haptics behind the Settings switch (UX reference §3 map).
 /// Never awaited on the UI path.
 class Haptics {
