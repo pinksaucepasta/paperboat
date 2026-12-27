@@ -157,6 +157,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/trustedkeys
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/udpsocket
 github.com/pinksaucepasta/paperboat/cli/internal/preferences
+github.com/pinksaucepasta/paperboat/cli/internal/privatedomain
 github.com/pinksaucepasta/paperboat/cli/internal/privatetunnelproxy
 github.com/pinksaucepasta/paperboat/cli/internal/procdiag
 github.com/pinksaucepasta/paperboat/cli/internal/processlaunch

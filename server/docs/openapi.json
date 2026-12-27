@@ -5121,7 +5121,7 @@
               "id",
               "port"
             ],
-            "description": "Makes the tunnel open a published service of this machine: an app, or one port of a device. The origins then give only a scheme. It needs the right to manage tunnels on the machine and your own access to the service on that port (service_not_available otherwise). The tunnel follows the service to a new address, and stops serving while the service is gone or closed to its owner. Without access_mode it starts private. Not for a temporary tunnel.",
+            "description": "Makes the tunnel open a published service of this machine: an app, or one port of a device. The origins then give only a scheme. It needs the right to manage tunnels on the machine and your own access to the service on that port (service_not_published otherwise). The tunnel follows the service to a new address, and stops serving while the service is gone or closed to its owner. Without access_mode it starts private. Not for a temporary tunnel.",
             "properties": {
               "id": {
                 "type": "string",

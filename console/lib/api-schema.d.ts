@@ -12680,7 +12680,8 @@ export interface components {
         TunnelOriginRequest: {
             /** @enum {string} */
             scheme: "http" | "https" | "h2c" | "unix" | "tcp" | "udp";
-            address: string;
+            /** @description host:port on the machine itself, or a socket path. Left out or empty with service, whose address the server knows; required otherwise. */
+            address?: string;
             /** @default true */
             preserve_host: boolean;
             host_override?: string | null;
@@ -12703,6 +12704,11 @@ export interface components {
             region?: string;
             /** @description The label the tunnel's address starts with. Left out, it is random. Refused with subdomain_taken, subdomain_reserved or invalid_subdomain, and with address_not_available for a tcp or udp origin, whose address is its region's name and its port, and where the workspace serves tunnels on its own edges. */
             subdomain?: string;
+            /** @description Makes the tunnel open a published service of this machine: an app, or one port of a device. The origins then give only a scheme. It needs the right to manage tunnels on the machine and your own access to the service on that port (service_not_published otherwise). The tunnel follows the service to a new address, and stops serving while the service is gone or closed to its owner. Without access_mode it starts private. Not for a temporary tunnel. */
+            service?: {
+                id: string;
+                port: number;
+            };
             /** @description Only with a tcp origin and public access: the tunnel serves this udp origin too, as a second route at the same address and public port number. Both are created, or neither. */
             udp_origin?: components["schemas"]["TunnelOriginRequest"];
             /** @description Custom hostnames of a temporary tunnel. A lasting one gets them with POST /v1/tunnels/{tunnel_id}/domains. */

@@ -93,6 +93,10 @@ Global options (--config, --json, --no-customization, --server, --workspace) app
 	origin URL: http, https, h2c, tcp, udp or unix (instead of --port)
 
 .PP
+\fB--service\fP=""
+	an app or device this machine publishes, instead of a local port: name, name:port, or tcp://name:port; private unless you say otherwise
+
+.PP
 \fB--subdomain\fP=""
 	web apps: the name the address starts with, instead of a random one
 
@@ -126,6 +130,7 @@ Global options (--config, --json, --no-customization, --server, --workspace) app
   pb tunnel create shop 3000 --subdomain my-shop
   pb tunnel create minecraft --tcp 25565 --udp 25565
   pb tunnel create db --tcp 5432 --private
+  pb tunnel create nas --service nas:8443
 .EE
 
 

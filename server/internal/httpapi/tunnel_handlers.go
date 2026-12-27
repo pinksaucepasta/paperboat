@@ -626,7 +626,7 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrTargetBlocked, tunnelv1.ErrTargetElsewhere):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrServiceUnavailable):
-		writeTunnelAPIError(w, r, http.StatusConflict, "service_not_available", err.Error(), "unchanged", false, "fix_request", err)
+		writeTunnelAPIError(w, r, http.StatusConflict, "service_not_published", err.Error(), "unchanged", false, "fix_request", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrServiceTCPOnly):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrRegionChoice):

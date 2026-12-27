@@ -580,7 +580,7 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrTargetBlocked, tunnelv1.ErrTargetElsewhere):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrServiceUnavailable):
-		status, code, message, outcome, retryable, action = http.StatusConflict, "service_not_available", err.Error(), "unchanged", false, "fix_request"
+		status, code, message, outcome, retryable, action = http.StatusConflict, "service_not_published", err.Error(), "unchanged", false, "fix_request"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrForeignHostname):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "hostname_not_available", err.Error(), "unchanged", false, "fix_request"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrPathPrefix):

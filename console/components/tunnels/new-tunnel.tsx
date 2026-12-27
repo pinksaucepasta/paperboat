@@ -17,6 +17,8 @@ import {
   type Tunnel,
 } from "@/lib/tunnels"
 import { queryKeys } from "@/lib/query-keys"
+import { webScheme } from "@/lib/service-commands"
+import type { Service as PublishedService } from "@/lib/services"
 import { useTrack } from "@/lib/analytics"
 import { useNow } from "@/lib/use-now"
 import { alsoAt, LinkSettings, madeUpName, useLinkSettings } from "@/components/tunnels/link-settings"
@@ -53,12 +55,20 @@ async function createNamed(input: Parameters<typeof createTunnel>[0]) {
 /**
  * The one way to share something running on a machine: type its port, and the dialog follows it until its address
  * answers, then hands you the address. The machine creates the tunnel itself (the control plane accepts only its
- * signed request), and an address on your domain is added to it.
+ * signed request), and an address on your domain is added to it. With `published` it shares that app or device of `machine`.
  */
-export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClose: () => void }) {
+export function NewTunnelDialog({
+  machine,
+  published,
+  onClose,
+}: {
+  machine?: Machine
+  published?: PublishedService
+  onClose: () => void
+}) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
-  const settings = useLinkSettings(machine)
+  const settings = useLinkSettings(machine, published)
   const { temporary, target, port, service, access, hours, subdomain, hostname } = settings
 
   // The plan has no public ports at all, and none of what a tunnel asks is needed.
@@ -70,9 +80,10 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
       if (temporary) return { temporary: await createTemporary({ ...wanted, hostname }) }
       const tunnel = await createNamed({
         ...wanted,
-        name: madeUpName(target!.alias, port.value, subdomain || hostname),
+        name: madeUpName(published?.name ?? target!.alias, port.value, subdomain || hostname),
         subdomain,
-        scheme: service === "web" ? "http" : service === "both" ? "tcp" : service,
+        service: published?.id,
+        scheme: service === "web" ? (published ? webScheme(port.value) : "http") : service === "both" ? "tcp" : service,
         region: settings.region.chosen,
         alsoUdp: service === "both",
         acknowledge: sent.acknowledge,
@@ -97,7 +108,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
   const origin = `${service}:${port.value}`
   // The yes is for the service the warning was about, not for one typed since.
   const confirming = needsConfirmation(create.error) && create.variables?.origin === origin
-  const machineName = target?.alias ?? "the machine"
+  const machineName = published?.name ?? target?.alias ?? "the machine"
   const note = hostname ? alsoAt(hostname) : undefined
 
   return (
@@ -109,7 +120,9 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
         {none ? (
           <>
             <ServiceChoice value={service} onChange={settings.setWeb} privately />
-            <PrivatePort machine={target} setMachine={settings.setMachine} mine={settings.mine} port={port} />
+            {!published && (
+              <PrivatePort machine={target} setMachine={settings.setMachine} mine={settings.mine} port={port} />
+            )}
             <DialogFooter>
               <Button variant="secondary" size="lg" onClick={onClose}>
                 Done

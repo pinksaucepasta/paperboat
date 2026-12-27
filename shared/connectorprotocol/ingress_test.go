@@ -105,6 +105,15 @@ func TestIngressStrictWireAndTCPBinding(t *testing.T) {
 	if d.Validate(now) == nil {
 		t.Fatal("nonloopback target accepted")
 	}
+	for address, want := range map[string]bool{"192.168.31.20:22": true, "nas.example.test:22": true, "169.254.169.254:80": false, "nas:22": false, "[fe80::1%eth0]:22": false} {
+		d.Binding.OriginAddress, d.Binding.ServiceID = address, "pn_nas"
+		if got := d.Validate(now) == nil; got != want {
+			t.Errorf("service at %s: %v, want %v", address, got, want)
+		}
+		if d.Binding.ServiceID = ""; d.Validate(now) == nil {
+			t.Errorf("typed %s accepted", address)
+		}
+	}
 }
 
 func TestIngressAuthorityAllowsBoundedClockLagWithoutExtendingExpiry(t *testing.T) {

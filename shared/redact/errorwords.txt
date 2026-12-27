@@ -3090,6 +3090,7 @@ host_output_next
 host_output_received
 host_override
 host_path_binding
+host_port
 host_public
 host_read
 host_ready
@@ -4510,6 +4511,7 @@ namespace
 namespaces
 naming
 narrow
+nas
 nat
 nat_mapping_ipv4
 nat_mapping_ipv6
@@ -5772,6 +5774,7 @@ private_tcp_access_heartbeat
 private_tcp_access_request
 private_udp
 privateaccess
+privatedomain
 privateproxyconfig
 privatetunnelproxy
 privileged
@@ -5956,6 +5959,7 @@ published_at
 published_revision
 published_service_id
 publisher
+publishes
 publishing
 pull
 pull-only
@@ -9011,6 +9015,7 @@ workspace_domain_id
 workspace_domain_routing
 workspace_forbidden
 workspace_id
+workspace_names_service
 workspace_policies
 workspace_policy
 workspace_policy_groups

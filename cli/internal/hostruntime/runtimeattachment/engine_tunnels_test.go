@@ -253,7 +253,7 @@ func (f proberFunc) ProbeOrigin(ctx context.Context, route hoststate.TunnelConfi
 }
 
 // A probe never dials another device for a tunnel that cannot serve one.
-func TestEngineTunnelProbesAnotherDeviceOnlyForPrivateTCP(t *testing.T) {
+func TestEngineTunnelProbesAnotherDeviceOnlyForAServiceOrPrivateTCP(t *testing.T) {
 	dialed := false
 	engine := &EngineTunnels{Prober: proberFunc(func(context.Context, hoststate.TunnelConfigRoute) error { dialed = true; return nil })}
 	for _, c := range []struct {
@@ -268,6 +268,13 @@ func TestEngineTunnelProbesAnotherDeviceOnlyForPrivateTCP(t *testing.T) {
 		err := engine.ProbeOrigin(t.Context(), hoststate.TunnelConfigRoute{ID: "route_1", Protocol: c.protocol, OriginScheme: c.scheme, OriginAddress: c.address})
 		if dialed != c.want || errors.Is(err, tunnelmanager.ErrOriginBlocked) == c.want {
 			t.Errorf("%s %s://%s: dialed=%v err=%v", c.protocol, c.scheme, c.address, dialed, err)
+		}
+	}
+	for address, want := range map[string]bool{"192.168.31.20:8000": true, "nas.example.test:443": true, "169.254.169.254:80": false} {
+		dialed = false
+		_ = engine.ProbeOrigin(t.Context(), hoststate.TunnelConfigRoute{ID: "route_1", Protocol: "http", OriginScheme: "http", OriginAddress: address, ServiceID: "pn_nas"})
+		if dialed != want {
+			t.Errorf("a service at %s: dialed=%v", address, dialed)
 		}
 	}
 }

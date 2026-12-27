@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useDeferredValue, useState } from "react"
 import { toast } from "sonner"
-import { clientConfigQuery, meQuery, useApiQuery, useMachine, useWorkspace } from "@/lib/api"
+import { clientConfigQuery, meQuery, useApiQuery, useMachine, useWorkspace, type Machine } from "@/lib/api"
 import { useAddresses, useShownService } from "@/lib/machine-domains"
 import { allowRuleHref } from "@/lib/policy-rule"
 import { connectLines, portEntries, portsText } from "@/lib/service-commands"
@@ -41,6 +41,7 @@ import { ListSkeleton } from "@/components/skeletons"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
 import { Input } from "@/components/input"
+import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { SheetHeader, SheetTitle } from "@/components/sheet"
 import { TextButton } from "@/components/text-button"
 
@@ -151,9 +152,27 @@ export function ServicePanel({
             )}
           </>
         )}
+        {!host && !denied && service.kind !== "subnet" && machine && <TunnelOf service={service} machine={machine} />}
         {!host && !denied && <Access service={service} />}
       </div>
     </>
+  )
+}
+
+/** Its owner can give an app or device an address on the internet, from the machine that publishes it. */
+function TunnelOf({ service, machine }: { service: Service; machine: Machine }) {
+  const me = useApiQuery(meQuery).data
+  const [open, setOpen] = useState(false)
+  if (machine.owner_account !== me?.id) return null
+  return (
+    <PanelSection title="Tunnel">
+      <div>
+        <Button size="lg" onClick={() => setOpen(true)}>
+          Create tunnel
+        </Button>
+      </div>
+      {open && <NewTunnelDialog machine={machine} published={service} onClose={() => setOpen(false)} />}
+    </PanelSection>
   )
 }
 

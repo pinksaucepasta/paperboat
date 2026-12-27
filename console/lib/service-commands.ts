@@ -49,6 +49,9 @@ export function connectLines(address: string, ports: string | undefined): Connec
 /** The canonical list as its entries: single ports and ranges ("22", "8000-8100", "53/udp"). */
 export const portEntries = (ports: string | undefined) => (ports ? ports.split(",") : [])
 
+/** The one TCP port of a list that has no other. */
+export const onlyPort = (ports: string | undefined) => (/^\d+$/.test(ports ?? "") ? ports : undefined)
+
 /** Whether the list has the TCP port. */
 export const hasPort = (ports: string | undefined, port: number) =>
   portEntries(ports).some((range) => {
