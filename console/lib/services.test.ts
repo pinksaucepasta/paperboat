@@ -8,6 +8,7 @@ import {
   canonicalPorts,
   defaultAppName,
   defaultName,
+  deviceExample,
   exitNodeChanged,
   foundSubnets,
   hostName,
@@ -147,6 +148,13 @@ test("listening ports are offered once each, the known apps first, with a name f
 test("a device's TCP ports are offered one by one, long ranges left out", () => {
   expect(singlePorts("22,80-81,8000-8100,53/udp")).toEqual([22, 80, 81])
   expect(singlePorts(undefined)).toEqual([])
+})
+
+test("a network's example address follows the range that is typed", () => {
+  expect(["", "192.168.31", "192.168.31.0/24", "10.0.0.0/16", "10.0.0.4/30", "10.0.0.7/32"].map(deviceExample)).toEqual(
+    ["192.168.1.10", "192.168.1.10", "192.168.31.10", "10.0.0.10", "10.0.0.5", "10.0.0.7"],
+  )
+  expect(deviceExample("fd00:1234:5678::/48")).toBe("fd00-1234-5678-0000-0000-0000-0000-0000")
 })
 
 test("the address is written out for each choice before it is published", () => {

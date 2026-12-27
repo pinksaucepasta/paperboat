@@ -351,6 +351,14 @@ function hostLabels(ip: string): string {
   return groups.map((group) => group.padStart(4, "0")).join("-")
 }
 
+/** What a device of a network is named, made from the range typed so far: the .10 of it, or its first where it is small. */
+export function deviceExample(range: string): string {
+  const [address, bits] = range && !targetProblem("subnet", range) ? range.split("/") : ["192.168.1.0", "24"]
+  if (address.includes(":")) return hostLabels(address)
+  const step = Number(bits) <= 28 ? 10 : Number(bits) < 32 ? 1 : 0
+  return address.replace(/\d+$/, (last) => String(Number(last) + step))
+}
+
 /** The name that opens a host service, or a host of a subnet (`<ip>.<machine>.<domain>`); ssh shows it through sshName. */
 export const hostName = (service: Service, ip = "<ip>") =>
   service.kind === "subnet" ? `${hostLabels(ip)}.${machineDomain(service)}` : service.fqdn

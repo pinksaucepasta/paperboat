@@ -8,6 +8,7 @@ import {
   canonicalPorts,
   defaultAppName,
   defaultName,
+  deviceExample,
   exitNodeChanged,
   neighborPorts,
   publishService,
@@ -24,6 +25,7 @@ import { useMachineDomains } from "@/lib/machine-domains"
 import { useShellState } from "@/lib/use-shell-state"
 import { FieldName } from "@/components/fields"
 import { ErrorMessage } from "@/components/error-reference"
+import { InfoTip } from "@/components/info-tip"
 import { MachinePicker } from "@/components/machine-picker"
 import { DevicePorts, ListeningApps, OnItsNetwork } from "@/components/services/discovery"
 import { RunsOnPicker, type Place } from "@/components/services/runs-on-picker"
@@ -346,7 +348,15 @@ export function PublishDialog({
               )}
               {domain && (
                 <Field className="gap-1.5">
-                  <FieldTitle>Address</FieldTitle>
+                  <FieldTitle>
+                    Address
+                    {lan === "subnet" && (
+                      <InfoTip label="About addresses in a network">
+                        Every device gets an address like this one, for SSH. Open the network after publishing to find
+                        each device’s IP for browsers and other programs.
+                      </InfoTip>
+                    )}
+                  </FieldTitle>
                   {lan === "host" ? (
                     <AddressChoice
                       addressOf={(each) => serviceAddress(name || "<name>", each, machine.alias, domain)}
@@ -359,7 +369,9 @@ export function PublishDialog({
                       onChange={setScope}
                     />
                   ) : (
-                    <span className="truncate text-muted-foreground">One for each device</span>
+                    <span className="truncate text-muted-foreground">
+                      Example <span className="font-mono">{`${deviceExample(target)}.${machine.alias}.${domain}`}</span>
+                    </span>
                   )}
                 </Field>
               )}

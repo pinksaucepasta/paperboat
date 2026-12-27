@@ -264,6 +264,11 @@ try {
   await button(dialog, "Network").click()
   await dialog.getByRole("group", { name: "Networks" }).waitFor()
   log(await seen(dialog.getByText("192.168.1.0/24")), "the scan's networks are offered too")
+  await dialog.getByLabel("Range").fill("192.168.31.0/24")
+  log(
+    await seen(dialog.getByText("192.168.31.10.homelab.boats.example.test")),
+    "a network shows an example address made from its range",
+  )
   await button(dialog, "Device").click()
   await dialog.getByRole("button", { name: /^Office Printer/ }).click()
   await button(dialog, "Publish").click()
