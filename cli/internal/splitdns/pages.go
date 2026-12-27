@@ -84,7 +84,7 @@ var pageTemplates = template.Must(template.New("page").Funcs(template.FuncMap{
 <title>{{.Title}} · Paperboat</title><style>{{css}}</style></head>
 <body><header><div class="bar">{{mark}}<span class="tag">Local access</span></div></header>
 <main><h1>{{.Title}}</h1>
-{{with .Reach}}<div class="status{{if not .OK}} bad{{end}}" role="status"><span class="name">{{if .OK}}{{.Text}}{{else}}Can't reach {{$.Title}} right now<span class="sub">{{.Text}}</span>{{end}}</span>{{if not .OK}}<a class="retry" href="?{{if $.Tab}}tab={{$.Tab}}&{{end}}retry=1">Retry</a>{{end}}</div>{{end}}
+{{with .Reach}}<div class="status{{if not .OK}} bad{{end}}" role="status"><span class="name">{{if .OK}}{{.Text}}{{else}}Can't reach {{$.Title}} right now<span class="sub">{{.Text}}</span>{{end}}</span>{{if not .OK}}<a class="retry" href="?{{if $.Tab}}tab={{$.Tab}}&amp;{{end}}retry=1">Retry</a>{{end}}</div>{{end}}
 {{if .Machine}}<nav class="tabs" aria-label="Views"><a href="?tab=services"{{if eq .Tab "services"}} aria-current="page"{{end}}>Published services</a><a href="?tab=ports"{{if eq .Tab "ports"}} aria-current="page"{{end}}>All ports</a></nav>
 {{if eq .Tab "services"}}{{if .Services}}<ul class="card">{{range .Services}}<li class="row"><span class="name">{{.Name}}<span class="kind">{{.Kind}}</span></span>{{if .URL}}<a class="url" href="{{.URL}}" title="{{.Text}}">{{.Text}}</a>{{else if .Text}}<span class="url copy" title="{{.Text}}">{{.Text}}</span>{{end}}</li>{{end}}</ul>
 {{else}}<div class="empty">No published services.</div>{{end}}
