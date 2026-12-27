@@ -78,7 +78,7 @@ func TestApplyStatus(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			recs := records(tc.apex, tc.targets...)
-			health := applyStatus(tc.row, recs, tc.observed)
+			health := applyStatus(tc.row, recs, tc.observed, nil)
 			var got []string
 			for _, r := range recs {
 				got = append(got, r.Status)
@@ -146,24 +146,15 @@ func TestApplyStatusANAME(t *testing.T) {
 		{[]string{host + " A 192.0.2.1", host + " AAAA 2001:db8::9", "edge.test A 192.0.2.1", "edge.test AAAA (none)"}, RecordWrongAddress},
 		{[]string{host + " A 192.0.2.1", host + " AAAA 2001:db8::9", "edge.test A 192.0.2.1", "edge.test AAAA (unavailable)"}, RecordVerified},
 		{[]string{host + " A (none)", host + " AAAA 2001:db8::1", "edge.test A 192.0.2.1", "edge.test AAAA 2001:db8::1"}, RecordMissing},
+		// An edge of ours that the target no longer names: the provider's ALIAS still has its addresses.
+		{[]string{host + " A 192.0.2.7", host + " AAAA 2001:db8::7", "edge.test A 192.0.2.1", "edge.test AAAA 2001:db8::1"}, RecordVerified},
+		{[]string{host + " A 192.0.2.7", host + " A 203.0.113.9", "edge.test A 192.0.2.1"}, RecordWrongAddress},
 	} {
 		recs := []Record{{Name: host, Type: "ANAME", Value: "edge.test", Purpose: "apex_routing", Required: true}}
-		applyStatus(row, recs, tc.observed)
+		applyStatus(row, recs, tc.observed, []string{"192.0.2.7", "2001:db8::7"})
 		if recs[0].Status != tc.want {
 			t.Fatalf("%v: status %s, want %s", tc.observed, recs[0].Status, tc.want)
 		}
-	}
-}
-
-// The addresses to copy at a provider without ALIAS records are both families, known before anything uses the apex.
-func TestApexAddressesAreBothFamilies(t *testing.T) {
-	recs := []Record{{Name: "example.test", Type: "ANAME", Value: "edge.test", Purpose: "apex_routing"}}
-	lines := observeRouting(context.Background(), func(_ context.Context, name string, qtype uint16) ([]string, error) {
-		return map[uint16][]string{dns.TypeA: {"192.0.2.1"}, dns.TypeAAAA: {"2001:db8::1"}}[qtype], nil
-	}, recs)
-	applyStatus(dbsqlc.WorkspaceDomain{Hostname: "example.test"}, recs, lines)
-	if !reflect.DeepEqual(recs[0].Addresses, []string{"192.0.2.1", "2001:db8::1"}) || recs[0].Status != RecordNotChecked {
-		t.Fatalf("addresses %v status %s from %v", recs[0].Addresses, recs[0].Status, lines)
 	}
 }
 
@@ -189,7 +180,7 @@ func TestRegionRecordsNeverMakeADomainUnhealthy(t *testing.T) {
 		if strings.HasSuffix(answer, "after "+target) {
 			before = []string{region + " CNAME " + target}
 		}
-		if health := applyStatus(row, recs, keepRegions(lines, before, recs)); recs[1].Status != want || health != HealthHealthy {
+		if health := applyStatus(row, recs, keepRegions(lines, before, recs), nil); recs[1].Status != want || health != HealthHealthy {
 			t.Errorf("DNS answers %q: %s with the domain %s, want %s and healthy", answer, recs[1].Status, health, want)
 		}
 	}

@@ -108,10 +108,7 @@ const verification = (status) =>
     status,
     status === "pending" ? [] : ["token.challenge.example.test"],
   )
-const apex = [
-  rec(HOST, "A", A, "apex_routing", "not_checked", []),
-  rec(HOST, "A", B, "apex_routing", "not_checked", []),
-]
+const apex = [rec(HOST, "ANAME", "domains.example.test", "apex_routing", "not_checked", [])]
 const scenarios = {
   healthy: {
     health: "healthy",
@@ -293,8 +290,8 @@ try {
         `${health} ${healthText}`,
       )
       check(
-        `${name}/${s}: the root-domain records are shown as optional`,
-        (await panel.$$("[data-dns-record=apex_routing]")).length === 2 &&
+        `${name}/${s}: the root-domain record is shown as optional`,
+        (await panel.$$("[data-dns-record=apex_routing]")).length === 1 &&
           text.includes(`Optional: only to use ${HOST} itself`),
       )
       const expectPills = {
@@ -304,6 +301,12 @@ try {
         checking: "pending,pending,pending",
       }[s]
       check(`${name}/${s}: each record has its own pill`, pills.join() === expectPills, pills.join())
+      const apexNote = squash(await panel.$eval("[data-dns-apex-note]", (e) => e.innerText))
+      check(
+        `${name}/${s}: the root record says what to do without a CNAME`,
+        apexNote.includes(`use www.${HOST} and forward ${HOST} to it`) && !apexNote.includes(A),
+        apexNote,
+      )
       const labels = { healthy: "Verified", wrong: "Wrong address", missing: "Missing", checking: "Checking" }[s]
       check(`${name}/${s}: the pill says ${labels}`, new RegExp(labels).test(text))
       if (s === "wrong") {
@@ -325,7 +328,7 @@ try {
         check(`${name}/${s}: no problem notes`, notes.length === 0, notes.join(" | "))
       }
       const copies = await panel.$$eval("button[aria-label^='Copy']", (b) => b.length)
-      check(`${name}/${s}: every name and value has a copy button`, copies === 10, `${copies}`)
+      check(`${name}/${s}: every name and value has a copy button`, copies === 8, `${copies}`)
       if (s === "healthy" && name === "desktop") {
         await (await panel.$$("button[aria-label='Copy value']"))[1].click()
         const copied = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "")

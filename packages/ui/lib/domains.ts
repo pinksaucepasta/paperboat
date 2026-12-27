@@ -12,7 +12,6 @@ export type DomainRecord = {
   purpose: string
   record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked"
   observed_values: string[]
-  addresses?: string[]
 }
 
 export type Domain = {

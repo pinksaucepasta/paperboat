@@ -237,11 +237,8 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 			need = "optional: only to serve " + d.Hostname + " itself"
 		}
 		fmt.Fprintf(&b, "  %s\t%s\t%s\t(%s)\n", r.Name, r.Type, r.Value, need)
-		if len(r.Addresses) > 0 {
-			b.WriteString("    Without ALIAS, ANAME or CNAME flattening at your DNS provider, add these instead:\n")
-			for _, address := range r.Addresses {
-				fmt.Fprintf(&b, "    %s\t%s\t%s\n", r.Name, map[bool]string{true: "AAAA", false: "A"}[strings.Contains(address, ":")], address)
-			}
+		if r.Type == "ANAME" {
+			fmt.Fprintf(&b, "    A root domain cannot have a CNAME. Use ALIAS, ANAME or CNAME flattening at your DNS provider. If it has none, move the domain's DNS to one that does, or use www.%s and forward %s to it.\n", r.Name, r.Name)
 		}
 	}
 	if d.Purpose == api.DomainForPrivate {

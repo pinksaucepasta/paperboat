@@ -81,10 +81,12 @@ function problem(record: DomainRecord, all: DomainRecord[]): string | undefined 
   if (record.record_status !== "wrong_address") return undefined
   // Offending values are those DNS returns that none of the expected records for this name has.
   const expected = new Set(
-    all.filter((other) => other.name === record.name).flatMap((other) => [other.value, ...(other.addresses ?? [])]),
+    all.filter((other) => other.name === record.name).map((other) => other.value),
   )
   const stray = record.observed_values.filter((value) => !expected.has(value))
   const values = stray.length ? stray : record.observed_values
+  if (record.type === "ANAME")
+    return `DNS returns ${values.join(", ")} for this name. It needs only the ALIAS, ANAME or flattened CNAME to ${record.value}: remove any A or AAAA record you added there.`
   if (record.purpose === "private_access")
     return `DNS returns ${values.join(", ")} for this name. It needs ${record.value} and nothing else: change it at your DNS provider.`
   return `DNS returns ${values.join(", ")} for this name, which ${values.length === 1 ? "is not one of your region machines" : "are not your region machines"}. Visitors sent there fail: remove ${values.length === 1 ? "it" : "them"} at your DNS provider.`
@@ -127,14 +129,8 @@ function Record({ record, all, useZone }: { record: DomainRecord; all: DomainRec
       </dl>
       {record.type === "ANAME" && (
         <p data-dns-apex-note className="text-sm text-muted-foreground">
-          A root domain cannot have a CNAME. Use your provider&apos;s ALIAS, ANAME or CNAME flattening to {record.value}
-          ; without one, add{" "}
-          {record.addresses?.length ? "these" : "A and AAAA records with the addresses it resolves to"}.
-          {record.addresses?.map((address) => (
-            <span key={address} className="block truncate font-mono text-code" title={address}>
-              {address.includes(":") ? "AAAA" : "A"} {address}
-            </span>
-          ))}
+          A root domain cannot have a CNAME. Use ALIAS, ANAME or CNAME flattening at your DNS provider. If it has none,
+          move the domain&apos;s DNS to one that does, or use www.{record.name} and forward {record.name} to it.
         </p>
       )}
       {note && (

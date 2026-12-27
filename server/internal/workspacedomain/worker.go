@@ -230,7 +230,7 @@ func (w *Worker) checkDNS(ctx context.Context, row dbsqlc.WorkspaceDomain, now t
 		var before []string
 		_ = json.Unmarshal(row.ObservedRecords, &before)
 		observed = append(observed, keepRegions(observeRouting(lookupCtx, w.wc.Lookup, records), before, records)...)
-		applyStatus(row, records, observed)
+		applyStatus(row, records, observed, nil) // only privateReady reads these statuses: no ANAME
 		ready = privateReady(row, records)
 		if row.Purpose == PurposePrivate && !ready {
 			next = now.Add(min(next.Sub(now), dnsPrivateEvery))

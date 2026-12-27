@@ -16065,8 +16065,6 @@ export interface components {
                 record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked";
                 /** @description What DNS answers for this record's name (the wildcard is probed with _pb-probe.<domain>). */
                 observed_values: string[];
-                /** @description ANAME records only, after the first check: the IPv4 and IPv6 addresses the value resolves to. Without ALIAS, ANAME or CNAME flattening at the DNS provider, add them as A and AAAA records. */
-                addresses?: string[];
             }[];
             observed_records: string[];
             /**

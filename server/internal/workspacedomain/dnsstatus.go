@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/miekg/dns"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
@@ -52,8 +53,7 @@ func queryType(t string) string {
 
 // observeRouting looks up the required routing records' names once per type, the wildcard through a fresh
 // random label (so no explicit record can stand in for it), and an ANAME's target too, whose addresses
-// are what the alias must answer. That target is looked up even while nothing uses the apex: the user is shown its
-// addresses. ctx bounds all of it. It never touches ownership.
+// the alias may answer. ctx bounds all of it. It never touches ownership.
 func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []string {
 	seen := map[string]bool{}
 	out := []string{}
@@ -77,12 +77,12 @@ func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []s
 		}
 	}
 	for _, r := range records {
+		if r.Purpose == "verification" || !r.checked() {
+			continue
+		}
 		if r.Type == "ANAME" {
 			observe(r.Value, "A", r.Value)
 			observe(r.Value, "AAAA", r.Value)
-		}
-		if r.Purpose == "verification" || !r.checked() {
-			continue
 		}
 		query := r.Name
 		if strings.HasPrefix(r.Name, "*.") {
@@ -147,29 +147,43 @@ func normalizeValue(v string) string {
 	return strings.ToLower(strings.TrimSuffix(v, "."))
 }
 
-// applyStatus sets each record's status and observed values and returns the domain’s DNS health.
-func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines []string) string {
+// managedEdges are the addresses of all our own edges, in DNS right now or not.
+func (s *Service) managedEdges(ctx context.Context) ([]string, error) {
+	rows, err := s.db.Pool().Query(ctx, `SELECT host(a) FROM paperboat.control_tunnel_nodes n
+JOIN paperboat.managed_node_authority m ON m.node_id=n.id AND m.retired_at IS NULL
+CROSS JOIN unnest(ARRAY[n.public_ingress_ipv4,n.public_ingress_ipv6]) a
+WHERE n.roles @> ARRAY['edge']::text[] AND a IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// applyStatus sets each record's status and observed values and returns the domain’s DNS health. An ANAME may answer any
+// of edges too: its DNS provider looked the target up a while ago, when another set of our edges was in DNS.
+func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines, edges []string) string {
 	observed := parseObserved(observedLines)
-	// wants are the values each record accepts: its value, or for an ANAME its target's addresses.
+	// wants are the values each record accepts: its value, or for an ANAME the addresses of its target and of our edges.
 	wants := make([][]string, len(records))
 	expected := map[string]map[string]bool{} // per name: every value any required record there accepts
 	pending := make([]bool, len(records))
 	for i, r := range records {
-		target, target6 := observed[r.Value+" A"], observed[r.Value+" AAAA"]
-		if r.Type == "ANAME" {
-			for _, o := range []*observation{target, target6} {
-				if o != nil {
-					records[i].Addresses = append(records[i].Addresses, o.values...)
-				}
-			}
-		}
 		if r.Purpose == "verification" || !r.checked() {
 			continue
 		}
 		wants[i] = []string{normalizeValue(r.Value)}
 		if r.Type == "ANAME" {
+			target, target6 := observed[r.Value+" A"], observed[r.Value+" AAAA"]
 			pending[i] = target == nil || target.unavailable
-			wants[i] = records[i].Addresses
+			wants[i] = nil
+			for _, o := range []*observation{target, target6} {
+				if o != nil {
+					wants[i] = append(wants[i], o.values...)
+				}
+			}
+			for _, address := range edges {
+				wants[i] = append(wants[i], normalizeValue(address))
+			}
 		}
 		if expected[r.Name] == nil {
 			expected[r.Name] = map[string]bool{}

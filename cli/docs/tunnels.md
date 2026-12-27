@@ -370,12 +370,11 @@ The `_acme-challenge` CNAME proves you control the domain and lets Paperboat
 issue one certificate for the domain and every name one level under it. The
 `*.dev.example.com` record sends those names to Paperboat; every custom domain
 points at the same `domains.` name, and the edges route by the visitor's
-hostname. A root domain cannot have a CNAME: use your provider's ALIAS, ANAME
-or CNAME flattening, or else A and AAAA records with the addresses the
-`domains.` name resolves to; `pb domain show` and the console list them once the
-domain was checked. An AAAA record left from an earlier host sends visitors with
-IPv6 there: remove it. A workspace on its own edges gets their addresses
-instead. After that, any
+hostname. A root domain cannot have a CNAME. Use ALIAS, ANAME or CNAME
+flattening at your DNS provider. If it has none, move the domain's DNS to one
+that does, or use `www.dev.example.com` and forward `dev.example.com` to it. An
+AAAA record left from an earlier host sends visitors with IPv6 there: remove it.
+A workspace on its own edges gets their addresses instead. After that, any
 tunnel can use a name under the domain with no DNS step of its own:
 
 ```console
