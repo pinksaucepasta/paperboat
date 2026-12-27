@@ -286,7 +286,7 @@ assignment, approval, and runtime API bodies remain JSON.
   action, and expire within 24 hours. `POST .../{approval_id}/approve` and `/reject` are
   optimistic, audited state transitions. Approval never bypasses TUF verification or local
   compatibility checks.
-  GET accepts `limit` (1–200, default 50), `offset`, literal `q`, and `state` (pending/approved/rejected/expired/consumed). The response includes `approvals` and `pagination` with complete filtered `total` and nullable `next_offset`, ordered by creation time and ID descending. Due pending approvals expire before counts and page reads; exact machine management authority is checked before this transition.
+  GET accepts `limit` (1–200, default 50), `offset`, literal `q`, and `state` (pending/approved/rejected/expired/consumed). The response includes `items` and `pagination` with complete filtered `total` and nullable `next_offset`, ordered by creation time and ID descending. Due pending approvals expire before counts and page reads; exact machine management authority is checked before this transition.
 
 ### GitHub
 
@@ -690,19 +690,17 @@ workday, with an explicit 24-hour maximum rather than permanent guest authority.
 
 ## Discovery pages and filters
 
-Customer inventories select only authorized resources in the selected workspace, apply
-filters before limiting the page, and use a stable ID tie-break. Offset collections accept
-`limit` (default 50, maximum 200) and `offset` (default 0), and return
-`pagination: {limit, offset, total, next_offset}`. `next_offset` is null at the end.
-Machines and per-machine terminal sessions return `items`; the global terminal catalog
-retains `sessions`, Team Inbox retains `requests`, config repositories retain `items`,
-and config sync status retains `environments`. Config sync summary state covers the full
-filtered inventory. Operator release-authority collections retain `requests` or `bundles`
-and now include the same pagination object. Admission-bounded teams, workspaces, favorites,
-and environment scope documents remain complete snapshots.
+Every list answers one shape (`shared/paging`): the rows in `items`; `total` where the server counts the list; for a
+list read by cursor `next_cursor` (absent on the last page), for a list with page numbers
+`pagination: {limit, offset, total, next_offset}` (`next_offset` null at the end). `limit` is 1–200 (default 50);
+`cursor` is opaque, bound to the list and its owner, and refused elsewhere. Customer inventories select only authorized
+resources in the selected workspace, apply filters before limiting the page, and use a stable ID tie-break. Config
+sync summary state covers the full filtered inventory. Admission-bounded teams, workspaces, favorites, and environment
+scope documents remain complete snapshots.
 
 Text `q`, one domain `state`, and `owner=mine|shared|<account_id>` select within current
-resource authority, never expand it. Terminal inventories also support `closed=true|false`.
+resource authority, never expand it. Team Inbox also takes `state=transfer`: the files on their way or kept for an
+offline computer. Terminal inventories also support `closed=true|false`.
 Inbox `owner=mine` means recipient and `owner=shared` means sender. Machine and terminal
 inventories interpret `mine` as owned and `shared` as granted; exact account IDs remain
 subject to the same authorization predicate. Invalid values and repeated parameters fail
@@ -721,7 +719,7 @@ allocation or reconnect remains active. Tunnel state
 filters use desired state `active`, `paused`, `deleted`. Temporary tunnel reads include `lease.route_id`
 when a current ready carrier route is available.
 GitHub repositories and config repository candidates use `items,next_cursor`, with default
-limit 50 and maximum 100. Candidates filter private repositories at the provider before
+limit 50 and maximum 200. Candidates filter private repositories at the provider before
 paging; their opaque cursor binds account, limit, and private visibility. Provider access is
 checked on every page and immutable repository reads use the provider ID directly.
 
@@ -736,9 +734,8 @@ Team creation accepts an optional bounded `name`; rename uses the existing team 
 with `{operation_id,expected_generation,action:"rename",name}`. Existing unnamed teams
 project their slug as their name.
 
-Self-hosted installation discovery uses `GET /v1/selfhost/installations`. The response keeps
-`data.installations` and requires `data.pagination` with `limit`, `offset`, `total`,
-and nullable `next_offset`, plus `data.counts` with complete filtered `ready`,
+Self-hosted installation discovery uses `GET /v1/selfhost/installations`: `data.items`, `data.pagination` with `limit`,
+`offset`, `total` and nullable `next_offset`, `data.next_cursor`, and `data.counts` with complete filtered `ready`,
 `enrolled`, and `pending` totals. Limit defaults to 50, maximum 200; offset is
 0–2147483647. Exact `scope_kind`/`scope_id` authorize discovery; omission lists all
 currently visible installations. `workspace` is not accepted. Optional filters

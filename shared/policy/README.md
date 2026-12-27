@@ -180,7 +180,7 @@ the server's envelope `{"error": {"code", "message", "details"}}`; policy errors
 | `POST /v1/workspaces/{ws}/policy/validate` | readers | `{"policy": "<file text>"}` | `Validation` |
 | `PUT /v1/workspaces/{ws}/policy` | editors | `{"policy", "expected_version", "message"?, "confirm"?}` | `Policy` |
 | `POST /v1/workspaces/{ws}/policy/explain` | members (own access, and who can use a machine they shared), owners, admins and auditors (anyone) | `{"policy"?, "src"?, "dst"?, "action"?, "port"?, "api_token"?, "recipe"?}` | `Explanation` |
-| `GET /v1/workspaces/{ws}/policy/versions?limit=&cursor=` | readers | — | `{"versions": [PolicyVersion], "total", "next_cursor"?}`: newest first, limit 1-200 (default 50); pass `next_cursor` back as `cursor` |
+| `GET /v1/workspaces/{ws}/policy/versions?limit=&cursor=` | readers | — | `{"items": [PolicyVersion], "total", "next_cursor"?}`: newest first, limit 1-200 (default 50); pass `next_cursor` back as `cursor` |
 | `POST /v1/workspaces/{ws}/policy/restore` | editors | `{"version", "expected_version", "message"?, "confirm"?}` | `Policy` |
 
 ```text
@@ -260,7 +260,7 @@ above, validated like rules) narrows it; a scope never widens it.
 | Method and path | Who | Request | Response |
 |---|---|---|---|
 | `POST /v1/workspaces/{ws}/api-tokens` | members | `{"name", "expires_in_days", "scope"?}` | `{"api_token": APIToken, "secret": "pbat_…"}` (secret shown once) |
-| `GET /v1/workspaces/{ws}/api-tokens?limit=&cursor=&state=` | members (own), owners/admins (all) | — | `{"api_tokens": [APIToken], "total", "active_total", "ended_total", "next_cursor"?}`: `state=active\|ended` lists only live or only revoked/expired tokens (`total` follows it, the other two counts do not); newest first, limit 1-200 (default 50); pass `next_cursor` back as `cursor` for the next page |
+| `GET /v1/workspaces/{ws}/api-tokens?limit=&cursor=&state=` | members (own), owners/admins (all) | — | `{"items": [APIToken], "total", "active_total", "ended_total", "next_cursor"?}`: `state=active\|ended` lists only live or only revoked/expired tokens (`total` follows it, the other two counts do not); newest first, limit 1-200 (default 50); pass `next_cursor` back as `cursor` for the next page |
 | `DELETE /v1/workspaces/{ws}/api-tokens/{id}` | its creator, owners/admins | — | `{"api_token": APIToken}` (revoked) |
 
 ```text
