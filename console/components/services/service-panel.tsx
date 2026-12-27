@@ -553,7 +553,7 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
                   <li
                     key={host.service_id ?? host.ip}
                     className={cn(
-                      "relative flex min-h-14 items-center gap-4 px-3 hover:bg-surface",
+                      "relative flex min-h-14 items-center gap-4 px-3 py-2 hover:bg-surface",
                       host.last_seen && "text-muted-foreground",
                     )}
                   >
