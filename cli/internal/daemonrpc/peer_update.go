@@ -25,6 +25,8 @@ type PeerUpdate struct {
 type ServiceUpdate struct {
 	ID, Name, Address, Ports string
 	SubnetHost               bool
+	// Names are the ones that lead to it here, without the domain (lanroute.Names); a subnet's host has its label under its machine.
+	Names []string
 }
 
 func (p *PeerUpdate) GetServices() []ServiceUpdate {

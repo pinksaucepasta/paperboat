@@ -81,6 +81,9 @@ pb service publish homelab 192.168.1.20 --name nas --ports 22,443
 pb service unpublish app.homelab
 ```
 
+The app is `app.homelab.<domain>`; the device is `nas.<domain>`, or `nas.homelab.<domain>` with `--scope machine` and
+for people who are not admins of the team. The answer of `pb service publish` has the name in `fqdn`.
+
 Letting others in is an access rule in the team's policy. That is the person's decision, made in the console or with
 `pb policy set`.
 

@@ -569,6 +569,7 @@ have their own statuses, named in their help.`,
 	sshProxyCommand.Flags().String("host", "", "")
 	sshProxyCommand.Flags().String("port", "", "")
 	sshProxyCommand.Flags().String("user", "", "")
+	sshProxyCommand.Flags().Bool("service", false, "")
 	root.AddCommand(sshProxyCommand)
 	root.AddCommand(&cobra.Command{Use: gitSSHCommand, Hidden: true, DisableFlagParsing: true, RunE: actionGitSSH})
 	sshCertificateCommand := &cobra.Command{Use: "__ssh-certificate", Hidden: true, Args: commandArgs(cobra.NoArgs), RunE: actionSSHCertificate}
@@ -578,6 +579,7 @@ have their own statuses, named in their help.`,
 	sshKnownHostsCommand.Flags().String("host", "", "")
 	sshKnownHostsCommand.Flags().String("port", "", "")
 	sshKnownHostsCommand.Flags().String("key", "", "")
+	sshKnownHostsCommand.Flags().Bool("service", false, "")
 	root.AddCommand(sshKnownHostsCommand)
 	root.AddCommand(trayFeedCommand())
 	root.AddCommand(pushHeldFilesCommand())

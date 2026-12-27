@@ -4,7 +4,7 @@ Stop a published service opening these ports
 
 ### Synopsis
 
-Stop a published service opening these ports. Ports are numbers from 1 to 65535, with /udp for a UDP port; the service keeps its other ports. <service> is <name>.<machine> or its id, and it must be a LAN host or network service.
+Stop a published service opening these ports. Ports are numbers from 1 to 65535, with /udp for a UDP port; the service keeps its other ports. <service> is its name in pb service ls, or its id, and it must be a LAN host or network service.
 
 Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 

@@ -101,7 +101,6 @@ class PublishedService {
     this.portsChecking = false,
     this.address,
     this.localAddress,
-    this.shadowed = false,
     this.noAccess = false,
     this.everyMachine = false,
     this.hostCount = 0,
@@ -122,7 +121,6 @@ class PublishedService {
     portsChecking: j['portsChecking'] == true,
     address: asText(j['address']),
     localAddress: asText(j['localAddress']),
-    shadowed: j['shadowed'] == true,
     noAccess: j['noAccess'] == true,
     everyMachine: j['everyMachine'] == true,
     hostCount: asInt(j['hostCount']),
@@ -157,7 +155,7 @@ class PublishedService {
 
   /// The computer IP, 127.100.x.y: the same on a computer running pb.
   final String? localAddress;
-  final bool shadowed, noAccess, everyMachine;
+  final bool noAccess, everyMachine;
 
   /// A network's devices that have an address.
   final int hostCount;

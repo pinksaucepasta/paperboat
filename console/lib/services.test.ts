@@ -39,7 +39,6 @@ const service = (over: Partial<Service> = {}): Service => ({
   ports_checking: false,
   created_by: { id: "u1", display_name: "A" },
   created_at: "2026-12-15T00:00:00Z",
-  shadowed: false,
   can_manage: true,
   reachable_by_you: true,
   ...over,
@@ -216,7 +215,8 @@ test("browser and ssh names", () => {
   expect(hostName(office, "192.168.1.50")).toBe("192.168.1.50.home.example.test")
   expect(hostName(office, "fd00::50")).toBe("fd00-0000-0000-0000-0000-0000-0000-0050.home.example.test")
   expect(policyTarget(service())).toBe("service:home/nas")
-  expect(policyTarget(service({ scope: "top_level" }))).toBeUndefined()
+  expect(policyTarget(service({ scope: "top_level" }))).toBe("service:home/nas")
+  expect(policyTarget(service({ kind: "port", scope: "top_level" }))).toBeUndefined()
 })
 
 test("a rule is added on top of the file's own, comments kept", () => {

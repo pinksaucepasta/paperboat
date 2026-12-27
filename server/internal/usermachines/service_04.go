@@ -7,11 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
@@ -224,8 +224,8 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 				PublicIdentityKey:  sql.NullString{String: pairing.PublicIdentityKey.String, Valid: true},
 				DeviceTypeDetected: pairing.DeviceTypeDetected,
 			})
-			if userMachineTerminalSessionUniqueViolation(err) {
-				return ErrMachineNameConflict
+			if taken := machinealias.Taken(err, ErrMachineNameConflict); taken != nil {
+				return taken
 			}
 			if err != nil {
 				return err
@@ -346,9 +346,8 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 	if refusedID != "" {
 		return UserMachine{}, s.nameSSORefusal(ctx, userID, refusedID, err)
 	}
-	var aliasConflict *pgconn.PgError
-	if errors.As(err, &aliasConflict) && aliasConflict.Code == "23505" && (aliasConflict.ConstraintName == "user_machines_owner_alias" || aliasConflict.ConstraintName == "user_machines_active_alias") {
-		return UserMachine{}, ErrMachineNameConflict
+	if taken := machinealias.Taken(err, ErrMachineNameConflict); taken != nil {
+		return UserMachine{}, taken
 	}
 
 	if err != nil || alreadyProvisioned {

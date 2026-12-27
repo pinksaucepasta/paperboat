@@ -29,6 +29,45 @@ func TestBrowserNamespaceRejectsForeignNames(t *testing.T) {
 	}
 }
 
+func TestAPortOfAHostNamedWithoutAMachine(t *testing.T) {
+	routes := map[string]BrowserRoute{
+		"tv." + testBrowserDomain:  {Address: ServiceDialKey("svc_tv"), Port: 8096, ServiceID: "svc_tv"},
+		"app." + testBrowserDomain: {Address: netip.MustParseAddr("127.100.1.2"), Port: 3000}, // an app's top-level name is one port
+	}
+	for host, want := range map[string]int{"tv": 8096, "8000.tv": 8000, "443.tv": 443, "app": 3000} {
+		if route, ok := ResolveBrowserRoute(routes, host+"."+testBrowserDomain, testBrowserDomain); !ok || route.Port != want {
+			t.Errorf("%s: %+v %v, want port %d", host, route, ok, want)
+		}
+	}
+	for _, host := range []string{"8000.app", "x.tv", "8000.other"} {
+		if route, ok := ResolveBrowserRoute(routes, host+"."+testBrowserDomain, testBrowserDomain); ok {
+			t.Errorf("%s opens %+v", host, route)
+		}
+	}
+}
+
+// Every name works under the server's domain, one its admin added and the workspace's own; the SSH endings open nothing.
+func TestEveryDomainOpensEveryKindOfName(t *testing.T) {
+	app := BrowserRoute{Address: netip.MustParseAddr("127.100.1.2"), Port: 3000, MachineID: "m"}
+	nas := BrowserRoute{Address: ServiceDialKey("svc_nas"), Port: 80, MachineID: "m", ServiceID: "svc_nas"}
+	routes := map[string]BrowserRoute{"3000.home." + testBrowserDomain: app, "app.home." + testBrowserDomain: app, "nas.home." + testBrowserDomain: nas, "tv." + testBrowserDomain: nas}
+	served := []string{"home.example.org", testBrowserDomain, "short.example"}
+	for _, name := range []string{"3000.home", "app.home", "nas.home", "8000.nas.home", "tv", "8000.tv"} {
+		for _, domain := range served {
+			routed, _ := RoutedName(name+"."+domain, testBrowserDomain, served)
+			if _, ok := ResolveBrowserRoute(routes, routed, testBrowserDomain); !ok {
+				t.Errorf("%s.%s opens nothing", name, domain)
+			}
+		}
+		for _, ending := range []string{"box.test", "exampleboat"} {
+			routed, _ := RoutedName(name+"."+ending, testBrowserDomain, served)
+			if route, ok := ResolveBrowserRoute(routes, routed, testBrowserDomain); ok {
+				t.Errorf("%s.%s opens %+v", name, ending, route)
+			}
+		}
+	}
+}
+
 func TestBrowserHostsUseSelectedPortMachineNames(t *testing.T) {
 	a, err := BrowserHostname("machine", 3000, testBrowserDomain)
 	if err != nil {

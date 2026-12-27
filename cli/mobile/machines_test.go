@@ -120,7 +120,7 @@ func TestRenameMachine(t *testing.T) {
 		code, name, want string
 	}{
 		{http.StatusBadRequest, "invalid_machine_name", "ssh", "“ssh” cannot be a machine name"},
-		{http.StatusConflict, "machine_name_conflict", "NAS", "A machine named nas already exists"},
+		{http.StatusConflict, "machine_name_conflict", "NAS", "The name nas is already used"},
 		{http.StatusForbidden, "forbidden", "nas", "could not rename this machine"},
 	} {
 		status, code = test.status, test.code

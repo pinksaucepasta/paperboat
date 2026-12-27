@@ -68,7 +68,6 @@ const service = (id, name, kind, over = {}) => ({
   ports_checking: false,
   created_by: ana,
   created_at: iso(86_400_000),
-  shadowed: false,
   can_manage: true,
   reachable_by_you: true,
   ...over,
@@ -206,7 +205,6 @@ export async function startNetworkStub() {
       ...(alias && { machine_alias: alias }),
       ports_checking: Boolean(checking && checking > Date.now()),
       fqdn: [s.name, ...(s.scope === "top_level" ? [] : [alias || "*"]), domain].join("."),
-      shadowed: s.scope === "top_level" && s.name === state.alias,
       ...(s.kind === "subnet" && { host_count: state.hosts.length }),
     }
   }

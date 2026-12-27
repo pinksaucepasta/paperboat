@@ -422,32 +422,37 @@ func mapMachine(row dbsqlc.UserMachine) UserMachine {
 
 // allocateMachineAlias names a machine being added. A fresh identity never takes over an existing machine
 // merely because its host has the same name. An explicit (user-typed) alias that is taken is refused with
-// ErrMachineNameConflict. A derived (hostname) alias takes the first free name of alias, alias-1, alias-2, ...:
+// ErrMachineNameConflict, or a machinealias.ServiceError when an app or device has it. A derived (hostname) alias takes the first free name of alias, alias-1, alias-2, ...:
 // machines cloned from one image share a hostname. A retired record of the same computer is removed later,
 // when its SSH host keys prove it (ReplaceRetiredMachineTx), and the fresh machine then takes the name.
-// The per-user alias lock serializes allocations; the unique alias indexes stay the backstop.
+// The per-user alias lock serializes allocations; the list of names (workspace_names) stays the backstop.
 func allocateMachineAlias(ctx context.Context, queries *dbsqlc.Queries, userID, alias string, explicit bool) (string, error) {
 	if err := queries.LockUserMachineAliases(ctx, userID); err != nil {
 		return "", err
 	}
 	alias = strings.TrimSpace(alias)
+	holder := func(name string) (string, error) {
+		return queries.PersonalNameHolder(ctx, dbsqlc.PersonalNameHolderParams{UserID: userID, Name: name})
+	}
 	if explicit {
-		exists, err := queries.UserMachineAliasExists(ctx, dbsqlc.UserMachineAliasExistsParams{UserID: userID, Alias: alias})
-		if err != nil {
+		held, err := holder(alias)
+		switch {
+		case err != nil:
 			return "", err
-		}
-		if exists {
+		case held == "service":
+			return "", &machinealias.ServiceError{Name: alias}
+		case held != "":
 			return "", ErrMachineNameConflict
 		}
 		return alias, nil
 	}
 	for ordinal := 0; ordinal <= maxAliasOrdinal; ordinal++ {
 		candidate := machinealias.Candidate(alias, ordinal)
-		exists, err := queries.UserMachineAliasExists(ctx, dbsqlc.UserMachineAliasExistsParams{UserID: userID, Alias: candidate})
+		held, err := holder(candidate)
 		if err != nil {
 			return "", err
 		}
-		if !exists {
+		if held == "" {
 			return candidate, nil
 		}
 	}

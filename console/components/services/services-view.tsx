@@ -178,7 +178,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               ) : (
                 <span className="max-w-full truncate text-xs text-muted-foreground">
                   <span className="lg:hidden">{typeLabels[row.service.kind]} · </span>
-                  {row.service.shadowed ? `A machine named ${row.service.name} uses this name` : what(row.service)}
+                  {what(row.service)}
                 </span>
               )}
             </div>

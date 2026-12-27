@@ -46,11 +46,7 @@ export type PublishDraft = {
   hints?: string[]
 }
 
-const scopes: { value: ServiceScope; label: string }[] = [
-  { value: "machine", label: "This machine" },
-  { value: "top_level", label: "This machine, short name" },
-  { value: "all_machines", label: "The same port on every machine" },
-]
+const scopes: ServiceScope[] = ["top_level", "machine", "all_machines"]
 const mono = { autoComplete: "off", spellCheck: false, className: "font-mono" }
 
 /**
@@ -76,7 +72,9 @@ export function PublishDialog({
   const wide = workspace?.kind === "personal" || workspace?.role === "owner" || workspace?.role === "admin"
   const [domain] = useMachineDomains()
   const [kind, setKind] = useShellState<ServiceType>("services/publish-dialog.tsx:kind", draft?.kind ?? "port")
-  const [scope, setScope] = useShellState<ServiceScope>("services/publish-dialog.tsx:scope", "machine")
+  // Null until it is chosen: a device has the short name, where one may set it, and the rest a name under the machine.
+  const [chosenScope, setScope] = useShellState<ServiceScope | null>("services/publish-dialog.tsx:scope", null)
+  const scope = chosenScope ?? (kind === "host" && wide ? "top_level" : "machine")
   const [picked, setPicked] = useShellState<string | null>(
     "services/publish-dialog.tsx:machineId",
     draft?.machineId ?? null,
@@ -129,7 +127,8 @@ export function PublishDialog({
         name,
         kind,
         ...(!everywhere && machineId && { machine_id: machineId }),
-        ...(app ? { port, scope } : { target }),
+        ...(app ? { port } : { target }),
+        scope,
         ...(kind === "host" && ports && { ports }),
       })
     },
@@ -210,6 +209,7 @@ export function PublishDialog({
               options={typeLabels}
               onChange={(next) => {
                 setKind(next)
+                setScope(null)
                 choose()
               }}
             />
@@ -239,6 +239,7 @@ export function PublishDialog({
                   <FieldTitle>Address</FieldTitle>
                   <AddressChoice
                     addressOf={(each) => serviceAddress(name || "<name>", each, machine.alias, domain)}
+                    machine={machine.alias}
                     scope={scope}
                     refusal={(each) => each !== "machine" && !wide && "admins only"}
                     onChange={setScope}
@@ -302,11 +303,14 @@ export function PublishDialog({
                 <Field className="gap-1.5">
                   <FieldTitle>Address</FieldTitle>
                   {lan === "host" ? (
-                    // The server names a device under its machine only, so the other two cannot be chosen.
                     <AddressChoice
                       addressOf={(each) => serviceAddress(name || "<name>", each, machine.alias, domain)}
-                      scope="machine"
-                      refusal={(each) => each !== "machine" && "apps only"}
+                      machine={machine.alias}
+                      scope={scope}
+                      refusal={(each) =>
+                        each === "all_machines" ? "apps only" : each === "top_level" && !wide && "admins only"
+                      }
+                      onChange={setScope}
                     />
                   ) : (
                     <span className="truncate text-muted-foreground">One for each device</span>
@@ -347,16 +351,19 @@ export function PublishDialog({
 /** The address it will have. It opens the other two it could have instead, each written out. */
 function AddressChoice({
   addressOf,
+  machine,
   scope,
   refusal,
   onChange,
 }: {
   addressOf: (scope: ServiceScope) => string
+  machine: string
   scope: ServiceScope
   /** Why this one cannot be chosen. */
   refusal: (scope: ServiceScope) => string | false
   onChange?: (scope: ServiceScope) => void
 }) {
+  const labels = { top_level: "Short name", machine: `Under ${machine}`, all_machines: "On every machine" }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -375,14 +382,14 @@ function AddressChoice({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-(--anchor-width)">
         <DropdownMenuRadioGroup value={scope} onValueChange={(next) => onChange?.(next as ServiceScope)}>
-          {scopes.map(({ value, label }) => (
+          {scopes.map((value) => (
             <DropdownMenuRadioItem key={value} value={value} disabled={Boolean(refusal(value))} closeOnClick>
               <span className="flex min-w-0 flex-col">
                 <span className="truncate font-mono" title={addressOf(value)}>
                   {addressOf(value)}
                 </span>
                 <span className="truncate text-muted-foreground">
-                  {label}
+                  {labels[value]}
                   {refusal(value) && ` · ${refusal(value)}`}
                 </span>
               </span>

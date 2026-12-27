@@ -279,7 +279,7 @@ func longRunningRuntimeService(operation string) bool {
 }
 
 // machineNameTakenMessage: a container restarted with fresh state re-enrolls under its old name (its hostname).
-const machineNameTakenMessage = "A machine with this name is already in your account. Pair with another name (pb pair --name <name>), " +
+const machineNameTakenMessage = "A machine, app or device in your account already has this name. Pair with another name (pb pair --name <name>), " +
 	"or remove the old machine with `pb machine revoke <name>`, then create a new enrollment and retry."
 
 // credentialStoreUnavailableMessage names the fix for the platform's own credential store; Linux never shows keychain text.

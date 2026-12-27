@@ -12,8 +12,9 @@ every host in it: pb scans it, and each host gets its own address when it is fou
 
 Every published host gets a 127.100.128.x address that works in every app on your computers:
 browsers, ssh, databases. pb prints it with ready commands for the ports it finds; add a port
-with --ports or pb service ports add. A host also has the name <name>.<machine>.<domain> for
-browsers (https) and ssh.
+with --ports or pb service ports add. A host also has the name <name>.<domain> for browsers
+(https) and ssh, or <name>.<machine>.<domain> with --scope machine. In a team only admins can
+set the short name; for others the default is the name under the machine.
 
 Only you can reach a new service until an access rule allows others. pb discover lists the hosts
 a machine sees.
@@ -29,6 +30,7 @@ pb service publish <machine> <port|ip|host|subnet> [flags]
 ```
   pb service publish homelab 3000 --name app
   pb service publish homelab 192.168.1.20 --name nas --ports 22,80,443
+  pb service publish homelab 192.168.1.20 --name nas --scope machine
   pb service publish homelab 192.168.1.0/24
 ```
 
@@ -39,7 +41,7 @@ pb service publish <machine> <port|ip|host|subnet> [flags]
       --json           print JSON
       --name string    the service name (a DNS label)
       --ports string   ports of a LAN service, such as 22,80,8000-8100,53/udp; common ports found on the host are added
-      --scope string   port services only: machine, all-machines or top-level (default "machine")
+      --scope string   the address to show: machine (<name>.<machine>, a port's default), top-level (<name> alone, a host's default) or, for a port, all-machines; <name>.<machine> always works
 ```
 
 ### SEE ALSO

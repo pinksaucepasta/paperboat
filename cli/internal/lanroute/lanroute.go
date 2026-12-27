@@ -90,10 +90,11 @@ func (r *Refusal) Title() string {
 type Service struct {
 	ID        string
 	MachineID string
-	Machine   string // the publishing machine's name, for messages
-	Host      string // host: <name>.<machine>.<domain>; subnet: <machine>.<domain>; empty without a name
-	Kind      string // "host" or "subnet"
-	Target    string // host: IP literal or DNS name; subnet: canonical CIDR
+	Machine   string   // the publishing machine's name, for messages
+	Hosts     []string // host: its names with the domain, the one to show first; subnet: <machine>.<domain>; empty without a name
+	Short     string   // host: the one of them that is <name>.<domain>, without the domain
+	Kind      string   // "host" or "subnet"
+	Target    string   // host: IP literal or DNS name; subnet: canonical CIDR
 }
 
 // HostID is the ID one host of a published subnet goes by on this computer (OpenService, its local address).
@@ -125,6 +126,8 @@ type ExitRule interface {
 type Routes struct {
 	Exit  string            `json:"exit,omitempty"`
 	Moved map[string]string `json:"moved,omitempty"`
+	// Short are the hosts that are reached as <name>.<domain>, without a machine's name.
+	Short []string `json:"short,omitempty"`
 }
 
 // Dialer opens one authorized stream to a Target (a fresh grant per stream). Its errors wrap ErrNotPublished,
@@ -153,6 +156,7 @@ type Router struct {
 	offline map[string]string // <machine>.<domain> of a machine that is not online, to its name
 	blocked map[string]bool   // names an access rule closes to this user
 	moved   map[string]string
+	short   []string // hosts named <name>.<domain>, sorted (Service.Short)
 }
 
 // NewRouter returns an empty table. A nil dial makes OpenLAN answer ErrUnavailable.
@@ -169,19 +173,28 @@ func (r *Router) WithPackets(packets PacketDialer) *Router {
 func (r *Router) SetServices(services []Service) {
 	byHost, byID := make(map[string]Service, len(services)), make(map[string]Service, len(services))
 	subnets, ranges := map[string][]subnet{}, map[string]subnet{}
+	var short []string
 	for _, service := range services {
 		if service.ID == "" || service.MachineID == "" {
 			continue
 		}
-		host, named := normalizeName(service.Host) // machines sharing a name have none: their services go by address
+		var hosts []string // machines sharing a name have none: their services go by address
+		for _, name := range service.Hosts {
+			if host, ok := normalizeName(name); ok {
+				hosts = append(hosts, host)
+			}
+		}
 		switch service.Kind {
 		case "host":
 			if service.Target == "" {
 				continue
 			}
 			byID[service.ID] = service
-			if named {
+			for _, host := range hosts {
 				byHost[host] = service
+			}
+			if service.Short != "" {
+				short = append(short, service.Short)
 			}
 		case "subnet":
 			prefix, err := netip.ParsePrefix(service.Target)
@@ -189,7 +202,7 @@ func (r *Router) SetServices(services []Service) {
 				continue
 			}
 			ranges[service.ID] = subnet{service, prefix}
-			if named {
+			for _, host := range hosts {
 				subnets[host] = append(subnets[host], subnet{service, prefix})
 			}
 		}
@@ -197,9 +210,17 @@ func (r *Router) SetServices(services []Service) {
 	for _, list := range subnets {
 		sort.SliceStable(list, func(i, j int) bool { return list[i].prefix.Bits() > list[j].prefix.Bits() })
 	}
+	sort.Strings(short)
 	r.mu.Lock()
-	r.byHost, r.byID, r.subnets, r.ranges = byHost, byID, subnets, ranges
+	r.byHost, r.byID, r.subnets, r.ranges, r.short = byHost, byID, subnets, ranges, short
 	r.mu.Unlock()
+}
+
+// Short are the names of the hosts reached without a machine's name, sorted. The slice is not changed afterwards.
+func (r *Router) Short() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.short
 }
 
 // SetRefused says why names the snapshot gives no route for are refused, instead of as not published: offline has the
@@ -235,7 +256,7 @@ func (r *Router) SetMoved(moved map[string]string) {
 func (r *Router) LANRoutes(context.Context) (Routes, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	routes := Routes{Moved: r.moved}
+	routes := Routes{Moved: r.moved, Short: r.short}
 	if r.exit != nil {
 		routes.Exit = r.exit.PAC()
 	}
@@ -394,8 +415,8 @@ func (r *Router) service(id string, port uint16) (target Target, machine, host s
 		return Target{}, "", "", &Refusal{Err: ErrNotPublished, Message: "This service is no longer published. `pb service ls` lists what you can reach."}
 	}
 	name := host
-	if named, ok := normalizeName(service.Host); ok && service.Kind == "host" {
-		name = named
+	if len(service.Hosts) > 0 && service.Kind == "host" {
+		name, _ = normalizeName(service.Hosts[0])
 	}
 	return service.target(host, port), service.Machine, name, nil
 }
