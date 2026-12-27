@@ -80,9 +80,7 @@ function problem(record: DomainRecord, all: DomainRecord[]): string | undefined 
     return "Not in DNS yet. Names still work through your other records, with one fewer address to reach them at."
   if (record.record_status !== "wrong_address") return undefined
   // Offending values are those DNS returns that none of the expected records for this name has.
-  const expected = new Set(
-    all.filter((other) => other.name === record.name).map((other) => other.value),
-  )
+  const expected = new Set(all.filter((other) => other.name === record.name).map((other) => other.value))
   const stray = record.observed_values.filter((value) => !expected.has(value))
   const values = stray.length ? stray : record.observed_values
   if (record.type === "ANAME")
