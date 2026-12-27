@@ -96,13 +96,18 @@ func (t *OriginHTTPTransport) RoundTrip(ctx context.Context, route hoststate.Tun
 	if err != nil {
 		return nil, errors.Join(ErrOriginUnavailable, err)
 	}
-	if t.Observe != nil && sharedprotocol.IsSelfRedirect(out.Method, out.Header.Get("X-Forwarded-Host"), out.URL.RequestURI(), response) {
-		t.Observe(OriginProbeObservation{RouteID: route.ID, Code: OriginRedirectLoop})
-	}
 	responseUpgrade := webSocketUpgrade && response.StatusCode == http.StatusSwitchingProtocols && headerHasToken(response.Header, "Connection", "upgrade") && strings.EqualFold(strings.TrimSpace(response.Header.Get("Upgrade")), "websocket")
 	sanitizeOriginResponseHeaders(response.Header, responseUpgrade, t.KeepControlPlaneHeaders)
-	if publicHost != "" && !strings.EqualFold(out.Host, publicHost) {
-		sharedprotocol.RestorePublicHost(response.Header, out.Host, publicHost)
+	if publicHost != "" {
+		if !strings.EqualFold(out.Host, publicHost) {
+			sharedprotocol.RestorePublicHost(response.Header, out.Host, publicHost)
+		}
+		// An app that knows only its own address names that one, whatever Host it was sent.
+		sharedprotocol.RestorePublicHost(response.Header, route.OriginAddress, publicHost)
+	}
+	// After the rewrite, as the edge sees it: a redirect to the app's own address can loop too.
+	if t.Observe != nil && sharedprotocol.IsSelfRedirect(out.Method, out.Header.Get("X-Forwarded-Host"), out.URL.RequestURI(), response) {
+		t.Observe(OriginProbeObservation{RouteID: route.ID, Code: OriginRedirectLoop})
 	}
 	return response, nil
 }
