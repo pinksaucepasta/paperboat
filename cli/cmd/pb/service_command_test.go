@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -217,6 +216,7 @@ func TestAHostWithoutAMachineInItsName(t *testing.T) {
 	fake, url := newServiceFake(t)
 	short := strings.NewReplacer("nas.homelab.", "nas.", `"names":[`, `"names":["nas",`, `"scope":"machine"`, `"scope":"top_level"`).Replace(nasService)
 	fake.on("POST /v1/services", 200, `{"data":`+short+`}`)
+	fake.on("GET /v1/client-configuration", 200, sshEndingsConfig)
 	fake.on("POST /v1/services", 200, `{"data":`+nasService+`}`)
 	if code, out, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas"); code != 0 || !strings.Contains(out, "(ports 22,80): nas.\n") || !strings.Contains(out, "Browser: https://nas.example.test\n") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
@@ -562,7 +562,7 @@ func withPortCheck(wait, poll time.Duration) context.Context {
 
 // Another user of this computer holds the server's address: pb shows the one this user's traffic really goes to.
 func TestServiceAddressesAreTheOnesThisComputerServes(t *testing.T) {
-	host := lanroute.HostID("svc_lan", netip.MustParseAddr("192.168.1.50"))
+	host := lanroute.HostID("svc_lan", "127.100.128.7")
 	moved := map[string]string{"svc_nas": "127.100.200.1", host: "127.100.200.2"}
 	services := servicesHere([]api.Service{{ID: "svc_nas", Address: "127.100.128.5"}, {ID: "svc_cam", Address: "127.100.128.6"}}, moved, sshnames.Endings{})
 	hosts := subnetHostsHere("svc_lan", []api.SubnetHost{{IP: "192.168.1.50", Address: "127.100.128.7"}, {IP: "192.168.1.51", Address: "127.100.128.8"}}, moved)

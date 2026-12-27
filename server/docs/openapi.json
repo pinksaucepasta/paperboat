@@ -22027,7 +22027,11 @@
           "ports": {
             "type": "string",
             "maxLength": 1024,
-            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all."
+            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away."
+          },
+          "ports_more": {
+            "type": "boolean",
+            "description": "The device has more open ports than are listed."
           },
           "ports_checking": {
             "type": "boolean",
@@ -22068,6 +22072,11 @@
               "requested_at",
               "state"
             ]
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time",
+            "description": "host: set while its machine no longer sees the device on its network, saying since when."
           },
           "created_by": {
             "type": "object",
@@ -22131,15 +22140,33 @@
           "ports": {
             "type": "string",
             "maxLength": 1024,
-            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all."
+            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away."
           },
           "name": {
             "type": "string",
             "description": "A hint from the last scan, for display only; absent when there is none."
           },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Set while the publishing machine no longer sees the device on its network, saying since when; it keeps its address."
+          },
+          "ports_more": {
+            "type": "boolean",
+            "description": "The device has more open ports than are listed."
+          },
           "ports_checking": {
             "type": "boolean",
             "description": "The publishing machine is checking the host's common ports; open ones join ports."
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was last seen; present only when the last complete scan of the network did not find it."
+          },
+          "service_id": {
+            "type": "string",
+            "description": "Set in a subnet's host list when the device is published as a service of its own: name and address are that service's."
           }
         },
         "required": [
@@ -22216,9 +22243,14 @@
             "maxLength": 63,
             "description": "One lowercase DNS label that is not a number (letters, digits and -, at most 63)."
           },
+          "target": {
+            "type": "string",
+            "maxLength": 253,
+            "description": "A host service's new IP address or DNS name, refused as at publishing. Its name, client address, rules and hand-added ports stay; the other ports are found again."
+          },
           "add_ports": {
             "type": "array",
-            "maxItems": 32,
+            "maxItems": 128,
             "items": {
               "type": "string",
               "maxLength": 11
@@ -22227,7 +22259,7 @@
           },
           "remove_ports": {
             "type": "array",
-            "maxItems": 32,
+            "maxItems": 128,
             "items": {
               "type": "string",
               "maxLength": 11
@@ -22260,7 +22292,7 @@
           },
           "ports": {
             "type": "string",
-            "description": "host and subnet: canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all."
+            "description": "host and subnet: canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away."
           },
           "port": {
             "type": "integer",
@@ -22545,19 +22577,89 @@
               ]
             },
             "description": "Host services whose MAC is unknown: report each once the neighbour table holds it."
+          },
+          "check": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The one device whose every TCP port the machine checks next; absent when none is due.",
+            "properties": {
+              "service_id": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "requested_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "full": {
+                "type": "boolean"
+              },
+              "urgent": {
+                "type": "boolean",
+                "description": "Somebody opened the device and waits."
+              }
+            },
+            "required": [
+              "service_id",
+              "target",
+              "requested_at"
+            ]
+          },
+          "watch": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "What the machine scans for by itself; both empty, it does not scan.",
+            "properties": {
+              "subnets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Its published subnets."
+              },
+              "devices": {
+                "type": "array",
+                "maxItems": 3072,
+                "description": "Published hosts with an IP target and the found hosts of its subnets, followed by MAC.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "ip": {
+                      "type": "string"
+                    },
+                    "mac": {
+                      "type": "string",
+                      "description": "Empty while unknown."
+                    }
+                  },
+                  "required": [
+                    "ip",
+                    "mac"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "subnets",
+              "devices"
+            ]
           }
         },
         "required": [
           "discovery",
           "probes",
           "wakes",
-          "macs"
+          "macs",
+          "watch"
         ]
       },
       "RuntimeDiscoveryReport": {
         "type": "object",
         "additionalProperties": false,
-        "description": "A discovery result (requested_at with items, or error), a common-port check result (probe alone), the MAC of a host service (learned alone), or what became of a wake request (woke alone). Body at most 256 KiB.",
+        "description": "A discovery result (requested_at with items, or error), a common-port check result (probe alone), the MAC of a host service (learned alone), or what became of a wake request (woke alone), or what the machine's own scan sees (seen alone, answered 200), or a port it just connected to (used alone). Body at most 256 KiB.",
         "properties": {
           "requested_at": {
             "type": "string",
@@ -22592,9 +22694,17 @@
                 "maxLength": 253,
                 "description": "The probed target, telling a subnet's hosts apart."
               },
+              "full": {
+                "type": "boolean",
+                "description": "Every TCP port was checked."
+              },
+              "more": {
+                "type": "boolean",
+                "description": "More ports were open than are reported."
+              },
               "open_ports": {
                 "type": "array",
-                "maxItems": 64,
+                "maxItems": 128,
                 "items": {
                   "type": "integer",
                   "minimum": 1,
@@ -22603,7 +22713,7 @@
               },
               "open_udp_ports": {
                 "type": "array",
-                "maxItems": 64,
+                "maxItems": 128,
                 "description": "UDP ports whose service answered a question in its own protocol (DNS, NTP).",
                 "items": {
                   "type": "integer",
@@ -22654,6 +22764,52 @@
               "service_id",
               "requested_at",
               "answered"
+            ]
+          },
+          "seen": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "items": {
+                "type": "array",
+                "maxItems": 1024,
+                "items": {
+                  "$ref": "#/components/schemas/LANNeighbor"
+                }
+              },
+              "follow": {
+                "type": "boolean",
+                "description": "Items hold every address that answers for their MACs: a published device seen only elsewhere has moved."
+              },
+              "complete": {
+                "type": "boolean",
+                "description": "Items are everything that answers: a device not listed is gone."
+              }
+            },
+            "required": [
+              "items",
+              "follow",
+              "complete"
+            ]
+          },
+          "used": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 253
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            },
+            "required": [
+              "target",
+              "port"
             ]
           },
           "learned": {
@@ -25848,6 +26004,16 @@
                 "terminal",
                 "exec"
               ]
+            }
+          },
+          {
+            "name": "deleted",
+            "in": "query",
+            "required": false,
+            "description": "true lists only the deleted recordings; they are left out otherwise.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           },
           {
@@ -63810,7 +63976,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict: team_changed, team_suspended, machine_name_conflict (a machine, app or device of the destination has the machine's name), machine_publication_active (public tunnels block transfer_to_team), machine_team_resources_active (the team's tunnels on the machine block transfer_to_personal, another team's and those shared with another team block transfer_to_team) or machine_owner_not_member (the enroller left the team, so transfer_to_personal cannot return the machine).",
+            "description": "Conflict: team_changed, team_suspended, machine_name_conflict (a machine or service of the destination has the machine's name; the message says which, if the caller may see it), machine_publication_active (public tunnels block transfer_to_team), machine_team_resources_active (the team's tunnels on the machine block transfer_to_personal, another team's and those shared with another team block transfer_to_team) or machine_owner_not_member (the enroller left the team, so transfer_to_personal cannot return the machine).",
             "content": {
               "application/json": {
                 "schema": {
@@ -69552,6 +69718,50 @@
       "post": {
         "operationId": "post_v1_runtime_discoveries",
         "responses": {
+          "200": {
+            "description": "A seen report: what moved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "moved": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "from": {
+                                "type": "string"
+                              },
+                              "to": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "from",
+                              "to"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "moved"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
           "204": {
             "description": "Recorded"
           },
@@ -69735,7 +69945,7 @@
             "description": "forbidden: not a manager of the machine (or a workspace owner or admin for all-machines and top-level names). publish_denied: a policy rule with action publish_service denies it."
           },
           "409": {
-            "description": "name_taken (the message names the service holding the name), name_is_machine (a top-level name that is a machine's) or limit_reached."
+            "description": "name_taken (a service has the name), name_is_machine (a top-level name that is a machine's) or limit_reached."
           },
           "422": {
             "description": "target_refused: loopback, link-local, cloud metadata, unspecified, multicast or broadcast addresses, and .local, .lan, localhost or single-label names. Syntax and blocked ranges only; reachability is not checked."
@@ -69805,7 +70015,7 @@
             "description": "forbidden: not a manager of the machine (or a workspace owner or admin for all-machines and top-level names), or a policy rule with action publish_service denies it; the message says which."
           },
           "409": {
-            "description": "name_taken (the message names the service holding the name), name_is_machine (a top-level name that is a machine's) or limit_reached."
+            "description": "name_taken (a service has the name), target_taken (another host service of the machine is at that target), name_is_machine (a top-level name that is a machine's) or limit_reached."
           }
         },
         "parameters": [
@@ -70164,6 +70374,97 @@
             "bearerAccess": []
           }
         ]
+      }
+    },
+    "/v1/services/{service_id}/check": {
+      "post": {
+        "operationId": "post_v1_services_service_id_check",
+        "responses": {
+          "202": {
+            "description": "Queued for the publishing machine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "pending"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Exact resource access denied"
+          },
+          "404": {
+            "description": "not_found"
+          },
+          "409": {
+            "description": "no_mac: only a host service whose MAC its machine has learned can be woken."
+          }
+        },
+        "parameters": [
+          {
+            "name": "service_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ],
+        "summary": "Check a device's ports",
+        "description": "Somebody opened the device: the publishing machine checks all its ports next, unless it did a short while ago. A host service, or with ip the found device of a subnet service. Whoever may reach the service, or manages its machine.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "ip": {
+                    "type": "string",
+                    "description": "A subnet service: the device's address on its network."
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/machines/{machine_id}/discover": {

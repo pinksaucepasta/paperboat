@@ -78,7 +78,7 @@ func TestCanonicalPorts(t *testing.T) {
 			t.Errorf("CanonicalPorts(%q) = %q %v, want %q", in, got, err, want)
 		}
 	}
-	many := make([]string, 33)
+	many := make([]string, MaxPortRanges+1)
 	for i := range many {
 		many[i] = strconv.Itoa(i*2 + 1)
 	}

@@ -5,10 +5,14 @@ import { machinesQuery, meQuery, useApiQuery, useMachine, useMachines, useWorksp
 import { readTeamVault } from "@/lib/envvault/manage"
 import { inVault, samePlace, type Place } from "@/lib/envvault/places"
 import { listNamedVaults, namedVaultsKey } from "@/lib/recipe-vaults"
+import { CommandGroup, CommandItem } from "@/components/command"
+import { pickerOption } from "@/components/crumb-picker"
 import { MachinePicker } from "@/components/machine-picker"
+import { SearchPicker } from "@/components/search-picker"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { useShellState } from "@/lib/use-shell-state"
+import { cn } from "@/lib/utils"
 
 const windows = (machine: Machine | undefined) => machine?.platform.toLowerCase() === "windows"
 
@@ -134,23 +138,56 @@ export function PlaceField({
       </ToggleGroup>
       {kind === "machine" && <MachinePicker field value={choice.machineId} onChange={choice.setMachineId} />}
       {kind === "vault" && (
-        <ToggleGroup
-          aria-label="Vault"
-          value={vault ? [vault] : []}
-          onValueChange={(next) => next[0] && choice.setVault(next[0])}
-          variant="outline"
-          spacing={0}
-          className="flex-wrap"
-        >
-          {others.map((entry) => (
-            <ToggleGroupItem key={entry.name} value={entry.name}>
-              {entry.name}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+        <VaultPicker names={others.map((entry) => entry.name)} value={vault} onChange={choice.setVault} />
       )}
       <PlaceHint choice={choice} />
     </Field>
+  )
+}
+
+/** One vault out of however many the workspace has. */
+function VaultPicker({
+  names,
+  value,
+  onChange,
+}: {
+  names: string[]
+  value: string | null
+  onChange: (vault: string) => void
+}) {
+  const [open, setOpen] = useShellState("environment/env-place.tsx:vault-open", false)
+  const [search, setSearch] = useShellState("environment/env-place.tsx:vault-search", "")
+  return (
+    <SearchPicker
+      field
+      open={open}
+      onOpenChange={setOpen}
+      search={search}
+      onSearch={setSearch}
+      placeholder="Search vaults"
+      empty="No vaults found"
+      current={value ?? undefined}
+      trigger={<span className={cn("truncate", !value && "text-muted-foreground")}>{value ?? "Choose vault"}</span>}
+    >
+      <CommandGroup>
+        {names.map((name) => (
+          <CommandItem
+            key={name}
+            value={name}
+            className={cn(pickerOption, name === value && "font-semibold")}
+            onSelect={() => {
+              setOpen(false)
+              setSearch("")
+              onChange(name)
+            }}
+          >
+            <span className="truncate" title={name}>
+              {name}
+            </span>
+          </CommandItem>
+        ))}
+      </CommandGroup>
+    </SearchPicker>
   )
 }
 

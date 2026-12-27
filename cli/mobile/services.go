@@ -86,7 +86,7 @@ func servedHosts(machines []api.UserMachine, services []api.MachineServicesMachi
 					if owner[alias] == machine.MachineID {
 						called = []string{lanaddr.HostLabels(ip) + "." + alias}
 					}
-					add(lanroute.HostID(service.ID, ip), called, host.Address, host.Ports, false)
+					add(lanroute.HostID(service.ID, host.Address), called, host.Address, host.Ports, false)
 				}
 			}
 		}

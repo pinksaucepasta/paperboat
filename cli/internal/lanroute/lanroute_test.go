@@ -31,14 +31,17 @@ func testRouter() *Router {
 	r.SetServices([]Service{
 		{ID: "svc_nas", MachineID: "machine_home", Machine: "home", Hosts: []string{"NAS.home.example.test."}, Kind: "host", Target: "192.168.1.5"},
 		{ID: "svc_new", MachineID: "machine_home", Hosts: []string{"new.home.example.test"}, Kind: "host", Target: "printer.lan.example.test"},
-		{ID: "svc_lan", MachineID: "machine_home", Machine: "home", Hosts: []string{"home.example.test"}, Kind: "subnet", Target: "192.168.0.0/16"},
+		{ID: "svc_lan", MachineID: "machine_home", Machine: "home", Hosts: []string{"home.example.test"}, Kind: "subnet", Target: "192.168.0.0/16",
+			LANIPs: map[string]string{"127.100.128.9": "192.168.1.5", "127.100.128.10": "192.168.3.4"}},
 		{ID: "svc_cams", MachineID: "machine_home", Hosts: []string{"home.example.test"}, Kind: "subnet", Target: "192.168.7.0/24"},
 		{ID: "svc_v6", MachineID: "machine_home", Hosts: []string{"home.example.test"}, Kind: "subnet", Target: "fd00:1::/48"},
 		{ID: "svc_office", MachineID: "machine_office", Machine: "office", Hosts: []string{"office.example.test"}, Kind: "subnet", Target: "192.168.0.0/16"},
-		{ID: "svc_unnamed", MachineID: "machine_twin", Machine: "twin", Kind: "subnet", Target: "10.9.0.0/24"},
+		{ID: "svc_unnamed", MachineID: "machine_twin", Machine: "twin", Kind: "subnet", Target: "10.9.0.0/24",
+			LANIPs: map[string]string{"127.100.128.11": "10.9.0.7", "127.100.128.12": "10.9.1.7"}},
 		// Left out: a range that is not canonical or blocked, a host with no target, a name a browser would refuse, a
 		// numeric name, no ID.
-		{ID: "svc_loop", MachineID: "machine_home", Hosts: []string{"home.example.test"}, Kind: "subnet", Target: "127.0.0.0/16"},
+		{ID: "svc_loop", MachineID: "machine_home", Hosts: []string{"home.example.test"}, Kind: "subnet", Target: "127.0.0.0/16",
+			LANIPs: map[string]string{"127.100.128.13": "127.0.0.1"}},
 		{ID: "svc_ll", MachineID: "machine_home", Hosts: []string{"home.example.test"}, Kind: "subnet", Target: "169.254.0.0/16"},
 		{ID: "svc_bad1", MachineID: "machine_home", Hosts: []string{"home.example.test"}, Kind: "subnet", Target: "10.1.2.3/16"},
 		{ID: "svc_under", MachineID: "machine_home", Hosts: []string{"my_db.home.example.test"}, Kind: "host", Target: "10.0.0.9"},
@@ -149,13 +152,13 @@ func TestOpenServiceTakesAServiceOrASubnetHost(t *testing.T) {
 		return nil, errors.Join(ErrNotAnswering, errors.New("remote: connection refused"))
 	}
 	for id, want := range map[string]Target{
-		"svc_nas": {KindLANService, "machine_home", "svc_nas", "192.168.1.5:22"},
-		HostID("svc_lan", netip.MustParseAddr("192.168.3.4")):   {KindLANService, "machine_home", "svc_lan", "192.168.3.4:22"},
-		HostID("svc_unnamed", netip.MustParseAddr("10.9.0.7")):  {KindLANService, "machine_twin", "svc_unnamed", "10.9.0.7:22"}, // machines sharing a name
-		HostID("svc_unnamed", netip.MustParseAddr("10.9.1.7")):  {},                                                             // outside the range
-		HostID("svc_loop", netip.MustParseAddr("127.0.0.1")):    {},
-		HostID("svc_nas", netip.MustParseAddr("192.168.1.200")): {}, // a host service is one host
-		"svc_lan": {}, "svc_lan/": {}, "svc_gone": {},
+		"svc_nas":                               {KindLANService, "machine_home", "svc_nas", "192.168.1.5:22"},
+		HostID("svc_lan", "127.100.128.10"):     {KindLANService, "machine_home", "svc_lan", "192.168.3.4:22"},
+		HostID("svc_unnamed", "127.100.128.11"): {KindLANService, "machine_twin", "svc_unnamed", "10.9.0.7:22"}, // machines sharing a name
+		HostID("svc_unnamed", "127.100.128.12"): {},                                                             // outside the range
+		HostID("svc_loop", "127.100.128.13"):    {},
+		HostID("svc_nas", "127.100.128.14"):     {}, // a host service is one host
+		"svc_lan":                               {}, "svc_lan/": {}, "svc_gone": {},
 	} {
 		got = Target{}
 		_, err := r.OpenService(t.Context(), id, 22)
@@ -261,7 +264,7 @@ func TestEveryRouteSaysAnAccessRuleBlocksIt(t *testing.T) {
 		"address":     func() (net.Conn, error) { return r.OpenService(t.Context(), "svc_nas", 443) },
 		"subnet name": func() (net.Conn, error) { return r.OpenLAN(t.Context(), "192.168.1.5.home.example.test", 443) },
 		"subnet's own": func() (net.Conn, error) {
-			return r.OpenService(t.Context(), HostID("svc_lan", netip.MustParseAddr("192.168.1.5")), 443)
+			return r.OpenService(t.Context(), HostID("svc_lan", "127.100.128.9"), 443)
 		},
 		"exit node": func() (net.Conn, error) { return r.OpenLAN(t.Context(), "example.org", 443) },
 	}
@@ -319,6 +322,34 @@ func TestServiceMachinesAreOnlyTheServicesOfAMachineNotListed(t *testing.T) {
 	owner := NameServiceMachines(map[string]string{"home": "mch_mine"}, map[string]bool{"picked": true}, found)
 	if len(owner) != 2 || owner["home"] != "mch_mine" || owner["lab"] != "mch_team" {
 		t.Errorf("names = %v, want home kept and lab added", owner)
+	}
+}
+
+// A device the publishing machine has just found at another address is dialed there, once this computer has it.
+func TestAMovedDeviceIsDialedAtItsNewAddress(t *testing.T) {
+	services := func(ip string) []Service {
+		return []Service{{ID: "svc_nas", MachineID: "machine_home", Machine: "home", Hosts: []string{"nas.home.example.test"}, Kind: "host", Target: ip},
+			{ID: "svc_lan", MachineID: "machine_home", Kind: "subnet", Target: "192.168.1.0/24", LANIPs: map[string]string{"127.100.128.9": ip}}}
+	}
+	for name, id := range map[string]string{"a published device": "svc_nas", "a subnet's device": HostID("svc_lan", "127.100.128.9")} {
+		var dialed []string
+		var r *Router
+		r = NewRouter(func(_ context.Context, target Target) (net.Conn, error) {
+			dialed = append(dialed, target.Address)
+			if target.Address == "192.168.1.5:22" {
+				go r.SetServices(services("192.168.1.31"))
+				return nil, ErrMoved
+			}
+			conn, peer := net.Pipe()
+			_ = peer.Close()
+			return conn, nil
+		})
+		r.SetServices(services("192.168.1.5"))
+		conn, err := r.OpenService(t.Context(), id, 22)
+		if err != nil || len(dialed) != 2 || dialed[1] != "192.168.1.31:22" {
+			t.Fatalf("%s: dialed %v, %v", name, dialed, err)
+		}
+		_ = conn.Close()
 	}
 }
 

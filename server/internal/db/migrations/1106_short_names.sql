@@ -42,10 +42,7 @@ BEGIN
  PERFORM pg_advisory_xact_lock(hashtextextended(space, 0));
  INSERT INTO workspace_names(workspace, name, machine_id) VALUES (space, lower(NEW.alias), NEW.id) ON CONFLICT DO NOTHING;
  IF NOT FOUND THEN
-  IF EXISTS(SELECT 1 FROM workspace_names WHERE workspace = space AND name = lower(NEW.alias) AND service_id IS NOT NULL) THEN
-   RAISE EXCEPTION 'a service of this workspace has this name' USING ERRCODE = '23505', CONSTRAINT = 'workspace_names_service', DETAIL = NEW.alias;
-  END IF;
-  RAISE EXCEPTION 'machine alias is already used in this ownership scope' USING ERRCODE = '23505', CONSTRAINT = 'user_machines_owner_alias';
+  RAISE EXCEPTION 'this name is already used in the workspace' USING ERRCODE = '23505', CONSTRAINT = 'user_machines_owner_alias';
  END IF;
  RETURN NULL;
 END $$;

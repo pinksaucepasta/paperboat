@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
@@ -35,15 +36,32 @@ var ErrPublishDenied = errors.New("publishing services is denied by policy")
 // ErrNoMAC refuses waking a service that is not a host service whose MAC its machine has learned.
 var ErrNoMAC = errors.New("service has no MAC address")
 
-// NameTakenError refuses a name the machine (or the workspace, for all-machines and top-level names) already uses
+// NameTakenError refuses a name that a machine (ErrNameIsMachine) has, or that the machine (or the workspace, for all-machines
+// and top-level names) already uses
 // for another service: publish never moves a name to a different kind or target.
 type NameTakenError struct {
 	Name, Kind, Target string
 	Port               int
 	Ports              string // the holder's ports (publishing the same service again adds to them)
+	Hidden             bool   // the request's API token may not see it
 }
 
-func (e *NameTakenError) Error() string { return "service name taken" }
+// Error says what has the name, as machinealias.TakenError does for a machine's.
+func (e *NameTakenError) Error() string {
+	by := machinealias.Service
+	if errors.Is(e, ErrNameIsMachine) {
+		by = machinealias.Machine
+	}
+	if e.Hidden {
+		by = ""
+	}
+	return (&machinealias.TakenError{Name: e.Name, By: by}).Error()
+}
+
+// Is reports the holder as a machine.
+func (e *NameTakenError) Is(target error) bool {
+	return target == ErrNameIsMachine && e.Kind == machinealias.Machine
+}
 
 // Holder names the service that has the name: "port 8080", "host 192.168.1.10", "subnet 10.0.0.0/24",
 // "port 8000 of 192.168.1.10".
@@ -101,12 +119,12 @@ counted AS (SELECT base.*,count(*) OVER () AS total FROM base)
 SELECT c.id,coalesce(c.machine_id,''),c.alias,c.name,c.kind,c.scope,coalesce(c.port,0),coalesce(c.target,''),coalesce(c.ports,''),
  coalesce(c.ports_check_requested_at>now()-$10::integer*interval '1 second',false),coalesce(host(c.address),''),coalesce(c.mac::text,''),c.created_by,coalesce(u.display_name,''),c.created_at,
  c.machine_id IS NOT NULL AND paperboat.machine_management_allowed($1,c.machine_id),c.kind<>'port' AND paperboat.viewer_reaches_service($1,c.id),
- (SELECT count(*) FROM paperboat.machine_subnet_hosts h WHERE h.service_id=c.id),
+ CASE WHEN c.kind='subnet' THEN (SELECT count(*) FROM paperboat.subnet_devices(c.id,$1,$2<>'',$12,$13)) ELSE 0 END,
  (SELECT count(*) FROM paperboat.machine_port_names a WHERE a.device_id=c.id)+(SELECT count(*) FROM paperboat.machine_port_names a WHERE a.network_id=c.id),
  c.on_id,c.on_name,c.on_kind,c.on_scope,c.k,c.total,
  CASE WHEN w.error<>'' THEN 'not_sent' WHEN w.answered THEN 'on' WHEN NOT w.answered THEN 'no_answer'
   WHEN NOT w.taken AND w.requested_at<now()-interval '30 seconds' THEN 'not_sent' WHEN w.requested_at>now()-interval '3 minutes' THEN 'waiting' ELSE '' END,
- w.requested_at,coalesce(w.error,'')
+ w.requested_at,coalesce(w.error,''),c.gone_at,c.ports_more
 FROM counted c LEFT JOIN paperboat.users u ON u.id=c.created_by
  LEFT JOIN paperboat.machine_lan_wakes w ON w.service_id=c.id AND w.requested_at>now()-interval '10 minutes'
 WHERE $7='' OR (c.k,c.id)>($8::text,$7::text)
@@ -218,7 +236,7 @@ func (s *Service) servicesTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		var onScope string
 		if e = rows.Scan(&r.ID, &r.MachineID, &r.MachineAlias, &r.Name, &r.Kind, &r.Scope, &r.Port, &r.Target, &r.Ports, &r.PortsChecking, &r.Address, &r.MAC,
 			&r.CreatedBy.ID, &r.CreatedBy.DisplayName, &r.CreatedAt, &r.CanManage, &r.ReachableByYou, &r.HostCount, &r.AppCount, &on.ID, &on.Name, &on.Kind, &onScope, &r.key, &total,
-			&wake.State, &woken, &wake.Error); e != nil {
+			&wake.State, &woken, &wake.Error, &r.LastSeen, &r.PortsMore); e != nil {
 			return nil, 0, e
 		}
 		if wake.State != "" {
@@ -339,7 +357,7 @@ func shortNameFreeTx(ctx context.Context, tx *sql.Tx, actor string, scope worksp
 	if name == "gateway" {
 		return wire.ErrInvalid // gateway.<domain> is the local browser gateway's own name
 	}
-	held := &NameTakenError{Name: name}
+	held := &NameTakenError{Name: name, Hidden: auth.ScopedToken(ctx).Valid}
 	var ours, isMachine bool
 	e := tx.QueryRowContext(ctx, `WITH ws AS (`+workspaceMachines+`) SELECT EXISTS(SELECT 1 FROM ws WHERE id=$3),
  n.machine_id IS NOT NULL OR EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b JOIN paperboat.user_machines m ON m.id=b.resource_id
@@ -353,7 +371,8 @@ FROM (SELECT 1) one LEFT JOIN paperboat.workspace_names n ON n.workspace=CASE WH
 	case !ours:
 		return ErrDenied
 	case isMachine:
-		return ErrNameIsMachine
+		held.Kind = machinealias.Machine
+		return held
 	case held.Kind != "":
 		return held
 	}
@@ -408,6 +427,9 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET port=nullif($2::integer,0),ports=nullif($3,''),
  ports_check_requested_at=CASE WHEN kind='host' THEN now() END,scope=$4,owner_account_id=CASE WHEN $4<>'machine' AND $5='' THEN $6 END,
  owner_team_id=CASE WHEN $4<>'machine' THEN nullif($5,'') END WHERE id=$1`, id, in.Port, ports, in.Scope, scope.TeamID, actor)
+		if e == nil && in.Ports != "" {
+			e = keepPortsTx(ctx, tx, id, in.Ports, "")
+		}
 		if e == nil && in.Port != held.Port { // a deny on the service follows it, also once it is unpublished
 			_, e = tx.ExecContext(ctx, `UPDATE paperboat.workspace_policy_rules SET service_port=$2 WHERE target_kind='service' AND target_id=$1`, id, in.Port)
 		}
@@ -415,6 +437,7 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		if e = workspaceServiceLimitTx(ctx, tx, team, owner); e != nil {
 			return "", "", e
 		}
+		named := in.Ports
 		if in.Kind == wire.KindHost {
 			var hinted string
 			if hinted, e = discoveredPortsTx(ctx, tx, in.MachineID, in.Target); e != nil {
@@ -425,6 +448,9 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		e = tx.QueryRowContext(ctx, insertServiceSQL+` RETURNING id`, in.Name, in.Port, in.MachineID, actor, in.Kind, in.Target, in.Ports, in.Scope, scope.TeamID, device, network).Scan(&id)
 		if refused := (*pgconn.PgError)(nil); errors.As(e, &refused) && refused.ConstraintName == "machine_port_names_address_check" {
 			e = ErrServiceLimit // every address of the workspace is in use
+		}
+		if e == nil && named != "" {
+			e = keepPortsTx(ctx, tx, id, named, "")
 		}
 	}
 	if e == nil && in.Kind == wire.KindSubnet {
@@ -550,13 +576,25 @@ func requireServiceManagerTx(ctx context.Context, tx *sql.Tx, actor string, scop
 	return nil
 }
 
-// ChangeService renames a service (same rules as publishing it; the address stays) and adds or removes ports of a
+// TargetTakenError refuses moving a published host to an address another one of the machine already has.
+type TargetTakenError struct{ Name, Target string }
+
+func (e *TargetTakenError) Error() string { return "service target taken" }
+
+// ChangeService renames a service (same rules as publishing it; the address stays), moves a host service to another
+// target, and adds or removes ports of a
 // host or subnet service ("22", "8000-8100" or "53/udp" each). Machine managers change machine services, workspace admins the
 // workspace names.
 func (s *Service) ChangeService(ctx context.Context, actor string, scope workspace.Scope, id string, in wire.ServiceChange) (wire.Service, error) {
-	if (in.Name == "" && len(in.AddPorts) == 0 && len(in.RemovePorts) == 0) || (in.Name != "" && !wire.ValidPortName(in.Name)) ||
+	if (in.Name == "" && in.Target == "" && len(in.AddPorts) == 0 && len(in.RemovePorts) == 0) || (in.Name != "" && !wire.ValidPortName(in.Name)) ||
 		len(in.AddPorts) > wire.MaxPortRanges || len(in.RemovePorts) > wire.MaxPortRanges {
 		return wire.Service{}, wire.ErrInvalid
+	}
+	if in.Target != "" {
+		var e error
+		if in.Target, e = wire.CanonicalHost(in.Target); e != nil {
+			return wire.Service{}, e
+		}
 	}
 	add, remove := strings.Join(in.AddPorts, ","), strings.Join(in.RemovePorts, ",")
 	for _, list := range []string{add, remove} {
@@ -586,6 +624,14 @@ func (s *Service) ChangeService(ctx context.Context, actor string, scope workspa
 				return e
 			}
 		}
+		if in.Target != "" && in.Target != c.target {
+			if c.kind != wire.KindHost {
+				return wire.ErrInvalid // only a published host has an address of its own
+			}
+			if c.ports, e = retargetServiceTx(ctx, tx, actor, id, c, in.Target); e != nil {
+				return e
+			}
+		}
 		if add != "" || remove != "" {
 			if c.kind == wire.KindPort || c.kind == wire.KindHostPort {
 				return wire.ErrInvalid // one port: publish it again to move it
@@ -598,6 +644,9 @@ func (s *Service) ChangeService(ctx context.Context, actor string, scope workspa
 				return e
 			}
 			if _, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET ports=nullif($2,'') WHERE id=$1`, id, ports); e != nil {
+				return e
+			}
+			if e = keepPortsTx(ctx, tx, id, add, remove); e != nil {
 				return e
 			}
 		}
@@ -630,6 +679,66 @@ func renameServiceTx(ctx context.Context, tx *sql.Tx, actor string, scope worksp
 	return e
 }
 
+// retargetServiceTx moves a published host to the address a manager names, under the refusals of publishing it there.
+// Its name, client address, rules and hand-added ports stay; the card is learned again at the new target and the ports
+// are checked again. It returns the ports the service has now.
+func retargetServiceTx(ctx context.Context, tx *sql.Tx, actor, id string, c changedService, target string) (string, error) {
+	if _, _, _, e := publishServiceAllowedTx(ctx, tx, actor, c.machine); e != nil {
+		return "", e
+	}
+	held := &TargetTakenError{Target: target}
+	e := tx.QueryRowContext(ctx, `SELECT name FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host' AND target=$2 AND id<>$3 ORDER BY name LIMIT 1`,
+		c.machine, target, id).Scan(&held.Name)
+	if e == nil {
+		return "", held
+	} else if !machineServiceRowMissing(e) {
+		return "", e
+	}
+	var kept, removed string
+	if e = tx.QueryRowContext(ctx, `SELECT coalesce(ports_kept,''),coalesce(ports_removed,'') FROM paperboat.machine_port_names WHERE id=$1`, id).Scan(&kept, &removed); e != nil {
+		return "", e
+	}
+	hinted, e := discoveredPortsTx(ctx, tx, c.machine, target)
+	if e != nil {
+		return "", e
+	}
+	ports := unionPorts(kept, hinted)
+	if left, e := wire.RemovePorts(ports, removed); e == nil {
+		ports = left
+	}
+	if _, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET target=$2,ports=nullif($3,''),mac=NULL,gone_at=NULL,
+ ports_missed=NULL,ports_more=false,ports_full_at=NULL,ports_full_requested_at=now(),ports_check_requested_at=now() WHERE id=$1`, id, target, ports); e != nil {
+		return "", e
+	}
+	if e = moveServiceRulesTx(ctx, tx, id, target); e != nil {
+		return "", e
+	}
+	if e = followAppsTx(ctx, tx, id, []wire.Moved{{From: c.target, To: target}}); e != nil {
+		return "", e
+	}
+	_, e = tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'lan_requests')`, c.machine)
+	return ports, e
+}
+
+// keepPortsTx remembers what a person did to a service's ports: added ones are kept when a check finds them closed,
+// removed ones are not put back by a check or a connection.
+func keepPortsTx(ctx context.Context, tx *sql.Tx, id, add, remove string) error {
+	var kept, removed string
+	e := tx.QueryRowContext(ctx, `SELECT coalesce(ports_kept,''),coalesce(ports_removed,'') FROM paperboat.machine_port_names WHERE id=$1`, id).Scan(&kept, &removed)
+	if e != nil {
+		return e
+	}
+	// A set past the bounds keeps what it was: these are only what was said about the ports.
+	if added, e := wire.RemovePorts(unionPorts(kept, add), remove); e == nil {
+		kept = added
+	}
+	if taken, e := wire.RemovePorts(unionPorts(removed, remove), add); e == nil {
+		removed = taken
+	}
+	_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET ports_kept=nullif($2,''),ports_removed=nullif($3,''),ports_missed=NULL WHERE id=$1`, id, kept, removed)
+	return e
+}
+
 // UnpublishService removes one service of the selected workspace, under the same permission rule as publishing.
 func (s *Service) UnpublishService(ctx context.Context, actor string, scope workspace.Scope, id string) error {
 	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
@@ -650,6 +759,11 @@ func (s *Service) UnpublishService(ctx context.Context, actor string, scope work
 		}
 		if _, e = tx.ExecContext(ctx, `DELETE FROM paperboat.machine_port_names WHERE id=$1`, id); e != nil {
 			return e
+		}
+		if c.kind != wire.KindPort { // the machine stops looking for it
+			if _, e = tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'lan_requests')`, c.machine); e != nil {
+				return e
+			}
 		}
 		if e = publishPortNames(ctx, tx, actor, scope, c.scope, c.machine); e != nil {
 			return e

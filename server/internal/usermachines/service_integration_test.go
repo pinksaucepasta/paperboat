@@ -92,18 +92,20 @@ func TestRenameMachineUsesOnlyActiveNames(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.machine_port_names(scope,name,port,machine_id,owner_account_id,created_by) VALUES('top_level','orange',3000,$1,$2,$2)`, "mch_rename_active_"+suffix, userID); err != nil {
 		t.Fatal(err)
 	}
-	var isService *machinealias.ServiceError
-	if _, err := service.Rename(ctx, userID, renamed.ID, "orange"); !errors.As(err, &isService) || isService.Name != "orange" {
+	if _, err := service.Rename(ctx, userID, renamed.ID, "active"); err == nil || err.Error() != "A machine named active already exists. Choose another name." {
+		t.Fatalf("rename onto a machine's name: %v", err)
+	}
+	var taken *machinealias.TakenError
+	if _, err := service.Rename(ctx, userID, renamed.ID, "orange"); !errors.As(err, &taken) || err.Error() != "A service named orange already exists. Choose another name." {
 		t.Fatalf("rename onto a service's name: %v", err)
 	}
 	for explicit, want := range map[bool]string{false: "orange-1", true: ""} {
-		tx, err := store.SQL().BeginTx(ctx, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := allocateMachineAlias(ctx, dbsqlc.New(tx), userID, "orange", explicit)
-		_ = tx.Rollback()
-		if got != want || explicit != errors.As(err, &isService) {
+		var got string
+		err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+			got, err = allocateMachineAlias(ctx, tx.Queries(), userID, "orange", explicit)
+			return err
+		})
+		if got != want || explicit != (errors.As(err, &taken) && taken.By == machinealias.Service) {
 			t.Fatalf("a new machine called orange (explicit %v): %q %v", explicit, got, err)
 		}
 	}

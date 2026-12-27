@@ -19,9 +19,11 @@ import { formatBytes } from "@/lib/format"
 import {
   formatDuration,
   personalWorkspace,
+  recordingFilters,
   recordingKinds,
   recordingPageSize,
   recordingsQuery,
+  type RecordingFilter,
   recordingLoadError,
   type Recording,
   type RecordingKeys,
@@ -63,9 +65,15 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   const teamId = recordingTeam || (personal ? personalWorkspace : workspace?.kind === "team" ? workspace.id : "")
   const [kindName, setKind] = useUrlFilter("kind", "all")
   // The URL can say anything: an unknown kind reads as all.
-  const kind = Object.hasOwn(recordingKinds, kindName) ? (kindName as Recording["kind"]) : undefined
+  const kind = Object.hasOwn(recordingFilters, kindName) ? (kindName as RecordingFilter) : undefined
   const pages = usePageParam(`${teamId}|${scope ?? ""}|${kind ?? ""}`)
   const query = useApiQuery(recordingsQuery(teamId, scope ?? undefined, pages.page, kind))
+  // With nothing but deleted ones, the list and its filter stay, so that they can still be chosen.
+  const none = query.isSuccess && query.data.total === 0 && !kind
+  const gone = useApiQuery({
+    ...recordingsQuery(teamId, scope ?? undefined, 1, "deleted"),
+    enabled: Boolean(teamId) && none,
+  })
   const team = useApiQuery({ ...teamQuery(teamId), enabled: Boolean(teamId) && !personal })
   const members = team.data ? memberNames(team.data) : new Map<string, string>()
 
@@ -75,7 +83,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   const key = useRecordingKeyActions(teamId)
 
   if (query.error instanceof ApiError && query.error.code === "team_plan_required") return <TeamsOnly />
-  if (query.isSuccess && query.data.total === 0 && !kind)
+  if (none && !gone.data?.total)
     return (
       <div className="flex flex-col gap-4">
         {key.notices}
@@ -147,7 +155,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             key: "kind",
             label: "Kind",
             value: kind,
-            options: { terminal: "Terminals", exec: "Commands" },
+            options: recordingFilters,
             onChange: (next) => setKind(next ?? "all"),
           },
         ]}
@@ -227,7 +235,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
       )}
       {query.isSuccess && query.data.total === 0 && (
         <p className="py-6 text-center text-sm text-muted-foreground" data-recordings-none>
-          No {kind && recordingKinds[kind].toLowerCase()} recordings here.
+          No {kind && (kind === "deleted" ? "deleted" : recordingKinds[kind].toLowerCase())} recordings here.
         </p>
       )}
       <ListPager page={pages.page} size={recordingPageSize} total={query.data?.total ?? 0} go={pages.go} />

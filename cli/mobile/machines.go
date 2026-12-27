@@ -20,7 +20,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
-	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
@@ -372,7 +371,7 @@ func (c *Core) renameMachine(a arguments) (any, error) {
 		case "invalid_machine_name":
 			return nil, failure("invalid_request", "“"+typed+"” cannot be a machine name. Choose another with letters or digits.", err)
 		case "machine_name_conflict":
-			return nil, failure("refused", "The name "+machinename.Sanitize(typed)+" is already used by a machine, app or device. Choose another name.", err)
+			return nil, failure("refused", cmp.Or(refused.ServerMessage, "This name is already used in this workspace. Choose another name."), err)
 		}
 	}
 	if err != nil {

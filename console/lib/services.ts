@@ -95,6 +95,13 @@ const patchService = (workspace: string, id: string, body: Schemas["ServiceChang
 
 export const renameService = (workspace: string, id: string, name: string) => patchService(workspace, id, { name })
 
+/** Moves a published device to another IP address or DNS name; its name and own address stay. */
+export const changeTarget = (workspace: string, id: string, target: string) => patchService(workspace, id, { target })
+
+/** Asks for every port of a device (ip: one found in a network) to be checked; the server does it at most every 10 minutes. */
+export const checkDevicePorts = (workspace: string, id: string, ip?: string) =>
+  apiAction(`services/${enc(id)}/check${at(workspace)}`, { method: "POST", headers: json, body: JSON.stringify({ ip }) })
+
 /** Adds or removes ports or ranges ("5498", "8000-8100", "53/udp"). */
 export const changePorts = (
   workspace: string,
@@ -201,7 +208,7 @@ export const validPort = (value: number) => Number.isInteger(value) && value >= 
 
 /**
  * "22, 80, 53/udp, 8000-8100" as the server stores it ("22,80,8000-8100,53/udp": TCP then UDP, sorted, merged, at most
- * 32 ranges), or undefined when it isn't a list of ports.
+ * 128 ranges), or undefined when it isn't a list of ports.
  */
 export function canonicalPorts(text: string): string | undefined {
   const ranges: { udp: boolean; from: number; to: number }[] = []
@@ -220,7 +227,7 @@ export function canonicalPorts(text: string): string | undefined {
     if (last?.udp === range.udp && range.from <= last.to + 1) last.to = Math.max(last.to, range.to)
     else merged.push({ ...range })
   }
-  if (merged.length === 0 || merged.length > 32) return undefined
+  if (merged.length === 0 || merged.length > 128) return undefined
   return merged.map(({ udp, from, to }) => `${from === to ? from : `${from}-${to}`}${udp ? "/udp" : ""}`).join(",")
 }
 
@@ -357,6 +364,14 @@ export function deviceExample(range: string): string {
   if (address.includes(":")) return hostLabels(address)
   const step = Number(bits) <= 28 ? 10 : Number(bits) < 32 ? 1 : 0
   return address.replace(/\d+$/, (last) => String(Number(last) + step))
+}
+
+/** An address in a network's range to show as an example: its first ("192.168.31.0/24" → "192.168.31.1"). */
+export function firstInRange(range: string | undefined): string | undefined {
+  const [base] = (range ?? "").split("/")
+  if (!base) return undefined
+  if (base.includes(":")) return base.endsWith("::") ? `${base}1` : base
+  return base.replace(/\d+$/, (last) => String(Number(last) + 1))
 }
 
 /** The name that opens a host service, or a host of a subnet (`<ip>.<machine>.<domain>`); ssh shows it through sshName. */

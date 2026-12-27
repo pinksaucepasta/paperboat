@@ -1,8 +1,8 @@
 package machineservices_test
 
 import (
-	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -409,11 +409,21 @@ func TestAHostIsNamedAfterTheWorkspaceOnPostgres(t *testing.T) {
 		return page.Items
 	}
 	f.exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, f.team)
+	// Nor does a refused name tell them of it.
+	nasTaken := func() string {
+		return machinealias.Describe(f.ctx, f.store.SQL(), f.member, second, sql.NullString{}, &machinealias.TakenError{Name: "nas", Workspace: "team:" + f.team}).Error()
+	}
+	if e := nasTaken(); e != "This name is already used in this workspace. Choose another name." {
+		t.Errorf("a member who may not see nas is told %q", e)
+	}
 	if got, listed := f.item(f.member); len(lists()) != 0 || listed && (len(got.LANServices) != 0 || got.BlockedServices != nil || got.TopLevelNames != nil) {
 		t.Errorf("a member without access: %+v %+v", lists(), got)
 	}
 	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
  SELECT id,0,false,'account',$2,'service',$3,'private_access',int4range(22,23) FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, nas.ID)
+	if e := nasTaken(); e != "A service named nas already exists. Choose another name." {
+		t.Errorf("a member who reaches nas is told %q", e)
+	}
 	if got, _ := f.item(f.member); len(got.LANServices) != 1 || !slices.Equal(got.LANServices[0].Names, []string{"nas", "nas.office"}) {
 		t.Errorf("a member with a rule: %+v", got)
 	}
@@ -877,7 +887,7 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 	now := time.Now().UTC()
 	if e = f.s.RecordDiscovery(f.ctx, f.machine, wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Items: []wire.Neighbor{
 		{IP: "10.0.0.5", Names: []string{}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now}, // its own service already
-		{IP: "10.0.0.20", Names: []string{"camera"}, Sources: []string{"arp", "mdns"}, MDNSServices: []wire.MDNSService{{Type: "_http._tcp", Port: 8081}}, LastSeen: now},
+		{IP: "10.0.0.20", MAC: "aa:bb:cc:dd:ee:20", Names: []string{"camera"}, Sources: []string{"arp", "mdns"}, MDNSServices: []wire.MDNSService{{Type: "_http._tcp", Port: 8081}}, LastSeen: now},
 		{IP: "192.168.9.9", Names: []string{}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now}, // outside the range
 	}}); e != nil {
 		t.Fatal(e)
@@ -939,7 +949,26 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 	if e != nil || page.Total != 1 || page.Items[0].IP != "10.0.0.20" {
 		t.Fatalf("list %+v %v", page, e)
 	}
-	if got := f.get(lab.ID); got.HostCount != 3 {
+	// A complete scan that misses a device moves it last, with the time it was last seen; a published device of the
+	// range is listed with its own name and address, to whom may see that service.
+	f.exec(`UPDATE paperboat.machine_lan_discoveries SET state='pending',warm=true,requested_at=now() WHERE machine_id=$1`, f.machine)
+	if requests, e = f.s.LANRequests(f.ctx, f.machine); e == nil {
+		e = f.s.RecordDiscovery(f.ctx, f.machine, wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Items: []wire.Neighbor{
+			{IP: "10.0.0.30", Names: []string{}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now}}})
+	}
+	if page, e = f.s.SubnetHosts(f.ctx, f.owner, f.personal, lab.ID, "", 10, 0); e != nil || page.Total != 4 {
+		t.Fatalf("list after the second scan %+v %v", page, e)
+	}
+	nas, found, missed := page.Items[0], page.Items[1], page.Items[3]
+	if found.IP != "10.0.0.30" || found.LastSeen != nil || nas.Name != "nas" || nas.ServiceID == "" || nas.Address != "127.100.128.1" ||
+		missed.IP != "10.0.0.20" || missed.LastSeen == nil || missed.Address != "127.100.128.2" {
+		t.Fatalf("list after the second scan %+v", page.Items)
+	}
+	var shown int
+	if e = f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.subnet_devices($1,$2,true,false,NULL) WHERE service_id<>''`, lab.ID, f.member).Scan(&shown); e != nil || shown != 0 {
+		t.Fatalf("a member who may not see the published device gets %d, %v", shown, e)
+	}
+	if got := f.get(lab.ID); got.HostCount != 4 {
 		t.Fatalf("host count %+v", got)
 	}
 	if item, ok := f.item(f.member); ok && len(item.LANServices) != 0 {
@@ -1026,21 +1055,24 @@ func TestAMachineAndAServiceNeverShareAShortNameOnPostgres(t *testing.T) {
 	f.addMachine(second, "lab")
 	rename := func(name string) error {
 		_, e := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.user_machines SET alias=$2 WHERE id=$1`, second, name)
-		return cmp.Or(machinealias.Taken(e, machineservices.ErrNameIsMachine), e)
+		if taken := machinealias.Taken(e, machineservices.ErrNameIsMachine, name); taken != nil {
+			return machinealias.Describe(f.ctx, f.store.SQL(), f.owner, second, sql.NullString{}, taken)
+		}
+		return e
 	}
 	orange := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "orange", Target: "192.168.1.10", MachineID: f.machine})
 	under := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Scope: wire.ScopeMachine, Name: "blue", Target: "192.168.1.11", MachineID: f.machine})
-	var service *machinealias.ServiceError
-	if e := rename("orange"); !errors.As(e, &service) || service.Name != "orange" {
+	var by *machinealias.TakenError
+	if e := rename("orange"); !errors.As(e, &by) || by.By != machinealias.Service {
 		t.Fatalf("a machine took a service's name: %v", e)
 	}
-	if e := rename("office"); !errors.Is(e, machineservices.ErrNameIsMachine) || errors.As(e, &service) {
+	if e := rename("office"); !errors.As(e, &by) || by.By != machinealias.Machine {
 		t.Fatalf("a machine took another's name: %v", e)
 	}
 	if e := rename("blue"); e != nil { // blue.office is another name than blue
 		t.Fatal(e)
 	}
-	if _, e := f.s.ChangeService(f.ctx, f.owner, f.personal, orange.ID, wire.ServiceChange{Name: "blue"}); !errors.Is(e, machineservices.ErrNameIsMachine) {
+	if _, e := f.s.ChangeService(f.ctx, f.owner, f.personal, orange.ID, wire.ServiceChange{Name: "blue"}); !errors.Is(e, machineservices.ErrNameIsMachine) || e.Error() != "A machine named blue already exists. Choose another name." {
 		t.Fatalf("a service took a machine's name: %v", e)
 	}
 	in := wire.ServicePublish{Kind: wire.KindHost, Scope: wire.ScopeTopLevel, Name: "blue", Target: under.Target, MachineID: f.machine}

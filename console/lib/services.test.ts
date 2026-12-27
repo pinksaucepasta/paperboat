@@ -11,6 +11,7 @@ import {
   deviceExample,
   exitNodeChanged,
   foundSubnets,
+  firstInRange,
   hostName,
   listeningPorts,
   neighborName,
@@ -93,10 +94,11 @@ test("a host's ports become commands to copy and pages to open", () => {
   expect(hasPort("22,53/udp,8000-8100/udp", 53)).toBe(false)
   expect(connectLines("127.100.128.5", "8080/udp")).toEqual([])
   expect(portEntries("")).toEqual([])
-  expect([portsText("22,80", true), portsText("", true), portsText(undefined, false)]).toEqual([
+  expect([portsText("22,80", true), portsText("", true), portsText(undefined, false), portsText("22", false, true)]).toEqual([
     "22, 80, checking…",
     "checking…",
     "No ports yet",
+    "22 and more",
   ])
 })
 
@@ -107,9 +109,9 @@ test("ports are written the way the server stores them", () => {
   expect(canonicalPorts("53/udp, 443/UDP,443, 54/udp")).toBe("443,53-54/udp,443/udp")
   for (const bad of ["", "0", "65536", "80-", "90-80", "a", "22,,80", "1-2-3", "53/tcp", "/udp"])
     expect(canonicalPorts(bad)).toBeUndefined()
-  const tooMany = Array.from({ length: 33 }, (_, i) => i * 2 + 1).join(",")
+  const tooMany = Array.from({ length: 129 }, (_, i) => i * 2 + 1).join(",")
   expect(canonicalPorts(tooMany)).toBeUndefined()
-  expect(canonicalPorts(tooMany.split(",").slice(0, 32).join(","))).toBeDefined()
+  expect(canonicalPorts(tooMany.split(",").slice(0, 128).join(","))).toBeDefined()
 })
 
 test("names are one lowercase label that is not a number", () => {
@@ -227,6 +229,8 @@ test("browser and ssh names", () => {
   expect(hostName(service())).toBe("nas.home.example.test")
   expect(hostName(office)).toBe("<ip>.home.example.test")
   expect(hostName(office, "192.168.1.50")).toBe("192.168.1.50.home.example.test")
+  expect(firstInRange("192.168.31.0/24")).toBe("192.168.31.1")
+  expect(firstInRange("fd00::/64")).toBe("fd00::1")
   expect(hostName(office, "fd00::50")).toBe("fd00-0000-0000-0000-0000-0000-0000-0050.home.example.test")
   expect(policyTarget(service())).toBe("service:home/nas")
   expect(policyTarget(service({ scope: "top_level" }))).toBe("service:home/nas")

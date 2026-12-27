@@ -242,7 +242,7 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			WorkspaceRoot: in.WorkspaceRoot, RuntimeVersions: in.RuntimeVersions, ConfiguredCapabilities: defaultConfiguredCapabilities(), PublicIdentityKey: key,
 			DeviceTypeDetected: detectedDeviceType(in.DeviceType),
 		})
-		if taken := machinealias.Taken(err, ErrMachineNameConflict); taken != nil {
+		if taken := machinealias.Taken(err, ErrMachineNameConflict, alias); taken != nil {
 			return taken
 		}
 		if err != nil {
@@ -271,7 +271,7 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		result = mapMachine(row)
 		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.set_up", ResourceType: "machine", ResourceID: row.ID, IdempotencyKey: "machine.set_up:" + row.ID})
 	})
-	if taken := machinealias.Taken(err, ErrMachineNameConflict); taken != nil {
+	if taken := machinealias.Taken(err, ErrMachineNameConflict, in.Alias); taken != nil {
 		return UserMachine{}, taken
 	}
 

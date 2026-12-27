@@ -32,6 +32,9 @@ var ErrPrivateTargetDenied = errors.New("an access rule blocks this private targ
 // ErrPrivateTargetBlocked is a target address this machine's safety check refuses to dial.
 var ErrPrivateTargetBlocked = errors.New("private target address refused by this machine's safety check")
 
+// ErrPrivateTargetMoved is a published device that answered nowhere at its address and was just found at another.
+var ErrPrivateTargetMoved = errors.New("the published device now has another address")
+
 // privateTCPTargetFailure names a failed target dial. ObservePrivateTCPRefusal ignores these replies.
 func privateTCPTargetFailure(err error) nativeprivate.TargetFailure {
 	var timeout interface{ Timeout() bool }
@@ -40,6 +43,8 @@ func privateTCPTargetFailure(err error) nativeprivate.TargetFailure {
 		return nativeprivate.TargetDenied
 	case errors.Is(err, ErrPrivateTargetBlocked) || errors.Is(err, ErrNativePrivateBinding):
 		return nativeprivate.TargetBlocked
+	case errors.Is(err, ErrPrivateTargetMoved):
+		return nativeprivate.TargetMoved
 	case neterr.Refused(err):
 		return nativeprivate.TargetRefused
 	case neterr.Unreachable(err):

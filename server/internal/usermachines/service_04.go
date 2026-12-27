@@ -224,7 +224,7 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 				PublicIdentityKey:  sql.NullString{String: pairing.PublicIdentityKey.String, Valid: true},
 				DeviceTypeDetected: pairing.DeviceTypeDetected,
 			})
-			if taken := machinealias.Taken(err, ErrMachineNameConflict); taken != nil {
+			if taken := machinealias.Taken(err, ErrMachineNameConflict, alias); taken != nil {
 				return taken
 			}
 			if err != nil {
@@ -346,7 +346,7 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 	if refusedID != "" {
 		return UserMachine{}, s.nameSSORefusal(ctx, userID, refusedID, err)
 	}
-	if taken := machinealias.Taken(err, ErrMachineNameConflict); taken != nil {
+	if taken := machinealias.Taken(err, ErrMachineNameConflict, ""); taken != nil {
 		return UserMachine{}, taken
 	}
 

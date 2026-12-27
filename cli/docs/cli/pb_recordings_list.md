@@ -12,8 +12,8 @@ and the exit code. Names and command lines are sealed to the recording key: they
 vault is unlocked and holds that key, else "(locked)" (--json adds them as "name" and "command").
 Team admins see all of a team's recordings;
 other members see the ones they may replay. --team defaults to the active workspace (in
-Personal, your own); --machine limits the list to one machine ID. The list stops at --limit
-unless you pass --all.
+Personal, your own); --machine limits the list to one machine ID. Deleted recordings are left out;
+--deleted lists them instead. The list stops at --limit unless you pass --all.
 
 Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
@@ -33,6 +33,7 @@ pb recordings list [flags]
 
 ```
       --all              show every item, up to 10000
+      --deleted          list the deleted recordings instead
   -h, --help             help for list
       --json             print JSON
       --limit int        show at most this many items (1-200) (default 50)

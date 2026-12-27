@@ -16,8 +16,8 @@ export function ErrorReference({ error }: { error: unknown }) {
   if (!shown) return null
   return (
     <span className="mt-1 flex max-w-full items-center gap-x-1.5 text-xs font-normal text-muted-foreground">
-      Reference:
-      <code className="truncate font-mono" title={shown} data-error-reference>
+      <span className="shrink-0 whitespace-nowrap">Reference:</span>
+      <code className="min-w-0 truncate font-mono" title={shown} data-error-reference>
         {shown}
       </code>
       <TextButton

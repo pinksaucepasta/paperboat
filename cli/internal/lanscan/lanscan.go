@@ -64,12 +64,16 @@ func Scan(ctx context.Context, warm bool) ([]wire.Neighbor, error) {
 }
 
 func scan(ctx context.Context, warm bool, own []netip.Prefix, from sources) ([]wire.Neighbor, error) {
-	if warm {
-		if err := from.greet(ctx); err != nil {
-			return nil, err
-		}
+	greeted := make(chan error, 1)
+	greeted <- nil
+	if warm { // beside mDNS: a sweep that answers a failed dial has to be quick
+		<-greeted
+		go func() { greeted <- from.greet(ctx) }()
 	}
 	hints, mdnsErr := from.mdns(ctx)
+	if err := <-greeted; err != nil {
+		return nil, err
+	}
 	if errors.Is(mdnsErr, ErrLocalNetworkBlocked) {
 		return nil, mdnsErr // what the table still holds could not be reached either
 	}

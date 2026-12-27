@@ -43,7 +43,7 @@ func TestServicesScreenCopiesTheAddressFirst(t *testing.T) {
 	}
 	assertRuns(t, script.runs, "wake svc_1")
 	rows := itemIDs(script.menus[2].Items)
-	want := []string{"copy:127.100.128.5", "copy:ssh user@127.100.128.5", "open:http://127.100.128.5:80", "copy:https://nas.homelab.example.test", "wake", "ports", "rename", "unpublish"}
+	want := []string{"copy:127.100.128.5", "copy:ssh user@127.100.128.5", "open:http://127.100.128.5:80", "copy:https://nas.homelab.example.test", "name-port", "wake", "ports", "rename", "unpublish"}
 	if !slices.Equal(rows, want) {
 		t.Fatalf("service rows %q, want %q", rows, want)
 	}

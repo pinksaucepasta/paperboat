@@ -5959,6 +5959,7 @@ published_at
 published_revision
 published_service_id
 publisher
+publishes
 publishing
 pull
 pull-only
@@ -7834,6 +7835,7 @@ target_route_id
 target_rps
 target_scheme
 target_session_attrs
+target_taken
 target_update
 target_version
 targets
@@ -9014,7 +9016,6 @@ workspace_domain_id
 workspace_domain_routing
 workspace_forbidden
 workspace_id
-workspace_names_service
 workspace_policies
 workspace_policy
 workspace_policy_groups

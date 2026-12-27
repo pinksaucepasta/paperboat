@@ -234,7 +234,8 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	revocationRefresh.events = machineEvents.Subscribe(machineevents.TopicMachineAccess, machineevents.TopicConfig, machineevents.TopicStoredFiles)
 	reachable := machineEvents.Recovered()
 	authorizationRefresh := serviceGroup{machineEvents, newDaemonEventForwarder(machineEvents, machineID, pushDaemonEvents), &jwksRefreshService{cache: cache}, revocationRefresh}
-	authorizationRefresh = append(authorizationRefresh, newLANRequestService(controlURL, transport, managedSSHIdentity, operationID, machineEvents))
+	lanRequests := newLANRequestService(controlURL, transport, managedSSHIdentity, operationID, machineEvents)
+	authorizationRefresh = append(authorizationRefresh, lanRequests)
 	if nativeDispatch == nil {
 		authorizationRefresh = append(authorizationRefresh, newPeerEnrollmentRuntimeService(peerEnrollment, 2*time.Second))
 	}
@@ -418,6 +419,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		engineTunnels = &runtimeattachment.EngineTunnels{Service: attachment, Forwarder: *streams, Prober: prober, Keeper: leaseAssembly.keeper, Events: machineEvents.Subscribe(machineevents.TopicTunnels)}
 	}
 	lanAccess := newLANDialer(machineServiceObserver.nativePrivateGrant, machineID, machineServiceObserver.machineServicesBootID(), machineRegistration.InstallationGeneration)
+	lanAccess.follows, lanAccess.movedFrom, lanAccess.reached = lanRequests.follows, lanRequests.movedFrom, lanRequests.reached
 	privateUDP := lanAccess.openUDP(&tunnelmanager.UDPOrigins{})
 	nativePrivateValidators := []productionNativePrivateValidator{machineServiceObserver.validateMachineService, lanAccess.validate}
 	// Private access is open only while the policy leaves it on here: checked at admission and at every lease poll, so
