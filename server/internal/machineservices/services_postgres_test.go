@@ -174,7 +174,7 @@ func TestPortServicesOnPostgres(t *testing.T) {
 		t.Fatalf("front desk by a non-manager: %v", e)
 	}
 	got, _ := f.item(f.owner)
-	if want := []wire.PortName{{Name: "app", Port: 8080}, {Name: "jelly", Port: 8080}, {Name: "db", Port: 3000}}; !reflect.DeepEqual(got.PortNames, want) {
+	if want := []wire.PortName{{Name: "jelly", Port: 8080}, {Name: "app", Port: 8080}, {Name: "db", Port: 3000}}; !reflect.DeepEqual(got.PortNames, want) {
 		t.Fatalf("port names %+v, want %+v", got.PortNames, want)
 	}
 	if want := []wire.PortName{{Name: "jelly", Port: 8080}}; !reflect.DeepEqual(got.TopLevelNames, want) || got.FrontDesk != wire.DefaultFrontDesk {

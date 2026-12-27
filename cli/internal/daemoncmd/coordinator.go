@@ -607,7 +607,7 @@ func (c *Coordinator) deferToPendingRetry(peers []*daemonrpc.PeerUpdate, revisio
 func samePeer(a, b *daemonrpc.PeerUpdate) bool {
 	return (a == nil) == (b == nil) && (a == nil || a.PeerId == b.PeerId && a.Alias == b.Alias &&
 		a.AssignedIp == b.AssignedIp && a.Online == b.Online && a.Approved == b.Approved &&
-		slices.Equal(a.ExportedPorts, b.ExportedPorts) && slices.Equal(a.UDPPorts, b.UDPPorts) && slices.Equal(a.Services, b.Services))
+		slices.Equal(a.ExportedPorts, b.ExportedPorts) && slices.Equal(a.UDPPorts, b.UDPPorts) && reflect.DeepEqual(a.Services, b.Services))
 }
 
 // PendingLocalAccessStep names the local access step still being retried after the last reconciliation
