@@ -9,7 +9,6 @@ import {
   foundSubnets,
   listeningPorts,
   listeningQuery,
-  neighborName,
   scanMachine,
   servicesQuery,
   usualApp,
@@ -29,7 +28,7 @@ import { Button } from "@/components/button"
  */
 
 const matches = (item: Neighbor, q: string) =>
-  [item.ip, item.mac ?? "", item.vendor ?? "", ...item.names].some((text) => text.toLowerCase().includes(q))
+  [item.name ?? "", item.ip, item.mac ?? "", item.vendor ?? "", ...item.names].some((text) => text.toLowerCase().includes(q))
 
 /** `_ssh._tcp` on 22 as "ssh 22", `_coap._udp` on 5683 as "coap 5683/udp". */
 const announced = (item: Neighbor) =>
@@ -157,13 +156,13 @@ export function OnItsNetwork({
       >
         {kind === "host"
           ? devices.map((item) => {
-              const name = neighborName(item)
+              const name = item.name ?? item.ip
               const address = services.find((service) => service.id === item.published_service_id)?.address
               return (
                 <PickRow
                   key={item.ip}
-                  name={name ?? "Unnamed device"}
-                  detail={[item.vendor !== name && item.vendor, announced(item)].filter(Boolean).join(" · ")}
+                  name={name}
+                  detail={[!name.startsWith(item.vendor ?? "") && item.vendor, announced(item)].filter(Boolean).join(" · ")}
                   aside={item.ip}
                   chosen={target === item.ip}
                   done={

@@ -12,7 +12,6 @@ import {
   foundSubnets,
   hostName,
   listeningPorts,
-  neighborName,
   neighborPorts,
   openPortUrl,
   policyTarget,
@@ -179,10 +178,7 @@ test("an exit node offered or stopped shows in every machine list at once", () =
   ]).toEqual([{ total: 2 }, "7"])
 })
 
-test("a found host is called by its own name, else its maker", () => {
-  expect(neighborName(neighbor({ names: ["Office Printer.local"], vendor: "Brother" }))).toBe("Office Printer")
-  expect(neighborName(neighbor({ vendor: "Brother" }))).toBe("Brother")
-  expect(neighborName(neighbor())).toBeUndefined()
+test("a found host's announced ports, and the networks the hosts are in", () => {
   expect(
     neighborPorts(
       neighbor({

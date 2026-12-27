@@ -25,5 +25,6 @@ by itself. Go dependency licenses are checked by `tools/verify-licenses.sh cli` 
 | `sentry_flutter` 10.7.0 (with the Sentry Android SDK it bundles): error reports to GlitchTip project "mobile" | Android app (`mobile/`) | MIT (Sentry) | <https://github.com/getsentry/sentry-dart> |
 | gomobile (`golang.org/x/mobile` bind, pinned in `mobile/tool/build-core.sh`): Java bindings for the Go core | `core.aar` in the Android APK | BSD-3-Clause (The Go Authors) | <https://github.com/golang/mobile> |
 | AndroidX Core (`androidx.core:core-ktx` 1.17.0: FileProvider) | Android app (`mobile/android/`) | Apache-2.0 | <https://developer.android.com/jetpack/androidx/releases/core> |
+| The IEEE Registration Authority's public lists of MAC address blocks (MA-L, MA-M, MA-S), shortened to maker names by `cli/tools/mkmakers.py` | `cli/internal/lanscan/makers.bin` (inside `pb`) | Facts published by the IEEE without a licence text; not Wireshark's GPL file | <https://standards-oui.ieee.org> |
 
 When a new vendored file or asset is added, add its row here in the same commit.

@@ -286,10 +286,6 @@ export const defaultAppName = (port: number) => usualApp(port) ?? `app-${port}`
 export const listeningPorts = (services: { port: number }[]): number[] =>
   [...new Set(services.map(({ port }) => port))].sort((a, b) => Number(!usualApp(a)) - Number(!usualApp(b)) || a - b)
 
-/** What a found host is called in a list: its own name, else its maker, else nothing (its LAN address is shown). */
-export const neighborName = (neighbor: Neighbor) =>
-  neighbor.names.map((name) => name.replace(/\.(local|lan)\.?$/i, "")).find(Boolean) ?? neighbor.vendor
-
 /** The ports a found host announced for itself, as a port list ("22,5683/udp"); empty when it announced none. */
 export const neighborPorts = (neighbor: Neighbor) =>
   canonicalPorts(

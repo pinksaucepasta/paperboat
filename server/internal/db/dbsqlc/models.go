@@ -2182,6 +2182,7 @@ type MachineSubnetHost struct {
 	Mac                   net.HardwareAddr
 	GoneAt                sql.NullTime
 	FirstSeen             time.Time
+	Label                 string
 }
 
 type MachineTopicGeneration struct {

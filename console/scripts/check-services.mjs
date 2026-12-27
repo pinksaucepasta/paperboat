@@ -202,7 +202,7 @@ try {
   await button(dialog, "Device").click()
   await button(dialog, "Scan").click()
   log(await seen(dialog.getByText("Looking around.")), "a scan says it is running")
-  log(await seen(dialog.getByRole("button", { name: /^Unnamed device/ })), "and lists the devices, named and not")
+  log(await seen(dialog.getByRole("button", { name: /^Network device/ })), "and lists the devices, named and not")
   log(await seen(dialog.getByRole("button", { name: "Copy 127.100.128.7" })), "one that is published shows its address")
   await dialog.getByRole("button", { name: /^Office Printer/ }).click()
   log(

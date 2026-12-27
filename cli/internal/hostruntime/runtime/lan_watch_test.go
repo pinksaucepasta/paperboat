@@ -181,3 +181,16 @@ func TestLANDialLooksForAMovedDevice(t *testing.T) {
 		t.Fatalf("scans %v", x.scans)
 	}
 }
+
+// Another device at the address does not get the name of the one before.
+func TestLANWatchKeepsANameWithItsDevice(t *testing.T) {
+	w := &lanWatch{}
+	w.merge([]wire.Neighbor{{IP: "10.0.0.5", MAC: watchedNAS, Names: []string{"nas"}}}, false)
+	w.merge([]wire.Neighbor{{IP: "10.0.0.5", MAC: watchedNAS}}, false)
+	if names := w.known["10.0.0.5"].Names; !slices.Equal(names, []string{"nas"}) {
+		t.Fatalf("names %q", names)
+	}
+	if w.merge([]wire.Neighbor{{IP: "10.0.0.5", MAC: watchedCamera}}, false); len(w.known["10.0.0.5"].Names) != 0 {
+		t.Fatal("the camera is called nas")
+	}
+}

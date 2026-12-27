@@ -21,11 +21,10 @@ var ErrNotInSubnet = errors.New("address is not in this published subnet")
 type subnetHostRow struct {
 	IP    string `json:"ip"`
 	Ports string `json:"ports"`
-	Name  string `json:"name"`
 }
 
 // addSubnetHostsTx gives the neighbours inside a published subnet a client address (add_subnet_hosts), with the ports
-// and name mDNS told. Only a scan (evict) may replace hosts of a full subnet: someone who may use one must not be able to
+// mDNS told and the name a scan found. Only a scan (evict) may replace hosts of a full subnet: someone who may use one must not be able to
 // push out the others. It reports whether any is new.
 func addSubnetHostsTx(ctx context.Context, tx *sql.Tx, service string, found []wire.Neighbor, evict bool) (bool, error) {
 	hosts := []subnetHostRow{}
@@ -41,9 +40,6 @@ func addSubnetHostsTx(ctx context.Context, tx *sql.Tx, service string, found []w
 		for _, s := range n.MDNSServices {
 			row.Ports = unionPorts(row.Ports, mdnsPort(s))
 		}
-		if len(n.Names) > 0 {
-			row.Name = n.Names[0]
-		}
 		hosts = append(hosts, row)
 	}
 	if len(hosts) == 0 {
@@ -55,7 +51,14 @@ func addSubnetHostsTx(ctx context.Context, tx *sql.Tx, service string, found []w
 	}
 	var added int
 	e = tx.QueryRowContext(ctx, `SELECT paperboat.add_subnet_hosts($1,$2::jsonb,$3,$4)`, service, encoded, wire.MaxSubnetHosts, evict).Scan(&added)
-	return added > 0, e
+	if e != nil {
+		return false, e
+	}
+	named, e := namedNeighbors(found)
+	if e != nil {
+		return false, e
+	}
+	return added > 0, nameSubnetHostsTx(ctx, tx, service, named)
 }
 
 // mdnsPort is the port of an mDNS service in a port set.
@@ -140,7 +143,7 @@ type SubnetHostPage struct {
 	Total int
 }
 
-const subnetHostSelect = `SELECT host(h.ip),host(h.address),coalesce(h.ports,''),h.name,coalesce(h.ports_check_requested_at>now()-$2::integer*interval '1 second',false),h.gone_at,count(*) OVER ()
+const subnetHostSelect = `SELECT host(h.ip),host(h.address),coalesce(h.ports,''),` + shownHostName + `,coalesce(h.ports_check_requested_at>now()-$2::integer*interval '1 second',false),h.gone_at,count(*) OVER ()
  FROM paperboat.machine_subnet_hosts h WHERE h.service_id=$1`
 
 // SubnetHosts lists the hosts of a subnet service that have an address, matching q in the address or name, to whom may
@@ -158,7 +161,7 @@ func (s *Service) SubnetHosts(ctx context.Context, actor string, scope workspace
 	if _, e = subnetForUseTx(ctx, tx, actor, scope, id); e != nil {
 		return page, e
 	}
-	rows, e := tx.QueryContext(ctx, subnetHostSelect+` AND ($3='' OR strpos(lower(host(h.ip)||' '||host(h.address)||' '||h.name),lower($3))>0) ORDER BY h.ip LIMIT $4 OFFSET $5`,
+	rows, e := tx.QueryContext(ctx, subnetHostSelect+` AND ($3='' OR strpos(lower(host(h.ip)||' '||host(h.address)||' '||`+shownHostName+`),lower($3))>0) ORDER BY h.ip LIMIT $4 OFFSET $5`,
 		id, seconds(subnetProbeWait), strings.TrimSpace(q), limit, offset)
 	if e != nil {
 		return page, e

@@ -92,15 +92,11 @@ func printDiscovered(w io.Writer, alias string, found api.Discovered) error {
 	writer := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(writer, "ADDRESS\tNAME\tMAC\tVIA\tPUBLISH")
 	for _, n := range found.Items {
-		name := "-"
-		if len(n.Names) > 0 {
-			name = n.Names[0]
-		}
 		publish := publishHint(alias, n)
 		if n.PublishedServiceID != "" {
 			publish = "already published"
 		}
-		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", n.IP, name, strings.TrimSpace(n.MAC+" "+n.Vendor), strings.Join(n.Sources, ","), publish)
+		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", n.IP, n.Name, strings.TrimSpace(n.MAC+" "+n.Vendor), strings.Join(n.Sources, ","), publish)
 	}
 	return writer.Flush()
 }

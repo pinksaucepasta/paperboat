@@ -636,7 +636,7 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 		t.Fatalf("second result for one request: %v", e)
 	}
 	d, e := f.s.Discovered(f.ctx, f.owner, f.machine)
-	if e != nil || d.State != wire.DiscoveryDone || !d.Warm || d.FinishedAt == nil || len(d.Items) != 2 || d.Items[0].PublishedServiceID != nas.ID || d.Items[1].PublishedServiceID != "" {
+	if e != nil || d.State != wire.DiscoveryDone || !d.Warm || d.FinishedAt == nil || len(d.Items) != 2 || d.Items[0].PublishedServiceID != nas.ID || d.Items[1].PublishedServiceID != "" || d.Items[0].Name != nas.Name || d.Items[1].Name != "Camera" {
 		t.Fatalf("discovered %+v %v", d, e)
 	}
 	cam := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "camera", Target: "192.168.1.20", MachineID: f.machine})

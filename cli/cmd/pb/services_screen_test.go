@@ -68,7 +68,7 @@ func TestPublishOffersFoundAndTypedHosts(t *testing.T) {
 	} {
 		script := &menuScript{t: t, steps: []menuStep{test.step}, answers: map[string]string{"Name for port 3000": "app", "Name for 192.168.1.30": "printer", "Name for 192.168.1.0/24": "lan"}, output: func(args []string) (string, error) {
 			if args[0] == "discover" {
-				return `{"state":"done","items":[{"ip":"192.168.1.20","names":["nas"],"published_service_id":"svc_1"},{"ip":"192.168.1.30","mac":"aa:bb:cc:00:11:22","names":["printer"],"sources":["arp","mdns"],"mdns_services":[{"type":"_ipp._tcp","port":631}]}]}`, nil
+				return `{"state":"done","items":[{"ip":"192.168.1.20","names":["nas"],"published_service_id":"svc_1"},{"ip":"192.168.1.30","mac":"aa:bb:cc:00:11:22","name":"HP printer","vendor":"HP","names":["printer"],"sources":["arp","mdns"],"mdns_services":[{"type":"_ipp._tcp","port":631}]}]}`, nil
 			}
 			return testHostService, nil
 		}}
@@ -79,6 +79,9 @@ func TestPublishOffersFoundAndTypedHosts(t *testing.T) {
 		assertRuns(t, script.runs, "discover m1 --json", test.want)
 		if rows := itemIDs(script.menus[0].Items); !slices.Equal(rows, []string{"192.168.1.30"}) {
 			t.Fatalf("offered %q: a published host must not be offered again", rows)
+		}
+		if title := script.menus[0].Items[0].Title; title != "HP printer" {
+			t.Fatalf("the host is called %q, not what the server calls it", title)
 		}
 		if about := script.menus[0].Items[0].Description; about != "192.168.1.30 · ports 631 · aa:bb:cc:00:11:22 · found by arp, mdns" {
 			t.Fatalf("the host is described as %q", about)

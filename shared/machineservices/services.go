@@ -127,7 +127,7 @@ type SubnetHost struct {
 	IP      string `json:"ip"`
 	Address string `json:"address"`
 	Ports   string `json:"ports"`
-	// Name is a hint from the last scan ("" if none), for display only.
+	// Name is what the scans say it is called (ShownName), for display only.
 	Name          string `json:"name,omitempty"`
 	PortsChecking bool   `json:"ports_checking"`
 	// LastSeen is set while the publishing machine no longer sees the device on its network: since when. It keeps its
@@ -135,12 +135,16 @@ type SubnetHost struct {
 	LastSeen *time.Time `json:"last_seen,omitempty"`
 }
 
-// Neighbor is one LAN neighbour a machine found on demand (ARP/neighbour table and mDNS answers).
+// Neighbor is one LAN neighbour a machine found (the ARP/neighbour table and mDNS answers), with what names it.
 type Neighbor struct {
 	IP     string `json:"ip"`
 	MAC    string `json:"mac,omitempty"`
 	Vendor string `json:"vendor,omitempty"`
-	// Names are hints (mDNS, reverse lookups); never a publish target and never resolved by Paperboat.
+	Model  string `json:"model,omitempty"`
+	Kind   string `json:"kind,omitempty"`
+	// Name is what the device is called (ShownName, or its published name): set by the server.
+	Name string `json:"name,omitempty"`
+	// Names are hints (mDNS, the router, UPnP, NetBIOS), the best first; never a publish target and never resolved by Paperboat.
 	Names        []string      `json:"names"`
 	Sources      []string      `json:"sources"`
 	MDNSServices []MDNSService `json:"mdns_services"`
@@ -766,6 +770,9 @@ func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 	return in, nil
 }
 
+// neighborSources are where a neighbour or its name was found.
+var neighborSources = []string{"arp", "mdns", "ssdp", "dns", "netbios"}
+
 // validNeighbors checks reported neighbours and returns them canonical.
 func validNeighbors(items []Neighbor) ([]Neighbor, error) {
 	seen := make(map[netip.Addr]bool, len(items))
@@ -777,7 +784,7 @@ func validNeighbors(items []Neighbor) ([]Neighbor, error) {
 		}
 		a = a.Unmap()
 		seen[a] = true
-		n.IP, n.PublishedServiceID = a.String(), ""
+		n.IP, n.PublishedServiceID, n.Name = a.String(), "", ""
 		if n.MAC != "" {
 			mac, e := net.ParseMAC(n.MAC)
 			if e != nil || len(mac) != 6 {
@@ -785,7 +792,7 @@ func validNeighbors(items []Neighbor) ([]Neighbor, error) {
 			}
 			n.MAC = mac.String()
 		}
-		if len(n.Vendor) > maxVendor || !printable(n.Vendor) || len(n.Names) > MaxNeighborNames || len(n.MDNSServices) > MaxMDNSServices {
+		if n.Kind != "" && kindWords[n.Kind] == "" || len(n.Model) > maxNameHint || !printable(n.Model) || len(n.Vendor) > maxVendor || !printable(n.Vendor) || len(n.Names) > MaxNeighborNames || len(n.MDNSServices) > MaxMDNSServices {
 			return nil, ErrInvalid
 		}
 		for _, name := range n.Names {
@@ -793,11 +800,11 @@ func validNeighbors(items []Neighbor) ([]Neighbor, error) {
 				return nil, ErrInvalid
 			}
 		}
-		if len(n.Sources) == 0 || len(n.Sources) > 2 {
+		if len(n.Sources) == 0 || len(n.Sources) > len(neighborSources) {
 			return nil, ErrInvalid
 		}
 		for j, s := range n.Sources {
-			if (s != "arp" && s != "mdns") || slices.Contains(n.Sources[:j], s) {
+			if !slices.Contains(neighborSources, s) || slices.Contains(n.Sources[:j], s) {
 				return nil, ErrInvalid
 			}
 		}

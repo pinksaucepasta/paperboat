@@ -22265,7 +22265,25 @@
           },
           "vendor": {
             "type": "string",
-            "maxLength": 64
+            "maxLength": 64,
+            "description": "The maker of its network card (IEEE lists); none for a made-up MAC."
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 253
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "router",
+              "printer",
+              "tv",
+              "speaker"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "What to call the device: its published name, else its best own name, model, or what it is. Set by the server; ignored in reports."
           },
           "names": {
             "type": "array",
@@ -22275,17 +22293,20 @@
               "minLength": 1,
               "maxLength": 253
             },
-            "description": "Name hints (mDNS, reverse lookups); never a publish target."
+            "description": "Name hints (mDNS, UPnP, the router, NetBIOS), the best first; never a publish target."
           },
           "sources": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 2,
+            "maxItems": 5,
             "items": {
               "type": "string",
               "enum": [
                 "arp",
-                "mdns"
+                "mdns",
+                "ssdp",
+                "dns",
+                "netbios"
               ]
             }
           },

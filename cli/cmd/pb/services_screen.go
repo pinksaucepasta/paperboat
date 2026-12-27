@@ -403,9 +403,9 @@ func neighborItems(found api.Discovered) []selector.Item {
 		if n.IP == "" || n.PublishedServiceID != "" {
 			continue
 		}
-		title, ip := n.IP, ""
-		if len(n.Names) > 0 {
-			title, ip = n.Names[0], n.IP
+		maker := n.Vendor
+		if strings.HasPrefix(n.Name, maker) {
+			maker = ""
 		}
 		ports := announcedPorts(n)
 		if ports != "" {
@@ -415,7 +415,7 @@ func neighborItems(found api.Discovered) []selector.Item {
 		if by != "" {
 			by = "found by " + by
 		}
-		items = append(items, selector.Item{ID: n.IP, Title: title, Description: facts(ip, n.Vendor, ports, n.MAC, by)})
+		items = append(items, selector.Item{ID: n.IP, Title: n.Name, Description: facts(n.IP, maker, ports, n.MAC, by)})
 	}
 	return items
 }

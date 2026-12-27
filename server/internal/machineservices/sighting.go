@@ -3,7 +3,6 @@ package machineservices
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"net/netip"
 	"slices"
 	"strings"
@@ -21,7 +20,7 @@ const maxWatched = 2 * wire.MaxSubnetHosts
 // subnets get an address, and those not listed by a Complete sighting are marked gone. A machine that publishes no
 // host or subnet is refused (ErrNotRequested). Viewers hear of it only when something changed.
 func (s *Service) RecordSighting(ctx context.Context, machine string, seen wire.Sighting) (out wire.SightingAnswer, err error) {
-	items, err := json.Marshal(seen.Items)
+	items, err := namedNeighbors(seen.Items)
 	if err != nil {
 		return out, err
 	}
@@ -152,10 +151,10 @@ func followHostsTx(ctx context.Context, tx *sql.Tx, hosts []publishedHost, seen 
 }
 
 type foundHost struct {
-	ip, mac, address, name string
-	ports                  sql.NullString
-	check, gone            sql.NullTime
-	first                  time.Time
+	ip, mac, address, name, label string
+	ports                         sql.NullString
+	check, gone                   sql.NullTime
+	first                         time.Time
 }
 
 // followSubnetHostsTx moves the found devices of one subnet by their MAC, inside its range. Of two rows for one card the
@@ -213,8 +212,8 @@ func followSubnetHostsTx(ctx context.Context, tx *sql.Tx, subnet publishedSubnet
 		again = append(again, h)
 	}
 	for _, h := range again {
-		if _, e = tx.ExecContext(ctx, `INSERT INTO paperboat.machine_subnet_hosts(service_id,ip,address,ports,name,ports_check_requested_at,mac,gone_at,first_seen)
-	 VALUES ($1,$2::inet,$3::inet,$4,$5,$6,nullif($7,'')::macaddr,$8,$9)`, subnet.id, h.ip, h.address, h.ports, h.name, h.check, h.mac, h.gone, h.first); e != nil {
+		if _, e = tx.ExecContext(ctx, `INSERT INTO paperboat.machine_subnet_hosts(service_id,ip,address,ports,name,ports_check_requested_at,mac,gone_at,first_seen,label)
+	 VALUES ($1,$2::inet,$3::inet,$4,$5,$6,nullif($7,'')::macaddr,$8,$9,$10)`, subnet.id, h.ip, h.address, h.ports, h.name, h.check, h.mac, h.gone, h.first, h.label); e != nil {
 			return nil, e
 		}
 	}
@@ -239,14 +238,14 @@ func keepOlder(rows []foundHost, moving map[string]netip.Addr, taken map[netip.A
 }
 
 func subnetRowsTx(ctx context.Context, tx *sql.Tx, service string) (out []foundHost, resultErr error) {
-	rows, e := tx.QueryContext(ctx, `SELECT host(ip),coalesce(mac::text,''),host(address),name,ports,ports_check_requested_at,gone_at,first_seen FROM paperboat.machine_subnet_hosts WHERE service_id=$1 ORDER BY ip`, service)
+	rows, e := tx.QueryContext(ctx, `SELECT host(ip),coalesce(mac::text,''),host(address),name,ports,ports_check_requested_at,gone_at,first_seen,label FROM paperboat.machine_subnet_hosts WHERE service_id=$1 ORDER BY ip`, service)
 	if e != nil {
 		return nil, e
 	}
 	defer func() { resultErr = withServiceCleanupFailure(resultErr, rows.Close()) }()
 	for rows.Next() {
 		var h foundHost
-		if e = rows.Scan(&h.ip, &h.mac, &h.address, &h.name, &h.ports, &h.check, &h.gone, &h.first); e != nil {
+		if e = rows.Scan(&h.ip, &h.mac, &h.address, &h.name, &h.ports, &h.check, &h.gone, &h.first, &h.label); e != nil {
 			return nil, e
 		}
 		out = append(out, h)
@@ -258,16 +257,16 @@ func subnetRowsTx(ctx context.Context, tx *sql.Tx, service string) (out []foundH
 // row another MAC, and only when its own answers nowhere: else the device it was could not be followed any more.
 // A device whose MAC was never seen (added by hand, or behind a router) is never gone.
 func presenceTx(ctx context.Context, tx *sql.Tx, machine string, items []byte, seen wire.Sighting) (bool, error) {
-	const found = `WITH i AS (SELECT x->>'ip' AS ip,nullif(x->>'mac','')::macaddr AS mac,nullif(x->'names'->>0,'') AS name FROM jsonb_array_elements($2::jsonb) x) `
+	const found = `WITH i AS (SELECT x->>'ip' AS ip,nullif(x->>'mac','')::macaddr AS mac,nullif(x->>'known','') AS name,x->>'label' AS label FROM jsonb_array_elements($2::jsonb) x) `
 	statements := []struct {
 		query string
 		run   bool
 	}{
-		{found + `UPDATE paperboat.machine_subnet_hosts h SET mac=i.mac FROM i, paperboat.machine_port_names n
+		{found + `UPDATE paperboat.machine_subnet_hosts h SET mac=i.mac,name=coalesce(i.name,''),label=i.label FROM i, paperboat.machine_port_names n
 	 WHERE n.id=h.service_id AND n.machine_id=$1 AND host(h.ip)=i.ip AND i.mac IS NOT NULL AND h.mac<>i.mac AND NOT EXISTS(SELECT 1 FROM i o WHERE o.mac=h.mac)`, seen.Follow},
-		{found + `UPDATE paperboat.machine_subnet_hosts h SET name=coalesce(i.name,h.name),gone_at=NULL FROM i, paperboat.machine_port_names n
+		{found + `UPDATE paperboat.machine_subnet_hosts h SET name=coalesce(i.name,h.name),label=i.label,gone_at=NULL FROM i, paperboat.machine_port_names n
 	 WHERE n.id=h.service_id AND n.machine_id=$1 AND host(h.ip)=i.ip AND (h.mac IS NULL OR i.mac IS NULL OR h.mac=i.mac)
-	  AND (h.gone_at IS NOT NULL OR i.name<>h.name)`, true},
+	  AND (h.gone_at IS NOT NULL OR i.name<>h.name OR i.label<>h.label)`, true},
 		{found + `UPDATE paperboat.machine_port_names n SET gone_at=NULL FROM i
 	 WHERE n.machine_id=$1 AND n.kind='host' AND n.gone_at IS NOT NULL AND n.target=i.ip AND (n.mac IS NULL OR i.mac IS NULL OR n.mac=i.mac)`, true},
 		// last_seen is when it was last there, which also keeps a full subnet from dropping it before older ones.

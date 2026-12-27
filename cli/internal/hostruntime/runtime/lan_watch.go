@@ -139,7 +139,7 @@ func (w *lanWatch) merge(items []wire.Neighbor, sweep bool) {
 	listed, macs := map[string]bool{}, map[string]bool{}
 	for _, n := range items {
 		listed[n.IP], macs[n.MAC] = true, n.MAC != ""
-		if old := w.known[n.IP]; old != nil && len(n.Names) == 0 {
+		if old := w.known[n.IP]; old != nil && old.MAC == n.MAC && len(n.Names) == 0 {
 			n.Names = old.Names // mDNS answers come and go
 		}
 		w.known[n.IP] = &lanSighted{Neighbor: n}
@@ -209,7 +209,7 @@ func lanDigest(watch wire.LANWatch, items []wire.Neighbor, complete bool) string
 	for _, n := range items {
 		names := slices.Clone(n.Names)
 		slices.Sort(names)
-		b.WriteString("\n" + n.IP + " " + n.MAC + " " + strings.Join(names, ","))
+		b.WriteString("\n" + n.IP + " " + n.MAC + " " + strings.Join(names, ",") + " " + wire.ShownName(n))
 	}
 	return b.String()
 }

@@ -107,3 +107,63 @@ func TestSightingsFollowDevicesOnPostgres(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+// A found device keeps its name through a scan that does not hear it, gets a better one when it says one, and never the
+// name of the device that had its address before.
+func TestFoundDevicesKeepTheirNamesOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	const tv, plug = "3c:5a:b4:00:00:01", "3c:5a:b4:00:00:02"
+	device := func(ip, mac, vendor string, names ...string) wire.Neighbor {
+		return wire.Neighbor{IP: ip, MAC: mac, Vendor: vendor, Names: append([]string{}, names...), Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: time.Now().UTC()}
+	}
+	lab := f.mustPublish(wire.ServicePublish{Kind: wire.KindSubnet, Name: "lab", Target: "10.0.0.0/24", MachineID: f.machine})
+	scan := func(items ...wire.Neighbor) []wire.Neighbor {
+		t.Helper()
+		f.exec(`UPDATE paperboat.machine_lan_discoveries SET state='pending',requested_at=now() WHERE machine_id=$1`, f.machine)
+		requests, e := f.s.LANRequests(f.ctx, f.machine)
+		if e != nil || requests.Discovery == nil {
+			t.Fatalf("requests %+v %v", requests, e)
+		}
+		if e = f.s.RecordDiscovery(f.ctx, f.machine, wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Items: items}); e != nil {
+			t.Fatal(e)
+		}
+		d, e := f.s.Discovered(f.ctx, f.owner, f.machine)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return d.Items
+	}
+	sight := func(items ...wire.Neighbor) {
+		t.Helper()
+		if _, e := f.s.RecordSighting(f.ctx, f.machine, wire.Sighting{Items: items, Follow: true}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	listed := func(ip string) string {
+		t.Helper()
+		page, e := f.s.SubnetHosts(f.ctx, f.owner, f.personal, lab.ID, ip, 10, 0)
+		if e != nil || len(page.Items) != 1 {
+			t.Fatalf("%s: %+v %v", ip, page, e)
+		}
+		return page.Items[0].Name
+	}
+	if got := scan(device("10.0.0.20", tv, "Sony", "Living Room TV"), device("10.0.0.21", plug, "Xiaomi")); got[0].Name != "Living Room TV" || got[1].Name != "Xiaomi device" {
+		t.Fatalf("found %+v", got)
+	}
+	if listed("10.0.0.20") != "Living Room TV" || listed("10.0.0.21") != "Xiaomi device" {
+		t.Fatalf("listed %q, %q", listed("10.0.0.20"), listed("10.0.0.21"))
+	}
+	sight(device("10.0.0.20", tv, "Sony"), device("10.0.0.21", plug, "Xiaomi", "Desk plug"))
+	if listed("10.0.0.20") != "Living Room TV" || listed("10.0.0.21") != "Desk plug" {
+		t.Fatalf("after a silent look %q, %q", listed("10.0.0.20"), listed("10.0.0.21"))
+	}
+	// The TV sleeps in the next scan, and a new device has the plug's address.
+	const stranger = "3c:5a:b4:00:00:03"
+	if got := scan(device("10.0.0.20", tv, "Sony"), device("10.0.0.21", stranger, "Espressif")); got[0].Name != "Living Room TV" || got[1].Name != "Espressif device" {
+		t.Fatalf("found %+v", got)
+	}
+	sight(device("10.0.0.20", tv, "Sony"), device("10.0.0.21", stranger, "Espressif"))
+	if listed("10.0.0.21") != "Espressif device" {
+		t.Fatalf("a new device is called %q", listed("10.0.0.21"))
+	}
+}

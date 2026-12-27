@@ -17466,10 +17466,16 @@ export interface components {
         LANNeighbor: {
             ip: string;
             mac?: string;
+            /** @description The maker of its network card (IEEE lists); none for a made-up MAC. */
             vendor?: string;
-            /** @description Name hints (mDNS, reverse lookups); never a publish target. */
+            model?: string;
+            /** @enum {string} */
+            kind?: "router" | "printer" | "tv" | "speaker";
+            /** @description What to call the device: its published name, else its best own name, model, or what it is. Set by the server; ignored in reports. */
+            name?: string;
+            /** @description Name hints (mDNS, UPnP, the router, NetBIOS), the best first; never a publish target. */
             names: string[];
-            sources: ("arp" | "mdns")[];
+            sources: ("arp" | "mdns" | "ssdp" | "dns" | "netbios")[];
             mdns_services: components["schemas"]["MDNSService"][];
             /** @description Set by the server when a host service of the machine targets this address; ignored in reports. */
             published_service_id?: string;
@@ -17535,7 +17541,7 @@ export interface components {
                 }[];
             };
         };
-        /** @description A discovery result (requested_at with items, or error), a common-port check result (probe alone), the MAC of a host service (learned alone), or what became of a wake request (woke alone). Body at most 256 KiB. */
+        /** @description A discovery result (requested_at with items, or error), a common-port check result (probe alone), the MAC of a host service (learned alone), or what became of a wake request (woke alone), or what the machine's own scan sees (seen alone, answered 200). Body at most 256 KiB. */
         RuntimeDiscoveryReport: {
             /** Format: date-time */
             requested_at?: string;

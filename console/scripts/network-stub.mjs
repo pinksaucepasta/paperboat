@@ -84,6 +84,7 @@ const neighbor = (n, names, vendor, mdns = []) => ({
   ip: `192.168.1.${n}`,
   mac: `00:11:22:33:44:${String(n).padStart(2, "0")}`,
   ...(vendor && { vendor }),
+  name: names[0] ?? (vendor ? `${vendor} device` : "Network device"),
   names,
   sources: mdns.length ? ["arp", "mdns"] : ["arp"],
   mdns_services: mdns.map(([type, port]) => ({ type, port })),
@@ -147,15 +148,15 @@ export async function startNetworkStub() {
     hosts: [
       subnetHost(20, "nas", "22,80,445"),
       subnetHost(31, "Office Printer", "631,9100"),
-      subnetHost(50, "", "22"),
+      subnetHost(50, "Raspberry Pi device", "22"),
       subnetHost(64, "raspberrypi", "22,8123"),
     ],
     neighbors: [
-      neighbor(20, ["nas.local"], "Synology", [
+      neighbor(20, ["nas"], "Synology", [
         ["_ssh._tcp", 22],
         ["_smb._tcp", 445],
       ]),
-      neighbor(31, ["Office Printer.local"], "Brother", [["_ipp._tcp", 631]]),
+      neighbor(31, ["Office Printer"], "Brother", [["_ipp._tcp", 631]]),
       neighbor(50, [], "Raspberry Pi"),
       neighbor(77, []),
     ],

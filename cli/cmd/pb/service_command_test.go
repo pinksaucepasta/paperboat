@@ -308,14 +308,14 @@ func TestDiscoverWaitsForTheScanAndPrintsPublishHints(t *testing.T) {
 	fake.on("POST /v1/machines/m_1/discover", 202, `{"data":{"state":"pending"}}`)
 	fake.on("GET /v1/machines/m_1/discovered", 200, `{"data":{"state":"pending","warm":true,"items":[]}}`)
 	fake.on("GET /v1/machines/m_1/discovered", 200, `{"data":{"state":"done","warm":true,"requested_at":"2026-12-15T10:00:00Z","finished_at":"2026-12-15T10:00:05Z","items":[
-		{"ip":"192.168.1.20","mac":"aa:bb:cc:dd:ee:ff","vendor":"Acme","names":["nas.local."],"sources":["arp","mdns"],"mdns_services":[{"type":"_ssh._tcp","port":22},{"type":"_http._tcp","port":80}],"last_seen":"2026-12-15T10:00:04Z"},
-		{"ip":"192.168.1.31","names":[],"sources":["arp"],"mdns_services":[],"last_seen":"2026-12-15T10:00:04Z"},
-		{"ip":"192.168.1.40","names":["tv"],"sources":["mdns"],"mdns_services":[],"published_service_id":"svc_1","last_seen":"2026-12-15T10:00:04Z"}]}}`)
+		{"ip":"192.168.1.20","mac":"aa:bb:cc:dd:ee:ff","vendor":"Acme","name":"NAS Office","names":["nas"],"sources":["arp","mdns"],"mdns_services":[{"type":"_ssh._tcp","port":22},{"type":"_http._tcp","port":80}],"last_seen":"2026-12-15T10:00:04Z"},
+		{"ip":"192.168.1.31","name":"Network device","names":[],"sources":["arp"],"mdns_services":[],"last_seen":"2026-12-15T10:00:04Z"},
+		{"ip":"192.168.1.40","name":"tv","names":["tv"],"sources":["mdns"],"mdns_services":[],"published_service_id":"svc_1","last_seen":"2026-12-15T10:00:04Z"}]}}`)
 	code, out, errOut := runServiceCLIIn(withDiscover(2*time.Second, time.Millisecond), t, url, "discover", "homelab")
 	if code != 0 {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}
-	for _, want := range []string{"pb service publish homelab 192.168.1.20 --name nas --ports 22,80", "pb service publish homelab 192.168.1.31 --name host-31", "already published", "aa:bb:cc:dd:ee:ff Acme"} {
+	for _, want := range []string{"pb service publish homelab 192.168.1.20 --name nas --ports 22,80", "pb service publish homelab 192.168.1.31 --name host-31", "already published", "aa:bb:cc:dd:ee:ff Acme", "NAS Office", "Network device"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
