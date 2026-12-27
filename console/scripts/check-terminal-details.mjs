@@ -86,6 +86,7 @@ for (const [name, options] of [
         expires_at: new Date(Date.now() + 600_000).toISOString(),
       },
     ],
+    total: 1,
     pagination: { limit: 50, offset: 0, total: 1, next_offset: null },
   })
   await answer("**/api/v1/team-inbox/files*", {

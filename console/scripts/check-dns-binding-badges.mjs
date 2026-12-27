@@ -207,7 +207,11 @@ const answers = (path) =>
         { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } },
       ],
     },
-    domains: { items: [workspaceDomain()] },
+    domains: {
+      items: [workspaceDomain()],
+      total: 1,
+      pagination: { limit: 50, offset: 0, total: 1, next_offset: null },
+    },
     announcements: { banner: null, notices: [], unread: 0 },
     "tunnels/tn1": make("Tunnel", { id: "tn1", name: "api tunnel", desired_state: "active" }),
     "tunnels/tn1/routes": {

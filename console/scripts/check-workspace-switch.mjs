@@ -57,7 +57,7 @@ const extra = {
   }),
   recipes: () => ({
     total: 1,
-    pagination: { total: 1, next_offset: null },
+    pagination: { limit: 50, offset: 0, total: 1, next_offset: null },
     items: [named("RecipeView", { id: "rec1", name: "ci", created_at: at, updated_at: at, expires_at: later })],
   }),
   "api-tokens": () => ({

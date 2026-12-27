@@ -58,7 +58,11 @@ const answers: Record<string, () => unknown> = {
       can_manage: true,
       granted: false,
     }),
-  "/v1/billing/workspaces/personal/products": () => ({ items: [] }),
+  "/v1/billing/workspaces/personal/products": () => ({
+    items: [],
+    total: 0,
+    pagination: { limit: 50, offset: 0, total: 0, next_offset: null },
+  }),
   "/v1/client-configuration": () => ({
     version: "1",
     cli_verification_url: "https://example.test/cli",
@@ -73,10 +77,22 @@ const answers: Record<string, () => unknown> = {
   }),
   "/v1/auth/csrf": () => ({ csrf_token: "csrf-check" }),
   "/v1/announcements": view,
-  "/v1/team-invitations": () => ({ items: [], pagination: { limit: 1, offset: 0, total: 0, next_offset: null } }),
-  "/v1/team-inbox/requests": () => ({ items: [], pagination: { limit: 1, offset: 0, total: 0, next_offset: null } }),
+  "/v1/team-invitations": () => ({
+    items: [],
+    total: 0,
+    pagination: { limit: 1, offset: 0, total: 0, next_offset: null },
+  }),
+  "/v1/team-inbox/requests": () => ({
+    items: [],
+    total: 0,
+    pagination: { limit: 1, offset: 0, total: 0, next_offset: null },
+  }),
   "/v1/machines": () =>
-    sampleFor("GET /v1/machines", { items: [], pagination: { limit: 50, offset: 0, total: 0, next_offset: null } }),
+    sampleFor("GET /v1/machines", {
+      items: [],
+      total: 0,
+      pagination: { limit: 50, offset: 0, total: 0, next_offset: null },
+    }),
 }
 
 const fixture = Bun.serve({

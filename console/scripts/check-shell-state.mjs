@@ -31,7 +31,7 @@ if (!process.env.PW_CHROMIUM) throw new Error("PW_CHROMIUM is not set; see the h
 // render instead of showing a fully prefetched page at once. Reads start working once the shells are warm.
 let failing = true
 const world = { hold: null } // a promise every control-plane read waits for while a case runs
-const empty = { items: [], pagination: { limit: 10, offset: 0, total: 0, next_offset: null } }
+const empty = { items: [], total: 0, pagination: { limit: 10, offset: 0, total: 0, next_offset: null } }
 // Validated with checkResponse("GET", "machines/m1" | "machines?…" | "workspaces/personal/tags", …).
 const machineFixture = {
   ownership: "x",
@@ -157,7 +157,7 @@ function route(url) {
   // check (lib/api-validate.ts) accepts them.
   if (p === "/v1/machines/m1") return machineFixture
   if (p === "/v1/machines")
-    return { items: [machineFixture], pagination: { limit: 50, offset: 0, total: 1, next_offset: null } }
+    return { items: [machineFixture], total: 1, pagination: { limit: 50, offset: 0, total: 1, next_offset: null } }
   if (p.startsWith("/v1/workspaces/") && p.endsWith("/tags")) return { tags: [], can_edit: "x", policy_version: 1 }
   if (p === "/v1/tunnels/subdomain-availability")
     return { available: true, domain: "tunnel.example.test", subdomain: "x" }

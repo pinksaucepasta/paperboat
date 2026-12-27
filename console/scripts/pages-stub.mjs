@@ -1533,8 +1533,7 @@ function answer(path, url, scenario, wrote) {
       (row) => !kind || row.kind === kind,
     )
     return {
-      items: paged(rows, url).items,
-      total: rows.length,
+      ...paged(rows, url),
       team_id: m[1] === "personal" ? `personal:${me.id}` : m[1],
       viewer_key: { generation: 1, sealed: "c2VhbGVk" },
       chain: [],

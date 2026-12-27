@@ -73,7 +73,7 @@ beforeEach(async () => {
     if (path === "environment/records") return answer({ items: [record(all, "A"), record(team, "B")] })
     if (path === "environment/grants") return answer({ grants: grants.splice(0) })
     if (path === "environment/layers")
-      return answer({ items: [], pagination: { limit: 50, offset: 0, total: 0, next_offset: null } })
+      return answer({ items: [], total: 0, pagination: { limit: 50, offset: 0, total: 0, next_offset: null } })
     if (path.endsWith("/records")) return answer({ items: [], sequence: 1 })
     if (path.startsWith("environment/scopes/")) {
       const [, , kind, owner] = path.split("/")

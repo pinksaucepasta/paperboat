@@ -81,7 +81,7 @@ await ctx.route("**/api/v1/**", async (route) => {
   if (path === "team-inbox/requests" && method === "GET") {
     const all = Array.from({ length: state.files }, (_, i) => fileRequest(i + 1))
     const { rows, pagination } = paged(all, url.searchParams)
-    return json(route, { items: rows, pagination })
+    return json(route, { items: rows, total: pagination.total, pagination })
   }
   const decide = path.match(/^team-inbox\/requests\/(req-\d+)\/(approve|decline)$/)
   if (decide && method === "POST") {
@@ -90,7 +90,7 @@ await ctx.route("**/api/v1/**", async (route) => {
   }
   if (path === "team-invitations" && method === "GET") {
     const { rows, pagination } = paged(Array.from({ length: state.invitations }, invitation), url.searchParams)
-    return json(route, { items: rows, pagination })
+    return json(route, { items: rows, total: pagination.total, pagination })
   }
   const answer = path.match(/^team-invitations\/inv-1\/(accept|decline)$/)
   if (answer && method === "POST") {
