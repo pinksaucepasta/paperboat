@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/edge/internal/node"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )
 
 func TestRouteWorkerFencesChangedViewerPolicyWithoutDroppingOtherRoutes(t *testing.T) {
@@ -192,5 +193,96 @@ func TestRouteWorkerServesOnWhenOnlyTheAccessChanged(t *testing.T) {
 	}
 	if _, err := registry.Match(web.PublicHost, "/"); !errors.Is(err, route.ErrNoMatch) {
 		t.Fatalf("a route without its carrier is served: %v", err)
+	}
+}
+
+// failingAdmissions refuses the next failures replacements.
+type failingAdmissions struct {
+	*datacarrier.DurableAdmissionRegistry
+	failures int
+}
+
+func (f *failingAdmissions) Replace(admissions []datacarrier.DurableAdmission, now time.Time) error {
+	if f.failures > 0 {
+		f.failures--
+		return errors.New("admissions are not taken")
+	}
+	return f.DurableAdmissionRegistry.Replace(admissions, now)
+}
+
+// An access change that failed half way, then another one: the retry has other rules than the first try staged. It must
+// go through, or the old access would serve until the edge restarts.
+func TestRouteWorkerAppliesTheNextAccessChangeAfterAFailedOne(t *testing.T) {
+	publicKey, thumbprint := durableWorkerIdentity(t)
+	web := durableWorkerAssignmentForTunnel(publicKey, thumbprint, "web")
+	registry := route.NewRegistry()
+	durable, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admissions := &failingAdmissions{DurableAdmissionRegistry: durable}
+	source := &workerSnapshotSource{}
+	worker := &RouteWorker{
+		Registry: registry, Source: source, Observer: &appendRouteObserver{}, State: node.New("edge_1"), NodeID: "edge_1", ProcessEpoch: "edge_epoch_1",
+		Carrier: &workerCarrierProbe{}, DurableAdmissions: admissions, Pulse: make(chan time.Time), DrainTimeout: time.Second,
+	}
+	change := func(mode string, generation uint64) error {
+		web.AccessMode, web.ViewerPolicyGeneration = mode, generation
+		source.snapshot = control.RouteSnapshot{Routes: []control.RouteAssignment{web}, Complete: true, Canonical: true}
+		return worker.reconcile(t.Context())
+	}
+	if err := change("public", 1); err != nil {
+		t.Fatal(err)
+	}
+	lease, _, err := registry.Acquire(t.Context(), web.PublicHost, "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admissions.failures = 1
+	if err := change("team", 2); err == nil {
+		t.Fatal("the first change did not fail")
+	}
+	if err := change("private", 3); err != nil {
+		t.Fatalf("the change after a failed one: %v", err)
+	}
+	if match, err := registry.Match(web.PublicHost, "/"); err != nil || match.Rule.AccessMode != "private" || match.Rule.ViewerPolicyGeneration != 3 {
+		t.Fatalf("served: %+v, %v", match.Rule, err)
+	}
+	if lease.Context().Err() == nil {
+		t.Fatal("a stream admitted under the old access goes on")
+	}
+}
+
+func TestOnlyAccessChanged(t *testing.T) {
+	publicKey, thumbprint := durableWorkerIdentity(t)
+	served := durableWorkerAssignmentForTunnel(publicKey, thumbprint, "web")
+	served.RewriteRules = &tunnelrouterules.Rules{}
+	for name, test := range map[string]struct {
+		change func(*control.RouteAssignment)
+		want   bool
+	}{
+		"access alone": {func(*control.RouteAssignment) {}, true},
+		"observation": {func(a *control.RouteAssignment) {
+			a.State, a.ObservedState, a.RouteState, a.RouteReason = "staged", "pending", "pending", "waiting"
+		}, true},
+		"equal rules, read again": {func(a *control.RouteAssignment) { a.RewriteRules = &tunnelrouterules.Rules{} }, true},
+		"rules": {func(a *control.RouteAssignment) {
+			a.RewriteRules = &tunnelrouterules.Rules{RequestHeaders: []tunnelrouterules.HeaderRule{{Op: tunnelrouterules.OpRemove, Name: "X-Role"}}}
+		}, false},
+		"entry":         {func(a *control.RouteAssignment) { a.Entry = "other" }, false},
+		"resource":      {func(a *control.RouteAssignment) { a.ResourceID = "other" }, false},
+		"listener":      {func(a *control.RouteAssignment) { a.PublicTCPListenerID = "other" }, false},
+		"port":          {func(a *control.RouteAssignment) { a.PublicTCPPort = 20000 }, false},
+		"desired state": {func(a *control.RouteAssignment) { a.DesiredState = "deleted" }, false},
+		"environment":   {func(a *control.RouteAssignment) { a.Environment = "other" }, false},
+		"carrier":       {func(a *control.RouteAssignment) { a.ConnectorSessionID = "other" }, false},
+		"revision":      {func(a *control.RouteAssignment) { a.Revision++ }, false},
+	} {
+		next := served
+		next.AccessMode, next.ViewerPolicyGeneration = "team", 2
+		test.change(&next)
+		if got := onlyAccessChanged(served, next); got != test.want {
+			t.Errorf("%s: %v, want %v", name, got, test.want)
+		}
 	}
 }

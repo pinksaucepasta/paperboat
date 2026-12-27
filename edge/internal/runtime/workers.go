@@ -2051,10 +2051,16 @@ func canonicalRouteHash(assignments []control.RouteAssignment) [sha256.Size]byte
 }
 
 // onlyAccessChanged reports whether next is the served assignment (same carrier, revision and identity) with at most other
-// access rules: what was probed for the one holds for the other.
+// access rules: what was probed for the one holds for the other. Left out besides the two access fields is what only
+// says how far the server sees the route, and changes while it is served the same: State (staged or active; the caller has
+// dropped the ending ones), ObservedState, RouteState and RouteReason.
 func onlyAccessChanged(served, next control.RouteAssignment) bool {
-	served.AccessMode, served.ViewerPolicyGeneration = next.AccessMode, next.ViewerPolicyGeneration
-	return canonicalRouteHash([]control.RouteAssignment{served}) == canonicalRouteHash([]control.RouteAssignment{next})
+	for _, a := range []*control.RouteAssignment{&served, &next} {
+		a.AccessMode, a.ViewerPolicyGeneration = "", 0
+		a.State, a.ObservedState, a.RouteState, a.RouteReason = "", "", "", ""
+		a.DomainBindings = canonicalDomainBindings(a.DomainBindings)
+	}
+	return reflect.DeepEqual(served, next)
 }
 
 // fenceChangedViewerPolicy removes old HTTP rules before a changed audience
@@ -2128,6 +2134,8 @@ func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, sel
 	if err := w.Registry.StageGeneration(generation, rules); err != nil {
 		return err
 	}
+	// A retry after a failure below may have other rules, which the registry refuses under the same number.
+	w.canonicalPendingGeneration = generation
 	if err := w.Registry.MarkGenerationReady(generation); err != nil {
 		return err
 	}
