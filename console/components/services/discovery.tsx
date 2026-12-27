@@ -29,7 +29,9 @@ import { Button } from "@/components/button"
  */
 
 const matches = (item: Neighbor, q: string) =>
-  [item.name ?? "", item.ip, item.mac ?? "", item.vendor ?? "", ...item.names].some((text) => text.toLowerCase().includes(q))
+  [item.name ?? "", item.ip, item.mac ?? "", item.vendor ?? "", ...item.names].some((text) =>
+    text.toLowerCase().includes(q),
+  )
 
 /** `_ssh._tcp` on 22 as "ssh 22", `_coap._udp` on 5683 as "coap 5683/udp". */
 const announced = (item: Neighbor) =>
@@ -196,7 +198,9 @@ export function OnItsNetwork({
                 <PickRow
                   key={item.ip}
                   name={name}
-                  detail={[!name.startsWith(item.vendor ?? "") && item.vendor, announced(item)].filter(Boolean).join(" · ")}
+                  detail={[!name.startsWith(item.vendor ?? "") && item.vendor, announced(item)]
+                    .filter(Boolean)
+                    .join(" · ")}
                   aside={item.ip}
                   chosen={target === item.ip}
                   done={

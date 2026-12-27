@@ -93,12 +93,12 @@ test("a host's ports become commands to copy and pages to open", () => {
   expect(hasPort("22,53/udp,8000-8100/udp", 53)).toBe(false)
   expect(connectLines("127.100.128.5", "8080/udp")).toEqual([])
   expect(portEntries("")).toEqual([])
-  expect([portsText("22,80", true), portsText("", true), portsText(undefined, false), portsText("22", false, true)]).toEqual([
-    "22, 80, checking…",
-    "checking…",
-    "No ports yet",
-    "22 and more",
-  ])
+  expect([
+    portsText("22,80", true),
+    portsText("", true),
+    portsText(undefined, false),
+    portsText("22", false, true),
+  ]).toEqual(["22, 80, checking…", "checking…", "No ports yet", "22 and more"])
 })
 
 test("ports are written the way the server stores them", () => {

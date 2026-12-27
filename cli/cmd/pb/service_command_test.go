@@ -214,6 +214,7 @@ func TestServicePublishPortAndSubnetBodies(t *testing.T) {
 // Without --scope the server names a host; its short name is then what every command shows and takes.
 func TestAHostWithoutAMachineInItsName(t *testing.T) {
 	fake, url := newServiceFake(t)
+	fake.on("GET /v1/client-configuration", 200, sshEndingsConfig)
 	short := strings.NewReplacer("nas.homelab.", "nas.", `"names":[`, `"names":["nas",`, `"scope":"machine"`, `"scope":"top_level"`).Replace(nasService)
 	fake.on("POST /v1/services", 200, `{"data":`+short+`}`)
 	fake.on("POST /v1/services", 200, `{"data":`+nasService+`}`)
