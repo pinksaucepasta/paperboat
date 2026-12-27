@@ -35,7 +35,7 @@ export function NetworkLog({
   }
   // A plan without flow logs (server: 409 plan_required) is an upgrade, not an error.
   if (query.error instanceof ApiError && query.error.code === "plan_required") return <Upgrade />
-  const flows = query.data?.pages.flatMap((page) => page.flows) ?? []
+  const flows = query.data?.pages.flatMap((page) => page.items) ?? []
   const dropped = query.data?.pages[0]?.dropped ?? 0
   const { filters, showMachine } = place
   const filtered = Boolean(filters.member || filters.protocol !== "all" || filters.denied || filters.range !== "all")

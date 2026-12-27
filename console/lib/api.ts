@@ -14,6 +14,8 @@ import { createContext, useContext, useState } from "react"
 import type { components, paths } from "@/lib/api-schema"
 import { outlivingThePage } from "@/lib/left-behind"
 import { queryKeys } from "@/lib/query-keys"
+import { allItems, type ServerPage } from "@/lib/all-items"
+import { listPageSize, pagePath, type OffsetPage } from "@/lib/offset-page"
 import { usageParams, type UsagePeriod } from "@/lib/usage-period"
 import { useWorkspaceId } from "@/lib/workspace"
 import { withDeadline } from "@/lib/deadline"
@@ -21,7 +23,6 @@ import { lockVault } from "@/lib/envvault/crypto"
 import { answered, bounded, idempotencyKey, isRead, readAnswer, refusal } from "@/lib/request"
 import { sessionVerdict } from "@/lib/session-verdict"
 import { untilNotLeaving, watchLeaving } from "@/lib/session-redirect"
-import { fetchAllPages, type MachinePages } from "@/lib/machine-pages"
 import { checkResponse } from "@/lib/api-validate"
 import { isPhone, phonesInterval } from "@/lib/phones"
 import { presence, presenceMatters, presenceRead } from "@/lib/presence"
@@ -337,27 +338,28 @@ export const workspacesQuery = queryOptions({
   staleTime: 5 * minute,
 })
 
-type MachinePage = MachinePages<Machine>
+type MachinePage = { items: Machine[]; total: number }
 
 const machinePage = (params: Record<string, string>, signal?: AbortSignal) =>
   api<Data<"/v1/machines">>(`machines?${new URLSearchParams(params)}`, { signal })
 
 async function fetchMachines(params: Record<string, string>, signal?: AbortSignal): Promise<MachinePage> {
   const page = await machinePage(params, signal)
-  return { items: page.items, total: page.pagination.total, complete: page.items.length >= page.pagination.total }
+  return { items: page.items, total: page.pagination.total }
 }
 
 /**
- * The workspace's machines in use (the server leaves revoked ones out), for pickers and name
- * lookups; bounded, and `complete` says whether that was all of them (lib/machine-pages.ts). The
+ * Every machine of the workspace in use (the server leaves revoked ones out), for pickers and name lookups. The
  * Machines table pages on the server instead (lib/machine-list.ts).
  */
 export const machinesQuery = (workspace: string) =>
   queryOptions({
     queryKey: queryKeys.machines(workspace),
     // Read for names, so not polled; who shows which are online asks for that (useMachines).
-    queryFn: async ({ signal, client, queryKey }) =>
-      presenceRead(client, queryKey, (await fetchAllPages(machinePage, { workspace }, signal))!),
+    queryFn: async ({ signal, client, queryKey }) => {
+      const items = await allPages<Machine>("machines", { workspace }, signal)
+      return presenceRead(client, queryKey, { items, total: items.length })
+    },
     select: computers,
   })
 
@@ -410,8 +412,18 @@ export const usageTimeoutMs = 12_000
  * Retry instead of placeholders through three slow attempts.
  */
 export const usageRead = (params: () => URLSearchParams) => ({
-  queryFn: ({ signal }: { signal: AbortSignal }) =>
-    api<Usage>(`usage?${params()}`, { signal: withDeadline(signal, usageTimeoutMs) }),
+  queryFn: async ({ signal }: { signal: AbortSignal }): Promise<Usage> => {
+    const within = withDeadline(signal, usageTimeoutMs)
+    const asked = Object.fromEntries(params())
+    let first: Usage | undefined
+    // Every resource's row: the totals and the series are the same on each page.
+    const items = await allItems<Usage["items"][number]>(async (at) => {
+      const page = await api<Usage>(`usage?${new URLSearchParams({ ...asked, ...at })}`, { signal: within })
+      first ??= page
+      return page
+    })
+    return { ...first!, items }
+  },
   retry: false as const,
 })
 
@@ -501,7 +513,7 @@ export type Edge = Data<"/v1/edges">["items"][number]
 
 export const edgesQuery = queryOptions({
   queryKey: ["edges"],
-  queryFn: async ({ signal }) => (await api<Data<"/v1/edges">>("edges?limit=100", { signal })).items,
+  queryFn: ({ signal }) => allPages<Edge>("edges", {}, signal),
   staleTime: 60_000,
 })
 
@@ -510,7 +522,7 @@ export type Relay = Data<"/v1/relays">["items"][number]
 
 export const relaysQuery = queryOptions({
   queryKey: ["relays"],
-  queryFn: async ({ signal }) => (await api<Data<"/v1/relays">>("relays?limit=100", { signal })).items,
+  queryFn: ({ signal }) => allPages<Relay>("relays", {}, signal),
   staleTime: 60_000,
 })
 
@@ -629,27 +641,19 @@ export type Team = Data<"/v1/teams/{team_id}">
 
 export type RunningCounts = Omit<Data<"/v1/machines/running-counts">["items"][number], "machine_id">
 
-/** Every page of a cursor collection, bounded so one huge account cannot stall the table. */
-/** A cursor-paged list: `complete` is false when the bound below stopped it short. */
-export type Paged<T> = { items: T[]; complete: boolean }
-
-/** Pages of 200 by cursor, at most 10 (2,000 items), so a large workspace can't stall a tab. */
-export async function allPages<T>(
-  path: string,
-  params: Record<string, string> = {},
-  signal?: AbortSignal,
-): Promise<Paged<T>> {
-  const items: T[] = []
-  let cursor = ""
-  for (let page = 0; page < 10; page++) {
-    const query = new URLSearchParams({ ...params, limit: "200", ...(cursor && { cursor }) })
-    const result = await api<{ items: T[]; next_cursor?: string }>(`${path}?${query}`, { signal })
-    items.push(...result.items)
-    if (!result.next_cursor) return { items, complete: true }
-    cursor = result.next_cursor
+/** One page of a list with page numbers, or its last page when rows left and `page` is past the end. */
+export async function offsetPage<T>(path: string, page: number, signal?: AbortSignal): Promise<OffsetPage<T>> {
+  for (;;) {
+    const answer = await api<{ items: T[]; pagination: { total: number } }>(pagePath(path, page), { signal })
+    const { total } = answer.pagination
+    if (answer.items.length || page === 1 || !total) return { items: answer.items, total, page }
+    page = Math.min(page - 1, Math.ceil(total / listPageSize))
   }
-  return { items, complete: false }
 }
+
+/** Every row of a list, page after page (packages/ui/lib/all-items.ts). */
+export const allPages = <T>(path: string, params: Record<string, string> = {}, signal?: AbortSignal) =>
+  allItems<T>((at) => api<ServerPage<T>>(`${path}?${new URLSearchParams({ ...params, ...at })}`, { signal }))
 
 /**
  * What each machine is running: open terminal sessions, active tunnels, from

@@ -70,11 +70,11 @@ beforeEach(async () => {
     calls.push(`${init?.method ?? "GET"} ${path}`)
     const answer = (data: unknown) => Response.json({ data })
     if (path === "environment-vault") return answer(sampleFor("GET /v1/environment-vault"))
-    if (path === "environment/records") return answer({ records: [record(all, "A"), record(team, "B")] })
+    if (path === "environment/records") return answer({ items: [record(all, "A"), record(team, "B")] })
     if (path === "environment/grants") return answer({ grants: grants.splice(0) })
     if (path === "environment/layers")
       return answer({ items: [], pagination: { limit: 50, offset: 0, total: 0, next_offset: null } })
-    if (path.endsWith("/records")) return answer({ records: [], sequence: 1 })
+    if (path.endsWith("/records")) return answer({ items: [], sequence: 1 })
     if (path.startsWith("environment/scopes/")) {
       const [, , kind, owner] = path.split("/")
       return answer({

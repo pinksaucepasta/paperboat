@@ -182,7 +182,8 @@ function Steps({
 
 /** Reads the list while it is on screen (a hidden tab does not poll) until an agent that was not there shows up. */
 function Waiting({ name, onPermissions }: { name: string; onPermissions: (agent: McpClient) => void }) {
-  const agents = useApiQuery({ ...mcpClientsQuery, refetchInterval: 3000 }).data?.clients
+  // The newest come first, so a new one is on page 1.
+  const agents = useApiQuery({ ...mcpClientsQuery(1), refetchInterval: 3000 }).data?.items
   const [before, setBefore] = useState<string[]>()
   if (agents && !before) setBefore(agents.map(({ id }) => id))
   const agent = before && agents?.find(({ id }) => !before.includes(id))

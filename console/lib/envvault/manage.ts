@@ -1,6 +1,6 @@
 "use client"
 
-import { api, ApiError, type Data, type Me, type Schemas } from "@/lib/api"
+import { allPages, api, ApiError, type Data, type Me, type Schemas } from "@/lib/api"
 import { lockVault, vaultCrypto } from "@/lib/envvault/crypto"
 import { publish } from "@/lib/envvault/protection"
 import {
@@ -85,9 +85,9 @@ async function uncreatedTeam(team: string, owner: string): Promise<VaultTeam> {
   const base = `teams/${encodeURIComponent(team)}`
   const [summary, members] = await Promise.all([
     api<Schemas["TeamTeam"]>(base),
-    api<{ items: Schemas["TeamMember"][] }>(`${base}/members?limit=200`),
+    allPages<Schemas["TeamMember"]>(`${base}/members`),
   ])
-  const own = members.items.find((member) => member.account_id === owner && member.active && member.role === "owner")
+  const own = members.find((member) => member.account_id === owner && member.active && member.role === "owner")
   if (summary.owner_account !== owner || !own) throw new Error("Only the team’s owner can turn on its variables.")
   return {
     team_id: team,

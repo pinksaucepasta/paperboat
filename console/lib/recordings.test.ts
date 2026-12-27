@@ -172,7 +172,7 @@ test("the recordings query asks the server for one kind and keys it apart", asyn
   const urls: string[] = []
   globalThis.fetch = (async (url: string) => {
     urls.push(String(url))
-    return Response.json({ data: { recordings: [], total: 0 } })
+    return Response.json({ data: { items: [], total: 0 } })
   }) as unknown as typeof fetch
   try {
     for (const kind of [undefined, "exec"] as const) {

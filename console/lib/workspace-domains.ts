@@ -1,7 +1,7 @@
 "use client"
 
 import { queryOptions } from "@tanstack/react-query"
-import { api, apiAction, type Data } from "@/lib/api"
+import { allPages, api, apiAction, type Data } from "@/lib/api"
 import { domainsRefresh } from "@/lib/domains"
 import { queryKeys } from "@/lib/query-keys"
 
@@ -15,7 +15,7 @@ const path = (workspace: string, id?: string, suffix = "") =>
 export const workspaceDomainsQuery = (workspace: string) =>
   queryOptions({
     queryKey: queryKeys.workspaceDomains(workspace),
-    queryFn: async ({ signal }) => (await api<Data<"/v1/domains">>(path(workspace), { signal })).items,
+    queryFn: ({ signal }) => allPages<WorkspaceDomain>("domains", { workspace }, signal),
     refetchInterval: (query) => domainsRefresh(query.state.data),
   })
 

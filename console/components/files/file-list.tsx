@@ -20,7 +20,7 @@ import {
   inboxNames,
   inboxQuery,
   maxSharedFiles,
-  requestsQuery,
+  waitingRequestsQuery,
   type InboxRequest,
 } from "@/lib/files"
 import { cursorPageSize } from "@/lib/cursor-pages"
@@ -400,7 +400,7 @@ function FileMenu({
 function Requests({ scope }: { scope?: string | null }) {
   const workspace = useWorkspace()
   const { data: me } = useApiQuery(meQuery)
-  const requests = useApiQuery({ ...requestsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
+  const requests = useApiQuery({ ...waitingRequestsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
   const waiting = (requests.data ?? []).filter(
     (request) =>
       request.status === "pending" &&

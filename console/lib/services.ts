@@ -70,12 +70,13 @@ export const servicesQuery = (workspace: string, machineId: string | undefined, 
 export const allServicesQuery = (workspace: string, machineId: string | undefined, q: string) =>
   queryOptions({
     queryKey: ["services", workspace, "every", machineId ?? "all", q],
-    queryFn: ({ signal }) =>
-      allPages<Service>(
+    queryFn: async ({ signal }) => ({
+      items: await allPages<Service>(
         "services",
         { workspace, ...(machineId && { machine_id: machineId }), ...(q && { q }) },
         signal,
       ),
+    }),
     refetchInterval: (query) => servicesPoll(query.state.data?.items),
   })
 

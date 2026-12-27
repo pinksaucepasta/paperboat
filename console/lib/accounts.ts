@@ -1,7 +1,7 @@
 "use client"
 
-import { queryOptions } from "@tanstack/react-query"
-import { api, checked, send, unavailable, type Data } from "@/lib/api"
+import { keepPreviousData, queryOptions } from "@tanstack/react-query"
+import { api, offsetPage, checked, send, unavailable, type Data } from "@/lib/api"
 import { providerPage } from "@/lib/provider-page"
 import { readAnswer, refusal } from "@/lib/request"
 import { safeReturnPath } from "@/lib/return-path"
@@ -72,10 +72,12 @@ export const signInMethodsQuery = queryOptions({
   queryFn: ({ signal }) => api<SignInMethods>("auth/methods", { signal }),
 })
 
-export const signInSessionsQuery = queryOptions({
-  queryKey: ["sign-in-sessions"],
-  queryFn: ({ signal }) => api<SignInSession[]>("auth/sessions", { signal }),
-})
+export const signInSessionsQuery = (page: number) =>
+  queryOptions({
+    queryKey: ["sign-in-sessions", page],
+    queryFn: ({ signal }) => offsetPage<SignInSession>("auth/sessions", page, signal),
+    placeholderData: keepPreviousData,
+  })
 
 const afterKey = "pb-after-sign-in"
 

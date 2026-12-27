@@ -139,7 +139,7 @@ type Row = {
 /** The ranked rows: one per machine on the workspace page, one per resource on a machine's tab; with a source, only its traffic. */
 function rowsOf(usage: Usage, perMachine: boolean, source: TrafficSource): Row[] {
   const rows = new Map<string, Row>()
-  for (const resource of usage.resources) {
+  for (const resource of usage.items) {
     const { upload, download } = trafficBreakdown({ ...resource, by_path: resource.paths }, source)
     if (source !== "all" && !upload && !download) continue
     const key = perMachine

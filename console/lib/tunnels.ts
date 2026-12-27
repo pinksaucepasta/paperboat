@@ -169,7 +169,7 @@ export const routesQuery = (id: string) =>
   queryOptions({
     queryKey: tunnelKeys.routes(id),
     queryFn: async ({ signal }) =>
-      (await allPages<TunnelRoute>(`${tunnelPath(id)}/routes`, {}, signal)).items.filter(
+      (await allPages<TunnelRoute>(`${tunnelPath(id)}/routes`, {}, signal)).filter(
         (route) => route.desired_state !== "deleted",
       ),
   })
@@ -177,7 +177,7 @@ export const routesQuery = (id: string) =>
 export const domainsQuery = (id: string) =>
   queryOptions({
     queryKey: tunnelKeys.domains(id),
-    queryFn: async ({ signal }) => (await allPages<TunnelDomain>(`${tunnelPath(id)}/domains`, {}, signal)).items,
+    queryFn: ({ signal }) => allPages<TunnelDomain>(`${tunnelPath(id)}/domains`, {}, signal),
     // Domains move through DNS and certificate states on their own; settled ones rarely change.
     refetchInterval: (query) => (query.state.data?.every((domain) => domain.state === "ready") ? 60_000 : 15_000),
   })

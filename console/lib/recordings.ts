@@ -97,7 +97,7 @@ export const recordingsQuery = (teamId: string, machine: string | undefined, pag
     },
     enabled: Boolean(teamId),
     placeholderData: keepPreviousData,
-    refetchInterval: (query) => recordingsPoll(query.state.data?.recordings),
+    refetchInterval: (query) => recordingsPoll(query.state.data?.items),
     retry: (count, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2,
   })
 

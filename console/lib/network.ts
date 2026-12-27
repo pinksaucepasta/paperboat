@@ -1,7 +1,7 @@
 "use client"
 
 import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query"
-import { api, apiAction, ApiError, idempotencyKey, type Data, type Schemas, type Workspace } from "@/lib/api"
+import { allPages, api, apiAction, ApiError, idempotencyKey, type Data, type Schemas, type Workspace } from "@/lib/api"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import { normalizeName } from "@/lib/enrollment"
 import { queryKeys } from "@/lib/query-keys"
@@ -63,7 +63,7 @@ export type Join = Schemas["SelfhostJoin"]
 export const serversQuery = (scope: ReturnType<typeof scopeOf>) =>
   queryOptions({
     queryKey: networkKeys.servers(`${scope.kind}:${scope.id ?? ""}`),
-    queryFn: ({ signal }) => api<Server[]>(`selfhost/servers?${scopeQuery(scope)}`, { signal }),
+    queryFn: ({ signal }) => allPages<Server>("selfhost/servers", Object.fromEntries(scopeQuery(scope)), signal),
     // Faster while something is on its way: a port check, a role that moves its work, an update.
     refetchInterval: (query) => (query.state.data?.some(settling) ? 3000 : 10_000),
   })
@@ -101,7 +101,7 @@ export const poolServersQuery = (capability: Capability, scope: ReturnType<typeo
       if (q) query.set("q", q)
       if (pageParam) query.set("cursor", pageParam)
       const page = await api<InstallationsWire>(`selfhost/installations?${query}`, { signal })
-      return { items: page.installations ?? [], total: page.pagination.total, next_cursor: page.pagination.next_cursor }
+      return { items: page.items ?? [], total: page.pagination.total, next_cursor: page.next_cursor }
     },
     initialPageParam: "",
     getNextPageParam: (page) => page.next_cursor || undefined,

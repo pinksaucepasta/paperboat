@@ -1,8 +1,8 @@
 "use client"
 
 import { queryOptions } from "@tanstack/react-query"
-import { api, ApiError, idempotencyKey, type Data, type Schemas } from "@/lib/api"
-import { queryKeys } from "@/lib/query-keys"
+import { allPages, api, ApiError, offsetPage, idempotencyKey, type Data, type Schemas } from "@/lib/api"
+import { keepWithinWorkspace, queryKeys } from "@/lib/query-keys"
 import { tokenId, type NewToken } from "@/lib/recipe-token"
 import { withVaultKeys, type VaultWrap } from "@/lib/recipe-vaults"
 
@@ -27,11 +27,20 @@ const write = <T>(path: string, method: "POST" | "PUT", body: unknown) =>
     body: JSON.stringify(body),
   })
 
+/** Every recipe of the workspace, to choose among. */
 export const recipesQuery = (workspace: string) =>
   queryOptions({
     queryKey: queryKeys.recipes(workspace),
-    queryFn: async ({ signal }) =>
-      (await api<Data<"/v1/workspaces/{ws}/recipes">>(`${ws(workspace)}/recipes`, { signal })).recipes,
+    queryFn: ({ signal }) => allPages<Recipe>(`${ws(workspace)}/recipes`, {}, signal),
+    enabled: Boolean(workspace),
+  })
+
+/** One page of the workspace's recipes. */
+export const recipesPageQuery = (workspace: string, page: number) =>
+  queryOptions({
+    queryKey: [...queryKeys.recipes(workspace), page],
+    queryFn: ({ signal }) => offsetPage<Recipe>(`${ws(workspace)}/recipes`, page, signal),
+    placeholderData: keepWithinWorkspace(workspace),
     enabled: Boolean(workspace),
   })
 

@@ -126,11 +126,11 @@ export async function readRecords(
     if (through !== undefined) params.set("through_sequence", String(through))
     if (cursor) params.set("cursor", cursor)
     const page = await api<RecordsPage>(`${scopePath(scope)}/records?${params}`, { signal })
-    if (page.records.length > 200 || (through !== undefined && page.sequence !== through)) {
+    if (page.items.length > 200 || (through !== undefined && page.sequence !== through)) {
       throw new Error(loadFailed, { cause: "ENV record paging was invalid. Nothing is shown." })
     }
     through ??= page.sequence
-    for (const record of page.records) {
+    for (const record of page.items) {
       if (!sameScope(scope, record) || seen.has(record.record_id) || record.sequence > through) {
         throw new Error(loadFailed, { cause: "An encrypted ENV record did not match its scope." })
       }
@@ -138,7 +138,7 @@ export async function readRecords(
       records.push(record)
     }
     if (page.next_cursor === undefined) return { records, sequence: through }
-    if (!page.next_cursor || page.records.length === 0 || page.next_cursor === cursor) {
+    if (!page.next_cursor || page.items.length === 0 || page.next_cursor === cursor) {
       throw new Error(loadFailed, { cause: "ENV record paging did not advance." })
     }
     cursor = page.next_cursor
@@ -183,14 +183,14 @@ async function workspaceRecords(workspace: string, signal?: AbortSignal): Promis
   const records: EnvRecord[] = []
   let cursor: string | undefined
   for (;;) {
-    const params = new URLSearchParams({ workspace, ...(cursor && { cursor }) })
+    const params = new URLSearchParams({ workspace, limit: "200", ...(cursor && { cursor }) })
     const page = await api<WorkspaceRecords>(`environment/records?${params}`, { signal })
-    if (page.records.some((record) => record.workspace_id !== workspace)) {
+    if (page.items.some((record) => record.workspace_id !== workspace)) {
       throw new Error(loadFailed, { cause: "An encrypted variable did not match its workspace." })
     }
-    records.push(...page.records)
+    records.push(...page.items)
     if (!page.next_cursor) return records
-    if (page.next_cursor === cursor || page.records.length === 0)
+    if (page.next_cursor === cursor || page.items.length === 0)
       throw new Error(loadFailed, { cause: "The variable list did not advance." })
     cursor = page.next_cursor
   }

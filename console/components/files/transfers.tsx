@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient, type QueryKey } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { cancelPhoneSend, meQuery, useApiQuery, useMachines, usePhones, useWorkspace } from "@/lib/api"
-import { cancelRequest, fileKeys, requestsQuery, waitingText, type InboxRequest } from "@/lib/files"
+import { cancelRequest, fileKeys, transfersQuery, waitingText, type InboxRequest } from "@/lib/files"
 import { phoneSendWords, type PhoneMachine } from "@/lib/phones"
 import { RequestFileName } from "@/components/files/request-files"
 import { formatBytes } from "@/lib/format"
@@ -24,7 +24,7 @@ export function Transfers({ scope }: { scope?: string | null }) {
   const { data: me } = useApiQuery(meQuery)
   const machines = useMachines()
   const requests = useApiQuery({
-    ...requestsQuery(workspace?.id ?? ""),
+    ...transfersQuery(workspace?.id ?? ""),
     enabled: Boolean(workspace) && transferModesLive.progress,
   })
   const phones = usePhones(workspace?.kind === "personal")

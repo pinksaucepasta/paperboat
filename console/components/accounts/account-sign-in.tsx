@@ -1,5 +1,8 @@
 "use client"
 
+import { ListPager } from "@/components/list-pager"
+import { listPageSize } from "@/lib/offset-page"
+import { usePageParam } from "@/lib/use-page-param"
 import { StatusDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
@@ -260,15 +263,17 @@ function CodeDialog({ what, close }: { what: "off" | "codes"; close: () => void 
 
 /** Every sign-in of the account, in the browser, pb and the phone app. */
 export function SignInSessionsSection() {
-  const sessions = useApiQuery(signInSessionsQuery)
+  const pages = usePageParam("")
+  const sessions = useApiQuery(signInSessionsQuery(pages.page))
   const queryClient = useQueryClient()
   const [ending, setEnding] = useState<SignInSession | "others">()
-  const rows = sessions.data
+  const rows = sessions.data?.items
+  const total = sessions.data?.total ?? 0
   return (
     <Section
       title="Where you’re signed in"
       action={
-        rows && rows.length > 1 ? (
+        total > 1 ? (
           <Button variant="outline" size="lg" onClick={() => setEnding("others")}>
             Sign out others
           </Button>
@@ -314,6 +319,7 @@ export function SignInSessionsSection() {
           </div>
         ))
       )}
+      {sessions.data && <ListPager page={sessions.data.page} size={listPageSize} total={total} go={pages.go} />}
       {ending && (
         <ConfirmAction
           open
@@ -329,7 +335,7 @@ export function SignInSessionsSection() {
                 : accountCall("DELETE", `sessions/${encodeURIComponent(ending.session_id)}`),
             onSuccess: () => {
               setEnding(undefined)
-              void queryClient.invalidateQueries({ queryKey: signInSessionsQuery.queryKey })
+              void queryClient.invalidateQueries({ queryKey: ["sign-in-sessions"] })
             },
           }}
         />

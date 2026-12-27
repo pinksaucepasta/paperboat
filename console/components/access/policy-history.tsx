@@ -42,7 +42,7 @@ export function PolicyHistory({
 }) {
   const me = useApiQuery(meQuery).data
   const versions = useInfiniteQuery(policyVersionsQuery(workspace))
-  const items = versions.data?.pages.flatMap((page) => page.versions) ?? []
+  const items = versions.data?.pages.flatMap((page) => page.items) ?? []
   const total = versions.data?.pages[0]?.total ?? 0
   const [open, setOpen] = useState<number | null>(null)
   const [restoring, setRestoring] = useState<number | null>(null)

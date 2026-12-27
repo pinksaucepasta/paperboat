@@ -32,7 +32,7 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
   const me = useApiQuery(meQuery).data
   const tokens = useInfiniteQuery(apiTokensQuery(workspace, "active"))
   const recipes = useQuery(recipesQuery(workspace)).data ?? []
-  const live = tokens.data?.pages.flatMap((page) => page.api_tokens) ?? []
+  const live = tokens.data?.pages.flatMap((page) => page.items) ?? []
   const admin = role === "owner" || role === "admin"
   const users = admin ? policy.names.users : me ? [me.email] : []
   const team = workspace !== "personal"

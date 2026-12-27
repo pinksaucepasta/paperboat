@@ -79,7 +79,7 @@ export function ApiTokens() {
       </Empty>
     )
   const query = state === "active" ? active : ended
-  const tokens = query.data?.pages.flatMap((page) => page.api_tokens) ?? []
+  const tokens = query.data?.pages.flatMap((page) => page.items) ?? []
   const total = state === "active" ? counts?.total : counts?.ended_total
   return (
     <>

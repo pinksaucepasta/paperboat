@@ -158,7 +158,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
         <Table
           data-recordings
           lastLine
-          items={query.data?.recordings}
+          items={query.data?.items}
           rowKey={(recording) => recording.id}
           rowProps={(recording) => ({ "data-recording-id": recording.id, still: recording.state === "deleted" })}
           menu={(recording, draw) =>
