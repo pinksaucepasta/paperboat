@@ -245,14 +245,20 @@ func (s *Service) List(ctx context.Context, account string) (Page, error) {
 	return out, err
 }
 
+// inTransfer is what the Transfers lists show for account $1: approved files on their way, and files a machine or
+// storage keeps until their computer is back (a pending one only for its sender, who can take it back).
+const inTransfer = `(r.status='approved' AND (r.transfer_state IN('sending','paused') OR r.transfer_state='failed' AND r.expires_at>now())
+ OR r.expires_at>now() AND r.status IN('pending','approved','consumed') AND (r.stored_prefix IS NOT NULL OR r.held_machine_id IS NOT NULL) AND (r.status<>'pending' OR r.sender_account=$1))`
+
 // Inventory leaves out what a team's SSO sign-in is due for (RecipientSSODue), as the list of terminals does.
+// state "transfer" is inTransfer.
 func (s *Service) Inventory(ctx context.Context, account, q, state, owner string, limit, offset int) (Page, int, error) {
 	if !safeID.MatchString(account) || limit < 1 || limit > 200 || offset < 0 {
 		return Page{}, 0, ErrInvalid
 	}
 	predicate := ` FROM paperboat.team_inbox_requests r LEFT JOIN paperboat.team_inbox_receipt_outbox o USING(request_id) WHERE (r.sender_account=$1 OR r.recipient_account=$1)
  AND ($2='' OR position(lower($2) in lower(r.request_id||' '||r.team_id||' '||r.sender_account||' '||r.recipient_account))>0)
- AND ($3='' OR ` + effectiveStatus + `=$3)
+ AND ($3='' OR $3='transfer' AND ` + inTransfer + ` OR ` + effectiveStatus + `=$3)
  AND ($4='' OR ($4='mine' AND r.recipient_account=$1) OR ($4='shared' AND r.sender_account=$1) OR r.sender_account=$4 OR r.recipient_account=$4)
  AND (NOT $5::boolean OR r.team_id=$6) AND NOT ` + RecipientSSODue
 	pin, pinned := workspace.Pinned(ctx)

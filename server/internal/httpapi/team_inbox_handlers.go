@@ -107,7 +107,7 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 		if !ok {
 			return
 		}
-		query, valid := readInventoryQuery(w, r, []string{"pending", "approved", "rejected", "revoked", "expired", "completed", "consumed"}, false)
+		query, valid := readInventoryQuery(w, r, []string{"pending", "approved", "rejected", "revoked", "expired", "completed", "consumed", "transfer"}, false)
 		if !valid {
 			return
 		}
