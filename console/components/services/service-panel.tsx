@@ -316,8 +316,7 @@ function Ports({ service }: { service: Service }) {
   return (
     <PanelSection
       title="Ports"
-      // True of cli coordinator_services.go: the IP listens on the listed ports; every other way asks only the policy.
-      info="On a computer, the device’s IP answers only on these ports. As <port>.<name> in a browser, over SSH and on a phone, any allowed port works."
+      info="Open ports are found by themselves. Your computer reaches the ones listed here. Add one if it is missing."
     >
       {entries.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
