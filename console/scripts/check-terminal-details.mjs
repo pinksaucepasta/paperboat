@@ -65,7 +65,7 @@ for (const [name, options] of [
     context.route(path, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ data }) }))
   const sealed = { request_id: "request_1", manifest_digest: "d", sealed_manifest: "c2VhbGVk" }
   await answer("**/api/v1/team-inbox/requests?*", {
-    requests: [
+    items: [
       {
         ...sealed,
         stored: false,

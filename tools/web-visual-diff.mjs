@@ -630,7 +630,9 @@ const lists = [
         route.fulfill({
           json: {
             data: {
-              clients: [
+              total: 1,
+              pagination: { total: 1, next_offset: null },
+              items: [
                 {
                   id: "agent_9",
                   client_id: "client_9",
@@ -807,7 +809,8 @@ async function consoleStub() {
     [
       /^workspaces\/[^/]+\/recipes$/,
       () => ({
-        recipes: [
+        pagination: { total: 2, next_offset: null },
+        items: [
           recipe("rcp_1", "ci-runner"),
           recipe("rcp_2", "a-recipe-with-a-rather-long-name-for-gpu-boxes", {
             recipe: {},
@@ -846,7 +849,7 @@ async function consoleStub() {
     [
       /^flows$/,
       () => ({
-        flows: [
+        items: [
           flow(1, "terminal"),
           flow(2, "ssh", {
             destination: {
@@ -895,7 +898,7 @@ async function consoleStub() {
     [
       /^environment\/records$/,
       (workspace) => ({
-        records: variables.map(({ team, machine }, i) => ({
+        items: variables.map(({ team, machine }, i) => ({
           workspace_id: workspace,
           owner_kind: team && workspace !== "personal" ? "team" : "personal",
           owner_id: team && workspace !== "personal" ? workspace : ana.id,

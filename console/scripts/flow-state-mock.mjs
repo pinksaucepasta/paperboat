@@ -276,7 +276,7 @@ const server = http.createServer((req, res) => {
     if (method === "GET" && path === "teams") return send(200, { data: [] })
     if (method === "GET" && path === "domains") return send(200, { data: { items: [] } })
     if (method === "GET" && path === "workspaces/personal/recipes")
-      return send(200, { data: { recipes: [recipeSeed()] } })
+      return send(200, { data: { items: [recipeSeed()], total: 1, pagination: { total: 1, next_offset: null } } })
     if ((m = path.match(/^workspaces\/[^/]+\/recipes\/([^/]+)$/)) && method === "GET")
       return send(200, { data: { recipe: { ...recipeSeed(), name: decodeURIComponent(m[1]) }, machines: [] } })
     if ((m = path.match(/^workspaces\/[^/]+\/tags$/)) && method === "GET")

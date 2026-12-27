@@ -106,11 +106,11 @@ class Operator:
         """{node id: its forward counters, or None before it reported any} for every managed node."""
         stats, after = {}, ''
         while True:
-            status, data = self.call('GET', '/v1/admin/nodes?limit=100' + ('&after=' + after if after else ''))
+            status, data = self.call('GET', '/v1/admin/nodes?limit=100' + ('&cursor=' + after if after else ''))
             if status != 200:
                 raise Fail('listing nodes failed (HTTP %s)' % status)
             stats.update(parse_nodes(data))
-            after = data['data'].get('next_after')
+            after = data['data'].get('next_cursor')
             if not after:
                 return stats
 

@@ -99,13 +99,13 @@ class Operator:
         after = ''
         while True:
             status, data = self.call('GET', '/v1/admin/nodes?limit=100%s%s' % (
-                '&region=' + region if region else '', '&after=' + after if after else ''))
+                '&region=' + region if region else '', '&cursor=' + after if after else ''))
             if status != 200:
                 raise Fail('listing nodes failed (HTTP %s)' % status)
             for item in data['data']['items']:
                 if item['id'] == node_id:
                     return item
-            after = data['data'].get('next_after')
+            after = data['data'].get('next_cursor')
             if not after:
                 raise Fail('node %s is not in the operator list' % node_id)
 

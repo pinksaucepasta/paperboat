@@ -74,7 +74,7 @@ const answers: Record<string, () => unknown> = {
   "/v1/auth/csrf": () => ({ csrf_token: "csrf-check" }),
   "/v1/announcements": view,
   "/v1/team-invitations": () => ({ items: [], pagination: { limit: 1, offset: 0, total: 0, next_offset: null } }),
-  "/v1/team-inbox/requests": () => ({ requests: [], pagination: { limit: 1, offset: 0, total: 0, next_offset: null } }),
+  "/v1/team-inbox/requests": () => ({ items: [], pagination: { limit: 1, offset: 0, total: 0, next_offset: null } }),
   "/v1/machines": () =>
     sampleFor("GET /v1/machines", { items: [], pagination: { limit: 50, offset: 0, total: 0, next_offset: null } }),
 }

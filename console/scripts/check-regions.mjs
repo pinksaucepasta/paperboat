@@ -199,7 +199,8 @@ const api = createServer(async (request, response) => {
       response,
       rules(true, true).map(({ state: _, ...rule }) => rule),
     )
-  if (get && path === "selfhost/servers") return ok(response, state.servers)
+  if (get && path === "selfhost/servers")
+    return ok(response, { items: state.servers, total: state.servers.length, pagination: { total: state.servers.length, next_offset: null } })
   // A code for a node Bob has in his region "eu": no answer names it.
   if (method === "POST" && path === "selfhost/share-codes/inspect")
     return (await read(request)).code === "GOOD-CODE"

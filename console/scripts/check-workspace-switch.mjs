@@ -56,13 +56,15 @@ const extra = {
     ],
   }),
   recipes: () => ({
-    recipes: [named("RecipeView", { id: "rec1", name: "ci", created_at: at, updated_at: at, expires_at: later })],
+    total: 1,
+    pagination: { total: 1, next_offset: null },
+    items: [named("RecipeView", { id: "rec1", name: "ci", created_at: at, updated_at: at, expires_at: later })],
   }),
   "api-tokens": () => ({
     total: 1,
     active_total: 1,
     ended_total: 0,
-    api_tokens: [
+    items: [
       named("ApiToken", { id: "tok1", name: "runner", created_by: "acc_0", created_at: at, expires_at: later }),
     ],
   }),

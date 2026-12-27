@@ -120,7 +120,7 @@ class Api:
         charged = sum(p['upload_bytes'] + p['download_bytes'] for p in usage['totals']['by_path']
                       if (p['mode'], p['hosting']) in CHARGED or p['mode'] == 'edge')
         kinds = {}
-        for resource in usage['resources']:
+        for resource in usage['items']:
             for path in resource['paths']:
                 if path['mode'] == 'relay':
                     kinds[resource['resource_kind']] = kinds.get(resource['resource_kind'], 0) + path['upload_bytes'] + path['download_bytes']

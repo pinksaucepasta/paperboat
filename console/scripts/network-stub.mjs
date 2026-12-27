@@ -338,9 +338,12 @@ export async function startNetworkStub() {
       if (path.startsWith("selfhost/pools/"))
         return ok(response, { mode: path.endsWith("tunnel") ? "managed-only" : "mixed", installation_ids: [] })
       if (path === "selfhost/regions") return ok(response, regions())
-      if (path === "selfhost/servers") return ok(response, state.noRegions ? [] : state.servers)
+      if (path === "selfhost/servers") {
+        const servers = state.noRegions ? [] : state.servers
+        return ok(response, { items: servers, total: servers.length, pagination: { total: servers.length, next_offset: null } })
+      }
       if (path === "selfhost/installations")
-        return ok(response, { installations: [], pagination: page(), counts: { ready: 0, enrolled: 0, pending: 0 } }) // no pool of your own
+        return ok(response, { items: [], pagination: page(), counts: { ready: 0, enrolled: 0, pending: 0 } }) // no pool of your own
       if (path === "domains")
         return ok(response, {
           items: [

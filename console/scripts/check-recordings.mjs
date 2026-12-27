@@ -57,7 +57,7 @@ try {
   if (list.status === 409)
     log(await page.locator("[data-recordings-upgrade]").isVisible(), "a team without the plan shows the upgrade state")
   else {
-    const rows = list.body?.data?.recordings ?? []
+    const rows = list.body?.data?.items ?? []
     if (rows.length === 0)
       log(
         await page
@@ -105,7 +105,7 @@ try {
         .locator("[data-recording-id]")
         .evaluateAll((els) => els.map((el) => el.getAttribute("data-recording-id")))
       log(
-        JSON.stringify(tab) === JSON.stringify((own.body?.data?.recordings ?? []).map((r) => r.id)),
+        JSON.stringify(tab) === JSON.stringify((own.body?.data?.items ?? []).map((r) => r.id)),
         "a machine's tab lists only its recordings",
         first.machine_name,
       )
@@ -326,7 +326,7 @@ try {
       await page.waitForTimeout(1000)
       live = (
         await get(`teams/${encodeURIComponent(team)}/recordings?session=${session}`)
-      ).body?.data?.recordings?.find((r) => r.state === "recording")
+      ).body?.data?.items?.find((r) => r.state === "recording")
     }
     log(Boolean(live), "the server lists the live recording", live?.id ?? "")
     await page.getByRole("button", { name: "Stop recording" }).click()

@@ -48,7 +48,7 @@
   ;(await until(() => button(document, (t) => t === "Create recipe"))).click()
   const errors = await until(() => document.querySelector("[data-recipe-errors]")?.innerText)
   pass("a mistake shows its line, column and suggestion", /^2:3 .*tags/s.test(errors ?? ""), errors ?? "")
-  pass("nothing was created yet", !(await call(list)).data.recipes.some((r) => r.name === name))
+  pass("nothing was created yet", !(await call(list)).data.items.some((r) => r.name === name))
 
   type(file, '{\n  "tags": ["check"],\n  "max_machines": 2\n}\n')
   ;(await until(() => button(document, (t) => t === "Create recipe"))).click()
@@ -87,6 +87,6 @@
   button(dialog(), (t) => t === "Revoke recipe").click()
   const gone = await until(() => location.pathname === "/recipes" && !document.querySelector(`[data-recipe="${name}"]`))
   pass("a revoked recipe leaves the list", Boolean(gone))
-  pass("the server no longer lists it", !(await call(list)).data.recipes.some((r) => r.name === name))
+  pass("the server no longer lists it", !(await call(list)).data.items.some((r) => r.name === name))
   return steps
 })()

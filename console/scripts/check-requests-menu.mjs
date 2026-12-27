@@ -81,7 +81,7 @@ await ctx.route("**/api/v1/**", async (route) => {
   if (path === "team-inbox/requests" && method === "GET") {
     const all = Array.from({ length: state.files }, (_, i) => fileRequest(i + 1))
     const { rows, pagination } = paged(all, url.searchParams)
-    return json(route, { requests: rows, pagination })
+    return json(route, { items: rows, pagination })
   }
   const decide = path.match(/^team-inbox\/requests\/(req-\d+)\/(approve|decline)$/)
   if (decide && method === "POST") {
