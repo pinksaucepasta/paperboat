@@ -932,3 +932,20 @@ func TestReconnectingConnStalledLinkThatEndsCleanlyIsRedialedNotEnded(t *testing
 		t.Fatalf("code=%d err=%v output=%q: a clean end of a silent link ended the terminal", code, err, got)
 	}
 }
+
+// A link that attaches and is lost at once, whatever ends it, was redialed with no wait every time: an exited terminal
+// whose host dropped each new link looped between attached and reconnecting as fast as the network allowed.
+func TestReconnectingConnSlowsDownWhenEveryLinkDiesAtOnce(t *testing.T) {
+	lost := func() Conn { return &reconnectTestConn{Reader: bytes.NewReader(nil), err: ErrTransportLost} }
+	var redials atomic.Int32
+	c := NewReconnectingConn(context.Background(), lost(), 600, 100*time.Millisecond, func(context.Context) (Conn, error) {
+		redials.Add(1)
+		return lost(), nil
+	})
+	defer c.Close()
+	time.Sleep(time.Second)
+	// Twice at once, then 100, 200 and 400 ms later.
+	if got := redials.Load(); got < 2 || got > 5 {
+		t.Fatalf("redials in 1 s = %d, want a few, with growing waits", got)
+	}
+}

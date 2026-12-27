@@ -23,7 +23,7 @@ import (
 
 const day = 24 * time.Hour
 
-// The lifetimes Let's Encrypt issues: today, from 2027-02-10, from 2028-02-16, and shortlived.
+// The lifetimes Let’s Encrypt issues: today, from 2027-02-10, from 2028-02-16, and shortlived.
 var lifetimes = map[string]time.Duration{"90d": 90 * day, "64d": 64 * day, "45d": 45 * day, "160h": 160 * time.Hour}
 
 var testKey, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

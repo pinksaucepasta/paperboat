@@ -135,6 +135,9 @@ func TestLANDialDialsTheCheckedLiteralUnderRebinding(t *testing.T) {
 	lookup := d.lookup
 	d.lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
 		lookups++
+		if end, ok := ctx.Deadline(); !ok || time.Until(end) < 6*time.Second {
+			t.Error("a dead first name server takes 5 s, and nothing is left to ask the next one")
+		}
 		addrs, err := lookup(ctx, host)
 		dns["nas.example.test"] = []string{"127.0.0.1"} // the next answer rebinds to loopback
 		return addrs, err

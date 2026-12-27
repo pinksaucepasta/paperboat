@@ -103,13 +103,8 @@ export function RecipeEditor({ recipe, start }: { recipe?: Recipe; start?: { nam
       <ErrorMessage error={failed} />
     ) : undefined
 
-  if (created) {
-    return (
-      <div className="flex max-w-xl flex-col gap-4">
-        <TokenOnce token={created} onDone={() => router.push(`${listPath}/${encodeURIComponent(name)}`)} />
-      </div>
-    )
-  }
+  if (created)
+    return <TokenOnce token={created} onDone={() => router.push(`${listPath}/${encodeURIComponent(name)}`)} />
 
   function read(file: File) {
     if (file.size > maxBytes) return setProblem("This file is over 64 KB. A recipe is a small file.")

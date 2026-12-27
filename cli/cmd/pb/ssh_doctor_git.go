@@ -11,25 +11,21 @@ import (
 	"time"
 )
 
-// Windows' built-in OpenSSH reaches the Paperboat managed agent; Git for Windows' own MSYS ssh cannot (its agent is a
-// Windows named pipe). So Git (clone, push, fetch over ssh) has to use the built-in one.
-const (
-	windowsSSHProgram   = "C:/Windows/System32/OpenSSH/ssh.exe"
-	gitForWindowsSSHFix = "git config --global core.sshCommand " + windowsSSHProgram
-)
+// Git for Windows' own ssh cannot use the Paperboat agent (a Windows named pipe), and Windows' built-in OpenSSH hangs when
+// Git runs without a console, as in an agent's or an SSH session (Win32-OpenSSH #389, #1748). So Git asks pb for every ssh
+// address: pb speaks SSH itself to a Paperboat machine and starts Git's own ssh for any other (git_ssh.go).
+const gitSSHCommand = "__git-ssh"
 
-// gitOnThisComputer is what decides whether Git is pointed at the built-in OpenSSH.
+// gitOnThisComputer is what decides whether Git is pointed at pb.
 type gitOnThisComputer struct {
 	goos     string
 	lookPath func(string) (string, error)
 	getenv   func(string) string
-	exists   func(string) bool
 	git      func(args ...string) (string, error)
 }
 
 func thisComputersGit(ctx context.Context) gitOnThisComputer {
 	return gitOnThisComputer{goos: runtime.GOOS, lookPath: exec.LookPath, getenv: os.Getenv,
-		exists: func(path string) bool { _, err := os.Stat(path); return err == nil },
 		git: func(args ...string) (string, error) {
 			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
@@ -39,22 +35,13 @@ func thisComputersGit(ctx context.Context) gitOnThisComputer {
 		}}
 }
 
-// usesItsOwnSSH reports whether this is Windows with Git and OpenSSH, and nobody chose an ssh program for Git: not in
-// any Git configuration, and not in the environment (the Git installer sets GIT_SSH for PuTTY's plink). It is also left
-// alone where the built-in OpenSSH would find other keys than Git's own: a home folder that is not the Windows one, a
-// running agent of Git Bash (its socket is no named pipe), a 32-bit Git (Windows gives it another System32).
+// usesItsOwnSSH reports whether this is Windows with Git, and nobody chose an ssh program for Git: not in any Git
+// configuration, and not in the environment (the Git installer sets GIT_SSH for PuTTY's plink).
 func (g gitOnThisComputer) usesItsOwnSSH() bool {
-	if g.goos != "windows" || g.getenv("GIT_SSH") != "" || g.getenv("GIT_SSH_COMMAND") != "" || !g.exists(windowsSSHProgram) {
+	if g.goos != "windows" || g.getenv("GIT_SSH") != "" || g.getenv("GIT_SSH_COMMAND") != "" {
 		return false
 	}
-	if home := g.getenv("HOME"); home != "" && !strings.EqualFold(windowsPath(home), windowsPath(g.getenv("USERPROFILE"))) {
-		return false
-	}
-	if agent := g.getenv("SSH_AUTH_SOCK"); agent != "" && !strings.HasPrefix(windowsPath(agent), `\\.\pipe\`) {
-		return false
-	}
-	program, err := g.lookPath("git")
-	if err != nil || strings.Contains(strings.ToLower(program), "(x86)") {
+	if _, err := g.lookPath("git"); err != nil {
 		return false
 	}
 	// A rule for some folders (includeIf) may choose an ssh program, and what is written after it would win.
@@ -68,37 +55,45 @@ func (g gitOnThisComputer) notSet(query ...string) bool {
 	return errors.As(err, &exit) && exit.ExitCode() == 1 // 1: nothing found
 }
 
-// windowsPath writes a path with backslashes and no last one; Git Bash's /c/Users/me is C:\Users\me.
-func windowsPath(path string) string {
-	if len(path) >= 3 && path[0] == '/' && path[2] == '/' {
-		path = path[1:2] + ":" + path[2:]
-	}
-	return strings.TrimRight(strings.ReplaceAll(path, "/", `\`), `\`)
-}
-
-// advice is the command that points Git at the built-in OpenSSH, or "" when there is nothing to do.
-func (g gitOnThisComputer) advice() string {
-	if !g.usesItsOwnSSH() {
-		return ""
-	}
-	return gitForWindowsSSHFix
-}
-
-// pointGitAtWindowsSSH is what `pb install` does; a command test never changes this computer's Git.
-func pointGitAtWindowsSSH(ctx context.Context) string {
+// pointGitAtPb is what `pb install` does; a command test never changes this computer's Git.
+func pointGitAtPb(ctx context.Context, executable string) string {
 	if testing.Testing() {
 		return ""
 	}
-	return thisComputersGit(ctx).useWindowsSSH()
+	return thisComputersGit(ctx).usePb(executable)
 }
 
-// useWindowsSSH points Git at the built-in OpenSSH, and returns what to tell the user ("" when nothing was to do).
-func (g gitOnThisComputer) useWindowsSSH() string {
+// usePb has Git ask pb for ssh addresses, and returns what to tell the user ("" when nothing was to do).
+func (g gitOnThisComputer) usePb(executable string) string {
 	if !g.usesItsOwnSSH() {
 		return ""
 	}
-	if _, err := g.git("config", "--global", "core.sshCommand", windowsSSHProgram); err != nil {
-		return "Git still uses its own ssh, which cannot reach your machines through Paperboat. Run once: " + gitForWindowsSSHFix
+	// Git hands the value to its sh, which wants forward slashes and one quoted word.
+	program := "'" + strings.ReplaceAll(strings.ReplaceAll(executable, `\`, "/"), "'", `'\''`) + "'"
+	if _, err := g.git("config", "--global", "core.sshCommand", program+" "+gitSSHCommand); err != nil {
+		return "Git could not be set up for your machines' addresses. Check that `git config --global --list` works, then run pb install again."
 	}
-	return "Git now uses Windows' own OpenSSH for every ssh address, so it can reach your machines. To undo: git config --global --unset core.sshCommand"
+	return "Git can now clone, pull and push over ssh with your machines."
+}
+
+// takePbOutOfGit is what `pb uninstall` does; like pointGitAtPb, never in a command test.
+func takePbOutOfGit(ctx context.Context) error {
+	if testing.Testing() {
+		return nil
+	}
+	return thisComputersGit(ctx).leavePb()
+}
+
+// leavePb takes pb out of Git's configuration again: Git without its ssh program reaches no address.
+func (g gitOnThisComputer) leavePb() error {
+	if g.goos != "windows" {
+		return nil
+	}
+	if value, err := g.git("config", "--global", "--get", "core.sshCommand"); err != nil || !strings.HasSuffix(value, " "+gitSSHCommand) {
+		return nil // not set, not ours, or no Git
+	}
+	if _, err := g.git("config", "--global", "--unset", "core.sshCommand"); err != nil {
+		return errors.New("Git still asks the removed pb for ssh addresses. Run: git config --global --unset core.sshCommand")
+	}
+	return nil
 }

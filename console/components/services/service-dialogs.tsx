@@ -68,7 +68,7 @@ function OneField({
     <Dialog open onOpenChange={(next) => !next && !run.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="truncate">{title}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
@@ -101,7 +101,7 @@ function OneField({
             )}
           </Field>
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={run.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={run.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={!ready || run.isPending}>

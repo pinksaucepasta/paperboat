@@ -120,7 +120,6 @@ class _MachinesScreenState extends State<MachinesScreen> {
           child: RefreshIndicator(
             onRefresh: () {
               models.lists.refresh({'terminals'});
-              unawaited(models.loadDeviceName());
               return machines.load();
             },
             child: CustomScrollView(
@@ -148,6 +147,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
                               ? const SizedBox(width: double.infinity)
                               : RefusedDomainNotice(
                                   domain: models.machines.refusedDomain!,
+                                  main: models.machines.localDomain == null,
                                 ),
                         ),
                         const VpnCard(),
@@ -259,7 +259,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
         itemBuilder: (context, row) => switch (row) {
           Machine() => MachineRow(
             machine: row,
-            openTerminals: models.terminals.tabsFor(row.id).length,
+            openTerminals: models.terminals.openOn(row.id),
             onTap: () => openMachine(context, row),
             onAction: (a) => runMachineAction(context, row, a),
           ),

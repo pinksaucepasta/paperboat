@@ -137,7 +137,9 @@ func ruleTargets(c *collector, x *index, tags map[string][]string, p string, dst
 				c.add(ep, "unknown_tag", "tag %q is not defined in \"tags\"", e)
 			}
 			for _, id := range ids {
-				add(Target{Kind: "machine", ID: id})
+				if _, app := x.apps[id]; !app { // an app hosts nothing a rule could give
+					add(Target{Kind: "machine", ID: id})
+				}
 			}
 		case "tunnel":
 			f = "resource"

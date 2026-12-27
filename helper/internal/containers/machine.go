@@ -22,7 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
-// MainCodePrefix marks the code of a line that adds a machine to the installation (Main servers in the admin panel); the token of a
+// MainCodePrefix marks the code of a line that adds a machine to the installation (Servers in the admin panel); the token of a
 // person's own node starts otherwise.
 const MainCodePrefix = "pbm_"
 
@@ -132,8 +132,8 @@ func CodeParts(ctx context.Context, server, ca, code string) ([]installation.Par
 }
 
 // JoinInstallation adds this machine with code and keeps who it is. A machine that is in already keeps its key and gets the code's
-// parts beside those it has.
-func JoinInstallation(ctx context.Context, dir string, m Machine, code, name, address, version string) (Machine, error) {
+// parts beside those it has. regionName, regionID and nodeID (when non-empty) name the node's first region and full node ID.
+func JoinInstallation(ctx context.Context, dir string, m Machine, code, name, address, version, regionName, regionID, nodeID string) (Machine, error) {
 	server, err := ServerAddress(m.ServerURL)
 	if err != nil {
 		return m, err
@@ -162,6 +162,15 @@ func JoinInstallation(ctx context.Context, dir string, m Machine, code, name, ad
 	}
 	in := map[string]string{"code": code, "public_key": base64.RawURLEncoding.EncodeToString(m.Key.Public().(ed25519.PublicKey)),
 		"name": name, "address": address, "version": version}
+	if regionName != "" {
+		in["region_name"] = regionName
+	}
+	if regionID != "" {
+		in["region_id"] = regionID
+	}
+	if nodeID != "" {
+		in["node_id"] = nodeID
+	}
 	if err := m.post(ctx, dir, "/v1/selfhost/installation/join", in, &out); err != nil {
 		return m, err
 	}

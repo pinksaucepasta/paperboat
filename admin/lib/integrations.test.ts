@@ -15,7 +15,7 @@ for (const i of integrations) {
 }
 
 test("the error tracker is only ever down: a server without one does not offer it", () => {
-  expect(integrationState("operator_evidence_unavailable")).toEqual({ kind: "down", provider: "GlitchTip" })
+  expect(integrationState("operator_evidence_unavailable")).toEqual({ kind: "down", provider: "The error tracker" })
 })
 
 test("release authority is only ever set or unset", () => {

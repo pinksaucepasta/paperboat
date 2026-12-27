@@ -2,7 +2,8 @@
 
 import { infiniteQueryOptions } from "@tanstack/react-query"
 import { api, type Data, type Schemas } from "@/lib/api"
-import { mcpPhrase } from "@/lib/mcp-agents"
+import { capital } from "@/lib/format"
+import { mcpPhrase, mcpSaid } from "@/lib/mcp-agents"
 import { queryKeys } from "@/lib/query-keys"
 import {
   activityAreas,
@@ -109,6 +110,10 @@ export function exportHref(scope: LogScope, format: "csv" | "jsonl") {
   return `/api/v1/${network ? "flows" : "activity"}/export?${params}`
 }
 
+/** Refresh only while on the first page and no row drawer is open, so rows never shift under someone reading. */
+export const logPoll = (pages: number | undefined, readingRow = false) =>
+  readingRow || (pages ?? 0) > 1 ? false : 15_000
+
 export const activityQuery = (scope: LogScope) =>
   infiniteQueryOptions({
     queryKey: queryKeys.activity(activityParams(scope).toString()),
@@ -120,6 +125,8 @@ export const activityQuery = (scope: LogScope) =>
     },
     initialPageParam: "",
     getNextPageParam: (page) => page.next_cursor || undefined,
+    refetchInterval: (query) => logPoll(query.state.data?.pages.length),
+    refetchOnWindowFocus: (query) => (query.state.data?.pages.length ?? 0) <= 1,
     retry: 1,
   })
 
@@ -134,6 +141,8 @@ export const flowsQuery = (scope: LogScope) =>
     },
     initialPageParam: "",
     getNextPageParam: (page) => page.next_cursor || undefined,
+    refetchInterval: (query) => logPoll(query.state.data?.pages.length),
+    refetchOnWindowFocus: (query) => (query.state.data?.pages.length ?? 0) <= 1,
     retry: 1,
   })
 
@@ -144,7 +153,7 @@ export function actorName(event: ActivityEvent, meId?: string, memberNames?: Rea
   if (actor.kind === "directory") return "Directory sync"
   if (actor.kind === "operator") return "Paperboat"
   if (actor.kind === "deleted_user") return "Deleted user"
-  const person = actor.id === meId ? "You" : (memberNames?.get(actor.id) ?? actor.email)
+  const person = actor.id === meId ? "You" : (memberNames?.get(actor.id) ?? actor.display_name ?? actor.email)
   if (actor.kind === "api_token") return person ? `${person} (API token)` : "API token"
   if (actor.kind === "recipe") return person ? `${person} (recipe)` : "Recipe"
   if (actor.kind === "agent") return person ? `${person} (AI agent)` : "AI agent"
@@ -174,12 +183,21 @@ export const eventPhrase = (event: ActivityEvent) => {
   return phrase.charAt(0).toUpperCase() + phrase.slice(1)
 }
 
+/** How a target reads: the person's name when known, with their email in parentheses in details. */
+export function targetLabel(target: ActivityEvent["target"] | undefined, withSecondary = false): string {
+  if (!target) return ""
+  const primary = target.display_name || target.name || ""
+  if (withSecondary && target.display_name && target.name) return `${target.display_name} (${target.name})`
+  return primary
+}
+
 /** Where a target opens in the console, when it has a page. */
 export function targetHref(target: ActivityEvent["target"] | undefined): string | undefined {
   if (!target?.id) return
   const id = encodeURIComponent(target.id)
   switch (target.kind) {
     case "machine":
+    case "machine_ssh_target":
       return `/machines/${id}`
     case "terminal_session":
       return `/terminals/${id}`
@@ -188,10 +206,20 @@ export function targetHref(target: ActivityEvent["target"] | undefined): string 
     case "tunnel":
       return `/tunnels/${id}`
     case "domain":
+    case "domain_binding":
       return "/network/domains#domains"
     case "environment":
     case "environment_manifest":
       return "/environment"
+    case "environment_vault":
+      return `/environment/vaults/${id}`
+    case "config_repository":
+      return "/config"
+    case "recipe":
+      return `/recipes/${id}`
+    case "billing_workspace":
+      return "/billing"
+    case "account":
     case "member":
     case "user":
       return "/team"
@@ -213,6 +241,9 @@ const reasons: Record<string, string> = {
   unavailable: "Machine unavailable",
   login_not_allowed: "Login not allowed",
   revoked: "Access revoked",
+  toolset_not_granted: "Not in its permissions",
+  toolset_not_hosted: "Only with pb on your computer",
+  too_many_calls: "Too many calls at once",
 }
 
 /** A refusal reason in words; a code this console doesn't know reads as words too, not as the code. */
@@ -233,11 +264,14 @@ export function pathText(path: Flow["path"]) {
     server: "Refused by the server",
   }
   const mode = modes[path.mode]
-  return path.node_id && (path.mode === "relay" || path.mode === "edge") ? `${mode} via ${path.node_id}` : mode
+  return path.node_name && (path.mode === "relay" || path.mode === "edge") ? `${mode} via ${path.node_name}` : mode
 }
 
-/** An event's details as label–value lines; nested values as JSON. */
-export const detailLines = (details: Record<string, unknown>) =>
-  Object.entries(details).map(
-    ([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value)] as const,
-  )
+/** An event's details as label–value lines; nested values as JSON. An agent's only where its phrase doesn't say them. */
+export const detailLines = ({ action, details = {} }: Pick<ActivityEvent, "action" | "details">) =>
+  Object.entries(details)
+    .filter(([key]) => !action.startsWith("agent.") || !mcpSaid.includes(key))
+    .map(
+      ([key, value]) =>
+        [capital(key.replaceAll("_", " ")), typeof value === "string" ? value : JSON.stringify(value)] as const,
+    )

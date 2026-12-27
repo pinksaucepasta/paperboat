@@ -170,7 +170,8 @@ Future<List<String>> sizesFlow(
   await step(() async {
     final core = home();
     await boot(core);
-    await tap(find.byTooltip('Open terminal on nas'));
+    await tap(find.byTooltip('Actions for nas'));
+    await tap(find.text('Open terminal'));
     core.emit(
       const TerminalEvent(
         handle: 'h1',

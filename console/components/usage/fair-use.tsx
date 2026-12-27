@@ -41,7 +41,7 @@ export function FairUse() {
   const fair = fairUse(data)
   if (!fair) return null
   const until = fair.ends ? time.date(fair.ends, "day") : undefined
-  const canBuy = workspace.kind === "personal" || workspace.role === "owner" || workspace.role === "billing"
+  const canBuy = data.can_manage
   const nearly = !fair.ownEdges && (fair.throttled || fair.share >= 0.8)
   return (
     <section
@@ -91,7 +91,9 @@ export function FairUse() {
           </Button>
         </div>
       )}
-      {nearly && !canBuy && <p className="text-xs text-muted-foreground">Ask an owner or admin to add bandwidth.</p>}
+      {nearly && !canBuy && (
+        <p className="text-xs text-muted-foreground">Ask the owner or a billing admin to add bandwidth.</p>
+      )}
     </section>
   )
 }

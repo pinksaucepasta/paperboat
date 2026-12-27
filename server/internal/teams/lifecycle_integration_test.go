@@ -79,7 +79,10 @@ func TestPostgresUnifiedLifecycleNoRevivedAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.Create(ctx, owner, CreateRequest{OperationID: "other", TeamID: other})
+	other2, err := s.Create(ctx, owner, CreateRequest{OperationID: "other", TeamID: other, Name: "Other Inc"})
+	if state.DisplayName != team || other2.DisplayName != "Other Inc" {
+		t.Fatalf("a team's name is %q and %q, want its ID when none was given", state.DisplayName, other2.DisplayName)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

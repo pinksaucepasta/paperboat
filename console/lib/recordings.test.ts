@@ -9,8 +9,10 @@ import {
   recordingControlSentence,
   recordingNeedsAdmin,
   recordingNeedsEnv,
+  recordingNeedsViewerEnv,
   recordingNeedsViewer,
   recordingScope,
+  recordingsPoll,
   recordingsQuery,
   recordingWorkspaceFor,
   recordsSessions,
@@ -20,6 +22,7 @@ import {
   toBase64,
 } from "@/lib/recordings"
 import { ApiError } from "@/lib/api"
+import { sampleFor } from "@/lib/api-sample"
 
 test("an asciicast v2 recording parses into timed output and resize events", () => {
   const cast = parseCast(
@@ -121,9 +124,11 @@ test("recordsSessions reads the parsed policy, not its text", () => {
 test("starting a recording with no ENV vault refuses with the ENV sentence and makes no key", async () => {
   const realFetch = globalThis.fetch
   const requests: string[] = []
+  let me = "usr_1"
   // The team has no recording key and its one viewer has no ENV vault, so the key cannot be made.
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     requests.push(`${init?.method ?? "GET"} ${String(input)}`)
+    if (String(input).endsWith("/me")) return Response.json({ data: sampleFor("GET /v1/me", { id: me }) })
     return new Response(
       JSON.stringify({ data: { key: null, can_create: true, viewers: [{ account_id: "usr_1", has_grant: false }] } }),
       { status: 200, headers: { "content-type": "application/json" } },
@@ -131,6 +136,11 @@ test("starting a recording with no ENV vault refuses with the ENV sentence and m
   }) as typeof fetch
   try {
     await expect(startRecording(async () => "recording_key_unavailable", "team-1")).rejects.toThrow(recordingNeedsEnv)
+    // Somebody else's password would be needed: choosing one here would not help.
+    me = "usr_2"
+    await expect(startRecording(async () => "recording_key_unavailable", "team-1")).rejects.toThrow(
+      recordingNeedsViewerEnv,
+    )
     expect(requests.every((request) => request.startsWith("GET "))).toBe(true)
   } finally {
     globalThis.fetch = realFetch
@@ -165,7 +175,7 @@ test("the recordings query asks the server for one kind and keys it apart", asyn
     return Response.json({ data: { recordings: [], total: 0 } })
   }) as unknown as typeof fetch
   try {
-    for (const kind of [undefined, "exec"] as const) {
+    for (const kind of [undefined, "exec", "deleted"] as const) {
       const options = recordingsQuery("t1", "m1", 2, kind)
       await (options.queryFn as (context: { signal: AbortSignal }) => Promise<unknown>)({
         signal: new AbortController().signal,
@@ -177,8 +187,16 @@ test("the recordings query asks the server for one kind and keys it apart", asyn
   expect(urls).toEqual([
     "/api/v1/teams/t1/recordings?limit=50&offset=50&machine=m1",
     "/api/v1/teams/t1/recordings?limit=50&offset=50&machine=m1&kind=exec",
+    "/api/v1/teams/t1/recordings?limit=50&offset=50&machine=m1&deleted=true",
   ])
   expect(recordingsQuery("t1", "m1", 2).queryKey).not.toEqual(recordingsQuery("t1", "m1", 2, "exec").queryKey)
+})
+
+test("the recordings list refreshes every 3 s while one is recording, else every 15 s", () => {
+  expect(recordingsPoll(undefined)).toBe(15_000)
+  expect(recordingsPoll([])).toBe(15_000)
+  expect(recordingsPoll([{ state: "ended" }])).toBe(15_000)
+  expect(recordingsPoll([{ state: "ended" }, { state: "recording" }])).toBe(3_000)
 })
 
 // P-12: the machine records under recording_team (server MachinePolicy); the console must make or use that same key.

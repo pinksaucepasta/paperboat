@@ -10,21 +10,18 @@ pb-uninstall - Completely remove Paperboat from this machine
 
 
 .SH DESCRIPTION
-Completely remove Paperboat from this machine
-
-.PP
 Remove Paperboat services, binaries, credentials, configuration, and runtime state. It asks once in a terminal; --yes skips the question (required without a terminal). An Inbox that holds received files is kept, and uninstall names it; an empty Inbox is removed. Inspect retained account resources separately. On Windows, when Paperboat installed Microsoft OpenSSH during pairing, it is kept and one line says so: "Kept OpenSSH (C:\\Program Files\\OpenSSH): other programs may use it. Remove it from Settings > Apps if you don't need it." (JSON: openssh_kept and openssh_path).
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for uninstall
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
@@ -32,25 +29,8 @@ JSON output is supported with --json.
 	additional Paperboat runtime state directory to remove
 
 .PP
-\fB-y\fP, \fB--yes\fP[=false]
+\fB-y\fP, \fB--yes\fP
 	remove without asking
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

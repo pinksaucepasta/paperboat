@@ -1,6 +1,6 @@
 "use client"
 
-import { TrashIcon } from "@phosphor-icons/react"
+import { PlusIcon, TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { ApiError, useApiQuery } from "@/lib/api"
@@ -61,7 +61,8 @@ function Keys({ id, address, open }: Target & { address: string; open: boolean }
       title="Access keys"
       action={
         !open && (
-          <Button size="lg" variant="secondary" onClick={() => setCreating(true)} disabled={!query.data}>
+          <Button size="lg" onClick={() => setCreating(true)} disabled={!query.data}>
+            <PlusIcon data-icon="inline-start" />
             Create key
           </Button>
         )
@@ -158,7 +159,7 @@ function CreateKey({ id, address, onClose }: Target & { address: string; onClose
               )}
             </Field>
             <DialogFooter>
-              <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={create.isPending}>
+              <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={create.isPending}>
                 Cancel
               </Button>
               <Button type="submit" size="lg" disabled={!name.trim() || create.isPending}>
@@ -190,12 +191,13 @@ function DeleteKey({ id, accessKey, onClose }: Target & { accessKey: AccessKey |
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
+            disabled={remove.isPending}
             onClick={() => {
               if (accessKey) remove.mutate(accessKey.id)
               onClose()
             }}
           >
-            Delete
+            {remove.isPending ? "Deleting…" : "Delete"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

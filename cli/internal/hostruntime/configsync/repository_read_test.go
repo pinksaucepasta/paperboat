@@ -8,9 +8,11 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile/atomicfiletest"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+	wire "github.com/pinksaucepasta/paperboat/shared/configsync"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,6 +96,30 @@ func TestRepositoryReadLocalOptionalInvalidAndAuthority(t *testing.T) {
 		t.Fatal("failed read retained cache")
 	}
 }
+
+// A server that hands out no credential for reading sends the file itself; nothing is fetched.
+func TestRepositoryReadSharedConfig(t *testing.T) {
+	read := func(revision, content string) (SourceConfig, string, error) {
+		access := readGrant("https://github.example.test/owner/config.git", "https")
+		access.SharedConfig = &wire.SharedFile{Revision: revision, Content: content}
+		return ReadSharedRepositoryConfig(context.Background(), shorttemp.Dir(t), "", access, DefaultSourceConfigLimits())
+	}
+	if source, revision, err := read("head", `{"version": 1, "enabled": true}`); err != nil || revision != "head" || source.Enabled == nil || !*source.Enabled {
+		t.Fatalf("shared file = %+v %q %v", source, revision, err)
+	}
+	if source, revision, err := read("head", ""); err != nil || revision != "head" || source.Enabled != nil {
+		t.Fatalf("no shared file = %+v %q %v", source, revision, err)
+	}
+	if _, _, err := read("", ""); !errors.Is(err, ErrRepositoryEmpty) {
+		t.Fatalf("no commits: %v", err)
+	}
+	for _, content := range []string{`{"unexpected": true}`, strings.Repeat(" ", DefaultSourceConfigLimits().MaxBytes+1)} {
+		if _, _, err := read("head", content); !errors.Is(err, ErrSourceConfigInvalid) {
+			t.Fatalf("invalid shared file: %v", err)
+		}
+	}
+}
+
 func TestRepositoryReadHTTPS(t *testing.T) {
 	bare, _ := transportFixture(t)
 	setSharedSource(t, bare, []byte(`{"version": 1}`))

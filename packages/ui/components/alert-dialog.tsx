@@ -6,8 +6,10 @@ import {
   AlertDialogAction as UiAlertDialogAction,
   AlertDialogCancel as UiAlertDialogCancel,
   AlertDialogContent as UiAlertDialogContent,
+  AlertDialogTitle as UiAlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { useReturnFocus } from "@/hooks/use-return-focus"
+import { wholeText } from "@/lib/utils"
 
 export * from "@/components/ui/alert-dialog"
 
@@ -51,6 +53,17 @@ export function AlertDialogCancel({
       variant={variant}
       size={size}
       className={cn("bg-clip-border", variant === "outline" && "border-input", className as string | undefined)}
+      {...props}
+    />
+  )
+}
+
+/** One line, cut with an ellipsis, whole on hover. */
+export function AlertDialogTitle({ className, ...props }: React.ComponentProps<typeof UiAlertDialogTitle>) {
+  return (
+    <UiAlertDialogTitle
+      className={cn("truncate", className as string | undefined)}
+      title={wholeText(props.children as React.ReactNode)}
       {...props}
     />
   )

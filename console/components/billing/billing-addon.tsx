@@ -70,7 +70,7 @@ export function Addons({ workspace, billing }: { workspace: Workspace; billing: 
           return (
             <Button
               key={kind || "none"}
-              variant={selected === kind ? "default" : "outline"}
+              variant={selected === kind ? "secondary" : "outline"}
               aria-pressed={selected === kind}
               disabled={Boolean(reason) || (kind !== "" && !product)}
               onClick={() => setChosen(kind)}

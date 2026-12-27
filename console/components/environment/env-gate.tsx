@@ -23,9 +23,10 @@ export function EnvGate({ title, children }: { title?: string; children: React.R
   const me = useApiQuery(meQuery)
   const unlocked = useUnlocked()
   const vault = useVault()
-  // Most visits find it locked, so it loads as the unlock card (typing works, Unlock waits), in the static shell
-  // too, before the session is known.
-  if (!workspace || !me.data || vault.isPending) return <EnvUnlock loading title={title} />
+  if (workspace && me.data && unlocked && vault.data !== null) return children
+  // Until it is known to be locked it loads as the unlock card (typing works, Unlock waits), in the static shell too,
+  // before the session is known. In a browser where it is open the card is not shown (app/layout.tsx).
+  if (!workspace || !me.data || vault.isPending) return unlocked ? null : <EnvUnlock loading title={title} />
   // Only before the first answer: a refetch that fails (focus, a 429) must not replace a form being typed in.
   if (vault.isError && vault.data === undefined) {
     return (
@@ -38,6 +39,5 @@ export function EnvGate({ title, children }: { title?: string; children: React.R
     )
   }
   if (!vault.data) return <EnvVaultSetup />
-  if (!unlocked) return <EnvUnlock title={title} />
-  return children
+  return <EnvUnlock title={title} />
 }

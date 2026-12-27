@@ -15,6 +15,7 @@ import { DangerRow, DangerZone, Row, Section, SectionHeading } from "@/component
 import { ListSkeleton, SectionSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { useRemember } from "@/lib/recents"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -50,9 +51,7 @@ export function RecipePage({ name }: { name: string }) {
         action={
           manage && (
             <div className="flex gap-2">
-              <Button variant="outline" size="lg" onClick={() => setDialog("rotate")}>
-                Rotate token
-              </Button>
+              <DangerButton onClick={() => setDialog("rotate")}>Rotate token</DangerButton>
               <Button
                 size="lg"
                 nativeButton={false}

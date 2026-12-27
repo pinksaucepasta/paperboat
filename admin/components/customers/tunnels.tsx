@@ -23,7 +23,7 @@ export function TunnelsList({
   onMachine?: boolean
 }) {
   const operate = useCan("operate")
-  const list = useCursorList<Data<"/v1/admin/tunnels">>("/v1/admin/tunnels", filters)
+  const list = useCursorList<Data<"/v1/admin/tunnels">>("/v1/admin/tunnels", filters, { refetchMs: 30_000 })
   return (
     <CursorTable
       what="tunnels"
@@ -46,19 +46,19 @@ export function TunnelsList({
                 t.blocked
                   ? { label: "Blocked", bad: true }
                   : t.state === "paused"
-                    ? { label: "Paused" }
+                    ? { label: t.paused_by_plan ? "Paused: over the Free plan’s limit" : "Paused" }
                     : { label: "Running", ok: true }
               }
             />
           ),
         },
-        { header: "Address", className: "hidden w-1/4 2xl:table-cell", cell: (t) => t.address },
+        { header: "Address", className: "hidden w-1/4 xl:table-cell xl:w-[24%]", cell: (t) => t.address },
         ...(onMachine
           ? []
           : [
               {
                 header: "Machine",
-                className: "hidden w-1/5 md:table-cell",
+                className: "hidden w-1/5 md:table-cell xl:w-[17%]",
                 cell: (t: Tunnel) =>
                   t.machine_name ? (
                     <RecordLink href={machineHref(t.machine_id)}>{t.machine_name}</RecordLink>
@@ -67,10 +67,10 @@ export function TunnelsList({
                   ),
               },
             ]),
-        { header: "Who can open it", className: "hidden w-36 lg:table-cell", cell: (t) => access[t.access] },
+        { header: "Who can open it", className: "hidden w-36 lg:table-cell xl:w-[15%]", cell: (t) => access[t.access] },
         {
           header: "Created",
-          className: "hidden w-36 sm:table-cell",
+          className: "hidden w-36 sm:table-cell xl:w-[14%]",
           cell: (t) => <Time iso={t.created_at} relative />,
         },
       ]}
@@ -104,6 +104,7 @@ function actionsFor(t: Tunnel): RowAction[] {
               description="It serves visitors again."
               target={t.id}
               submitLabel="Resume"
+              pendingLabel="Resuming…"
               run={(h) => operatorAction("POST", `${path}/enable`, h, { revision: t.generation })}
             />
           ),
@@ -122,6 +123,7 @@ function actionsFor(t: Tunnel): RowAction[] {
               destructive
               reason
               submitLabel="Pause"
+              pendingLabel="Pausing…"
               run={(h) => operatorAction("POST", `${path}/disable`, h, { revision: t.generation })}
             />
           ),

@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -67,7 +66,9 @@ type Reporter struct {
 	errorsLimited            atomic.Uint64
 	flood                    *reporting.FloodGuard
 	// disabled is the live off switch (see ApplyChoice); choiceMu keeps two re-reads from storing out of order.
-	disabled         atomic.Bool
+	disabled atomic.Bool
+	// server is the person's own server while reports go there instead of our tracker (own_server.go); nil or "" is ours.
+	server           atomic.Pointer[string]
 	choiceMu         sync.Mutex
 	hold             *exitHold               // the SDK's HTTP layer: see FlushHandingOff
 	forward          forwarder               // envelopes local CLI processes handed over: see AcceptHandoff
@@ -84,13 +85,40 @@ const DefaultReportingOn = true
 
 // ReportingChoice says whether automatic reporting is on and where that choice came from:
 // "env" (PB_TELEMETRY, or its older alias PB_SENTRY_ENABLED), "config" (pb config set telemetry),
-// "default", "other_server" and "unknown_server" (off by default: this pb is used with a server that is not ours, or
-// nothing says yet that it is, unless PB_SENTRY_DSN names an address of the person's own), or "unavailable" (this build has no reporting address: dev and test builds).
+// "default", "other_server" (this pb is used with a server that is not ours: on, and the reports go to that server, or
+// off because this computer also uses another), "unknown_server" (off by default: nothing says yet which server it
+// is), or "unavailable" (this build has no reporting address: dev and test builds).
 // An unrecognised env value turns it off.
-func ReportingChoice() (on bool, source string) { return reportingChoice(buildinfo.DefaultSentryDSN) }
+func ReportingChoice() (on bool, source string) {
+	on, source, _ = reportingChoice(buildinfo.DefaultSentryDSN)
+	return on, source
+}
 
-// reportingChoice is ReportingChoice for a build whose reporting address is buildDSN.
-func reportingChoice(buildDSN string) (on bool, source string) {
+// reportingChoice is ReportingChoice for a build whose reporting address is buildDSN, with the server that is not ours
+// the reports go to; "" is our tracker, or the address of the person's own in PB_SENTRY_DSN. Reports never go to us
+// from a computer that uses another server, whatever the person chose.
+func reportingChoice(buildDSN string) (on bool, source, server string) {
+	on, source = chosenReporting(buildDSN)
+	if app := appServer.Load(); app != nil {
+		return on, source, *app
+	}
+	if !on || os.Getenv("PB_SENTRY_DSN") != "" {
+		return on, source, ""
+	}
+	server, where, ours := reportServer()
+	switch {
+	case server != "" && source == "default":
+		return on, where, server
+	case server != "":
+		return on, source, server
+	case !ours || source == "default" && where != "":
+		return false, where, ""
+	}
+	return on, source, ""
+}
+
+// chosenReporting is the person's choice, wherever the reports go.
+func chosenReporting(buildDSN string) (on bool, source string) {
 	switch os.Getenv("PB_TELEMETRY") {
 	case "1", "true", "on":
 		return true, "env"
@@ -117,11 +145,6 @@ func reportingChoice(buildDSN string) (on bool, source string) {
 	}
 	if buildDSN == "" {
 		return false, "unavailable"
-	}
-	if os.Getenv("PB_SENTRY_DSN") == "" {
-		if source := notOurServer(); source != "" {
-			return false, source
-		}
 	}
 	return DefaultReportingOn, "default"
 }
@@ -160,36 +183,58 @@ func UseCommand(args []string) {
 	}
 }
 
-// notOurServer is empty only when it is certain that this process works with the build's own server: some place names the
-// server (the command, a container's environment, the install record, the config a sign-in or pairing saved) and none
-// names another.
-// Otherwise it is the source ReportingChoice gives.
-func notOurServer() string {
+// reportServer finds the server this process works with: the first of the command's, a container's environment's, the
+// install record's and the one a sign-in or pairing saved. server is it when it is not ours. ours is whether nothing
+// says that a server which is not ours is used here. where is the source ReportingChoice gives, "" when it is certainly
+// our server.
+func reportServer() (server, where string, ours bool) {
 	flags := command.Load()
 	cfg, err := config.Load(flags.config)
 	if err != nil {
-		return "unknown_server"
+		return "", "unknown_server", false
 	}
 	install, err := readInstall()
 	if err != nil && !errors.Is(err, statedir.ErrNotInstalled) {
-		return "unknown_server"
+		return "", "unknown_server", false
 	}
 	named := []string{flags.server, os.Getenv("PAPERBOAT_CONTROL_URL"), install.ControlURL}
 	if cfg.ServerSaved() {
 		named = append(named, cfg.ServerURL)
 	}
-	source := "unknown_server"
-	for _, server := range named {
-		if strings.TrimSpace(server) == "" {
+	where = "unknown_server"
+	for _, name := range named {
+		if strings.TrimSpace(name) == "" {
 			continue
 		}
-		if origin(server) != origin(buildinfo.DefaultServerURL) {
-			return "other_server"
+		if origin(name) != origin(buildinfo.DefaultServerURL) {
+			if where == "" { // ours is the one in use here
+				return "", "other_server", false
+			}
+			server, err := config.NormalizeServerURL(name)
+			if err != nil {
+				return "", "other_server", false
+			}
+			return server, "other_server", false
 		}
-		source = ""
+		where = ""
 	}
-	return source
+	return "", where, true
 }
+
+// ConfigPath is the --config this process was started with, or "".
+func ConfigPath() string { return command.Load().config }
+
+// OwnServer is whether reports go to the person's own server instead of ours.
+func (r *Reporter) OwnServer() bool {
+	if r == nil {
+		return false
+	}
+	server := r.server.Load()
+	return server != nil && *server != ""
+}
+
+// SameServer is whether two addresses name one server.
+func SameServer(a, b string) bool { return a != "" && origin(a) == origin(b) }
 
 func origin(address string) string {
 	u, err := url.Parse(strings.TrimSpace(address))
@@ -204,7 +249,7 @@ func origin(address string) string {
 }
 
 func FromEnvironment() *Reporter {
-	enabled, source := ReportingChoice()
+	enabled, source, server := reportingChoice(buildinfo.DefaultSentryDSN)
 	if !enabled && source != "config" && source != "other_server" && source != "unknown_server" { // these change while pb runs: built gated, so reports start without a restart
 		return &Reporter{}
 	}
@@ -240,6 +285,7 @@ func FromEnvironment() *Reporter {
 		return &Reporter{}
 	}
 	r := newSignalReporter(dsn, release, transport, logs, metrics, rate)
+	r.server.Store(&server)
 	r.disabled.Store(!enabled)
 	r.sampling.every = every
 	return r
@@ -248,7 +294,7 @@ func FromEnvironment() *Reporter {
 func newSignalReporter(dsn, release string, transport sentry.Transport, logs, metrics bool, rate float64) *Reporter {
 	r := &Reporter{buildDSN: buildinfo.DefaultSentryDSN, flood: reporting.NewFloodGuard(""), logs: logs, metrics: metrics, rate: rate, metricSchema: make(map[string]map[string]map[string]bool), sampling: routineSampler{every: DefaultSuccessSampleEvery}}
 	// offGate sits below the hold: held envelopes and the daemon's forwarding go through it too, so nothing leaves while telemetry is off.
-	r.hold = &exitHold{next: offGate{next: sdkHTTPObserver{next: &http.Transport{Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}, failures: &r.httpFailures, refusal: &r.refusal}, off: &r.disabled}}
+	r.hold = &exitHold{next: offGate{next: sdkHTTPObserver{next: &http.Transport{Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}, failures: &r.httpFailures, refusal: &r.refusal}, off: &r.disabled, server: &r.server}}
 	client, err := sentry.NewClient(sentry.ClientOptions{
 		Dsn: dsn, Release: release, Environment: environment(), Transport: transport,
 		AttachStacktrace: false, EnableTracing: true, TracesSampleRate: rate, // spans start only when the rate or a recording window asks (start)
@@ -268,6 +314,7 @@ func newSignalReporter(dsn, release string, transport sentry.Transport, logs, me
 	if err != nil {
 		return &Reporter{}
 	}
+	client.Transport = router{Transport: client.Transport, server: &r.server, own: &ownServer{off: &r.disabled}} // after NewClient, which looks for its own transport type
 	r.client = client
 	// Always run: its tick also re-reads the telemetry choice, which the daemon's other service processes hear only there.
 	r.samplerStop = make(chan struct{})
@@ -485,7 +532,7 @@ func safeStack(skip int) *sentry.Stacktrace {
 		if slash := strings.LastIndex(function, "/"); slash >= 0 {
 			function = function[slash+1:]
 		}
-		result = append(result, sentry.Frame{Function: function, Filename: filepath.Base(frame.File), Lineno: frame.Line, InApp: true})
+		result = append(result, sentry.Frame{Function: function, Filename: reporting.SafeSourceFile(frame.File), Lineno: frame.Line, InApp: true})
 		if !more {
 			break
 		}
@@ -510,7 +557,7 @@ func sanitize(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			tags[key] = value
 		}
 	}
-	if value := event.Tags["source_file"]; validSourceFile(value) {
+	if value := event.Tags["source_file"]; reporting.ValidSourceFile(value) {
 		tags["source_file"] = value
 	}
 	if value := event.Tags["source_function"]; value != "" && reporting.SafeSourceFunction(value) == value {
@@ -557,7 +604,7 @@ func sanitize(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 	var frames []sentry.Frame
 	if stack := event.Exception[0].Stacktrace; stack != nil {
 		for _, frame := range stack.Frames {
-			frames = append(frames, sentry.Frame{Function: frame.Function, Filename: filepath.Base(frame.Filename), Lineno: frame.Lineno, InApp: true})
+			frames = append(frames, sentry.Frame{Function: frame.Function, Filename: reporting.SafeSourceFile(frame.Filename), Lineno: frame.Lineno, InApp: true})
 		}
 	}
 	clean := &sentry.Event{EventID: event.EventID, Timestamp: event.Timestamp, Level: sentry.LevelError, Release: event.Release, Environment: event.Environment, Contexts: safeTraceContext(event.Contexts), Platform: "go", Tags: tags, Fingerprint: fingerprint, Exception: []sentry.Exception{{Type: event.Exception[0].Type, Value: cause, Stacktrace: &sentry.Stacktrace{Frames: frames}}}}

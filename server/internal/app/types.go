@@ -43,6 +43,8 @@ type Options struct {
 }
 
 type App struct {
+	// restart is closed when the server should start again in place (ErrRestart).
+	restart     <-chan struct{}
 	maintenance *maintenance.State
 	// updatePolicy names this server's version to pb and holds the oldest one it accepts.
 	updatePolicy *clientupdate.Service

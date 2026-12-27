@@ -2,7 +2,6 @@ package errorreport
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,7 +50,7 @@ func CrashFrames(out []byte) []sentry.Frame {
 		if err != nil {
 			break
 		}
-		frames = append(frames, sentry.Frame{Function: function, Filename: filepath.Base(location[:colon]), Lineno: line, InApp: true})
+		frames = append(frames, sentry.Frame{Function: function, Filename: reporting.SafeSourceFile(location[:colon]), Lineno: line, InApp: true})
 	}
 	slices.Reverse(frames)
 	return frames

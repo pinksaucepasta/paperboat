@@ -96,7 +96,7 @@ func mcpTerminalServer(t *testing.T, sessions ...mcpFakeSession) (*mcpServer, *m
 		}
 		return mcpLink{}, fmt.Errorf("no session %q", request.session.ID)
 	}
-	return s, mcpTestSession(t, s, mcpOptions{}, nil), &dialed
+	return s, mcpTestSession(t, s, mcpOptions{}), &dialed
 }
 
 func mcpWants(t *testing.T, got map[string]any, field string, parts ...string) {
@@ -323,7 +323,7 @@ func TestMCPOpensATerminal(t *testing.T) {
 
 func TestMCPReadOnlyOnlyReadsTerminals(t *testing.T) {
 	s, _, _ := mcpTerminalServer(t)
-	tools, err := mcpcatalog.Filter{ReadOnly: true, Toolsets: []string{"sessions"}}.Select(append(mcpcatalog.Shared(), s.terminalTools()...))
+	tools, err := mcpcatalog.Filter{ReadOnly: true}.Select(s.terminalTools())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +331,7 @@ func TestMCPReadOnlyOnlyReadsTerminals(t *testing.T) {
 	for _, tool := range tools {
 		names = append(names, tool.Name)
 	}
-	if !slices.Equal(names, []string{"session_list", "session_read"}) {
+	if !slices.Equal(names, []string{"session_read"}) {
 		t.Fatalf("read-only serves %v", names)
 	}
 }

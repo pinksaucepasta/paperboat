@@ -71,7 +71,7 @@ func (l *LocalHTTPS) pass(ctx context.Context, visitor net.Conn) error {
 	client, clientErr := netip.ParseAddrPort(visitor.RemoteAddr().String())
 	target, targetErr := netip.ParseAddrPort(visitor.LocalAddr().String())
 	if err := errors.Join(clientErr, targetErr); err != nil {
-		return fmt.Errorf("local HTTPS: the visitor's address: %w", err)
+		return fmt.Errorf("local HTTPS: the visitor’s address: %w", err)
 	}
 	client = netip.AddrPortFrom(client.Addr().Unmap().WithZone(""), client.Port())
 	target = netip.AddrPortFrom(target.Addr().Unmap().WithZone(""), target.Port())

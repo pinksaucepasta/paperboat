@@ -42,13 +42,12 @@ const (
 	recipients = eligible + ` AND u.id>$1 AND (
  $3='all'
  OR ($3='user' AND u.id=$2)
- OR ($3='team' AND u.id IN (SELECT m.account_id FROM paperboat.team_members m JOIN paperboat.teams t ON t.team_id=m.team_id AND t.deleted_at IS NULL
-    WHERE m.team_id=$2 AND m.active AND (t.owner_account=m.account_id OR m.role='admin')))
+ OR ($3='team' AND u.id IN (SELECT recipient.account_id FROM paperboat.team_member_ids_with_permission($2,'members.manage') recipient(account_id)))
  OR ($3='plan' AND $2='free' AND NOT EXISTS(SELECT 1 FROM paperboat.billing_workspaces b WHERE b.user_id=u.id AND b.product_code IS NOT NULL AND ` + paidStates + `))
  OR (($3='paid' OR ($3='plan' AND $2<>'free')) AND u.id IN (
     SELECT b.user_id FROM paperboat.billing_workspaces b WHERE b.user_id IS NOT NULL AND b.product_code IS NOT NULL AND ` + paidStates + ` AND ($3='paid' OR b.product_code LIKE $2||'-%')
-    UNION SELECT m.account_id FROM paperboat.billing_workspaces b JOIN paperboat.teams t ON t.team_id=b.team_id AND t.deleted_at IS NULL
-      JOIN paperboat.team_members m ON m.team_id=t.team_id AND m.active AND (t.owner_account=m.account_id OR m.role='admin')
+    UNION SELECT recipient.account_id FROM paperboat.billing_workspaces b JOIN paperboat.teams t ON t.team_id=b.team_id AND t.deleted_at IS NULL
+      CROSS JOIN LATERAL paperboat.team_member_ids_with_permission(t.team_id,'members.manage') recipient(account_id)
       WHERE b.product_code IS NOT NULL AND ` + paidStates + ` AND ($3='paid' OR b.product_code LIKE $2||'-%'))))`
 )
 

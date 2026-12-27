@@ -7,8 +7,7 @@ The host serves two synthetic pages, names them from the host, and the viewer (n
 address over HTTPS with normal certificate verification through `pb exec VIEWER -- curl`. Unix or Windows host (PB_SMOKE_WINDOWS_PB set: run from the
 controller, the origin servers run there with python, see winorigin.py); the viewer needs curl. --shadow-machine NAME (an existing machine of the account) also
 checks that a top-level name equal to a machine is refused. --late-machine NAME (a spare machine of the account, not the
-host or the viewer) is renamed to an existing top-level name for the check and renamed back: the name must show shadowed
-and the viewer must reach that machine's own page, not the named port.
+host or the viewer) must not get an existing top-level name: the rename is refused and the viewer still reaches the port.
 """
 import argparse
 import contextlib
@@ -159,7 +158,7 @@ def main():
                 records = pb_ok('service', 'ls', '--json')
                 records = records.get('items', records) if isinstance(records, dict) else records
                 top = [r for r in records if r['name'] == prefix + 'top']
-                assert len(top) == 1 and top[0]['shadowed'] is False, 'the top-level record is missing or shadowed'
+                assert len(top) == 1, 'the top-level record is missing'
             step('list', listing)
             if args.shadow_machine:
                 def shadow():
@@ -176,14 +175,12 @@ def main():
                     spare = next((m for m in machines if m['alias'] == args.late_machine), None)
                     assert spare and args.late_machine not in (host, args.viewer), 'the late machine must be a third machine'
                     name = prefix + 'top'
-                    pb_ok('machine', 'rename', spare['id'], name, '--json')
-                    renamed = spare
-                    records = pb_ok('service', 'ls', '--json')
-                    records = records.get('items', records) if isinstance(records, dict) else records
-                    top = [r for r in records if r['name'] == name]
-                    assert len(top) == 1 and top[0]['shadowed'] is True, 'the top-level record is not shadowed by the machine'
-                    fetch(args.viewer, '%s.%s' % (name, domain), lambda body: name in body and 'portA' not in body, path='/')
-                step('late_machine_takes_address', late)
+                    status, _, code, _ = pb('machine', 'rename', spare['id'], name, '--json')
+                    if status == 0:
+                        renamed = spare
+                    assert status != 0 and code == 'machine_name_conflict', 'a machine took the name of an app (%s)' % code
+                    fetch(args.viewer, '%s.%s' % (name, domain), 'portA')
+                step('late_machine_refused', late)
     except Exception as error:
         failure = error
         print('service-names: %s' % error, file=sys.stderr)

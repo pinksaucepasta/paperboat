@@ -4,11 +4,9 @@ Show and manage the signed-in account
 
 ### Synopsis
 
-Show and manage the signed-in account
+Sign-in credentials are stored in the selected local profile for its configured Paperboat server; a missing or rejected session must be repaired with pb login before protected resources can be used. Use status to inspect the active profile. Sign in with pb login, sign out with pb logout and choose Personal or a team with pb switch. Installation tokens remain part of machine setup, not interactive login.
 
-Use status to inspect the active profile. Sign in with pb login, sign out with pb logout and choose Personal or a team with pb switch. Installation tokens remain part of machine setup, not interactive login.
-
-With --json, this command group lists its available commands.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb auth [flags]
@@ -18,16 +16,6 @@ pb auth [flags]
 
 ```
   -h, --help   help for auth
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

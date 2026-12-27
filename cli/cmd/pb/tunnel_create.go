@@ -64,7 +64,7 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 		fmt.Fprintln(&output, "Public address: waiting for a hostname under a verified domain (pb domain list)")
 		if len(result.Domains) == 0 {
 			if result.Route != nil {
-				fmt.Fprintf(&output, "Next: `pb tunnel domain add %s HOSTNAME --route %s` with a name under a verified domain (pb domain add).\n", result.Tunnel.ID, result.Route.ID)
+				fmt.Fprintf(&output, "Next: `pb tunnel domain add %s HOSTNAME --route %s` with a name under a verified domain (`pb domain add <domain>`).\n", result.Tunnel.ID, result.Route.ID)
 			} else {
 				fmt.Fprintf(&output, "Next: run `pb tunnel route list %s`, then `pb tunnel domain add` a name under a verified domain.\n", result.Tunnel.ID)
 			}
@@ -74,9 +74,9 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 		if result.UDPRoute != nil {
 			protocol = "TCP and UDP"
 		}
-		fmt.Fprintf(&output, "%s (%s) -> %s\n", portEndpoint(*result.Route, port), protocol, origin)
+		fmt.Fprintf(&output, "%s (%s) to %s\n", portEndpoint(*result.Route, port), protocol, origin)
 	default:
-		fmt.Fprintf(&output, "%s -> %s\n", result.Tunnel.StableEndpoint, origin)
+		fmt.Fprintf(&output, "%s to %s\n", result.Tunnel.StableEndpoint, origin)
 		if line := api.FreeBrowserGateLine(result.Tunnel.EffectiveAccess, result.Tunnel.UpgradeURL); line != "" {
 			fmt.Fprintln(&output, line)
 		}
@@ -298,7 +298,7 @@ func tunnelCreateCommand() *cobra.Command {
 			return err
 		}
 		if len(allowed) > 0 && scheme == "tcp" {
-			return localArgumentError("--allow is for HTTP tunnels; a private TCP tunnel is opened with pb access by its owner")
+			return localArgumentError("--allow is for HTTP tunnels. Open a private TCP tunnel with `pb access tunnel <tunnel>`.")
 		}
 		if mode == "team" && scheme == "tcp" {
 			return localArgumentError("a team tunnel serves HTTP; create a TCP tunnel with --private")
@@ -547,7 +547,7 @@ func waitForCreatedTunnelDomain(command *cobra.Command, client *api.Client, init
 		case "ready":
 			return true, nil
 		case "conflict", "dns_error", "tls_error", "expired", "quarantined":
-			return false, fmt.Errorf("customer domain is %s; inspect it with pb tunnel domain show", current.State)
+			return false, fmt.Errorf("Custom domain is %s. Check its DNS records with `pb domain show <domain>`, or list tunnel hostnames with `pb tunnel domain list <tunnel>`.", current.State)
 		}
 		return false, nil
 	}, func(ctx context.Context) (api.TunnelDomain, error) {
@@ -565,9 +565,9 @@ func tunnelCreatePendingRecovery(result tunnelCreateOutput) string {
 	}
 	if len(result.Domains) == 0 {
 		if result.Route != nil {
-			return fmt.Sprintf("A self-hosted tunnel is served at your own hostname: `pb tunnel domain add %s HOSTNAME --route %s` with a name under a verified domain (pb domain list), then rerun this create command.", result.Tunnel.ID, result.Route.ID)
+			return fmt.Sprintf("A self-hosted tunnel is served at your own hostname: `pb tunnel domain add %s HOSTNAME --route %s` with a name under a verified domain (`pb domain list`), then run the same `pb tunnel create` command again.", result.Tunnel.ID, result.Route.ID)
 		}
-		return "A self-hosted tunnel is served at your own hostname: add one with `pb tunnel domain add` under a verified domain (pb domain list), then rerun this create command."
+		return "A self-hosted tunnel is served at your own hostname: add one with `pb tunnel domain add` under a verified domain (`pb domain list`), then run the same `pb tunnel create` command again."
 	}
 	return "Rerun this same `pb tunnel create` command when the public endpoint is ready."
 }

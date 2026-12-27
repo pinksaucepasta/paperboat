@@ -112,46 +112,146 @@ const pi = Machine(
 
 const _mb = 1000000;
 
-/// `usage.get` with the console's demo numbers: 6.7 of 8 GB left, 2.8 GB from Dec 4 to Dec 22.
-UsageSummary usageFixture({bool usedUp = false, bool ownEdges = false}) {
+/// `usage.get` with the console's demo numbers: 6.7 of 8 GB left, 2.8 GB from Dec 4 to Dec 22. [selfHosted]: a server
+/// without billing; [ownNodes]: the workspace's own relays carried some of it; [sparse]: one day and two machines;
+/// [machine]: that machine's page.
+UsageSummary usageFixture({
+  bool usedUp = false,
+  bool ownEdges = false,
+  bool selfHosted = false,
+  bool ownNodes = false,
+  bool sparse = false,
+  bool empty = false,
+  bool canBuy = true,
+  String? period,
+  String? machine,
+}) {
   const days = [3, 9, 5, 7, 4, 7, 10, 13, 20, 9, 11, 2, 7, 2, 10, 6, 8, 5, 5];
+  // A row: what went direct, relayed and through an edge, in MB.
+  UsageRow row(
+    String id,
+    String name,
+    int direct, [
+    int relay = 0,
+    int edge = 0,
+    String kind = '',
+  ]) {
+    final bytes = (direct + relay + edge) * _mb;
+    return UsageRow(
+      id,
+      name,
+      kind: kind,
+      up: bytes * 2 ~/ 5,
+      down: bytes - bytes * 2 ~/ 5,
+      paths: PathBytes(
+        direct: direct * _mb,
+        relay: relay * _mb,
+        edge: edge * _mb,
+      ),
+    );
+  }
+
+  // The rows add up to the page's totals.
+  final rows = empty
+      ? const <UsageRow>[]
+      : machine != null && sparse
+      ? [
+          row('s1', 'work', 28, 3, 0, 'terminal'),
+          row('x1', 'homelab-nightly-backups', 8, 1, 0, 'file'),
+        ]
+      : machine != null
+      ? [
+          row('t1', 'api', 0, 0, 819, 'tunnel'),
+          row('s1', 'work', 297, 264, 0, 'terminal'),
+          row('x1', 'homelab-nightly-backups', 120, 200, 0, 'file'),
+        ]
+      : sparse
+      ? [row('m1', 'nas', 36, 4), row('m2', 'laptop', 2)]
+      : [
+          usedUp
+              ? row('m1', 'nas', 417, 2900, 5200)
+              : row('m1', 'nas', 417, 464, 819),
+          row('m2', 'laptop', 660, 172),
+          row('m3', 'desk', 177),
+          row('m4', 'pi', 49, 14),
+          row('gone', 'old-thinkpad', 14, 14),
+        ];
+  final paths = machine != null
+      ? PathBytes(
+          direct: rows.fold(0, (sum, r) => sum + r.paths.direct),
+          relay: rows.fold(0, (sum, r) => sum + r.paths.relay),
+          edge: rows.fold(0, (sum, r) => sum + r.paths.edge),
+        )
+      : empty
+      ? const PathBytes()
+      : sparse
+      ? const PathBytes(direct: 38 * _mb, relay: 4 * _mb)
+      : usedUp
+      ? const PathBytes(direct: 1317 * _mb, relay: 3100 * _mb, edge: 5200 * _mb)
+      : const PathBytes(direct: 1317 * _mb, relay: 664 * _mb, edge: 819 * _mb);
+  final own = ownNodes ? (sparse ? 4 * _mb : 155 * _mb) : 0;
+  final managed = PathBytes(relay: paths.relay - own, edge: paths.edge);
+  final series = [
+    if (sparse || empty)
+      for (var i = 0; i < 31; i++)
+        TrafficBucket(
+          DateTime.utc(2026, 11, 27 + i, 12),
+          i == 30 ? paths : const PathBytes(),
+        )
+    else
+      // The days add up to the period's total, roughly.
+      for (final (i, d) in days.indexed)
+        TrafficBucket(
+          DateTime.utc(2026, 12, 4 + i, 12),
+          PathBytes(
+            direct: paths.direct * d ~/ 143,
+            relay: paths.relay * (i % 5) ~/ 36,
+            edge: paths.edge * (d % 7) ~/ 59,
+          ),
+        ),
+  ];
+  TrafficView view(PathBytes p) => TrafficView(
+    totalBytes: p.total,
+    sentBytes: p.total * 3 ~/ 5,
+    receivedBytes: p.total - p.total * 3 ~/ 5,
+    paths: p,
+    series: series,
+    rows: rows,
+  );
+  final billed = !selfHosted;
   return UsageSummary(
     at: DateTime.now().subtract(const Duration(minutes: 5)),
-    included: IncludedTraffic(
-      usedBytes: usedUp ? 8300 * _mb : 1328 * _mb,
-      amountBytes: ownEdges ? null : 8000 * _mb,
-      ownEdges: ownEdges,
-      throttled: usedUp,
-      throttleMbit: 1,
-      resetsAt: DateTime.utc(2027, 1, 3, 12),
-    ),
-    traffic: Traffic(
-      totalBytes: 2800 * _mb,
-      paths: const PathBytes(
-        direct: 1317 * _mb,
-        relay: 664 * _mb,
-        edge: 819 * _mb,
-      ),
-      hostedRelayBytes: (usedUp ? 3100 : 509) * _mb,
-      hostedEdgeBytes: (usedUp ? 5200 : 819) * _mb,
-      series: [
-        for (final (i, d) in days.indexed)
-          TrafficBucket(
-            DateTime.utc(2026, 12, 4 + i, 12),
-            PathBytes(
-              direct: d * 9 * _mb,
-              relay: (i % 5) * 12 * _mb,
-              edge: (d % 7) * 14 * _mb,
-            ),
+    period: period ?? (billed ? 'billing' : '30d'),
+    periods: [if (billed) 'billing', '24h', '7d', '30d'],
+    noBilling: selfHosted,
+    included: !billed || machine != null
+        ? null
+        : IncludedTraffic(
+            // Own nodes' relays do not count toward the included traffic.
+            usedBytes: empty
+                ? 0
+                : usedUp
+                ? 8300 * _mb
+                : 1328 * _mb,
+            amountBytes: ownEdges ? null : 8000 * _mb,
+            ownEdges: ownEdges,
+            throttled: usedUp,
+            throttleMbit: 1,
+            relayMbit: 20,
+            resetsAt: DateTime.utc(2027, 1, 3, 12),
+            nearly: usedUp,
+            canBuy: canBuy,
           ),
-      ],
-      machines: const [
-        MachineTraffic('m1', 'nas', 1700 * _mb),
-        MachineTraffic('m2', 'laptop', 832 * _mb),
-        MachineTraffic('m3', 'desk', 177 * _mb),
-        MachineTraffic('m4', 'pi', 63 * _mb),
-        MachineTraffic('gone', 'old-thinkpad', 28 * _mb),
-      ],
+    split: !billed || machine != null || ownEdges
+        ? null
+        : PathBytes(relay: managed.relay, edge: managed.edge),
+    traffic: Traffic(
+      approximate: false,
+      views: {
+        'all': view(paths),
+        if (billed || ownNodes) 'managed': view(managed),
+        if (billed || ownNodes) 'self_hosted': view(PathBytes(relay: own)),
+      },
     ),
   );
 }
@@ -277,9 +377,6 @@ class FakeCore implements Core {
     return onSetServer(url);
   }
 
-  @override
-  Future<String> deviceName() async => ownPhone.alias;
-
   /// The phone in hand, which the server lists with the account's machines.
   Machine ownPhone = const Machine(
     id: 'machine_own',
@@ -287,6 +384,7 @@ class FakeCore implements Core {
     online: true,
     platform: 'android',
     deviceType: 'phone',
+    deviceTypeDetected: 'phone',
     canManage: true,
     version: '1.0.0',
     phone: PhoneInfo(own: true, model: 'Google Pixel 9', osVersion: '16'),
@@ -303,6 +401,7 @@ class FakeCore implements Core {
       online: true,
       platform: 'android',
       deviceType: 'phone',
+      deviceTypeDetected: 'phone',
       canManage: true,
       phone: ownPhone.phone,
     );
@@ -366,6 +465,16 @@ class FakeCore implements Core {
   }
 
   @override
+  Future<void> reportError({
+    required String type,
+    String? file,
+    String? function,
+    int? line,
+    String? reference,
+  }) async =>
+      calls.add('reporting.event $type $file $function $line $reference');
+
+  @override
   Future<void> setForeground(bool foreground) async =>
       calls.add('app.foreground $foreground');
 
@@ -395,12 +504,18 @@ class FakeCore implements Core {
   Future<void> wakeService(String serviceId) async =>
       calls.add('service.wake $serviceId');
 
-  Map<String, WakeStatus> wake = {};
+  /// What the console's Services list holds, for every machine.
+  List<PublishedService> services = const [];
+
+  /// Thrown by `services.list` while set.
+  Object? servicesError;
 
   @override
-  Future<Map<String, WakeStatus>> wakeStatus(String machineId) async {
-    calls.add('service.wakeStatus $machineId');
-    return wake;
+  Future<List<PublishedService>> servicesList(String machineId) async {
+    calls.add('services.list $machineId');
+    final error = servicesError;
+    if (error != null) throw error;
+    return services;
   }
 
   ExitNodes exits = const ExitNodes([]);
@@ -444,15 +559,18 @@ class FakeCore implements Core {
 
   /// What `usage.get` answers, and what the device kept of it from an earlier run.
   UsageSummary usageSummary = const UsageSummary();
+
+  /// Answers by the period and machine asked for, in place of [usageSummary].
+  UsageSummary Function(String? period, String? machine)? onUsage;
   Object? usageError;
   UsageSummary? keptUsageSummary;
 
   @override
-  Future<UsageSummary> usage() async {
-    calls.add('usage.get');
+  Future<UsageSummary> usage({String? period, String? machine}) async {
+    calls.add(['usage.get', ?period, ?machine].join(' '));
     final error = usageError;
     if (error != null) throw error;
-    return usageSummary;
+    return onUsage?.call(period, machine) ?? usageSummary;
   }
 
   @override
@@ -655,12 +773,6 @@ class FakeCore implements Core {
   @override
   Future<void> terminalInput(String handle, Uint8List data) async =>
       inputs.add(data);
-
-  @override
-  Future<Uint8List?> filesThumbnail(String uri) async => thumbnails[uri];
-
-  /// The pictures behind picked files' addresses.
-  final thumbnails = <String, Uint8List>{};
 
   @override
   Future<List<LocalFile>> filesPick([String source = 'files']) {
@@ -927,8 +1039,13 @@ class FakeCore implements Core {
   @override
   Future<List<FileRequest>> teamRequests() async {
     calls.add('teamInbox.requests');
-    return requests;
+    final answer = requests; // as read now, however late it is given
+    await requestsGate?.future;
+    return answer;
   }
+
+  /// While set, request lists wait for it.
+  Completer<void>? requestsGate;
 
   @override
   Future<void> teamDecide(

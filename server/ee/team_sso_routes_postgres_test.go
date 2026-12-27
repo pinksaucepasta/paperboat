@@ -89,7 +89,7 @@ var ssoElsewhere = map[string]string{
 	"/oauth2/": ssoSignIn, "/v1/auth/": ssoSignIn, "/v1/browser-access/i": ssoSignIn,
 	"/v1/operator/": ssoOperator, "/v1/operations/status/nodes": ssoOperator,
 	"/v1/account": ssoOwn, "/v1/me": ssoOwn, "/v1/e2ee/": ssoOwn, "/v1/endpoints/": ssoOwn, "/v1/github/": ssoOwn, "/v1/mcp-": ssoOwn, "/v1/peer-": ssoOwn,
-	"/v1/billing/workspaces/personal": ssoOwn, "/v1/diagnostic-upload-intents": ssoOwn, "/v1/transfer-destination-default": ssoOwn, "/v1/apps/{app_id}/device": ssoOwn, "/v1/apps/{app_id}/deliveries": ssoOwn, "GET /v1/selfhost/ports": ssoPublic, "/v1/app-deliveries": ssoOwn,
+	"/v1/billing/workspaces/personal": ssoOwn, "/v1/diagnostic-upload-intents": ssoOwn, "/v1/error-reports": ssoOwn, "/v1/transfer-destination-default": ssoOwn, "/v1/apps/{app_id}/device": ssoOwn, "/v1/apps/{app_id}/deliveries": ssoOwn, "GET /v1/selfhost/ports": ssoPublic, "/v1/app-deliveries": ssoOwn,
 	"/v1/file-transfer-sessions/release": ssoOwn, "/v1/operation-access-sessions/release": ssoOwn,
 	"/v1/environment-vault": ssoOwnVault, "/v1/environment/grants": ssoOwnVault, "GET /v1/environment/scopes": ssoOwnVault, "POST /v1/environment/teams": ssoOwnVault,
 	"/v1/environment/users/": ssoOwnVault, "/v1/environment/rotate-personal": ssoOwnVault,
@@ -184,7 +184,7 @@ func ssoBodies() map[string]string {
 		"POST /v1/selfhost/joins":                                                  `{"region":"eu","node_id":"3","name":"Three"}`,
 		"PATCH /v1/selfhost/servers/{serverID}":                                    `{"name":"New"}`,
 		"PUT /v1/selfhost/placements/tunnel/{tunnelID}":                            `{"installation_id":null}`,
-		"POST /v1/selfhost/shared-servers":                                         `{"code":"0000-0000-0000-0000"}`,
+		"POST /v1/selfhost/shared-servers":                                         `{"code":"0000-0000-0000-0000","region":"eu","node_id":"1","name":"Node"}`,
 		"POST /v1/selfhost/share-codes/inspect":                                    `{"code":"0000-0000-0000-0000"}`,
 		"POST /v1/workspaces/{ws}/api-tokens":                                      `{"name":"ci"}`,
 		"POST /v1/workspaces/{ws}/env-vaults":                                      `{"name":"ci","wraps":[{"recipient_kind":"team","recipient_id":"` + ssoTeam + `","wrapped":"` + raw(64) + `"}]}`,
@@ -211,6 +211,7 @@ func ssoBodies() map[string]string {
 		"POST /v1/apps/{app_id}/deliveries":                                        `{"terminal_session_id":"` + ssoTerminal + `","file_count":1,"declared_bytes":1}`,
 		"POST /v1/apps/{app_id}/file-transfer-descriptor":                          `{"source_machine_id":"` + ssoMachine + `","batch_id":"ssowalk_batch","file_count":1,"transfer_mode":"automatic","declared_bytes":1}`,
 		"PUT /v1/environment/layers/{machine_id}":                                  `{` + op + `,"envelope":"AA"}`,
+		"POST /v1/teams/{team_id}/config-repositories":                             `{"token":"x"}`,
 		"POST /v1/config-repositories":                                             `{"provider":"git","external_ref":"https://git.example.test/a.git"}`,
 		"POST /v1/config-repositories/{repository_id}/read-access":                 `{}`,
 		"POST /v1/config-sync/environments/{environment_id}/force":                 `{"scope":"config","expected_remote_revision":"a","expected_assignment_version":1,"action":"force_pull","confirmation":"FORCE PULL"}`,
@@ -449,7 +450,7 @@ func newSSOWalk(t *testing.T) *ssoWalk {
  VALUES('ssowalk_request','ssowalk_request',$1,$2,$3,$4,'ssowalk_own','walk',repeat('a',64),decode(repeat('ab',64),'hex'),1,1,'pending','manual',1,now()+interval '1 hour')`, ssoTeam, ssoBoss, ssoAdmin, ssoMachine)
 	w.exec(`INSERT INTO paperboat.selfhost_regions(scope_kind,scope_id,slug,display_name) VALUES('team',$1,'eu','Europe')`, ssoTeam)
 	w.exec(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES('ssowalk_server','team',$1,'eu-1','Frankfurt','eu','93.184.216.35')`, ssoTeam)
-	w.exec(`INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id) VALUES('ssowalk_server','team',$1) ON CONFLICT DO NOTHING`, ssoTeam)
+	w.exec(`INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id,region,slug) VALUES('ssowalk_server','team',$1,'eu','eu-1') ON CONFLICT DO NOTHING`, ssoTeam)
 	w.exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at) VALUES('ssowalk_node','walk','1.0','walk','ready',true,now())`)
 	w.exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete,server_id)
  VALUES('ssowalk_installation','ssowalk_node',decode(repeat('ab',32),'hex'),sha256('walk'),'encrypted','walk','tunnel','team',$1,'walk',true,'ssowalk_server')`, ssoTeam)

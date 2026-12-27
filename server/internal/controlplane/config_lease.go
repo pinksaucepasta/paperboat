@@ -17,11 +17,10 @@ import (
 )
 
 var (
-	ErrConfigLeaseInvalid   = errors.New("config repository lease request is invalid")
-	ErrConfigLeaseBusy      = errors.New("config repository lease is held by another writer")
-	ErrConfigLeaseLost      = errors.New("config repository lease is no longer valid")
-	ErrConfigLeaseReplay    = errors.New("config repository lease operation conflicts with an existing operation")
-	ErrConfigWritesDisabled = errors.New("config repository writes are disabled by rollout policy")
+	ErrConfigLeaseInvalid = errors.New("config repository lease request is invalid")
+	ErrConfigLeaseBusy    = errors.New("config repository lease is held by another writer")
+	ErrConfigLeaseLost    = errors.New("config repository lease is no longer valid")
+	ErrConfigLeaseReplay  = errors.New("config repository lease operation conflicts with an existing operation")
 )
 
 const (
@@ -37,7 +36,6 @@ type ConfigLeaseService struct {
 	signer          *mint.Provider
 	issuer          string
 	warningRevision string
-	mode            string
 }
 
 func NewConfigLeaseService(store *db.DB, writer *audit.Writer) *ConfigLeaseService {
@@ -47,10 +45,6 @@ func NewConfigLeaseService(store *db.DB, writer *audit.Writer) *ConfigLeaseServi
 func (s *ConfigLeaseService) ConfigureAuthentication(identities *EnrollmentService, signer *mint.Provider, issuer, warningRevision string) {
 	s.identities, s.signer, s.issuer = identities, signer, strings.TrimRight(strings.TrimSpace(issuer), "/")
 	s.warningRevision = strings.TrimSpace(warningRevision)
-}
-
-func (s *ConfigLeaseService) ConfigureMode(mode string) {
-	s.mode = strings.TrimSpace(mode)
 }
 
 type ConfigLeaseHolder struct {
@@ -116,8 +110,7 @@ func (s *ConfigLeaseService) Authenticate(ctx context.Context, identityToken, cr
 		!assignment.WarningRevision.Valid || assignment.WarningRevision.String != claims.WarningRevision {
 		return ConfigLeaseHolder{}, ErrConfigLeaseInvalid
 	}
-	if (s.mode != "read_only" && s.mode != "leased_writes") ||
-		(s.warningRevision == "" || assignment.WarningRevision.String != s.warningRevision) {
+	if s.warningRevision == "" || assignment.WarningRevision.String != s.warningRevision {
 		return ConfigLeaseHolder{}, ErrConfigLeaseInvalid
 	}
 	repositoryID := assignment.RepositoryID.String
@@ -133,9 +126,6 @@ func (s *ConfigLeaseService) Authenticate(ctx context.Context, identityToken, cr
 func (s *ConfigLeaseService) Acquire(ctx context.Context, operationID string, holder ConfigLeaseHolder, ttl time.Duration) (ConfigLease, error) {
 	if err := validateConfigLeaseRequest(operationID, holder, ttl); err != nil || s == nil || s.store == nil {
 		return ConfigLease{}, ErrConfigLeaseInvalid
-	}
-	if s.mode != "leased_writes" {
-		return ConfigLease{}, ErrConfigWritesDisabled
 	}
 	requestHash := configLeaseRequestHash("acquire", operationID, holder, "", 0, ttl)
 	now := s.clock().UTC()

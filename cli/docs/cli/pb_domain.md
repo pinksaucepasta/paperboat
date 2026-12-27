@@ -7,11 +7,11 @@ Add your own domains to the workspace
 Add a domain you control (example.com or dev.example.com) once. After its DNS records
 are in place and it shows verified, any name one level under it (app.example.com) can be used by
 tunnels with --domain, with HTTPS from one shared certificate. A domain added with
---for private names your machines instead (homelab.example.com), on your own computers and phones only.
+--for private names your machines instead (homelab.example.com), on your own computers and app machines only.
 
 Add domains you control to the active workspace once, then use any name one level under a verified domain for tunnels (--domain), or one domain for your machines (--for private). Team domains are added and removed by owners and admins.
 
-With --json, this command group lists its available commands.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb domain [flags]
@@ -21,16 +21,6 @@ pb domain [flags]
 
 ```
   -h, --help   help for domain
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

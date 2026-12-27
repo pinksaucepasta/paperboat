@@ -44,37 +44,16 @@ pb completion zsh > $(brew --prefix)/share/zsh/site-functions/_pb
 You will need to start a new shell for this setup to take effect.
 
 .PP
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for zsh
 
 .PP
-\fB--no-descriptions\fP[=false]
+\fB--no-descriptions\fP
 	disable completion descriptions
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--json\fP[=false]
-	print machine-readable JSON
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH SEE ALSO

@@ -124,6 +124,20 @@ func TestTeamMenuRunsTeamCommands(t *testing.T) {
 	}
 }
 
+// A key pasted for a team's repository stays on a removed member's computer, so removing them says so, only then.
+func TestRemovingAMemberNamesTheKeysTheyHad(t *testing.T) {
+	const kept = "Their computer has the key to acme/config. You can replace it on GitHub."
+	for _, byKey := range []bool{true, false} {
+		fake := &covR2HomeCAPI{members: []api.TeamMember{{AccountID: "acct_2", DisplayName: "Ana", Role: "member", Active: true}},
+			keyed: []api.TeamRepository{{DisplayName: "acme/config", AccessToken: byKey}, {DisplayName: "acme/app"}}}
+		script, command := teamsScript(t, fake, menuStep{pick: "acct_2"}, menuStep{pick: "remove"}, menuStep{cancel: true})
+		wantCanceled(t, actionHomeMembers(command, api.Team{TeamID: "team_1", MyRole: "owner"}))
+		if strings.Contains(script.explained, kept) != byKey {
+			t.Errorf("connected with a key %t: %q", byKey, script.explained)
+		}
+	}
+}
+
 func TestTeamMembersAreNamedAndReadOnlyForMembers(t *testing.T) {
 	fake := &covR2HomeCAPI{members: []api.TeamMember{{AccountID: "acct_2", DisplayName: "Ana", Email: "ana@example.test", Role: "admin", Active: true}, {AccountID: "acct_3", Role: "member"}}}
 	script, command := teamsScript(t, fake, menuStep{pick: "acct_2"})

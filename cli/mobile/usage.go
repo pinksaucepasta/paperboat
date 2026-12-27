@@ -15,49 +15,88 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
-// The app's Usage screen: the included traffic (console/lib/billing.ts fairUse) and the current period's traffic
-// (console/components/usage/: the same window, path sums and per-machine sums), from the two endpoints the console
-// reads. The numbers go out as bytes; the app words them.
+// The app's Usage screen, the console's Usage page (console/components/usage/): the included traffic (fair-use.tsx,
+// allowance.tsx, console/lib/billing.ts), one period's traffic in total, by path, over time and by machine or resource
+// (usage-page.tsx, traffic.tsx), from the endpoints the console reads. Numbers go out as bytes; the app words them.
 
 const (
-	usageTopMachines = 5
-	// usageMaxBuckets is the most bars filled in between the first and last one: 90 days of hours.
+	// usageMaxBuckets is the most bars a window is filled with: 90 days of hours.
 	usageMaxBuckets = 90 * 24
+	// Whose relays and edges carried the traffic (console TrafficSource); direct traffic used none.
+	sourceAll     = "all"
+	sourceManaged = "managed"
+	sourceOwn     = "self_hosted"
 )
 
-// usageGet reads both, each on its own: one failing leaves the other. A part this account may not see (403), or this
-// server does not have, is left out without an error. It fails as a whole when neither could be read, or the sign-in or app version was refused.
-func (c *Core) usageGet(arguments) (any, error) {
+// The periods beside the billing one (console/lib/usage-period.ts), in the order shown.
+var usagePeriods = []struct {
+	name   string
+	length time.Duration
+}{{"24h", 24 * time.Hour}, {"7d", 7 * 24 * time.Hour}, {"30d", 30 * 24 * time.Hour}}
+
+// usageGet reads the page for a period (absent: the console's default) and, with a machine, for that machine alone.
+// The included traffic and the traffic are read on their own: one failing leaves the other. A part this account may not
+// see (403), or this server does not have, is left out without an error, and noBilling says that this server sells no
+// plans. It fails as a whole when neither could be read, or the sign-in or app version was refused.
+func (c *Core) usageGet(a arguments) (any, error) {
 	client, ctx, cancel, done, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
 	defer cancel()
 	now := serverclock.Now()
+	machine := a.str("machine")
 	out := map[string]any{"workspace": client.Workspace(), "at": now.UTC().Format(time.RFC3339)}
 
 	billing, billingErr := usageBilling(ctx, client)
-	// The console's fallbacks: the last 30 days when billing cannot be read, the calendar month without a period.
-	period, start := "30d", now.Add(-30*24*time.Hour)
+	sells := !missingOnServer(billingErr)
+	if !sells {
+		out["noBilling"] = true
+	}
+	// What the included traffic counts from; zero without billing.
+	var since, ends time.Time
+	var billingPeriod string
 	if billingErr == nil {
-		from, ends := allowanceWindow(billing)
-		if period = "billing"; from.IsZero() {
+		billingPeriod = "billing"
+		if since, ends = allowanceWindow(billing); since.IsZero() {
 			local := now.Local()
-			period, from = "month", time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, local.Location())
-		}
-		start = from
-		if included := includedTraffic(billing, ends); included != nil {
-			out["included"] = included
-		} else {
-			billingErr = &api.ResponseDecodeError{Err: errors.New("billing answer names no usage")}
+			billingPeriod, since = "month", time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, local.Location())
 		}
 	}
-	usage, usageErr := client.Usage(ctx, start, now)
+	period, start, periods := usagePeriod(a.str("period"), billingPeriod, since, now)
+	out["period"], out["periods"] = period, periods
+
+	var card map[string]any
+	if billingErr == nil && machine == "" {
+		if billing.UsageBytes == nil {
+			billingErr = &api.ResponseDecodeError{Err: errors.New("billing answer names no usage")}
+		} else if card = fairUse(billing, ends); card != nil {
+			out["included"] = card
+		}
+	}
+	usage, usageErr := client.Usage(ctx, start, now, machine)
 	if usageErr == nil {
-		out["traffic"] = traffic(usage, period)
+		out["traffic"] = traffic(usage, sells, machine == "", start, now)
+	}
+	// The included traffic's relay and edge split counts its own window, whatever period is shown.
+	if card != nil && card["ownEdges"] == false {
+		window, windowErr := usage, usageErr
+		if period != billingPeriod {
+			window, windowErr = client.Usage(ctx, since, now, "")
+		}
+		switch {
+		case windowErr == nil:
+			split := breakdown(window.Totals, sourceManaged)
+			out["split"] = map[string]any{"relayBytes": split.relay, "edgeBytes": split.edge}
+		case refusedStatus(windowErr) != http.StatusForbidden:
+			out["splitFailed"] = true
+		}
 	}
 	if err := done(); err != nil {
 		return nil, err
+	}
+	if machine != "" {
+		billingErr = nil // a machine's page has no included traffic
 	}
 
 	var failures []error
@@ -85,6 +124,34 @@ func (c *Core) usageGet(arguments) (any, error) {
 		return nil, failures[0]
 	}
 	return out, nil
+}
+
+// usagePeriod is the period to read and the ones to offer: billingPeriod ("billing" or "month", "" without billing)
+// first and by default, else the last 30 days (console useTraffic).
+func usagePeriod(wanted, billingPeriod string, since, now time.Time) (string, time.Time, []string) {
+	var periods []string
+	if billingPeriod != "" {
+		periods = append(periods, billingPeriod)
+		if wanted == "" || wanted == "billing" || wanted == "month" {
+			return billingPeriod, since, usageNames(periods)
+		}
+	}
+	for _, p := range usagePeriods {
+		if p.name == wanted {
+			return p.name, now.Add(-p.length), usageNames(periods)
+		}
+	}
+	if billingPeriod != "" {
+		return billingPeriod, since, usageNames(periods)
+	}
+	return "30d", now.Add(-30 * 24 * time.Hour), usageNames(periods)
+}
+
+func usageNames(first []string) []string {
+	for _, p := range usagePeriods {
+		first = append(first, p.name)
+	}
+	return first
 }
 
 func refusedStatus(err error) int {
@@ -121,19 +188,23 @@ func allowanceWindow(b api.WorkspaceBandwidth) (start, end time.Time) {
 	return *b.PeriodStart, time.Time{}
 }
 
-// includedTraffic is what the included-traffic card says (console fairUse); nil when how much was used is unknown.
-func includedTraffic(b api.WorkspaceBandwidth, ends time.Time) map[string]any {
-	ownEdges := b.Limits["publications"].SelfHosted
-	if b.UsageBytes == nil {
-		return nil
-	}
-	out := map[string]any{"usedBytes": *b.UsageBytes, "ownEdges": ownEdges}
-	if ownEdges || b.AllowanceBytes == nil {
+// fairUse is what the included-traffic card says (console fairUse); nil when the workspace has no included amount.
+func fairUse(b api.WorkspaceBandwidth, ends time.Time) map[string]any {
+	out := map[string]any{"usedBytes": *b.UsageBytes, "ownEdges": b.Limits["publications"].SelfHosted}
+	if out["ownEdges"] == true {
 		return out
 	}
-	out["amountBytes"] = *b.AllowanceBytes + b.TopupBytesPurchased
+	if b.AllowanceBytes == nil {
+		return nil
+	}
+	amount := *b.AllowanceBytes + b.TopupBytesPurchased
+	out["amountBytes"] = amount
 	out["throttled"] = b.Throttled
-	out["throttleMbit"] = b.SlowMbit
+	out["throttleMbit"], out["relayMbit"] = b.SlowMbit, b.RelayMbit
+	out["seats"], out["perSeatBytes"] = b.AllowanceSeats, b.AllowancePerSeat
+	// Slowed, or 80% used: the card offers more (to who may buy it).
+	out["nearly"] = b.Throttled || amount <= 0 || float64(*b.UsageBytes) >= 0.8*float64(amount)
+	out["canBuy"], out["granted"] = b.CanManage, b.Granted
 	if !ends.IsZero() {
 		out["resetsAt"] = ends.UTC().Format(time.RFC3339)
 	}
@@ -142,106 +213,132 @@ func includedTraffic(b api.WorkspaceBandwidth, ends time.Time) map[string]any {
 
 type pathBytes struct{ direct, relay, edge, other int64 }
 
-// breakdown splits a total by path; what the paths leave of it is "other", so the parts add up (console trafficBreakdown).
-func breakdown(t api.UsageTotals) pathBytes {
-	var p pathBytes
-	for _, path := range t.ByPath {
-		switch n := path.Upload + path.Download; path.Mode {
-		case "direct":
-			p.direct += n
-		case "relay":
-			p.relay += n
-		case "edge":
-			p.edge += n
-		}
-	}
-	p.other = max(0, t.Upload+t.Download-p.direct-p.relay-p.edge)
-	return p
-}
-
 func (p pathBytes) row(out map[string]any) map[string]any {
 	out["directBytes"], out["relayBytes"], out["edgeBytes"], out["otherBytes"] = p.direct, p.relay, p.edge, p.other
 	return out
 }
 
-func traffic(u api.Usage, period string) map[string]any {
-	// The allowance's split: only Paperboat's own relays and edges count toward it.
-	var hostedRelay, hostedEdge int64
-	for _, path := range u.Totals.ByPath {
-		if path.Hosting != "managed" {
-			continue
-		}
-		switch path.Mode {
-		case "relay":
-			hostedRelay += path.Upload + path.Download
-		case "edge":
-			hostedEdge += path.Upload + path.Download
-		}
-	}
-	series, hourly := usageSeries(u)
-	return breakdown(u.Totals).row(map[string]any{
-		"period": period, "totalBytes": u.Totals.Upload + u.Totals.Download,
-		"hostedRelayBytes": hostedRelay, "hostedEdgeBytes": hostedEdge,
-		"series": series, "hourly": hourly, "machines": topMachines(u),
-	})
+type trafficSum struct {
+	up, down int64
+	pathBytes
 }
 
-// usageSeries is the server's hours or days with the empty ones between them filled in, so a day without traffic is a
-// gap in the chart and not a missing bar. A window over 48 hours comes by day.
-func usageSeries(u api.Usage) ([]map[string]any, bool) {
-	slices.SortFunc(u.Series, func(a, b api.UsagePoint) int { return a.Start.Compare(b.Start) })
-	step := 24 * time.Hour
-	for i := 1; i < len(u.Series); i++ {
-		if u.Series[i].Start.Sub(u.Series[i-1].Start) < step {
-			step = time.Hour
+func (t *trafficSum) add(path api.UsagePath) {
+	t.up += path.Upload
+	t.down += path.Download
+	switch n := path.Upload + path.Download; path.Mode {
+	case "direct":
+		t.direct += n
+	case "relay":
+		t.relay += n
+	case "edge":
+		t.edge += n
+	}
+}
+
+// breakdown is one source's traffic split by path (console trafficBreakdown). Over all sources, what the paths leave of
+// the total is "other", so the parts add up.
+func breakdown(t api.UsageTotals, source string) trafficSum {
+	var sum trafficSum
+	for _, path := range t.ByPath {
+		if source == sourceAll || path.Hosting == source {
+			sum.add(path)
 		}
 	}
-	hourly := step == time.Hour
-	rows := make([]map[string]any, 0, len(u.Series))
-	add := func(start time.Time, p pathBytes) {
-		rows = append(rows, p.row(map[string]any{"start": start.UTC().Format(time.RFC3339)}))
+	if source == sourceAll {
+		sum.up, sum.down = t.Upload, t.Download
+		sum.other = max(0, sum.up+sum.down-sum.direct-sum.relay-sum.edge)
 	}
-	var next time.Time
-	for _, point := range u.Series {
-		for !next.IsZero() && next.Before(point.Start) && len(rows) < usageMaxBuckets {
+	return sum
+}
+
+// traffic is the page below the included traffic, once per source that can be chosen. The choice of relays and edges is
+// there on a server with billing, and elsewhere once the workspace's own nodes carried something (console usage-page).
+func traffic(u api.Usage, sells, perMachine bool, start, now time.Time) map[string]any {
+	sources := []string{sourceAll}
+	if sells || slices.ContainsFunc(u.Totals.ByPath, func(p api.UsagePath) bool { return p.Hosting == sourceOwn }) {
+		sources = append(sources, sourceManaged, sourceOwn)
+	}
+	slices.SortFunc(u.Series, func(a, b api.UsagePoint) int { return a.Start.Compare(b.Start) })
+	hourly := now.Sub(start) <= 48*time.Hour // the server buckets a longer window by UTC day
+	views := map[string]any{}
+	for _, source := range sources {
+		total := breakdown(u.Totals, source)
+		views[source] = total.row(map[string]any{
+			// Download is what others get from the machines, so it is what they sent.
+			"totalBytes": total.up + total.down, "sentBytes": total.down, "receivedBytes": total.up,
+			"series": usageSeries(u.Series, source, hourly, start, now), "rows": usageRows(u.Resources, source, perMachine),
+		})
+	}
+	return map[string]any{"approximate": !u.Coverage.Native, "hourly": hourly, "views": views}
+}
+
+// usageSeries is every hour or day of the window, the server's (sorted) with the empty ones filled in, so the chart
+// covers the whole period and one day of traffic is one bar in it.
+func usageSeries(points []api.UsagePoint, source string, hourly bool, start, now time.Time) []map[string]any {
+	step := 24 * time.Hour
+	if hourly {
+		step = time.Hour
+	}
+	rows := make([]map[string]any, 0, len(points))
+	add := func(at time.Time, p pathBytes) {
+		rows = append(rows, p.row(map[string]any{"start": at.UTC().Format(time.RFC3339)}))
+	}
+	next := start.UTC().Truncate(step)
+	fill := func(before time.Time) {
+		for next.Before(before) && len(rows) < usageMaxBuckets {
 			add(next, pathBytes{})
 			next = next.Add(step)
 		}
-		add(point.Start, breakdown(point.UsageTotals))
+	}
+	for _, point := range points {
+		fill(point.Start)
+		add(point.Start, breakdown(point.UsageTotals, source).pathBytes)
 		next = point.Start.Add(step)
 	}
-	return rows, hourly
+	fill(now)
+	return rows
 }
 
-// topMachines is the console's "By machine" table, its first rows: what each machine's resources carried together.
-// Traffic on no machine counts in the totals only.
-func topMachines(u api.Usage) []map[string]any {
+// usageRows is the ranked table (console rowsOf): one row per machine, or per resource on a machine's page; with a
+// source, only its traffic. Most first.
+func usageRows(resources []api.UsageResource, source string, perMachine bool) []map[string]any {
 	type row struct {
-		id, name string
-		bytes    int64
+		id, name, kind string
+		trafficSum
 	}
-	byID := map[string]*row{}
-	for _, r := range u.Resources {
-		if r.MachineID == "" {
+	var all []*row
+	byKey := map[string]*row{}
+	for _, r := range resources {
+		own := breakdown(api.UsageTotals{UsageBytes: r.UsageBytes, ByPath: r.Paths}, source)
+		if source != sourceAll && own.up == 0 && own.down == 0 {
 			continue
 		}
-		m := byID[r.MachineID]
-		if m == nil {
-			m = &row{id: r.MachineID, name: firstNonEmpty(r.MachineName, r.MachineID)}
-			byID[r.MachineID] = m
+		key, id, name, kind := r.MachineID, r.MachineID, r.MachineName, ""
+		if !perMachine {
+			key, id = r.Kind+":"+r.ID+":"+r.RouteID, r.ID
+			name, kind = firstNonEmpty(r.Name, r.ID), r.Kind
 		}
-		m.bytes += r.Upload + r.Download
-	}
-	all := make([]*row, 0, len(byID))
-	for _, m := range byID {
-		if m.bytes > 0 {
+		m := byKey[key]
+		if m == nil {
+			m = &row{id: id, name: firstNonEmpty(name, id), kind: kind}
+			byKey[key] = m
 			all = append(all, m)
 		}
+		m.up += own.up
+		m.down += own.down
+		// The row's bar is its paths', without "other".
+		m.direct += own.direct
+		m.relay += own.relay
+		m.edge += own.edge
 	}
-	slices.SortFunc(all, func(a, b *row) int { return cmp.Or(cmp.Compare(b.bytes, a.bytes), cmp.Compare(a.id, b.id)) })
-	out := make([]map[string]any, 0, usageTopMachines)
-	for _, m := range all[:min(len(all), usageTopMachines)] {
-		out = append(out, map[string]any{"id": m.id, "name": m.name, "bytes": m.bytes})
+	slices.SortStableFunc(all, func(a, b *row) int { return cmp.Compare(b.up+b.down, a.up+a.down) })
+	out := make([]map[string]any, 0, len(all))
+	for _, m := range all {
+		out = append(out, map[string]any{
+			"id": m.id, "name": m.name, "kind": m.kind, "upBytes": m.up, "downBytes": m.down,
+			"directBytes": m.direct, "relayBytes": m.relay, "edgeBytes": m.edge,
+		})
 	}
 	return out
 }

@@ -15,14 +15,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
-// F13-03: when a debit uses up the fair-use bandwidth, the owner (personal) or owner and admins (team)
+// F13-03: when a debit uses up the fair-use bandwidth, the personal owner or the team owner, admins and billing admins
 // get one Activity event and one mail per allowance period, and nobody else does; the bell notice goes to the
 // owner (personal) or every team member, once.
 func TestBandwidthThrottleNoticeGoesOnceToOwnerAndAdminsPostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
 	x := fmt.Sprint(time.Now().UnixNano())
-	owner, admin, member, solo := "notice_o_"+x, "notice_a_"+x, "notice_m_"+x, "notice_s_"+x
+	owner, admin, billingAdmin, member, solo := "notice_o_"+x, "notice_a_"+x, "notice_b_"+x, "notice_m_"+x, "notice_s_"+x
 	team, product := "notice-team-"+x, "notice_plan_"+x
 	exec := func(q string, args ...any) {
 		t.Helper()
@@ -30,7 +30,7 @@ func TestBandwidthThrottleNoticeGoesOnceToOwnerAndAdminsPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, u := range []string{owner, admin, member, solo} {
+	for _, u := range []string{owner, admin, billingAdmin, member, solo} {
 		insertUser(t, store, u, u+"@example.test")
 		exec(`UPDATE paperboat.users SET email_verified=true WHERE id=$1`, u)
 	}
@@ -53,12 +53,12 @@ func TestBandwidthThrottleNoticeGoesOnceToOwnerAndAdminsPostgres(t *testing.T) {
 				_, _ = store.SQL().ExecContext(context.Background(), q, x)
 			}
 		}
-		for _, u := range []string{owner, admin, member, solo} {
+		for _, u := range []string{owner, admin, billingAdmin, member, solo} {
 			_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id=$1`, u)
 		}
 	})
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
-	for _, m := range []struct{ id, role string }{{owner, "admin"}, {admin, "admin"}, {member, "member"}} {
+	for _, m := range []struct{ id, role string }{{owner, "admin"}, {admin, "admin"}, {billingAdmin, "billing"}, {member, "member"}} {
 		exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,$3,true)`, team, m.id, m.role)
 	}
 	at := time.Now().UTC().Truncate(time.Second)
@@ -143,7 +143,7 @@ func TestBandwidthThrottleNoticeGoesOnceToOwnerAndAdminsPostgres(t *testing.T) {
 	}
 
 	debit(teamWorkspace, 150)
-	for _, account := range []string{owner, admin, member} {
+	for _, account := range []string{owner, admin, billingAdmin, member} {
 		if got := bell(account); len(got) != 2 {
 			t.Fatalf("team member %s bell = %v, want the team's two notices", account, got)
 		}
@@ -151,11 +151,14 @@ func TestBandwidthThrottleNoticeGoesOnceToOwnerAndAdminsPostgres(t *testing.T) {
 	if notices(teamWorkspace) != 1 {
 		t.Fatalf("team events=%d, want 1", notices(teamWorkspace))
 	}
-	if mails(teamWorkspace, owner) != 1 || mails(teamWorkspace, admin) != 1 || mails(teamWorkspace, member) != 0 {
-		t.Fatalf("team mails owner=%d admin=%d member=%d, want 1/1/0", mails(teamWorkspace, owner), mails(teamWorkspace, admin), mails(teamWorkspace, member))
+	if mails(teamWorkspace, owner) != 1 || mails(teamWorkspace, admin) != 1 || mails(teamWorkspace, billingAdmin) != 1 || mails(teamWorkspace, member) != 0 {
+		t.Fatalf("team mails owner=%d admin=%d billing=%d member=%d, want 1/1/1/0", mails(teamWorkspace, owner), mails(teamWorkspace, admin), mails(teamWorkspace, billingAdmin), mails(teamWorkspace, member))
 	}
-	var body string
-	if err := store.SQL().QueryRowContext(ctx, `SELECT payload->>'html' FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE $1`, "bandwidth-throttled:"+teamWorkspace+":%:"+admin).Scan(&body); err != nil || !strings.Contains(body, "https://console.example.test/billing") || !strings.Contains(body, "Direct machine-to-machine traffic and your own edges and relays") {
-		t.Fatalf("mail lacks the billing link or the direct-traffic note: %q %v", body, err)
+	var adminBody, billingBody string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT payload->>'html' FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE $1`, "bandwidth-throttled:"+teamWorkspace+":%:"+admin).Scan(&adminBody); err != nil || strings.Contains(adminBody, "https://console.example.test/billing") || !strings.Contains(adminBody, "Ask the owner or a billing admin") || !strings.Contains(adminBody, "you are an admin of this team") {
+		t.Fatalf("admin mail offers an unavailable billing action or gives a false why: %q %v", adminBody, err)
+	}
+	if err := store.SQL().QueryRowContext(ctx, `SELECT payload->>'html' FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE $1`, "bandwidth-throttled:"+teamWorkspace+":%:"+billingAdmin).Scan(&billingBody); err != nil || !strings.Contains(billingBody, "https://console.example.test/billing") || !strings.Contains(billingBody, "you can manage billing") {
+		t.Fatalf("billing admin mail lacks its billing action: %q %v", billingBody, err)
 	}
 }

@@ -20,7 +20,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
-	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
@@ -106,9 +105,11 @@ func (i *inventory) set(scope uint64, machines []api.UserMachine, services []api
 			named[alias] = m
 		}
 	}
-	routes := browserRoutes(named, services, domain)
-	lan := lanroute.FromSnapshot(services, owner, domain)
-	lanHosts, lanNames := servedHosts(slices.Concat(machines, serviceMachines), services, owner, domain)
+	serviceNames := lanroute.Names(services, owner, ambiguous, "") // the listing is the selected workspace's
+	short := lanroute.ShortNames(services, serviceNames, owner, ambiguous)
+	routes := browserRoutes(named, services, serviceNames, short, domain)
+	lan := lanroute.FromSnapshot(services, owner, serviceNames, domain)
+	lanHosts, lanNames := servedHosts(slices.Concat(machines, serviceMachines), services, owner, serviceNames, domain)
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if scope < i.scope {
@@ -142,10 +143,11 @@ func (i *inventory) clear(scope uint64, keepDomain bool) {
 
 // browserRoutes names each online machine's published ports as the laptop gateway does
 // (cli/internal/daemoncmd/coordinator_routes.go:244-310): <port>.<machine>, the port's names <name>.<machine>, and the
-// front desk *.<machine> for any other name. Top-level names (<name>.<domain>) are the laptop's alone. Like the laptop
+// front desk *.<machine> for any other name, a LAN host's names (lanroute.Names) and a port's short one (<name>.<domain>, one of
+// lanroute.ShortNames). Like the laptop
 // it skips unapproved machines and expired listings (coordinator.go:270), keeps a name's first route
 // (coordinator_routes.go:301), and bounds the table (machineguard.MaxBrowserAliases).
-func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineServicesMachine, domain string) map[string]splitdns.BrowserRoute {
+func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineServicesMachine, names map[string][]string, short []string, domain string) map[string]splitdns.BrowserRoute {
 	routes := map[string]splitdns.BrowserRoute{}
 	if domain == "" {
 		return routes
@@ -186,6 +188,12 @@ func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineSer
 					routes[pattern] = desk
 				}
 			}
+			for _, named := range service.TopLevelNames {
+				host := named.Name + "." + domain
+				if _, exists := routes[host]; named.Port == port && slices.Contains(short, named.Name) && !exists && len(routes) < maxBrowserRoutes {
+					routes[host] = route
+				}
+			}
 			for _, named := range service.PortNames {
 				host := named.Name + "." + alias + "." + domain
 				_, label, err := splitdns.ParseBrowserHostname(host, domain)
@@ -196,11 +204,13 @@ func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineSer
 			}
 		}
 		for _, lan := range service.LANServices {
-			label := strings.ToLower(lan.Name)
-			host := label + "." + alias + "." + domain
-			if _, exists := routes[host]; lan.Kind == wire.KindHost && !exists && len(routes) < maxBrowserRoutes && splitdns.ValidBrowserLabel(label) && !splitdns.NumericBrowserLabel(label) {
-				port := wire.DefaultWebPort(lan.Ports)
-				routes[host] = splitdns.BrowserRoute{Address: splitdns.ServiceDialKey(lan.ID), Port: port, MachineID: m.ID, ServiceID: lan.ID, HTTPS: wire.WebPortTLS(port)}
+			for _, name := range names[lan.ID] {
+				host := name + "." + domain
+				if _, exists := routes[host]; lan.Kind == wire.KindSubnet || exists || len(routes) >= maxBrowserRoutes {
+					continue
+				}
+				port := cmp.Or(lan.Port, wire.DefaultWebPort(lan.Ports))
+				routes[host] = splitdns.BrowserRoute{Address: splitdns.ServiceDialKey(lan.ID), Port: port, MachineID: m.ID, ServiceID: lan.ID, HTTPS: wire.WebPortTLS(port), OnePort: lan.Port != 0}
 			}
 		}
 	}
@@ -277,22 +287,6 @@ func (i *inventory) lists(machineID string, port int, ports func(api.MachineServ
 	return false, false
 }
 
-// udpPorts lists a machine's announced UDP ports, empty without a live listing.
-func (i *inventory) udpPorts(machineID string) []int {
-	i.mu.RLock()
-	defer i.mu.RUnlock()
-	ports := []int{}
-	for _, s := range i.services {
-		if s.MachineID == machineID && s.ExpiresAt.After(serverclock.Now()) {
-			for _, p := range s.UDPServices {
-				ports = append(ports, p.Port)
-			}
-		}
-	}
-	slices.Sort(ports)
-	return slices.Compact(ports)
-}
-
 func (i *inventory) localDomain() string {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
@@ -313,8 +307,7 @@ func (c *Core) listMachines(arguments) (any, error) {
 		return nil, err
 	}
 	out := make([]map[string]any, 0, len(machines))
-	routes, hosts, names := c.inventory.browserRoutes(), c.inventory.lanRows(), shownNames{c.inventory.endings()}
-	apps := c.inventory.appRows()
+	routes, names := c.inventory.browserRoutes(), shownNames{c.inventory.endings()}
 	for _, m := range machines {
 		if m.State == "deleted" {
 			continue
@@ -325,13 +318,6 @@ func (c *Core) listMachines(arguments) (any, error) {
 		}
 		row := machineRow(m, domain, routes)
 		names.show(row)
-		row["udpPorts"] = c.inventory.udpPorts(m.ID)
-		if lan := hosts[m.ID]; len(lan) > 0 {
-			row["lanServices"] = lan
-		}
-		if named := apps[m.ID]; len(named) > 0 {
-			row["apps"] = named
-		}
 		out = append(out, row)
 	}
 	result := map[string]any{"machines": out, "workspace": w.ID}
@@ -385,7 +371,7 @@ func (c *Core) renameMachine(a arguments) (any, error) {
 		case "invalid_machine_name":
 			return nil, failure("invalid_request", "“"+typed+"” cannot be a machine name. Choose another with letters or digits.", err)
 		case "machine_name_conflict":
-			return nil, failure("refused", "A machine named "+machinename.Sanitize(typed)+" already exists. Choose another name.", err)
+			return nil, failure("refused", cmp.Or(refused.ServerMessage, "This name is already used in this workspace. Choose another name."), err)
 		}
 	}
 	if err != nil {
@@ -403,7 +389,8 @@ func receivesNow(m api.UserMachine) bool {
 func phoneRow(m api.UserMachine, own string) map[string]any {
 	row := map[string]any{
 		"id": m.ID, "alias": m.Alias, "online": m.Online, "state": m.State, "platform": m.Platform,
-		"deviceType": m.DeviceType, "canManage": m.CanManage, "version": m.Phone.AppVersion,
+		"deviceType": m.DeviceType, "deviceTypeDetected": m.DeviceTypeDetected, "deviceTypeOverride": m.DeviceTypeOverride,
+		"canManage": m.CanManage, "version": m.Phone.AppVersion, "tags": m.Tags,
 		"phone": map[string]any{"own": m.ID == own, "model": m.Phone.Model, "osVersion": m.Phone.OSVersion},
 	}
 	if m.LastSeenAt != nil {
@@ -428,6 +415,7 @@ func machineRow(m api.UserMachine, domain string, routes map[string]splitdns.Bro
 		"terminalBlocked": blocked(m, m.Capabilities.TerminalHost, "terminal"),
 		"filesBlocked":    blocked(m, m.Capabilities.FileReceive, "files"),
 		"canManage":       m.CanManage,
+		"tags":            m.Tags,
 		"teamOwned":       m.OwnerTeamID != "",
 		"deviceType":      m.DeviceType, "deviceTypeDetected": m.DeviceTypeDetected, "deviceTypeOverride": m.DeviceTypeOverride,
 	}
@@ -518,9 +506,15 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 	var refused string
 	var checked *sshnames.Checker
 	var wait sync.WaitGroup
-	wait.Go(func() { names, refused, checked = c.machineNames(ctx, s, workspace, domain, machines) })
+	listServices := sync.OnceValues(func() ([]api.MachineServicesMachine, error) { return client.MachineServices(ctx) })
+	wait.Go(func() {
+		names, refused, checked = c.machineNames(ctx, s, workspace, domain, func() []string {
+			services, _ := listServices()
+			return localNames(machines, lanroute.InWorkspace(services, workspace))
+		})
+	})
 	// The gateway's names and pages; without them machines still list and connect by address.
-	services, servicesErr := client.MachineServices(ctx)
+	services, servicesErr := listServices()
 	wait.Wait()
 	if servicesErr != nil {
 		c.report("machine_services", servicesErr)

@@ -2,11 +2,11 @@
 // 1. a phone is a row of the machines list like any other: the phone icon, "Connected" or its last-seen time,
 //    its platform, and no "Paperboat app" placeholder;
 // 2. a machine's Network section shows only the two edges it uses, fastest first and neither called primary or backup (it stays connected to both);
-// 2b. Send files: the phone's row, its page, the Files page and an Inbox file's "Send to…" share one dialog with every machine
-//    and phone in one list, narrowed by its tags and a search, with "Add all" for what is left; a closed phone can be chosen and says what will happen; an offline machine is listed, not choosable;
+// 2b. Send files: the app machine's row, its page, the Files page and an Inbox file's "Send to" share one dialog with every machine
+//    and app machine in one list, narrowed by its tags and a search, with "Add all" for what is left; a closed app machine can be chosen and says what will happen; an offline machine is listed, not choosable;
 // 3. the machine page header is the name with a status dot (no meta line, tags once), and Details has Front desk, no Workspace,
 //    and an Address that is plain text with a copy button when there is one address; Share and New terminal stay on one line;
-// 3b. a phone, and a machine open only by a rule, never show a computer's buttons and tabs, also while they load;
+// 3b. an app machine, and a machine open only by a rule, never show a computer's buttons and tabs, also while they load;
 // 4. a page below a single item (a tunnel's Requests) keeps its whole path clear of the bell.
 // usage: [SHOTS=<dir>] node scripts/check-phone-edges.mjs     PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
 // SHOTS writes machines-list-, machine-top- and machine-network-{desktop,phone}-{dark,light}.png. Exits 1 when a step fails.
@@ -107,7 +107,7 @@ const phoneMachine = make("Machine", {
   can_manage: true,
   owner_account: "usr_1",
   last_seen_at: new Date(Date.now() - 2 * 3600_000).toISOString(),
-  phone: {
+  app: {
     model: "Google Pixel 6a",
     os_version: "16",
     app_version: "1.4.0",
@@ -123,6 +123,8 @@ const phoneMachine = make("Machine", {
         file_count: 2,
         total_bytes: 3_400_000,
         expires_at: new Date(Date.now() + 86400_000).toISOString(),
+        machine_online: true,
+        overdue: false,
       },
     ],
   },
@@ -154,6 +156,7 @@ const latency = [
 ]
 const asked = []
 const renames = []
+const patches = []
 const sends = []
 const inboxText = "ok  build finished\n".repeat(200)
 const inboxFile = {
@@ -164,8 +167,16 @@ const inboxFile = {
 }
 const answers = (path, method, body) => {
   if (path === "machines/mach_9" && method === "PATCH") {
-    renames.push(JSON.parse(body).alias)
-    phoneMachine.alias = JSON.parse(body).alias.trim()
+    const patch = JSON.parse(body)
+    patches.push(patch)
+    if (patch.alias !== undefined) {
+      renames.push(patch.alias)
+      phoneMachine.alias = patch.alias.trim()
+    }
+    if (patch.device_type !== undefined) {
+      phoneMachine.device_type = patch.device_type || "phone"
+      phoneMachine.device_type_override = patch.device_type || null
+    }
   }
   if (path === `machines/mach_0/inbox/${inboxFile.id}/send`) {
     sends.push(JSON.parse(body).app_id)
@@ -251,7 +262,7 @@ const check = (step, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${step}${detail ? `  (${detail})` : ""}`)
 }
 // Screenshots leave the caret alone: Playwright hides it with a style on every input, and one written before React hydrates
-// is a mismatch, whose badge in the dev server then lies over the phone's row.
+// is a mismatch, whose badge in the dev server then lies over the app machine's row.
 const shots = process.env.SHOTS
 if (shots) mkdirSync(shots, { recursive: true })
 let browser
@@ -295,28 +306,27 @@ try {
           )
         const icon = await phone.locator("[data-device-type]").getAttribute("data-device-type")
         const text = (await phone.innerText()).replace(/\s+/g, " ")
-        check(`${tag}: the phone row has the phone icon`, icon === "phone", icon)
+        check(`${tag}: the app machine row keeps its Phone device icon`, icon === "phone", icon)
         check(
-          `${tag}: the phone row has no "Paperboat app" placeholder and no address`,
+          `${tag}: the app machine row has no "Paperboat app" placeholder and no address`,
           !text.includes("Paperboat app") && !/\d+\.\d+\.\d+\.\d+/.test(text),
           text,
         )
-        check(`${tag}: the dot beside the phone's name says when it was last seen`, seen, text)
+        check(`${tag}: the dot beside the app machine's name says when it was last seen`, seen, text)
         if (shots)
           await page.screenshot({ caret: "initial", path: `${shots}/machines-list-${tag}.png`, fullPage: true })
 
-        // Send files on the phone's row: the shared dialog with the phone chosen.
-        await phone.getByRole("button", { name: "Send files to Pixel 6a" }).click()
+        // Send files on the app machine's row: the shared dialog with the app machine chosen.
+        await phone.getByRole("button", { name: "Actions for Pixel 6a" }).click()
+        await page.getByRole("menuitem", { name: "Send files" }).click()
         const send = page.getByRole("dialog")
         await send.locator("[data-destination=mach_9]").waitFor()
         const words = async () => (await send.innerText()).replace(/\s+/g, " ")
         check(
-          `${tag}: the row's Send files has the phone chosen and says what happens to files for a closed one`,
+          `${tag}: the row's Send files has the app machine chosen, without a note about it`,
           /To Pixel 6a/.test(await words()) &&
-            /Machine that keeps the files until then\s+apple/.test(await words()) &&
-            /Pixel 6a is offline\. apple keeps the files for up to 7 days and hands them over when you open Paperboat there\. apple must be on at that time/.test(
-              await words(),
-            ),
+            /Machine that keeps the files\s+apple/.test(await words()) &&
+            !/keeps the files for up to/.test(await words()),
           await words(),
         )
         await send.getByRole("button", { name: "Add machine" }).click()
@@ -379,6 +389,37 @@ try {
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-files-${tag}.png` })
         await page.keyboard.press("Escape")
         await send.waitFor({ state: "detached" })
+        // The row menu and its remove dialog, pictured.
+        await phone.getByRole("button", { name: "Actions for Pixel 6a" }).click()
+        await page.getByRole("menuitem", { name: "Remove machine" }).waitFor()
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-menu-${tag}.png` })
+        await page.getByRole("menuitem", { name: "Remove machine" }).click()
+        await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor()
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-menu-remove-${tag}.png` })
+        await page.keyboard.press("Escape")
+        await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor({ state: "detached" })
+        // The app machine's icon is chosen with the computer's own Edit item and dialog.
+        await phone.getByRole("button", { name: "Actions for Pixel 6a" }).click()
+        await page.getByRole("menuitem", { name: "Edit" }).click()
+        const edit = page.getByRole("dialog")
+        await edit.getByRole("button", { name: "Icon" }).click()
+        await page.getByRole("menuitemradio", { name: "Laptop" }).click()
+        await edit.getByRole("button", { name: "Save" }).click()
+        await edit.waitFor({ state: "detached" })
+        const chosen = await phone
+          .locator("[data-device-type=laptop]")
+          .waitFor()
+          .then(
+            () => true,
+            () => false,
+          )
+        check(
+          `${tag}: the app machine's icon is changed from its menu and the row shows it`,
+          chosen && JSON.stringify(patches.at(-1)) === '{"device_type":"laptop"}',
+          JSON.stringify(patches.at(-1)),
+        )
+        phoneMachine.device_type = "phone"
+        phoneMachine.device_type_override = null
         const terminalOf = async (name) => {
           await page
             .getByRole("button", { name: `Actions for ${name}` })
@@ -404,18 +445,45 @@ try {
         await phonePage.waitFor()
         const phoneText = (await phonePage.innerText()).replace(/\s+/g, " ")
         check(
-          `${tag}: the phone page has its Details and Remove machine, and nothing a phone does not have`,
+          `${tag}: the app machine page has its Details and Remove machine, and nothing it does not have`,
           /Model Google Pixel 6a/.test(phoneText) &&
             /OS Android 16/.test(phoneText) &&
             /Version 1\.4\.0/.test(phoneText) &&
-            /Transfers 2 files to Pixel 6a 3\.\d MB · Waiting on apple/.test(phoneText) &&
+            /Transfers 2 files to Pixel 6a 3\.\d MB · Waiting for Pixel 6a/.test(phoneText) &&
             /Machine ID mach_9/.test(phoneText) &&
             /Remove machine/.test(phoneText) &&
             !/Network|Terminals|Tunnels|Edge/.test(phoneText),
           phoneText,
         )
-        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-page-${tag}.png` })
-        await page.getByRole("button", { name: "Rename" }).click()
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-page-${tag}.png`, fullPage: true })
+        await phonePage.getByRole("button", { name: "Remove machine" }).click()
+        await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor()
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-page-remove-${tag}.png` })
+        await page.keyboard.press("Escape")
+        await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor({ state: "detached" })
+        // The app machine is not connected (the page check above read it waiting); once it is, the row says sending.
+        phoneMachine.online = true
+        const connected = await phonePage
+          .getByText("Sending to Pixel 6a")
+          .waitFor({ timeout: 10_000 })
+          .then(
+            () => true,
+            () => false,
+          )
+        check(`${tag}: a send to a phone that connects reads as sending`, connected)
+        const waiting = phoneMachine.app.waiting
+        phoneMachine.app.waiting = []
+        const collected = await phonePage
+          .getByText("Sending to Pixel 6a")
+          .waitFor({ state: "detached", timeout: 10_000 })
+          .then(
+            () => true,
+            () => false,
+          )
+        check(`${tag}: the row of a collected send goes by itself within seconds`, collected)
+        phoneMachine.app.waiting = waiting
+        phoneMachine.online = false
+        await page.getByRole("button", { name: "Edit name" }).click()
         await page.getByLabel("Name").fill("  Kitchen phone ")
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-rename-${tag}.png` })
         await page.getByLabel("Name").press("Enter")
@@ -463,9 +531,9 @@ try {
             !asked.some((one) => one.includes(inboxFile.name)),
           asked.filter((one) => one.includes("inbox")).join(" | "),
         )
-        // A file already on a machine: that machine holds it for the phone, nothing goes through the browser.
+        // A file already on a machine: that machine holds it for the app machine, nothing goes through the browser.
         await page.getByRole("button", { name: `Actions for ${inboxFile.name}` }).click()
-        await page.getByRole("menuitem", { name: "Send to…" }).click()
+        await page.getByRole("menuitem", { name: "Send to" }).click()
         const sendTo = page.getByRole("dialog")
         await sendTo.getByRole("button", { name: "Choose machine" }).click()
         check(
@@ -479,10 +547,8 @@ try {
           check(`${tag}: the open picker leaves Send free`, await page.locator("[data-destination-picker]").isVisible())
         else await page.keyboard.press("Escape")
         await sendTo.getByRole("button", { name: "Send", exact: true }).click()
-        await sendTo
-          .getByText("apple has 1 file for Pixel 6a. Open Paperboat there to get it. apple must be on at that time.")
-          .waitFor()
-        check(`${tag}: the machine is asked to hold the file for that phone`, sends.at(-1) === "mach_9")
+        await sendTo.getByText("Sending 1 file to Pixel 6a.").waitFor()
+        check(`${tag}: the machine is asked to hold the file for that app machine`, sends.at(-1) === "mach_9")
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-inbox-done-${tag}.png` })
         await sendTo.getByRole("button", { name: "Done" }).click()
 

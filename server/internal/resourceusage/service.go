@@ -214,7 +214,7 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 			return err
 		}
 		out.Coverage.Edge = !q.Start.Before(now.Add(-MaxWindow))
-		out.Coverage.Native = !q.Start.Before(now.Add(-MaxWindow)) && reported > 0 && reported >= expected && unrecorded == 0 && expired == 0 && rejected == 0 && !incomplete
+		out.Coverage.Native = !q.Start.Before(now.Add(-MaxWindow)) && unrecorded == 0 && expired == 0 && rejected == 0 && !incomplete
 		if !out.Coverage.Native {
 			out.Coverage.Note += fmt.Sprintf(" Reporting %d of %d machines; %d bytes were not recorded and %d bytes expired before reporting.", reported, expected, unrecorded, expired)
 			if incomplete {

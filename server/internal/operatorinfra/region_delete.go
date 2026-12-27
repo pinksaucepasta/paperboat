@@ -43,7 +43,7 @@ FROM operator_regions WHERE id=$1 FOR UPDATE`, id).Scan(&out.ID, &out.DisplayNam
 			return err
 		}
 		event.TargetName = out.DisplayName
-		out.NodePrefix = selfhost.NodePrefix(out.ID, out.DisplayName)
+		out.NodePrefix = selfhost.NodePrefix(out.ID)
 		var tunnels RegionTunnelsError
 		if err = tx.QueryRow(ctx, `SELECT count(*),coalesce((array_agg(t.name ORDER BY t.name))[1:20],'{}') FROM tunnels t
 WHERE t.entry_region=$1 AND EXISTS (SELECT 1 FROM tunnel_public_ports c WHERE c.tunnel_id=t.id AND c.pool=$1 AND c.released_at IS NULL)`, id).Scan(&tunnels.Total, &tunnels.Names); err != nil {

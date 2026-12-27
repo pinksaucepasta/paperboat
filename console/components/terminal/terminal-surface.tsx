@@ -88,7 +88,11 @@ export function TerminalSurface({
           ref={hostRef}
           className="terminal-host h-full"
           style={terminalThemeStyle(theme) as React.CSSProperties}
-          onClick={connection.focus}
+          // Wherever a drag ends, and after the click: a double-click's word takes the focus away only then.
+          onMouseDown={(event) => {
+            if (event.button === 0)
+              window.addEventListener("mouseup", () => setTimeout(connection.focus), { once: true })
+          }}
         />
 
         {busy && (
@@ -193,7 +197,7 @@ export function TerminalSurface({
               </p>
             </div>
             <Button
-              variant="ghost"
+              variant="outline"
               disabled={upload.progress.phase === "canceling"}
               onClick={() => void upload.cancel()}
             >

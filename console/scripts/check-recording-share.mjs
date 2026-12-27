@@ -123,7 +123,7 @@ async function sharing(device, colorScheme, at) {
         .locator(`[data-recording-id="${row}"]`)
         .getByRole("button", { name: /^Actions for/ })
         .click()
-      await page.getByRole("menuitem", { name: "Share…" }).click()
+      await page.getByRole("menuitem", { name: "Share" }).click()
     }
     await share("rec_2")
     await unlock(dialog)

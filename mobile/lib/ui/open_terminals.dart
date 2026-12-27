@@ -10,7 +10,10 @@ import '../theme/motion.dart';
 import '../theme/space.dart';
 import '../widgets/section_header.dart';
 import '../widgets/shown.dart';
+import '../widgets/status_dot.dart';
+import 'lists.dart';
 import 'machine_actions.dart';
+import 'paged_list.dart';
 
 /// How many cards the strip shows; See all has the rest.
 const _most = 10;
@@ -18,8 +21,8 @@ const _most = 10;
 /// The Terminals page's own first page (paged_list.dart).
 const _key = 'terminals:|open|';
 
-/// The terminals that are running, most recently used first, as a row of cards at the top of Home: one tap is back in a
-/// session, from a cold start too. It shows the first page of the Terminals list, and nothing at all while there are
+/// The terminals that are running, those somebody is in first, as a row of cards at the top of Home: one tap is back in
+/// a session, from a cold start too. It shows the first page of the Terminals list, and nothing at all while there are
 /// none (or they cannot be read: that page says why).
 class OpenTerminals extends StatefulWidget {
   const OpenTerminals({super.key, required this.onAll});
@@ -118,19 +121,13 @@ class _OpenTerminalsState extends State<OpenTerminals> with Shown {
     return ListenableBuilder(
       listenable: _models.machines,
       builder: (context, _) {
-        final epoch = DateTime.fromMillisecondsSinceEpoch(0);
-        final open =
-            [
-              for (final t in _page?.items ?? const <TerminalRow>[])
-                if (!t.shared)
-                  if (_models.machines.byId(t.machineId) case final Machine m
-                      when m.terminalReady)
-                    (t, m),
-            ]..sort(
-              (a, b) => (b.$1.lastActiveAt ?? epoch).compareTo(
-                a.$1.lastActiveAt ?? epoch,
-              ),
-            );
+        final open = [
+          for (final t in inUseFirst(_page?.items ?? const []))
+            if (!t.shared)
+              if (_models.machines.byId(t.machineId) case final Machine m
+                  when m.terminalReady)
+                (t, m),
+        ];
         return AnimatedSize(
           duration: Motion.of(context, Motion.short4),
           alignment: Alignment.topCenter,
@@ -183,6 +180,7 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    final (state, tone) = terminalState(terminal.state, machine);
     return Semantics(
       button: true,
       child: Card.outlined(
@@ -204,10 +202,11 @@ class _Card extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                DotName(
                   terminal.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  state: state,
+                  on: tone == Tone.good,
+                  color: tone == Tone.warn ? cs.warning : null,
                   style: text.titleSmall,
                 ),
                 Text(

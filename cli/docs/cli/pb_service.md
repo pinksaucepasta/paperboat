@@ -4,11 +4,9 @@ Publish Services: names for ports and LAN hosts of a machine
 
 ### Synopsis
 
-Publish Services: names for ports and LAN hosts of a machine
+Publish and manage Services: names for ports and LAN hosts of a machine. Use publish, ls, rename and unpublish; target changes the address of a published host, ports adds or removes ports, and hosts lists what a published network contains.
 
-Publish and manage Services: names for ports and LAN hosts of a machine. Use publish, ls, rename and unpublish; ports adds or removes ports, and hosts lists what a published network contains.
-
-With --json, this command group lists its available commands.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb service [flags]
@@ -20,16 +18,6 @@ pb service [flags]
   -h, --help   help for service
 ```
 
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
-```
-
 ### SEE ALSO
 
 * [pb](pb.md)	 - Your machines, terminals, links and files
@@ -38,5 +26,6 @@ pb service [flags]
 * [pb service ports](pb_service_ports.md)	 - Add or remove the ports of a published LAN service
 * [pb service publish](pb_service_publish.md)	 - Publish a port, a host or a subnet through a machine
 * [pb service rename](pb_service_rename.md)	 - Rename a published service
+* [pb service target](pb_service_target.md)	 - Change the address of a published host
 * [pb service unpublish](pb_service_unpublish.md)	 - Remove a published service
 

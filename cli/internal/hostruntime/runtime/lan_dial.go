@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanscan"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -27,11 +28,12 @@ import (
 )
 
 const (
-	lanResolveTimeout = 5 * time.Second
+	lanResolveTimeout = 7 * time.Second // over the 5 s a resolver gives a name server that is gone, so the next one is asked
 	lanDialTimeout    = 8 * time.Second // resolve and connect, all addresses together: under the client's 10 s wait, so its answer arrives
 	lanScopeLimit     = 4096            // LAN admissions waiting for their dial
 	lanScopesPerGrant = 64              // per access session, so one viewer cannot fill the machine's table
 	lanDialAddresses  = 4               // resolved addresses tried per flow
+	lanFollowedDial   = 4 * time.Second // of lanDialTimeout for a followed device, leaving the rest to look for it
 )
 
 // errLANTargetRefused is a LAN or exit target the remote machine will not dial (reply byte "blocked").
@@ -51,6 +53,11 @@ type lanDialer struct {
 	lookup                 func(ctx context.Context, host string) ([]netip.Addr, error)
 	interfaces             func() ([]netip.Prefix, error) // this machine's own addresses with their subnets
 	dial                   func(ctx context.Context, network, address string) (net.Conn, error)
+	// follows and movedFrom find a published device that no longer answers where it was (lanRequestService); nil: none.
+	follows   func(ip netip.Addr) bool
+	movedFrom func(ctx context.Context, ip netip.Addr) bool
+	// reached hears which port of a published or found device a connection just opened; nil: nobody does.
+	reached func(target string, port int)
 
 	mu     sync.Mutex
 	scopes map[lanScopeKey]lanScope
@@ -203,17 +210,30 @@ func (d *lanDialer) Dial(ctx context.Context, binding nativeprivate.Binding) (ne
 	if err != nil {
 		return nil, err
 	}
+	followed := len(addrs) == 1 && d.follows != nil && d.follows(addrs[0])
 	var failures error
 	for index, addr := range addrs {
 		// Each address gets an even share of the time left, as net.Dialer splits its deadline.
 		deadline, _ := ctx.Deadline()
-		dialCtx, cancel := context.WithTimeout(ctx, time.Until(deadline)/time.Duration(len(addrs)-index))
+		share := time.Until(deadline) / time.Duration(len(addrs)-index)
+		if followed {
+			share = min(share, lanFollowedDial)
+		}
+		dialCtx, cancel := context.WithTimeout(ctx, share)
 		conn, err := d.dial(dialCtx, "tcp", netip.AddrPortFrom(addr, port).String())
 		cancel()
 		if err == nil {
+			if d.reached != nil && binding.ResourceKind == nativeprivate.KindLANService {
+				host, _, _ := net.SplitHostPort(binding.TargetAddress)
+				d.reached(host, int(port))
+			}
 			return conn, nil
 		}
 		failures = errors.Join(failures, err)
+	}
+	// Nothing there at all: the device may have another address now. The client then asks for that one.
+	if followed && !neterr.Refused(failures) && d.movedFrom(ctx, addrs[0]) {
+		failures = errors.Join(server.ErrPrivateTargetMoved, failures)
 	}
 	return nil, fmt.Errorf("connect to the LAN target %s: %w", binding.TargetAddress, failures)
 }

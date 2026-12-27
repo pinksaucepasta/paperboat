@@ -1,12 +1,21 @@
 "use client"
 
-import { CircleNotchIcon } from "@phosphor-icons/react"
+import { CircleNotchIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
 import { flushSync } from "react-dom"
 import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
-import { addDomain, createTemporary, createTunnel, routesQuery, tunnelQuery, type Tunnel } from "@/lib/tunnels"
+import {
+  addDomain,
+  connectingPoll,
+  createTemporary,
+  createTunnel,
+  isTunnelEnded,
+  routesQuery,
+  tunnelQuery,
+  type Tunnel,
+} from "@/lib/tunnels"
 import { queryKeys } from "@/lib/query-keys"
 import { useTrack } from "@/lib/analytics"
 import { useNow } from "@/lib/use-now"
@@ -28,6 +37,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { whoCanOpen } from "@/components/tunnels/free-browser-gate"
+import { tunnelState } from "@/components/tunnels/tunnel-status"
 
 /** Creates the tunnel under the first free name: "homelab-3000", "homelab-3000-2" and so on. */
 async function createNamed(input: Parameters<typeof createTunnel>[0]) {
@@ -117,7 +127,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
         ) : create.data?.tunnel ? (
           <>
             {create.data.domainError && (
-              <p role="alert" className="text-sm break-words text-destructive">
+              <p role="alert" className="text-sm break-words text-destructive" data-sentence>
                 {create.data.tunnel.name} is created, but {hostname} wasn’t added to it.{" "}
                 <ErrorMessage error={create.data.domainError} />{" "}
                 <Link
@@ -166,7 +176,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
                 <MorePorts />
               ) : (
                 <>
-                  <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={create.isPending}>
+                  <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={create.isPending}>
                     Cancel
                   </Button>
                   <Button type="submit" size="lg" disabled={settings.off || create.isPending}>
@@ -216,8 +226,7 @@ function Connecting({
   const connecting = (tunnel: Tunnel) => ["pending", "route_unavailable"].includes(tunnel.summary_code)
   const query = useApiQuery({
     ...tunnelQuery(created.id),
-    refetchInterval: ({ state }) =>
-      state.data && !connecting(state.data) && state.data.summary_code !== "address_pending" ? false : 1_000,
+    refetchInterval: ({ state }) => connectingPoll(state.data),
   })
   const tunnel = query.data ?? created
 
@@ -238,6 +247,20 @@ function Connecting({
       </div>
     )
   }
+  if (isTunnelEnded(tunnel) || tunnel.paused_by_plan || tunnel.desired_state === "paused") {
+    return (
+      <div className="flex flex-col items-center gap-3 py-4 text-center">
+        <WarningCircleIcon weight="fill" className="size-10 text-destructive" />
+        <p className="font-medium">{tunnel.name}</p>
+        <p role="status" className="text-sm text-muted-foreground">
+          {tunnelState(tunnel).label}
+        </p>
+        <Button variant="secondary" size="lg" className="mt-1" onClick={onDone}>
+          Close
+        </Button>
+      </div>
+    )
+  }
   if (!tunnel.stable_endpoint) {
     return (
       <div className="flex flex-col items-center gap-3 py-4 text-center">
@@ -254,7 +277,7 @@ function Connecting({
     )
   }
   const waiting =
-    tunnel.summary_code === "origin_unreachable"
+    tunnel.summary_code === "origin_unreachable" || tunnel.summary_code === "origin_unavailable"
       ? `Nothing answers on ${service === "web" ? "" : `${serviceName(service)} `}port ${port} on ${machineName} yet. Start it, then try the address.`
       : undefined
   if (service !== "web") return <PortLive tunnel={tunnel} waiting={waiting} onDone={onDone} />

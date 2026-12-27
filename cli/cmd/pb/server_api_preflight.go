@@ -54,7 +54,7 @@ func checkServerIsAPI(ctx context.Context, client *http.Client, serverURL string
 	if err == nil || (status != http.StatusOK && status != http.StatusNotFound) {
 		return nil
 	}
-	return localArgumentError(fmt.Sprintf("the Paperboat server URL does not answer as the Paperboat API (HTTP %d from /v1/client-configuration; is it the web console?); run pb with --server https://<your Paperboat API host>", status))
+	return localArgumentError("That URL did not answer like a Paperboat API server (it may be the web console). Run `pb` with `--server https://<your-api-host>`.")
 }
 
 // installPreflightServer checks, before pb install changes anything, the server the installed service will

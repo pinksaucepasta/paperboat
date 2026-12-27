@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	goruntime "runtime"
+	"slices"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
@@ -30,6 +31,37 @@ func scanLAN(ctx context.Context, warm bool) ([]wire.Neighbor, error) {
 	}
 	found, err := scanThroughRoot(ctx, adminapi.LANScanArgs{Warm: warm})
 	return found.Items, err
+}
+
+// sweepLAN checks ports of one device (lanscan.SweepPorts). On a Mac paperboatd's (root) does it, as its admin socket
+// is not for a connection a port.
+func sweepLAN(ctx context.Context, addr netip.Addr, ports []int, tempo *lanscan.Tempo) ([]int, error) {
+	if !lanThroughRoot {
+		return lanscan.SweepPorts(ctx, lanscan.SweepDial, addr, ports, tempo), nil
+	}
+	return sweepInParts(ports, tempo, func(part adminapi.LANSweep) (adminapi.LANScan, error) {
+		part.Address = addr
+		return scanThroughRoot(ctx, adminapi.LANScanArgs{Sweep: &part})
+	})
+}
+
+// sweepInParts asks the root service ports in calls within its bounds (lanscan.SweepPart), at one tempo.
+func sweepInParts(ports []int, tempo *lanscan.Tempo, call func(adminapi.LANSweep) (adminapi.LANScan, error)) ([]int, error) {
+	var open []int
+	for part := range slices.Chunk(ports, lanscan.SweepPart) {
+		if !slices.Contains(part, tempo.Refused) {
+			tempo.Refused = 0 // of an earlier part: this one finds its own
+		}
+		found, err := call(adminapi.LANSweep{Ports: part, Tempo: *tempo})
+		if err != nil {
+			return nil, err
+		}
+		if found.Tempo != nil {
+			*tempo = *found.Tempo
+		}
+		open = append(open, found.Open...)
+	}
+	return open, nil
 }
 
 // macOf is the neighbour table's MAC for target, from paperboatd on a Mac for the same reason.

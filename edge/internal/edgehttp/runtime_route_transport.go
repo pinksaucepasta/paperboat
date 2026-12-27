@@ -303,11 +303,17 @@ func (r *RuntimeRouteRegistry) DetachAdmission(admission datacarrier.ExpectedAdm
 		}
 		return ErrRuntimeRouteRegistryStale
 	}
-	r.dropStandbyLocked(admission.RouteID)
+	// Another connection with the same admission (a redial) serves on at once; its own handler ends it on a withdrawal.
+	r.removeStandbyLocked(admission.RouteID, func(standby *runtimeRouteEntry) bool {
+		same := standby.route
+		same.Server, same.ExpiresAt = entry.route.Server, entry.route.ExpiresAt
+		return !sameRuntimeRoute(entry.route, same)
+	})
 	delete(r.byRoute, admission.RouteID)
 	delete(r.byHost, entry.host)
 	entry.close()
-	if serverDone(entry.route.Server) {
+	r.promoteStandbyLocked(admission.RouteID)
+	if _, kept := r.byRoute[admission.RouteID]; !kept && serverDone(entry.route.Server) {
 		r.lost.mark(entry.host) // the carrier closed (not a withdrawal); the machine re-dials
 	}
 	return nil

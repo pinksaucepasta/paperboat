@@ -1,8 +1,8 @@
-// The console's terminal themes (console/lib/terminal/themes.ts), the same 18 with the same colours as 0xRRGGBB;
+// The console's terminal themes (console/lib/terminal/themes.ts), the same 18 with the same colors as 0xRRGGBB;
 // test/terminal_themes_test.dart fails when the two files differ.
 import 'package:material_ui/material_ui.dart';
 
-/// A terminal colour theme: background, foreground, cursor, selection and the 16 ANSI colours
+/// A terminal colour theme: background, foreground, cursor, selection and the 16 ANSI colors
 /// (0-7 normal, 8-15 bright).
 @immutable
 class TerminalTheme {
@@ -28,12 +28,12 @@ class TerminalTheme {
   final int selection;
   final List<int> ansi;
 
-  /// The theme's colours for Flutter widgets (the card over the terminal, a swatch): the native view takes the ints.
+  /// The theme's colors for Flutter widgets (the card over the terminal, a swatch): the native view takes the ints.
   Color get backgroundColor => Color(0xFF000000 | background);
   Color get foregroundColor => Color(0xFF000000 | foreground);
   Color ansiColor(int i) => Color(0xFF000000 | ansi[i]);
 
-  /// The native view's form: colours as 0xRRGGBB.
+  /// The native view's form: colors as 0xRRGGBB.
   Map<String, Object> toChannel() => {
     'background': background,
     'foreground': foreground,

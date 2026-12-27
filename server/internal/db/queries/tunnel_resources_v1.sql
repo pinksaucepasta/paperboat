@@ -12,7 +12,7 @@ WHERE tunnel_id = sqlc.arg(tunnel_id)
 SELECT id, account_id, name, desired_state, access_mode, generation,
        stable_endpoint_id, stable_endpoint, created_by_host_id,
        created_by_actor_id, expires_at, summary_code,
-       summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
+       summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan
 FROM tunnels
 WHERE id = sqlc.arg(tunnel_id) AND account_id = sqlc.arg(account_id)
 FOR UPDATE;
@@ -224,7 +224,7 @@ WHERE id = sqlc.arg(tunnel_id)
 RETURNING id, account_id, name, desired_state, access_mode, generation,
           stable_endpoint_id, stable_endpoint, created_by_host_id,
           created_by_actor_id, expires_at, summary_code,
-          summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region;
+          summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan;
 
 -- name: ListTunnelDomainsV1 :many
 SELECT tunnel_domains.*

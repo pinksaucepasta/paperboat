@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/clientupdate"
+	"github.com/pinksaucepasta/paperboat/shared/clientreport"
 )
 
 type ClientUpdatePolicyAPI interface {
@@ -129,7 +130,7 @@ func clientUpdatePolicyEscape(r *http.Request) bool {
 	if !strings.HasPrefix(p, "/v1/") || r.Method == http.MethodDelete || r.Method == http.MethodOptions {
 		return true
 	}
-	for _, prefix := range []string{"/v1/auth/", "/v1/operator/", "/v1/admin/", "/v1/releases/", "/v1/updates/", "/v1/diagnostic-upload-intents", "/v1/support/", "/v1/runtime/", "/v1/edge/", "/v1/helper-"} {
+	for _, prefix := range []string{"/v1/auth/", "/v1/operator/", "/v1/admin/", "/v1/releases/", "/v1/updates/", "/v1/diagnostic-upload-intents", clientreport.Path, "/v1/support/", "/v1/runtime/", "/v1/edge/", "/v1/helper-"} {
 		if strings.HasPrefix(p, prefix) {
 			return true
 		}

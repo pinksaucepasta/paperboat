@@ -5,15 +5,13 @@ plaintext-storage consent, machine eligibility, scoped repository access, writer
 conflict actions, and status revisions. The assigned `pb` config worker alone reads or
 mutates managed home paths and Git worktrees.
 
-## Rollout and compatibility
+## Eligibility
 
-- `disabled`: no helper config runtime or repository access.
-- `read_only`: current eligible machines may restore, poll, report, and preserve
-  conflicts. Writer lease acquisition returns `config_writes_disabled`.
-- `leased_writes`: current eligible helpers may acquire fenced writer leases.
+Every server has config sync; there is no setting that turns it off or stops its writes.
+
 - Every machine requires the current plaintext-storage warning
   consent before credentials, repository access, or synchronization can proceed.
-- Missing or unknown runtime mode, policy format, policy revision, machine generation,
+- Missing or unknown policy format, policy revision, machine generation,
   assignment, warning revision, or mandatory exclusions fails disabled.
 
 ## Repository and assignment
@@ -95,6 +93,47 @@ JSON path keys preserve repository slashes and dots, for example
 escaped as in any JSON string, for example `"local_path": "%APPDATA%\\MyApp\\settings.json"`.
 The user files have one HuJSON reader; assignment and runtime HTTP bodies are plain JSON.
 
+## GitHub accounts connected with an access token
+
+A server without a GitHub app or sign-in client (feature `github_token` instead of `github`) connects a GitHub account
+with a fine-grained personal access token its owner makes on GitHub and gives the console once
+(`POST /v1/github/accounts`, browser session only). Classic tokens are refused: they reach the whole account. The token is
+stored encrypted, never answered to a browser, and never renewed: once it expires or is deleted the account says
+`reconnect_required`.
+
+GitHub narrows only an app's tokens. So on such a server, and only there:
+
+- The machine gets that access token itself from `POST /v1/config/repository-access`, also for reading. Everything that
+  guards the app path still holds: the owner's own assigned machine, current consent and warning revision, a repository
+  the owner connected through that account. The token reaches every repository the owner chose for it, which is why the
+  dialog says to choose only the ones to sync.
+- `read-access` below asks for neither assignment nor consent, so it never answers with that token. It returns the shared
+  config file the server read (`shared_config`), with an empty username and password.
+- PB forgetting its copy (disconnect, unassign, consent removal) does not end the token. The owner deletes it on GitHub.
+
+With an app nothing of this applies: a machine only ever gets a token narrowed to one repository, and never the full
+one. An account connected with the other kind, before the app was added or removed, says `reconnect_required`
+and `sign_in_changed`; a team's repository says by `access_token` which kind it has. Connecting the same account or repository
+again replaces the stored credential, and repositories, assignments, consent and files stay. People and team owners and admins
+hear of the change in the bell and by mail.
+The app is the one in the server's settings, else, on a server with its own accounts, the one an admin made in the panel
+(`/v1/admin/settings/github`); every request asks which one it is.
+
+A team on such a server connects a repository with an access token made for only that one
+(`POST /v1/teams/{team_id}/config-repositories`, owners and admins, browser session only). It is stored encrypted with the
+team's connection, not with anybody's account. Members' machines get this token itself, so PB takes it only when:
+
+- the private repositories it reaches (`GET /user/repos`) are exactly one;
+- it cannot change that one. GitHub names no permissions of a token, so PB asks for two changes that cannot succeed: a
+  branch at a commit that does not exist (Contents) and an empty deploy key (Administration). A token without the
+  permission gets a 403 that says so. An answer about the request itself means it may write; any other proves nothing,
+  and the token is not taken.
+
+What a token reaches is asked again each time it is used; whether it may write only when it is connected. A second private
+repository, a deleted or an expired token ends the connection until an owner or admin pastes a new token. Rule, membership,
+SSO, consent and removal are the app path's, and `read-access` answers `shared_config` here too. On GitHub the token belongs
+to the person who made it, and ends when they lose access to the repository there.
+
 ## Writer lease
 
 One repository has at most one current writer. A lease binds repository, assignment,
@@ -147,7 +186,7 @@ Canonical states are `disabled`, `consent_required`, `restoring`, `watching`, `p
 `error`.
 
 Stable recovery errors include `assignment_required`, `consent_required`,
-`warning_revision_stale`, `credential_expired`, `config_writes_disabled`, `lease_busy`,
+`warning_revision_stale`, `credential_expired`, `lease_busy`,
 `lease_lost`, `remote_revision_changed`, `config_conflict`,
 `repository_unavailable`, `flush_timeout`, and `sync_uncertain`.
 
@@ -166,7 +205,8 @@ repository version again after issuance, and grants only `repository_contents_re
 It does not authorize machine filesystem access, publish, or bypass mapped-root consent.
 The response is never cached; client access expires within five minutes (provider
 credential expiration remains provider-authoritative). GitHub returns its scoped read
-token for the registered HTTPS endpoint; custom Git returns no provider secrets.
+token for the registered HTTPS endpoint, or `shared_config` for an account connected with an access token; custom Git
+returns no provider secrets.
 The browser proxy must not expose this native credential endpoint.
 
 Native CLI conflict comparison uses the exact current assignment/version, path, conflict

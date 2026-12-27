@@ -11,7 +11,7 @@ The connection is set up before the first sample and is not part of any round-tr
 at most 1m). Exit status is 1 when every sample is lost. An offline machine is an error, not a
 lost sample. A reachable transport does not mean the service on the machine is ready.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb ping <machine> [flags]
@@ -32,15 +32,6 @@ pb ping <machine> [flags]
   -h, --help               help for ping
       --json               print JSON
       --timeout duration   timeout for each sample, the first one including connection setup (default 10s)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

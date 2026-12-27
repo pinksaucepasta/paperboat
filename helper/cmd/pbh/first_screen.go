@@ -20,7 +20,11 @@ func firstScreen(ctx context.Context, dir string, c containers.ServerConfig, dat
 	// The server serves by now: a link that cannot be made is a line to run, not a failed install.
 	if err := containers.AdminLink(ctx, dir, "", false, &made, &refusal); err != nil {
 		screenLine(out, "Admin panel", link(out, "https://"+c.AdminHost()))
-		screenLine(out, "", fmt.Sprintf("The one-time link failed (%s). Run: pbh admin link", strings.TrimSpace(refusal.String()+" "+err.Error())))
+		why := strings.TrimSpace(refusal.String())
+		if why == "" || debug {
+			why = strings.TrimSpace(why + " " + err.Error())
+		}
+		screenLine(out, "", fmt.Sprintf("The one-time link failed (%s). Run: pbh admin link", why))
 	} else {
 		first, _, _ := strings.Cut(made.String(), "\n")
 		screenLine(out, "Admin panel", link(out, first))

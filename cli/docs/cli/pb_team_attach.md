@@ -6,10 +6,10 @@ Attach or detach an explicitly selected personal resource
 
 Attach one of your personal tunnels to the team so team grants can refer to it,
 or detach it with --active=false. Only tunnels can be attached.
-The change applies to the team as it is now. A script that must not act on a team it has not
-seen can pass --generation with the number from pb team get: any other generation is refused.
+Pass --generation with the number from pb team get to refuse the change if the team has
+changed since.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb team attach <team> tunnel <resource> [flags]
@@ -29,15 +29,6 @@ pb team attach <team> tunnel <resource> [flags]
       --generation uint   refuse the change unless this is the team's current generation (default: the current one)
   -h, --help              help for attach
       --json              print canonical JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

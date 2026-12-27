@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
 type scriptedTransport struct {
@@ -156,5 +158,49 @@ func TestUploaderWakesWhenTheControlPlaneIsReachableAgain(t *testing.T) {
 			t.Fatalf("%d event(s) still queued; the wake did not end the hour-long wait", queue.Len())
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// The recordings lists show a stopped recording as recording until its report is up: a start or stop does not wait out
+// the spacing, every other event does, and a server that answers with a failure is asked no sooner for a recording.
+func TestUploaderSendsARecordingChangeWithoutTheSpacing(t *testing.T) {
+	for name, test := range map[string]struct {
+		status, calls int
+		kinds         []string
+	}{
+		"another event":                    {http.StatusOK, 1, []string{KindSSHStarted}},
+		"a deleted recording":              {http.StatusOK, 1, []string{recording.KindDeleted}},
+		"a started recording":              {http.StatusOK, 2, []string{recording.KindStarted}},
+		"a stopped one during the spacing": {http.StatusOK, 2, []string{KindSSHStarted, recording.KindStopped}},
+		"a failing server":                 {http.StatusServiceUnavailable, 1, []string{recording.KindStopped}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			uploader, queue, transport := reconnectUploader(t, 0, test.status)
+			go uploader.Run(t.Context())
+			within := func(calls int, limit time.Duration) bool {
+				for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+					if int(transport.calls.Load()) >= calls {
+						return true
+					}
+				}
+				return false
+			}
+			if !within(1, 10*time.Second) {
+				t.Fatal("the first event did not go up")
+			}
+			for _, kind := range test.kinds {
+				time.Sleep(100 * time.Millisecond) // the spacing has begun
+				if err := queue.Record(Event{Kind: kind}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if test.calls == 2 && !within(2, 10*time.Second) {
+				t.Fatal("the recording's report waited out the spacing")
+			}
+			if test.calls == 1 && within(2, 2*time.Second) {
+				t.Fatal("the upload did not keep its spacing")
+			}
+		})
 	}
 }
