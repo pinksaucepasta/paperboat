@@ -189,9 +189,9 @@ try {
     await seen(panel.getByText("ssh user@192.168.1.20.homelab.ssh.example.test")),
     "and shows ssh by a device’s own IP",
   )
-  await panel.getByPlaceholder("Search, or type an IP to add it").fill("192.168.2.9")
+  await panel.getByPlaceholder("Search name or IP").fill("192.168.2.9")
   log(await seen(panel.getByText("No devices match")), "an IP outside the range is not offered")
-  await panel.getByPlaceholder("Search, or type an IP to add it").fill("192.168.1.90")
+  await panel.getByPlaceholder("Search name or IP").fill("192.168.1.90")
   await button(panel, "Add device").click()
   log(await seen(button(panel, "Copy 127.100.128.90")), "a host in the range gets an address and opens")
   log(await seen(panel.getByText("ssh user@192.168.1.90.homelab.ssh.example.test")), "with its own ssh name")

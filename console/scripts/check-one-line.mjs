@@ -336,18 +336,27 @@ async function network(context, page, view) {
     created_at: "2026-01-01T00:00:00Z",
   }
   const device = { ip: "192.168.31.30", name: "nas", address: "127.100.128.7", ports: "22", ports_checking: false }
+  const apple = { ...device, ip: "192.168.31.40", name: "apple", address: "127.100.128.8", service_id: "svc_apple" }
+  const missed = {
+    ...device,
+    ip: "192.168.31.50",
+    name: "printer",
+    address: "127.100.128.9",
+    last_seen: service.created_at,
+  }
+  const published = { ...service, id: "svc_apple", name: "apple", kind: "host", target: apple.ip, ports: "22" }
   await context.route(/\/api\/v1\/services\?/, (route) =>
     json(route, "services", "get", {
-      items: [service],
-      total: 1,
-      pagination: { limit: 50, offset: 0, total: 1, next_offset: null },
+      items: [service, published],
+      total: 2,
+      pagination: { limit: 50, offset: 0, total: 2, next_offset: null },
     }),
   )
   await context.route(/\/api\/v1\/services\/svc_office\/hosts/, (route) =>
     json(route, "services/svc_office/hosts", "get", {
-      items: [device],
-      total: 1,
-      pagination: { limit: 50, offset: 0, total: 1, next_offset: null },
+      items: [device, apple, missed],
+      total: 3,
+      pagination: { limit: 50, offset: 0, total: 3, next_offset: null },
     }),
   )
   await page.goto(`${origin}/?tab=services`, { timeout: 90_000 })
@@ -357,6 +366,14 @@ async function network(context, page, view) {
   const said = await panel.innerText()
   pass(`${view}: the network's example is its first device's own IP`, /ssh user@192\.168\.31\.30\./.test(said), said)
   await shot(page, `network-panel-${view}`)
+  pass(
+    `${view}: a device a scan missed says when it was last seen, on one line`,
+    await oneLine(panel.getByText("Last seen")),
+  )
+  await panel.getByRole("button", { name: /192\.168\.31\.40/ }).click()
+  await panel.getByRole("heading", { name: "apple", exact: true }).waitFor()
+  pass(`${view}: a published device opens as its own service`, true)
+  await panel.getByRole("button", { name: "office", exact: true }).click()
   await panel.getByRole("button", { name: /192\.168\.31\.30/ }).click()
   await panel.getByRole("heading", { name: "SSH", exact: true }).waitFor()
   const commands = (await panel.locator("code").allInnerTexts()).filter((text) => text.startsWith("ssh "))
