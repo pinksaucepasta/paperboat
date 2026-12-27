@@ -438,6 +438,7 @@ github.com/pinksaucepasta/paperboat/shared/nodemesh
 github.com/pinksaucepasta/paperboat/shared/nodemetrics
 github.com/pinksaucepasta/paperboat/shared/offlineaudit
 github.com/pinksaucepasta/paperboat/shared/operationrevocation
+github.com/pinksaucepasta/paperboat/shared/paging
 github.com/pinksaucepasta/paperboat/shared/peerconsumer
 github.com/pinksaucepasta/paperboat/shared/peeridentity
 github.com/pinksaucepasta/paperboat/shared/peernetwork
