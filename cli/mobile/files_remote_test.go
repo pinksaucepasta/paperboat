@@ -1147,3 +1147,24 @@ func TestMachineInboxFolderAndAFileInIt(t *testing.T) {
 		t.Fatalf("downloaded %q, %v", data, err)
 	}
 }
+
+// The app's "Waiting for you" stopped at 1,000: every page is read.
+func TestTeamInboxRequestsReadsPastAThousand(t *testing.T) {
+	const count = 1201
+	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		rows := []string{}
+		for i := offset; i < min(count, offset+limit); i++ {
+			rows = append(rows, strings.Replace(pendingRow, `"req_1"`, fmt.Sprintf(`"req_%d"`, i), 1)+`}`)
+		}
+		next := "null"
+		if offset+len(rows) < count {
+			next = strconv.Itoa(offset + len(rows))
+		}
+		_, _ = fmt.Fprintf(w, `{"data":{"items":[%s],"pagination":{"limit":%d,"offset":%d,"total":%d,"next_offset":%s}}}`, strings.Join(rows, ","), limit, offset, count, next)
+	})
+	if rows := call(t, c, "teamInbox.requests", `{}`)["requests"].([]any); len(rows) != count {
+		t.Fatalf("listed %d of %d requests", len(rows), count)
+	}
+}
