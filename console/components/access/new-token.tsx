@@ -338,11 +338,7 @@ function PermissionList({ actions, onChange }: { actions: string[]; onChange: (a
   return (
     <div className="grid border-t border-divider lg:grid-cols-2 lg:gap-x-8">
       <Label className={`${row} lg:col-span-2`}>
-        <Checkbox
-          checked={all}
-          indeterminate={actions.length > 0 && !all}
-          onCheckedChange={(on) => onChange(on ? [...machineActions] : [])}
-        />
+        <Checkbox checked={all} onCheckedChange={(on) => onChange(on ? [...machineActions] : [])} />
         <span className="font-medium">Select all</span>
       </Label>
       {machineActions.map((action) => (

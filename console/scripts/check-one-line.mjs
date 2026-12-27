@@ -160,6 +160,8 @@ async function tokens(page, view) {
   pass(`${view}: without a machine action there is no Machines row`, (await machines(page).count()) === 0)
   await page.getByRole("checkbox", { name: "Terminal", exact: true }).click()
   pass(`${view}: with one it reads All machines`, (await machines(page).innerText()).trim() === "All machines")
+  const every = page.getByRole("checkbox", { name: "Select all" })
+  pass(`${view}: with some actions ticked, Select all is not`, (await every.getAttribute("aria-checked")) === "false")
   const pick = async () => {
     await machines(page).click()
     await rows(page).first().click() // a tag
