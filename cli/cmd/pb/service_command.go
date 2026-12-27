@@ -45,12 +45,18 @@ with --ports or pb service ports add. A host also has the name <name>.<domain> f
 (https) and ssh, or <name>.<machine>.<domain> with --scope machine. In a team only admins can
 set the short name; for others the default is the name under the machine.
 
+With --on, the port is an app's on another device: a host you published on this machine, by its
+name, or a host in a subnet you published, by its address. Only that port opens, in a browser, at
+<name>.<host>.<domain>, or at <name>.<domain> with --scope top-level. It ends when the host or
+subnet it is on is unpublished.
+
 Only you can reach a new service until an access rule allows others. pb discover lists the hosts
 a machine sees.`,
-		Example: "  pb service publish homelab 3000 --name app\n  pb service publish homelab 192.168.1.20 --name nas --ports 22,80,443\n  pb service publish homelab 192.168.1.20 --name nas --scope machine\n  pb service publish homelab 192.168.1.0/24",
+		Example: "  pb service publish homelab 3000 --name app\n  pb service publish homelab 8000 --name coolify --on nas\n  pb service publish homelab 192.168.1.20 --name nas --ports 22,80,443\n  pb service publish homelab 192.168.1.20 --name nas --scope machine\n  pb service publish homelab 192.168.1.0/24",
 		Args:    commandArgs(cobra.ExactArgs(2)), RunE: runServicePublish}
 	command.Flags().String("name", "", "the service name (a DNS label)")
 	command.Flags().String("ports", "", "ports of a LAN service, such as 22,80,8000-8100,53/udp; common ports found on the host are added")
+	command.Flags().String("on", "", "for a port: the published host it is on, or the address of a host in a published subnet")
 	command.Flags().String("scope", "", "the address to show: machine (<name>.<machine>, a port's default), top-level (<name> alone, a host's default) or, for a port, all-machines; <name>.<machine> always works")
 	command.Flags().Bool("json", false, "print JSON")
 	return command
@@ -63,6 +69,7 @@ func runServicePublish(command *cobra.Command, args []string) error {
 	}
 	in := api.ServicePublish{Kind: target.kind, Port: target.port, Target: target.target}
 	in.Name, _ = command.Flags().GetString("name")
+	in.On, _ = command.Flags().GetString("on")
 	if err := publishFlags(command, target, &in); err != nil {
 		return err
 	}
@@ -75,6 +82,11 @@ func runServicePublish(command *cobra.Command, args []string) error {
 		return friendlyCommandError(err)
 	}
 	in.MachineID = machine.ID
+	if in.On != "" {
+		if err := standOn(command.Context(), client, machine, &in); err != nil {
+			return err
+		}
+	}
 	if in.Name == "" {
 		in.Name = defaultServiceName(target, neighborNames(command.Context(), client, machine.ID, target.target))
 	}
@@ -102,6 +114,34 @@ func runServicePublish(command *cobra.Command, args []string) error {
 		names = namesHereOr(command.Context(), client)
 	}
 	return printPublished(command.OutOrStdout(), published, machine.Alias, names)
+}
+
+// standOn turns in, a port on the device in.On names (a published host's name or address, or an address in a published subnet),
+// into what the server takes.
+func standOn(ctx context.Context, client *api.Client, machine api.UserMachine, in *api.ServicePublish) error {
+	services, err := client.ListServices(ctx, machine.ID)
+	if err != nil {
+		return friendlyCommandError(err)
+	}
+	named := func(s api.Service) bool {
+		name := bareMachineName(ctx, nil, in.On)
+		return s.Kind == wire.KindHost && (s.ID == in.On || strings.EqualFold(s.Target, in.On) || strings.EqualFold(s.Name, name) ||
+			slices.ContainsFunc(s.Names, func(other string) bool { return strings.EqualFold(other, name) }))
+	}
+	ip, _ := netip.ParseAddr(in.On)
+	index := slices.IndexFunc(services, named)
+	if index < 0 {
+		index = slices.IndexFunc(services, func(s api.Service) bool {
+			subnet, err := netip.ParsePrefix(s.Target)
+			return s.Kind == wire.KindSubnet && err == nil && subnet.Contains(ip)
+		})
+		in.Target = in.On
+	}
+	if index < 0 {
+		return refusalError("no published host or subnet of " + machine.Alias + " has " + in.On + "; publish it first, such as pb service publish " + machine.Alias + " 192.168.1.20 --name nas")
+	}
+	in.Kind, in.On = wire.KindHostPort, services[index].ID
+	return nil
 }
 
 // waitForPortCheck follows a published host until its port check ends, at most commandTimings.portCheckWait; the service it
@@ -144,8 +184,14 @@ func publishFlags(command *cobra.Command, target serviceTarget, in *api.ServiceP
 		if in.Name == "" {
 			return localArgumentError("a port service needs --name: the name is what <name>.<machine>.<domain> opens, for example --name app")
 		}
+		if in.On != "" && serverScope == wire.ScopeAllMachines {
+			return localArgumentError("--scope all-machines is for a port of the machines themselves; with --on use machine or top-level")
+		}
 		in.Scope = serverScope // empty: the one it has, a new one is under its machine
 		return nil
+	}
+	if in.On != "" {
+		return localArgumentError("--on is for a port: pb service publish <machine> <port> --name <name> --on <host>")
 	}
 	switch {
 	case serverScope == wire.ScopeAllMachines:
@@ -187,7 +233,7 @@ func printPublished(w io.Writer, s api.Service, alias string, names sshnames.End
 	switch {
 	case s.Kind == wire.KindSubnet:
 		fmt.Fprintf(&out, "%s is scanning it. Hosts get an address as they are found: pb service hosts %s.%s\nssh reaches any host in it: ssh user@<address>.%s\n", alias, s.Name, alias, names.ShownHost(strings.TrimPrefix(s.FQDN, s.Name+".")))
-	case s.Kind == wire.KindPort:
+	case browserOnly(s):
 		fmt.Fprintf(&out, "Open https://%s\n", s.FQDN)
 	default:
 		fmt.Fprintf(&out, "Address: %s (works in every app on this computer)\n", s.Address)
@@ -221,8 +267,14 @@ func serviceTargetText(s api.Service) string {
 	if s.Kind == wire.KindPort {
 		return "port " + strconv.Itoa(s.Port)
 	}
+	if s.Kind == wire.KindHostPort {
+		return "port " + strconv.Itoa(s.Port) + " of " + s.Target
+	}
 	return s.Target + " (" + servicePortsText(s) + ")"
 }
+
+// browserOnly reports a service that is one port with a name for browsers: it has no address of its own.
+func browserOnly(s api.Service) bool { return s.Kind == wire.KindPort || s.Kind == wire.KindHostPort }
 
 // servicePortsText says a LAN service's ports, or that it has none yet (or is still being checked).
 func servicePortsText(s api.Service) string {
@@ -360,6 +412,8 @@ func printServices(w io.Writer, services []api.Service) error {
 			if s.Scope == wire.ScopeAllMachines {
 				target = "every machine"
 			}
+		case s.Kind == wire.KindHostPort:
+			address, ports = "https://"+s.FQDN, strconv.Itoa(s.Port)
 		case s.Kind == wire.KindSubnet:
 			address, ports = strconv.Itoa(s.HostCount)+" hosts", "any"
 		}

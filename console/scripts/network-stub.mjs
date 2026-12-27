@@ -195,6 +195,12 @@ export async function startNetworkStub() {
       workspace_root: "/home/ana",
       enrolled_at: yesterday,
     })
+  /** Every name a service works under, the one shown first (shared/machineservices ServiceNames). */
+  const namesOf = (s) => {
+    const device = s.on?.kind === "host" && state.services.find((n) => n.id === s.on.id)
+    const parents = device ? namesOf(device) : [state.alias]
+    return [...(s.scope === "top_level" ? [s.name] : []), ...parents.map((parent) => `${s.name}.${parent}`)]
+  }
   /** A service as the API returns it: named by its machine now, without the workspace the stub files it under. */
   const listed = ({ checking, ...s }) => {
     const alias = s.machine_id && state.alias
@@ -204,7 +210,11 @@ export async function startNetworkStub() {
       ...s,
       ...(alias && { machine_alias: alias }),
       ports_checking: Boolean(checking && checking > Date.now()),
-      fqdn: [s.name, ...(s.scope === "top_level" ? [] : [alias || "*"]), domain].join("."),
+      ...(alias && { names: namesOf(s) }),
+      fqdn: `${alias ? namesOf(s)[0] : `${s.name}.*`}.${domain}`,
+      ...(state.services.some((n) => n.on?.id === s.id) && {
+        app_count: state.services.filter((n) => n.on?.id === s.id).length,
+      }),
       ...(s.kind === "subnet" && { host_count: state.hosts.length }),
     }
   }
@@ -451,9 +461,10 @@ export async function startNetworkStub() {
         n.workspace === workspace &&
         n.scope === (body.scope ?? "machine") &&
         n.name === body.name &&
+        n.on?.id === body.on &&
         n.machine_id === body.machine_id
       const found = state.services.find(same)
-      if (found && (found.kind !== body.kind || found.target !== body.target))
+      if (found && (found.kind !== body.kind || (!body.on && found.target !== body.target)))
         return refuse(
           response,
           409,
@@ -467,7 +478,13 @@ export async function startNetworkStub() {
           scope: body.scope ?? "machine",
           created_at: iso(),
         })
-      Object.assign(made, { machine_id: body.machine_id, port: body.port, target: body.target })
+      const on = state.services.find((n) => n.id === body.on)
+      Object.assign(made, {
+        machine_id: body.machine_id,
+        port: body.port,
+        target: body.target ?? on?.target,
+        ...(on && { on: { id: on.id, name: on.name, kind: on.kind } }),
+      })
       if (body.kind === "host")
         Object.assign(made, {
           ports: body.ports ?? "",
@@ -511,7 +528,7 @@ export async function startNetworkStub() {
       return ok(response, listed(one))
     }
     if (method === "DELETE" && one) {
-      state.services = state.services.filter((n) => n !== one)
+      state.services = state.services.filter((n) => n !== one && n.on?.id !== one.id)
       response.writeHead(204)
       return response.end()
     }

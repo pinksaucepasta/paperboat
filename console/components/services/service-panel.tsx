@@ -17,6 +17,7 @@ import {
   hostName,
   policyTarget,
   readableName,
+  runsOn,
   subnetHostPageSize,
   subnetHostsQuery,
   wakeService,
@@ -35,7 +36,7 @@ import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/status-dot"
 import { PanelSection } from "@/components/panel-section"
 import type { PublishDraft } from "@/components/services/publish-dialog"
-import { typeLabels } from "@/components/services/service-types"
+import { serviceType, typeLabels } from "@/components/services/service-types"
 import { ListSkeleton } from "@/components/skeletons"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
@@ -90,7 +91,9 @@ export function ServicePanel({
         )}
         <SheetTitle className="text-base">{host ? host.name || host.ip : service.name}</SheetTitle>
         <p className="text-sm text-muted-foreground">
-          {host ? `Device · ${host.ip} near ${alias}` : `${typeLabels[service.kind]} · ${describe(service)}`}
+          {host
+            ? `Device · ${host.ip} near ${alias}`
+            : `${typeLabels[serviceType(service.kind)]} · ${describe(service)}`}
         </p>
         {offline && (
           <p className="mt-1 flex items-center gap-2 text-sm">
@@ -133,6 +136,8 @@ export function ServicePanel({
             <Ports service={service} />
             <Wake service={service} offline={offline} />
           </>
+        ) : service.kind === "host_port" ? (
+          <Address url={browserUrl(service)} others={others} />
         ) : (
           <>
             <Address
@@ -155,6 +160,7 @@ export function ServicePanel({
 function describe(service: Service): string {
   if (service.scope === "all_machines") return `Port ${service.port} on every machine`
   if (service.kind === "port") return `Port ${service.port} on ${service.machine_alias}`
+  if (service.kind === "host_port") return `Port ${service.port} on ${runsOn(service)} near ${service.machine_alias}`
   return `${service.target} near ${service.machine_alias}`
 }
 

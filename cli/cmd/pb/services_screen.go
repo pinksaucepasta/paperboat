@@ -65,7 +65,7 @@ func actionHomeServices(command *cobra.Command) error {
 }
 
 func serviceAddress(s api.Service) string {
-	if s.Kind == wire.KindPort {
+	if browserOnly(s) {
 		return "https://" + s.FQDN
 	}
 	return s.Address
@@ -76,7 +76,7 @@ func serviceItems(services []api.Service) []selector.Item {
 	for _, s := range services {
 		name, about := serviceName(s), facts(serviceAddress(s), servicePortsText(s))
 		switch s.Kind {
-		case wire.KindPort:
+		case wire.KindPort, wire.KindHostPort:
 			about = serviceAddress(s)
 		case wire.KindSubnet:
 			about = facts(s.Target, countOf(s.HostCount, "host"))
@@ -114,7 +114,7 @@ func addressItems(address, ports string) []selector.Item {
 func serviceMenuItems(s api.Service) []selector.Item {
 	var items []selector.Item
 	switch s.Kind {
-	case wire.KindPort:
+	case wire.KindPort, wire.KindHostPort:
 		items = []selector.Item{{ID: "copy:" + serviceAddress(s), Title: "Copy address"}, {ID: "open:" + serviceAddress(s), Title: "Open in browser"}}
 	case wire.KindSubnet:
 		items = []selector.Item{{ID: "hosts", Title: "Hosts", Description: "Found on it, each with its own address"}}
@@ -125,6 +125,7 @@ func serviceMenuItems(s api.Service) []selector.Item {
 		return items
 	}
 	if s.Kind == wire.KindHost {
+		items = append(items, selector.Item{ID: namePortRow, Title: "Name a port", Description: "An app on it gets its own address"})
 		if s.MAC != "" {
 			items = append(items, selector.Item{ID: "wake", Title: "Wake", Description: "Send Wake-on-LAN from " + s.MachineAlias})
 		}
@@ -175,6 +176,18 @@ func runServiceAction(command *cobra.Command, client *api.Client, s api.Service,
 		return s, false, actionSubnetHosts(command, client, s)
 	case "wake":
 		return s, false, runHomeResult(command, []string{"wake", s.ID})
+	case namePortRow:
+		port, err := askText(command, "Port of the app on "+s.Name, "", "", func(value string) error {
+			if portTypedRows(value) == nil {
+				return errors.New("type a port from 1 to 65535")
+			}
+			return nil
+		})
+		if err != nil {
+			return s, false, err
+		}
+		number, _ := strconv.Atoi(strings.TrimSpace(port))
+		return s, false, namePort(command, client, api.UserMachine{ID: s.MachineID, Alias: serviceName(s)}, number, s.ID)
 	case "ports":
 		ports, err := askText(command, "Ports to add, such as 5000, 8000-8100 or 53/udp", "", "", func(value string) error { _, err := canonicalPorts(value); return err })
 		if err != nil {
@@ -188,12 +201,20 @@ func runServiceAction(command *cobra.Command, client *api.Client, s api.Service,
 		}
 		return changedService(command, s, []string{"service", "rename", s.ID, name})
 	case "unpublish":
-		if err := confirmHomeAction(command, "Unpublish "+serviceName(s)+"?", "Its address stops working for everyone at once."); err != nil {
+		if err := confirmHomeAction(command, "Unpublish "+serviceName(s)+"?", unpublishNote(s)); err != nil {
 			return s, false, err
 		}
 		return s, true, runHomeResult(command, []string{"service", "unpublish", s.ID})
 	}
 	return s, false, errors.New("unknown service action")
+}
+
+func unpublishNote(s api.Service) string {
+	note := "Its address stops working for everyone at once."
+	if s.AppCount > 0 {
+		note += " So does " + countOf(s.AppCount, "app") + " on it."
+	}
+	return note
 }
 
 // changedService runs a command that answers with the service as it is now.
@@ -323,7 +344,7 @@ func actionPublish(command *cobra.Command, machine *api.UserMachine) error {
 		return err
 	}
 	if target.kind == wire.KindPort {
-		return namePort(command, client, *machine, target.port)
+		return namePort(command, client, *machine, target.port, "")
 	}
 	var host api.Neighbor
 	found := scan.found.get().Items

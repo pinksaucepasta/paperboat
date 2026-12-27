@@ -137,7 +137,7 @@ class PublishedService {
   final String id;
   final String name;
 
-  /// `port` (an app), `host` (a device), `subnet` (a network) or `exit` (the machine as an exit node).
+  /// `port` (an app), `host_port` (an app on another device), `host` (a device), `subnet` (a network) or `exit` (the machine as an exit node).
   final String kind;
 
   /// Its name under the domain shown, `<service>.<machine>.<domain>`.
@@ -175,7 +175,7 @@ class PublishedService {
 
   /// The console's Type (service-types.tsx).
   String get type => switch (kind) {
-    'port' => 'App',
+    'port' || 'host_port' => 'App',
     'host' => 'Device',
     'subnet' => 'Network',
     _ => 'Exit node',
@@ -186,7 +186,7 @@ class PublishedService {
   /// Its name opens in a browser: an app or a device, not one of a network's (their names are for ssh).
   bool get opensInBrowser =>
       id.isNotEmpty &&
-      (kind == 'port' || kind == 'host') &&
+      (kind == 'port' || kind == 'host_port' || kind == 'host') &&
       !everyMachine &&
       host.isNotEmpty;
 }

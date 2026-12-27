@@ -238,11 +238,35 @@ func TestAHostWithoutAMachineInItsName(t *testing.T) {
 	}
 }
 
+// --on names a published host by any of its names or its address, or an address in a published subnet.
+func TestAnAppOnAnotherDevice(t *testing.T) {
+	const subnet = `{"id":"svc_2","machine_id":"m_1","machine_alias":"homelab","name":"lan","names":["lan.homelab"],"kind":"subnet","scope":"machine","target":"10.1.0.0/24"}`
+	for on, want := range map[string][2]any{"nas": {"svc_1", nil}, "nas.homelab": {"svc_1", nil}, "192.168.1.20": {"svc_1", nil}, "10.1.0.7": {"svc_2", "10.1.0.7"}} {
+		fake, url := newServiceFake(t)
+		fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`,`+subnet+`]}}`)
+		fake.on("POST /v1/services", 200, `{"data":{"id":"svc_3","machine_id":"m_1","machine_alias":"homelab","name":"coolify","names":["coolify.nas","coolify.nas.homelab"],"fqdn":"coolify.nas.example.test","kind":"host_port","scope":"machine","target":"192.168.1.20","port":8000,"created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z"}}`)
+		code, out, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "8000", "--name", "coolify", "--on", on)
+		if code != 0 || !strings.Contains(out, "Published port 8000 of 192.168.1.20: coolify.nas.") || !strings.Contains(out, "Open https://coolify.nas.example.test") {
+			t.Errorf("--on %s: code=%d out=%s err=%s", on, code, out, errOut)
+		}
+		if sent := fake.sent("POST /v1/services"); len(sent) != 1 || sent[0]["kind"] != "host_port" || sent[0]["on"] != want[0] || sent[0]["target"] != want[1] || sent[0]["port"] != float64(8000) || sent[0]["scope"] != nil {
+			t.Errorf("--on %s sent %v", on, sent)
+		}
+	}
+	fake, url := newServiceFake(t)
+	fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`,`+subnet+`]}}`)
+	if code, _, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "8000", "--name", "coolify", "--on", "10.2.0.7"); code == 0 || !strings.Contains(errOut, "publish it first") {
+		t.Errorf("a device nothing publishes: code=%d err=%s", code, errOut)
+	}
+}
+
 func TestServicePublishRefusesBadInputBeforeCallingTheServer(t *testing.T) {
 	_, url := newServiceFake(t) // any request fails the test: no route is queued but the machine list
 	for name, args := range map[string][]string{
 		"port needs a name":           {"service", "publish", "homelab", "3000"},
 		"ports on a port":             {"service", "publish", "homelab", "3000", "--name", "app", "--ports", "80"},
+		"on a device for a host":      {"service", "publish", "homelab", "192.168.1.20", "--on", "nas"},
+		"every machine on a device":   {"service", "publish", "homelab", "3000", "--name", "app", "--on", "nas", "--scope", "all-machines"},
 		"every machine for a host":    {"service", "publish", "homelab", "192.168.1.20", "--scope", "all-machines"},
 		"a short name for a subnet":   {"service", "publish", "homelab", "192.168.1.0/24", "--scope", "top-level"},
 		"unknown scope":               {"service", "publish", "homelab", "3000", "--name", "a", "--scope", "world"},

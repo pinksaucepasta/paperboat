@@ -84,6 +84,28 @@ func TestResolveTakesPublishedNamesAndNeverABareAddress(t *testing.T) {
 	}
 }
 
+// A published host is also reached by its Paperboat address under its own machine's name, never under another's.
+func TestResolveTakesAPaperboatAddressUnderItsMachine(t *testing.T) {
+	services := []api.MachineServicesMachine{
+		{MachineID: "m_1", Alias: "Home", LANServices: []api.LANService{
+			{ID: "svc_nas", Kind: "host", Target: "nas.lan.example.test", Address: "127.100.128.5"},
+			{ID: "svc_lan", Kind: "subnet", Target: "192.168.1.0/24", Hosts: []api.SubnetHost{{IP: "192.168.1.50", Address: "127.100.128.6"}}}}},
+		{MachineID: "m_2", Alias: "twin", LANServices: []api.LANService{{ID: "svc_tv", Kind: "host", Target: "192.168.1.7", Address: "127.100.128.7"}}},
+	}
+	r := NewRouter(nil)
+	r.SetServices(FromSnapshot(services, map[string]string{"home": "m_1"}, nil, "example.test"))
+	for host, want := range map[string]Target{
+		"127.100.128.5.home.example.test": {KindLANService, "m_1", "svc_nas", "nas.lan.example.test:22"},
+		"127.100.128.6.HOME.example.test": {KindLANService, "m_1", "svc_lan", "192.168.1.50:22"},
+		"127.100.128.7.home.example.test": {}, "127.100.128.9.home.example.test": {}, "127.100.128.7.twin.example.test": {}, "127.100.128.5.example.test": {}, "127.100.128.5": {},
+	} {
+		got, err := r.Resolve(host, 22)
+		if got != want || (err == nil) != (want != Target{}) || err != nil && !errors.Is(err, ErrNotRouted) {
+			t.Errorf("%s = %+v, %v; want %+v", host, got, err, want)
+		}
+	}
+}
+
 // The snapshot leaves out what an offline machine publishes and what a rule blocks; their names say so.
 func TestResolveSaysOfflineAndBlocked(t *testing.T) {
 	r := testRouter()
@@ -328,8 +350,19 @@ func TestNamesNeverTakeAMachinesName(t *testing.T) {
 	if other := Names(services, owner, shared, "team-b"); !slices.Equal(other["svc_nas"], []string{"nas.home"}) {
 		t.Errorf("names = %v in a workspace that has none of them", other)
 	}
+	services[0].LANServices = append(services[0].LANServices, api.LANService{ID: "svc_web", Name: "web", Kind: "host_port", Names: []string{"web", "web.nas", "web.nas.home"}, Target: "192.168.1.5", Port: 8000, Workspaces: []string{"team-a"}})
+	names = Names(services, owner, shared, "team-a")
+	if !slices.Equal(names["svc_web"], []string{"web", "web.nas", "web.nas.home"}) {
+		t.Errorf("an app on a device is named %q", names["svc_web"])
+	}
 	router := NewRouter(nil)
 	router.SetServices(FromSnapshot(services, owner, names, "example.test"))
+	if target, _, _, err := router.service("svc_web", 8000); err != nil || target.Address != "192.168.1.5:8000" || target.ServiceID != "svc_web" {
+		t.Errorf("an app on a device: %+v %v", target, err)
+	}
+	if target, _, _, err := router.service("svc_web", 22); err == nil {
+		t.Errorf("an app on a device opens another port: %+v", target)
+	}
 	if got := router.Short(); len(got) != 1 || got[0] != "nas" {
 		t.Errorf("Short() = %v", got)
 	}
@@ -338,7 +371,7 @@ func TestNamesNeverTakeAMachinesName(t *testing.T) {
 			t.Errorf("%s: %+v %v", name, target, err)
 		}
 	}
-	for _, name := range []string{"box.example.test", "home.example.test", "tv.example.test", "tv.twin.example.test", "long.example.test"} {
+	for _, name := range []string{"box.example.test", "home.example.test", "tv.example.test", "tv.twin.example.test", "long.example.test", "web.example.test", "web.nas.home.example.test"} {
 		if target, err := router.Resolve(name, 22); err == nil {
 			t.Errorf("%s leads to %+v", name, target)
 		}

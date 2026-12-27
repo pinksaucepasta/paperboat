@@ -31,15 +31,19 @@ func TestBrowserNamespaceRejectsForeignNames(t *testing.T) {
 
 func TestAPortOfAHostNamedWithoutAMachine(t *testing.T) {
 	routes := map[string]BrowserRoute{
-		"tv." + testBrowserDomain:  {Address: ServiceDialKey("svc_tv"), Port: 8096, ServiceID: "svc_tv"},
-		"app." + testBrowserDomain: {Address: netip.MustParseAddr("127.100.1.2"), Port: 3000}, // an app's top-level name is one port
+		"tv." + testBrowserDomain:             {Address: ServiceDialKey("svc_tv"), Port: 8096, ServiceID: "svc_tv"},
+		"app." + testBrowserDomain:            {Address: netip.MustParseAddr("127.100.1.2"), Port: 3000},                             // an app's top-level name is one port
+		"web." + testBrowserDomain:            {Address: ServiceDialKey("svc_web"), Port: 8000, ServiceID: "svc_web", OnePort: true}, // an app on another device
+		"web.tv." + testBrowserDomain:         {Address: ServiceDialKey("svc_web"), Port: 8000, ServiceID: "svc_web", OnePort: true},
+		"web.tv.homelab." + testBrowserDomain: {Address: ServiceDialKey("svc_web"), Port: 8000, ServiceID: "svc_web", OnePort: true},
+		"*.homelab." + testBrowserDomain:      {Address: netip.MustParseAddr("127.100.1.2"), Port: 80},
 	}
-	for host, want := range map[string]int{"tv": 8096, "8000.tv": 8000, "443.tv": 443, "app": 3000} {
+	for host, want := range map[string]int{"tv": 8096, "8000.tv": 8000, "443.tv": 443, "app": 3000, "web": 8000, "web.tv": 8000, "web.tv.homelab": 8000, "x.homelab": 80} {
 		if route, ok := ResolveBrowserRoute(routes, host+"."+testBrowserDomain, testBrowserDomain); !ok || route.Port != want {
 			t.Errorf("%s: %+v %v, want port %d", host, route, ok, want)
 		}
 	}
-	for _, host := range []string{"8000.app", "x.tv", "8000.other"} {
+	for _, host := range []string{"8000.app", "x.tv", "8000.other", "8000.web", "22.web.tv", "22.web.tv.homelab", "x.tv.homelab"} {
 		if route, ok := ResolveBrowserRoute(routes, host+"."+testBrowserDomain, testBrowserDomain); ok {
 			t.Errorf("%s opens %+v", host, route)
 		}

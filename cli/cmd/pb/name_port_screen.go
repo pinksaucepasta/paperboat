@@ -55,7 +55,7 @@ func actionNamePort(command *cobra.Command, machine *api.UserMachine) error {
 	if err != nil {
 		return err
 	}
-	return namePort(command, client, *machine, port)
+	return namePort(command, client, *machine, port, "")
 }
 
 // managedMachine is machine, or the one picked of those fits allows.
@@ -121,14 +121,19 @@ func portTypedRows(value string) []selector.Item {
 	return publishTypedRows(value)
 }
 
-// namePort asks for the name and where it works, then opens the new service.
-func namePort(command *cobra.Command, client *api.Client, machine api.UserMachine, port int) error {
+// namePort asks for the name and the address to show, then opens the new service. The port is one of the machine, or of its published
+// host on (an ID), whose name machine.Alias then is.
+func namePort(command *cobra.Command, client *api.Client, machine api.UserMachine, port int, on string) error {
 	number := strconv.Itoa(port)
 	name, err := askServiceName(command, "Name for port "+number, cmp.Or(usualApps[port], "app-"+number))
 	if err != nil {
 		return err
 	}
-	args, err := chooseServiceScope(command, client, []string{"service", "publish", machine.ID, number, "--name", name}, name, machine.Alias, "machine", "top-level", "all-machines")
+	args, scopes := []string{"service", "publish", machine.ID, number, "--name", name}, []string{"machine", "top-level", "all-machines"}
+	if on != "" {
+		args, scopes = append(args, "--on", on), scopes[:2]
+	}
+	args, err = chooseServiceScope(command, client, args, name, machine.Alias, scopes...)
 	if err != nil {
 		return err
 	}
