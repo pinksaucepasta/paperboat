@@ -976,8 +976,9 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 		}
 		// An audience or policy-generation replacement cannot retain the old
 		// matcher generation while it probes the replacement. Fence the old
-		// route first, canceling its stream leases and acknowledging detach only
-		// after those leases have released.
+		// route first, canceling its stream leases. A route whose access alone
+		// changed is served under the new access by the same step; any other is
+		// acknowledged as detached after its leases have released.
 		if err := w.fenceChangedViewerPolicy(ctx, desired, selectedAssignments, refused); err != nil {
 			return err
 		}
@@ -1079,8 +1080,16 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 				observedAssignments = readyAssignments
 			}
 			// Only what changed: the server takes a prepared route as not ready, so the others would lose their visitors.
+			// One whose access alone changed is served until the new generation takes over, so it is not reported either.
 			fresh := changedCanonicalAssignments(w.canonicalAssignments, observedAssignments)
-			if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(fresh, "prepared")); err != nil {
+			served := make(map[string]control.RouteAssignment, len(w.canonicalAssignments))
+			for _, assignment := range w.canonicalAssignments {
+				served[assignment.AssignmentID] = assignment
+			}
+			prepared := slices.DeleteFunc(slices.Clone(fresh), func(next control.RouteAssignment) bool {
+				return onlyAccessChanged(served[next.AssignmentID], next)
+			})
+			if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(prepared, "prepared")); err != nil {
 				return err
 			}
 			// Server authority is committed before publication. Fence any cache
@@ -2041,9 +2050,24 @@ func canonicalRouteHash(assignments []control.RouteAssignment) [sha256.Size]byte
 	return sha256.Sum256(payload)
 }
 
+// onlyAccessChanged reports whether next is the served assignment (same carrier, revision and identity) with at most other
+// access rules: what was probed for the one holds for the other. Left out besides the two access fields is what only
+// says how far the server sees the route, and changes while it is served the same: State (staged or active; the caller has
+// dropped the ending ones), ObservedState, RouteState and RouteReason.
+func onlyAccessChanged(served, next control.RouteAssignment) bool {
+	for _, a := range []*control.RouteAssignment{&served, &next} {
+		a.AccessMode, a.ViewerPolicyGeneration = "", 0
+		a.State, a.ObservedState, a.RouteState, a.RouteReason = "", "", "", ""
+		a.DomainBindings = canonicalDomainBindings(a.DomainBindings)
+	}
+	return reflect.DeepEqual(served, next)
+}
+
 // fenceChangedViewerPolicy removes old HTTP rules before a changed audience
 // or viewer-policy generation is probed. Existing StreamLeases are canceled
 // and fully released before the old assignment is acknowledged as detached.
+// A route whose access alone changed gets its new rule in the same swap, so
+// it is never unserved and never reported as not ready.
 // Unaffected routes in the complete local snapshot remain active.
 func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, selected, refused []control.RouteAssignment) error {
 	if w == nil || len(w.canonicalAssignments) == 0 || len(selected) == 0 {
@@ -2073,9 +2097,19 @@ func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, sel
 
 	remaining := make([]control.RouteAssignment, 0, len(w.canonicalAssignments))
 	detached := make([]control.RouteAssignment, 0)
+	identities := make([]route.RouteIdentity, 0, len(fencedRoutes))
 	for _, assignment := range w.canonicalAssignments {
-		if _, fence := fencedRoutes[canonicalPolicyRouteKey(assignment)]; fence {
-			detached = append(detached, assignment)
+		key := canonicalPolicyRouteKey(assignment)
+		if _, fence := fencedRoutes[key]; fence {
+			identity := route.RouteIdentity{AccountID: assignment.AccountID, TunnelID: assignment.TunnelID, RouteID: assignment.RouteID}
+			if !slices.Contains(identities, identity) {
+				identities = append(identities, identity)
+			}
+			if replacement := selectedPolicies[key]; onlyAccessChanged(assignment, replacement) {
+				remaining = append(remaining, replacement)
+			} else {
+				detached = append(detached, assignment)
+			}
 			continue
 		}
 		remaining = append(remaining, assignment)
@@ -2100,8 +2134,14 @@ func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, sel
 	if err := w.Registry.StageGeneration(generation, rules); err != nil {
 		return err
 	}
+	// A retry after a failure below may have other rules, which the registry refuses under the same number.
+	w.canonicalPendingGeneration = generation
 	if err := w.Registry.MarkGenerationReady(generation); err != nil {
 		return err
+	}
+	// The new rule may not be selected with a decision fetched before the change.
+	if w.InvalidateIngressAuthority != nil {
+		w.InvalidateIngressAuthority()
 	}
 	admissions, err := w.pendingAdmissions(selected, remaining, desired)
 	if err != nil {
@@ -2112,16 +2152,6 @@ func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, sel
 	}
 	w.canonicalPendingAdmissions = true
 	w.canonicalPendingAdmissionsHash = canonicalRouteHash(selected)
-	identities := make([]route.RouteIdentity, 0, len(fencedRoutes))
-	seenIdentities := make(map[route.RouteIdentity]struct{}, len(fencedRoutes))
-	for _, assignment := range detached {
-		identity := route.RouteIdentity{AccountID: assignment.AccountID, TunnelID: assignment.TunnelID, RouteID: assignment.RouteID}
-		if _, exists := seenIdentities[identity]; exists {
-			continue
-		}
-		seenIdentities[identity] = struct{}{}
-		identities = append(identities, identity)
-	}
 	activateErr := w.Registry.ActivateGenerationFencedRoutes(ctx, generation, identities)
 	if w.Registry.Generation() == generation {
 		// Activation atomically removed the old matcher rules even if the caller

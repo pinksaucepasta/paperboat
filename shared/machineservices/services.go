@@ -179,6 +179,9 @@ type SubnetHost struct {
 	LastSeen *time.Time `json:"last_seen,omitempty"`
 	// PortsMore: the device has more open ports than are listed.
 	PortsMore bool `json:"ports_more,omitempty"`
+	// ServiceID is set in a subnet's host list when the device is published as a service of its own: Name and Address
+	// are that service's.
+	ServiceID string `json:"service_id,omitempty"`
 }
 
 // Neighbor is one LAN neighbour a machine found on demand (ARP/neighbour table and mDNS answers).

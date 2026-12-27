@@ -376,7 +376,9 @@ func servicesHere(services []api.Service, moved map[string]string, names sshname
 
 func subnetHostsHere(subnetID string, hosts []api.SubnetHost, moved map[string]string) []api.SubnetHost {
 	for i := range hosts {
-		hosts[i].Address = cmp.Or(moved[lanroute.HostID(subnetID, hosts[i].Address)], hosts[i].Address)
+		// A device published as a service of its own moves under that service's id.
+		id := cmp.Or(hosts[i].ServiceID, lanroute.HostID(subnetID, hosts[i].Address))
+		hosts[i].Address = cmp.Or(moved[id], hosts[i].Address)
 	}
 	return hosts
 }

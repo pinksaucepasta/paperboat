@@ -11,6 +11,7 @@ import {
   deviceExample,
   exitNodeChanged,
   foundSubnets,
+  firstInRange,
   hostName,
   listeningPorts,
   neighborName,
@@ -93,10 +94,11 @@ test("a host's ports become commands to copy and pages to open", () => {
   expect(hasPort("22,53/udp,8000-8100/udp", 53)).toBe(false)
   expect(connectLines("127.100.128.5", "8080/udp")).toEqual([])
   expect(portEntries("")).toEqual([])
-  expect([portsText("22,80", true), portsText("", true), portsText(undefined, false)]).toEqual([
+  expect([portsText("22,80", true), portsText("", true), portsText(undefined, false), portsText("22", false, true)]).toEqual([
     "22, 80, checking…",
     "checking…",
     "No ports yet",
+    "22 and more",
   ])
 })
 
@@ -227,6 +229,8 @@ test("browser and ssh names", () => {
   expect(hostName(service())).toBe("nas.home.example.test")
   expect(hostName(office)).toBe("<ip>.home.example.test")
   expect(hostName(office, "192.168.1.50")).toBe("192.168.1.50.home.example.test")
+  expect(firstInRange("192.168.31.0/24")).toBe("192.168.31.1")
+  expect(firstInRange("fd00::/64")).toBe("fd00::1")
   expect(hostName(office, "fd00::50")).toBe("fd00-0000-0000-0000-0000-0000-0000-0050.home.example.test")
   expect(policyTarget(service())).toBe("service:home/nas")
   expect(policyTarget(service({ scope: "top_level" }))).toBe("service:home/nas")

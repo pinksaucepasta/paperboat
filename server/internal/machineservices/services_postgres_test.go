@@ -887,7 +887,7 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 	now := time.Now().UTC()
 	if e = f.s.RecordDiscovery(f.ctx, f.machine, wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Items: []wire.Neighbor{
 		{IP: "10.0.0.5", Names: []string{}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now}, // its own service already
-		{IP: "10.0.0.20", Names: []string{"camera"}, Sources: []string{"arp", "mdns"}, MDNSServices: []wire.MDNSService{{Type: "_http._tcp", Port: 8081}}, LastSeen: now},
+		{IP: "10.0.0.20", MAC: "aa:bb:cc:dd:ee:20", Names: []string{"camera"}, Sources: []string{"arp", "mdns"}, MDNSServices: []wire.MDNSService{{Type: "_http._tcp", Port: 8081}}, LastSeen: now},
 		{IP: "192.168.9.9", Names: []string{}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now}, // outside the range
 	}}); e != nil {
 		t.Fatal(e)
@@ -949,7 +949,26 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 	if e != nil || page.Total != 1 || page.Items[0].IP != "10.0.0.20" {
 		t.Fatalf("list %+v %v", page, e)
 	}
-	if got := f.get(lab.ID); got.HostCount != 3 {
+	// A complete scan that misses a device moves it last, with the time it was last seen; a published device of the
+	// range is listed with its own name and address, to whom may see that service.
+	f.exec(`UPDATE paperboat.machine_lan_discoveries SET state='pending',warm=true,requested_at=now() WHERE machine_id=$1`, f.machine)
+	if requests, e = f.s.LANRequests(f.ctx, f.machine); e == nil {
+		e = f.s.RecordDiscovery(f.ctx, f.machine, wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Items: []wire.Neighbor{
+			{IP: "10.0.0.30", Names: []string{}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now}}})
+	}
+	if page, e = f.s.SubnetHosts(f.ctx, f.owner, f.personal, lab.ID, "", 10, 0); e != nil || page.Total != 4 {
+		t.Fatalf("list after the second scan %+v %v", page, e)
+	}
+	nas, found, missed := page.Items[0], page.Items[1], page.Items[3]
+	if found.IP != "10.0.0.30" || found.LastSeen != nil || nas.Name != "nas" || nas.ServiceID == "" || nas.Address != "127.100.128.1" ||
+		missed.IP != "10.0.0.20" || missed.LastSeen == nil || missed.Address != "127.100.128.2" {
+		t.Fatalf("list after the second scan %+v", page.Items)
+	}
+	var shown int
+	if e = f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.subnet_devices($1,$2,true,false,NULL) WHERE service_id<>''`, lab.ID, f.member).Scan(&shown); e != nil || shown != 0 {
+		t.Fatalf("a member who may not see the published device gets %d, %v", shown, e)
+	}
+	if got := f.get(lab.ID); got.HostCount != 4 {
 		t.Fatalf("host count %+v", got)
 	}
 	if item, ok := f.item(f.member); ok && len(item.LANServices) != 0 {

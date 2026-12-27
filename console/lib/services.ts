@@ -98,6 +98,10 @@ export const renameService = (workspace: string, id: string, name: string) => pa
 /** Moves a published device to another IP address or DNS name; its name and own address stay. */
 export const changeTarget = (workspace: string, id: string, target: string) => patchService(workspace, id, { target })
 
+/** Asks for every port of a device (ip: one found in a network) to be checked; the server does it at most every 10 minutes. */
+export const checkDevicePorts = (workspace: string, id: string, ip?: string) =>
+  apiAction(`services/${enc(id)}/check${at(workspace)}`, { method: "POST", headers: json, body: JSON.stringify({ ip }) })
+
 /** Adds or removes ports or ranges ("5498", "8000-8100", "53/udp"). */
 export const changePorts = (
   workspace: string,
@@ -360,6 +364,14 @@ export function deviceExample(range: string): string {
   if (address.includes(":")) return hostLabels(address)
   const step = Number(bits) <= 28 ? 10 : Number(bits) < 32 ? 1 : 0
   return address.replace(/\d+$/, (last) => String(Number(last) + step))
+}
+
+/** An address in a network's range to show as an example: its first ("192.168.31.0/24" → "192.168.31.1"). */
+export function firstInRange(range: string | undefined): string | undefined {
+  const [base] = (range ?? "").split("/")
+  if (!base) return undefined
+  if (base.includes(":")) return base.endsWith("::") ? `${base}1` : base
+  return base.replace(/\d+$/, (last) => String(Number(last) + 1))
 }
 
 /** The name that opens a host service, or a host of a subnet (`<ip>.<machine>.<domain>`); ssh shows it through sshName. */

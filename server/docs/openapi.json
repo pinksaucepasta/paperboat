@@ -22138,6 +22138,15 @@
           "ports_checking": {
             "type": "boolean",
             "description": "The publishing machine is checking the host's common ports; open ones join ports."
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was last seen; present only when the last complete scan of the network did not find it."
+          },
+          "service_id": {
+            "type": "string",
+            "description": "Set in a subnet's host list when the device is published as a service of its own: name and address are that service's."
           }
         },
         "required": [
@@ -25975,6 +25984,16 @@
                 "terminal",
                 "exec"
               ]
+            }
+          },
+          {
+            "name": "deleted",
+            "in": "query",
+            "required": false,
+            "description": "true lists only the deleted recordings; they are left out otherwise.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           },
           {

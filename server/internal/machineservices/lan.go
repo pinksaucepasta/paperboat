@@ -165,16 +165,14 @@ func (s *Service) RecordDiscovery(ctx context.Context, machine string, report wi
 			return e
 		}
 		defer captureServiceRollback(tx, &resultErr)
-		result, e := tx.ExecContext(ctx, `UPDATE paperboat.machine_lan_discoveries SET state=CASE WHEN $3='' THEN 'done' ELSE 'failed' END,error=$3,
- items=CASE WHEN $3='' THEN $2::jsonb ELSE '[]'::jsonb END,finished_at=now() WHERE machine_id=$1 AND state='pending' AND requested_at=$4`,
-			machine, items, report.Error, report.RequestedAt)
-		if e != nil {
-			return e
-		}
-		if n, e := result.RowsAffected(); e != nil {
-			return e
-		} else if n == 0 {
+		var warm bool
+		e = tx.QueryRowContext(ctx, `UPDATE paperboat.machine_lan_discoveries SET state=CASE WHEN $3='' THEN 'done' ELSE 'failed' END,error=$3,
+ items=CASE WHEN $3='' THEN $2::jsonb ELSE '[]'::jsonb END,finished_at=now() WHERE machine_id=$1 AND state='pending' AND requested_at=$4 RETURNING warm`,
+			machine, items, report.Error, report.RequestedAt).Scan(&warm)
+		if machineServiceRowMissing(e) {
 			return ErrNotRequested
+		} else if e != nil {
+			return e
 		}
 		if report.Error == "" {
 			if e = learnScannedMACs(ctx, tx, machine, items); e != nil {
@@ -192,6 +190,18 @@ func (s *Service) RecordDiscovery(ctx context.Context, machine string, report wi
 				return e
 			}
 			added = added || more
+		}
+		if report.Error == "" {
+			if e = learnHostMACsTx(ctx, tx, machine, items); e != nil {
+				return e
+			}
+		}
+		if report.Error == "" && warm { // only a complete scan says who is gone
+			changed, e := presenceTx(ctx, tx, machine, items, wire.Sighting{Complete: true})
+			if e != nil {
+				return e
+			}
+			added = added || changed
 		}
 		if added {
 			if e = publishSubnetHostsTx(ctx, tx, machine); e != nil {

@@ -2098,6 +2098,8 @@ type MachinePortName struct {
 	Address               *netip.Addr
 	Mac                   net.HardwareAddr
 	PortsCheckRequestedAt sql.NullTime
+	DeviceID              sql.NullString
+	NetworkID             sql.NullString
 	GoneAt                sql.NullTime
 	PortsKept             sql.NullString
 	PortsRemoved          sql.NullString
@@ -2619,6 +2621,8 @@ type Phone struct {
 	CreatedAt          time.Time
 	PushAddress        sql.NullString
 	DeviceTypeOverride sql.NullString
+	PresenceServer     sql.NullString
+	SeenAt             sql.NullTime
 }
 
 type PhoneDelivery struct {

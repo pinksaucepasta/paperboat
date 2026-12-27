@@ -62,9 +62,7 @@ func (s *Service) RecordSighting(ctx context.Context, machine string, seen wire.
 			}
 			changed = changed || added
 		}
-		if _, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_subnet_hosts h SET mac=(i->>'mac')::macaddr
-	 FROM jsonb_array_elements($2::jsonb) i, paperboat.machine_port_names n
-	 WHERE n.id=h.service_id AND n.machine_id=$1 AND h.mac IS NULL AND host(h.ip)=i->>'ip' AND coalesce(i->>'mac','')<>''`, machine, items); e != nil {
+		if e = learnHostMACsTx(ctx, tx, machine, items); e != nil {
 			return e
 		}
 		if e = learnScannedMACs(ctx, tx, machine, items); e != nil {
@@ -78,6 +76,14 @@ func (s *Service) RecordSighting(ctx context.Context, machine string, seen wire.
 		return tx.Commit()
 	})
 	return out, err
+}
+
+// learnHostMACsTx gives the found devices that have no MAC the one a scan saw at their address.
+func learnHostMACsTx(ctx context.Context, tx *sql.Tx, machine string, items []byte) error {
+	_, e := tx.ExecContext(ctx, `UPDATE paperboat.machine_subnet_hosts h SET mac=(i->>'mac')::macaddr
+	 FROM jsonb_array_elements($2::jsonb) i, paperboat.machine_port_names n
+	 WHERE n.id=h.service_id AND n.machine_id=$1 AND h.mac IS NULL AND host(h.ip)=i->>'ip' AND coalesce(i->>'mac','')<>''`, machine, items)
+	return e
 }
 
 type publishedHost struct{ id, target, mac string }
@@ -279,7 +285,8 @@ func subnetRowsTx(ctx context.Context, tx *sql.Tx, service string) (out []foundH
 
 // presenceTx keeps the found devices' names and MACs and marks who is gone or back. Only a Follow sighting may give a
 // row another MAC, and only when its own answers nowhere: else the device it was could not be followed any more.
-// A device whose MAC was never seen (added by hand, or behind a router) is never gone.
+// A device whose MAC was never seen (added by hand, or behind a router) is never gone, and a subnet the scan found
+// nothing in is not judged.
 func presenceTx(ctx context.Context, tx *sql.Tx, machine string, items []byte, seen wire.Sighting) (bool, error) {
 	const found = `WITH i AS (SELECT x->>'ip' AS ip,nullif(x->>'mac','')::macaddr AS mac,nullif(x->'names'->>0,'') AS name FROM jsonb_array_elements($2::jsonb) x) `
 	statements := []struct {
@@ -295,9 +302,9 @@ func presenceTx(ctx context.Context, tx *sql.Tx, machine string, items []byte, s
 	 WHERE n.machine_id=$1 AND n.kind='host' AND n.gone_at IS NOT NULL AND n.target=i.ip AND (n.mac IS NULL OR i.mac IS NULL OR n.mac=i.mac)`, true},
 		// last_seen is when it was last there, which also keeps a full subnet from dropping it before older ones.
 		{found + `UPDATE paperboat.machine_subnet_hosts h SET gone_at=now(),last_seen=now() FROM paperboat.machine_port_names n
-	 WHERE n.id=h.service_id AND n.machine_id=$1 AND h.gone_at IS NULL AND h.mac IS NOT NULL AND NOT EXISTS(SELECT 1 FROM i WHERE i.ip=host(h.ip) AND (i.mac IS NULL OR i.mac=h.mac))`, seen.Complete},
+	 WHERE n.id=h.service_id AND n.machine_id=$1 AND h.gone_at IS NULL AND h.mac IS NOT NULL AND EXISTS(SELECT 1 FROM i WHERE i.ip::inet<<=n.target::inet) AND NOT EXISTS(SELECT 1 FROM i WHERE i.ip=host(h.ip) AND (i.mac IS NULL OR i.mac=h.mac))`, seen.Complete},
 		{found + `UPDATE paperboat.machine_port_names n SET gone_at=now()
-	 WHERE n.machine_id=$1 AND n.kind='host' AND n.gone_at IS NULL AND n.mac IS NOT NULL AND NOT EXISTS(SELECT 1 FROM i WHERE i.ip=n.target AND (i.mac IS NULL OR i.mac=n.mac))`, seen.Complete},
+	 WHERE n.machine_id=$1 AND n.kind='host' AND n.gone_at IS NULL AND n.mac IS NOT NULL AND EXISTS(SELECT 1 FROM i) AND NOT EXISTS(SELECT 1 FROM i WHERE i.ip=n.target AND (i.mac IS NULL OR i.mac=n.mac))`, seen.Complete},
 	}
 	changed := false
 	for _, statement := range statements {
