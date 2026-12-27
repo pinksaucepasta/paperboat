@@ -9,9 +9,11 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatedomain"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
@@ -20,7 +22,7 @@ import (
 // once DNS says they are nobody else's.
 
 // machineNames are the endings of the names in workspace that lead here (local: localNames), and the first domain the server lists that this device does
-// not take from it (domainAllowed), or "". checked is the network's checker that answered, nil without an answer.
+// not take from it (proven), or "". checked is the network's checker that answered, nil without an answer.
 func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain string, local func() []string) (names sshnames.Endings, refused string, checked *sshnames.Checker) {
 	c.mu.Lock()
 	checker := c.names
@@ -38,7 +40,7 @@ func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain s
 		if item.ID == workspace {
 			var allowed []string
 			for _, other := range item.MachineDomains {
-				if other == domain || c.domainAllowed(other) {
+				if other == domain || domain != "" && c.proven(ctx, client, other) {
 					allowed = append(allowed, other)
 				} else if refused == "" {
 					refused = other
@@ -60,6 +62,34 @@ func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain s
 		}
 	}
 	return names, "", checker
+}
+
+// proven reports whether domain passed the check computers make before they answer names under it and sign for them (privatedomain):
+// public DNS and the server agree that it is a workspace's, so the server's word alone gives it no other site's names.
+func (c *Core) proven(ctx context.Context, client *api.Client, domain string) bool {
+	if clean, err := splitdns.NormalizeBrowserDomain(domain); err != nil || clean != domain {
+		return false
+	}
+	key := c.issuer + " " + domain
+	c.mu.Lock()
+	proof := c.proofs[key]
+	if proof == nil {
+		proof = &privatedomain.Proof{}
+		c.proofs[key] = proof
+	}
+	due := proof.Due(time.Now(), privatedomain.Retry)
+	c.mu.Unlock()
+	var ok bool
+	var err error
+	if due {
+		ok, err = privatedomain.Check(ctx, client.CheckPrivateName, domain)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if due && ctx.Err() == nil {
+		proof.Record(ok, err, time.Now(), privatedomain.Grace)
+	}
+	return proof.State() == privatedomain.Ready
 }
 
 // leadsHere asks the network's own DNS servers in turn, as computers ask theirs: a company's internal wiki.<domain> stays the

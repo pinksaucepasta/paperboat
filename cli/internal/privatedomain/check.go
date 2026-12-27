@@ -1,6 +1,6 @@
-//go:build linux || darwin || windows
-
-package machineguard
+// Package privatedomain proves that a domain is a workspace's private one before a computer or a phone answers names under it and
+// signs certificates for them: a server's word alone never makes another site's names ours.
+package privatedomain
 
 import (
 	"bytes"
@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -18,47 +17,40 @@ import (
 
 	"golang.org/x/net/dns/dnsmessage"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
-// publicResolvers are two independent operators asked over HTTPS at their addresses, so neither the local network's DNS nor our
-// server alone can make a domain private here. They are asked about a random name under the domain, never about a machine.
-var publicResolvers = []string{"https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"}
+// Resolvers are two independent operators asked over HTTPS at their addresses, so neither the local network's DNS nor our
+// server alone can make a domain private here. They are asked about a random name under the domain, never about a machine. Tests
+// replace them.
+var Resolvers = []string{"https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"}
 
-// privateCheckTimeout is below guardCallBudget, the daemon's wait for a certificate.
-const privateCheckTimeout = 4 * time.Second
+// CheckTimeout is below the machine guard's guardCallBudget, the daemon's wait for a certificate.
+const CheckTimeout = 4 * time.Second
 
 var gatewayAddr = netip.MustParseAddr(splitdns.BrowserGatewayIP)
 
-// checkPrivateDomain reports whether domain is a workspace's private domain: every random name under it leads to the computer that
+// ServerKnows asks the deployment's server whether name is under a private domain it verified and leads to the computer that asks.
+type ServerKnows func(ctx context.Context, name string) (bool, error)
+
+// Check reports whether domain is a workspace's private domain: every random name under it leads to the computer that
 // asks, its ownership record is there, and our server verified that record for a workspace.
-func checkPrivateDomain(ctx context.Context, controlURL, domain string) (bool, error) {
+func Check(ctx context.Context, server ServerKnows, domain string) (bool, error) {
 	var random [16]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		return false, err
 	}
 	name := hex.EncodeToString(random[:]) + "." + domain
-	checks := []func(context.Context) (bool, error){func(ctx context.Context) (bool, error) { return serverKnowsName(ctx, controlURL, name) }}
-	for _, resolver := range publicResolvers {
+	checks := []func(context.Context) (bool, error){func(ctx context.Context) (bool, error) { return server(ctx, name) }}
+	for _, resolver := range Resolvers {
 		checks = append(checks, func(ctx context.Context) (bool, error) { return resolverAgrees(ctx, resolver, name, domain) })
 	}
-	return allAgree(ctx, checks)
+	return AllAgree(ctx, checks)
 }
 
-// checkPrivateName reports whether name leads to this computer in public DNS, as our server sees it, and on this network.
-// Only our server and the computer's own resolver learn the name.
-func checkPrivateName(ctx context.Context, controlURL, name string) (bool, error) {
-	return allAgree(ctx, []func(context.Context) (bool, error){
-		func(ctx context.Context) (bool, error) { return serverKnowsName(ctx, controlURL, name) },
-		func(ctx context.Context) (bool, error) { return splitdns.NameLeadsHere(ctx, net.DefaultResolver, name) },
-	})
-}
-
-// allAgree runs checks at once. One no is a no; otherwise one without an answer leaves it open (error).
-func allAgree(ctx context.Context, checks []func(context.Context) (bool, error)) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, privateCheckTimeout)
+// AllAgree runs checks at once. One no is a no; otherwise one without an answer leaves it open (error).
+func AllAgree(ctx context.Context, checks []func(context.Context) (bool, error)) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, CheckTimeout)
 	defer cancel()
 	type result struct {
 		yes bool
@@ -82,19 +74,11 @@ func allAgree(ctx context.Context, checks []func(context.Context) (bool, error))
 	return failed == nil, failed
 }
 
-func serverKnowsName(ctx context.Context, controlURL, name string) (bool, error) {
-	serverURL, err := config.NormalizeServerURL(controlURL)
-	if err != nil {
-		return false, err
-	}
-	return api.New(serverURL, config.Credential{}, &http.Client{Timeout: privateCheckTimeout}).CheckPrivateName(ctx, name)
-}
-
 // resolverAgrees asks one public resolver: name is the computer's address and nothing else, and domain has an ownership record.
 func resolverAgrees(ctx context.Context, resolver, name, domain string) (bool, error) {
-	transport := &http.Transport{TLSHandshakeTimeout: privateCheckTimeout, ForceAttemptHTTP2: true} // no proxy: asked directly
+	transport := &http.Transport{TLSHandshakeTimeout: CheckTimeout, ForceAttemptHTTP2: true} // no proxy: asked directly
 	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: privateCheckTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: transport, Timeout: CheckTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	addresses, err := queryResolver(ctx, client, resolver, name, dnsmessage.TypeA)
 	if err != nil || len(addresses) != 1 {
 		return false, err

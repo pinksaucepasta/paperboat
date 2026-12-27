@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatedomain"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
@@ -196,5 +197,40 @@ func TestAChosenServerUsesTheDefaultDomainOnly(t *testing.T) {
 		if !allowed && (listed["localDomain"] != nil || listed["refusedDomain"] != domain || addr == "100.127.1.7" || err == nil) {
 			t.Errorf("%s: %v, %q, %v; want it refused and reported", domain, listed, addr, err)
 		}
+	}
+}
+
+// A server's word alone never gives it another site's names, not even under its own domain: public DNS has to agree, as on computers.
+func TestAServerCannotNameAnotherSitesDomain(t *testing.T) {
+	c, _, ws := workspaceCore(t) // its server answers yes about every name
+	g, _ := testGateway(t, c)
+	use := func(domain string) (refused any, answered, signed bool) {
+		ws.mu.Lock()
+		ws.private = []string{domain}
+		ws.mu.Unlock()
+		refused = call(t, c, "machines.list", "{}")["refusedDomain"]
+		addr, _ := resolveName(t, c, "mac."+domain+".")
+		_, err := g.issueCertificate(t.Context(), "mac."+domain)
+		return refused, addr == "100.127.1.7", err == nil
+	}
+	for _, domain := range []string{"bank.example.net", "sub.example.test", "org"} {
+		if refused, answered, signed := use(domain); refused != domain || answered || signed {
+			t.Errorf("%s: refused %v, answered %v, signed %v", domain, refused, answered, signed)
+		}
+	}
+	if refused, answered, signed := use("home.example.org"); refused != nil || !answered || !signed {
+		t.Errorf("a proven domain: refused %v, answered %v, signed %v", refused, answered, signed)
+	}
+	// Without the public resolvers nothing is proven; another network is asked at once.
+	reachable := privatedomain.Resolvers
+	privatedomain.Resolvers = []string{reachable[0], "http://127.0.0.1:1"}
+	if refused, answered, signed := use("short.example"); refused != "short.example" || answered || signed {
+		t.Errorf("unreachable resolver: refused %v, answered %v, signed %v", refused, answered, signed)
+	}
+	privatedomain.Resolvers = reachable
+	c.NetworkChanged("192.0.2.1", "", "wlan0", 100)
+	networkDNS(t, c)
+	if refused, answered, _ := use("short.example"); refused != nil || !answered {
+		t.Errorf("on another network: refused %v, answered %v", refused, answered)
 	}
 }

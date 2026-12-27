@@ -41,19 +41,28 @@ class PrivateDnsNotice extends StatelessWidget {
   }
 }
 
-/// At the top of Home while the server the person chose uses a domain this phone does not take from it: machine names
-/// under it would let that server stand in for somebody else's site.
+/// At the top of Home while the server names a domain this phone does not take from it: machine names under it would let
+/// that server stand in for somebody else's site.
 class RefusedDomainNotice extends StatelessWidget {
-  const RefusedDomainNotice({super.key, required this.domain});
+  const RefusedDomainNotice({
+    super.key,
+    required this.domain,
+    required this.main,
+  });
 
   final String domain;
+
+  /// It is the server's main domain, not one added to it.
+  final bool main;
 
   @override
   Widget build(BuildContext context) => _NamesNotice(
     title: 'Names under $domain don’t open on this phone',
-    fix:
-        'It isn’t part of your server’s own domain. The server’s admin can use '
-        'one under the server’s own domain instead.',
+    fix: main
+        ? 'It isn’t part of your server’s own domain. The server’s admin can '
+              'use one under the server’s own domain instead.'
+        : 'This phone could not confirm in public DNS that it belongs to your '
+              'workspace. It tries again by itself.',
   );
 }
 

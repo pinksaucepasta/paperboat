@@ -14,10 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatedomain"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
-// proveAs replaces the checks of private_check.go. asked records what they were asked.
+// proveAs replaces the checks. asked records what they were asked.
 func proveAs(t *testing.T, domain, name func(string) (bool, error)) (asked *[]string) {
 	t.Helper()
 	asked = new([]string)
@@ -220,38 +221,38 @@ func TestPrivateProofLifetime(t *testing.T) {
 	at := func(hours float64) time.Time { return start.Add(time.Duration(hours * float64(time.Hour))) }
 	offline := errors.New("offline")
 	var p privateProof
-	if !p.due(start, privateRetry) || p.state() != PrivateDomainChecking {
+	if !p.Due(start, privatedomain.Retry) || p.State() != PrivateDomainChecking {
 		t.Fatal("a new domain is not checked at once")
 	}
-	p.record(true, nil, start, privateGrace)
-	if p.due(at(11), privateRetry) || !p.due(at(12), privateRetry) {
+	p.Record(true, nil, start, privatedomain.Grace)
+	if p.Due(at(11), privatedomain.Retry) || !p.Due(at(12), privatedomain.Retry) {
 		t.Fatal("a proof is not made again after 12 hours")
 	}
-	p.record(false, offline, at(12), privateGrace)
-	p.record(false, offline, at(60), privateGrace)
-	if p.state() != PrivateDomainReady || p.due(at(60), privateRetry) || !p.due(at(60.1), privateRetry) {
+	p.Record(false, offline, at(12), privatedomain.Grace)
+	p.Record(false, offline, at(60), privatedomain.Grace)
+	if p.State() != PrivateDomainReady || p.Due(at(60), privatedomain.Retry) || !p.Due(at(60.1), privatedomain.Retry) {
 		t.Fatal("no answer must keep the last one and be asked again soon")
 	}
-	p.record(false, nil, at(61), privateGrace)
-	if p.state() != PrivateDomainReady {
+	p.Record(false, nil, at(61), privatedomain.Grace)
+	if p.State() != PrivateDomainReady {
 		t.Fatal("one refusal took the names away")
 	}
-	p.record(true, nil, at(73), privateGrace)
-	p.record(false, nil, at(85), privateGrace)
-	p.record(false, nil, at(97), privateGrace)
-	if p.state() != PrivateDomainReady {
+	p.Record(true, nil, at(73), privatedomain.Grace)
+	p.Record(false, nil, at(85), privatedomain.Grace)
+	p.Record(false, nil, at(97), privatedomain.Grace)
+	if p.State() != PrivateDomainReady {
 		t.Fatal("two refusals 12 hours apart took the names away")
 	}
-	p.record(false, nil, at(109), privateGrace)
-	if p.state() != PrivateDomainRefused {
+	p.Record(false, nil, at(109), privatedomain.Grace)
+	if p.State() != PrivateDomainRefused {
 		t.Fatal("refused for a day and still used")
 	}
-	p.record(true, nil, at(110), privateGrace)
-	if p.state() != PrivateDomainReady {
+	p.Record(true, nil, at(110), privatedomain.Grace)
+	if p.State() != PrivateDomainReady {
 		t.Fatal("not used again once proven")
 	}
-	p.record(false, nil, at(122), 0)
-	if p.state() != PrivateDomainRefused {
+	p.Record(false, nil, at(122), 0)
+	if p.State() != PrivateDomainRefused {
 		t.Fatal("a machine name with a record of its own is still signed")
 	}
 }
@@ -293,5 +294,13 @@ func TestPrivateDomainListIsAllOrNothing(t *testing.T) {
 	sign()
 	if len(*asked) != 2 {
 		t.Fatalf("names asked about: %v, want the name once per list", *asked)
+	}
+}
+
+// The request a daemon sends stays decodable by the guard's strict reader.
+func TestPrivateDomainsRequestShape(t *testing.T) {
+	data, err := json.Marshal(request{Operation: "private_domains", Domains: []string{"home.example.com"}})
+	if err != nil || string(data) != `{"operation":"private_domains","domains":["home.example.com"]}` {
+		t.Fatalf("%s, %v", data, err)
 	}
 }

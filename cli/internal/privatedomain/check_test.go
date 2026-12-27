@@ -1,9 +1,6 @@
-//go:build linux || darwin || windows
-
-package machineguard
+package privatedomain
 
 import (
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +9,9 @@ import (
 	"testing"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
 // fakeResolver answers DNS over HTTPS from records ("A", "AAAA", "CNAME" of the random name, "owner" for the ownership record).
@@ -115,15 +115,15 @@ func TestPrivateDomainNeedsBothResolversAndTheServer(t *testing.T) {
 				_, _ = io.WriteString(w, tc.server)
 			}))
 			firstServer, secondServer := httptest.NewServer(first), httptest.NewServer(second)
-			previous := publicResolvers
-			publicResolvers = []string{firstServer.URL, secondServer.URL}
-			got, err := checkPrivateDomain(t.Context(), server.URL, "home.example.com")
-			publicResolvers = previous
+			previous := Resolvers
+			Resolvers = []string{firstServer.URL, secondServer.URL}
+			got, err := Check(t.Context(), api.New(server.URL, config.Credential{}, nil).CheckPrivateName, "home.example.com")
+			Resolvers = previous
 			for _, s := range []*httptest.Server{server, firstServer, secondServer} { // Close waits for the requests still running
 				s.Close()
 			}
 			if got != tc.want || (err != nil) != tc.failed {
-				t.Fatalf("checkPrivateDomain = %v, %v; want %v, no answer %v", got, err, tc.want, tc.failed)
+				t.Fatalf("Check = %v, %v; want %v, no answer %v", got, err, tc.want, tc.failed)
 			}
 			// Nobody outside learns a machine name: they are asked about one random name and the ownership record.
 			for _, asked := range append(append(first.names, second.names...), strings.TrimPrefix(path, "/v1/private-names/")+".") {
@@ -132,13 +132,5 @@ func TestPrivateDomainNeedsBothResolversAndTheServer(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// The request a daemon sends stays decodable by the guard's strict reader.
-func TestPrivateDomainsRequestShape(t *testing.T) {
-	data, err := json.Marshal(request{Operation: "private_domains", Domains: []string{"home.example.com"}})
-	if err != nil || string(data) != `{"operation":"private_domains","domains":["home.example.com"]}` {
-		t.Fatalf("%s, %v", data, err)
 	}
 }
