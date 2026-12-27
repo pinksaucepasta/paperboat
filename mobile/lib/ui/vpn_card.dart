@@ -138,7 +138,7 @@ class VpnCard extends StatelessWidget {
                   ),
                 ),
                 if (state.phase == VpnPhase.error) _Failure(state: state),
-                if (exit != null && !exit.active)
+                if (state.phase == VpnPhase.on && exit != null && !exit.active)
                   Padding(
                     padding: const EdgeInsets.only(
                       left: Space.x3,
@@ -147,11 +147,8 @@ class VpnCard extends StatelessWidget {
                     ),
                     child: Text(
                       exitWord(exit),
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: state.phase == VpnPhase.on
-                            ? cs.error
-                            : cs.onSurfaceVariant,
-                      ),
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(color: cs.error),
                     ),
                   ),
               ],

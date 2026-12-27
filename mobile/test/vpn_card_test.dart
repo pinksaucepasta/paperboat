@@ -144,6 +144,39 @@ void main() {
     },
   );
 
+  testWidgets('the exit node cannot be chosen until the VPN is on', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    const exit = ExitNode(id: 'm1', alias: 'homelab', state: 'offline');
+    const chooser = 'Use this phone’s own network';
+    for (final phase in [VpnPhase.off, VpnPhase.starting, VpnPhase.stopping]) {
+      core.emit(VpnEvent(VpnState(phase, exit: exit)));
+      await settle(tester);
+      expect(find.text('homelab'), findsOneWidget);
+      expect(find.text(exitWord(exit)), findsNothing);
+      expect(
+        tester.getSemantics(find.text('Exit node')),
+        isSemantics(
+          hasEnabledState: true,
+          isEnabled: false,
+          hint: 'Unavailable until the VPN is on',
+        ),
+      );
+      await tester.tap(find.byType(ExitNodeRow));
+      await settle(tester);
+      expect(find.text(chooser), findsNothing, reason: phase.name);
+    }
+    core.emit(const VpnEvent(VpnState(VpnPhase.on, exit: exit)));
+    await settle(tester);
+    await tester.tap(find.byType(ExitNodeRow));
+    await settle(tester);
+    expect(find.text(chooser), findsOneWidget);
+    handle.dispose();
+  });
+
   group('beside the exit node, in the app’s own fonts', () {
     setUpAll(loadFonts);
 

@@ -363,6 +363,8 @@ void main() {
         ExitNode(id: 'm1', alias: 'homelab', online: true),
       ]);
     await pumpApp(tester, core);
+    core.emit(const VpnEvent(VpnState(VpnPhase.on)));
+    await settle(tester);
     await tester.tap(find.byType(ExitNodeRow));
     await settle(tester);
     await tester.tap(find.text('homelab'));
