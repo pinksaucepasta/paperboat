@@ -215,7 +215,7 @@ function SettingsRows({ settings }: { settings: Settings }) {
         <div className="col-span-2">
           <AccessList
             entries={settings.people}
-            onChange={settings.setPeople}
+            onChange={(change) => settings.setPeople(change(settings.people))}
             disabled={false}
             hint="They sign in with a verified email. With nobody listed, only you can open it."
           />

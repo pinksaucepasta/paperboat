@@ -94,6 +94,14 @@ export function TerminalShareDialog({
 }
 
 type Audience = { audience: AccessPolicy["audience"]; emails: string[]; typists: string[] }
+/** A change to who can join, made to what the server holds when its turn comes. */
+type AudienceChange = (now: Audience) => Audience
+
+const audienceIn = (policy: AccessPolicy): Audience => ({
+  audience: policy.audience,
+  emails: policy.audience === "specific_emails" ? policy.allowed_emails : [],
+  typists: policy.audience === "specific_emails" ? policy.interactive_emails : [],
+})
 
 function Share({
   session,
@@ -111,27 +119,39 @@ function Share({
   const now = useNow()
   const [confirm, setConfirm] = useState<{ who: string; apply: () => void } | null>(null)
 
+  // One change after the other, so none is made from a list that is about to change.
+  const scope = { id: `terminal-share:${session.id}` }
+  const write = async (change: AudienceChange) => {
+    const current = queryClient.getQueryData<AccessPolicy>(terminalKeys.policy(session.id)) ?? policy.data!
+    const next = change(audienceIn(current))
+    const updated = await savePolicy(session.id, current, {
+      audience: next.audience,
+      teamId: session.owner_team_id,
+      emails: next.emails,
+      interactive: next.typists,
+    })
+    queryClient.setQueryData(terminalKeys.policy(session.id), updated)
+    // Named people sign in, so the code is switched off rather than left working, with the guests it let in.
+    const code = queryClient.getQueryData<CodeAccess>(terminalKeys.code(session.id))
+    if (next.audience !== "owner" && codeInUse(code)) {
+      const off = await changeCodeAccess(session.id, code, { enabled: false, role: code.role, expiresIn: 3600 })
+      queryClient.setQueryData(terminalKeys.code(session.id), off)
+    }
+  }
   const save = useMutation({
-    mutationFn: async (next: Audience) => {
-      const current = queryClient.getQueryData<AccessPolicy>(terminalKeys.policy(session.id)) ?? policy.data!
-      const updated = await savePolicy(session.id, current, {
-        audience: next.audience,
-        teamId: session.owner_team_id,
-        emails: next.emails,
-        interactive: next.typists,
-      })
-      queryClient.setQueryData(terminalKeys.policy(session.id), updated)
-      // Named people sign in, so the code is switched off rather than left working, with the guests it let in.
-      const code = queryClient.getQueryData<CodeAccess>(terminalKeys.code(session.id))
-      if (next.audience !== "owner" && codeInUse(code)) {
-        const off = await changeCodeAccess(session.id, code, { enabled: false, role: code.role, expiresIn: 3600 })
-        queryClient.setQueryData(terminalKeys.code(session.id), off)
-      }
-    },
+    scope,
+    mutationFn: write,
     onError: (error) => errorToast("Sharing wasn’t changed", error),
+  })
+  // Typed and removed people: no toast, the list says what was refused and keeps the address.
+  const people = useMutation({
+    scope,
+    mutationFn: write,
+    onError: () => queryClient.invalidateQueries({ queryKey: terminalKeys.policy(session.id) }),
   })
 
   const stop = useMutation({
+    scope,
     mutationFn: async () => {
       const current = queryClient.getQueryData<AccessPolicy>(terminalKeys.policy(session.id))!
       if (current.audience !== "owner")
@@ -163,21 +183,18 @@ function Share({
     )
 
   const code = withGuestsStillIn(access.data, attached)
-  // While a change is saving, show it as made.
-  const saved = policy.data
-  const shown: Audience = save.isPending
-    ? save.variables
-    : {
-        audience: saved.audience,
-        emails: saved.audience === "specific_emails" ? saved.allowed_emails : [],
-        typists: saved.audience === "specific_emails" ? saved.interactive_emails : [],
-      }
+  // While a switch or a role is saving, show it as made.
+  const saved = audienceIn(policy.data)
+  const shown = save.isPending ? save.variables(saved) : saved
   const team = session.owner_team_id
     ? (workspaces?.find((workspace) => workspace.id === session.owner_team_id)?.name ?? "your team")
     : undefined
 
-  const setPeople = (emails: string[], typists: string[]) =>
-    save.mutate({ audience: emails.length ? "specific_emails" : "owner", emails, typists })
+  const listed = (emails: string[], typists: string[]): Audience => ({
+    audience: emails.length ? "specific_emails" : "owner",
+    emails,
+    typists: typists.filter((entry) => emails.includes(entry)),
+  })
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -190,7 +207,7 @@ function Share({
           <Switch
             checked={shown.audience === "team"}
             disabled={save.isPending}
-            onCheckedChange={(on) => save.mutate({ audience: on ? "team" : "owner", emails: [], typists: [] })}
+            onCheckedChange={(on) => save.mutate(() => ({ audience: on ? "team" : "owner", emails: [], typists: [] }))}
           />
         </Label>
       )}
@@ -198,13 +215,8 @@ function Share({
       {shown.audience !== "team" && (
         <AccessList
           entries={shown.emails}
-          disabled={save.isPending}
-          onChange={(emails) =>
-            setPeople(
-              emails,
-              shown.typists.filter((entry) => emails.includes(entry)),
-            )
-          }
+          disabled={stop.isPending}
+          onChange={(change) => people.mutateAsync((now) => listed(change(now.emails), now.typists))}
           hint={
             shown.emails.length
               ? "Only these people can join, after signing in."
@@ -215,10 +227,13 @@ function Share({
               value={shown.typists.includes(email) ? "interactive" : "viewer"}
               disabled={email.startsWith("*@") || save.isPending}
               onChange={(role) => {
-                const typists =
-                  role === "interactive" ? [...shown.typists, email] : shown.typists.filter((entry) => entry !== email)
-                if (role === "interactive") setConfirm({ who: email, apply: () => setPeople(shown.emails, typists) })
-                else setPeople(shown.emails, typists)
+                const apply = () =>
+                  save.mutate((now) => {
+                    const others = now.typists.filter((entry) => entry !== email)
+                    return listed(now.emails, role === "interactive" ? [...others, email] : others)
+                  })
+                if (role === "interactive") setConfirm({ who: email, apply })
+                else apply()
               }}
             />
           )}
