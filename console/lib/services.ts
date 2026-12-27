@@ -100,7 +100,11 @@ export const changeTarget = (workspace: string, id: string, target: string) => p
 
 /** Asks for every port of a device (ip: one found in a network) to be checked; the server does it at most every 10 minutes. */
 export const checkDevicePorts = (workspace: string, id: string, ip?: string) =>
-  apiAction(`services/${enc(id)}/check${at(workspace)}`, { method: "POST", headers: json, body: JSON.stringify({ ip }) })
+  apiAction(`services/${enc(id)}/check${at(workspace)}`, {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ ip }),
+  })
 
 /** Adds or removes ports or ranges ("5498", "8000-8100", "53/udp"). */
 export const changePorts = (

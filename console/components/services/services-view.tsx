@@ -229,7 +229,9 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               </span>
             ) : (
               <span className={service.ports ? "font-mono text-code" : "text-muted-foreground"}>
-                {service.kind === "subnet" ? "Any" : portsText(service.ports, service.ports_checking, service.ports_more)}
+                {service.kind === "subnet"
+                  ? "Any"
+                  : portsText(service.ports, service.ports_checking, service.ports_more)}
               </span>
             )),
         },
