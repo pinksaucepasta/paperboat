@@ -258,12 +258,8 @@ Future<void> runMachineAction(
     case MachineAction.browser:
       if (!machine.online) {
         await showWhyBlocked(context, machine, files: false);
-      } else if (machine.dnsName != null &&
-          AppScope.of(context).vpn.state.phase == VpnPhase.on) {
+      } else if (machine.dnsName != null) {
         await openMachinePage(context, machine);
-      } else {
-        // The details have the button, and turn the VPN on.
-        await showMachineDetails(context, machine);
       }
     case MachineAction.files:
       await sendFilesTo(context, machine);

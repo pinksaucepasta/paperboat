@@ -1384,13 +1384,16 @@ void main() {
       });
     }
 
-    testWidgets('the details have the button', (tester) async {
-      final core = await start(tester);
+    Future<void> details(WidgetTester tester) async {
       await tester.tap(find.byTooltip('Actions for nas'));
       await settle(tester);
       await tester.tap(find.text('Details'));
       await settle(tester);
-      expect(find.text('The VPN is off'), findsNothing);
+    }
+
+    testWidgets('the details have the button', (tester) async {
+      final core = await start(tester);
+      await details(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'Open in browser'));
       await settle(tester);
       expect(opened(core), ['browser.open http://nas.example.test']);
@@ -1400,20 +1403,31 @@ void main() {
       tester,
     ) async {
       final core = await start(tester, vpnOn: false);
-      await fromMenu(tester);
+      await details(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Open in browser'));
+      await settle(tester);
       expect(find.text('The VPN is off'), findsOneWidget);
-      expect(
-        tester
-            .widget<FilledButton>(
-              find.widgetWithText(FilledButton, 'Open in browser'),
-            )
-            .onPressed,
-        isNull,
-      );
+      // The sheet's own button, over the details' one.
+      VoidCallback? go() => tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Open in browser').last,
+          )
+          .onPressed;
+      expect(go(), isNull);
       expect(opened(core), isEmpty);
       await tester.tap(find.text('Turn on VPN'));
       await settle(tester);
       expect(find.text('Turn on the VPN'), findsOneWidget);
+      await tester.tap(find.text('Turn on'));
+      await settle(tester);
+      core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
+      await settle(tester);
+      expect(find.text('The VPN is off'), findsNothing);
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Open in browser').last,
+      );
+      await settle(tester);
+      expect(opened(core), ['browser.open http://nas.example.test']);
     });
 
     testWidgets('an offline machine says why', (tester) async {

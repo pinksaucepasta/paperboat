@@ -272,11 +272,16 @@ Future<List<String>> screensFlow(
     await tap(find.text('Save'));
     await shot('09d-machine-rename-taken');
     await tap(find.text('Cancel'));
-    await tester.tapAt(const Offset(10, 10));
-    await settle();
+  });
+
+  await step(() async {
+    core = home();
+    await boot(core);
     await tap(find.byTooltip('Actions for nas'));
     await tap(find.text('Details'));
     await shot('10-details-vpn-off');
+    await tap(find.text('Open in browser'));
+    await shot('12-open-in-browser-vpn-off');
   });
 
   await step(() async {
