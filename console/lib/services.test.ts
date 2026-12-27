@@ -16,6 +16,7 @@ import {
   neighborPorts,
   openPortUrl,
   policyTarget,
+  singlePorts,
   serviceAddress,
   serviceNamePattern,
   servicesPoll,
@@ -143,6 +144,11 @@ test("listening ports are offered once each, the known apps first, with a name f
   for (const port of [22, 443, 3000, 8123]) expect(serviceNamePattern.test(defaultAppName(port))).toBe(true)
 })
 
+test("a device's TCP ports are offered one by one, long ranges left out", () => {
+  expect(singlePorts("22,80-81,8000-8100,53/udp")).toEqual([22, 80, 81])
+  expect(singlePorts(undefined)).toEqual([])
+})
+
 test("the address is written out for each choice before it is published", () => {
   expect(serviceAddress("jellyfin", "machine", "apple", "example.test")).toBe("jellyfin.apple.example.test")
   expect(serviceAddress("jellyfin", "top_level", "apple", "example.test")).toBe("jellyfin.example.test")
@@ -217,6 +223,10 @@ test("browser and ssh names", () => {
   expect(policyTarget(service())).toBe("service:home/nas")
   expect(policyTarget(service({ scope: "top_level" }))).toBe("service:home/nas")
   expect(policyTarget(service({ kind: "port", scope: "top_level" }))).toBeUndefined()
+  const app = service({ kind: "host_port", name: "web", port: 8000, fqdn: "web.nas.home.example.test" })
+  expect(browserUrl(app)).toBe("https://web.nas.home.example.test")
+  expect(policyTarget({ ...app, on: { id: "s1", name: "nas", kind: "host" } })).toBe("service:home/web.nas")
+  expect(policyTarget({ ...app, on: { id: "s2", name: "office", kind: "subnet" } })).toBe("service:home/web")
 })
 
 test("a rule is added on top of the file's own, comments kept", () => {

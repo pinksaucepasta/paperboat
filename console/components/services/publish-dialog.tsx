@@ -2,8 +2,9 @@
 
 import { CaretUpDownIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { ApiError, useMachine, useMachines, useWorkspace, type Machine } from "@/lib/api"
+import { ApiError, useApiQuery, useMachine, useMachines, useWorkspace, type Machine } from "@/lib/api"
 import {
+  allServicesQuery,
   canonicalPorts,
   defaultAppName,
   defaultName,
@@ -13,6 +14,7 @@ import {
   serviceAddress,
   serviceNamePattern,
   setExitNode,
+  subnetHostsQuery,
   targetProblem,
   validPort,
   type Service,
@@ -23,7 +25,8 @@ import { useShellState } from "@/lib/use-shell-state"
 import { FieldName } from "@/components/fields"
 import { ErrorMessage } from "@/components/error-reference"
 import { MachinePicker } from "@/components/machine-picker"
-import { ListeningApps, OnItsNetwork } from "@/components/services/discovery"
+import { DevicePorts, ListeningApps, OnItsNetwork } from "@/components/services/discovery"
+import { RunsOnPicker, type Place } from "@/components/services/runs-on-picker"
 import { nameRule, portRule } from "@/components/services/service-dialogs"
 import { Segmented, typeLabels, type ServiceType } from "@/components/services/service-types"
 import { Button } from "@/components/button"
@@ -44,6 +47,7 @@ export type PublishDraft = {
   kind?: ServiceType
   target?: string
   hints?: string[]
+  place?: Place
 }
 
 const scopes: ServiceScope[] = ["top_level", "machine", "all_machines"]
@@ -81,6 +85,8 @@ export function PublishDialog({
   )
   // Null until it is typed: the name follows what is chosen.
   const [nameText, setNameText] = useShellState<string | null>("services/publish-dialog.tsx:name", null)
+  // What the app runs on when that is not the machine itself.
+  const [place, setPlace] = useShellState<Place | null>("services/publish-dialog.tsx:place", draft?.place ?? null)
   const [portText, setPortText] = useShellState("services/publish-dialog.tsx:port", "")
   const [targetText, setTargetText] = useShellState("services/publish-dialog.tsx:target", draft?.target ?? "")
   const [hints, setHints] = useShellState<string[]>("services/publish-dialog.tsx:hints", draft?.hints ?? [])
@@ -90,6 +96,17 @@ export function PublishDialog({
   const machine = useMachine(fixed ? null : machineId).data ?? fixed
   const app = kind === "port"
   const lan = kind === "host" || kind === "subnet" ? kind : undefined
+  const published = useApiQuery({
+    ...allServicesQuery(workspace?.id ?? "", machineId ?? undefined, ""),
+    enabled: Boolean(workspace && machineId && app),
+  }).data?.items
+  const on = app && place ? published?.find((service) => service.id === place.on) : undefined
+  const near = useApiQuery({
+    ...subnetHostsQuery(workspace?.id ?? "", place?.on ?? "", place?.target ?? "", 1),
+    enabled: Boolean(workspace && app && place?.target),
+  }).data?.items.find((host) => host.ip === place?.target)
+  // The published device the app gets its name under; a device found in a network has no name of its own.
+  const device = on?.kind === "host" ? on.name : undefined
   const everywhere = app && scope === "all_machines"
 
   const target = targetText.trim()
@@ -117,7 +134,7 @@ export function PublishDialog({
       ? machine && !offered
       : name &&
         !nameIssue &&
-        (app ? portText && !portIssue : target && !targetIssue) &&
+        (app ? portText && !portIssue && (!place || on) : target && !targetIssue) &&
         (kind !== "host" || !portsIssue))
 
   const publish = useMutation({
@@ -125,9 +142,9 @@ export function PublishDialog({
       if (kind === "exit") return setExitNode(machineId ?? "", true)
       return publishService(workspace?.id ?? "", {
         name,
-        kind,
+        kind: app && place ? "host_port" : (kind as "port" | "host" | "subnet"),
         ...(!everywhere && machineId && { machine_id: machineId }),
-        ...(app ? { port } : { target }),
+        ...(app ? { port, ...place } : { target }),
         scope,
         ...(kind === "host" && ports && { ports }),
       })
@@ -196,6 +213,8 @@ export function PublishDialog({
                 value={machineId}
                 onChange={(id) => {
                   setPicked(id)
+                  setPlace(null)
+                  setScope(null)
                   choose()
                 }}
               />
@@ -217,7 +236,30 @@ export function PublishDialog({
           {machine && denied && <p className="text-muted-foreground">{denied}</p>}
           {machine && !denied && app && (
             <>
-              <ListeningApps machine={machine} port={portText} onPick={(next) => choose({ port: String(next) })} />
+              {published?.some((service) => service.kind === "host" || service.kind === "subnet") && (
+                <Field className="gap-1.5">
+                  <FieldTitle>Runs on</FieldTitle>
+                  <RunsOnPicker
+                    machine={machine}
+                    services={published}
+                    value={place}
+                    onChange={(next) => {
+                      setPlace(next)
+                      setScope(null)
+                      choose()
+                    }}
+                  />
+                </Field>
+              )}
+              {place ? (
+                <DevicePorts
+                  device={place.target ? near : on}
+                  port={portText}
+                  onPick={(next) => choose({ port: String(next) })}
+                />
+              ) : (
+                <ListeningApps machine={machine} port={portText} onPick={(next) => choose({ port: String(next) })} />
+              )}
               <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-3">
                 <Field data-invalid={Boolean(portIssue)} className="gap-1.5">
                   <FieldLabel htmlFor="service-port">Port</FieldLabel>
@@ -238,8 +280,11 @@ export function PublishDialog({
                 <Field className="gap-1.5">
                   <FieldTitle>Address</FieldTitle>
                   <AddressChoice
-                    addressOf={(each) => serviceAddress(name || "<name>", each, machine.alias, domain)}
-                    machine={machine.alias}
+                    addressOf={(each) =>
+                      serviceAddress(name || "<name>", each, (device && on?.names?.[0]) || machine.alias, domain)
+                    }
+                    under={device ?? machine.alias}
+                    scopes={place ? ["top_level", "machine"] : scopes}
                     scope={scope}
                     refusal={(each) => each !== "machine" && !wide && "admins only"}
                     onChange={setScope}
@@ -305,7 +350,8 @@ export function PublishDialog({
                   {lan === "host" ? (
                     <AddressChoice
                       addressOf={(each) => serviceAddress(name || "<name>", each, machine.alias, domain)}
-                      machine={machine.alias}
+                      under={machine.alias}
+                      scopes={scopes}
                       scope={scope}
                       refusal={(each) =>
                         each === "all_machines" ? "apps only" : each === "top_level" && !wide && "admins only"
@@ -351,19 +397,22 @@ export function PublishDialog({
 /** The address it will have. It opens the other two it could have instead, each written out. */
 function AddressChoice({
   addressOf,
-  machine,
+  under,
+  scopes,
   scope,
   refusal,
   onChange,
 }: {
   addressOf: (scope: ServiceScope) => string
-  machine: string
+  /** The machine or the device in the longer address. */
+  under: string
+  scopes: ServiceScope[]
   scope: ServiceScope
   /** Why this one cannot be chosen. */
   refusal: (scope: ServiceScope) => string | false
   onChange?: (scope: ServiceScope) => void
 }) {
-  const labels = { top_level: "Short name", machine: `Under ${machine}`, all_machines: "On every machine" }
+  const labels = { top_level: "Short name", machine: `Under ${under}`, all_machines: "On every machine" }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
