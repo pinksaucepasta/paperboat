@@ -14,7 +14,7 @@ export type SignInResult = Data<"/v1/auth/password/sign-in", "post">
 export type SignInState = SignInResult["state"]
 export type LinkInfo = Data<"/v1/auth/links/inspect", "post">
 export type SignInMethods = Data<"/v1/auth/methods">
-export type SignInSession = Data<"/v1/auth/sessions">[number]
+export type SignInSession = Data<"/v1/auth/sessions">["items"][number]
 export type FactorSetup = Data<"/v1/auth/second-factor/setup", "post">
 export type RecoveryCodes = Data<"/v1/auth/second-factor/recovery-codes", "post">
 
