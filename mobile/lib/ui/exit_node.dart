@@ -10,9 +10,12 @@ import '../widgets/sheets.dart';
 import '../widgets/states.dart';
 import '../widgets/status_dot.dart';
 
-/// Under the VPN switch: which machine every app's traffic leaves through, or none. A tap chooses.
+/// Which machine every app's traffic leaves through, or none. A tap chooses.
 class ExitNodeRow extends StatelessWidget {
-  const ExitNodeRow({super.key});
+  const ExitNodeRow({super.key, this.half = false});
+
+  /// Home: a card as half a row, beside the VPN switch (which says a blocked exit node's sentence below both).
+  final bool half;
 
   @override
   Widget build(BuildContext context) {
@@ -24,6 +27,7 @@ class ExitNodeRow extends StatelessWidget {
         final cs = Theme.of(context).colorScheme;
         final blocked =
             exit != null && !exit.active && vpn.state.phase == VpnPhase.on;
+        if (half) return _half(context, exit, blocked);
         return NavRow(
           icon: Icons.alt_route,
           iconColor: blocked ? cs.error : null,
@@ -33,6 +37,58 @@ class ExitNodeRow extends StatelessWidget {
           onTap: () => _choose(context),
         );
       },
+    );
+  }
+
+  /// No chevron, and the icon on the title's line: the value gets the card's whole width.
+  Widget _half(BuildContext context, ExitNode? exit, bool blocked) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final quiet = blocked ? cs.error : cs.onSurfaceVariant;
+    return Card(
+      color: cs.surfaceContainerHighest,
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      semanticContainer: false,
+      margin: EdgeInsets.zero,
+      child: MergeSemantics(
+        child: InkWell(
+          onTap: () => _choose(context),
+          child: Padding(
+            padding: const EdgeInsets.all(Space.x3),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.alt_route, size: 20, color: quiet),
+                    const SizedBox(width: Space.x2),
+                    Flexible(
+                      child: Text(
+                        'Exit node',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.titleMedium,
+                      ),
+                    ),
+                  ],
+                ),
+                Text(
+                  exit == null
+                      ? 'None'
+                      : exit.active
+                      ? exitWord(exit)
+                      : exit.alias,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodyMedium?.copyWith(color: quiet),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

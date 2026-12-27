@@ -357,7 +357,7 @@ void main() {
     expect(portsText('8000-8100'), 'ports 8000-8100');
   });
 
-  testWidgets('the exit node is chosen under the VPN switch', (tester) async {
+  testWidgets('the exit node is chosen beside the VPN switch', (tester) async {
     final core = FakeCore()
       ..exits = const ExitNodes([
         ExitNode(id: 'm1', alias: 'homelab', online: true),

@@ -1,11 +1,14 @@
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
+import 'package:paperboat/ui/exit_node.dart';
 import 'package:paperboat/ui/vpn_card.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
+import 'screens_render_test.dart' show loadFonts;
 
 final toggle = find.byKey(const ValueKey('vpn-card-toggle'));
 
@@ -140,4 +143,51 @@ void main() {
       handle.dispose();
     },
   );
+
+  group('beside the exit node, in the app’s own fonts', () {
+    setUpAll(loadFonts);
+
+    testWidgets('two equal halves, nothing cut at 360 dp and font size 1.3', (
+      tester,
+    ) async {
+      final core = FakeCore();
+      await pumpApp(tester, core, textScale: 1.3);
+      const offline = ExitNode(id: 'm1', alias: 'homelab', state: 'offline');
+      for (final state in const [
+        VpnState.off,
+        VpnState(VpnPhase.starting),
+        VpnState(VpnPhase.stopping),
+        VpnState(VpnPhase.on),
+        VpnState(
+          VpnPhase.on,
+          exit: ExitNode(id: 'm1', alias: 'homelab', state: 'active'),
+        ),
+        VpnState(VpnPhase.on, exit: offline),
+        VpnState(VpnPhase.error, message: 'The VPN stopped.'),
+      ]) {
+        core.emit(VpnEvent(state));
+        await settle(tester);
+        final vpn = tester.getRect(toggle);
+        final exit = tester.getRect(find.byType(ExitNodeRow));
+        expect(exit.top, vpn.top, reason: state.phase.name);
+        expect(exit.size, vpn.size, reason: state.phase.name);
+        expect(exit.left, greaterThan(vpn.right));
+        for (final line in tester.renderObjectList<RenderParagraph>(
+          find.descendant(
+            of: find.byType(VpnCard),
+            matching: find.byType(RichText),
+          ),
+        )) {
+          expect(
+            line.didExceedMaxLines,
+            isFalse,
+            reason: '${state.phase.name}: ${line.text.toPlainText()}',
+          );
+        }
+        if (state.exit == offline) {
+          expect(find.text(exitWord(offline)), findsOneWidget);
+        }
+      }
+    });
+  });
 }
