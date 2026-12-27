@@ -185,7 +185,10 @@ try {
   const runsOn = (name) => dialog.getByRole("button", { name, exact: true })
   log(await seen(runsOn("nas")), "a device's menu opens New service with the app running on it")
   const openPorts = dialog.getByRole("group", { name: "Open ports" })
-  log((await seen(openPorts.getByRole("button", { name: /^Port 5432/ }))) && (await gone(running)), "its ports are offered")
+  log(
+    (await seen(openPorts.getByRole("button", { name: /^Port 5432/ }))) && (await gone(running)),
+    "its ports are offered",
+  )
   await dialog.getByLabel("Port", { exact: true }).fill("8000")
   await dialog.getByLabel("Name", { exact: true }).fill("coolify")
   await shows("coolify.nas.homelab.boats.example.test").click()
@@ -194,7 +197,10 @@ try {
   await page.getByRole("menuitemradio", { name: /^coolify\.boats/ }).click()
   await runsOn("nas").click()
   await page.getByRole("option", { name: /raspberrypi/ }).click()
-  log(await seen(openPorts.getByRole("button", { name: /^Port 8123/ })), "a device found in a network can be chosen too")
+  log(
+    await seen(openPorts.getByRole("button", { name: /^Port 8123/ })),
+    "a device found in a network can be chosen too",
+  )
   await dialog.getByLabel("Name", { exact: true }).fill("home")
   log(await seen(shows("home.homelab.boats.example.test")), "and its app is named under the machine")
   await runsOn("192.168.1.64").click()
