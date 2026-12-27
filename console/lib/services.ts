@@ -333,6 +333,14 @@ function hostLabels(ip: string): string {
   return groups.map((group) => group.padStart(4, "0")).join("-")
 }
 
+/** An address in a network's range to show as an example: its first ("192.168.31.0/24" → "192.168.31.1"). */
+export function firstInRange(range: string | undefined): string | undefined {
+  const [base] = (range ?? "").split("/")
+  if (!base) return undefined
+  if (base.includes(":")) return base.endsWith("::") ? `${base}1` : base
+  return base.replace(/\d+$/, (last) => String(Number(last) + 1))
+}
+
 /** The name that opens a host service, or a host of a subnet (`<ip>.<machine>.<domain>`); ssh shows it through sshName. */
 export const hostName = (service: Service, ip = "<ip>") =>
   service.kind === "subnet" ? `${hostLabels(ip)}.${machineDomain(service)}` : service.fqdn

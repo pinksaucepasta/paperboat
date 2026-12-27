@@ -10,6 +10,7 @@ import {
   defaultName,
   exitNodeChanged,
   foundSubnets,
+  firstInRange,
   hostName,
   listeningPorts,
   neighborName,
@@ -214,6 +215,8 @@ test("browser and ssh names", () => {
   expect(hostName(service())).toBe("nas.home.example.test")
   expect(hostName(office)).toBe("<ip>.home.example.test")
   expect(hostName(office, "192.168.1.50")).toBe("192.168.1.50.home.example.test")
+  expect(firstInRange("192.168.31.0/24")).toBe("192.168.31.1")
+  expect(firstInRange("fd00::/64")).toBe("fd00::1")
   expect(hostName(office, "fd00::50")).toBe("fd00-0000-0000-0000-0000-0000-0000-0050.home.example.test")
   expect(policyTarget(service())).toBe("service:home/nas")
   expect(policyTarget(service({ scope: "top_level" }))).toBeUndefined()

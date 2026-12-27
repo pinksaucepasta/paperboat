@@ -1,5 +1,5 @@
 // Browser check of the token form, a recipe's token after creating and rotating it (one line), the vault picker with many
-// vaults, the list of people that saves each change at once, and a failure toast. Takes their pictures. Runs against
+// vaults, the ssh commands of a published network, the list of people that saves each change at once, and a failure toast. Takes their pictures. Runs against
 // scripts/pages-stub.mjs; what the stub lacks is answered here. Nothing real is read or changed.
 //   ORIGIN=<console on the stub> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [SHOTS=<folder>] node scripts/check-one-line.mjs
 import { mkdirSync } from "node:fs"
@@ -311,6 +311,56 @@ async function people(context, page, view) {
   }
 }
 
+async function network(context, page, view) {
+  const service = {
+    id: "svc_office",
+    name: "office",
+    kind: "subnet",
+    scope: "machine",
+    machine_id: "m1",
+    machine_alias: "homelab",
+    fqdn: "office.homelab.boats.example.test",
+    target: "192.168.31.0/24",
+    ports: "",
+    host_count: 1,
+    can_manage: true,
+    reachable_by_you: true,
+    created_by: { id: "acc_0", display_name: "Ana Kovač", email: "ana@example.test" },
+    created_at: "2026-01-01T00:00:00Z",
+  }
+  const device = { ip: "192.168.31.30", name: "nas", address: "127.100.128.7", ports: "22", ports_checking: false }
+  await context.route(/\/api\/v1\/services\?/, (route) =>
+    json(route, "services", "get", {
+      items: [service],
+      total: 1,
+      pagination: { limit: 50, offset: 0, total: 1, next_offset: null },
+    }),
+  )
+  await context.route(/\/api\/v1\/services\/svc_office\/hosts/, (route) =>
+    json(route, "services/svc_office/hosts", "get", {
+      items: [device],
+      total: 1,
+      pagination: { limit: 50, offset: 0, total: 1, next_offset: null },
+    }),
+  )
+  await page.goto(`${origin}/?tab=services`, { timeout: 90_000 })
+  await page.getByText("office", { exact: true }).filter({ visible: true }).first().click()
+  const panel = page.getByRole("dialog")
+  await panel.getByText("SSH by a device’s own IP").waitFor()
+  const said = await panel.innerText()
+  pass(`${view}: the network's example is its first device's own IP`, /ssh user@192\.168\.31\.30\./.test(said), said)
+  await shot(page, `network-panel-${view}`)
+  await panel.getByRole("button", { name: /192\.168\.31\.30/ }).click()
+  await panel.getByRole("heading", { name: "SSH", exact: true }).waitFor()
+  const commands = (await panel.locator("code").allInnerTexts()).filter((text) => text.startsWith("ssh "))
+  pass(
+    `${view}: a device has ssh by name and by its computer IP, once each`,
+    commands.length === 2 && commands[1] === "ssh user@127.100.128.7" && /192\.168\.31\.30\./.test(commands[0]),
+    commands.join(" | "),
+  )
+  await shot(page, `network-device-${view}`)
+}
+
 const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
 const views = {
   1440: { viewport: { width: 1440, height: 900 } },
@@ -321,10 +371,10 @@ for (const [view, device] of Object.entries(views)) {
   await probe.addCookies([{ name: "pb-dev-session", value: "rows", url: origin }])
   const me = (await (await probe.request.get(`${origin}/api/v1/me`, { timeout: 90_000 })).json()).data
   await probe.close()
-  for (const run of [tokens, recipes, vaultPicker, people]) {
+  for (const run of [tokens, recipes, vaultPicker, network, people]) {
     const { context, page } = await open(browser, device, me)
     try {
-      await (run === people ? people(context, page, view) : run(page, view))
+      await (run === people || run === network ? run(context, page, view) : run(page, view))
     } catch (error) {
       pass(`${view}: ${run.name} finished`, false, String(error.message).split("\n").slice(0, 3).join(" | "))
       await shot(page, `failed-${run.name}-${view}`)

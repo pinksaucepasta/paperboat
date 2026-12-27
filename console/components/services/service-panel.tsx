@@ -8,12 +8,13 @@ import { toast } from "sonner"
 import { clientConfigQuery, meQuery, useApiQuery, useMachine, useWorkspace } from "@/lib/api"
 import { useAddresses, useShownService } from "@/lib/machine-domains"
 import { allowRuleHref } from "@/lib/policy-rule"
-import { connectLines, portEntries, portsText } from "@/lib/service-commands"
+import { connectLines, hasPort, portEntries, portsText } from "@/lib/service-commands"
 import {
   addSubnetHost,
   browserUrl,
   canonicalPorts,
   changePorts,
+  firstInRange,
   hostName,
   policyTarget,
   readableName,
@@ -231,6 +232,7 @@ function Connect({
   checking,
   machine,
   known,
+  without,
 }: {
   address?: string
   ports?: string
@@ -238,9 +240,11 @@ function Connect({
   machine?: string
   /** The port is the user's own: with no command for it, the address says it all. */
   known?: boolean
+  /** A port whose command another section shows. */
+  without?: number
 }) {
-  const lines = connectLines(address, ports)
-  if (known && !lines.length) return null
+  const lines = connectLines(address, ports).filter((line) => line.port !== without)
+  if (!lines.length && (known || (without && ports && !checking))) return null
   return (
     <PanelSection title="Connect">
       {lines.length > 0 && (
@@ -495,6 +499,9 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
   const addable =
     inRange(q, service.target) && hosts.isSuccess && !hosts.isPlaceholderData && !items.some((host) => host.ip === q)
   const none = hosts.data?.total === 0 && !q
+  // The example names a device that is there: the first listed, whatever is searched for now.
+  const first = useApiQuery(subnetHostsQuery(ws, service.id, "", 1, false)).data?.items[0]
+  const example = first?.ip ?? firstInRange(service.target)
   const loading = <ListSkeleton rows={Math.min(service.host_count || 3, 12)} detail="w-40" />
   return (
     <>
@@ -584,8 +591,8 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
           </>
         )}
       </PanelSection>
-      <PanelSection title="Any device over ssh">
-        <CommandBlock command={`ssh user@${sshName(hostName(service), config)}`} />
+      <PanelSection title="SSH by a device’s own IP">
+        <CommandBlock command={`ssh user@${sshName(hostName(service, example), config)}`} />
       </PanelSection>
     </>
   )
@@ -605,6 +612,8 @@ function SubnetHostDetail({
   // Read again while its ports are being checked: the row that opened it is a picture of that moment.
   const live = useApiQuery({ ...subnetHostsQuery(ws, service.id, opened.ip, 1), enabled: opened.ports_checking })
   const host = live.data?.items.find((item) => item.ip === opened.ip) ?? opened
+  // The device's computer IP answers only on the ports Paperboat knows for it.
+  const sshByIp = host.address && hasPort(host.ports, 22) ? host.address : undefined
   return (
     <>
       <Address address={host.address} />
@@ -613,9 +622,11 @@ function SubnetHostDetail({
         ports={host.ports}
         checking={host.ports_checking}
         machine={service.machine_alias}
+        without={sshByIp ? 22 : undefined}
       />
-      <PanelSection title="By name, over ssh">
+      <PanelSection title="SSH">
         <CommandBlock command={`ssh user@${sshName(hostName(service, host.ip), config)}`} />
+        {sshByIp && <CommandBlock command={`ssh user@${sshByIp}`} />}
       </PanelSection>
       {onPublish && (
         <PanelSection title="Give it a name">
