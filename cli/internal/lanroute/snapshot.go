@@ -91,6 +91,15 @@ func FromSnapshot(machines []api.MachineServicesMachine, owner map[string]string
 			if domain != "" && item.Kind == wire.KindSubnet && owner[alias] == machine.MachineID {
 				service.Hosts = []string{alias + "." + domain}
 			}
+			if domain != "" && owner[alias] == machine.MachineID {
+				service.ByAddress = map[string]string{}
+				if item.Address != "" {
+					service.ByAddress[item.Address+"."+alias+"."+domain] = item.Target
+				}
+				for _, host := range item.Hosts {
+					service.ByAddress[host.Address+"."+alias+"."+domain] = host.IP
+				}
+			}
 			for _, name := range names[item.ID] {
 				if domain != "" && item.Kind == wire.KindHost {
 					service.Hosts = append(service.Hosts, name+"."+domain)

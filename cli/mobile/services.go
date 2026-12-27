@@ -66,6 +66,9 @@ func servedHosts(machines []api.UserMachine, services []api.MachineServicesMachi
 			for _, name := range called {
 				names[name+"."+domain] = addr
 			}
+			if domain != "" && owner[alias] == machine.MachineID { // its Paperboat address under its machine, for ssh
+				names[address+"."+alias+"."+domain] = addr
+			}
 			if len(called) > 0 {
 				host.name = called[0] + "." + domain
 			}

@@ -95,7 +95,9 @@ type Service struct {
 	Short     string   // host: the one of them that is <name>.<domain>, without the domain
 	Kind      string   // "host" or "subnet"
 	Target    string   // host: IP literal or DNS name; subnet: canonical CIDR
-	Port      uint16   // the only one it opens (an app on another device, for browsers alone), 0 for any
+	// ByAddress has the LAN address behind each Paperboat address of it, by <address>.<machine>.<domain>.
+	ByAddress map[string]string
+	Port      uint16 // the only one it opens (an app on another device, for browsers alone), 0 for any
 }
 
 // HostID is the ID one host of a published subnet goes by on this computer (OpenService, its local address).
@@ -143,16 +145,23 @@ type subnet struct {
 	prefix  netip.Prefix
 }
 
+// addressed is one published host, or one of a subnet, by its Paperboat address.
+type addressed struct {
+	service Service
+	target  string
+}
+
 // Router is the daemon's one route table.
 type Router struct {
 	dial    Dialer
 	packets PacketDialer
 
 	mu      sync.RWMutex
-	byHost  map[string]Service  // host services by name
-	byID    map[string]Service  // host services
-	subnets map[string][]subnet // by <machine>.<domain>, most specific range first
-	ranges  map[string]subnet   // subnet services by ID
+	byHost  map[string]Service   // host services by name
+	byAddr  map[string]addressed // published hosts by <127.100.128.x>.<machine>.<domain>
+	byID    map[string]Service   // host services
+	subnets map[string][]subnet  // by <machine>.<domain>, most specific range first
+	ranges  map[string]subnet    // subnet services by ID
 	exit    ExitRule
 	offline map[string]string // <machine>.<domain> of a machine that is not online, to its name
 	blocked map[string]bool   // names an access rule closes to this user
@@ -173,7 +182,7 @@ func (r *Router) WithPackets(packets PacketDialer) *Router {
 // out: a service the client cannot check is never routed.
 func (r *Router) SetServices(services []Service) {
 	byHost, byID := make(map[string]Service, len(services)), make(map[string]Service, len(services))
-	subnets, ranges := map[string][]subnet{}, map[string]subnet{}
+	subnets, ranges, byAddr := map[string][]subnet{}, map[string]subnet{}, map[string]addressed{}
 	var short []string
 	for _, service := range services {
 		if service.ID == "" || service.MachineID == "" {
@@ -207,13 +216,16 @@ func (r *Router) SetServices(services []Service) {
 				subnets[host] = append(subnets[host], subnet{service, prefix})
 			}
 		}
+		for name, target := range service.ByAddress {
+			byAddr[name] = addressed{service, target}
+		}
 	}
 	for _, list := range subnets {
 		sort.SliceStable(list, func(i, j int) bool { return list[i].prefix.Bits() > list[j].prefix.Bits() })
 	}
 	sort.Strings(short)
 	r.mu.Lock()
-	r.byHost, r.byID, r.subnets, r.ranges, r.short = byHost, byID, subnets, ranges, short
+	r.byHost, r.byID, r.byAddr, r.subnets, r.ranges, r.short = byHost, byID, byAddr, subnets, ranges, short
 	r.mu.Unlock()
 }
 
@@ -265,7 +277,7 @@ func (r *Router) LANRoutes(context.Context) (Routes, error) {
 }
 
 // Resolve picks the route for host:port: a published service's name, a host of a published subnet
-// (<address>.<machine>.<domain>), then the exit node. Every port is routed; the grant decides it. A host no route takes
+// (<address>.<machine>.<domain>, its own address or its Paperboat one), then the exit node. Every port is routed; the grant decides it. A host no route takes
 // is a Refusal.
 func (r *Router) Resolve(host string, port uint16) (Target, error) {
 	target, _, err := r.resolve(host, port)
@@ -284,6 +296,9 @@ func (r *Router) resolve(host string, port uint16) (Target, string, error) {
 		host = name
 		if service, ok := r.byHost[name]; ok {
 			return service.target(service.Target, port), service.Machine, nil
+		}
+		if at, ok := r.byAddr[name]; ok {
+			return at.service.target(at.target, port), at.service.Machine, nil
 		}
 		if addr, machine, ok := lanaddr.CutHostLabels(name); ok {
 			for _, n := range r.subnets[machine] {

@@ -76,7 +76,7 @@ func TestPublishedHostsAnswerEveryApp(t *testing.T) {
 	if len(dialed) != before || len(x.dials()) != 0 {
 		t.Errorf("an unknown address was dialed, or a service was dialed as a machine port: %v", dialed)
 	}
-	for name, want := range map[string]string{"nas.homelab": "100.127.128.5", "192.168.1.50.homelab": "100.127.128.6", "8080.nas.homelab": "100.127.0.1", "homelab": "100.127.1.7",
+	for name, want := range map[string]string{"nas.homelab": "100.127.128.5", "192.168.1.50.homelab": "100.127.128.6", "127.100.128.6.homelab": "100.127.128.6", "127.100.128.5.homelab": "100.127.128.5", "8080.nas.homelab": "100.127.0.1", "homelab": "100.127.1.7",
 		"tv": "100.127.128.7", "tv.homelab": "100.127.128.7", "8000.tv": "100.127.0.1", "web": "100.127.0.1", "web.tv": "100.127.0.1", "web.tv.homelab": "100.127.0.1"} {
 		if got, ok := x.v.dns.lookup(t.Context(), name); !ok || got != netip.MustParseAddr(want) {
 			t.Errorf("%s is %v, want %s", name, got, want)

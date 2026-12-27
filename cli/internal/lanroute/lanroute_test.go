@@ -84,6 +84,28 @@ func TestResolveTakesPublishedNamesAndNeverABareAddress(t *testing.T) {
 	}
 }
 
+// A published host is also reached by its Paperboat address under its own machine's name, never under another's.
+func TestResolveTakesAPaperboatAddressUnderItsMachine(t *testing.T) {
+	services := []api.MachineServicesMachine{
+		{MachineID: "m_1", Alias: "Home", LANServices: []api.LANService{
+			{ID: "svc_nas", Kind: "host", Target: "nas.lan.example.test", Address: "127.100.128.5"},
+			{ID: "svc_lan", Kind: "subnet", Target: "192.168.1.0/24", Hosts: []api.SubnetHost{{IP: "192.168.1.50", Address: "127.100.128.6"}}}}},
+		{MachineID: "m_2", Alias: "twin", LANServices: []api.LANService{{ID: "svc_tv", Kind: "host", Target: "192.168.1.7", Address: "127.100.128.7"}}},
+	}
+	r := NewRouter(nil)
+	r.SetServices(FromSnapshot(services, map[string]string{"home": "m_1"}, nil, "example.test"))
+	for host, want := range map[string]Target{
+		"127.100.128.5.home.example.test": {KindLANService, "m_1", "svc_nas", "nas.lan.example.test:22"},
+		"127.100.128.6.HOME.example.test": {KindLANService, "m_1", "svc_lan", "192.168.1.50:22"},
+		"127.100.128.7.home.example.test": {}, "127.100.128.9.home.example.test": {}, "127.100.128.7.twin.example.test": {}, "127.100.128.5.example.test": {}, "127.100.128.5": {},
+	} {
+		got, err := r.Resolve(host, 22)
+		if got != want || (err == nil) != (want != Target{}) || err != nil && !errors.Is(err, ErrNotRouted) {
+			t.Errorf("%s = %+v, %v; want %+v", host, got, err, want)
+		}
+	}
+}
+
 // The snapshot leaves out what an offline machine publishes and what a rule blocks; their names say so.
 func TestResolveSaysOfflineAndBlocked(t *testing.T) {
 	r := testRouter()
