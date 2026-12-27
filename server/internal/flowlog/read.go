@@ -4,11 +4,10 @@ package flowlog
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/activity"
@@ -133,9 +132,8 @@ func ScanFlow(row interface{ Scan(...any) error }) (Flow, error) {
 
 // Page is one page of the flow log, newest first.
 type Page struct {
-	Flows         []Flow `json:"flows"`
-	NextCursor    string `json:"next_cursor,omitempty"`
-	RetentionDays int    `json:"retention_days"`
+	paging.Page[Flow]
+	RetentionDays int `json:"retention_days"`
 	// Dropped counts flows not logged (host caps, the per-machine hourly cap) on the workspace's machines in the window.
 	Dropped int64 `json:"dropped"`
 }
@@ -178,23 +176,22 @@ type position struct {
 	id int64
 }
 
-func (p position) String() string {
-	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(p.at.UnixMicro(), 10) + ":" + strconv.FormatInt(p.id, 10)))
+func (p position) cursor(ws string) string {
+	return paging.List{Name: "flows", Owner: ws}.Cursor(strconv.FormatInt(p.at.UnixMicro(), 10), strconv.FormatInt(p.id, 10))
 }
 
-func parseCursor(value string) (position, error) {
+func parseCursor(ws, value string) (position, error) {
 	if value == "" {
 		return position{}, nil
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(value)
-	at, id, ok := strings.Cut(string(raw), ":")
-	if err != nil || !ok {
+	parts, err := paging.List{Name: "flows", Owner: ws}.Position(value, 2)
+	if err != nil {
 		return position{}, ErrInvalid
 	}
-	micros, err1 := strconv.ParseInt(at, 10, 64)
-	n, err2 := strconv.ParseInt(id, 10, 64)
+	micros, err1 := strconv.ParseInt(parts[0], 10, 64)
+	n, err2 := strconv.ParseInt(parts[1], 10, 64)
 	p := position{time.UnixMicro(micros), n}
-	if err1 != nil || err2 != nil || n <= 0 || p.String() != value {
+	if err1 != nil || err2 != nil || n <= 0 || p.cursor(ws) != value {
 		return position{}, ErrInvalid
 	}
 	return p, nil
@@ -281,11 +278,11 @@ const droppedSQL = `SELECT coalesce(sum(h.dropped),0)::bigint FROM flow_ingest_h
 
 // List returns one page of the workspace's flows, newest first.
 func (s *Reader) List(ctx context.Context, account string, scope workspace.Scope, q Query) (Page, error) {
-	out := Page{Flows: []Flow{}}
+	out := Page{Page: paging.New[Flow](nil)}
 	if err := q.Validate(); err != nil {
 		return out, err
 	}
-	after, err := parseCursor(q.Cursor)
+	after, err := parseCursor(activity.WorkspaceID(account, scope), q.Cursor)
 	if err != nil {
 		return out, err
 	}
@@ -296,18 +293,18 @@ func (s *Reader) List(ctx context.Context, account string, scope workspace.Scope
 	ws := activity.WorkspaceID(account, scope)
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
-		out = Page{Flows: []Flow{}}
+		out = Page{Page: paging.New[Flow](nil)}
 		retention, own, err := s.authorizeTx(ctx, tx, account, scope)
 		if err != nil {
 			return err
 		}
 		out.RetentionDays = int(retention / (24 * time.Hour))
 		if _, err = scan(ctx, tx, ws, own, retention, after, q, limit+1, func(f Flow) bool {
-			if len(out.Flows) == limit {
-				out.NextCursor = out.Flows[limit-1].position().String()
+			if len(out.Items) == limit {
+				out.NextCursor = out.Items[limit-1].position().cursor(ws)
 				return false
 			}
-			out.Flows = append(out.Flows, f)
+			out.Items = append(out.Items, f)
 			return true
 		}); err != nil {
 			return err

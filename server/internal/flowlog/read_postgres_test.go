@@ -119,7 +119,7 @@ func (f *readFixture) teamScope() workspace.Scope { return workspace.Scope{ID: f
 
 func keys(p Page) []string {
 	var out []string
-	for _, fl := range p.Flows {
+	for _, fl := range p.Items {
 		out = append(out, fl.Destination.MachineID+"/"+fl.Protocol+"/"+fl.Outcome)
 	}
 	return out
@@ -135,17 +135,17 @@ func TestPostgresFlowsReadAuthorization(t *testing.T) {
 	ctx := t.Context()
 	for _, u := range []string{f.owner, f.admin, f.auditor} {
 		p, err := r.List(ctx, u, f.teamScope(), Query{})
-		if err != nil || len(p.Flows) != 1 || p.Flows[0].Destination.MachineID != f.teamMachine || p.Flows[0].Source.Email != f.member+"@example.test" {
+		if err != nil || len(p.Items) != 1 || p.Items[0].Destination.MachineID != f.teamMachine || p.Items[0].Source.Email != f.member+"@example.test" {
 			t.Fatalf("%s: team flows = %v, %v", u, keys(p), err)
 		}
 	}
 	if _, err := r.List(ctx, f.outsider, f.teamScope(), Query{}); !errors.Is(err, workspace.ErrForbidden) {
 		t.Fatalf("an outsider read the team's flows: %v", err)
 	}
-	if p, err := r.List(ctx, f.owner, workspace.Scope{ID: "personal"}, Query{}); err != nil || len(p.Flows) != 1 || p.Flows[0].Destination.MachineID != f.ownerMachine {
+	if p, err := r.List(ctx, f.owner, workspace.Scope{ID: "personal"}, Query{}); err != nil || len(p.Items) != 1 || p.Items[0].Destination.MachineID != f.ownerMachine {
 		t.Fatalf("personal owner flows = %v, %v", keys(p), err)
 	}
-	if p, err := r.List(ctx, f.outsider, workspace.Scope{ID: "personal"}, Query{}); err != nil || len(p.Flows) != 0 {
+	if p, err := r.List(ctx, f.outsider, workspace.Scope{ID: "personal"}, Query{}); err != nil || len(p.Items) != 0 {
 		t.Fatalf("another account's personal flows leaked: %v, %v", keys(p), err)
 	}
 }
@@ -189,8 +189,8 @@ func TestPostgresFlowsOwnOnly(t *testing.T) {
 		if err := r.Export(ctx, u, f.teamScope(), Query{}, "csv", &out); err != nil || strings.Count(out.String(), "\n") != 3 {
 			t.Errorf("%s export: %v\n%s", u, err, out.String())
 		}
-		if p, err := r.List(ctx, f.auditor, f.teamScope(), Query{}); err != nil || len(p.Flows) != 5 || p.Dropped != 753 {
-			t.Errorf("the auditor reads %d flows, %d dropped, %v; want 5 and 753", len(p.Flows), p.Dropped, err)
+		if p, err := r.List(ctx, f.auditor, f.teamScope(), Query{}); err != nil || len(p.Items) != 5 || p.Dropped != 753 {
+			t.Errorf("the auditor reads %d flows, %d dropped, %v; want 5 and 753", len(p.Items), p.Dropped, err)
 		}
 		// Moved into the team, the machine is the team's.
 		f.exec(`UPDATE user_machines SET owner_team_id=$2 WHERE id=$1`, mine, f.team)
@@ -224,16 +224,16 @@ func TestPostgresFlowsRetentionPerPlan(t *testing.T) {
 		{f.owner, f.teamScope(), 90, 4},
 	} {
 		p, err := r.List(ctx, c.account, c.scope, Query{})
-		if err != nil || p.RetentionDays != c.days || len(p.Flows) != c.want {
-			t.Fatalf("%s: retention_days=%d flows=%d err=%v, want %d and %d", c.account, p.RetentionDays, len(p.Flows), err, c.days, c.want)
+		if err != nil || p.RetentionDays != c.days || len(p.Items) != c.want {
+			t.Fatalf("%s: retention_days=%d flows=%d err=%v, want %d and %d", c.account, p.RetentionDays, len(p.Items), err, c.days, c.want)
 		}
 	}
 	off := NewReader(f.store, config.Default().Business) // the shipped default: Free keeps no flow logs
 	if _, err := off.List(ctx, f.outsider, workspace.Scope{ID: "personal"}, Query{}); !errors.Is(err, ErrPlanRequired) {
 		t.Fatalf("free with flow retention 0 = %v, want ErrPlanRequired", err)
 	}
-	if p, err := off.List(ctx, f.pro, workspace.Scope{ID: "personal"}, Query{}); err != nil || len(p.Flows) != 2 {
-		t.Fatalf("pro with free off = %d, %v", len(p.Flows), err)
+	if p, err := off.List(ctx, f.pro, workspace.Scope{ID: "personal"}, Query{}); err != nil || len(p.Items) != 2 {
+		t.Fatalf("pro with free off = %d, %v", len(p.Items), err)
 	}
 }
 
@@ -261,7 +261,7 @@ func TestPostgresFlowsFiltersCursorAndDropped(t *testing.T) {
 		"until":    {Query{Until: time.Now().Add(-4 * time.Hour)}, 1},
 		"all":      {Query{}, 3},
 	} {
-		if p, err := r.List(ctx, f.owner, scope, c.q); err != nil || len(p.Flows) != c.want {
+		if p, err := r.List(ctx, f.owner, scope, c.q); err != nil || len(p.Items) != c.want {
 			t.Errorf("%s: %v, %v; want %d", name, keys(p), err, c.want)
 		}
 	}
@@ -271,13 +271,13 @@ func TestPostgresFlowsFiltersCursorAndDropped(t *testing.T) {
 		}
 	}
 	p, _ := r.List(ctx, f.owner, scope, Query{})
-	if fl := p.Flows[0]; fl.Protocol != "ssh" || fl.Open || fl.EndedAt == nil || fl.DurationMS != time.Hour.Milliseconds() || fl.Path.Mode != "relay" || fl.BytesUp != 5 || fl.BytesDown != 7 || fl.Count != 1 {
+	if fl := p.Items[0]; fl.Protocol != "ssh" || fl.Open || fl.EndedAt == nil || fl.DurationMS != time.Hour.Milliseconds() || fl.Path.Mode != "relay" || fl.BytesUp != 5 || fl.BytesDown != 7 || fl.Count != 1 {
 		t.Fatalf("row = %+v", fl)
 	}
-	if fl := p.Flows[2]; !fl.Open || fl.EndedAt != nil {
+	if fl := p.Items[2]; !fl.Open || fl.EndedAt != nil {
 		t.Fatalf("open row = %+v", fl)
 	}
-	if fl := p.Flows[1]; fl.Open || fl.Reason != "policy" {
+	if fl := p.Items[1]; fl.Open || fl.Reason != "policy" {
 		t.Fatalf("denied row = %+v", fl)
 	}
 	// Seven flows started at the same instant: pages of 3 return each once, newest-first order kept.
@@ -290,7 +290,7 @@ func TestPostgresFlowsFiltersCursorAndDropped(t *testing.T) {
 		if err != nil || page > 3 {
 			t.Fatalf("page %d: %v", page, err)
 		}
-		for _, fl := range p.Flows {
+		for _, fl := range p.Items {
 			if seen[fl.ID] {
 				t.Fatalf("flow %s repeated", fl.ID)
 			}
@@ -439,10 +439,10 @@ VALUES($1,$2,$3,$3,'fixture','Mumbai 1','relay','global','global',$1,true)`, "fl
 		f.exec(`UPDATE flow_events SET node_id=$1 WHERE workspace_id=$2 AND target=$1`, node, "personal:"+f.owner)
 	}
 	page, err := f.reader().List(t.Context(), f.owner, workspace.Scope{ID: "personal"}, Query{})
-	if err != nil || len(page.Flows) != len(want) {
+	if err != nil || len(page.Items) != len(want) {
 		t.Fatalf("flows: %v, %v", keys(page), err)
 	}
-	for _, got := range page.Flows {
+	for _, got := range page.Items {
 		if got.Path.NodeName != want[got.Path.NodeID] {
 			t.Fatalf("node %s is called %q, want %q", got.Path.NodeID, got.Path.NodeName, want[got.Path.NodeID])
 		}

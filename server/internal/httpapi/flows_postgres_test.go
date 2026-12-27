@@ -52,14 +52,14 @@ func TestFlowsRoutesStatusesAndShape(t *testing.T) {
 	if code != 200 || json.Unmarshal([]byte(body), &page) != nil {
 		t.Fatalf("list = %d %s", code, body)
 	}
-	for _, key := range []string{"flows", "retention_days", "dropped"} {
+	for _, key := range []string{"items", "retention_days", "dropped"} {
 		if page.Data[key] == nil {
 			t.Fatalf("page lacks %q: %s", key, body)
 		}
 	}
 	var rows []map[string]json.RawMessage
-	if json.Unmarshal(page.Data["flows"], &rows) != nil || len(rows) != 1 {
-		t.Fatalf("flows = %s", page.Data["flows"])
+	if json.Unmarshal(page.Data["items"], &rows) != nil || len(rows) != 1 {
+		t.Fatalf("flows = %s", page.Data["items"])
 	}
 	for _, key := range []string{"id", "started_at", "last_seen", "ended_at", "duration_ms", "open", "source", "destination", "protocol", "path", "bytes_up", "bytes_down", "outcome", "reason", "count", "access_session_id"} {
 		if rows[0][key] == nil {
@@ -82,7 +82,7 @@ func TestFlowsRoutesStatusesAndShape(t *testing.T) {
 	f.exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, f.team, f.owner, f.other)
 	f.exec(`INSERT INTO flow_events(flow_key,workspace_id,dst_machine_id,dst_machine_name,src_account_id,consumer,target,path_mode,started_at,last_seen,outcome)
  VALUES('h:'||$1||':flowsroute',$2,$1,'activity-machine',$3,'ssh','root','relay',now()-interval '1 minute',now(),'allowed') ON CONFLICT (flow_key) DO UPDATE SET workspace_id=EXCLUDED.workspace_id`, f.machine, "team:"+f.team, f.owner)
-	if code, body, _ := call(f, f.other, "/v1/flows?workspace="+f.team); code != 200 || !strings.Contains(body, `"flows":[]`) {
+	if code, body, _ := call(f, f.other, "/v1/flows?workspace="+f.team); code != 200 || !strings.Contains(body, `"items":[]`) {
 		t.Fatalf("a member read somebody else's team flows: %d %s", code, body)
 	}
 	code, body, header := call(f, f.owner, "/v1/flows/export?workspace="+f.team+"&format=csv")

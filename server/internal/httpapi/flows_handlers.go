@@ -2,9 +2,9 @@ package httpapi
 
 import (
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"slices"
-	"strconv"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/activity"
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
@@ -39,9 +39,7 @@ func flowsRequest(w http.ResponseWriter, r *http.Request, extra ...string) (stri
 	q := flowlog.Query{Cursor: values.Get("cursor"), MachineID: values.Get("machine_id"), SrcAccountID: values.Get("src_account_id"),
 		Consumer: values.Get("consumer"), Outcome: values.Get("outcome")}
 	if values.Has("limit") {
-		if q.Limit, err = strconv.Atoi(values.Get("limit")); err != nil || q.Limit < 1 {
-			err = flowlog.ErrInvalid
-		}
+		q.Limit, err = paging.Limit(values)
 	}
 	if err == nil {
 		if q.Since, err = activityTime(values, "since"); err == nil {
