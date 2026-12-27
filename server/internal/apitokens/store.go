@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/paging"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"

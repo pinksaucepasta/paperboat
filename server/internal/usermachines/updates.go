@@ -277,6 +277,7 @@ func (s *Service) FleetUpdateSummary(ctx context.Context, userID string, options
 	if err != nil {
 		return result, err
 	}
+	total := 0
 	for counts.Next() {
 		var state string
 		var count uint64
