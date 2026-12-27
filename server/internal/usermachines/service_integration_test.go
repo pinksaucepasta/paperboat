@@ -100,12 +100,11 @@ func TestRenameMachineUsesOnlyActiveNames(t *testing.T) {
 		t.Fatalf("rename onto a service's name: %v", err)
 	}
 	for explicit, want := range map[bool]string{false: "orange-1", true: ""} {
-		tx, err := store.SQL().BeginTx(ctx, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := allocateMachineAlias(ctx, dbsqlc.New(tx), userID, "orange", explicit)
-		_ = tx.Rollback()
+		var got string
+		err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+			got, err = allocateMachineAlias(ctx, tx.Queries(), userID, "orange", explicit)
+			return err
+		})
 		if got != want || explicit != (errors.As(err, &taken) && taken.By == machinealias.Service) {
 			t.Fatalf("a new machine called orange (explicit %v): %q %v", explicit, got, err)
 		}
