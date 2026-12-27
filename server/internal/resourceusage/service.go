@@ -81,6 +81,7 @@ type Result struct {
 	Resources  []Resource        `json:"items"`
 	Series     []Point           `json:"series"`
 	Pagination paging.Pagination `json:"pagination"`
+	Total      int               `json:"total"`
 }
 
 // BandwidthDebiter charges hosted relay bytes to the workspace's pool (the same allowance as edge traffic) inside the transaction that
@@ -276,7 +277,7 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 		if err != nil {
 			return err
 		}
-		out.Pagination = *paging.Offsets(q.Limit, q.Offset, q.Limit, int(total))
+		out.Pagination, out.Total = *paging.Offsets(q.Limit, q.Offset, q.Limit, int(total)), int(total)
 		return nil
 	})
 	return out, err
