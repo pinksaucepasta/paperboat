@@ -15,6 +15,7 @@ import (
 func TestServicePolicySQLMatchesGo(t *testing.T) {
 	f := newPolicyFixture(t)
 	nas, lan, app, cam, tv := "pn_nas"+f.team, "pn_lan"+f.team, "pn_app"+f.team, "pn_cam"+f.team, "pn_tv"+f.team
+	web, plex := "pn_web"+f.team, "pn_plex"+f.team
 	// admin published a LAN host through db1, member a LAN range through web1 (their personal machine), owner a name for
 	// runner's port 3000. cam is a host in member's range; tv is one on db1 with the team's name (<name>.<domain>).
 	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports,port,address) VALUES
@@ -22,6 +23,9 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 	 ($3,'machine','app',$6,$9,'port',NULL,NULL,3000,NULL),
 	 ($10,'machine','cam',$5,$8,'host','10.1.0.7',NULL,NULL,'127.100.128.2')`, nas, lan, app, f.db1, f.web1, f.runner, f.admin, f.member, f.owner, cam)
 	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,ports,address) VALUES($1,'top_level',$2,'tv',$3,$4,'host','192.168.1.11','8080','127.100.128.3')`, tv, f.team, f.db1, f.admin)
+	// Apps on other devices: web is port 8080 of nas, plex port 3000 of a device in member's range.
+	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,port,device_id,network_id) VALUES
+	 ($1,'machine','web',$2,$3,'host_port','192.168.1.10',8080,$4,NULL),($5,'machine','plex',$6,$7,'host_port','10.1.0.9',3000,NULL,$8)`, web, f.db1, f.admin, nas, plex, f.web1, f.member, lan)
 	m, o, a := "user:"+f.email(f.member), "user:"+f.email(f.other), "user:"+f.email(f.admin)
 	web1 := f.email(f.member) + "/web1"
 	policies := []string{
@@ -42,6 +46,11 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 		  {"src": ["role:admin"], "dst": ["machine:*"], "allow": ["exit_node"]}]}`, web1),
 		fmt.Sprintf(`{"allow_private_access": true, "rules": [{"src": ["*"], "dst": ["service:*"], "allow": ["private_access"]},
 		  {"src": ["*"], "dst": ["service:%s/lan"], "deny": ["private_access"], "ports": [22]}]}`, web1),
+		// An app on a device: a rule on it gives and takes that port alone; one on the device takes the app too.
+		fmt.Sprintf(`{"allow_private_access": true, "rules": [{"src": ["%s", "%s"], "dst": ["service:db1/web.nas"], "allow": ["private_access"]},
+		  {"src": ["%s"], "dst": ["service:db1/nas", "service:%s/*"], "allow": ["private_access"]}, {"src": ["%s"], "dst": ["service:db1/nas"], "deny": ["private_access"]}]}`, m, o, o, web1, m),
+		fmt.Sprintf(`{"allow_private_access": true, "rules": [{"src": ["*"], "dst": ["service:*"], "allow": ["private_access"]},
+		  {"src": ["role:member"], "dst": ["service:db1/web.nas"], "deny": ["private_access"]}, {"src": ["%s"], "dst": ["service:%s/plex", "service:%s/cam"], "deny": ["private_access"], "ports": [22, 3000]}]}`, m, web1, web1),
 	}
 	members := []string{f.owner, f.admin, f.member, f.other}
 	machines := []string{f.db1, f.runner, f.web1, f.web1b}
@@ -54,7 +63,7 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if len(inv.Services) != 5 {
+		if len(inv.Services) != 7 {
 			t.Fatalf("inventory services %+v", inv.Services)
 		}
 		_, c, errs := policy.Validate([]byte(source), inv, policy.Limits{})
@@ -62,7 +71,7 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 			t.Fatal(errs)
 		}
 		for _, actor := range members {
-			for _, service := range []string{nas, lan, app, cam, tv} {
+			for _, service := range []string{nas, lan, app, cam, tv, web, plex} {
 				for _, port := range []int{0, 22, 445, 3000, 8080} {
 					want := c.Decide(actor, policy.Target{Kind: "service", ID: service}, policy.ActionPrivateAccess, port).Allowed
 					var got bool
@@ -94,7 +103,7 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 	for _, x := range []struct {
 		actor, service string
 		want           bool
-	}{{f.member, lan, true}, {f.admin, nas, true}, {f.member, nas, false}, {f.owner, nas, false}, {f.owner, app, false}, {f.admin, tv, true}, {f.owner, tv, false}, {f.other, tv, false}} {
+	}{{f.member, lan, true}, {f.admin, nas, true}, {f.member, nas, false}, {f.owner, nas, false}, {f.owner, app, false}, {f.admin, tv, true}, {f.owner, tv, false}, {f.other, tv, false}, {f.admin, web, true}, {f.member, plex, true}, {f.other, web, false}} {
 		var got bool
 		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.viewer_reaches_service($1,$2)`, x.actor, x.service).Scan(&got); err != nil || got != x.want {
 			t.Errorf("viewer_reaches_service(%s, %s) = %v %v, want %v", x.actor, x.service, got, err, x.want)

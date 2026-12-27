@@ -154,6 +154,7 @@ func TestValidateServicePublish(t *testing.T) {
 		{Name: "nas", Kind: KindHost, Target: "192.168.1.10", MachineID: "m"},
 		{Name: "nas", Kind: KindHost, Target: "192.168.1.10", Scope: ScopeTopLevel, MachineID: "m"},
 		{Name: "lan", Kind: KindSubnet, Target: "10.0.0.0/24", Ports: "443,22", MachineID: "m"},
+		{Name: "web", Kind: KindHostPort, On: "pn_1", Port: 8000, MachineID: "m"},
 	}
 	for _, in := range ok {
 		if got, err := ValidateServicePublish(in); err != nil || got.Scope != in.Scope { // the default is the server's choice
@@ -172,6 +173,8 @@ func TestValidateServicePublish(t *testing.T) {
 		{Name: "app", Kind: KindHost, Target: "10.0.0.1", Port: 80, MachineID: "m"}:                  ErrInvalid,
 		{Name: "app", Kind: KindHost, Target: "10.0.0.1", Scope: ScopeAllMachines, MachineID: "m"}:   ErrInvalid,
 		{Name: "app", Kind: KindSubnet, Target: "10.0.0.0/24", Scope: ScopeTopLevel, MachineID: "m"}: ErrInvalid,
+		{Name: "web", Kind: KindHostPort, Port: 8000, MachineID: "m"}:                                ErrInvalid,
+		{Name: "web", Kind: KindHostPort, On: "pn_1", Port: 80, Target: "127.0.0.1", MachineID: "m"}: ErrTargetRefused,
 		{Name: "app", Kind: KindHost, Target: "10.0.0.1"}:                                            ErrInvalid,
 		{Name: "app", Kind: KindHost, Target: "10.0.0.1", Ports: "0", MachineID: "m"}:                ErrInvalid,
 		{Name: "app", Kind: KindHost, Target: "10.0.0.1", Ports: "all", MachineID: "m"}:              ErrInvalid,

@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"net"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -60,15 +61,15 @@ type Resource struct {
 	Owner     string
 }
 
-// Service is a published service: a name on a machine for one of its ports (kind port) or for a LAN host or range
-// reached through it (kind host or subnet). It is the target of service: rules.
+// Service is a published service: a name on a machine for one of its ports (kind port), for a LAN host or range
+// reached through it (kind host or subnet) or for one port of such a host (kind host_port, named <name>.<host> under a published one). It is the target of service: rules.
 type Service struct {
 	ID        string
 	Name      string
 	MachineID string
-	Kind      string // port, host or subnet
-	Port      int    // kind port: the machine's port it names
-	Target    string // kind host or subnet: the address, DNS name or range
+	Kind      string // port, host, subnet or host_port
+	Port      int    // kind port: the machine's port it names; host_port: the host's
+	Target    string // all others: the address, DNS name or range
 	// Gone: unpublished, but a stored deny names it. The deny goes on holding for its port or target, which is its name in
 	// the file from then on (service:<machine>/192.168.1.5), so that publishing it again is no way around the deny.
 	Gone bool
@@ -78,19 +79,22 @@ type Service struct {
 
 // goneName is what a rule calls a service that is no longer published. No service can have this name.
 func (s Service) goneName() string {
-	if s.Kind == "port" {
+	switch s.Kind {
+	case "port":
 		return strconv.Itoa(s.Port)
+	case "host_port":
+		return net.JoinHostPort(s.Target, strconv.Itoa(s.Port))
 	}
 	return s.Target
 }
 
 // closes reports whether a deny on s closes o too: the same port or target under another name, or a host or
-// range in s's range.
+// range in s's range. One on a host_port closes that port alone (sameTargetDenies).
 func (s Service) closes(o Service) bool {
 	if s.Kind == "port" || o.Kind == "port" {
 		return s.Kind == o.Kind && s.Port == o.Port
 	}
-	if s.Kind == "host" && o.Kind == "subnet" {
+	if s.Kind != "subnet" && o.Kind == "subnet" {
 		return false // the rest of the range stays open; the host itself is refused where it is reached
 	}
 	if strings.EqualFold(s.Target, o.Target) {

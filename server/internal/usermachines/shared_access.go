@@ -175,7 +175,7 @@ func (s *Service) hideDetails(ctx context.Context, account string, teamID any, b
 	}
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT m.id,
  coalesce((SELECT string_agg(CASE WHEN upper(r)-1=lower(r) THEN lower(r)::text ELSE lower(r)||'-'||upper(r)-1 END,',' ORDER BY lower(r)) FROM unnest(reach.ports) r),''),
- coalesce((SELECT json_agg(n.name ORDER BY n.name) FROM machine_port_names n WHERE n.machine_id=m.id AND (n.scope='machine' OR n.kind<>'port')
+ coalesce((SELECT json_agg(n.name||coalesce((SELECT '.'||d.name FROM machine_port_names d WHERE d.id=n.device_id),'') ORDER BY n.name) FROM machine_port_names n WHERE n.machine_id=m.id AND (n.scope='machine' OR n.kind<>'port')
   AND ((n.kind='port' AND reach.ports @> n.port) OR EXISTS(SELECT 1 FROM unnest(reach.teams) team WHERE service_reach_allowed($1,team,n.id,NULL)))),'[]'::json)
  FROM user_machines m CROSS JOIN LATERAL (SELECT array_agg(b.team_id) AS teams,coalesce(range_agg(p.ports),'{}'::int4multirange) AS ports
   FROM team_resource_bindings b CROSS JOIN LATERAL (SELECT CASE WHEN team_machine_bound_for($1,b.team_id,m.id)

@@ -455,7 +455,7 @@ func blockedServices(ctx context.Context, tx *sql.Tx, actor string, machines []s
 	return out, json.Unmarshal(raw, &out)
 }
 
-// viewerLAN returns, for the listed machines, the host and subnet services the viewer may reach (with the hosts of a
+// viewerLAN returns, for the listed machines, the host, subnet and host_port services the viewer may reach (with the hosts of a
 // subnet that have an address) and whether each machine is an exit node the viewer may use.
 func viewerLAN(ctx context.Context, tx *sql.Tx, actor string, machines []string) (lan map[string][]wire.LANService, exits map[string]bool, resultErr error) {
 	lan, exits = map[string][]wire.LANService{}, map[string]bool{}
@@ -468,24 +468,24 @@ func viewerLAN(ctx context.Context, tx *sql.Tx, actor string, machines []string)
 	}
 	rows, e := tx.QueryContext(ctx, `WITH m AS MATERIALIZED (SELECT id,alias,exit_node_offered AND EXISTS(SELECT 1 FROM paperboat.machine_exit_authorities($2,id)) AS exit
  FROM paperboat.user_machines WHERE id IN (SELECT jsonb_array_elements_text($1::jsonb)))
-SELECT m.id,m.exit,coalesce(n.id,''),coalesce(n.name,''),coalesce(n.kind,''),coalesce(n.scope,''),m.alias,coalesce(n.target,''),coalesce(n.ports,''),coalesce(host(n.address),''),
+SELECT m.id,m.exit,coalesce(n.id,''),coalesce(n.name,''),coalesce(n.kind,''),coalesce(n.scope,''),coalesce(n.port,0),m.alias,coalesce(n.device,''),coalesce(n.device_scope,''),coalesce(n.target,''),coalesce(n.ports,''),coalesce(host(n.address),''),
  coalesce((SELECT jsonb_agg(jsonb_build_object('ip',host(h.ip),'address',host(h.address),'ports',coalesce(h.ports,''),'name',h.name,
   'ports_checking',coalesce(h.ports_check_requested_at>now()-$3::integer*interval '1 second',false)) ORDER BY h.ip) FROM paperboat.machine_subnet_hosts h WHERE h.service_id=n.id),'[]'::jsonb),coalesce(n.workspaces,'[]'::jsonb)
 FROM m LEFT JOIN LATERAL (SELECT p.*,(SELECT jsonb_agg(coalesce(w.team,'personal') ORDER BY w.team NULLS FIRST) FROM (SELECT NULL::text AS team
   UNION ALL SELECT b.team_id FROM paperboat.team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=p.machine_id AND b.active) w
-  WHERE paperboat.service_reach_allowed($2,w.team,p.id,NULL)) AS workspaces
- FROM paperboat.machine_port_names p WHERE p.machine_id=m.id AND p.kind<>'port' OFFSET 0) n ON n.workspaces IS NOT NULL
+  WHERE paperboat.service_reach_allowed($2,w.team,p.id,NULL)) AS workspaces,d.name AS device,d.scope AS device_scope
+ FROM paperboat.machine_port_names p LEFT JOIN paperboat.machine_port_names d ON d.id=p.device_id WHERE p.machine_id=m.id AND p.kind<>'port' OFFSET 0) n ON n.workspaces IS NOT NULL
 WHERE m.exit OR n.id IS NOT NULL ORDER BY m.id,n.name`, encoded, actor, seconds(subnetProbeWait))
 	if e != nil {
 		return nil, nil, e
 	}
 	defer func() { resultErr = withServiceCleanupFailure(resultErr, rows.Close()) }()
 	for rows.Next() {
-		var machine, nameScope, alias string
+		var machine, nameScope, alias, device, deviceScope string
 		var exit bool
 		var l wire.LANService
 		var hosts, workspaces []byte
-		if e = rows.Scan(&machine, &exit, &l.ID, &l.Name, &l.Kind, &nameScope, &alias, &l.Target, &l.Ports, &l.Address, &hosts, &workspaces); e != nil {
+		if e = rows.Scan(&machine, &exit, &l.ID, &l.Name, &l.Kind, &nameScope, &l.Port, &alias, &device, &deviceScope, &l.Target, &l.Ports, &l.Address, &hosts, &workspaces); e != nil {
 			return nil, nil, e
 		}
 		exits[machine] = exit
@@ -495,7 +495,11 @@ WHERE m.exit OR n.id IS NOT NULL ORDER BY m.id,n.name`, encoded, actor, seconds(
 		if e = errors.Join(json.Unmarshal(hosts, &l.Hosts), json.Unmarshal(workspaces, &l.Workspaces)); e != nil {
 			return nil, nil, e
 		}
-		l.Names = wire.ServiceNames(l.Name, nameScope, []string{strings.ToLower(alias)})
+		under := []string{strings.ToLower(alias)}
+		if device != "" {
+			under = wire.ServiceNames(device, deviceScope, under)
+		}
+		l.Names = wire.ServiceNames(l.Name, nameScope, under)
 		if len(l.Hosts) == 0 {
 			l.Hosts = nil
 		}
