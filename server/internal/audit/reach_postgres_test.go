@@ -48,8 +48,8 @@ func TestEveryCustomerEventReachesALog(t *testing.T) {
 	defer func() { _ = tx.Rollback() }()
 	for _, table := range []string{"users", "teams", "user_machines", "user_machine_terminal_sessions", "tunnels", "tunnel_routes",
 		"operations", "workspace_domains", "cli_client_sessions", "recipes", "api_tokens", "machine_ssh_host_key_sets",
-		"user_machine_maintenance_approvals", "user_machine_enrollments", "control_helpers", "control_environments",
-		"control_config_repositories"} {
+		"user_machine_maintenance_approvals", "user_machine_pairings", "control_helpers", "control_environments",
+		"control_config_repositories", "environment_named_vaults"} {
 		loosen(t, tx, table)
 	}
 	for _, row := range []string{
@@ -68,7 +68,9 @@ func TestEveryCustomerEventReachesALog(t *testing.T) {
 		`cli_client_sessions(id,user_id,recipe_id) VALUES('cli_recipe','usr_own','recipe_1')`,
 		`machine_ssh_host_key_sets(id,user_machine_id) VALUES('keys_1','um_team')`,
 		`user_machine_maintenance_approvals(id,user_machine_id,user_id) VALUES('appr_1','um_team','usr_own')`,
-		`user_machine_enrollments(id,user_id,user_machine_id) VALUES('enr_new','usr_own',NULL)`,
+		`user_machine_pairings(id,bootstrap_owner_account) VALUES('pair_own','usr_own')`,
+		`user_machine_pairings(id,bootstrap_owner_account,workspace_team_id) VALUES('pair_team','usr_own','team_a')`,
+		`environment_named_vaults(id,owner_account,name) VALUES('vault_own','usr_own','prod')`,
 		`control_environments(id,owner_user_id) VALUES('env_free','usr_own')`,
 		`control_helpers(id,environment_id) VALUES('helper_1','env_free')`,
 		`control_config_repositories(id,owner_user_id) VALUES('repo_1','usr_own')`,
@@ -81,7 +83,7 @@ func TestEveryCustomerEventReachesALog(t *testing.T) {
 	cases := []struct{ resource, id, metadata, want string }{
 		{"account", "usr_own", `{}`, own},
 		{"account_e2ee_root", "root", `{}`, own},
-		{"api_token", "apitok_1", `{"workspace":"team:team_a","name":"deploy"}`, team},
+		{"api_token", "apitok_1", `{}`, team},
 		{"billing_workspace", "team:team_a", `{}`, team},
 		{"billing_workspace", "personal:usr_own", `{}`, own},
 		{"billing_workspace_operation", "op", `{"workspace_id":"team:team_a"}`, team},
@@ -93,7 +95,7 @@ func TestEveryCustomerEventReachesALog(t *testing.T) {
 		{"device_grant", "grant", `{}`, own},
 		{"diagnostic_upload", "upload", `{}`, own},
 		{"environment", "env_own", `{}`, own},
-		{"environment_vault", "vault", `{"workspace":"team:team_a","name":"prod"}`, team},
+		{"environment_vault", "vault_own", `{}`, own},
 		{"helper", "helper_1", `{}`, own},
 		{"machine", "um_team", `{}`, team},
 		{"machine_access", "um_own", `{"capability":"terminal"}`, own},
@@ -101,7 +103,8 @@ func TestEveryCustomerEventReachesALog(t *testing.T) {
 		{"machine_ssh_host_key_set", "keys_1", `{}`, team},
 		{"machine_ssh_target", "um_team", `{}`, team},
 		{"operation", "op_1", `{}`, own},
-		{"pairing", "enr_new", `{}`, own},
+		{"pairing", "pair_own", `{}`, own},
+		{"pairing", "pair_team", `{}`, team},
 		{"peer_endpoint_certificate", "cert", `{"endpoint_id":"um_team"}`, team},
 		{"peer_endpoint_enrollment", "enrollment", `{"endpoint_id":"cli_own"}`, own},
 		{"peer_network_identity", "um_own", `{"endpoint_id":"um_own"}`, own},
@@ -109,7 +112,7 @@ func TestEveryCustomerEventReachesALog(t *testing.T) {
 		{"personal_inbox", "usr_own", `{}`, own},
 		{"personal_recording", "usr_own", `{}`, own},
 		{"private_access", "", `{}`, own},
-		{"recipe", "recipe_1", `{"workspace":"team:team_a","name":"ci"}`, team},
+		{"recipe", "recipe_1", `{}`, team},
 		{"selfhost_installation", "srv", `{"scope_kind":"team","scope_id":"team_a"}`, team},
 		{"support_reference", "ref", `{}`, own},
 		{"team", "team_a", `{}`, team},

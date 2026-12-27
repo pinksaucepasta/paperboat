@@ -293,6 +293,12 @@ func TestRecipeVaults(t *testing.T) {
  AND activity_workspace_id='personal:'||$1 AND activity_target_name='canary-env'`, f.account).Scan(&changes); err != nil || changes != 2 {
 		t.Fatalf("vault changes in the activity log: %d %v", changes, err)
 	}
+	// The recipe and the vault are the person's: each event of theirs is in that log, and there only.
+	var logged, elsewhere int
+	if err := f.service.db.SQL().QueryRowContext(f.ctx, `SELECT count(DISTINCT resource_type),count(*) FILTER (WHERE activity_workspace_id IS DISTINCT FROM 'personal:'||$1)
+ FROM paperboat.audit_events WHERE actor_user_id=$1 AND resource_type IN ('recipe','environment_vault')`, f.account).Scan(&logged, &elsewhere); err != nil || logged != 2 || elsewhere != 0 {
+		t.Fatalf("kinds logged %d, events outside the person's log %d (%v)", logged, elsewhere, err)
+	}
 	// The machine reads the vault with nobody online.
 	state, err := f.service.MachineRecipe(f.ctx, created.ID, "")
 	if err != nil || len(state.Vaults) != 1 || string(state.Vaults[0].Envelope) != "values-1b" || string(state.Vaults[0].Wrapped) != "recipe-wrap" {

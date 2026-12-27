@@ -30,7 +30,7 @@ BEGIN
    WHEN NEW.resource_type='user_machine_maintenance_approval' THEN
     (SELECT a.user_machine_id FROM paperboat.user_machine_maintenance_approvals a WHERE a.id=NEW.resource_id)
    WHEN NEW.resource_type='pairing' THEN
-    (SELECT e.user_machine_id FROM paperboat.user_machine_enrollments e WHERE e.id=NEW.resource_id)
+    (SELECT p.user_machine_id FROM paperboat.user_machine_pairings p WHERE p.id=NEW.resource_id)
    WHEN NEW.resource_type='helper' THEN
     (SELECT m.id FROM paperboat.control_helpers h JOIN paperboat.user_machines m ON m.environment_id=h.environment_id WHERE h.id=NEW.resource_id LIMIT 1)
    ELSE NEW.metadata->>'endpoint_id' -- a machine's network identity; a CLI's names no machine
@@ -38,9 +38,12 @@ BEGIN
   SELECT coalesce('team:'||m.owner_team_id,'personal:'||m.user_id),m.id,m.alias,m.alias
   INTO NEW.activity_workspace_id,NEW.activity_machine_id,NEW.activity_machine_name,NEW.activity_target_name
   FROM paperboat.user_machines m WHERE m.id=machine;
-  IF NEW.activity_workspace_id IS NULL THEN
+  IF NEW.activity_workspace_id IS NULL AND NEW.resource_type='pairing' THEN
+   -- No machine yet: the team it is for, else who asked for it.
+   SELECT coalesce('team:'||p.workspace_team_id,'personal:'||coalesce(p.bootstrap_owner_account,p.approved_by_user_id,NEW.actor_user_id))
+   INTO NEW.activity_workspace_id FROM paperboat.user_machine_pairings p WHERE p.id=NEW.resource_id;
+  ELSIF NEW.activity_workspace_id IS NULL THEN
    holder := CASE
-    WHEN NEW.resource_type='pairing' THEN (SELECT e.user_id FROM paperboat.user_machine_enrollments e WHERE e.id=NEW.resource_id)
     WHEN NEW.resource_type='helper' THEN
      (SELECT e.owner_user_id FROM paperboat.control_helpers h JOIN paperboat.control_environments e ON e.id=h.environment_id WHERE h.id=NEW.resource_id)
     WHEN NEW.resource_type IN ('peer_endpoint_enrollment','peer_endpoint_certificate','peer_network_identity') THEN NEW.actor_user_id
@@ -73,11 +76,18 @@ BEGIN
   NEW.activity_workspace_id := CASE NEW.metadata->>'scope_kind' WHEN 'team' THEN 'team:'||(NEW.metadata->>'scope_id')
    WHEN 'account' THEN 'personal:'||(NEW.metadata->>'scope_id') END;
   NEW.activity_target_name := NEW.metadata->>'name';
- ELSIF NEW.resource_type IN ('recipe','environment_vault','api_token','machine_service') THEN
-  -- What belongs to a workspace and may be gone later: the writer names the workspace it authorized, as team:<id> or
-  -- personal:<account>.
+ ELSIF NEW.resource_type='recipe' THEN
+  SELECT coalesce('team:'||r.team_id,'personal:'||r.account_id),r.name INTO NEW.activity_workspace_id,NEW.activity_target_name
+  FROM paperboat.recipes r WHERE r.id=NEW.resource_id;
+ ELSIF NEW.resource_type='environment_vault' THEN
+  SELECT coalesce('team:'||v.team_id,'personal:'||v.owner_account),v.name INTO NEW.activity_workspace_id,NEW.activity_target_name
+  FROM paperboat.environment_named_vaults v WHERE v.id=NEW.resource_id;
+ ELSIF NEW.resource_type='api_token' THEN
+  SELECT coalesce('team:'||k.team_id,'personal:'||k.account_id),k.name INTO NEW.activity_workspace_id,NEW.activity_target_name
+  FROM paperboat.api_tokens k WHERE k.id=NEW.resource_id;
+ ELSIF NEW.resource_type='machine_service' THEN
+  -- An unpublished service is gone: its writer names the workspace it authorized, as team:<id> or personal:<account>.
   NEW.activity_workspace_id := NEW.metadata->>'workspace';
-  NEW.activity_target_name := coalesce(NEW.activity_target_name, NEW.metadata->>'name');
   SELECT m.id,m.alias INTO NEW.activity_machine_id,NEW.activity_machine_name
   FROM paperboat.user_machines m WHERE m.id=NEW.metadata->>'machine_id';
  ELSIF NEW.resource_type='client_session' THEN
