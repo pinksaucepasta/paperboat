@@ -1864,6 +1864,7 @@
           "owner_account",
           "can_manage",
           "role",
+          "in_use",
           "browser_only",
           "sharing",
           "desired_state",
@@ -1927,6 +1928,10 @@
               "viewer",
               "interactive"
             ]
+          },
+          "in_use": {
+            "type": "boolean",
+            "description": "Somebody is attached to the running session, as its machine last reported; false for a viewer who may not know who is attached."
           },
           "browser_only": {
             "type": "boolean",
@@ -6995,7 +7000,8 @@
               "required": [
                 "id",
                 "state",
-                "generation"
+                "generation",
+                "in_use"
               ],
               "properties": {
                 "id": {
@@ -7016,6 +7022,10 @@
                   "type": "integer",
                   "minimum": 0,
                   "description": "The session's process generation; a share made at another generation ends."
+                },
+                "in_use": {
+                  "type": "boolean",
+                  "description": "Somebody is attached. Who it is stays on the machine."
                 }
               }
             }

@@ -491,17 +491,6 @@ class TerminalRow {
       .firstOrNull;
 }
 
-/// Open terminals as every list shows them: those somebody is in (the green dot), then the others, then those whose
-/// machine is offline or not answering; each group in the order it came, which List.sort would not keep.
-List<TerminalRow> inUseFirst(List<TerminalRow> rows) {
-  int group(TerminalRow t) => switch (t.state) {
-    'attached' => 0,
-    'unavailable' => 2,
-    _ => 1,
-  };
-  return [for (var g = 0; g < 3; g++) ...rows.where((t) => group(t) == g)];
-}
-
 /// What a terminal is called on screen, as in the console (console/lib/terminal/details.ts terminalLabel): the name a
 /// person gave it, else the title its program set, else the program and its folder, else the name it was given.
 String terminalLabel(

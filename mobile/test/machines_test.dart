@@ -1486,23 +1486,22 @@ void main() {
     expect(find.text('New terminal'), findsOneWidget);
   });
 
-  testWidgets('a terminal somebody is in comes first, one out of reach last', (
+  testWidgets('the server’s order is kept, in use before the machine answers', (
     tester,
   ) async {
     final core = FakeCore()
       ..terminals = [
-        running[1],
-        running[0],
         const TerminalRow(
           id: 'vim',
           name: 'vim',
           named: true,
           machineId: 'm1',
           machine: 'nas',
-          state: 'running',
+          state: 'attached',
         ),
-      ]
-      ..terminalDetails = {'vim': const TerminalDetails(attached: 1)};
+        running[0],
+        running[1],
+      ];
     await pumpApp(tester, core);
     // Home's cards, with the dot the list has.
     expect(
