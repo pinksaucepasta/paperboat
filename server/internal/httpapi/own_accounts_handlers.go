@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"slices"
 
@@ -468,11 +469,15 @@ func registerOwnAccountSettings(mine mineRoute, opts Options) {
 		return done(w)
 	})
 	mine("GET /v1/auth/sessions", func(w http.ResponseWriter, r *http.Request, p principal) error {
-		out, err := opts.Auth.SignIns(r.Context(), p.User.ID, p.Session.ID)
+		limit, offset, ok := readOffsetPage(w, r)
+		if !ok {
+			return nil
+		}
+		out, total, err := opts.Auth.SignIns(r.Context(), p.User.ID, p.Session.ID, limit, offset)
 		if err != nil {
 			return err
 		}
-		return data(w, out)
+		return data(w, paging.ByOffset(out, limit, offset, total))
 	})
 	mine("DELETE /v1/auth/sessions/{session_id}", func(w http.ResponseWriter, r *http.Request, p principal) error {
 		if err := s.EndSignIn(r.Context(), p.User.ID, r.PathValue("session_id")); err != nil {

@@ -252,7 +252,7 @@ func TestRecipeLifecycle(t *testing.T) {
 	if _, err := f.device.Refresh(f.ctx, paired.Tokens.RefreshToken, strings.Repeat("ab", 32)); !errors.As(err, &device) || device.Code != "invalid_grant" {
 		t.Fatalf("refresh of a revoked recipe session: %v", err)
 	}
-	if _, err := f.service.List(f.ctx, f.account, f.personal); err != nil {
+	if _, _, err := f.service.List(f.ctx, f.account, f.personal, 200, 0); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -416,10 +416,10 @@ func TestTeamRecipesAreForWhoReadsThePolicy(t *testing.T) {
 	if _, err := f.service.Create(f.ctx, f.account, ws, Input{Name: "ci", Source: "{}", TokenID: tok.ID, Auth: tok.Auth(), PublicKey: tok.PublicKey()}); err != nil {
 		t.Fatal(err)
 	}
-	if all, err := f.service.List(f.ctx, f.account, ws); err != nil || len(all) != 1 {
+	if all, _, err := f.service.List(f.ctx, f.account, ws, 200, 0); err != nil || len(all) != 1 {
 		t.Fatalf("the owner lists %d %v", len(all), err)
 	}
-	if own, err := f.service.List(f.ctx, plain, ws); err != nil || len(own) != 0 {
+	if own, _, err := f.service.List(f.ctx, plain, ws, 200, 0); err != nil || len(own) != 0 {
 		t.Fatalf("a member lists %d recipes %v", len(own), err)
 	}
 	if _, _, err := f.service.Get(f.ctx, plain, ws, "ci"); !errors.Is(err, ErrNotFound) {

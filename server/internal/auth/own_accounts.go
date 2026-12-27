@@ -115,30 +115,35 @@ type SignIn struct {
 	ExpiresAt time.Time  `json:"expires_at"`
 }
 
-const maxSignIns = 200
-
-// SignIns lists where the person is signed in, the newest first. A computer's own login belongs to the computer and ends
-// with it, so it is not here.
-func (s *Service) SignIns(ctx context.Context, userID, current string) ([]SignIn, error) {
-	rows, err := s.db.Pool().Query(ctx, `SELECT id,client,address,created_at,last_seen_at,expires_at FROM (
+// signInRows is where the person $1 is signed in. A computer's own login belongs to the computer and ends with it, so
+// it is not here.
+const signInRows = ` FROM (
  SELECT id,client,address,created_at,last_seen_at,expires_at FROM paperboat.sessions WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>now()
  UNION ALL SELECT c.id,c.client_label,'',c.created_at,c.last_used_at,max(t.expires_at) FROM paperboat.cli_client_sessions c JOIN paperboat.cli_refresh_tokens t ON t.cli_client_session_id=c.id AND t.state='active' AND t.expires_at>now()
   WHERE c.user_id=$1 AND c.state='active' AND c.user_machine_id IS NULL AND c.api_token_id IS NULL AND c.recipe_id IS NULL GROUP BY c.id
-) s ORDER BY created_at DESC,id LIMIT $2`, userID, maxSignIns)
+) s`
+
+// SignIns is a page of where the person is signed in, the newest first, and how many places there are.
+func (s *Service) SignIns(ctx context.Context, userID, current string, limit, offset int) ([]SignIn, int, error) {
+	var total int
+	if err := s.db.Pool().QueryRow(ctx, `SELECT count(*)`+signInRows, userID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.Pool().Query(ctx, `SELECT id,client,address,created_at,last_seen_at,expires_at`+signInRows+` ORDER BY created_at DESC,id LIMIT $2 OFFSET $3`, userID, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	out := []SignIn{}
 	for rows.Next() {
 		var i SignIn
 		if err = rows.Scan(&i.ID, &i.Client, &i.Address, &i.CreatedAt, &i.LastSeen, &i.ExpiresAt); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		i.Current = i.ID == current
 		out = append(out, i)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 // EndSignInTx ends one of the person's sign-ins; false: there is no such one.

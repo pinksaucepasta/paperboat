@@ -138,3 +138,14 @@ func readKeysetInventoryQuery(w http.ResponseWriter, r *http.Request, list pagin
 	query, ok := readInventoryQuery(w, cloned, states, false, extraKeys...)
 	return query, after, ok
 }
+
+// readOffsetPage reads ?limit and ?offset of a list with page numbers and answers a bad one.
+func readOffsetPage(w http.ResponseWriter, r *http.Request) (limit, offset int, ok bool) {
+	limit, limitErr := paging.Limit(r.URL.Query())
+	offset, offsetErr := paging.Offset(r.URL.Query())
+	if limitErr != nil || offsetErr != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid_request", "Use a limit from 1 to 200 and a nonnegative offset.")
+		return 0, 0, false
+	}
+	return limit, offset, true
+}

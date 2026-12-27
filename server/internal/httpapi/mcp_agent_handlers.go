@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"regexp"
 	"slices"
@@ -21,7 +22,7 @@ import (
 
 // MCPAgents is the account's AI agents (mcpauth.Authorizer).
 type MCPAgents interface {
-	List(ctx context.Context, userID string) ([]mcpauth.Client, error)
+	List(ctx context.Context, userID string, limit, offset int) ([]mcpauth.Client, int, error)
 	SetWriteToolsets(ctx context.Context, userID, id string, toolsets []string) (mcpauth.Client, error)
 	Disconnect(ctx context.Context, userID, id string) (mcpauth.Client, error)
 	RecordToolCall(ctx context.Context, userID string, c mcpauth.ToolCall) error
@@ -92,7 +93,11 @@ func mcpClientsList(agents MCPAgents) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		clients, err := agents.List(r.Context(), user.ID)
+		limit, offset, ok := readOffsetPage(w, r)
+		if !ok {
+			return
+		}
+		clients, total, err := agents.List(r.Context(), user.ID, limit, offset)
 		if err != nil {
 			writeMCPAgentError(w, r, err)
 			return
@@ -101,7 +106,7 @@ func mcpClientsList(agents MCPAgents) http.HandlerFunc {
 		for _, c := range clients {
 			views = append(views, mcpClientView(c))
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"clients": views}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: paging.ByOffset(views, limit, offset, total)})
 	}
 }
 

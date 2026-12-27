@@ -342,7 +342,7 @@ func TestPrivateDomainsOfTheInstallationOnPostgres(t *testing.T) {
 	claimed := "c-" + suffix + ".example.net"
 	add(service, other, claimed) // never proven, so it does not stand in the admin's way
 	c := add(admin, operator, claimed)
-	if held, err := service.List(personal, other); err != nil || len(held) != 0 {
+	if held, _, err := service.List(personal, other, 200, 0); err != nil || len(held) != 0 {
 		t.Fatalf("the unproven claim stayed: %+v %v", held, err)
 	}
 	if err := admin.Remove(ctx, operator, c.ID); err != nil {

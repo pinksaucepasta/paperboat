@@ -102,6 +102,25 @@ func (q *Queries) CheckWorkspaceDomainNow(ctx context.Context, arg CheckWorkspac
 	return i, err
 }
 
+const countWorkspaceDomains = `-- name: CountWorkspaceDomains :one
+SELECT count(*) FROM workspace_domains
+WHERE (($1::text IS NULL AND owner_team_id IS NULL AND account_id = $2::text)
+   OR ($1::text IS NOT NULL AND owner_team_id = $1::text)
+   OR ($1::text IS NULL AND $2::text IS NULL AND account_id IS NULL))
+`
+
+type CountWorkspaceDomainsParams struct {
+	TeamID    sql.NullString
+	AccountID sql.NullString
+}
+
+func (q *Queries) CountWorkspaceDomains(ctx context.Context, arg CountWorkspaceDomainsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countWorkspaceDomains, arg.TeamID, arg.AccountID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createWorkspaceDomain = `-- name: CreateWorkspaceDomain :one
 INSERT INTO workspace_domains (id, account_id, owner_team_id, hostname, challenge_reference, purpose, created_by_actor_id, created_at, updated_at, dns_next_check_at)
 VALUES ($1, $2, $3, $4, $5, $6,
@@ -550,13 +569,14 @@ WHERE (($1::text IS NULL AND owner_team_id IS NULL AND account_id = $2::text)
    OR ($1::text IS NULL AND $2::text IS NULL AND account_id IS NULL))
   AND strpos(lower(hostname), lower($3::text)) > 0
 ORDER BY hostname
-LIMIT $4
+LIMIT $5 OFFSET $4
 `
 
 type ListWorkspaceDomainsParams struct {
 	TeamID    sql.NullString
 	AccountID sql.NullString
 	Q         string
+	RowOffset int32
 	RowLimit  int32
 }
 
@@ -565,6 +585,7 @@ func (q *Queries) ListWorkspaceDomains(ctx context.Context, arg ListWorkspaceDom
 		arg.TeamID,
 		arg.AccountID,
 		arg.Q,
+		arg.RowOffset,
 		arg.RowLimit,
 	)
 	if err != nil {

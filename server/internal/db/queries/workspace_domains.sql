@@ -33,7 +33,13 @@ WHERE ((sqlc.narg(team_id)::text IS NULL AND owner_team_id IS NULL AND account_i
    OR (sqlc.narg(team_id)::text IS NULL AND sqlc.narg(account_id)::text IS NULL AND account_id IS NULL))
   AND strpos(lower(hostname), lower(sqlc.arg(q)::text)) > 0
 ORDER BY hostname
-LIMIT sqlc.arg(row_limit);
+LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
+
+-- name: CountWorkspaceDomains :one
+SELECT count(*) FROM workspace_domains
+WHERE ((sqlc.narg(team_id)::text IS NULL AND owner_team_id IS NULL AND account_id = sqlc.narg(account_id)::text)
+   OR (sqlc.narg(team_id)::text IS NOT NULL AND owner_team_id = sqlc.narg(team_id)::text)
+   OR (sqlc.narg(team_id)::text IS NULL AND sqlc.narg(account_id)::text IS NULL AND account_id IS NULL));
 
 -- The workspace domain a tunnel hostname lives under: the hostname itself, or its parent
 -- (one label below the domain, which the domain's wildcard certificate covers). The longest match wins.

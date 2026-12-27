@@ -370,7 +370,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	if err := service.Remove(personal, owner, view.ID); !errors.As(err, &inUse) || len(inUse.Uses) != 1 || inUse.Uses[0].Name != "web" || inUse.Uses[0].Hostname != "app."+hostname {
 		t.Fatalf("removing a used domain = %v %+v", err, inUse)
 	}
-	if listed, err := service.List(personal, owner); err != nil || len(listed) != 1 || len(listed[0].UsedBy) != 1 {
+	if listed, _, err := service.List(personal, owner, 200, 0); err != nil || len(listed) != 1 || len(listed[0].UsedBy) != 1 {
 		t.Fatalf("list = %+v %v", listed, err)
 	}
 
@@ -438,10 +438,10 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	if err != nil || added.Workspace != team {
 		t.Fatalf("owner add = %+v %v", added, err)
 	}
-	if listed, err := service.List(teamCtx, member); err != nil || len(listed) != 1 {
+	if listed, _, err := service.List(teamCtx, member, 200, 0); err != nil || len(listed) != 1 {
 		t.Fatalf("member list = %+v %v", listed, err)
 	}
-	if listed, err := service.List(personal, member); err != nil || len(listed) != 0 {
+	if listed, _, err := service.List(personal, member, 200, 0); err != nil || len(listed) != 0 {
 		t.Fatalf("member personal list shows team domains = %+v %v", listed, err)
 	}
 	if err := service.Remove(teamCtx, member, added.ID); !errors.Is(err, ErrForbidden) {
@@ -451,7 +451,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	if err := service.Remove(teamCtx, member, added.ID); err != nil {
 		t.Fatalf("admin remove = %v", err)
 	}
-	if _, err := service.List(teamCtx, stranger); err == nil {
+	if _, _, err := service.List(teamCtx, stranger, 200, 0); err == nil {
 		t.Fatal("a non-member listed team domains")
 	}
 }
@@ -624,7 +624,7 @@ func TestReadingADomainThatLacksARegionRecordChecksItSoonOnPostgres(t *testing.T
 		var views []View
 		var err error
 		for range 2 {
-			if views, err = service.List(personal, owner); err != nil || len(views) != 1 {
+			if views, _, err = service.List(personal, owner, 200, 0); err != nil || len(views) != 1 {
 				t.Fatalf("list = %+v, %v", views, err)
 			}
 		}

@@ -302,7 +302,7 @@ func TestEveryAccountOfANodeMayDoTheSame(t *testing.T) {
 	}
 	for name, attempt := range map[string]func() error{
 		"bobs servers": func() error {
-			_, err := f.service.ListServers(ctx, f.lisa, Scope{Kind: "account", ID: f.bob}, false)
+			_, err := allServers(f.service, ctx, f.lisa, Scope{Kind: "account", ID: f.bob}, false)
 			return err
 		},
 		"the node as bob": func() error {
@@ -344,7 +344,7 @@ func TestEveryAccountOfANodeMayDoTheSame(t *testing.T) {
 	f.useOwnRegion(f.lisa)
 	seen := map[string]string{}
 	for _, account := range []string{f.bob, f.lisa} {
-		servers, err := f.service.ListServers(ctx, account, Scope{}, false)
+		servers, err := allServers(f.service, ctx, account, Scope{}, false)
 		if err != nil || len(servers) != 1 {
 			t.Fatalf("%s has %+v %v", account, servers, err)
 		}
@@ -430,7 +430,7 @@ func TestEachAccountCallsTheNodeWhatItLikes(t *testing.T) {
 	// reads is everything the service tells account about the node.
 	reads := func(account string) string {
 		t.Helper()
-		servers, err := f.service.ListServers(ctx, account, Scope{}, false)
+		servers, err := allServers(f.service, ctx, account, Scope{}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -630,7 +630,7 @@ func TestAnAccountLeavesWithoutTouchingTheOthers(t *testing.T) {
 		if f.mayUse(account, "tunnel") || f.mayUse(account, "relay") || f.holds(account) != "0" {
 			t.Errorf("%s still uses the node", account)
 		}
-		if list, err := f.service.ListServers(ctx, account, Scope{}, false); err != nil || len(list) != 0 {
+		if list, err := allServers(f.service, ctx, account, Scope{}, false); err != nil || len(list) != 0 {
 			t.Errorf("%s still lists it: %+v %v", account, list, err)
 		}
 	}
@@ -765,7 +765,7 @@ func TestRemovingANodeLeavesItToTheOthers(t *testing.T) {
 			if held := f.holds(account); (held == "1") != uses {
 				t.Errorf("%s: number %d of %s is held %s times", what, port, account, held)
 			}
-			servers, err := f.service.ListServers(ctx, account, Scope{}, false)
+			servers, err := allServers(f.service, ctx, account, Scope{}, false)
 			if err != nil || (len(servers) == 1) != uses || uses && servers[0].Region != f.regionOf(account) {
 				t.Errorf("%s: %s has %+v %v", what, account, servers, err)
 			}
@@ -804,7 +804,7 @@ func TestRemovingANodeLeavesItToTheOthers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if servers, err := f.service.ListServers(ctx, f.bob, Scope{}, false); err != nil || len(servers) != 1 || servers[0].ServerID != f.server || servers[0].ID != "eu-9" || !servers[0].Tunnels.On || !servers[0].Relay.On {
+	if servers, err := allServers(f.service, ctx, f.bob, Scope{}, false); err != nil || len(servers) != 1 || servers[0].ServerID != f.server || servers[0].ID != "eu-9" || !servers[0].Tunnels.On || !servers[0].Relay.On {
 		t.Fatalf("Bob's again: %+v %v", servers, err)
 	}
 	if err := f.service.JoinNode(ctx, f.line(f.lisa, "cabin", "4"), f.credentialOfNodes); err != nil {
@@ -814,7 +814,7 @@ func TestRemovingANodeLeavesItToTheOthers(t *testing.T) {
 	if !f.mayUse(f.bob, "relay") || !f.mayUse(f.lisa, "relay") || f.mayUse(f.carol, "relay") || f.runs() != (ServerRun{Tunnels: true, Relay: true}) {
 		t.Errorf("used again: Bob %v, Lisa %v, Carol %v, runs %+v", f.mayUse(f.bob, "relay"), f.mayUse(f.lisa, "relay"), f.mayUse(f.carol, "relay"), f.runs())
 	}
-	if servers, err := f.service.ListServers(ctx, f.lisa, Scope{}, false); err != nil || len(servers) != 1 || servers[0].ID != "cabin-4" || servers[0].Region != "cabin" {
+	if servers, err := allServers(f.service, ctx, f.lisa, Scope{}, false); err != nil || len(servers) != 1 || servers[0].ID != "cabin-4" || servers[0].Region != "cabin" {
 		t.Errorf("Lisa's again: %+v %v", servers, err)
 	}
 	// The line proves the account, the credential the machine: neither works alone or twice.

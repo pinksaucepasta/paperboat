@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
@@ -73,15 +74,24 @@ const serversSQL = `SELECT v.server_id,a.slug,a.name,a.region,v.address,a.create
  LEFT JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
  LEFT JOIN paperboat.node_capacity c ON c.node_id=i.node_id
  WHERE a.scope_kind=$1 AND a.scope_id=$2 AND ($3='' OR a.server_id=$3)
- GROUP BY v.server_id,a.slug,a.name,a.region,a.created_at,a.runs_tunnels,a.runs_relay ORDER BY lower(a.name),v.server_id`
+ GROUP BY v.server_id,a.slug,a.name,a.region,a.created_at,a.runs_tunnels,a.runs_relay ORDER BY lower(a.name),v.server_id LIMIT $4 OFFSET $5`
 
-// ListServers reads every server the scope has by name, whoever else has it too.
-func (s *Service) ListServers(ctx context.Context, actor string, scope Scope, operator bool) ([]Server, error) {
+// ListServers is a page of the servers the scope has, by name, whoever else has them too.
+func (s *Service) ListServers(ctx context.Context, actor string, scope Scope, operator bool, limit, offset int) (paging.Page[Server], error) {
 	scope, err := s.nodeScope(ctx, actor, scope, false, operator)
 	if err != nil {
-		return nil, err
+		return paging.Page[Server]{}, err
 	}
-	return s.readServers(ctx, scope, "")
+	var total int
+	if err := s.database.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.selfhost_server_scopes a JOIN paperboat.selfhost_servers v ON v.server_id=a.server_id
+ WHERE a.scope_kind=$1 AND a.scope_id=$2`, scope.Kind, scope.ID).Scan(&total); err != nil {
+		return paging.Page[Server]{}, err
+	}
+	list, err := s.readServers(ctx, scope, "", limit, offset)
+	if err != nil {
+		return paging.Page[Server]{}, err
+	}
+	return paging.ByOffset(list, limit, offset, total), nil
 }
 
 // GetServer reads one server the scope has.
@@ -94,7 +104,7 @@ func (s *Service) GetServer(ctx context.Context, actor string, scope Scope, id s
 }
 
 func (s *Service) readServer(ctx context.Context, scope Scope, id string) (Server, error) {
-	list, err := s.readServers(ctx, scope, id)
+	list, err := s.readServers(ctx, scope, id, 1, 0)
 	if err == nil && len(list) == 0 {
 		err = ErrServerNotFound
 	}
@@ -104,8 +114,8 @@ func (s *Service) readServer(ctx context.Context, scope Scope, id string) (Serve
 	return list[0], nil
 }
 
-func (s *Service) readServers(ctx context.Context, scope Scope, id string) (out []Server, returnErr error) {
-	rows, err := s.database.SQL().QueryContext(ctx, serversSQL, scope.Kind, scope.ID, id)
+func (s *Service) readServers(ctx context.Context, scope Scope, id string, limit, offset int) (out []Server, returnErr error) {
+	rows, err := s.database.SQL().QueryContext(ctx, serversSQL, scope.Kind, scope.ID, id, limit, offset)
 	if err != nil {
 		return nil, err
 	}

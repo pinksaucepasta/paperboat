@@ -51,7 +51,7 @@ func (f *enrollFixture) join(node *fakeClaimNode, token string) error {
 
 func (f *enrollFixture) servers() []Server {
 	f.t.Helper()
-	list, err := f.service.ListServers(f.t.Context(), f.owner, Scope{}, false)
+	list, err := allServers(f.service, f.t.Context(), f.owner, Scope{}, false)
 	if err != nil {
 		f.t.Fatal(err)
 	}
