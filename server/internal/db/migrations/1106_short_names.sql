@@ -1,17 +1,85 @@
 -- +goose Up
--- A LAN host may have a name of the workspace (scope top_level, <name>.<domain>) instead of one under its machine. The scope
--- says only what the name looks like: the host stays a service of its machine, so every access rule, deny, token scope and
--- audience that covers the machine's services covers it too. A top-level port name stays a name only, as before. Networks
--- stay under their machine. 1106 validates the check.
+-- A LAN host may have a short name (scope top_level, <name>.<domain>) beside the one under its machine, as an app may. The scope
+-- says only which name is shown: the host stays a service of its machine, so every access rule, deny, token scope and
+-- audience that covers the machine's services covers it too. For the rules a top-level port name stays a name only, as before.
+-- Networks stay under their machine. 1108 validates the check.
 SET LOCAL lock_timeout = '5s';
 SELECT pg_advisory_xact_lock(1885686843);
 ALTER TABLE paperboat.machine_port_names DROP CONSTRAINT machine_port_names_kind_scope_check,
  ADD CONSTRAINT machine_port_names_kind_scope_check CHECK (kind = 'port' OR scope = 'machine' OR (kind = 'host' AND scope = 'top_level')) NOT VALID;
 
 -- small-table
--- One name list per machine for everything a rule can name as service:<machine>/<name>.
-CREATE UNIQUE INDEX machine_port_names_own ON paperboat.machine_port_names(machine_id, name) WHERE scope = 'machine' OR kind <> 'port';
+-- One name list per machine: every service works as <name>.<machine>.<domain>, whatever its short name.
+CREATE UNIQUE INDEX machine_port_names_own ON paperboat.machine_port_names(machine_id, name) WHERE machine_id IS NOT NULL;
 DROP INDEX paperboat.machine_port_names_machine;
+
+-- One list of short names per workspace: <name>.<domain> is a machine or a service, never both. A table, not a check in the
+-- triggers: a serializable transaction does not see a name taken since it began, but its insert here fails on it.
+CREATE TABLE paperboat.workspace_names (
+ workspace text NOT NULL, -- the account, or 'team:' and the team
+ name text NOT NULL,
+ machine_id text UNIQUE REFERENCES paperboat.user_machines(id) ON DELETE CASCADE,
+ service_id text UNIQUE REFERENCES paperboat.machine_port_names(id) ON DELETE CASCADE,
+ PRIMARY KEY (workspace, name),
+ CHECK ((machine_id IS NULL) <> (service_id IS NULL))
+);
+
+-- The only writer of the list for machines. A removed machine holds no name, and one revoked in a team neither (208).
+-- +goose StatementBegin
+CREATE FUNCTION paperboat.keep_machine_name() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'paperboat', 'pg_catalog'
+    AS $$
+DECLARE
+ space text := CASE WHEN NEW.owner_team_id IS NULL THEN NEW.user_id ELSE 'team:' || NEW.owner_team_id END;
+BEGIN
+ IF TG_OP = 'UPDATE' THEN
+  IF NEW.alias = OLD.alias AND NEW.owner_team_id IS NOT DISTINCT FROM OLD.owner_team_id AND NEW.user_id = OLD.user_id
+   AND NEW.deleted_at IS NOT DISTINCT FROM OLD.deleted_at AND NEW.revoked_at IS NOT DISTINCT FROM OLD.revoked_at THEN RETURN NULL; END IF;
+  DELETE FROM workspace_names WHERE machine_id = NEW.id;
+ END IF;
+ IF NEW.deleted_at IS NOT NULL OR (NEW.owner_team_id IS NOT NULL AND NEW.revoked_at IS NOT NULL) THEN RETURN NULL; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended(space, 0));
+ INSERT INTO workspace_names(workspace, name, machine_id) VALUES (space, lower(NEW.alias), NEW.id) ON CONFLICT DO NOTHING;
+ IF NOT FOUND THEN
+  IF EXISTS(SELECT 1 FROM workspace_names WHERE workspace = space AND name = lower(NEW.alias) AND service_id IS NOT NULL) THEN
+   RAISE EXCEPTION 'a service of this workspace has this name' USING ERRCODE = '23505', CONSTRAINT = 'workspace_names_service', DETAIL = NEW.alias;
+  END IF;
+  RAISE EXCEPTION 'machine alias is already used in this ownership scope' USING ERRCODE = '23505', CONSTRAINT = 'user_machines_owner_alias';
+ END IF;
+ RETURN NULL;
+END $$;
+-- +goose StatementEnd
+DROP TRIGGER user_machines_owner_alias ON paperboat.user_machines;
+DROP FUNCTION paperboat.enforce_user_machine_owner_alias();
+CREATE TRIGGER user_machines_owner_alias AFTER INSERT OR UPDATE OF alias, owner_team_id, user_id, deleted_at, revoked_at ON paperboat.user_machines
+    FOR EACH ROW EXECUTE FUNCTION paperboat.keep_machine_name();
+
+-- The only writer of the list for services.
+-- +goose StatementBegin
+CREATE FUNCTION paperboat.keep_service_name() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'paperboat', 'pg_catalog'
+    AS $$
+DECLARE
+ space text := coalesce('team:' || NEW.owner_team_id, NEW.owner_account_id);
+BEGIN
+ IF TG_OP = 'UPDATE' THEN
+  IF NEW.name = OLD.name AND NEW.scope = OLD.scope AND NEW.owner_team_id IS NOT DISTINCT FROM OLD.owner_team_id
+   AND NEW.owner_account_id IS NOT DISTINCT FROM OLD.owner_account_id THEN RETURN NULL; END IF;
+  DELETE FROM workspace_names WHERE service_id = NEW.id;
+ END IF;
+ IF NEW.scope <> 'top_level' THEN RETURN NULL; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended(space, 0));
+ INSERT INTO workspace_names(workspace, name, service_id) VALUES (space, NEW.name, NEW.id) ON CONFLICT DO NOTHING;
+ IF NOT FOUND THEN
+  RAISE EXCEPTION 'this name is already used in the workspace' USING ERRCODE = '23505', CONSTRAINT = 'workspace_names_service';
+ END IF;
+ RETURN NULL;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER machine_port_names_workspace_name AFTER INSERT OR UPDATE OF name, scope, owner_team_id, owner_account_id ON paperboat.machine_port_names
+    FOR EACH ROW EXECUTE FUNCTION paperboat.keep_service_name();
 
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.service_denies(actor text, team text, machine text, port integer) RETURNS TABLE(kind text, target text)
@@ -208,7 +276,7 @@ BEGIN
 END $$;
 -- +goose StatementEnd
 
--- A machine that moves to another workspace leaves that workspace's names behind: its hosts are named under it again.
+-- A machine that moves to another workspace leaves that workspace's short names behind: its services keep the ones under it.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.move_service_addresses() RETURNS trigger
     LANGUAGE plpgsql
@@ -216,7 +284,7 @@ CREATE OR REPLACE FUNCTION paperboat.move_service_addresses() RETURNS trigger
     AS $$
 BEGIN
  UPDATE machine_port_names SET scope = 'machine', owner_account_id = NULL, owner_team_id = NULL
-  WHERE machine_id = NEW.id AND scope = 'top_level' AND kind <> 'port';
+  WHERE machine_id = NEW.id AND scope = 'top_level';
  UPDATE machine_port_names p SET address = a.address
   FROM (SELECT o.id, row_number() OVER (ORDER BY o.id) AS n FROM machine_port_names o WHERE o.machine_id = NEW.id AND o.kind = 'host') o
   JOIN take_service_addresses(NEW.id, (SELECT count(*) FROM machine_port_names WHERE machine_id = NEW.id AND kind = 'host')::integer) a ON a.n = o.n

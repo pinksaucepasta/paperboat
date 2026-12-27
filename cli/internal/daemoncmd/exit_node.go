@@ -24,7 +24,7 @@ func feedLANRoutes(stateRoot string, lan *lanroute.Router) (observe func([]api.U
 	return func(machines []api.UserMachine, services []api.MachineServicesMachine, names daemonrpc.MachineNames, domain string) bool {
 		changed := rule.Observe(machines, services, domain)
 		before := lan.Short()
-		lan.SetServices(lanroute.FromSnapshot(services, names.Owner, lanroute.ShortNames(services, names.Owner, names.Shared, names.Workspace), domain))
+		lan.SetServices(lanroute.FromSnapshot(services, names.Owner, lanroute.Names(services, names.Owner, names.Shared, names.Workspace), domain))
 		changed = changed || !slices.Equal(before, lan.Short()) // the SSH configuration names them
 		offline := map[string]string{}
 		for _, machine := range machines {

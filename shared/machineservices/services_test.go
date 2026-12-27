@@ -129,6 +129,24 @@ func TestSplitPorts(t *testing.T) {
 	}
 }
 
+func TestServiceNames(t *testing.T) {
+	device := ServiceNames("test", ScopeTopLevel, []string{"victus"})
+	for _, c := range []struct {
+		scope string
+		under []string
+		want  string
+	}{
+		{ScopeMachine, []string{"victus"}, "coolify.victus"},
+		{ScopeTopLevel, []string{"victus"}, "coolify coolify.victus"},
+		{ScopeTopLevel, device, "coolify coolify.test coolify.test.victus"},
+		{ScopeMachine, device, "coolify.test coolify.test.victus"},
+	} {
+		if got := strings.Join(ServiceNames("coolify", c.scope, c.under), " "); got != c.want {
+			t.Errorf("%s under %v: %s, want %s", c.scope, c.under, got, c.want)
+		}
+	}
+}
+
 func TestValidateServicePublish(t *testing.T) {
 	ok := []ServicePublish{
 		{Name: "app", Kind: KindPort, Port: 8080, MachineID: "m"},
@@ -138,8 +156,7 @@ func TestValidateServicePublish(t *testing.T) {
 		{Name: "lan", Kind: KindSubnet, Target: "10.0.0.0/24", Ports: "443,22", MachineID: "m"},
 	}
 	for _, in := range ok {
-		got, err := ValidateServicePublish(in)
-		if err != nil || got.Scope == "" && in.Kind != KindHost { // a host's default scope is the server's choice
+		if got, err := ValidateServicePublish(in); err != nil || got.Scope != in.Scope { // the default is the server's choice
 			t.Errorf("ValidateServicePublish(%+v) = %+v %v", in, got, err)
 		}
 	}

@@ -39,7 +39,6 @@ const service = (over: Partial<Service> = {}): Service => ({
   ports_checking: false,
   created_by: { id: "u1", display_name: "A" },
   created_at: "2026-12-15T00:00:00Z",
-  shadowed: false,
   can_manage: true,
   reachable_by_you: true,
   ...over,

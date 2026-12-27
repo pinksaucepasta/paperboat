@@ -14256,9 +14256,9 @@ export interface components {
             services: components["schemas"]["MachineServicePublishedPort"][];
             /** @description The listed UDP ports, reached at the machine's address; services are TCP. */
             udp_services: components["schemas"]["MachineServicePort"][];
-            /** @description Browser names of listed ports: <name>.<alias>.<domain>. Machine names beat all-machines names of the same label. */
+            /** @description Browser names of listed ports: <name>.<alias>.<domain>. The machine's own names beat all-machines names of the same label. */
             port_names: components["schemas"]["PortName"][];
-            /** @description <name>.<domain> names of listed ports of this machine. A machine named <name> wins. */
+            /** @description <name>.<domain> names of listed ports of this machine. They are port_names too. */
             top_level_names: components["schemas"]["PortName"][];
             front_desk: components["schemas"]["MachineFrontDesk"];
             /** @description Names of the machine's host and subnet services an access rule keeps the caller from. */
@@ -17356,6 +17356,8 @@ export interface components {
             name: string;
             /** @description <name>.<machine>.<domain>; <name>.<domain> for a top-level name; <name>.*.<domain> for an all-machines name. */
             fqdn: string;
+            /** @description Every name it works under, without the domain, the one of fqdn first; absent for an all-machines name. */
+            names?: string[];
             /** @enum {string} */
             kind: "port" | "host" | "subnet";
             /** @enum {string} */
@@ -17387,8 +17389,6 @@ export interface components {
             };
             /** Format: date-time */
             created_at: string;
-            /** @description A top-level name whose label is also a machine name in the workspace: <name>.<domain> opens the machine. */
-            shadowed: boolean;
             can_manage: boolean;
             /** @description Whether policy lets you reach it; a new service is reachable only by its publisher until a rule allows others. */
             reachable_by_you: boolean;
@@ -17422,7 +17422,7 @@ export interface components {
             /** @description host and subnet: ports and ranges like 22,80,8000-8100,53/udp; may be left out (a host's common ports are checked). */
             ports?: string;
             /**
-             * @description Default machine. A host is machine or top_level; left out, it keeps the one it has, and a new one is top_level where the caller may set that. A subnet is machine only.
+             * @description Which name is shown: <name>.<machine>.<domain> (machine), <name>.<domain> (top_level) or the port's on every machine (all_machines, kind port only). A top_level service works under its machine too. Left out, a service keeps the one it has; a new host is top_level where the caller may set that, everything else machine. A subnet is machine only.
              * @enum {string}
              */
             scope?: "machine" | "all_machines" | "top_level";
@@ -17446,11 +17446,8 @@ export interface components {
             ports: string;
             /** @description host: the server's preferred client address. */
             address?: string;
-            /**
-             * @description A host's name is <name>.<machine>.<domain> (machine) or <name>.<domain> (top_level). A machine named <name> wins.
-             * @enum {string}
-             */
-            scope?: "machine" | "top_level";
+            /** @description host: every name it works under, without the domain, the one to show first: its short name when it has one, and <name>.<machine>. */
+            names?: string[];
             /** @description subnet: its hosts that have an address. */
             hosts?: components["schemas"]["SubnetHost"][];
         };
@@ -37899,7 +37896,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description Conflict: team_changed, team_suspended, machine_name_conflict (the machine's name is taken in the destination), machine_publication_active (public tunnels block transfer_to_team), machine_team_resources_active (the team's tunnels on the machine block transfer_to_personal, another team's and those shared with another team block transfer_to_team) or machine_owner_not_member (the enroller left the team, so transfer_to_personal cannot return the machine). */
+            /** @description Conflict: team_changed, team_suspended, machine_name_conflict (a machine, app or device of the destination has the machine's name), machine_publication_active (public tunnels block transfer_to_team), machine_team_resources_active (the team's tunnels on the machine block transfer_to_personal, another team's and those shared with another team block transfer_to_team) or machine_owner_not_member (the enroller left the team, so transfer_to_personal cannot return the machine). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -41122,7 +41119,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description name_taken (the message names the service holding the name), name_is_machine (a top-level name equal to a machine name) or limit_reached. */
+            /** @description name_taken (the message names the service holding the name), name_is_machine (a top-level name that is a machine's) or limit_reached. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -41225,7 +41222,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description name_taken (the message names the service holding the name), name_is_machine (a top-level name equal to a machine name) or limit_reached. */
+            /** @description name_taken (the message names the service holding the name), name_is_machine (a top-level name that is a machine's) or limit_reached. */
             409: {
                 headers: {
                     [name: string]: unknown;

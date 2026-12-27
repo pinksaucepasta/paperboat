@@ -46,7 +46,7 @@ func serviceAddress(assigned string) (netip.Addr, bool) {
 
 // servedHosts are the hosts of the listing by address and by name. An address two workspaces both gave out stays with
 // the first one listed, as on a laptop.
-func servedHosts(machines []api.UserMachine, services []api.MachineServicesMachine, owner, short map[string]string, domain string) (map[netip.Addr]lanHost, map[string]netip.Addr) {
+func servedHosts(machines []api.UserMachine, services []api.MachineServicesMachine, owner map[string]string, serviceNames map[string][]string, domain string) (map[netip.Addr]lanHost, map[string]netip.Addr) {
 	online := map[string]bool{}
 	for _, m := range machines {
 		online[m.ID] = m.Online && m.State == "online" && m.NetworkApproved
@@ -54,35 +54,36 @@ func servedHosts(machines []api.UserMachine, services []api.MachineServicesMachi
 	hosts, names := map[netip.Addr]lanHost{}, map[string]netip.Addr{}
 	for _, machine := range services {
 		alias := strings.ToLower(machine.Alias)
-		under := "" // the machine's name, when it is this machine's
-		if domain != "" && owner[alias] == machine.MachineID {
-			under = "." + alias + "." + domain
-		}
-		add := func(id, label, under, address, ports string, web bool) {
+		add := func(id string, called []string, address, ports string, web bool) {
 			addr, ok := serviceAddress(address)
 			if _, taken := hosts[addr]; !ok || taken {
 				return
 			}
 			host := lanHost{id: id, ports: ports, online: online[machine.MachineID], web: web}
-			if label != "" && under != "" {
-				host.name = label + under
-				names[host.name] = addr
+			if domain == "" {
+				called = nil
+			}
+			for _, name := range called {
+				names[name+"."+domain] = addr
+			}
+			if len(called) > 0 {
+				host.name = called[0] + "." + domain
 			}
 			hosts[addr] = host
 		}
 		for _, service := range machine.LANServices {
 			if service.Kind == wire.KindHost {
-				label, under := strings.ToLower(service.Name), under
-				if service.Scope == wire.ScopeTopLevel {
-					label, under = short[service.ID], "."+domain
-				}
-				add(service.ID, label, under, service.Address, service.Ports, true)
+				add(service.ID, serviceNames[service.ID], service.Address, service.Ports, true)
 			}
 		}
 		for _, service := range machine.LANServices {
 			for _, host := range service.Hosts {
 				if ip, err := netip.ParseAddr(host.IP); err == nil && service.Kind == wire.KindSubnet {
-					add(lanroute.HostID(service.ID, ip), lanaddr.HostLabels(ip), under, host.Address, host.Ports, false)
+					var called []string
+					if owner[alias] == machine.MachineID {
+						called = []string{lanaddr.HostLabels(ip) + "." + alias}
+					}
+					add(lanroute.HostID(service.ID, ip), called, host.Address, host.Ports, false)
 				}
 			}
 		}
@@ -211,7 +212,7 @@ func (c *Core) servicesList(a arguments) (any, error) {
 func serviceRow(s api.Service, machine api.UserMachine, listings []api.MachineServicesMachine, names sshnames.Endings) map[string]any {
 	row := map[string]any{
 		"id": s.ID, "name": s.Name, "kind": s.Kind, "host": strings.Replace(names.BrowserHost(s.FQDN), ".*.", ".<any machine>.", 1),
-		"target": s.Target, "ports": s.Ports, "portsChecking": s.PortsChecking, "shadowed": s.Shadowed, "hostCount": s.HostCount, "mac": s.MAC,
+		"target": s.Target, "ports": s.Ports, "portsChecking": s.PortsChecking, "hostCount": s.HostCount, "mac": s.MAC,
 		"noAccess": s.Scope != wire.ScopeAllMachines && !s.ReachableByYou, "everyMachine": s.Scope == wire.ScopeAllMachines,
 	}
 	if s.Wake != nil {

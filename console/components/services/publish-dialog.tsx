@@ -46,11 +46,7 @@ export type PublishDraft = {
   hints?: string[]
 }
 
-const scopes: { value: ServiceScope; label: string }[] = [
-  { value: "machine", label: "This machine" },
-  { value: "top_level", label: "This machine, short name" },
-  { value: "all_machines", label: "The same port on every machine" },
-]
+const scopes: ServiceScope[] = ["top_level", "machine", "all_machines"]
 const mono = { autoComplete: "off", spellCheck: false, className: "font-mono" }
 
 /**
@@ -243,6 +239,7 @@ export function PublishDialog({
                   <FieldTitle>Address</FieldTitle>
                   <AddressChoice
                     addressOf={(each) => serviceAddress(name || "<name>", each, machine.alias, domain)}
+                    machine={machine.alias}
                     scope={scope}
                     refusal={(each) => each !== "machine" && !wide && "admins only"}
                     onChange={setScope}
@@ -308,6 +305,7 @@ export function PublishDialog({
                   {lan === "host" ? (
                     <AddressChoice
                       addressOf={(each) => serviceAddress(name || "<name>", each, machine.alias, domain)}
+                      machine={machine.alias}
                       scope={scope}
                       refusal={(each) =>
                         each === "all_machines" ? "apps only" : each === "top_level" && !wide && "admins only"
@@ -353,16 +351,19 @@ export function PublishDialog({
 /** The address it will have. It opens the other two it could have instead, each written out. */
 function AddressChoice({
   addressOf,
+  machine,
   scope,
   refusal,
   onChange,
 }: {
   addressOf: (scope: ServiceScope) => string
+  machine: string
   scope: ServiceScope
   /** Why this one cannot be chosen. */
   refusal: (scope: ServiceScope) => string | false
   onChange?: (scope: ServiceScope) => void
 }) {
+  const labels = { top_level: "Short name", machine: `Under ${machine}`, all_machines: "On every machine" }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -381,14 +382,14 @@ function AddressChoice({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-(--anchor-width)">
         <DropdownMenuRadioGroup value={scope} onValueChange={(next) => onChange?.(next as ServiceScope)}>
-          {scopes.map(({ value, label }) => (
+          {scopes.map((value) => (
             <DropdownMenuRadioItem key={value} value={value} disabled={Boolean(refusal(value))} closeOnClick>
               <span className="flex min-w-0 flex-col">
                 <span className="truncate font-mono" title={addressOf(value)}>
                   {addressOf(value)}
                 </span>
                 <span className="truncate text-muted-foreground">
-                  {label}
+                  {labels[value]}
                   {refusal(value) && ` · ${refusal(value)}`}
                 </span>
               </span>

@@ -796,7 +796,7 @@ func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
 		m := api.UserMachine{ID: "mch_1", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}
 		s := api.MachineServicesMachine{MachineID: "mch_1", Services: []api.MachineServicePort{{Port: 8000}}, ExpiresAt: time.Now().Add(time.Hour)}
 		edit(&m, &s)
-		if routes := browserRoutes(map[string]api.UserMachine{"homelab": m}, []api.MachineServicesMachine{s}, nil, "example.test"); len(routes) != 0 {
+		if routes := browserRoutes(map[string]api.UserMachine{"homelab": m}, []api.MachineServicesMachine{s}, nil, nil, "example.test"); len(routes) != 0 {
 			t.Errorf("%s: routed %v", name, routes)
 		}
 	}

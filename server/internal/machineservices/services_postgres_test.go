@@ -1,6 +1,7 @@
 package machineservices_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -128,9 +130,18 @@ func (f *servicesFixture) get(id string) wire.Service {
 	return wire.Service{}
 }
 
+func (f *servicesFixture) serviceNamed(name string) wire.Service {
+	f.t.Helper()
+	page, e := f.s.ListServices(f.ctx, f.owner, f.personal, machineservices.ServiceQuery{Q: name, Limit: 200})
+	if e != nil || len(page.Items) != 1 {
+		f.t.Fatalf("%s: %+v %v", name, page, e)
+	}
+	return page.Items[0]
+}
+
 // Port services keep the named-port rules: stored on the server, delivered only for listed ports, machine names beat
-// all-machines names, a top-level name cannot take a machine's name and is shown shadowed once a machine takes it, and
-// only managers (machine services, front desk) or workspace admins (all-machines, top-level names) change them.
+// all-machines names, a short name and a machine's name never
+// mean two things, and only managers (machine services, front desk) or workspace admins (all-machines, top-level names) change them.
 func TestPortServicesOnPostgres(t *testing.T) {
 	f := newServicesFixture(t)
 	app := f.mustPublish(wire.ServicePublish{Kind: wire.KindPort, Name: "app", Port: 8080, MachineID: f.machine})
@@ -163,7 +174,7 @@ func TestPortServicesOnPostgres(t *testing.T) {
 		t.Fatalf("front desk by a non-manager: %v", e)
 	}
 	got, _ := f.item(f.owner)
-	if want := []wire.PortName{{Name: "app", Port: 8080}, {Name: "db", Port: 3000}}; !reflect.DeepEqual(got.PortNames, want) {
+	if want := []wire.PortName{{Name: "app", Port: 8080}, {Name: "jelly", Port: 8080}, {Name: "db", Port: 3000}}; !reflect.DeepEqual(got.PortNames, want) {
 		t.Fatalf("port names %+v, want %+v", got.PortNames, want)
 	}
 	if want := []wire.PortName{{Name: "jelly", Port: 8080}}; !reflect.DeepEqual(got.TopLevelNames, want) || got.FrontDesk != wire.DefaultFrontDesk {
@@ -188,19 +199,17 @@ func TestPortServicesOnPostgres(t *testing.T) {
 		t.Fatal(e)
 	}
 	got, _ = f.item(f.owner)
-	if want := []wire.PortName{{Name: "app", Port: 3000}, {Name: "db", Port: 3000}}; !reflect.DeepEqual(got.PortNames, want) || got.FrontDesk != (wire.FrontDesk{Port: 443, Scheme: "https"}) {
+	if want := []wire.PortName{{Name: "jelly", Port: 8080}, {Name: "app", Port: 3000}, {Name: "db", Port: 3000}}; !reflect.DeepEqual(got.PortNames, want) || got.FrontDesk != (wire.FrontDesk{Port: 443, Scheme: "https"}) {
 		t.Fatalf("after unpublish: names %+v front desk %+v", got.PortNames, got.FrontDesk)
 	}
-	f.addMachine(f.machine+"-jelly", "jelly")
+	if jelly := f.serviceNamed("jelly"); !slices.Equal(jelly.Names, []string{"jelly", "jelly.office"}) || jelly.FQDN != "jelly.local.example.test" {
+		t.Fatalf("jelly %+v", jelly)
+	}
 	page, e := f.s.ListServices(f.ctx, f.owner, f.personal, machineservices.ServiceQuery{Limit: 200})
 	if e != nil {
 		t.Fatal(e)
 	}
-	shadowed := map[string]bool{}
-	for _, r := range page.Items {
-		shadowed[r.Scope+"/"+r.Name] = r.Shadowed
-	}
-	if page.Total != 4 || len(page.Items) != 4 || !shadowed["top_level/jelly"] || shadowed["all_machines/db"] {
+	if page.Total != 4 || len(page.Items) != 4 {
 		t.Fatalf("services %+v", page)
 	}
 	if e = f.s.UnpublishService(f.ctx, f.member, f.personal, page.Items[0].ID); !errors.Is(e, machineservices.ErrServiceNotFound) {
@@ -405,7 +414,7 @@ func TestAHostIsNamedAfterTheWorkspaceOnPostgres(t *testing.T) {
 	}
 	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
  SELECT id,0,false,'account',$2,'service',$3,'private_access',int4range(22,23) FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, nas.ID)
-	if got, _ := f.item(f.member); len(got.LANServices) != 1 || got.LANServices[0].Scope != wire.ScopeTopLevel || got.LANServices[0].Name != "nas" {
+	if got, _ := f.item(f.member); len(got.LANServices) != 1 || !slices.Equal(got.LANServices[0].Names, []string{"nas", "nas.office"}) {
 		t.Errorf("a member with a rule: %+v", got)
 	}
 	if got := lists(); len(got) != 1 || got[0].CanManage {
@@ -613,7 +622,7 @@ func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
 	nas := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "192.168.1.10", Ports: "22", MachineID: f.machine})
 	f.mustPublish(wire.ServicePublish{Kind: wire.KindSubnet, Name: "lab", Target: "10.0.0.0/24", Ports: "443", MachineID: f.machine})
 	got, ok := f.item(f.owner)
-	if !ok || len(got.LANServices) != 2 || got.LANServices[0].Name != "lab" || !reflect.DeepEqual(got.LANServices[1], wire.LANService{ID: nas.ID, Name: "nas", Kind: wire.KindHost, Scope: wire.ScopeTopLevel, Target: "192.168.1.10", Ports: "22", Address: "127.100.128.1", Workspaces: []string{"personal", f.team}}) || got.ExitNode {
+	if !ok || len(got.LANServices) != 2 || got.LANServices[0].Name != "lab" || !reflect.DeepEqual(got.LANServices[1], wire.LANService{ID: nas.ID, Name: "nas", Kind: wire.KindHost, Names: []string{"nas", "nas.office"}, Target: "192.168.1.10", Ports: "22", Address: "127.100.128.1", Workspaces: []string{"personal", f.team}}) || got.ExitNode {
 		t.Fatalf("owner item %+v", got)
 	}
 	if got, ok := f.item(f.member); ok && len(got.LANServices) != 0 {
@@ -1006,5 +1015,57 @@ func TestConcurrentPublishesTakeDifferentAddressesOnPostgres(t *testing.T) {
 	service, e := <-published, <-failed
 	if e != nil || service.Address != "127.100.128.2" {
 		t.Fatalf("concurrent publish got %q (%v), want the next address", service.Address, e)
+	}
+}
+
+// One list of short names per workspace: the database refuses a machine the name of a service and a service that of a
+// machine, whichever comes first and also when both come at once.
+func TestAMachineAndAServiceNeverShareAShortNameOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	second := f.machine + "-2"
+	f.addMachine(second, "lab")
+	rename := func(name string) error {
+		_, e := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.user_machines SET alias=$2 WHERE id=$1`, second, name)
+		return cmp.Or(machinealias.Taken(e, machineservices.ErrNameIsMachine), e)
+	}
+	orange := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "orange", Target: "192.168.1.10", MachineID: f.machine})
+	under := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Scope: wire.ScopeMachine, Name: "blue", Target: "192.168.1.11", MachineID: f.machine})
+	var service *machinealias.ServiceError
+	if e := rename("orange"); !errors.As(e, &service) || service.Name != "orange" {
+		t.Fatalf("a machine took a service's name: %v", e)
+	}
+	if e := rename("office"); !errors.Is(e, machineservices.ErrNameIsMachine) || errors.As(e, &service) {
+		t.Fatalf("a machine took another's name: %v", e)
+	}
+	if e := rename("blue"); e != nil { // blue.office is another name than blue
+		t.Fatal(e)
+	}
+	if _, e := f.s.ChangeService(f.ctx, f.owner, f.personal, orange.ID, wire.ServiceChange{Name: "blue"}); !errors.Is(e, machineservices.ErrNameIsMachine) {
+		t.Fatalf("a service took a machine's name: %v", e)
+	}
+	in := wire.ServicePublish{Kind: wire.KindHost, Scope: wire.ScopeTopLevel, Name: "blue", Target: under.Target, MachineID: f.machine}
+	if _, e := f.publish(f.owner, f.personal, in); !errors.Is(e, machineservices.ErrNameIsMachine) {
+		t.Fatalf("a service's short name is a machine's: %v", e)
+	}
+	if e := rename("lab"); e != nil { // and the name is free again
+		t.Fatal(e)
+	}
+	if got, e := f.publish(f.owner, f.personal, in); e != nil || !slices.Equal(got.Names, []string{"blue", "blue.office"}) {
+		t.Fatalf("blue %+v %v", got, e)
+	}
+	if e := f.s.UnpublishService(f.ctx, f.owner, f.personal, orange.ID); e != nil {
+		t.Fatal(e)
+	}
+	for round := range 5 {
+		name := fmt.Sprintf("race-%d", round)
+		published, renamed := make(chan error, 1), make(chan error, 1)
+		go func() {
+			_, e := f.publish(f.owner, f.personal, wire.ServicePublish{Kind: wire.KindHost, Scope: wire.ScopeTopLevel, Name: name, Target: "192.168.1.20", MachineID: f.machine})
+			published <- e
+		}()
+		go func() { renamed <- rename(name) }()
+		if first, other := <-published, <-renamed; (first == nil) == (other == nil) {
+			t.Fatalf("%s: the service got %v and the machine %v, want exactly one of them named", name, first, other)
+		}
 	}
 }

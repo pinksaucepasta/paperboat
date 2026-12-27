@@ -54,7 +54,7 @@ func browserAliasTarget(aliases map[string]string, name, domain string) string {
 		}
 		return ""
 	}
-	if !wildcard && !explicit && !splitdns.NumericBrowserLabel(label) {
+	if !wildcard && !explicit && !splitdns.NumericBrowserLabel(label) && !strings.Contains(label, ".") {
 		target = aliases["*."+machine+"."+domain]
 	}
 	targetMachine, targetLabel, err := splitdns.ParseBrowserHostname(target, domain)
@@ -74,7 +74,7 @@ func (g *guardServer) replaceAliases(ctx context.Context, conn controlConn, uid 
 	}
 	leaseNames, gateway := map[string]bool{}, false
 	for _, lease := range g.leases {
-		if (!gatewayRouting || lease.uid == uid) && !serviceLease(lease.hostname, lease.ip, domain) { // a service's name is also its browser alias
+		if (!gatewayRouting || lease.uid == uid) && !validServiceName(lease.hostname, domain) { // a service's name is also its browser alias
 			leaseNames[lease.hostname] = true
 		}
 		if lease.owner == conn && lease.hostname == splitdns.BrowserGatewayHostname && lease.ip == splitdns.BrowserGatewayIP && lease.port == 443 {

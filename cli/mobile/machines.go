@@ -106,10 +106,11 @@ func (i *inventory) set(scope uint64, machines []api.UserMachine, services []api
 			named[alias] = m
 		}
 	}
-	short := lanroute.ShortNames(services, owner, ambiguous, "") // the listing is the selected workspace's
-	routes := browserRoutes(named, services, short, domain)
-	lan := lanroute.FromSnapshot(services, owner, short, domain)
-	lanHosts, lanNames := servedHosts(slices.Concat(machines, serviceMachines), services, owner, short, domain)
+	serviceNames := lanroute.Names(services, owner, ambiguous, "") // the listing is the selected workspace's
+	short := lanroute.ShortNames(services, serviceNames, owner, ambiguous)
+	routes := browserRoutes(named, services, serviceNames, short, domain)
+	lan := lanroute.FromSnapshot(services, owner, serviceNames, domain)
+	lanHosts, lanNames := servedHosts(slices.Concat(machines, serviceMachines), services, owner, serviceNames, domain)
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if scope < i.scope {
@@ -143,11 +144,11 @@ func (i *inventory) clear(scope uint64, keepDomain bool) {
 
 // browserRoutes names each online machine's published ports as the laptop gateway does
 // (cli/internal/daemoncmd/coordinator_routes.go:244-310): <port>.<machine>, the port's names <name>.<machine>, and the
-// front desk *.<machine> for any other name, and a LAN host's name, which can be <name>.<domain> (short, lanroute.ShortNames).
-// An app's top-level name (<name>.<domain>) is the laptop's alone. Like the laptop
+// front desk *.<machine> for any other name, a LAN host's names (lanroute.Names) and a port's short one (<name>.<domain>, one of
+// lanroute.ShortNames). Like the laptop
 // it skips unapproved machines and expired listings (coordinator.go:270), keeps a name's first route
 // (coordinator_routes.go:301), and bounds the table (machineguard.MaxBrowserAliases).
-func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineServicesMachine, short map[string]string, domain string) map[string]splitdns.BrowserRoute {
+func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineServicesMachine, names map[string][]string, short []string, domain string) map[string]splitdns.BrowserRoute {
 	routes := map[string]splitdns.BrowserRoute{}
 	if domain == "" {
 		return routes
@@ -188,6 +189,12 @@ func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineSer
 					routes[pattern] = desk
 				}
 			}
+			for _, named := range service.TopLevelNames {
+				host := named.Name + "." + domain
+				if _, exists := routes[host]; named.Port == port && slices.Contains(short, named.Name) && !exists && len(routes) < maxBrowserRoutes {
+					routes[host] = route
+				}
+			}
 			for _, named := range service.PortNames {
 				host := named.Name + "." + alias + "." + domain
 				_, label, err := splitdns.ParseBrowserHostname(host, domain)
@@ -198,13 +205,11 @@ func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineSer
 			}
 		}
 		for _, lan := range service.LANServices {
-			label := strings.ToLower(lan.Name)
-			host := label + "." + alias + "." + domain
-			if lan.Scope == wire.ScopeTopLevel {
-				label = short[lan.ID] // none: another has the name
-				host = label + "." + domain
-			}
-			if _, exists := routes[host]; lan.Kind == wire.KindHost && !exists && len(routes) < maxBrowserRoutes && splitdns.ValidBrowserLabel(label) && !splitdns.NumericBrowserLabel(label) {
+			for _, name := range names[lan.ID] {
+				host := name + "." + domain
+				if _, exists := routes[host]; lan.Kind != wire.KindHost || exists || len(routes) >= maxBrowserRoutes {
+					continue
+				}
 				port := wire.DefaultWebPort(lan.Ports)
 				routes[host] = splitdns.BrowserRoute{Address: splitdns.ServiceDialKey(lan.ID), Port: port, MachineID: m.ID, ServiceID: lan.ID, HTTPS: wire.WebPortTLS(port)}
 			}
@@ -367,7 +372,7 @@ func (c *Core) renameMachine(a arguments) (any, error) {
 		case "invalid_machine_name":
 			return nil, failure("invalid_request", "“"+typed+"” cannot be a machine name. Choose another with letters or digits.", err)
 		case "machine_name_conflict":
-			return nil, failure("refused", "A machine named "+machinename.Sanitize(typed)+" already exists. Choose another name.", err)
+			return nil, failure("refused", "The name "+machinename.Sanitize(typed)+" is already used by a machine, app or device. Choose another name.", err)
 		}
 	}
 	if err != nil {

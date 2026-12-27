@@ -62,7 +62,7 @@ func (c *Coordinator) followPrivateDomainsLocked(ctx context.Context, client gua
 	}
 }
 
-// MachineDomains are the domains this computer serves, each with the names of machines and of the LAN hosts named without one
+// MachineDomains are the domains this computer serves, each with the names of machines and the short ones of services
 // (lanroute.ShortNames) that lead here under it. machines are the
 // ones SSH names: a name that means another machine there is left out, and so is one whose DNS record leads elsewhere.
 func (c *Coordinator) MachineDomains(ctx context.Context, machines []api.UserMachine) []sshnames.Domain {

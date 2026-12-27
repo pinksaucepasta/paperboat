@@ -11137,14 +11137,14 @@
             "items": {
               "$ref": "#/components/schemas/PortName"
             },
-            "description": "Browser names of listed ports: <name>.<alias>.<domain>. Machine names beat all-machines names of the same label."
+            "description": "Browser names of listed ports: <name>.<alias>.<domain>. The machine's own names beat all-machines names of the same label."
           },
           "top_level_names": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PortName"
             },
-            "description": "<name>.<domain> names of listed ports of this machine. A machine named <name> wins."
+            "description": "<name>.<domain> names of listed ports of this machine. They are port_names too."
           },
           "front_desk": {
             "$ref": "#/components/schemas/MachineFrontDesk"
@@ -21939,6 +21939,13 @@
             "type": "string",
             "description": "<name>.<machine>.<domain>; <name>.<domain> for a top-level name; <name>.*.<domain> for an all-machines name."
           },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every name it works under, without the domain, the one of fqdn first; absent for an all-machines name."
+          },
           "kind": {
             "type": "string",
             "enum": [
@@ -22031,10 +22038,6 @@
             "type": "string",
             "format": "date-time"
           },
-          "shadowed": {
-            "type": "boolean",
-            "description": "A top-level name whose label is also a machine name in the workspace: <name>.<domain> opens the machine."
-          },
           "can_manage": {
             "type": "boolean"
           },
@@ -22057,7 +22060,6 @@
           "ports_checking",
           "created_by",
           "created_at",
-          "shadowed",
           "can_manage",
           "reachable_by_you"
         ]
@@ -22140,7 +22142,7 @@
               "all_machines",
               "top_level"
             ],
-            "description": "Default machine. A host is machine or top_level; left out, it keeps the one it has, and a new one is top_level where the caller may set that. A subnet is machine only."
+            "description": "Which name is shown: <name>.<machine>.<domain> (machine), <name>.<domain> (top_level) or the port's on every machine (all_machines, kind port only). A top_level service works under its machine too. Left out, a service keeps the one it has; a new host is top_level where the caller may set that, everything else machine. A subnet is machine only."
           }
         },
         "required": [
@@ -22207,13 +22209,12 @@
             "type": "string",
             "description": "host: the server's preferred client address."
           },
-          "scope": {
-            "type": "string",
-            "enum": [
-              "machine",
-              "top_level"
-            ],
-            "description": "A host's name is <name>.<machine>.<domain> (machine) or <name>.<domain> (top_level). A machine named <name> wins."
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "host: every name it works under, without the domain, the one to show first: its short name when it has one, and <name>.<machine>."
           },
           "hosts": {
             "type": "array",
@@ -63746,7 +63747,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict: team_changed, team_suspended, machine_name_conflict (the machine's name is taken in the destination), machine_publication_active (public tunnels block transfer_to_team), machine_team_resources_active (the team's tunnels on the machine block transfer_to_personal, another team's and those shared with another team block transfer_to_team) or machine_owner_not_member (the enroller left the team, so transfer_to_personal cannot return the machine).",
+            "description": "Conflict: team_changed, team_suspended, machine_name_conflict (a machine, app or device of the destination has the machine's name), machine_publication_active (public tunnels block transfer_to_team), machine_team_resources_active (the team's tunnels on the machine block transfer_to_personal, another team's and those shared with another team block transfer_to_team) or machine_owner_not_member (the enroller left the team, so transfer_to_personal cannot return the machine).",
             "content": {
               "application/json": {
                 "schema": {
@@ -69671,7 +69672,7 @@
             "description": "forbidden: not a manager of the machine (or a workspace owner or admin for all-machines and top-level names). publish_denied: a policy rule with action publish_service denies it."
           },
           "409": {
-            "description": "name_taken (the message names the service holding the name), name_is_machine (a top-level name equal to a machine name) or limit_reached."
+            "description": "name_taken (the message names the service holding the name), name_is_machine (a top-level name that is a machine's) or limit_reached."
           },
           "422": {
             "description": "target_refused: loopback, link-local, cloud metadata, unspecified, multicast or broadcast addresses, and .local, .lan, localhost or single-label names. Syntax and blocked ranges only; reachability is not checked."
@@ -69741,7 +69742,7 @@
             "description": "forbidden: not a manager of the machine (or a workspace owner or admin for all-machines and top-level names), or a policy rule with action publish_service denies it; the message says which."
           },
           "409": {
-            "description": "name_taken (the message names the service holding the name), name_is_machine (a top-level name equal to a machine name) or limit_reached."
+            "description": "name_taken (the message names the service holding the name), name_is_machine (a top-level name that is a machine's) or limit_reached."
           }
         },
         "parameters": [

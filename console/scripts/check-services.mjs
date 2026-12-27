@@ -153,7 +153,7 @@ try {
   await chooseMachine("homelab")
   await button(dialog, "Device").click()
   await dialog.getByLabel("IP or DNS name").fill("192.168.1.44")
-  await dialog.getByLabel("Name").fill("tv")
+  await dialog.getByLabel("Name", { exact: true }).fill("tv")
   log(await seen(shows("tv.boats.example.test")), "a device has the short name")
   await shows("tv.boats.example.test").click()
   log(

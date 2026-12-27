@@ -5,7 +5,6 @@ package mobile
 import (
 	"context"
 	"errors"
-	"maps"
 	"net"
 	"slices"
 	"strings"
@@ -116,7 +115,7 @@ func (c *Core) leadsHere(ctx context.Context, host string) (bool, error) {
 	return false, err
 }
 
-// localNames are the names of the machines and of the LAN hosts named without one, each once. A phone has none.
+// localNames are the names of the machines and the short ones of services, each once. A phone has none.
 func localNames(machines []api.UserMachine, services []api.MachineServicesMachine) []string {
 	var names []string
 	owner := map[string]string{}
@@ -126,7 +125,7 @@ func localNames(machines []api.UserMachine, services []api.MachineServicesMachin
 			owner[strings.ToLower(m.Alias)] = m.ID
 		}
 	}
-	names = slices.AppendSeq(names, maps.Values(lanroute.ShortNames(services, owner, map[string]bool(nil), "")))
+	names = slices.AppendSeq(names, slices.Values(lanroute.ShortNames(services, lanroute.Names(services, owner, map[string]bool(nil), ""), owner, map[string]bool(nil))))
 	slices.Sort(names)
 	return slices.Compact(names)
 }

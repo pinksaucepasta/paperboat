@@ -41,7 +41,7 @@ pb service publish <machine> <port|ip|host|subnet> [flags]
       --json           print JSON
       --name string    the service name (a DNS label)
       --ports string   ports of a LAN service, such as 22,80,8000-8100,53/udp; common ports found on the host are added
-      --scope string   where the name works: machine (<name>.<machine>, a port's default), top-level (<name> alone, a host's default) or, for a port, all-machines
+      --scope string   the address to show: machine (<name>.<machine>, a port's default), top-level (<name> alone, a host's default) or, for a port, all-machines; <name>.<machine> always works
 ```
 
 ### SEE ALSO

@@ -242,7 +242,7 @@ func runAddressAction(command *cobra.Command, action string) (bool, error) {
 
 func actionSubnetHosts(command *cobra.Command, client *api.Client, subnet api.Service) error {
 	const add = "add"
-	name := subnet.Name + "." + subnet.MachineAlias
+	name := serviceName(subnet)
 	return listScreen[[]api.SubnetHost]{
 		id: "hosts/" + subnet.ID, title: "Hosts of " + name, detail: "Loading hosts", pick: true,
 		load: func(ctx context.Context) ([]api.SubnetHost, error) {

@@ -87,6 +87,25 @@ func TestRenameMachineUsesOnlyActiveNames(t *testing.T) {
 	if _, err := service.Rename(ctx, userID, renamed.ID, "active"); !errors.Is(err, ErrMachineNameConflict) {
 		t.Fatalf("active-name rename error = %v, want ErrMachineNameConflict", err)
 	}
+	// The short name of an app or device is that service's alone: a machine is told so, and one that joins is numbered.
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.machine_port_names(scope,name,port,machine_id,owner_account_id,created_by) VALUES('top_level','orange',3000,$1,$2,$2)`, "mch_rename_active_"+suffix, userID); err != nil {
+		t.Fatal(err)
+	}
+	var isService *machinealias.ServiceError
+	if _, err := service.Rename(ctx, userID, renamed.ID, "orange"); !errors.As(err, &isService) || isService.Name != "orange" {
+		t.Fatalf("rename onto a service's name: %v", err)
+	}
+	for explicit, want := range map[bool]string{false: "orange-1", true: ""} {
+		tx, err := store.SQL().BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := allocateMachineAlias(ctx, dbsqlc.New(tx), userID, "orange", explicit)
+		_ = tx.Rollback()
+		if got != want || explicit != errors.As(err, &isService) {
+			t.Fatalf("a new machine called orange (explicit %v): %q %v", explicit, got, err)
+		}
+	}
 	if _, err := service.Rename(ctx, userID, renamed.ID, " "); !errors.Is(err, ErrInvalidMachineName) {
 		t.Fatalf("blank-name rename error = %v, want ErrInvalidMachineName", err)
 	}

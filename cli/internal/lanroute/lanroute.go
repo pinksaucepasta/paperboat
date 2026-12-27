@@ -90,11 +90,11 @@ func (r *Refusal) Title() string {
 type Service struct {
 	ID        string
 	MachineID string
-	Machine   string // the publishing machine's name, for messages
-	Host      string // host: <name>.<machine>.<domain> or <name>.<domain>; subnet: <machine>.<domain>; empty without a name
-	Short     string // host with a workspace name: that name, when it leads here
-	Kind      string // "host" or "subnet"
-	Target    string // host: IP literal or DNS name; subnet: canonical CIDR
+	Machine   string   // the publishing machine's name, for messages
+	Hosts     []string // host: its names with the domain, the one to show first; subnet: <machine>.<domain>; empty without a name
+	Short     string   // host: the one of them that is <name>.<domain>, without the domain
+	Kind      string   // "host" or "subnet"
+	Target    string   // host: IP literal or DNS name; subnet: canonical CIDR
 }
 
 // HostID is the ID one host of a published subnet goes by on this computer (OpenService, its local address).
@@ -156,7 +156,7 @@ type Router struct {
 	offline map[string]string // <machine>.<domain> of a machine that is not online, to its name
 	blocked map[string]bool   // names an access rule closes to this user
 	moved   map[string]string
-	short   []string // names of Service.Short, sorted
+	short   []string // hosts named <name>.<domain>, sorted (Service.Short)
 }
 
 // NewRouter returns an empty table. A nil dial makes OpenLAN answer ErrUnavailable.
@@ -178,14 +178,19 @@ func (r *Router) SetServices(services []Service) {
 		if service.ID == "" || service.MachineID == "" {
 			continue
 		}
-		host, named := normalizeName(service.Host) // machines sharing a name have none: their services go by address
+		var hosts []string // machines sharing a name have none: their services go by address
+		for _, name := range service.Hosts {
+			if host, ok := normalizeName(name); ok {
+				hosts = append(hosts, host)
+			}
+		}
 		switch service.Kind {
 		case "host":
 			if service.Target == "" {
 				continue
 			}
 			byID[service.ID] = service
-			if named {
+			for _, host := range hosts {
 				byHost[host] = service
 			}
 			if service.Short != "" {
@@ -197,7 +202,7 @@ func (r *Router) SetServices(services []Service) {
 				continue
 			}
 			ranges[service.ID] = subnet{service, prefix}
-			if named {
+			for _, host := range hosts {
 				subnets[host] = append(subnets[host], subnet{service, prefix})
 			}
 		}
@@ -410,8 +415,8 @@ func (r *Router) service(id string, port uint16) (target Target, machine, host s
 		return Target{}, "", "", &Refusal{Err: ErrNotPublished, Message: "This service is no longer published. `pb service ls` lists what you can reach."}
 	}
 	name := host
-	if named, ok := normalizeName(service.Host); ok && service.Kind == "host" {
-		name = named
+	if len(service.Hosts) > 0 && service.Kind == "host" {
+		name, _ = normalizeName(service.Hosts[0])
 	}
 	return service.target(host, port), service.Machine, name, nil
 }

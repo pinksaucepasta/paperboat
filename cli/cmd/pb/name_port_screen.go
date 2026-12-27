@@ -135,7 +135,7 @@ func namePort(command *cobra.Command, client *api.Client, machine api.UserMachin
 	return publishAndOpen(command, client, args)
 }
 
-// chooseServiceScope asks where name works, of the --scope words in scopes, and adds the choice to a pb service publish.
+// chooseServiceScope asks which address to show for name, of the --scope words in scopes, and adds the choice to a pb service publish.
 func chooseServiceScope(command *cobra.Command, client *api.Client, args []string, name, alias string, scopes ...string) ([]string, error) {
 	names := namesHereOr(command.Context(), client)
 	if names.Canonical() == "" {
@@ -143,9 +143,9 @@ func chooseServiceScope(command *cobra.Command, client *api.Client, args []strin
 	}
 	under := func(host string) string { return "https://" + names.BrowserHost(host+"."+names.Canonical()) }
 	rows := map[string]selector.Item{
-		"machine":      {Title: under(name + "." + alias), Description: "On " + alias},
-		"top-level":    {Title: under(name), Description: "On " + alias + ", short; in a team only admins can set it"},
-		"all-machines": {Title: under(name + ".<machine>"), Description: "The same port on every machine; in a team only admins can set it"},
+		"machine":      {Title: under(name + "." + alias), Description: "Under " + alias},
+		"top-level":    {Title: under(name), Description: "Short name; in a team only admins can set it"},
+		"all-machines": {Title: under(name + ".<machine>"), Description: "On every machine; in a team only admins can set it"},
 	}
 	var items []selector.Item
 	for _, scope := range scopes {

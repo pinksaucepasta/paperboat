@@ -141,7 +141,7 @@ func (d *resolverDNS) answer(ctx context.Context, query []byte, network string) 
 }
 
 // lookup maps the labels left of the domain: "" is the gateway, "<alias>" the machine, a published LAN host its own
-// address, any other "<x>.<alias>" the gateway, where <alias> can be a LAN host named without a machine.
+// address, any other "<x>.<alias>" the gateway, where <alias> can be a service's short name.
 func (d *resolverDNS) lookup(ctx context.Context, labels string) (netip.Addr, bool) {
 	if labels == "" {
 		return vpnGateway, true
@@ -173,13 +173,18 @@ func (d *resolverDNS) lookup(ctx context.Context, labels string) (netip.Addr, bo
 	return addr, addr.IsValid()
 }
 
-// named is the address of the machine named alias, invalid while it has none, or of the LAN host named so without a machine.
+// named is the address of the machine named alias, invalid while it has none, or of the service with that short name.
 func (d *resolverDNS) named(alias string) (netip.Addr, bool) {
 	if m, ok := d.core.inventory.machineNamed(alias); ok {
 		addr, _ := deviceAddress(m.AssignedIP)
 		return addr, true
 	}
-	return d.core.inventory.lanNamed(alias + "." + d.core.inventory.localDomain())
+	name := alias + "." + d.core.inventory.localDomain()
+	if addr, ok := d.core.inventory.lanNamed(name); ok {
+		return addr, true
+	}
+	_, isApp := d.core.inventory.browserRoutes()[name] // a port's: the gateway opens it
+	return vpnGateway, isApp
 }
 
 func (d *resolverDNS) refreshDue() bool {

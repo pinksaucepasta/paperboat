@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -50,7 +51,7 @@ a machine sees.`,
 		Args:    commandArgs(cobra.ExactArgs(2)), RunE: runServicePublish}
 	command.Flags().String("name", "", "the service name (a DNS label)")
 	command.Flags().String("ports", "", "ports of a LAN service, such as 22,80,8000-8100,53/udp; common ports found on the host are added")
-	command.Flags().String("scope", "", "where the name works: machine (<name>.<machine>, a port's default), top-level (<name> alone, a host's default) or, for a port, all-machines")
+	command.Flags().String("scope", "", "the address to show: machine (<name>.<machine>, a port's default), top-level (<name> alone, a host's default) or, for a port, all-machines; <name>.<machine> always works")
 	command.Flags().Bool("json", false, "print JSON")
 	return command
 }
@@ -143,7 +144,7 @@ func publishFlags(command *cobra.Command, target serviceTarget, in *api.ServiceP
 		if in.Name == "" {
 			return localArgumentError("a port service needs --name: the name is what <name>.<machine>.<domain> opens, for example --name app")
 		}
-		in.Scope = cmp.Or(serverScope, wire.ScopeMachine)
+		in.Scope = serverScope // empty: the one it has, a new one is under its machine
 		return nil
 	}
 	switch {
@@ -182,7 +183,6 @@ func neighborNames(ctx context.Context, client *api.Client, machineID, ip string
 // printPublished says what was published and gives the commands that now work.
 func printPublished(w io.Writer, s api.Service, alias string, names sshnames.Endings) error {
 	var out strings.Builder
-	s.MachineAlias = alias
 	fmt.Fprintf(&out, "Published %s: %s.\n", serviceTargetText(s), serviceName(s))
 	switch {
 	case s.Kind == wire.KindSubnet:
@@ -209,12 +209,12 @@ func printPublished(w io.Writer, s api.Service, alias string, names sshnames.End
 	return err
 }
 
-// serviceName is a service's name without the domain, as the commands take it: <name>.<machine>, or <name> without a machine.
+// serviceName is a service's name without the domain, as pb shows it and the commands take it, with its other names.
 func serviceName(s api.Service) string {
-	if s.Scope != "" && s.Scope != wire.ScopeMachine {
-		return s.Name
+	if len(s.Names) == 0 {
+		return s.Name // the same port on every machine
 	}
-	return s.Name + "." + s.MachineAlias
+	return s.Names[0]
 }
 
 func serviceTargetText(s api.Service) string {
@@ -333,7 +333,7 @@ func subnetHostsHere(subnetID string, hosts []api.SubnetHost, moved map[string]s
 
 func printSubnetHosts(w io.Writer, subnet api.Service, hosts []api.SubnetHost) error {
 	if len(hosts) == 0 {
-		_, err := fmt.Fprintf(w, "No hosts found in %s yet. Scan again with pb discover %s, or add one: pb service hosts %s.%s <ip>\n", subnet.Target, subnet.MachineAlias, subnet.Name, subnet.MachineAlias)
+		_, err := fmt.Fprintf(w, "No hosts found in %s yet. Scan again with pb discover %s, or add one: pb service hosts %s <ip>\n", subnet.Target, subnet.MachineAlias, serviceName(subnet))
 		return err
 	}
 	writer := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
@@ -364,10 +364,7 @@ func printServices(w io.Writer, services []api.Service) error {
 			address, ports = strconv.Itoa(s.HostCount)+" hosts", "any"
 		}
 		note := ""
-		switch {
-		case s.Shadowed:
-			note = "a machine has this name and wins"
-		case !s.ReachableByYou:
+		if !s.ReachableByYou {
 			note = "no access yet: an access rule must allow you"
 		}
 		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", name, address, target, ports, note)
@@ -381,7 +378,7 @@ func refusalError(message string) error {
 	return usageError{err: errors.New(message), publicMessage: message, refusal: true}
 }
 
-// resolveService finds one service by id or by its name (serviceName).
+// resolveService finds one service by id or by one of its names.
 func resolveService(ctx context.Context, client *api.Client, ref string) (api.Service, error) {
 	name := bareMachineName(ctx, nil, ref) // <name>.<machine>, with any ending
 	services, err := client.ListServices(ctx, "")
@@ -390,7 +387,7 @@ func resolveService(ctx context.Context, client *api.Client, ref string) (api.Se
 	}
 	var matches []api.Service
 	for _, s := range services {
-		if s.ID == ref || strings.EqualFold(serviceName(s), name) || strings.EqualFold(s.FQDN, ref) {
+		if s.ID == ref || strings.EqualFold(serviceName(s), name) || slices.ContainsFunc(s.Names, func(other string) bool { return strings.EqualFold(other, name) }) || strings.EqualFold(s.FQDN, ref) {
 			matches = append(matches, s)
 		}
 	}

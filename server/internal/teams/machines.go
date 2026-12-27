@@ -3,7 +3,7 @@ package teams
 import (
 	"context"
 	"errors"
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"slices"
 	"time"
@@ -288,9 +288,8 @@ func (s *Service) Machine(ctx context.Context, account, team string, r MachineRe
 				}
 			}
 			_, err = tx.Exec(ctx, `UPDATE user_machines SET owner_team_id=$2,version=version+1,updated_at=now() WHERE id=$1`, r.MachineID, team)
-			var conflict *pgconn.PgError
-			if errors.As(err, &conflict) && conflict.Code == "23505" && conflict.ConstraintName == "user_machines_owner_alias" {
-				return ErrMachineAliasConflict
+			if taken := machinealias.Taken(err, ErrMachineAliasConflict); taken != nil {
+				return taken
 			}
 			if err != nil {
 				return err
@@ -352,9 +351,8 @@ func transferToPersonalTx(ctx context.Context, tx *db.Tx, t Team, team, owner, o
 	}
 	// The owner change comes first so the inventory topic still reaches the team's members.
 	_, err := tx.Exec(ctx, `UPDATE user_machines SET owner_team_id=NULL,owned_since=now(),version=version+1,updated_at=now() WHERE id=$1`, r.MachineID)
-	var conflict *pgconn.PgError
-	if errors.As(err, &conflict) && conflict.Code == "23505" && conflict.ConstraintName == "user_machines_owner_alias" {
-		return ErrMachineAliasConflict
+	if taken := machinealias.Taken(err, ErrMachineAliasConflict); taken != nil {
+		return taken
 	}
 	if err != nil {
 		return err

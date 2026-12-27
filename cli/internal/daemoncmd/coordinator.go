@@ -66,7 +66,7 @@ type Coordinator struct {
 	// machines carry each name, from the last ApplyMachines (guarded by mu): browser routes read both.
 	portNames      map[string]api.MachineServicesMachine
 	machineAliases map[string]int
-	shortNames     []string // of the LAN hosts named after the workspace (lanroute.ShortNames)
+	shortNames     []string // of services (lanroute.ShortNames)
 	// names is which machine each local name means, from the last ApplyNamedMachines (guarded by mu).
 	names           daemonrpc.MachineNames
 	cleanups        []*generationCleanup
@@ -299,7 +299,7 @@ func (c *Coordinator) applyInventoryLocked(ctx context.Context, machines []api.U
 	if c.cfg.ObserveServices != nil && c.cfg.ObserveServices(machines, services, names, c.localDomain()) {
 		c.wakeInventory()
 	}
-	short := lanroute.ShortNames(services, names.Owner, names.Shared, names.Workspace)
+	serviceNames := lanroute.Names(services, names.Owner, names.Shared, names.Workspace)
 	claimMachines := make([]string, 0, len(machines))
 	for _, m := range machines {
 		if m.ID != "" {
@@ -315,7 +315,7 @@ func (c *Coordinator) applyInventoryLocked(ctx context.Context, machines []api.U
 		}
 	}
 	for _, service := range byID { // a published LAN host holds a claim like a machine
-		for _, lan := range servedLANHosts(service.LANServices, short) {
+		for _, lan := range servedLANHosts(service.LANServices, serviceNames) {
 			claimMachines = append(claimMachines, machineguard.ServiceClaimPrefix+lan.ID)
 		}
 	}
@@ -327,7 +327,7 @@ func (c *Coordinator) applyInventoryLocked(ctx context.Context, machines []api.U
 	}
 	c.mu.Lock()
 	c.claimMachines = claimMachines
-	c.portNames, c.machineAliases, c.names, c.shortNames = byID, machineAliases, names, slices.Collect(maps.Values(short))
+	c.portNames, c.machineAliases, c.names, c.shortNames = byID, machineAliases, names, lanroute.ShortNames(services, serviceNames, names.Owner, names.Shared)
 	c.mu.Unlock()
 	peers := make([]*daemonrpc.PeerUpdate, 0, len(machines))
 	for _, m := range machines {
@@ -340,10 +340,10 @@ func (c *Coordinator) applyInventoryLocked(ctx context.Context, machines []api.U
 			ports, udpPorts = portNumbers(service.Services), portNumbers(service.UDPServices)
 		}
 		peers = append(peers, &daemonrpc.PeerUpdate{PeerId: m.ID, Alias: m.Alias,
-			AssignedIp: m.AssignedIP, Approved: m.NetworkApproved, Online: m.Online, ExportedPorts: ports, UDPPorts: udpPorts, Services: servedLANHosts(service.LANServices, short)})
+			AssignedIp: m.AssignedIP, Approved: m.NetworkApproved, Online: m.Online, ExportedPorts: ports, UDPPorts: udpPorts, Services: servedLANHosts(service.LANServices, serviceNames)})
 	}
 	for _, m := range serviceMachines { // no address and no ports: only its services are served here
-		peers = append(peers, &daemonrpc.PeerUpdate{PeerId: m.ID, Alias: m.Alias, Approved: true, Online: true, Services: servedLANHosts(byID[m.ID].LANServices, short)})
+		peers = append(peers, &daemonrpc.PeerUpdate{PeerId: m.ID, Alias: m.Alias, Approved: true, Online: true, Services: servedLANHosts(byID[m.ID].LANServices, serviceNames)})
 	}
 	c.inventoryRevision++
 	revision := c.inventoryRevision

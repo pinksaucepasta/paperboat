@@ -116,6 +116,9 @@ func ResolveBrowserRoute(routes map[string]BrowserRoute, host, domain string) (B
 		route.HTTPS = wire.WebPortTLS(route.Port)
 		return route, true
 	}
+	if strings.Contains(label, ".") {
+		return BrowserRoute{}, false
+	}
 	route, ok := routes["*."+machine+"."+domain]
 	return route, ok
 }

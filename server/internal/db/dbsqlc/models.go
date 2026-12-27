@@ -4356,6 +4356,13 @@ type WorkspaceEdgeWake struct {
 	QueuedAt  time.Time
 }
 
+type WorkspaceName struct {
+	Workspace string
+	Name      string
+	MachineID sql.NullString
+	ServiceID sql.NullString
+}
+
 type WorkspacePolicy struct {
 	ID                  int64
 	TeamID              sql.NullString

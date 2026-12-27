@@ -35,13 +35,13 @@ func TestCoordinatorServesPublishedServicesPerPort(t *testing.T) {
 	}
 	coordinator.ctx = t.Context()
 	peer := &daemonrpc.PeerUpdate{PeerId: "m_home", Alias: "Home", AssignedIp: "127.100.1.22", Approved: true, Online: true, Services: []daemonrpc.ServiceUpdate{
-		{ID: "svc_nas", Name: "nas", Address: "127.100.130.7", Ports: "22,445"},
-		{ID: "svc_cam", Name: "cam", Address: "127.100.1.9", Ports: "554"},                                // not a /17 address: the guard picks one (the fake echoes)
-		{ID: "svc_new", Name: "new", Address: "127.100.130.8", Ports: ""},                                 // no ports yet
-		{ID: "svc_bad", Name: "bad", Ports: "all"},                                                        // not a known port list
-		{ID: "svc_num", Name: "123", Address: "127.100.130.9", Ports: "22"},                               // a port, not a name: left out alone
-		{ID: "svc_tv", Name: "tv", Address: "127.100.130.11", Ports: "8096", TopLevel: true, Short: "tv"}, // without a machine's name
-		{ID: "svc_und", Name: "my_db", Address: "127.100.130.10", Ports: "22"},
+		{ID: "svc_nas", Name: "nas", Names: []string{"nas.home"}, Address: "127.100.130.7", Ports: "22,445"},
+		{ID: "svc_cam", Name: "cam", Names: []string{"cam.home"}, Address: "127.100.1.9", Ports: "554"}, // not a /17 address: the guard picks one (the fake echoes)
+		{ID: "svc_new", Name: "new", Names: []string{"new.home"}, Address: "127.100.130.8", Ports: ""},  // no ports yet
+		{ID: "svc_bad", Name: "bad", Names: []string{"bad.home"}, Ports: "all"},                         // not a known port list
+		{ID: "svc_num", Name: "123", Address: "127.100.130.9", Ports: "22"},                             // a port, not a name: left out alone
+		{ID: "svc_tv", Name: "tv", Address: "127.100.130.11", Ports: "8096", Names: []string{"tv", "tv.home"}},
+		{ID: "svc_und", Name: "my_db", Names: []string{"my_db.home"}, Address: "127.100.130.10", Ports: "22"},
 	}}
 	if err := coordinator.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func TestCoordinatorServesPublishedServicesPerPort(t *testing.T) {
 	address := names.addresses[445]
 	names.mu.Unlock()
 	// nas 22 and 445, tv 8096, cam 554 (the fake guard echoes the preferred address; the real one claims a /17 one).
-	if tv != netip.MustParseAddr("127.100.130.11") || long.IsValid() {
+	if tv != netip.MustParseAddr("127.100.130.11") || long != tv {
 		t.Fatalf("tv is %v, and %v under its machine", tv, long)
 	}
 	if acquires != 4 || nas != netip.MustParseAddr("127.100.130.7") || cam != netip.MustParseAddr("127.100.128.0") || empty {
@@ -124,7 +124,7 @@ func TestCoordinatorServesAServiceOfAMachineNotListed(t *testing.T) {
 	c.ctx, c.cancel = context.WithCancel(t.Context())
 	defer c.Stop()
 	shared := []api.MachineServicesMachine{{MachineID: "m_team", Alias: "lab", ExpiresAt: time.Now().Add(time.Hour), Services: []api.MachineServicePort{{Port: 8080}},
-		LANServices: []api.LANService{{ID: "svc_nas", Name: "nas", Kind: "host", Address: "127.100.130.7", Ports: "22", Workspaces: []string{"team-a"}}}}}
+		LANServices: []api.LANService{{ID: "svc_nas", Name: "nas", Names: []string{"nas.lab"}, Kind: "host", Address: "127.100.130.7", Ports: "22", Workspaces: []string{"team-a"}}}}}
 	workspace := "team-a"
 	routes := func(services []api.MachineServicesMachine) (keys []string) {
 		t.Helper()

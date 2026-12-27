@@ -466,9 +466,9 @@ func viewerLAN(ctx context.Context, tx *sql.Tx, actor string, machines []string)
 	if e != nil {
 		return nil, nil, e
 	}
-	rows, e := tx.QueryContext(ctx, `WITH m AS MATERIALIZED (SELECT id,exit_node_offered AND EXISTS(SELECT 1 FROM paperboat.machine_exit_authorities($2,id)) AS exit
+	rows, e := tx.QueryContext(ctx, `WITH m AS MATERIALIZED (SELECT id,alias,exit_node_offered AND EXISTS(SELECT 1 FROM paperboat.machine_exit_authorities($2,id)) AS exit
  FROM paperboat.user_machines WHERE id IN (SELECT jsonb_array_elements_text($1::jsonb)))
-SELECT m.id,m.exit,coalesce(n.id,''),coalesce(n.name,''),coalesce(n.kind,''),coalesce(n.scope,''),coalesce(n.target,''),coalesce(n.ports,''),coalesce(host(n.address),''),
+SELECT m.id,m.exit,coalesce(n.id,''),coalesce(n.name,''),coalesce(n.kind,''),coalesce(n.scope,''),m.alias,coalesce(n.target,''),coalesce(n.ports,''),coalesce(host(n.address),''),
  coalesce((SELECT jsonb_agg(jsonb_build_object('ip',host(h.ip),'address',host(h.address),'ports',coalesce(h.ports,''),'name',h.name,
   'ports_checking',coalesce(h.ports_check_requested_at>now()-$3::integer*interval '1 second',false)) ORDER BY h.ip) FROM paperboat.machine_subnet_hosts h WHERE h.service_id=n.id),'[]'::jsonb),coalesce(n.workspaces,'[]'::jsonb)
 FROM m LEFT JOIN LATERAL (SELECT p.*,(SELECT jsonb_agg(coalesce(w.team,'personal') ORDER BY w.team NULLS FIRST) FROM (SELECT NULL::text AS team
@@ -481,11 +481,11 @@ WHERE m.exit OR n.id IS NOT NULL ORDER BY m.id,n.name`, encoded, actor, seconds(
 	}
 	defer func() { resultErr = withServiceCleanupFailure(resultErr, rows.Close()) }()
 	for rows.Next() {
-		var machine string
+		var machine, nameScope, alias string
 		var exit bool
 		var l wire.LANService
 		var hosts, workspaces []byte
-		if e = rows.Scan(&machine, &exit, &l.ID, &l.Name, &l.Kind, &l.Scope, &l.Target, &l.Ports, &l.Address, &hosts, &workspaces); e != nil {
+		if e = rows.Scan(&machine, &exit, &l.ID, &l.Name, &l.Kind, &nameScope, &alias, &l.Target, &l.Ports, &l.Address, &hosts, &workspaces); e != nil {
 			return nil, nil, e
 		}
 		exits[machine] = exit
@@ -495,6 +495,7 @@ WHERE m.exit OR n.id IS NOT NULL ORDER BY m.id,n.name`, encoded, actor, seconds(
 		if e = errors.Join(json.Unmarshal(hosts, &l.Hosts), json.Unmarshal(workspaces, &l.Workspaces)); e != nil {
 			return nil, nil, e
 		}
+		l.Names = wire.ServiceNames(l.Name, nameScope, []string{strings.ToLower(alias)})
 		if len(l.Hosts) == 0 {
 			l.Hosts = nil
 		}
