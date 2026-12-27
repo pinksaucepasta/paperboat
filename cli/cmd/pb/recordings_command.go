@@ -39,6 +39,7 @@ func recordingsCobraCommand() *cobra.Command {
 	list := &cobra.Command{Use: "list", Short: "List the recordings you may see", Args: commandArgs(cobra.NoArgs), RunE: actionRun(recordingsList)}
 	list.Flags().String("team", "", "team whose recordings to list; defaults to the active workspace (personal: your own)")
 	list.Flags().String("machine", "", "only this machine's recordings (machine id)")
+	list.Flags().Bool("deleted", false, "list the deleted recordings instead")
 	list.Flags().Bool("json", false, "print JSON")
 	addListPaging(list)
 	play := &cobra.Command{Use: "play <recording-id>", Short: "Replay a recording in this terminal", Args: commandArgs(cobra.ExactArgs(1)), RunE: actionRun(recordingsPlay)}
@@ -265,7 +266,7 @@ func recordingsList(c *command.Context) error {
 	if err != nil {
 		return err
 	}
-	page, err := client.ListRecordings(c.Context, team, strings.TrimSpace(c.String("machine")), limit)
+	page, err := client.ListRecordings(c.Context, team, strings.TrimSpace(c.String("machine")), c.Bool("deleted"), limit)
 	if errors.Is(err, api.ErrRecordingListStalled) {
 		return usageError{err: err, publicMessage: "The server repeated a page of recordings, so the list could not be read to the end. Run the command again.", refusal: true}
 	}

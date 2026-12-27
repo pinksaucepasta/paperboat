@@ -23,6 +23,7 @@ type Filter struct {
 	MachineID string
 	SessionID string
 	Kind      string // recording.KindTerminal, recording.KindExec or "" for both
+	Deleted   bool   // only the deleted ones; without it they are left out
 	Q         string // the machine, session or recording id contains it
 	// WithoutCommands leaves the sealed command lines out (and so writes no recording_commands_listed event).
 	WithoutCommands bool
@@ -63,6 +64,11 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 		where := `team_id = $1 AND ($2 = '' OR machine_id = $2) AND ($3 = '' OR session_id = $3) AND ($4::text[] IS NULL OR machine_id = ANY($4))
  AND ($5 = '' OR kind = $5) AND ($7::text IS NULL OR paperboat.api_token_scope_sees($7, machine_id, ARRAY['recording_view']))
  AND ($6 = '' OR position(lower($6) in lower(machine_name||' '||session_id||' '||id))>0)`
+		if f.Deleted {
+			where += ` AND state = 'deleted'`
+		} else {
+			where += ` AND state <> 'deleted'`
+		}
 		args := []any{team, f.MachineID, f.SessionID, machines, f.Kind, f.Q, auth.ScopedToken(ctx)}
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM session_recordings WHERE `+where, args...).Scan(&out.Total); err != nil {
 			return err

@@ -18514,6 +18514,8 @@ export interface operations {
                 session?: string;
                 /** @description Only recordings of this kind. */
                 kind?: "terminal" | "exec";
+                /** @description true lists only the deleted recordings; they are left out otherwise. */
+                deleted?: boolean;
                 /** @description Defaults to 50. */
                 limit?: number;
                 offset?: number;

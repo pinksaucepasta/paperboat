@@ -25788,6 +25788,16 @@
             }
           },
           {
+            "name": "deleted",
+            "in": "query",
+            "required": false,
+            "description": "true lists only the deleted recordings; they are left out otherwise.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,

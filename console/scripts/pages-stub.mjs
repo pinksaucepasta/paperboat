@@ -1531,8 +1531,9 @@ function answer(path, url, scenario, wrote) {
       : { ...answerFor(path), matched: false }
   if ((m = path.match(/^teams\/(personal|acme)\/recordings$/))) {
     const kind = url.searchParams.get("kind")
+    const deleted = url.searchParams.get("deleted") === "true"
     const rows = pick(recordings, big?.recordings ?? manyRecordings, (row) => row.machine_id).filter(
-      (row) => !kind || row.kind === kind,
+      (row) => (!kind || row.kind === kind) && (row.state === "deleted") === deleted,
     )
     return {
       recordings: paged(rows, url).items,

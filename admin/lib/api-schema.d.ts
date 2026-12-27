@@ -17407,6 +17407,13 @@ export interface components {
             name?: string;
             /** @description The publishing machine is checking the host's common ports; open ones join ports. */
             ports_checking: boolean;
+            /**
+             * Format: date-time
+             * @description When it was last seen; present only when the last complete scan of the network did not find it.
+             */
+            last_seen?: string;
+            /** @description Set in a subnet's host list when the device is published as a service of its own: name and address are that service's. */
+            service_id?: string;
         };
         ServicePublish: {
             /** @description Required except for an all-machines name. */
@@ -18507,6 +18514,8 @@ export interface operations {
                 session?: string;
                 /** @description Only recordings of this kind. */
                 kind?: "terminal" | "exec";
+                /** @description true lists only the deleted recordings; they are left out otherwise. */
+                deleted?: boolean;
                 /** @description Defaults to 50. */
                 limit?: number;
                 offset?: number;
