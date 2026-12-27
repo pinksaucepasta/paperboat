@@ -88,7 +88,7 @@ func TestMachinePageNamesEachFailureStepAndStillListsPorts(t *testing.T) {
 	} {
 		proxy, _ := reachProxy(t, func(context.Context) (net.Conn, error) { return nil, tc.err })
 		body := machinePage(t, proxy, "")
-		for _, want := range []string{"Can't reach laptop right now", tc.want, `<a class="retry" href="?retry=1">Retry</a>`, `href="https://3000.laptop.` + testBrowserDomain + `/"`} {
+		for _, want := range []string{"Can't reach laptop right now", tc.want, `<a class="retry" href="?tab=ports&amp;retry=1">Retry</a>`, `href="https://3000.laptop.` + testBrowserDomain + `/"`} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: page lacks %q:\n%s", tc.err.reach, want, body)
 			}

@@ -777,11 +777,7 @@ func TestGatewayPageShowsPublishedServices(t *testing.T) {
 	plain := serveGateway(g, "homelab.example.test", "").Body.String()
 	has("the page over http", plain, `href="http://photos.homelab.example.test/"`, `href="http://nas.homelab.example.test/"`)
 	dialed()
-	for _, host := range []string{"nas.homelab.example.test", "100.127.128.5"} { // by name and by address
-		if host == "100.127.128.5" && !strings.Contains(serveGateway(g, host, "").Body.String(), "nas.homelab") {
-			t.Errorf("%s: not the device's page", host)
-		}
-	}
+	has("the device's address over http", serveGateway(g, "100.127.128.5", "").Body.String(), "<h1>nas.homelab</h1>")
 	device := serveGateway(g, "nas.homelab.example.test", "nas.homelab.example.test")
 	has("the device page", device.Body.String(), "<h1>nas.homelab</h1>", "wiki", "App on 192.168.1.20")
 	if device.Code != http.StatusOK || strings.Contains(device.Body.String(), "photos") {
