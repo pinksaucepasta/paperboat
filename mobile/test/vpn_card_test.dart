@@ -177,6 +177,24 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('the card changes height with Android’s animations off', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    for (final state in const [
+      VpnState(VpnPhase.starting),
+      VpnState(VpnPhase.error, message: 'The VPN stopped.'),
+      VpnState.off,
+    ]) {
+      core.emit(VpnEvent(state));
+      await settle(tester);
+      expect(tester.takeException(), isNull, reason: state.phase.name);
+    }
+  });
+
   group('beside the exit node, in the app’s own fonts', () {
     setUpAll(loadFonts);
 

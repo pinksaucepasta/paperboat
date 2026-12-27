@@ -111,49 +111,53 @@ class VpnCard extends StatelessWidget {
         final state = models.vpn.state;
         final exit = state.exit;
         final cs = Theme.of(context).colorScheme;
+        final column = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _Switch(
+                      state: state,
+                      onToggle: () => toggleVpn(context),
+                    ),
+                  ),
+                  const SizedBox(width: Space.x2),
+                  const Expanded(child: ExitNodeRow(half: true)),
+                ],
+              ),
+            ),
+            if (state.phase == VpnPhase.error) _Failure(state: state),
+            if (state.phase == VpnPhase.on && exit != null && !exit.active)
+              Padding(
+                padding: const EdgeInsets.only(
+                  left: Space.x3,
+                  right: Space.x3,
+                  top: Space.x2,
+                ),
+                child: Text(
+                  exitWord(exit),
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(color: cs.error),
+                ),
+              ),
+          ],
+        );
         return Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: Space.x4,
             vertical: Space.x2,
           ),
-          child: AnimatedSize(
-            duration: Motion.of(context, Motion.short4),
-            alignment: Alignment.topCenter,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: _Switch(
-                          state: state,
-                          onToggle: () => toggleVpn(context),
-                        ),
-                      ),
-                      const SizedBox(width: Space.x2),
-                      const Expanded(child: ExitNodeRow(half: true)),
-                    ],
-                  ),
+          // Not with a zero duration: AnimatedSize then throws when the height changes.
+          child: Motion.reduced(context)
+              ? column
+              : AnimatedSize(
+                  duration: Motion.short4,
+                  alignment: Alignment.topCenter,
+                  child: column,
                 ),
-                if (state.phase == VpnPhase.error) _Failure(state: state),
-                if (state.phase == VpnPhase.on && exit != null && !exit.active)
-                  Padding(
-                    padding: const EdgeInsets.only(
-                      left: Space.x3,
-                      right: Space.x3,
-                      top: Space.x2,
-                    ),
-                    child: Text(
-                      exitWord(exit),
-                      style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(color: cs.error),
-                    ),
-                  ),
-              ],
-            ),
-          ),
         );
       },
     );
