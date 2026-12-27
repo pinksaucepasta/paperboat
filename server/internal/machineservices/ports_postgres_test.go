@@ -85,6 +85,8 @@ func TestChangingAPublishedTargetOnPostgres(t *testing.T) {
 	nas := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "10.0.0.5", Ports: "22", MachineID: f.machine})
 	f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "printer", Target: "10.0.0.9", MachineID: f.machine})
 	f.exec(`UPDATE paperboat.machine_port_names SET ports='22,8123',mac='00:11:22:33:44:55' WHERE id=$1`, nas.ID)
+	// Both were checked just now, so only the move can make one due.
+	f.exec(`UPDATE paperboat.machine_port_names SET ports_full_at=now() WHERE machine_id=$1`, f.machine)
 	move := func(target string) error {
 		_, e := f.s.ChangeService(f.ctx, f.owner, f.personal, nas.ID, wire.ServiceChange{Target: target})
 		return e
