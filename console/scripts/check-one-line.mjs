@@ -127,7 +127,7 @@ const posted = (page, method, path) =>
 /** Fills the token form up to Limited with one area and one machine action. */
 async function limited(page) {
   await page.goto(`${origin}/access/tokens/new`, { timeout: 90_000 })
-  await page.locator("#token-name").fill("ci-runner")
+  await page.locator("#token-name:visible").fill("ci-runner")
   await page.getByRole("button", { name: "Limited", exact: true }).click()
   await page
     .getByRole("group", { name: "Machines", exact: true })
@@ -148,7 +148,7 @@ const rows = (page) => page.locator("[data-slot=command-item]")
 
 async function tokens(page, view) {
   await page.goto(`${origin}/access/tokens/new`, { timeout: 90_000 })
-  await page.locator("#token-name").fill("ci-runner")
+  await page.locator("#token-name:visible").fill("ci-runner")
   await page.getByRole("button", { name: "Full access", exact: true }).click()
   pass(`${view}: Full access has no Machines row`, (await machines(page).count()) === 0)
   await shot(page, `token-new-full-${view}`)
@@ -191,7 +191,7 @@ async function tokens(page, view) {
 
 async function recipes(page, view) {
   await page.goto(`${origin}/recipes/new`, { timeout: 90_000 })
-  await page.locator("#recipe-name").fill("ci")
+  await page.locator("#recipe-name:visible").fill("ci")
   await page.locator("#recipe-file:visible").fill(recipe.source)
   await page.getByRole("button", { name: "Create recipe" }).click()
   const secret = page.locator("[data-secret]")
