@@ -151,6 +151,14 @@ func TestPostgresHeldForOneselfOnTheSendingMachine(t *testing.T) {
 	if _, err := f.s.UploadHeld(f.ctx, f.sender, r.RequestID); !errors.Is(err, ErrConflict) {
 		t.Errorf("a second upload = %v, want ErrConflict", err)
 	}
+	// The Transfers list is asked for alone: 60 newer requests that are over do not push this one off its first page.
+	f.exec(`INSERT INTO paperboat.team_inbox_requests SELECT (jsonb_populate_record(NULL::paperboat.team_inbox_requests,to_jsonb(r)||jsonb_build_object(
+		'request_id','over_'||n,'operation_id','over_'||n,'batch_id','over_'||n,'status','revoked','held_machine_id',NULL,'stored_prefix',NULL,'transfer_state',NULL,'created_at',r.created_at+n*interval '1 second'))).*
+		FROM paperboat.team_inbox_requests r CROSS JOIN generate_series(1,60) n WHERE r.request_id=$1`, r.RequestID)
+	if page, total, err := f.s.Inventory(f.ctx, f.sender, "", "transfer", "", 50, 0); err != nil || total != 1 || len(page.Requests) != 1 || page.Requests[0].RequestID != r.RequestID {
+		t.Fatalf("transfers = %+v of %d, %v", page.Requests, total, err)
+	}
+	f.exec(`DELETE FROM paperboat.team_inbox_requests WHERE request_id LIKE 'over\_%'`)
 	if got := f.waiting(r.RequestID); got != "holder_signed_out" {
 		t.Errorf("nobody signed in on the holder: %q", got)
 	}
