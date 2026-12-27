@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/digitalocean/godo"
+	"github.com/hetznercloud/hcloud-go/v2/hcloud"
 	"github.com/libdns/cloudflare"
 	"github.com/libdns/libdns"
 	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
@@ -270,9 +272,18 @@ type Error struct {
 	Lost          bool // the step may have been done all the same: no usable answer came, or the module does not say what came
 	reason        string
 	cause         error
+	code          string // AWS's name of the refusal; compared, never shown
+	unexplained   bool   // the module failed and nothing says why
+	answered      bool   // and the company had answered 200: an empty list of zones
+	change        string // what to change, said instead of the step and the reason (TestKey)
 }
 
-func (e *Error) Error() string { return e.Company + " could not " + e.Step + ": " + e.reason }
+func (e *Error) Error() string {
+	if e.change != "" {
+		return e.change
+	}
+	return e.Company + " could not " + e.Step + ": " + e.reason
+}
 
 // Unwrap is only a timeout or a cancellation.
 func (e *Error) Unwrap() error { return e.cause }
@@ -289,6 +300,18 @@ func (a *Account) failure(step string, status int, err error) *Error {
 	var answer interface{ HTTPStatusCode() int } // AWS
 	if errors.As(err, &answer) {
 		status = answer.HTTPStatusCode()
+	}
+	var digitalOcean *godo.ErrorResponse
+	if errors.As(err, &digitalOcean) && digitalOcean.Response != nil {
+		status = digitalOcean.Response.StatusCode
+	}
+	var hetznerError hcloud.Error
+	if errors.As(err, &hetznerError) && hetznerError.Response() != nil {
+		status = hetznerError.Response().StatusCode
+	}
+	var aws interface{ ErrorCode() string }
+	if errors.As(err, &aws) {
+		failure.code = aws.ErrorCode()
 	}
 	failure.Lost = status < 400 || status >= 500 || status == http.StatusRequestTimeout
 	if status >= 400 {
@@ -307,6 +330,7 @@ func (a *Account) failure(step string, status int, err error) *Error {
 		failure.reason = "it could not be reached; check the network"
 	default:
 		failure.reason = "it refused, or no usable answer came; check the key and what it may do"
+		failure.unexplained, failure.answered = true, status == http.StatusOK
 	}
 	return failure
 }
