@@ -119,14 +119,20 @@ List<Widget> _details(
         Expanded(child: DetailField('Name', m.alias)),
         if (m.phone == null && m.dnsName != null)
           Flexible(
-            child: Padding(
-              padding: const EdgeInsets.only(right: Space.x4),
-              child: FilledButton(
-                // The Status line says why an offline machine's page cannot open.
-                onPressed: m.online ? () => openMachinePage(context, m) : null,
-                child: const FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text('Open in browser', maxLines: 1),
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              heightFactor: 1,
+              child: Padding(
+                padding: const EdgeInsets.only(right: Space.x4),
+                child: FilledButton(
+                  // The Status line says why an offline machine's page cannot open.
+                  onPressed: m.online
+                      ? () => openMachinePage(context, m)
+                      : null,
+                  child: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Open in browser', maxLines: 1),
+                  ),
                 ),
               ),
             ),
