@@ -31,7 +31,7 @@ import { CommandBlock } from "@/components/command-block"
 import { CopyRow, CopyText } from "@/components/copy-button"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { ListPager } from "@/components/list-pager"
-import { SearchField } from "@/components/list-toolbar"
+import { SearchField, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/status-dot"
 import { PanelSection } from "@/components/panel-section"
@@ -41,6 +41,7 @@ import { ListSkeleton } from "@/components/skeletons"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
 import { Input } from "@/components/input"
+import { canTunnel } from "@/components/tunnels/machine-choice"
 import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { SheetHeader, SheetTitle } from "@/components/sheet"
 import { TextButton } from "@/components/text-button"
@@ -159,19 +160,18 @@ export function ServicePanel({
   )
 }
 
-/** Its owner can give an app or device an address on the internet, from the machine that publishes it. */
+/** Gives an app or device an address on the internet, from the machine that publishes it. The phone app links to the open form. */
 function TunnelOf({ service, machine }: { service: Service; machine: Machine }) {
-  const me = useApiQuery(meQuery).data
-  const [open, setOpen] = useState(false)
-  if (machine.owner_account !== me?.id) return null
+  const [open, setOpen] = useUrlFilter("tunnel", "")
+  if (!canTunnel(machine) && !open) return null
   return (
     <PanelSection title="Tunnel">
       <div>
-        <Button size="lg" onClick={() => setOpen(true)}>
+        <Button size="lg" onClick={() => setOpen("1")}>
           Create tunnel
         </Button>
       </div>
-      {open && <NewTunnelDialog machine={machine} published={service} onClose={() => setOpen(false)} />}
+      {open && <NewTunnelDialog machine={machine} published={service} onClose={() => setOpen("")} />}
     </PanelSection>
   )
 }

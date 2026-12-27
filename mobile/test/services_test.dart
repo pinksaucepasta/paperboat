@@ -175,6 +175,25 @@ void main() {
     );
   });
 
+  testWidgets('Create tunnel opens the console\'s form for the service', (
+    tester,
+  ) async {
+    await openList(tester);
+    await open(tester, 'printer');
+    await inSheet(tester, find.text('Create tunnel'));
+    await tester.tap(find.text('Create tunnel'));
+    await settle(tester);
+    expect(
+      core.calls.where(
+        (call) =>
+            call.startsWith('browser.open ') &&
+            call.contains('/services?') &&
+            call.endsWith('service=s1&tunnel=1'),
+      ),
+      hasLength(1),
+    );
+  });
+
   testWidgets('two buttons side by side, or one across the sheet', (
     tester,
   ) async {

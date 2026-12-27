@@ -236,7 +236,9 @@ export function LinkSettings({ settings }: { settings: ReturnType<typeof useLink
               />
             )}
           </Field>
-          {service !== "web" && published?.kind !== "host_port" && <ProtocolChoice value={service} onChange={settings.setProtocol} />}
+          {service !== "web" && published?.kind !== "host_port" && (
+            <ProtocolChoice value={service} onChange={settings.setProtocol} />
+          )}
           <Field className="gap-1.5" data-invalid={Boolean(portProblem)}>
             <FieldLabel htmlFor="tunnel-port">Port</FieldLabel>
             {published?.port ? (

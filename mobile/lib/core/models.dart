@@ -183,6 +183,13 @@ class PublishedService {
 
   bool get wakeable => kind == 'host' && id.isNotEmpty;
 
+  /// A tunnel can share it: an app or a device this account reaches, on one machine.
+  bool get canTunnel =>
+      id.isNotEmpty &&
+      (kind == 'port' || kind == 'host_port' || kind == 'host') &&
+      !everyMachine &&
+      !noAccess;
+
   /// Its name opens in a browser: an app or a device, not one of a network's (their names are for ssh).
   bool get opensInBrowser =>
       id.isNotEmpty &&

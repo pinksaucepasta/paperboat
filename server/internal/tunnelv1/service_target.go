@@ -13,7 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
-	"github.com/pinksaucepasta/paperboat/shared/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 )
 
 // ServiceTarget asks for a tunnel of a published service: an app, or a port of a device. The server finds its address, and
@@ -25,12 +25,6 @@ type ServiceTarget struct {
 
 // serviceUnavailable is the health code of a tunnel whose service does not stand (refreshHealth).
 const serviceUnavailable = "service_unavailable"
-
-// ErrServiceUnavailable and ErrServiceTCPOnly are for the person who asked for the tunnel.
-var (
-	ErrServiceUnavailable = errors.New("This machine doesn't publish that app or device, or you can't reach it on this port. A tunnel is made on the machine that publishes it.")
-	ErrServiceTCPOnly     = errors.New("This app is one TCP port of a device. Create the tunnel on the device itself to share a UDP port.")
-)
 
 // atService puts the service's port in the origins, on this machine until the transaction knows the address (serviceOriginsTx),
 // so a tunnel of a service is checked like any other. It starts private: only its owner opens it.
@@ -68,14 +62,7 @@ func serviceOriginsTx(ctx context.Context, tx *db.Tx, input *CreateRecord) error
 	if input.Service == nil {
 		return nil
 	}
-	var address, kind string
-	err := tx.QueryRow(ctx, `SELECT a.address,n.kind FROM paperboat.machine_port_names n
- CROSS JOIN LATERAL (SELECT paperboat.tunnel_service_address(n.id,$2,$3) AS address) a
- WHERE n.id=$1 AND paperboat.tunnel_service_stands(n.id,$4,$2,a.address) FOR SHARE OF n`,
-		input.Service.ID, input.HostID, input.Service.Port, input.AccountID).Scan(&address, &kind)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrServiceUnavailable
-	}
+	address, err := tunnelstore.ServiceAddressTx(ctx, tx, input.Service.ID, input.Service.Port, input.AccountID, input.HostID, input.UDPOrigin != nil || input.Origin.Scheme == "udp")
 	if err != nil {
 		return translate(err)
 	}
@@ -86,9 +73,6 @@ func serviceOriginsTx(ctx context.Context, tx *db.Tx, input *CreateRecord) error
 		input.UDPOrigin = &udp
 	}
 	for _, origin := range input.origins() {
-		if kind == machineservices.KindHostPort && origin.Scheme == "udp" {
-			return ErrServiceTCPOnly
-		}
 		if err := validateOrigin(origin); err != nil {
 			return err
 		}
@@ -113,7 +97,7 @@ func serviceStandsTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, route
 		return translate(err)
 	}
 	if !stands {
-		return ErrServiceUnavailable
+		return tunnelstore.ErrServiceUnavailable
 	}
 	return nil
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 )
 
 // A tunnel of a published device: the server fills in the address, only who reaches the device makes one, it follows the
@@ -78,11 +79,11 @@ func TestTunnelOfAServiceOnPostgres(t *testing.T) {
 		"a service that is not there": create("no2", account, host, "", ServiceTarget{"pn_none", 443}, "https"),
 		"another port of an app":      create("no3", account, host, "", ServiceTarget{app, 22}, "http"),
 	} {
-		if !errors.Is(err, ErrServiceUnavailable) {
+		if !errors.Is(err, tunnelstore.ErrServiceUnavailable) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if err := create("no4", account, host, AccessPublic, ServiceTarget{app, 8096}, "udp"); !errors.Is(err, ErrServiceTCPOnly) {
+	if err := create("no4", account, host, AccessPublic, ServiceTarget{app, 8096}, "udp"); !errors.Is(err, tunnelstore.ErrServiceTCPOnly) {
 		t.Errorf("UDP of an app: %v", err)
 	}
 
@@ -113,7 +114,7 @@ func TestTunnelOfAServiceOnPostgres(t *testing.T) {
 	if _, _, stands := route("ssh"); !stands {
 		t.Error("the deny closed another port")
 	}
-	if err := create("no5", account, host, "", ServiceTarget{nas, 443}, "https"); !errors.Is(err, ErrServiceUnavailable) {
+	if err := create("no5", account, host, "", ServiceTarget{nas, 443}, "https"); !errors.Is(err, tunnelstore.ErrServiceUnavailable) {
 		t.Errorf("a tunnel to a denied port: %v", err)
 	}
 	exec(`DELETE FROM paperboat.workspace_policies WHERE owner_account=$1`, account)

@@ -76,14 +76,21 @@ export function NewTunnelDialog({
   const track = useTrack()
   const create = useMutation({
     mutationFn: async (sent: { origin: string; acknowledge: boolean }) => {
-      const wanted = { machineId: target!.id, workspace: workspace?.id ?? "personal", port: port.value, access, hours }
-      if (temporary) return { temporary: await createTemporary({ ...wanted, hostname }) }
+      const wanted = {
+        machineId: target!.id,
+        workspace: workspace?.id ?? "personal",
+        port: port.value,
+        access,
+        hours,
+        service: published?.id,
+      }
+      const webOrigin = published ? webScheme(port.value) : "http"
+      if (temporary) return { temporary: await createTemporary({ ...wanted, scheme: webOrigin, hostname }) }
       const tunnel = await createNamed({
         ...wanted,
         name: madeUpName(published?.name ?? target!.alias, port.value, subdomain || hostname),
         subdomain,
-        service: published?.id,
-        scheme: service === "web" ? (published ? webScheme(port.value) : "http") : service === "both" ? "tcp" : service,
+        scheme: service === "web" ? webOrigin : service === "both" ? "tcp" : service,
         region: settings.region.chosen,
         alsoUdp: service === "both",
         acknowledge: sent.acknowledge,

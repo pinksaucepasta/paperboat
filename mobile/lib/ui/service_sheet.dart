@@ -230,6 +230,20 @@ List<Widget> _details(
     if (p.mac.isNotEmpty) DetailField('Network card', p.mac),
     if (p.wakeable || p.opensInBrowser)
       _Actions(model: model, item: p, vpnOn: vpnOn),
+    if (p.canTunnel)
+      Padding(
+        padding: const EdgeInsets.fromLTRB(
+          Space.x4,
+          0,
+          Space.x4,
+          Space.x4,
+        ),
+        child: OutlinedButton(
+          onPressed: () =>
+              openConsoleServices(context, model.machine.id, tunnelOf: p.id),
+          child: _oneLine('Create tunnel'),
+        ),
+      ),
     if (p.kind == 'subnet') ...[
       if (p.devices.isEmpty)
         const DetailField('Devices', 'No devices found yet.'),

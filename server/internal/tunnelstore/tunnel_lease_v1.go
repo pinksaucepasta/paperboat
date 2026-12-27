@@ -61,6 +61,7 @@ type CreateTunnelLeaseV1Input struct {
 	OwnerSessionKind string
 	TargetScheme     string
 	TargetAddress    string
+	ServiceID        string // the published service it opens, whose address replaces TargetAddress
 	HostHeader       sql.NullString
 	AccessMode       string
 	Endpoint         string
@@ -341,6 +342,11 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1885686843)`); err != nil {
 			return err
 		}
+		if input.ServiceID != "" {
+			if input.TargetAddress, err = leaseServiceAddressTx(ctx, tx, input); err != nil {
+				return err
+			}
+		}
 		if err := createLeasedTunnelTx(ctx, tx, input, ws.TeamID, now); err != nil {
 			return err
 		}
@@ -421,7 +427,7 @@ func createLeasedTunnelTx(ctx context.Context, tx *db.Tx, input CreateTunnelLeas
 		ID: tunnelv1.DefaultRouteID(input.LeaseID), TunnelID: input.LeaseID, Name: "default", Protocol: "http", MatchType: "managed", MatchHostname: nullableText(hostname),
 		Priority: 100, OriginScheme: input.TargetScheme, OriginAddress: input.TargetAddress, PreserveHost: !input.HostHeader.Valid, HostOverride: input.HostHeader,
 		TlsVerification: "not_applicable", ConnectTimeoutMs: 10000, IdleTimeoutMs: 90000, DesiredState: "active",
-		CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: now,
+		CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: now, ServiceID: nullableText(input.ServiceID),
 	}
 	switch input.TargetScheme {
 	case "https":

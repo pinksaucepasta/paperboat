@@ -234,6 +234,9 @@ export async function createTemporary(input: {
   workspace: string
   port: number
   access: Tunnel["access_mode"]
+  scheme: "http" | "https"
+  /** The published service it opens, by id. */
+  service?: string
   hours: number
   /** An address on one of your domains, besides the generated one. */
   hostname?: string
@@ -242,7 +245,9 @@ export async function createTemporary(input: {
     await change<OperationOrResource>("tunnels", "POST", {
       body: {
         workspace: input.workspace,
-        origin: { scheme: "http", address: `localhost:${input.port}` },
+        ...(input.service
+          ? { service: { id: input.service, port: input.port }, origin: { scheme: input.scheme } }
+          : { origin: { scheme: input.scheme, address: `localhost:${input.port}` } }),
         access_mode: input.access,
         expires_at: new Date(Date.now() + input.hours * 3_600_000).toISOString(),
         domains: input.hostname ? [input.hostname] : [],
