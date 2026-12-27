@@ -21,6 +21,7 @@ func TestOpenSSHRoutesLANHostsThroughTheProxy(t *testing.T) {
 	}
 	dir := t.TempDir()
 	owned := lanFragment()
+	owned.ShortHosts = []string{"nas"}
 	owned.Agent, owned.Identity = filepath.Join(dir, "agent.sock"), filepath.Join(dir, "pb.pub")
 	owned.ProxyCommand, owned.KnownHostsCommand, owned.CertificateCommand = "pb-proxy %h %p", "/bin/cat known", "/bin/true"
 	rendered, err := formatOwnedOpenSSH(testEndings, owned)

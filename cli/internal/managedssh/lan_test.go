@@ -39,12 +39,14 @@ func TestParseServiceHostTakesExactlyServiceAndMachineLabels(t *testing.T) {
 func lanFragment() ownedOpenSSH {
 	return ownedOpenSSH{
 		Agent: "/run/pb/agent.sock", Identity: "/home/u/.ssh/pb.pub", ProxyCommand: `"/usr/local/bin/pb" __ssh-proxy --host %h --port %p --user "%r"`, KnownHostsCommand: "/bin/cat /run/pb/known", LANKnownHostsCommand: "pb-lan-known %K", CertificateCommand: "'/usr/local/bin/pb'",
-		Targets: []OpenSSHAliasTarget{{Alias: "box", User: "deploy", Port: 22}}, ShortHosts: []string{"nas"},
+		Targets: []OpenSSHAliasTarget{{Alias: "box", User: "deploy", Port: 22}},
 	}
 }
 
 func TestOwnedOpenSSHRoutesLANHostsToTheProxy(t *testing.T) {
-	rendered, err := formatOwnedOpenSSH(testEndings, lanFragment())
+	owned := lanFragment()
+	owned.ShortHosts = []string{"nas"}
+	rendered, err := formatOwnedOpenSSH(testEndings, owned)
 	if err != nil {
 		t.Fatal(err)
 	}
