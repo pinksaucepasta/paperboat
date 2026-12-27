@@ -14,7 +14,7 @@ import {
   terminalPageSize,
   terminalsPageQuery,
 } from "@/lib/terminal/queries"
-import { terminalLabel, useTerminalDetails, type TerminalDetails } from "@/lib/terminal/details"
+import { inUseFirst, terminalLabel, useTerminalDetails, type TerminalDetails } from "@/lib/terminal/details"
 import { usePageParam } from "@/lib/use-page-param"
 import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
@@ -126,11 +126,14 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const shown = (query.data?.items ?? []).map((session) => ({ session, time: lastUsed(session, now) }))
   const told = useTerminalDetails(query.data?.items ?? [], ws)
 
-  // Open terminals are current: live ones first, then those whose machine isn't reporting them (shown
-  // as last reported). Closed ones group by when they were used.
+  // Open terminals are current: live ones first (those somebody is in before the rest), then those whose machine isn't
+  // reporting them (shown as last reported). Closed ones group by when they were used.
   const groups: { key: string; label?: string; rows: typeof shown }[] = []
   if (view === "open") {
-    const live = shown.filter(({ session }) => session.state !== "unavailable")
+    const byUse = inUseFirst(told)
+    const live = shown
+      .filter(({ session }) => session.state !== "unavailable")
+      .sort((a, b) => byUse(a.session, b.session))
     const away = shown.filter(({ session }) => session.state === "unavailable")
     if (live.length) groups.push({ key: "open", rows: live })
     if (away.length) groups.push({ key: "away", label: "Offline machines", rows: away })
