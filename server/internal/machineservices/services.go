@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,10 +45,14 @@ type NameTakenError struct {
 
 func (e *NameTakenError) Error() string { return "service name taken" }
 
-// Holder names the service that has the name: "port 8080", "host 192.168.1.10", "subnet 10.0.0.0/24".
+// Holder names the service that has the name: "port 8080", "host 192.168.1.10", "subnet 10.0.0.0/24",
+// "port 8000 of 192.168.1.10".
 func (e *NameTakenError) Holder() string {
-	if e.Kind == wire.KindPort {
+	switch e.Kind {
+	case wire.KindPort:
 		return "port " + strconv.Itoa(e.Port)
+	case wire.KindHostPort:
+		return "port " + strconv.Itoa(e.Port) + " of " + e.Target
 	}
 	return e.Kind + " " + e.Target
 }
@@ -61,12 +66,12 @@ const workspaceMachines = `SELECT m.id,m.alias FROM paperboat.user_machines m WH
  AND CASE WHEN $2='' THEN m.user_id=$1 AND m.owner_team_id IS NULL ELSE m.owner_team_id=$2 END`
 
 // insertServiceSQL stores a validated service of a machine ($1 name, $2 port or 0, $3 machine, $4 creator, $5 kind,
-// $6 target, $7 ports, $8 scope, $9 team of a workspace name, else the creator's personal one): a host service gets the workspace's next client address, the MAC that
+// $6 target, $7 ports, $8 scope, $9 team of a workspace name, else the creator's personal one, $10 and $11 the host or subnet service a host_port stands on): a host service gets the workspace's next client address, the MAC that
 // discovery saw at its address in the last 24 hours, and a common-port check by the machine (the caller moves the
 // machine's lan_requests topic).
-const insertServiceSQL = `INSERT INTO paperboat.machine_port_names(scope,owner_account_id,owner_team_id,name,port,machine_id,created_by,kind,target,ports,address,ports_check_requested_at,mac)
+const insertServiceSQL = `INSERT INTO paperboat.machine_port_names(scope,owner_account_id,owner_team_id,name,port,machine_id,created_by,kind,target,ports,address,device_id,network_id,ports_check_requested_at,mac)
  VALUES ($8,CASE WHEN $8<>'machine' AND $9='' THEN $4 END,CASE WHEN $8<>'machine' THEN nullif($9,'') END,$1,nullif($2::integer,0),$3,$4,$5,nullif($6,''),nullif($7,''),
- CASE WHEN $5='host' THEN (SELECT f.address FROM paperboat.take_service_addresses($3,1) f) END,CASE WHEN $5='host' THEN now() END,
+ CASE WHEN $5='host' THEN (SELECT f.address FROM paperboat.take_service_addresses($3,1) f) END,nullif($10,''),nullif($11,''),CASE WHEN $5='host' THEN now() END,
  CASE WHEN $5='host' THEN (SELECT (i->>'mac')::macaddr FROM paperboat.machine_lan_discoveries d, jsonb_array_elements(d.items) i
   WHERE d.machine_id=$3 AND d.finished_at>now()-interval '24 hours' AND i->>'ip'=$6 AND i->>'mac' IS NOT NULL LIMIT 1) END)`
 
@@ -80,21 +85,25 @@ const insertServiceSQL = `INSERT INTO paperboat.machine_port_names(scope,owner_a
 const serviceSelect = `WITH ws AS (` + workspaceMachines + `),
 seen AS MATERIALIZED (SELECT id FROM ws WHERE $4='' AND EXISTS(SELECT 1 FROM paperboat.machine_port_names n WHERE n.machine_id=ws.id)
  AND ($2='' OR $12 OR paperboat.machine_management_allowed($1,ws.id))),
-base AS (SELECT n.*,coalesce(m.alias,'') AS alias,coalesce(m.alias,'')||' '||n.name||' '||n.scope AS k
+base AS (SELECT n.*,coalesce(m.alias,'') AS alias,coalesce(m.alias,'')||' '||n.name||' '||n.scope AS k,
+ coalesce(o.id,'') AS on_id,coalesce(o.name,'') AS on_name,coalesce(o.kind,'') AS on_kind,coalesce(o.scope,'') AS on_scope
  FROM paperboat.machine_port_names n LEFT JOIN paperboat.user_machines m ON m.id=n.machine_id
+  LEFT JOIN paperboat.machine_port_names o ON o.id=coalesce(n.device_id,n.network_id)
  WHERE CASE WHEN $4<>'' THEN n.id=$4 ELSE (n.scope='machine' AND n.machine_id IN (SELECT id FROM ws)
   OR n.scope<>'machine' AND CASE WHEN $2='' THEN n.owner_account_id=$1 ELSE n.owner_team_id=$2 END)
   AND ($2='' OR $12 OR n.machine_id IN (SELECT id FROM seen)
    OR CASE WHEN n.machine_id IS NULL THEN EXISTS(SELECT 1 FROM ws WHERE EXISTS(SELECT 1 FROM paperboat.machine_service_authorities($1,ws.id,n.port)))
    WHEN n.kind='port' THEN EXISTS(SELECT 1 FROM paperboat.machine_service_authorities($1,n.machine_id,n.port))
    ELSE paperboat.viewer_reaches_service($1,n.id) END) AND ($5='' OR n.machine_id=$5)
-  AND ($6='' OR strpos(n.name||'.'||coalesce(m.alias,'')||'.'||$11||' '||n.name||'.'||$11||' '||coalesce(n.target,'')||' '||coalesce(m.alias,''),lower($6))>0) END
+  AND ($6='' OR strpos(n.name||'.'||CASE WHEN n.device_id IS NULL THEN '' ELSE o.name||'.' END||coalesce(m.alias,'')||'.'||$11||' '||n.name||'.'||$11||' '||coalesce(n.target,'')||' '||coalesce(m.alias,''),lower($6))>0) END
   AND ($13::text IS NULL OR paperboat.api_token_scope_sees_item($13,'service',n.id))),
 counted AS (SELECT base.*,count(*) OVER () AS total FROM base)
 SELECT c.id,coalesce(c.machine_id,''),c.alias,c.name,c.kind,c.scope,coalesce(c.port,0),coalesce(c.target,''),coalesce(c.ports,''),
  coalesce(c.ports_check_requested_at>now()-$10::integer*interval '1 second',false),coalesce(host(c.address),''),coalesce(c.mac::text,''),c.created_by,coalesce(u.display_name,''),c.created_at,
  c.machine_id IS NOT NULL AND paperboat.machine_management_allowed($1,c.machine_id),c.kind<>'port' AND paperboat.viewer_reaches_service($1,c.id),
- (SELECT count(*) FROM paperboat.machine_subnet_hosts h WHERE h.service_id=c.id),c.k,c.total,
+ (SELECT count(*) FROM paperboat.machine_subnet_hosts h WHERE h.service_id=c.id),
+ (SELECT count(*) FROM paperboat.machine_port_names a WHERE a.device_id=c.id)+(SELECT count(*) FROM paperboat.machine_port_names a WHERE a.network_id=c.id),
+ c.on_id,c.on_name,c.on_kind,c.on_scope,c.k,c.total,
  CASE WHEN w.error<>'' THEN 'not_sent' WHEN w.answered THEN 'on' WHEN NOT w.answered THEN 'no_answer'
   WHEN NOT w.taken AND w.requested_at<now()-interval '30 seconds' THEN 'not_sent' WHEN w.requested_at>now()-interval '3 minutes' THEN 'waiting' ELSE '' END,
  w.requested_at,coalesce(w.error,'')
@@ -205,8 +214,10 @@ func (s *Service) servicesTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		var r listedService
 		var wake wire.WakeState
 		var woken sql.NullTime
+		var on wire.ServiceOn
+		var onScope string
 		if e = rows.Scan(&r.ID, &r.MachineID, &r.MachineAlias, &r.Name, &r.Kind, &r.Scope, &r.Port, &r.Target, &r.Ports, &r.PortsChecking, &r.Address, &r.MAC,
-			&r.CreatedBy.ID, &r.CreatedBy.DisplayName, &r.CreatedAt, &r.CanManage, &r.ReachableByYou, &r.HostCount, &r.key, &total,
+			&r.CreatedBy.ID, &r.CreatedBy.DisplayName, &r.CreatedAt, &r.CanManage, &r.ReachableByYou, &r.HostCount, &r.AppCount, &on.ID, &on.Name, &on.Kind, &onScope, &r.key, &total,
 			&wake.State, &woken, &wake.Error); e != nil {
 			return nil, 0, e
 		}
@@ -220,7 +231,14 @@ func (s *Service) servicesTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		if r.Scope == wire.ScopeAllMachines {
 			r.FQDN = r.Name + ".*." + s.LocalAccessBaseDomain
 		} else {
-			r.Names = wire.ServiceNames(r.Name, r.Scope, []string{strings.ToLower(r.MachineAlias)})
+			under := []string{strings.ToLower(r.MachineAlias)}
+			if on.ID != "" {
+				r.On = &on
+			}
+			if on.Kind == wire.KindHost {
+				under = wire.ServiceNames(on.Name, onScope, under)
+			}
+			r.Names = wire.ServiceNames(r.Name, r.Scope, under)
 			r.FQDN = r.Names[0] + "." + s.LocalAccessBaseDomain
 		}
 		out = append(out, r)
@@ -348,15 +366,22 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 	if e != nil {
 		return "", "", e
 	}
-	var now string
+	var device, network string
+	if in.Kind == wire.KindHostPort {
+		if in.Target, device, network, e = standsOnTx(ctx, tx, in); e != nil {
+			return "", "", e
+		}
+	}
+	var now, standsOn string
 	held := &NameTakenError{Name: in.Name}
-	e = tx.QueryRowContext(ctx, `SELECT id,scope,kind,coalesce(target,''),coalesce(port,0),coalesce(ports,'') FROM paperboat.machine_port_names WHERE machine_id=$1 AND name=$2`,
-		in.MachineID, in.Name).Scan(&id, &now, &held.Kind, &held.Target, &held.Port, &held.Ports)
+	e = tx.QueryRowContext(ctx, `SELECT id,scope,kind,coalesce(target,''),coalesce(port,0),coalesce(ports,''),coalesce(device_id,network_id,'') FROM paperboat.machine_port_names
+ WHERE machine_id=$1 AND name=$2 AND device_id IS NOT DISTINCT FROM nullif($3,'')`,
+		in.MachineID, in.Name, device).Scan(&id, &now, &held.Kind, &held.Target, &held.Port, &held.Ports, &standsOn)
 	if e != nil && !machineServiceRowMissing(e) {
 		return "", "", e
 	}
 	published := e == nil
-	if published && (held.Kind != in.Kind || held.Target != in.Target) {
+	if published && (held.Kind != in.Kind || held.Target != in.Target || standsOn != in.On) {
 		return "", "", held
 	}
 	if in.Scope, e = publishScopeTx(ctx, tx, actor, scope, in.Kind, in.Scope, now, team, owner); e != nil {
@@ -397,7 +422,7 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 			}
 			in.Ports = unionPorts(in.Ports, hinted)
 		}
-		e = tx.QueryRowContext(ctx, insertServiceSQL+` RETURNING id`, in.Name, in.Port, in.MachineID, actor, in.Kind, in.Target, in.Ports, in.Scope, scope.TeamID).Scan(&id)
+		e = tx.QueryRowContext(ctx, insertServiceSQL+` RETURNING id`, in.Name, in.Port, in.MachineID, actor, in.Kind, in.Target, in.Ports, in.Scope, scope.TeamID, device, network).Scan(&id)
 		if refused := (*pgconn.PgError)(nil); errors.As(e, &refused) && refused.ConstraintName == "machine_port_names_address_check" {
 			e = ErrServiceLimit // every address of the workspace is in use
 		}
@@ -405,10 +430,37 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 	if e == nil && in.Kind == wire.KindSubnet {
 		e = scanSubnetTx(ctx, tx, actor, in.MachineID, id)
 	}
-	if e == nil && in.Kind != wire.KindPort {
+	if e == nil && (in.Kind == wire.KindHost || in.Kind == wire.KindSubnet) {
 		_, e = tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'lan_requests')`, in.MachineID)
 	}
 	return id, told, e
+}
+
+// standsOnTx is the target of a host_port and the published host or subnet of its machine that holds it, one of the two: a
+// host's own target, or an address inside a subnet. Anything else is refused: without it the port is not open.
+func standsOnTx(ctx context.Context, tx *sql.Tx, in wire.ServicePublish) (target, device, network string, e error) {
+	var kind, published string
+	e = tx.QueryRowContext(ctx, `SELECT kind,target FROM paperboat.machine_port_names WHERE id=$1 AND machine_id=$2 AND kind IN ('host','subnet')`, in.On, in.MachineID).Scan(&kind, &published)
+	if machineServiceRowMissing(e) {
+		return "", "", "", ErrServiceNotFound
+	}
+	if e != nil {
+		return "", "", "", e
+	}
+	if kind == wire.KindHost {
+		if in.Target != "" && in.Target != published {
+			return "", "", "", wire.ErrInvalid
+		}
+		return published, in.On, "", nil
+	}
+	subnet, e := netip.ParsePrefix(published)
+	if e != nil {
+		return "", "", "", e
+	}
+	if ip, e := netip.ParseAddr(in.Target); e != nil || !subnet.Contains(ip) {
+		return "", "", "", ErrNotInSubnet
+	}
+	return in.Target, "", in.On, nil
 }
 
 // unionPorts adds detected ports (mDNS hints, the common-port check) to a canonical set; a union past the bounds
@@ -535,8 +587,8 @@ func (s *Service) ChangeService(ctx context.Context, actor string, scope workspa
 			}
 		}
 		if add != "" || remove != "" {
-			if c.kind == wire.KindPort {
-				return wire.ErrInvalid // a port service is one port: publish it again to move it
+			if c.kind == wire.KindPort || c.kind == wire.KindHostPort {
+				return wire.ErrInvalid // one port: publish it again to move it
 			}
 			ports, e := wire.AddPorts(c.ports, add)
 			if e == nil {
@@ -568,7 +620,7 @@ func renameServiceTx(ctx context.Context, tx *sql.Tx, actor string, scope worksp
 	}
 	held := &NameTakenError{Name: name}
 	e := tx.QueryRowContext(ctx, `SELECT o.kind,coalesce(o.target,''),coalesce(o.port,0) FROM paperboat.machine_port_names n JOIN paperboat.machine_port_names o
- ON o.name=$2 AND o.id<>n.id AND (o.machine_id=n.machine_id OR n.scope='all_machines' AND o.scope=n.scope AND coalesce(o.owner_team_id,o.owner_account_id)=coalesce(n.owner_team_id,n.owner_account_id)) WHERE n.id=$1`, id, name).Scan(&held.Kind, &held.Target, &held.Port)
+ ON o.name=$2 AND o.id<>n.id AND (o.machine_id=n.machine_id AND o.device_id IS NOT DISTINCT FROM n.device_id OR n.scope='all_machines' AND o.scope=n.scope AND coalesce(o.owner_team_id,o.owner_account_id)=coalesce(n.owner_team_id,n.owner_account_id)) WHERE n.id=$1`, id, name).Scan(&held.Kind, &held.Target, &held.Port)
 	if e == nil {
 		return held
 	} else if !machineServiceRowMissing(e) {

@@ -333,10 +333,10 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 	}
 	// Services published on those machines, for service: rules (a name list per machine: names under it, and its LAN hosts with a workspace name).
 	if w.TeamID != "" {
-		rows, err = tx.Query(ctx, `SELECT n.id,n.name,n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id
+		rows, err = tx.Query(ctx, `SELECT n.id,n.name||coalesce((SELECT '.'||d.name FROM machine_port_names d WHERE d.id=n.device_id),''),n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id
 		 JOIN machine_port_names n ON n.machine_id=m.id AND (n.scope='machine' OR n.kind<>'port') WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY n.id`, w.TeamID)
 	} else {
-		rows, err = tx.Query(ctx, `SELECT n.id,n.name,n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM live_user_machines m
+		rows, err = tx.Query(ctx, `SELECT n.id,n.name||coalesce((SELECT '.'||d.name FROM machine_port_names d WHERE d.id=n.device_id),''),n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM live_user_machines m
 		 JOIN machine_port_names n ON n.machine_id=m.id AND (n.scope='machine' OR n.kind<>'port') WHERE m.user_id=$1 AND m.owner_team_id IS NULL ORDER BY n.id`, w.Owner)
 	}
 	if err != nil {

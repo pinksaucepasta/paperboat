@@ -1069,3 +1069,105 @@ func TestAMachineAndAServiceNeverShareAShortNameOnPostgres(t *testing.T) {
 		}
 	}
 }
+
+// An app on another device is one port of a published host, or of a device in a published network, of the same machine: named
+// under that host, its own service for the rules, and gone with what it stands on.
+func TestAnAppOnAnotherDeviceOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	second := f.machine + "-2"
+	f.addMachine(second, "lab")
+	nas := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "test", Target: "192.168.1.10", Ports: "22", MachineID: f.machine})
+	lan := f.mustPublish(wire.ServicePublish{Kind: wire.KindSubnet, Name: "lan", Target: "10.0.0.0/24", MachineID: f.machine})
+	app := wire.ServicePublish{Kind: wire.KindHostPort, Name: "coolify", Port: 8000, On: nas.ID, MachineID: f.machine}
+	with := func(change func(*wire.ServicePublish)) wire.ServicePublish {
+		in := app
+		change(&in)
+		return in
+	}
+	coolify := f.mustPublish(app)
+	if !slices.Equal(coolify.Names, []string{"coolify.test", "coolify.test.office"}) || coolify.FQDN != "coolify.test.local.example.test" || coolify.Target != "192.168.1.10" ||
+		coolify.Port != 8000 || coolify.Address != "" || coolify.On == nil || *coolify.On != (wire.ServiceOn{ID: nas.ID, Name: "test", Kind: wire.KindHost}) || !coolify.ReachableByYou {
+		t.Fatalf("coolify %+v", coolify)
+	}
+	// A name is unique under its parent, not across them; a short one across the workspace.
+	f.mustPublish(wire.ServicePublish{Kind: wire.KindPort, Name: "coolify", Port: 8080, MachineID: f.machine})
+	plex := f.mustPublish(with(func(in *wire.ServicePublish) { in.Name, in.On, in.Target, in.Port = "plex", lan.ID, "10.0.0.7", 32400 }))
+	if !slices.Equal(plex.Names, []string{"plex.office"}) || plex.On.Kind != wire.KindSubnet {
+		t.Fatalf("plex %+v", plex)
+	}
+	if moved := f.mustPublish(with(func(in *wire.ServicePublish) { in.Port, in.Scope = 8443, wire.ScopeTopLevel })); moved.ID != coolify.ID || moved.Port != 8443 ||
+		!slices.Equal(moved.Names, []string{"coolify", "coolify.test", "coolify.test.office"}) {
+		t.Fatalf("moved %+v", moved)
+	}
+	var taken *machineservices.NameTakenError
+	if _, e := f.publish(f.owner, f.personal, with(func(in *wire.ServicePublish) { in.Name, in.On, in.Target = "coolify", lan.ID, "10.0.0.7" })); !errors.As(e, &taken) || taken.Holder() != "port 8080" {
+		t.Errorf("a name of the machine: %v", e)
+	}
+	other := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "cam", Target: "192.168.1.11", MachineID: second})
+	for name, c := range map[string]struct {
+		in   wire.ServicePublish
+		want error
+	}{
+		"nothing to stand on":    {with(func(in *wire.ServicePublish) { in.On = "" }), wire.ErrInvalid},
+		"another machine's host": {with(func(in *wire.ServicePublish) { in.On = other.ID }), machineservices.ErrServiceNotFound},
+		"an app of the machine":  {with(func(in *wire.ServicePublish) { in.On = f.serviceNamed("plex").ID }), machineservices.ErrServiceNotFound},
+		"another target":         {with(func(in *wire.ServicePublish) { in.Target = "192.168.1.99" }), wire.ErrInvalid},
+		"no device in the range": {with(func(in *wire.ServicePublish) { in.Name, in.On = "x", lan.ID }), machineservices.ErrNotInSubnet},
+		"outside the range":      {with(func(in *wire.ServicePublish) { in.Name, in.On, in.Target = "x", lan.ID, "10.0.1.7" }), machineservices.ErrNotInSubnet},
+		"a blocked target":       {with(func(in *wire.ServicePublish) { in.Name, in.On, in.Target = "x", lan.ID, "169.254.169.254" }), wire.ErrTargetRefused},
+		"on every machine":       {with(func(in *wire.ServicePublish) { in.Scope = wire.ScopeAllMachines }), wire.ErrInvalid},
+		"several ports":          {with(func(in *wire.ServicePublish) { in.Ports = "22" }), wire.ErrInvalid},
+	} {
+		if _, e := f.publish(f.owner, f.personal, c.in); !errors.Is(e, c.want) {
+			t.Errorf("%s: %v, want %v", name, e, c.want)
+		}
+	}
+	if _, e := f.s.ChangeService(f.ctx, f.owner, f.personal, coolify.ID, wire.ServiceChange{AddPorts: []string{"22"}}); !errors.Is(e, wire.ErrInvalid) {
+		t.Errorf("more ports: %v", e)
+	}
+	// Whom no rule lets in is not told of it, also with a rule on the device.
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true)`, f.team, f.machine, f.owner)
+	f.exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, f.team)
+	allow := func(service string) {
+		t.Helper()
+		f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+ SELECT id,0,false,'account',$2,'service',$3,'private_access',int4range(1,65536) FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, service)
+	}
+	seen := func() (names []string) {
+		t.Helper()
+		item, _ := f.item(f.member)
+		for _, l := range item.LANServices {
+			names = append(names, l.Names[0])
+		}
+		return names
+	}
+	if got := seen(); got != nil {
+		t.Errorf("without a rule a member sees %q", got)
+	}
+	allow(nas.ID)
+	if got := seen(); !slices.Equal(got, []string{"test"}) {
+		t.Errorf("with a rule on the device a member sees %q", got)
+	}
+	allow(coolify.ID)
+	if got := seen(); !slices.Equal(got, []string{"coolify", "test"}) {
+		t.Errorf("with a rule on the app a member sees %q", got)
+	}
+	if item, _ := f.item(f.member); item.LANServices[0].Port != 8443 || item.LANServices[0].Address != "" {
+		t.Errorf("the app is %+v", item.LANServices[0])
+	}
+	if got := f.get(nas.ID); got.AppCount != 1 {
+		t.Errorf("apps on the device: %d", got.AppCount)
+	}
+	for _, id := range []string{nas.ID, lan.ID} {
+		if e := f.s.UnpublishService(f.ctx, f.owner, f.personal, id); e != nil {
+			t.Fatal(e)
+		}
+	}
+	page, e := f.s.ListServices(f.ctx, f.owner, f.personal, machineservices.ServiceQuery{MachineID: f.machine, Limit: 50})
+	if e != nil || len(page.Items) != 1 || page.Items[0].Kind != wire.KindPort {
+		t.Fatalf("left after the device and the network went: %+v %v", page.Items, e)
+	}
+	if got := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "coolify", Target: "192.168.1.12", MachineID: second}); got.Names[0] != "coolify" {
+		t.Fatalf("its short name is not free again: %+v", got)
+	}
+}

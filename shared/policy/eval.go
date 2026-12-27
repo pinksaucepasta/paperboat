@@ -33,8 +33,8 @@ func (c Compiled) Enforced() []Grant {
 
 // owns is the owner default, which only a full-port deny on a machine service takes away: a personal machine's owner may
 // do everything on it in the personal workspace and use it as an exit node in any workspace, the owner of a
-// tunnel, or of the personal machine it runs on, may always inspect and replay it, the publisher of a host or subnet
-// service may reach it, and the team owner keeps the team ENV.
+// tunnel, or of the personal machine it runs on, may always inspect and replay it, the publisher of a service that is
+// not a port of the machine may reach it, and the team owner keeps the team ENV.
 func (c Compiled) owns(account string, t Target, action string) bool {
 	if slices.Contains(RecordingActions, action) {
 		return false
@@ -90,7 +90,15 @@ func (c Compiled) sameTargetDenies(account string, t Target, port int) (out []Gr
 		if ok && s.Kind != "port" {
 			for _, o := range c.x.byMachineSvc[s.MachineID] {
 				if o.ID != s.ID && o.closes(s) {
-					out = append(out, c.matching(c.Denies, account, Target{Kind: "service", ID: o.ID}, ActionPrivateAccess)...)
+					for _, g := range c.matching(c.Denies, account, Target{Kind: "service", ID: o.ID}, ActionPrivateAccess) {
+						if o.Kind == "host_port" {
+							if !portsContain(g.Ports, o.Port) {
+								continue
+							}
+							g.Ports = []PortRange{{From: o.Port, To: o.Port}}
+						}
+						out = append(out, g)
+					}
 				}
 			}
 			return out
@@ -151,6 +159,12 @@ func (c Compiled) Decide(account string, t Target, action string, port int) Deci
 	}
 	if m, ok := c.x.byMachineID[t.ID]; ok && t.Kind == "machine" && slices.Contains(m.Off, action) {
 		return Decision{Reason: "denied_by_rule"}
+	}
+	if s := c.x.serviceIDs[t.ID]; t.Kind == "service" && s.Kind == "host_port" && action == ActionPrivateAccess {
+		if port != 0 && port != s.Port {
+			return Decision{Reason: "port_not_allowed"}
+		}
+		port = s.Port
 	}
 	allows, denies := c.matching(c.Allows, account, t, action), c.matching(c.Denies, account, t, action)
 	if action == ActionPrivateAccess {
