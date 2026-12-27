@@ -1486,6 +1486,37 @@ void main() {
     expect(find.text('New terminal'), findsOneWidget);
   });
 
+  testWidgets('a terminal somebody is in comes first, one out of reach last', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..terminals = [
+        running[1],
+        running[0],
+        const TerminalRow(
+          id: 'vim',
+          name: 'vim',
+          named: true,
+          machineId: 'm1',
+          machine: 'nas',
+          state: 'running',
+        ),
+      ]
+      ..terminalDetails = {'vim': const TerminalDetails(attached: 1)};
+    await pumpApp(tester, core);
+    // Home's cards, with the dot the list has.
+    expect(
+      tester.getTopLeft(find.text('vim')).dx,
+      lessThan(tester.getTopLeft(find.text('build')).dx),
+    );
+    expect(dotSaying('In use'), findsOneWidget);
+    await tester.tap(find.text('See all'));
+    await settle(tester);
+    double y(String name) => tester.getTopLeft(find.text(name)).dy;
+    expect(y('vim'), lessThan(y('build')));
+    expect(y('build'), lessThan(y('gone')));
+  });
+
   testWidgets('the ⋮ menu starts a new terminal, never a running one', (
     tester,
   ) async {

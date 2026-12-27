@@ -8,14 +8,17 @@ import {
   canonicalPorts,
   defaultAppName,
   defaultName,
+  deviceExample,
   exitNodeChanged,
   foundSubnets,
+  firstInRange,
   hostName,
   listeningPorts,
   neighborName,
   neighborPorts,
   openPortUrl,
   policyTarget,
+  singlePorts,
   serviceAddress,
   serviceNamePattern,
   servicesPoll,
@@ -39,7 +42,6 @@ const service = (over: Partial<Service> = {}): Service => ({
   ports_checking: false,
   created_by: { id: "u1", display_name: "A" },
   created_at: "2026-12-15T00:00:00Z",
-  shadowed: false,
   can_manage: true,
   reachable_by_you: true,
   ...over,
@@ -92,11 +94,12 @@ test("a host's ports become commands to copy and pages to open", () => {
   expect(hasPort("22,53/udp,8000-8100/udp", 53)).toBe(false)
   expect(connectLines("127.100.128.5", "8080/udp")).toEqual([])
   expect(portEntries("")).toEqual([])
-  expect([portsText("22,80", true), portsText("", true), portsText(undefined, false)]).toEqual([
-    "22, 80, checking…",
-    "checking…",
-    "No ports yet",
-  ])
+  expect([
+    portsText("22,80", true),
+    portsText("", true),
+    portsText(undefined, false),
+    portsText("22", false, true),
+  ]).toEqual(["22, 80, checking…", "checking…", "No ports yet", "22 and more"])
 })
 
 test("ports are written the way the server stores them", () => {
@@ -106,9 +109,9 @@ test("ports are written the way the server stores them", () => {
   expect(canonicalPorts("53/udp, 443/UDP,443, 54/udp")).toBe("443,53-54/udp,443/udp")
   for (const bad of ["", "0", "65536", "80-", "90-80", "a", "22,,80", "1-2-3", "53/tcp", "/udp"])
     expect(canonicalPorts(bad)).toBeUndefined()
-  const tooMany = Array.from({ length: 33 }, (_, i) => i * 2 + 1).join(",")
+  const tooMany = Array.from({ length: 129 }, (_, i) => i * 2 + 1).join(",")
   expect(canonicalPorts(tooMany)).toBeUndefined()
-  expect(canonicalPorts(tooMany.split(",").slice(0, 32).join(","))).toBeDefined()
+  expect(canonicalPorts(tooMany.split(",").slice(0, 128).join(","))).toBeDefined()
 })
 
 test("names are one lowercase label that is not a number", () => {
@@ -142,6 +145,18 @@ test("listening ports are offered once each, the known apps first, with a name f
   ])
   expect([8096, 3000].map(defaultAppName)).toEqual(["jellyfin", "app-3000"])
   for (const port of [22, 443, 3000, 8123]) expect(serviceNamePattern.test(defaultAppName(port))).toBe(true)
+})
+
+test("a device's TCP ports are offered one by one, long ranges left out", () => {
+  expect(singlePorts("22,80-81,8000-8100,53/udp")).toEqual([22, 80, 81])
+  expect(singlePorts(undefined)).toEqual([])
+})
+
+test("a network's example address follows the range that is typed", () => {
+  expect(["", "192.168.31", "192.168.31.0/24", "10.0.0.0/16", "10.0.0.4/30", "10.0.0.7/32"].map(deviceExample)).toEqual(
+    ["192.168.1.10", "192.168.1.10", "192.168.31.10", "10.0.0.10", "10.0.0.5", "10.0.0.7"],
+  )
+  expect(deviceExample("fd00:1234:5678::/48")).toBe("fd00-1234-5678-0000-0000-0000-0000-0000")
 })
 
 test("the address is written out for each choice before it is published", () => {
@@ -214,9 +229,16 @@ test("browser and ssh names", () => {
   expect(hostName(service())).toBe("nas.home.example.test")
   expect(hostName(office)).toBe("<ip>.home.example.test")
   expect(hostName(office, "192.168.1.50")).toBe("192.168.1.50.home.example.test")
+  expect(firstInRange("192.168.31.0/24")).toBe("192.168.31.1")
+  expect(firstInRange("fd00::/64")).toBe("fd00::1")
   expect(hostName(office, "fd00::50")).toBe("fd00-0000-0000-0000-0000-0000-0000-0050.home.example.test")
   expect(policyTarget(service())).toBe("service:home/nas")
-  expect(policyTarget(service({ scope: "top_level" }))).toBeUndefined()
+  expect(policyTarget(service({ scope: "top_level" }))).toBe("service:home/nas")
+  expect(policyTarget(service({ kind: "port", scope: "top_level" }))).toBeUndefined()
+  const app = service({ kind: "host_port", name: "web", port: 8000, fqdn: "web.nas.home.example.test" })
+  expect(browserUrl(app)).toBe("https://web.nas.home.example.test")
+  expect(policyTarget({ ...app, on: { id: "s1", name: "nas", kind: "host" } })).toBe("service:home/web.nas")
+  expect(policyTarget({ ...app, on: { id: "s2", name: "office", kind: "subnet" } })).toBe("service:home/web")
 })
 
 test("a rule is added on top of the file's own, comments kept", () => {

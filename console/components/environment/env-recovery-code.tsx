@@ -28,7 +28,7 @@ export function RecoveryCodeStep({
 }) {
   return (
     <OneTimeSecret
-      secrets={[{ value: code, copyLabel: "Copy recovery code", file: "paperboat-recovery-code.txt" }]}
+      secrets={[{ value: code, copyLabel: "Copy recovery code", file: "paperboat-recovery-code.txt", wrap: true }]}
       action={confirmLabel}
       onDone={onConfirm}
       onCancel={onCancel}

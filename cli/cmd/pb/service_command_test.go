@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -96,7 +95,7 @@ func runServiceCLIIn(ctx context.Context, t *testing.T, serverURL string, args .
 // sshEndingsConfig is the client configuration `pb service publish` reads the shown ssh ending from.
 const sshEndingsConfig = `{"data":{"version":"1","machines_url":"https://console.example.test/machines","local_access_base_domain":"example.test","ssh_endings":["box-example.test","example.test"]}}`
 
-const nasService = `{"id":"svc_1","machine_id":"m_1","machine_alias":"homelab","name":"nas","fqdn":"nas.homelab.example.test","kind":"host","scope":"machine","target":"192.168.1.20","ports":"22,80","address":"127.100.128.7","created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z","shadowed":false,"can_manage":true,"reachable_by_you":true}`
+const nasService = `{"id":"svc_1","machine_id":"m_1","machine_alias":"homelab","name":"nas","names":["nas.homelab"],"fqdn":"nas.homelab.example.test","kind":"host","scope":"machine","target":"192.168.1.20","ports":"22,80","address":"127.100.128.7","created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z","can_manage":true,"reachable_by_you":true}`
 
 func TestParseServiceTarget(t *testing.T) {
 	for _, tc := range []struct{ in, kind, target string }{
@@ -195,8 +194,8 @@ func TestServicePublishHostPrintsAddressAndCommands(t *testing.T) {
 
 func TestServicePublishPortAndSubnetBodies(t *testing.T) {
 	fake, url := newServiceFake(t)
-	fake.on("POST /v1/services", 200, `{"data":{"id":"svc_2","machine_id":"m_1","machine_alias":"homelab","name":"app","fqdn":"app.homelab.example.test","kind":"port","scope":"top_level","port":3000,"created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z"}}`)
-	fake.on("POST /v1/services", 200, `{"data":{"id":"svc_3","machine_id":"m_1","machine_alias":"homelab","name":"net-10-1-0-0-16","fqdn":"net-10-1-0-0-16.homelab.example.test","kind":"subnet","scope":"machine","target":"10.1.0.0/16","ports":"","created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z"}}`)
+	fake.on("POST /v1/services", 200, `{"data":{"id":"svc_2","machine_id":"m_1","machine_alias":"homelab","name":"app","names":["app","app.homelab"],"fqdn":"app.homelab.example.test","kind":"port","scope":"top_level","port":3000,"created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z"}}`)
+	fake.on("POST /v1/services", 200, `{"data":{"id":"svc_3","machine_id":"m_1","machine_alias":"homelab","name":"net-10-1-0-0-16","names":["net-10-1-0-0-16.homelab"],"fqdn":"net-10-1-0-0-16.homelab.example.test","kind":"subnet","scope":"machine","target":"10.1.0.0/16","ports":"","created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z"}}`)
 	if code, out, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "3000", "--name", "app", "--scope", "top-level"); code != 0 || !strings.Contains(out, "port 3000") || !strings.Contains(out, "Open https://app.homelab.example.test") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}
@@ -212,12 +211,64 @@ func TestServicePublishPortAndSubnetBodies(t *testing.T) {
 	}
 }
 
+// Without --scope the server names a host; its short name is then what every command shows and takes.
+func TestAHostWithoutAMachineInItsName(t *testing.T) {
+	fake, url := newServiceFake(t)
+	short := strings.NewReplacer("nas.homelab.", "nas.", `"names":[`, `"names":["nas",`, `"scope":"machine"`, `"scope":"top_level"`).Replace(nasService)
+	fake.on("POST /v1/services", 200, `{"data":`+short+`}`)
+	fake.on("GET /v1/client-configuration", 200, sshEndingsConfig)
+	fake.on("POST /v1/services", 200, `{"data":`+nasService+`}`)
+	if code, out, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas"); code != 0 || !strings.Contains(out, "(ports 22,80): nas.\n") || !strings.Contains(out, "Browser: https://nas.example.test\n") {
+		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
+	}
+	if code, out, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas", "--scope", "machine"); code != 0 || !strings.Contains(out, ": nas.homelab.\n") {
+		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
+	}
+	if sent := fake.sent("POST /v1/services"); sent[0]["scope"] != nil || sent[1]["scope"] != "machine" {
+		t.Fatalf("scopes sent: %v", sent)
+	}
+	fake.on("GET /v1/services", 200, `{"data":{"items":[`+short+`]}}`)
+	fake.on("DELETE /v1/services/svc_1", 200, `{"data":{}}`)
+	fake.on("DELETE /v1/services/svc_1", 200, `{"data":{}}`)
+	if code, out, errOut := runServiceCLI(t, url, "service", "unpublish", "nas.homelab"); code != 0 || !strings.Contains(out, "Unpublished nas.example.test") {
+		t.Fatalf("by its other name: code=%d out=%s err=%s", code, out, errOut)
+	}
+	if code, out, errOut := runServiceCLI(t, url, "service", "unpublish", "nas"); code != 0 || !strings.Contains(out, "Unpublished nas.example.test") {
+		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
+	}
+}
+
+// --on names a published host by any of its names or its address, or an address in a published subnet.
+func TestAnAppOnAnotherDevice(t *testing.T) {
+	const subnet = `{"id":"svc_2","machine_id":"m_1","machine_alias":"homelab","name":"lan","names":["lan.homelab"],"kind":"subnet","scope":"machine","target":"10.1.0.0/24"}`
+	for on, want := range map[string][2]any{"nas": {"svc_1", nil}, "nas.homelab": {"svc_1", nil}, "192.168.1.20": {"svc_1", nil}, "10.1.0.7": {"svc_2", "10.1.0.7"}} {
+		fake, url := newServiceFake(t)
+		fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`,`+subnet+`]}}`)
+		fake.on("POST /v1/services", 200, `{"data":{"id":"svc_3","machine_id":"m_1","machine_alias":"homelab","name":"coolify","names":["coolify.nas","coolify.nas.homelab"],"fqdn":"coolify.nas.example.test","kind":"host_port","scope":"machine","target":"192.168.1.20","port":8000,"created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z"}}`)
+		code, out, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "8000", "--name", "coolify", "--on", on)
+		if code != 0 || !strings.Contains(out, "Published port 8000 of 192.168.1.20: coolify.nas.") || !strings.Contains(out, "Open https://coolify.nas.example.test") {
+			t.Errorf("--on %s: code=%d out=%s err=%s", on, code, out, errOut)
+		}
+		if sent := fake.sent("POST /v1/services"); len(sent) != 1 || sent[0]["kind"] != "host_port" || sent[0]["on"] != want[0] || sent[0]["target"] != want[1] || sent[0]["port"] != float64(8000) || sent[0]["scope"] != nil {
+			t.Errorf("--on %s sent %v", on, sent)
+		}
+	}
+	fake, url := newServiceFake(t)
+	fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`,`+subnet+`]}}`)
+	if code, _, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "8000", "--name", "coolify", "--on", "10.2.0.7"); code == 0 || !strings.Contains(errOut, "publish it first") {
+		t.Errorf("a device nothing publishes: code=%d err=%s", code, errOut)
+	}
+}
+
 func TestServicePublishRefusesBadInputBeforeCallingTheServer(t *testing.T) {
 	_, url := newServiceFake(t) // any request fails the test: no route is queued but the machine list
 	for name, args := range map[string][]string{
 		"port needs a name":           {"service", "publish", "homelab", "3000"},
 		"ports on a port":             {"service", "publish", "homelab", "3000", "--name", "app", "--ports", "80"},
-		"scope on a LAN host":         {"service", "publish", "homelab", "192.168.1.20", "--scope", "top-level"},
+		"on a device for a host":      {"service", "publish", "homelab", "192.168.1.20", "--on", "nas"},
+		"every machine on a device":   {"service", "publish", "homelab", "3000", "--name", "app", "--on", "nas", "--scope", "all-machines"},
+		"every machine for a host":    {"service", "publish", "homelab", "192.168.1.20", "--scope", "all-machines"},
+		"a short name for a subnet":   {"service", "publish", "homelab", "192.168.1.0/24", "--scope", "top-level"},
 		"unknown scope":               {"service", "publish", "homelab", "3000", "--name", "a", "--scope", "world"},
 		"bad port set":                {"service", "publish", "homelab", "192.168.1.20", "--ports", "22,x"},
 		"mdns target":                 {"service", "publish", "homelab", "printer.local"},
@@ -482,7 +533,7 @@ func TestServicePortsAddRemoveAndListShowsNoneYet(t *testing.T) {
 // A subnet's hosts are listed with the address each one has here; naming an address gives that host one.
 func TestServiceHostsListsAndAdds(t *testing.T) {
 	fake, url := newServiceFake(t)
-	fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`,{"id":"svc_2","machine_id":"m_1","machine_alias":"homelab","name":"office","fqdn":"office.homelab.example.test","kind":"subnet","scope":"machine","target":"192.168.1.0/24","host_count":1,"reachable_by_you":true}]}}`)
+	fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`,{"id":"svc_2","machine_id":"m_1","machine_alias":"homelab","name":"office","names":["office.homelab"],"fqdn":"office.homelab.example.test","kind":"subnet","scope":"machine","target":"192.168.1.0/24","host_count":1,"reachable_by_you":true}]}}`)
 	fake.on("GET /v1/services/svc_2/hosts", 200, `{"data":{"items":[{"ip":"192.168.1.50","address":"127.100.128.9","ports":"22","name":"camera","ports_checking":false}],"total":1}}`)
 	if code, out, errOut := runServiceCLI(t, url, "service", "hosts", "office.homelab"); code != 0 || !strings.Contains(out, "127.100.128.9  192.168.1.50  camera  22") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
@@ -511,7 +562,7 @@ func withPortCheck(wait, poll time.Duration) context.Context {
 
 // Another user of this computer holds the server's address: pb shows the one this user's traffic really goes to.
 func TestServiceAddressesAreTheOnesThisComputerServes(t *testing.T) {
-	host := lanroute.HostID("svc_lan", netip.MustParseAddr("192.168.1.50"))
+	host := lanroute.HostID("svc_lan", "127.100.128.7")
 	moved := map[string]string{"svc_nas": "127.100.200.1", host: "127.100.200.2"}
 	services := servicesHere([]api.Service{{ID: "svc_nas", Address: "127.100.128.5"}, {ID: "svc_cam", Address: "127.100.128.6"}}, moved, sshnames.Endings{})
 	hosts := subnetHostsHere("svc_lan", []api.SubnetHost{{IP: "192.168.1.50", Address: "127.100.128.7"}, {IP: "192.168.1.51", Address: "127.100.128.8"}}, moved)

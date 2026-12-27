@@ -725,13 +725,15 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("GET /v1/services/{service_id}/hosts", userMachineAuth("machines:read", serviceHosts(opts.MachineServices)))
 				mux.Handle("POST /v1/services/{service_id}/hosts", userMachineAuth("machines:connect", requireCSRF(opts.Auth, serviceHosts(opts.MachineServices))))
 				mux.Handle("POST /v1/services/{service_id}/wake", userMachineAuth("machines:connect", requireCSRF(opts.Auth, serviceWake(opts.MachineServices))))
+				mux.Handle("POST /v1/services/{service_id}/check", userMachineAuth("machines:connect", requireCSRF(opts.Auth, servicePortCheck(opts.MachineServices))))
 				mux.Handle("POST /v1/machines/{machine_id}/discover", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineDiscover(opts.MachineServices))))
 				mux.Handle("GET /v1/machines/{machine_id}/discovered", userMachineAuth("machines:read", machineDiscovered(opts.MachineServices)))
 				mux.Handle("GET /v1/machines/{machine_id}/exit-node", userMachineAuth("machines:read", machineExitNode(opts.MachineServices)))
 				mux.Handle("PUT /v1/machines/{machine_id}/exit-node", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineExitNode(opts.MachineServices))))
 				if opts.RuntimeIdentity != nil {
 					mux.HandleFunc("GET /v1/runtime-lan-requests", runtimeLANRequests(opts.RuntimeIdentity, opts.MachineServices))
-					mux.HandleFunc("POST /v1/runtime-discoveries", runtimeDiscoveries(opts.RuntimeIdentity, opts.MachineServices))
+					mux.HandleFunc("POST /v1/runtime-discoveries", runtimeDiscoveries(opts.RuntimeIdentity, opts.MachineServices,
+						ratelimit.New(opts.Config.RateLimits.MachineDiscoveryReportPerMinute, opts.Config.RateLimits.MachineDiscoveryReportBurst, opts.Config.RateLimits.MaxClients)))
 				}
 				mux.Handle("GET /v1/machines/{machine_id}/front-desk", userMachineAuth("machines:read", machineFrontDesk(opts.MachineServices)))
 				mux.Handle("PUT /v1/machines/{machine_id}/front-desk", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineFrontDesk(opts.MachineServices))))

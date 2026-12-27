@@ -2098,6 +2098,15 @@ type MachinePortName struct {
 	Address               *netip.Addr
 	Mac                   net.HardwareAddr
 	PortsCheckRequestedAt sql.NullTime
+	DeviceID              sql.NullString
+	NetworkID             sql.NullString
+	GoneAt                sql.NullTime
+	PortsKept             sql.NullString
+	PortsRemoved          sql.NullString
+	PortsMissed           []byte
+	PortsMore             bool
+	PortsFullAt           sql.NullTime
+	PortsFullRequestedAt  sql.NullTime
 }
 
 type MachineServiceDiscoveryPolicy struct {
@@ -2178,6 +2187,13 @@ type MachineSubnetHost struct {
 	PortsCheckRequestedAt sql.NullTime
 	Name                  string
 	LastSeen              time.Time
+	Mac                   net.HardwareAddr
+	GoneAt                sql.NullTime
+	FirstSeen             time.Time
+	PortsMissed           []byte
+	PortsMore             bool
+	PortsFullAt           sql.NullTime
+	PortsFullRequestedAt  sql.NullTime
 }
 
 type MachineTopicGeneration struct {
@@ -4356,6 +4372,13 @@ type WorkspaceEdgeWake struct {
 	ScopeKind string
 	ScopeID   string
 	QueuedAt  time.Time
+}
+
+type WorkspaceName struct {
+	Workspace string
+	Name      string
+	MachineID sql.NullString
+	ServiceID sql.NullString
 }
 
 type WorkspacePolicy struct {

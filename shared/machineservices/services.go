@@ -15,18 +15,21 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
-// Service kinds: one of the machine's own ports, a LAN host (+ ports) reached through the machine, or a LAN range.
+// Service kinds: one of the machine's own ports, a LAN host (+ ports) reached through the machine, a LAN range, or one port of a
+// published LAN host or of a host in a published range.
 const (
-	KindPort   = "port"
-	KindHost   = "host"
-	KindSubnet = "subnet"
+	KindPort     = "port"
+	KindHost     = "host"
+	KindSubnet   = "subnet"
+	KindHostPort = "host_port"
 )
 
 // Bounds of one service and of one discovery report.
 const (
-	MaxPortRanges    = 32
-	MaxServicePorts  = 1024
-	maxProbePorts    = 64
+	MaxPortRanges   = 128
+	MaxServicePorts = 1024
+	// MaxListedPorts bounds the open ports one check reports, and the listeners a computer opens for one device.
+	MaxListedPorts   = 128
 	maxPortsText     = 1024
 	MaxNeighbors     = 1024
 	MaxNeighborNames = 8
@@ -43,8 +46,23 @@ const (
 // metadata, unspecified, multicast or broadcast addresses, and .local, .lan, localhost or single-label names.
 var ErrTargetRefused = errors.New("service target refused")
 
+// ServiceNames are the names a service works under, without the domain, the one to show first: its short name when it has one
+// (ScopeTopLevel), then its name under every name of what it stands on: a machine's alias, or the names of a published host. This is the only place that derives them.
+func ServiceNames(name, scope string, under []string) []string {
+	var names []string
+	if scope == ScopeTopLevel {
+		names = append(names, name)
+	}
+	for _, parent := range under {
+		names = append(names, name+"."+parent)
+	}
+	return names
+}
+
 // ServicePublish is the body of POST /v1/services. Kind port takes Port (and any Scope); kinds host and subnet take
-// Target and Ports and are always machine scope.
+// Target and Ports. Kind host_port takes On, the host or subnet service it stands on, a Port, and in a subnet the Target. Scope says which name is shown: a host or host_port is machine or top-level scope, a subnet always machine scope.
+// Without one a service published before keeps its own, a new host gets the short name when the publisher may set those, and
+// everything else the name under its machine or host.
 type ServicePublish struct {
 	MachineID string `json:"machine_id,omitempty"`
 	Name      string `json:"name"`
@@ -53,6 +71,13 @@ type ServicePublish struct {
 	Target    string `json:"target,omitempty"`
 	Ports     string `json:"ports,omitempty"`
 	Scope     string `json:"scope,omitempty"`
+	On        string `json:"on,omitempty"`
+}
+
+// PortCheck is the body of POST /v1/services/{service_id}/check: somebody opened the device, so all its ports are
+// checked next. IP names the found device of a subnet service; empty for a host service.
+type PortCheck struct {
+	IP string `json:"ip,omitempty"`
 }
 
 // SubnetHostAdd is the body of POST /v1/services/{service_id}/hosts: one address inside the subnet.
@@ -60,12 +85,21 @@ type SubnetHostAdd struct {
 	IP string `json:"ip"`
 }
 
-// ServiceChange is the body of PATCH /v1/services/{service_id}: a new name, and ports ("22", "8000-8100" or "53/udp") to add
-// to or remove from a host or subnet service. At least one is set.
+// ServiceChange is the body of PATCH /v1/services/{service_id}: a new name, a host service's new target (an IP address
+// or a DNS name), and ports ("22", "8000-8100" or "53/udp") to add to or remove from a host or subnet service. At
+// least one is set.
 type ServiceChange struct {
 	Name        string   `json:"name,omitempty"`
+	Target      string   `json:"target,omitempty"`
 	AddPorts    []string `json:"add_ports,omitempty"`
 	RemovePorts []string `json:"remove_ports,omitempty"`
+}
+
+// ServiceOn is the published host or subnet a host_port stands on: it ends with it.
+type ServiceOn struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
 }
 
 type ServiceCreator struct {
@@ -79,12 +113,18 @@ type Service struct {
 	MachineID    string `json:"machine_id,omitempty"`
 	MachineAlias string `json:"machine_alias,omitempty"`
 	Name         string `json:"name"`
-	// FQDN is <name>.<machine>.<domain>; <name>.<domain> for a top-level name; <name>.*.<domain> for all machines.
-	FQDN   string `json:"fqdn"`
-	Kind   string `json:"kind"`
-	Scope  string `json:"scope"`
-	Port   int    `json:"port,omitempty"`
-	Target string `json:"target,omitempty"`
+	// FQDN is the address to show: <name>.<machine>.<domain>; <name>.<domain> for a top-level name; <name>.*.<domain> for all
+	// machines.
+	FQDN string `json:"fqdn"`
+	// Names are ServiceNames, all the names it works under; none for all machines.
+	Names  []string `json:"names,omitempty"`
+	Kind   string   `json:"kind"`
+	Scope  string   `json:"scope"`
+	Port   int      `json:"port,omitempty"`
+	Target string   `json:"target,omitempty"`
+	// On is what a host_port stands on. AppCount is how many stand on this host or subnet.
+	On       *ServiceOn `json:"on,omitempty"`
+	AppCount int        `json:"app_count,omitempty"`
 	// Ports of a host or subnet service ("22,80,8000-8100,53/udp"); empty until known.
 	Ports string `json:"ports,omitempty"`
 	// PortsChecking: the publishing machine is checking the host's common ports; found ones join Ports.
@@ -94,23 +134,29 @@ type Service struct {
 	HostCount int    `json:"host_count,omitempty"`
 	MAC       string `json:"mac,omitempty"`
 	// Wake is the last Wake-on-LAN request of the past ten minutes and what became of it.
-	Wake      *WakeState     `json:"wake,omitempty"`
-	CreatedBy ServiceCreator `json:"created_by"`
-	CreatedAt time.Time      `json:"created_at"`
-	// Shadowed: a top-level name whose label is also a machine's name; <name>.<domain> opens that machine.
-	Shadowed       bool `json:"shadowed"`
-	CanManage      bool `json:"can_manage"`
-	ReachableByYou bool `json:"reachable_by_you"`
+	Wake *WakeState `json:"wake,omitempty"`
+	// LastSeen is set while the publishing machine no longer sees a host service's device on its network: since when.
+	LastSeen *time.Time `json:"last_seen,omitempty"`
+	// PortsMore: the device has more open ports than are listed.
+	PortsMore      bool           `json:"ports_more,omitempty"`
+	CreatedBy      ServiceCreator `json:"created_by"`
+	CreatedAt      time.Time      `json:"created_at"`
+	CanManage      bool           `json:"can_manage"`
+	ReachableByYou bool           `json:"reachable_by_you"`
 }
 
-// LANService is a host or subnet service in the viewer snapshot (GET /v1/machine-services): only services the
+// LANService is a host, subnet or host_port service in the viewer snapshot (GET /v1/machine-services): only services the
 // viewer may reach are sent, so a name never grants anything.
 type LANService struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Kind   string `json:"kind"`
-	Target string `json:"target"`
-	Ports  string `json:"ports"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	// Names are ServiceNames.
+	Names  []string `json:"names"`
+	Target string   `json:"target"`
+	Ports  string   `json:"ports"`
+	// Port is the one a host_port opens; it has a name for browsers and no address.
+	Port int `json:"port,omitempty"`
 	// Address is the server's preferred client address (127.100.128.1-127.100.255.254) of a host service.
 	Address string `json:"address,omitempty"`
 	// Hosts are a subnet service's hosts that have an address: found by a scan, added or used once.
@@ -128,6 +174,14 @@ type SubnetHost struct {
 	// Name is a hint from the last scan ("" if none), for display only.
 	Name          string `json:"name,omitempty"`
 	PortsChecking bool   `json:"ports_checking"`
+	// LastSeen is set while the publishing machine no longer sees the device on its network: since when. It keeps its
+	// address.
+	LastSeen *time.Time `json:"last_seen,omitempty"`
+	// PortsMore: the device has more open ports than are listed.
+	PortsMore bool `json:"ports_more,omitempty"`
+	// ServiceID is set in a subnet's host list when the device is published as a service of its own: Name and Address
+	// are that service's.
+	ServiceID string `json:"service_id,omitempty"`
 }
 
 // Neighbor is one LAN neighbour a machine found on demand (ARP/neighbour table and mDNS answers).
@@ -170,7 +224,7 @@ const (
 // DiscoveryReport is what a machine posts to /v1/runtime-discoveries: its neighbours for a discovery, or why the
 // scan failed; or, with Probe set (and nothing else), the result of a host service's common-port check; or, with
 // Learned set (and nothing else), the MAC of a host service that had none; or, with Woke set (and nothing else), what
-// became of a wake request.
+// became of a wake request; or, with Seen set (and nothing else), what the machine's own scan of its network sees.
 type DiscoveryReport struct {
 	RequestedAt time.Time    `json:"requested_at"`
 	Items       []Neighbor   `json:"items"`
@@ -178,6 +232,75 @@ type DiscoveryReport struct {
 	Probe       *ProbeReport `json:"probe,omitempty"`
 	Learned     *LearnedMAC  `json:"learned,omitempty"`
 	Woke        *WakeReport  `json:"woke,omitempty"`
+	Seen        *Sighting    `json:"seen,omitempty"`
+	Used        *UsedPort    `json:"used,omitempty"`
+}
+
+// UsedPort is a TCP port the machine just connected to on a published device or a found one, by the device's address or
+// name, so a port nothing listed yet joins the list.
+type UsedPort struct {
+	Target string `json:"target"`
+	Port   int    `json:"port"`
+}
+
+// Sighting is what a publishing machine sees of the devices on its network, sent without being asked, when it changed.
+type Sighting struct {
+	Items []Neighbor `json:"items"`
+	// Follow: Items hold every address that answers for their MACs, so a published device seen only at another address
+	// has moved there.
+	Follow bool `json:"follow"`
+	// Complete: Items are everything that answers, so a device that is not listed is gone.
+	Complete bool `json:"complete"`
+}
+
+// Moved is one published device the server moved to the address its MAC answers at now.
+type Moved struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// SightingAnswer is the server's answer to a Sighting.
+type SightingAnswer struct {
+	Moved []Moved `json:"moved"`
+}
+
+// LANWatch is what a publishing machine looks after on its network: its published subnets, and the devices it follows by
+// MAC (published hosts with an IP target, and the hosts found in its subnets).
+type LANWatch struct {
+	Subnets []string        `json:"subnets"`
+	Devices []WatchedDevice `json:"devices"`
+}
+
+// WatchedDevice is one address of LANWatch, with its MAC while the server knows it.
+type WatchedDevice struct {
+	IP  string `json:"ip"`
+	MAC string `json:"mac"`
+}
+
+// MovedTo is where the device with mac, published at from, answers now according to seen: the one private IPv4 address
+// with its MAC. It refuses a randomised or group MAC, an address that is not private, a MAC that answers at more than
+// one address (a router or proxy ARP, or the old address still answering) and one that answers at from.
+func MovedTo(mac, from string, seen []Neighbor) (netip.Addr, bool) {
+	card, err := net.ParseMAC(mac)
+	old, oldErr := netip.ParseAddr(from)
+	if err != nil || oldErr != nil || len(card) != 6 || card[0]&3 != 0 || !old.Is4() {
+		return netip.Addr{}, false
+	}
+	var to netip.Addr
+	for _, n := range seen {
+		addr, err := netip.ParseAddr(n.IP)
+		if err != nil || !addr.Is4() || !strings.EqualFold(n.MAC, card.String()) {
+			continue
+		}
+		if to.IsValid() && to != addr {
+			return netip.Addr{}, false
+		}
+		to = addr
+	}
+	if _, blocked := lanaddr.Blocked(to); blocked || !to.IsPrivate() || to == old {
+		return netip.Addr{}, false
+	}
+	return to, true
 }
 
 // LearnedMAC is the MAC the publishing machine's neighbour table holds for a host service's target.
@@ -199,6 +322,9 @@ type ProbeReport struct {
 	Error        string `json:"error,omitempty"`
 	// MAC is the target's, when the machine's neighbour table holds it.
 	MAC string `json:"mac,omitempty"`
+	// Full: every TCP port was checked, so a listed one that is not here was closed. More: more were open than fit.
+	Full bool `json:"full,omitempty"`
+	More bool `json:"more,omitempty"`
 }
 
 // LANRequests is what a machine fetches from /v1/runtime-lan-requests when its lan_requests topic moves: a pending
@@ -209,6 +335,10 @@ type LANRequests struct {
 	Probes    []ProbeRequest    `json:"probes"`
 	Wakes     []WakeRequest     `json:"wakes"`
 	MACs      []MACRequest      `json:"macs"`
+	// Watch is what the machine scans for by itself; nil or empty, it does not scan.
+	Watch LANWatch `json:"watch"`
+	// Check is the one device whose every TCP port the machine checks next, when one is due.
+	Check *ProbeRequest `json:"check,omitempty"`
 }
 
 // MACRequest asks the publishing machine to report Target's MAC once its neighbour table holds it.
@@ -223,6 +353,9 @@ type ProbeRequest struct {
 	ServiceID   string    `json:"service_id"`
 	Target      string    `json:"target"`
 	RequestedAt time.Time `json:"requested_at"`
+	// Full: every TCP port (LANRequests.Check). Urgent: somebody opened the device and waits.
+	Full   bool `json:"full,omitempty"`
+	Urgent bool `json:"urgent,omitempty"`
 }
 
 type DiscoveryRequest struct {
@@ -453,10 +586,11 @@ func formatPorts(spans []portSpan) (string, error) {
 			out[i] += udpSuffix
 		}
 	}
-	if len(merged) > MaxPortRanges || count > MaxServicePorts {
+	text := strings.Join(out, ",")
+	if len(merged) > MaxPortRanges || count > MaxServicePorts || len(text) > maxPortsText {
 		return "", ErrInvalid
 	}
-	return strings.Join(out, ","), nil
+	return text, nil
 }
 
 func portNumber(s string) (int, bool) {
@@ -470,16 +604,21 @@ func ValidateServicePublish(in ServicePublish) (ServicePublish, error) {
 	if !ValidPortName(in.Name) {
 		return in, ErrInvalid
 	}
-	if in.Scope == "" {
-		in.Scope = ScopeMachine
-	}
 	var e error
 	switch in.Kind {
 	case KindPort:
-		if in.Port < 1 || in.Port > 65535 || in.Target != "" || in.Ports != "" {
+		if in.Port < 1 || in.Port > 65535 || in.Target != "" || in.On != "" || in.Ports != "" || !slices.Contains([]string{"", ScopeMachine, ScopeTopLevel, ScopeAllMachines}, in.Scope) {
 			return in, ErrInvalid
 		}
 		return in, nil
+	case KindHostPort: // the server knows the target of a published host
+		if in.Port < 1 || in.Port > 65535 || in.On == "" || in.MachineID == "" || in.Ports != "" || !slices.Contains([]string{"", ScopeMachine, ScopeTopLevel}, in.Scope) {
+			return in, ErrInvalid
+		}
+		if in.Target != "" {
+			in.Target, e = CanonicalHost(in.Target)
+		}
+		return in, e
 	case KindHost:
 		in.Target, e = CanonicalHost(in.Target)
 	case KindSubnet:
@@ -490,7 +629,8 @@ func ValidateServicePublish(in ServicePublish) (ServicePublish, error) {
 	if e != nil {
 		return in, e
 	}
-	if in.Port != 0 || in.Scope != ScopeMachine || in.MachineID == "" {
+	named := in.Scope == "" || in.Scope == ScopeMachine || in.Kind == KindHost && in.Scope == ScopeTopLevel
+	if in.Port != 0 || in.On != "" || !named || in.MachineID == "" {
 		return in, ErrInvalid
 	}
 	in.Ports, e = CanonicalPorts(in.Ports)
@@ -632,6 +772,26 @@ var mdnsType = lazyre.New(`^_[a-z0-9-]{1,15}\._(tcp|udp)$`)
 // ValidateDiscoveryReport checks a machine's discovery report and returns it canonical (addresses and MACs in
 // their canonical text, published_service_id cleared: the server sets it).
 func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
+	if u := in.Used; u != nil {
+		if in.Seen != nil || in.Probe != nil || in.Learned != nil || in.Woke != nil || !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" ||
+			u.Target == "" || len(u.Target) > maxNameHint || u.Port < 1 || u.Port > 65535 {
+			return in, ErrInvalid
+		}
+		return in, nil
+	}
+	if seen := in.Seen; seen != nil {
+		if in.Probe != nil || in.Learned != nil || in.Woke != nil || !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" || len(seen.Items) > MaxNeighbors {
+			return in, ErrInvalid
+		}
+		items, err := validNeighbors(seen.Items)
+		if err != nil {
+			return in, err
+		}
+		checked := *seen
+		checked.Items = items
+		in.Seen = &checked
+		return in, nil
+	}
 	if l := in.Learned; l != nil {
 		mac, ok := hostMAC(l.MAC)
 		if !ok || in.Probe != nil || in.Woke != nil || !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" || l.ServiceID == "" || len(l.ServiceID) > 64 || l.Target == "" || len(l.Target) > maxNameHint {
@@ -652,7 +812,7 @@ func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 	if in.Probe != nil {
 		p := in.Probe
 		if !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" || p.ServiceID == "" || len(p.ServiceID) > 64 || p.Target == "" || len(p.Target) > maxNameHint || p.RequestedAt.IsZero() ||
-			len(p.OpenPorts) > maxProbePorts || len(p.OpenUDPPorts) > maxProbePorts || len(p.Error) > maxReportError || !printable(p.Error) || (p.Error != "" && len(p.OpenPorts)+len(p.OpenUDPPorts) > 0) {
+			len(p.OpenPorts) > MaxListedPorts || len(p.OpenUDPPorts) > MaxListedPorts || len(p.Error) > maxReportError || !printable(p.Error) || (p.Error != "" && len(p.OpenPorts)+len(p.OpenUDPPorts) > 0) {
 			return in, ErrInvalid
 		}
 		for _, port := range slices.Concat(p.OpenPorts, p.OpenUDPPorts) {
@@ -677,12 +837,22 @@ func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 	if in.Error != "" && len(in.Items) > 0 {
 		return in, ErrInvalid
 	}
-	seen := make(map[netip.Addr]bool, len(in.Items))
-	out := make([]Neighbor, len(in.Items))
-	for i, n := range in.Items {
+	out, err := validNeighbors(in.Items)
+	if err != nil {
+		return in, err
+	}
+	in.Items = out
+	return in, nil
+}
+
+// validNeighbors checks reported neighbours and returns them canonical.
+func validNeighbors(items []Neighbor) ([]Neighbor, error) {
+	seen := make(map[netip.Addr]bool, len(items))
+	out := make([]Neighbor, len(items))
+	for i, n := range items {
 		a, e := netip.ParseAddr(n.IP)
 		if e != nil || a.Zone() != "" || seen[a.Unmap()] || n.LastSeen.IsZero() {
-			return in, ErrInvalid
+			return nil, ErrInvalid
 		}
 		a = a.Unmap()
 		seen[a] = true
@@ -690,29 +860,29 @@ func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 		if n.MAC != "" {
 			mac, e := net.ParseMAC(n.MAC)
 			if e != nil || len(mac) != 6 {
-				return in, ErrInvalid
+				return nil, ErrInvalid
 			}
 			n.MAC = mac.String()
 		}
 		if len(n.Vendor) > maxVendor || !printable(n.Vendor) || len(n.Names) > MaxNeighborNames || len(n.MDNSServices) > MaxMDNSServices {
-			return in, ErrInvalid
+			return nil, ErrInvalid
 		}
 		for _, name := range n.Names {
 			if !NameHint(name) {
-				return in, ErrInvalid
+				return nil, ErrInvalid
 			}
 		}
 		if len(n.Sources) == 0 || len(n.Sources) > 2 {
-			return in, ErrInvalid
+			return nil, ErrInvalid
 		}
 		for j, s := range n.Sources {
 			if (s != "arp" && s != "mdns") || slices.Contains(n.Sources[:j], s) {
-				return in, ErrInvalid
+				return nil, ErrInvalid
 			}
 		}
 		for _, m := range n.MDNSServices {
 			if !MDNSHint(m) {
-				return in, ErrInvalid
+				return nil, ErrInvalid
 			}
 		}
 		if n.Names == nil {
@@ -723,8 +893,7 @@ func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 		}
 		out[i] = n
 	}
-	in.Items = out
-	return in, nil
+	return out, nil
 }
 
 // hostMAC reads the hardware address of one network card (never zero, broadcast or multicast) in canonical text.

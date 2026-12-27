@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +37,33 @@ func proxyLANSSH(cobraCommand *cobra.Command, ctx *command.Context, host, portTe
 		return errors.New("Paperboat server is required for SSH")
 	}
 	return lanSSHProxy(cobraCommand, d.peerLocal.OpenLAN, host, portText)
+}
+
+// proxyShortLANSSH is `pb __ssh-proxy --service`: OpenSSH applied the rules of a LAN host named <service>.<ending>, so
+// only such a host is opened. A machine that took the name since is not a route here and is refused.
+func proxyShortLANSSH(cobraCommand *cobra.Command, ctx *command.Context, host, portText string) error {
+	names, err := configuredManagedSSHNames(ctx)
+	if err != nil {
+		return friendlyCommandError(err)
+	}
+	name, err := managedssh.ParseShortServiceHost(host, names)
+	if err != nil {
+		return err
+	}
+	return proxyLANSSH(cobraCommand, ctx, name+"."+names.Canonical(), portText)
+}
+
+// shortLANHost is name as a published LAN host's full name when this computer reaches one as <name>.<domain>. Those names are
+// never a machine's.
+func shortLANHost(ctx context.Context, name string, names func() sshnames.Endings) (string, bool) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	routes, err := daemonLANRoutes(ctx)
+	name = strings.ToLower(name)
+	if err != nil || !slices.Contains(routes.Short, name) {
+		return "", false
+	}
+	return name + "." + names().Canonical(), true
 }
 
 // lanSSHProxy opens the stream within the connection deadline, then copies.
@@ -103,8 +131,8 @@ func printLANKnownHosts(cobraCommand *cobra.Command, names sshnames.Endings, nam
 	_, _ = cobraCommand.OutOrStdout().Write(lines)
 }
 
-// actionLANSSH is `pb ssh [user@]<service|address>.<machine>`: OpenSSH with pb's proxy for a LAN host.
-func actionLANSSH(cobraCommand *cobra.Command, ctx *command.Context, host, operandUser string, passthrough []string, includePassthrough bool) error {
+// actionLANSSH is `pb ssh [user@]<service|address>.<machine>`: OpenSSH with pb's proxy for a LAN host. short: it is named without a machine.
+func actionLANSSH(cobraCommand *cobra.Command, ctx *command.Context, host, operandUser string, short bool, passthrough []string, includePassthrough bool) error {
 	flagUser, _ := cobraCommand.Flags().GetString("user")
 	user, err := resolveSSHRequestedUser(operandUser, flagUser)
 	if err != nil {
@@ -118,7 +146,11 @@ func actionLANSSH(cobraCommand *cobra.Command, ctx *command.Context, host, opera
 	if err != nil {
 		return err
 	}
-	arguments := lanOpenSSHArguments(localdaemon.ManagedSSHProxyCommandFor(executable), host, user, passthrough, includePassthrough)
+	proxy := localdaemon.ManagedSSHProxyCommandFor(executable)
+	if short {
+		proxy += managedssh.ServiceArgument
+	}
+	arguments := lanOpenSSHArguments(proxy, host, user, passthrough, includePassthrough)
 	return (managedssh.OpenSSHExecutor{}).Execute(cobraCommand.Context(), "ssh", arguments, environment)
 }
 

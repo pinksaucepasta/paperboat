@@ -30,7 +30,7 @@ var tokenAreas = map[string]struct{ Read, Change []string }{
 			"PUT /v1/machines/{machine_id}/front-desk", "POST /v1/machines/{machine_id}/maintenance-approvals/{approval_id}/approve",
 			"POST /v1/machines/{machine_id}/maintenance-approvals/{approval_id}/reject", "PUT /v1/machines/{machine_id}/private-access-policy",
 			"PUT /v1/machines/{machine_id}/ssh-target", "POST /v1/services", "PATCH /v1/services/{service_id}", "DELETE /v1/services/{service_id}",
-			"POST /v1/services/{service_id}/hosts", "POST /v1/services/{service_id}/wake", "POST /v1/teams/{team_id}/machines",
+			"POST /v1/services/{service_id}/hosts", "POST /v1/services/{service_id}/wake", "POST /v1/services/{service_id}/check", "POST /v1/teams/{team_id}/machines",
 		},
 	},
 	"tunnels": {

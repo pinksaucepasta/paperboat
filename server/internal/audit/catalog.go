@@ -178,6 +178,7 @@ func init() {
 			"team.private_access_changed":    "changed whether members may use private access",
 			"service.published":              "published the service",
 			"service.changed":                "changed the service",
+			"service.address_changed":        "changed the address of",
 			"service.unpublished":            "unpublished the service",
 			"service.host_added":             "gave a device its own address on",
 			"service.device_woken":           "sent a wake-up to",

@@ -203,8 +203,8 @@ and the exit code. Names and command lines are sealed to the recording key: they
 vault is unlocked and holds that key, else "(locked)" (--json adds them as "name" and "command").
 Team admins see all of a team's recordings;
 other members see the ones they may replay. --team defaults to the active workspace (in
-Personal, your own); --machine limits the list to one machine ID. The list stops at --limit
-unless you pass --all.`,
+Personal, your own); --machine limits the list to one machine ID. Deleted recordings are left out;
+--deleted lists them instead. The list stops at --limit unless you pass --all.`,
 		Example: `
   pb recordings list
   pb recordings list --team acme --machine m_abc123

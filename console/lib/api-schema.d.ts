@@ -9311,7 +9311,7 @@ export interface paths {
         put?: never;
         /**
          * Publish a service
-         * @description Publishes a port, host or subnet service on a machine (machine managers; workspace owners and admins for all-machines and top-level port names). Publishing the same name, kind and target again moves a port service or adds ports; another kind or target under a taken name is refused. A host service gets a client address and a common-port check by the publishing machine (ports_checking). Only the publisher can reach a new service until a policy rule allows others.
+         * @description Publishes a port, host, subnet or host_port service on a machine (machine managers; workspace owners and admins for all-machines and top-level port names). Publishing the same name, kind and target again moves a port service or adds ports; another kind or target under a taken name is refused. A host service gets a client address and a common-port check by the publishing machine (ports_checking). A host_port opens one TCP port of a published host, or of a host in a published subnet, of the same machine and ends when that is unpublished. Only the publisher can reach a new service until a policy rule allows others.
          */
         post: operations["post_v1_services"];
         delete?: never;
@@ -9382,6 +9382,26 @@ export interface paths {
          * @description The publishing machine sends a Wake-on-LAN magic packet to the service's MAC. Whoever may reach the service, or manages its machine.
          */
         post: operations["post_v1_services_service_id_wake"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/services/{service_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a device's ports
+         * @description Somebody opened the device: the publishing machine checks all its ports next, unless it did a short while ago. A host service, or with ip the found device of a subnet service. Whoever may reach the service, or manages its machine.
+         */
+        post: operations["post_v1_services_service_id_check"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14256,9 +14276,9 @@ export interface components {
             services: components["schemas"]["MachineServicePublishedPort"][];
             /** @description The listed UDP ports, reached at the machine's address; services are TCP. */
             udp_services: components["schemas"]["MachineServicePort"][];
-            /** @description Browser names of listed ports: <name>.<alias>.<domain>. Machine names beat all-machines names of the same label. */
+            /** @description Browser names of listed ports: <name>.<alias>.<domain>. The machine's own names beat all-machines names of the same label. */
             port_names: components["schemas"]["PortName"][];
-            /** @description <name>.<domain> names of listed ports of this machine. A machine named <name> wins. */
+            /** @description <name>.<domain> names of listed ports of this machine. They are port_names too. */
             top_level_names: components["schemas"]["PortName"][];
             front_desk: components["schemas"]["MachineFrontDesk"];
             /** @description Names of the machine's host and subnet services an access rule keeps the caller from. */
@@ -17347,25 +17367,38 @@ export interface components {
             retention_days: number;
             dropped: number;
         };
-        /** @description A name on a machine: one of its ports (kind port), a LAN host and ports reached through it (host) or a LAN range (subnet). */
+        /** @description A name on a machine: one of its ports (kind port), a LAN host and ports reached through it (host), a LAN range (subnet) or one port of a published LAN host or of a host in a published range (host_port). */
         Service: {
             id: string;
             /** @description Absent for an all-machines name. */
             machine_id?: string;
             machine_alias?: string;
             name: string;
-            /** @description <name>.<machine>.<domain>; <name>.<domain> for a top-level name; <name>.*.<domain> for an all-machines name. */
+            /** @description <name>.<machine>.<domain>; <name>.<host>.<domain> for a host_port of a host with a short name; <name>.<domain> for a top-level name; <name>.*.<domain> for an all-machines name. */
             fqdn: string;
+            /** @description Every name it works under, without the domain, the one of fqdn first; absent for an all-machines name. */
+            names?: string[];
             /** @enum {string} */
-            kind: "port" | "host" | "subnet";
+            kind: "port" | "host" | "subnet" | "host_port";
             /** @enum {string} */
             scope: "machine" | "all_machines" | "top_level";
-            /** @description kind port only. */
+            /** @description port: the machine's port; host_port: the host's. */
             port?: number;
-            /** @description host: an IP address or DNS name; subnet: a CIDR. */
+            /** @description host and host_port: an IP address or DNS name; subnet: a CIDR. */
             target?: string;
-            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all. */
+            /** @description host_port: the published host or subnet it stands on and ends with. */
+            on?: {
+                id: string;
+                name: string;
+                /** @enum {string} */
+                kind: "host" | "subnet";
+            };
+            /** @description host and subnet: how many host_port services stand on it; absent when none. */
+            app_count?: number;
+            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
             ports?: string;
+            /** @description The device has more open ports than are listed. */
+            ports_more?: boolean;
             /** @description The publishing machine is checking the host's common ports; open ones join ports. */
             ports_checking: boolean;
             /** @description host: the server's preferred client address (127.100.128.1-127.100.255.254), unique in the workspace. */
@@ -17381,14 +17414,17 @@ export interface components {
                 /** @description not_sent: why the machine could not send the packet, when it could tell. */
                 error?: string;
             };
+            /**
+             * Format: date-time
+             * @description host: set while its machine no longer sees the device on its network, saying since when.
+             */
+            last_seen?: string;
             created_by: {
                 id: string;
                 display_name: string;
             };
             /** Format: date-time */
             created_at: string;
-            /** @description A top-level name whose label is also a machine name in the workspace: <name>.<domain> opens the machine. */
-            shadowed: boolean;
             can_manage: boolean;
             /** @description Whether policy lets you reach it; a new service is reachable only by its publisher until a rule allows others. */
             reachable_by_you: boolean;
@@ -17401,12 +17437,21 @@ export interface components {
             ip: string;
             /** @description Its client address (127.100.128.1-127.100.255.254), unique in the workspace. */
             address: string;
-            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all. */
+            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
             ports: string;
             /** @description A hint from the last scan, for display only; absent when there is none. */
             name?: string;
+            /**
+             * Format: date-time
+             * @description Set while the publishing machine no longer sees the device on its network, saying since when; it keeps its address.
+             */
+            last_seen?: string;
+            /** @description The device has more open ports than are listed. */
+            ports_more?: boolean;
             /** @description The publishing machine is checking the host's common ports; open ones join ports. */
             ports_checking: boolean;
+            /** @description Set in a subnet's host list when the device is published as a service of its own: name and address are that service's. */
+            service_id?: string;
         };
         ServicePublish: {
             /** @description Required except for an all-machines name. */
@@ -17414,15 +17459,17 @@ export interface components {
             /** @description One lowercase DNS label that is not a number (letters, digits and -, at most 63). */
             name: string;
             /** @enum {string} */
-            kind: "port" | "host" | "subnet";
-            /** @description kind port only. */
+            kind: "port" | "host" | "subnet" | "host_port";
+            /** @description port: the machine's port; host_port: the host's TCP port. */
             port?: number;
-            /** @description host: an IP address or DNS name of two or more labels; subnet: a canonical CIDR, IPv4 /16-/32 or IPv6 /48-/128. */
+            /** @description host: an IP address or DNS name of two or more labels; subnet: a canonical CIDR, IPv4 /16-/32 or IPv6 /48-/128; host_port on a subnet: an IP address in it (left out on a host). */
             target?: string;
+            /** @description host_port: the id of the host or subnet service of this machine it stands on. It ends when that is unpublished. */
+            on?: string;
             /** @description host and subnet: ports and ranges like 22,80,8000-8100,53/udp; may be left out (a host's common ports are checked). */
             ports?: string;
             /**
-             * @description Default machine; host and subnet are machine scope only.
+             * @description Which name is shown: <name>.<machine>.<domain> (machine; for a host_port on a host <name>.<host>.<domain> or <name>.<host>.<machine>.<domain>), <name>.<domain> (top_level) or the port's on every machine (all_machines, kind port only). A top_level service works under its machine too. Left out, a service keeps the one it has; a new host is top_level where the caller may set that, everything else machine. A subnet is machine only.
              * @enum {string}
              */
             scope?: "machine" | "all_machines" | "top_level";
@@ -17431,6 +17478,8 @@ export interface components {
         ServiceChange: {
             /** @description One lowercase DNS label that is not a number (letters, digits and -, at most 63). */
             name?: string;
+            /** @description A host service's new IP address or DNS name, refused as at publishing. Its name, client address, rules and hand-added ports stay; the other ports are found again. */
+            target?: string;
             /** @description Ports or ranges ("5498", "8000-8100") to add to a host or subnet service. */
             add_ports?: string[];
             /** @description Ports or ranges to remove. */
@@ -17440,12 +17489,16 @@ export interface components {
             id: string;
             name: string;
             /** @enum {string} */
-            kind: "host" | "subnet";
+            kind: "host" | "subnet" | "host_port";
             target: string;
-            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all. */
+            /** @description host and subnet: canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
             ports: string;
+            /** @description host_port: the one port it opens. */
+            port?: number;
             /** @description host: the server's preferred client address. */
             address?: string;
+            /** @description host and host_port: every name it works under, without the domain, the one to show first: its short name when it has one, and <name>.<machine>; for a host_port on a host <name>.<host> and <name>.<host>.<machine>. */
+            names?: string[];
             /** @description subnet: its hosts that have an address. */
             hosts?: components["schemas"]["SubnetHost"][];
         };
@@ -17513,8 +17566,29 @@ export interface components {
                 service_id: string;
                 target: string;
             }[];
+            /** @description The one device whose every TCP port the machine checks next; absent when none is due. */
+            check?: {
+                service_id: string;
+                target: string;
+                /** Format: date-time */
+                requested_at: string;
+                full?: boolean;
+                /** @description Somebody opened the device and waits. */
+                urgent?: boolean;
+            };
+            /** @description What the machine scans for by itself; both empty, it does not scan. */
+            watch: {
+                /** @description Its published subnets. */
+                subnets: string[];
+                /** @description Published hosts with an IP target and the found hosts of its subnets, followed by MAC. */
+                devices: {
+                    ip: string;
+                    /** @description Empty while unknown. */
+                    mac: string;
+                }[];
+            };
         };
-        /** @description A discovery result (requested_at with items, or error), a common-port check result (probe alone), the MAC of a host service (learned alone), or what became of a wake request (woke alone). Body at most 256 KiB. */
+        /** @description A discovery result (requested_at with items, or error), a common-port check result (probe alone), the MAC of a host service (learned alone), or what became of a wake request (woke alone), or what the machine's own scan sees (seen alone, answered 200), or a port it just connected to (used alone). Body at most 256 KiB. */
         RuntimeDiscoveryReport: {
             /** Format: date-time */
             requested_at?: string;
@@ -17526,6 +17600,10 @@ export interface components {
                 requested_at: string;
                 /** @description The probed target, telling a subnet's hosts apart. */
                 target: string;
+                /** @description Every TCP port was checked. */
+                full?: boolean;
+                /** @description More ports were open than are reported. */
+                more?: boolean;
                 open_ports: number[];
                 /** @description UDP ports whose service answered a question in its own protocol (DNS, NTP). */
                 open_udp_ports: number[];
@@ -17540,6 +17618,17 @@ export interface components {
                 answered: boolean;
                 /** @description Why no packet was sent. */
                 error?: string;
+            };
+            seen?: {
+                items: components["schemas"]["LANNeighbor"][];
+                /** @description Items hold every address that answers for their MACs: a published device seen only elsewhere has moved. */
+                follow: boolean;
+                /** @description Items are everything that answers: a device not listed is gone. */
+                complete: boolean;
+            };
+            used?: {
+                target: string;
+                port: number;
             };
             learned?: {
                 service_id: string;
@@ -18507,6 +18596,8 @@ export interface operations {
                 session?: string;
                 /** @description Only recordings of this kind. */
                 kind?: "terminal" | "exec";
+                /** @description true lists only the deleted recordings; they are left out otherwise. */
+                deleted?: boolean;
                 /** @description Defaults to 50. */
                 limit?: number;
                 offset?: number;
@@ -37894,7 +37985,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description Conflict: team_changed, team_suspended, machine_name_conflict (the machine's name is taken in the destination), machine_publication_active (public tunnels block transfer_to_team), machine_team_resources_active (the team's tunnels on the machine block transfer_to_personal, another team's and those shared with another team block transfer_to_team) or machine_owner_not_member (the enroller left the team, so transfer_to_personal cannot return the machine). */
+            /** @description Conflict: team_changed, team_suspended, machine_name_conflict (a machine or service of the destination has the machine's name; the message says which, if the caller may see it), machine_publication_active (public tunnels block transfer_to_team), machine_team_resources_active (the team's tunnels on the machine block transfer_to_personal, another team's and those shared with another team block transfer_to_team) or machine_owner_not_member (the enroller left the team, so transfer_to_personal cannot return the machine). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -40998,6 +41089,22 @@ export interface operations {
             };
         };
         responses: {
+            /** @description A seen report: what moved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            moved: {
+                                from: string;
+                                to: string;
+                            }[];
+                        };
+                    };
+                };
+            };
             /** @description Recorded */
             204: {
                 headers: {
@@ -41117,7 +41224,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description name_taken (the message names the service holding the name), name_is_machine (a top-level name equal to a machine name) or limit_reached. */
+            /** @description name_taken (a service has the name), name_is_machine (a top-level name that is a machine's) or limit_reached. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -41220,7 +41327,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description name_taken (the message names the service holding the name), name_is_machine (a top-level name equal to a machine name) or limit_reached. */
+            /** @description name_taken (a service has the name), target_taken (another host service of the machine is at that target), name_is_machine (a top-level name that is a machine's) or limit_reached. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -41405,6 +41512,78 @@ export interface operations {
             };
             /** @description no_mac: only a host service whose MAC its machine has learned can be woken. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_v1_services_service_id_check: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                service_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description A subnet service: the device's address on its network. */
+                    ip?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Queued for the publishing machine. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @enum {string} */
+                            state: "pending";
+                        };
+                    };
+                };
+            };
+            /** @description invalid: ip is not an address, or is set for a host service or missing for a network. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Exact resource access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no_mac: only a host service whose MAC its machine has learned can be woken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description rate_limited: too many checks asked by this person or of this machine; Retry-After says when. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
