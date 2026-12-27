@@ -175,6 +175,7 @@ function useAddress(
   if (!ours && domains) return { addressProblem: "Your own edges need a domain of yours. Add one first." }
   if (fixed) return { addressNote: "On your own machines you can choose the name." }
   if (!subdomain) return {}
+  if (subdomain === "@") return { addressProblem: "@ works only with a domain of your own." }
   if (!wellFormed) return { addressProblem: nameRules }
   const answer = settled === subdomain ? check.data : undefined
   return {
