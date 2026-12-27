@@ -46,6 +46,12 @@ type TunnelOriginInput struct {
 	AcknowledgeAbuseRisk bool `json:"acknowledge_abuse_risk,omitempty"`
 }
 
+// TunnelServiceInput is a published service of the creating machine and its port; the origins then have no address.
+type TunnelServiceInput struct {
+	ID   string `json:"id"`
+	Port int    `json:"port"`
+}
+
 type TunnelCreateInput struct {
 	Workspace string `json:"workspace,omitempty"`
 	Name      string `json:"name"`
@@ -57,7 +63,8 @@ type TunnelCreateInput struct {
 	UDPOrigin *TunnelOriginInput `json:"udp_origin,omitempty"`
 	ExpiresAt *time.Time         `json:"expires_at,omitempty"`
 	// Region is the region of the workspace's own edges a TCP or UDP tunnel is in; empty for its primary one.
-	Region string `json:"region,omitempty"`
+	Region  string              `json:"region,omitempty"`
+	Service *TunnelServiceInput `json:"service,omitempty"`
 }
 
 type TunnelPatchInput struct {

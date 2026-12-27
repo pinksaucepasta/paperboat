@@ -77,7 +77,7 @@ func snapshotRoute(route dbsqlc.TunnelRoute) connectorprotocol.ConfigRoute {
 	return connectorprotocol.ConfigRoute{
 		ID: route.ID, Name: route.Name, Protocol: WireProtocol(route.Protocol), MatchType: WireMatchType(route.MatchType),
 		MatchHostname: route.MatchHostname.String, WildcardSuffix: route.WildcardSuffix.String, PathPrefix: stringPointer(route.PathPrefix),
-		OriginScheme: route.OriginScheme, OriginAddress: route.OriginAddress, PreserveHost: route.PreserveHost, HostOverride: stringPointer(route.HostOverride),
+		OriginScheme: route.OriginScheme, OriginAddress: route.OriginAddress, ServiceID: route.ServiceID.String, PreserveHost: route.PreserveHost, HostOverride: stringPointer(route.HostOverride),
 		TLSVerification: route.TlsVerification, TLSServerName: stringPointer(route.TlsServerName), TLSCA: stringPointer(route.TlsCa), MTLSCredentialReference: stringPointer(route.MtlsCredentialReference),
 		TLSPin: stringPointer(route.TlsPin), ConnectTimeoutMs: route.ConnectTimeoutMs, IdleTimeoutMs: route.IdleTimeoutMs, MaxConcurrentStreams: route.MaxConcurrentStreams,
 		DesiredState: route.DesiredState, ProxyProtocol: proxyProtocol,

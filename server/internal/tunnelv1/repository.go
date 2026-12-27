@@ -96,6 +96,7 @@ type TunnelRepository interface {
 	CheckAddress(ctx context.Context, accountID, tunnelID, label string) (AddressCheck, error)
 	CheckNewAddress(ctx context.Context, accountID, host string) (AddressCheck, error)
 	SettleAddressMoves(ctx context.Context, input AddressSettleRecord) error
+	FollowServices(ctx context.Context, actorID string) error
 	// ViewFacts returns, per tunnel id of the accounts, the address change, whether the Free plan's browser gate applies, the teams it is attached to and where it leads.
 	ViewFacts(ctx context.Context, accountIDs, tunnelIDs []string) (ViewFacts, error)
 	// AccessChoices is what the account may change who can open the tunnel to (tunnelstore.AccessChoices).
@@ -116,6 +117,7 @@ type CreateRecord struct {
 	AccessMode          string
 	Origin              OriginRequest
 	UDPOrigin           *OriginRequest // a second route, next to a public TCP one
+	Service             *ServiceTarget // the published service both open
 	Region              string
 	ChosenAddress       bool // StableEndpoint is the label its creator typed, not a random one
 	ExpiresAt           sql.NullTime
@@ -431,6 +433,9 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		}
 		// A new tunnel counts with temporary ones against the plan's active publications limit.
 		if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Publications); err != nil {
+			return err
+		}
+		if err := serviceOriginsTx(ctx, tx, &input); err != nil {
 			return err
 		}
 		for _, origin := range input.origins() {
@@ -1066,6 +1071,7 @@ func createInitialRoute(ctx context.Context, queries *dbsqlc.Queries, input Crea
 		ConnectTimeoutMs: 10000, IdleTimeoutMs: idleTimeout,
 		DesiredState: DesiredActive, CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: now,
 		PublicTcpListenerID: nullableString(input.PublicTCPListenerID), PublicTcpPortMin: input.PublicTCPPortMin, PublicTcpPortMax: input.PublicTCPPortMax,
+		ServiceID: input.serviceID(),
 	})
 }
 
@@ -1075,10 +1081,12 @@ func createSecondRoute(ctx context.Context, queries *dbsqlc.Queries, input Creat
 	if err != nil {
 		return dbsqlc.TunnelRoute{}, err
 	}
-	route, err := queries.CreateTunnelRouteV1(ctx, createRouteParams(RouteRecord{RouteID: "rte_" + tunnel.ID + "_udp", TunnelID: tunnel.ID, Name: "udp", Protocol: "udp",
+	params := createRouteParams(RouteRecord{RouteID: "rte_" + tunnel.ID + "_udp", TunnelID: tunnel.ID, Name: "udp", Protocol: "udp",
 		MatchType: "managed", Hostname: nullableString(strings.TrimPrefix(tunnel.StableEndpoint, "https://")), Priority: 100,
 		Origin: RouteOriginRequest{Scheme: "udp", Address: input.UDPOrigin.Address}, ConnectTimeoutMS: 10000, IdleTimeoutMS: udpIdleTimeoutMS,
-		ActorID: input.ActorID, Now: now, PublicTCPListenerID: listener, PublicTCPPortMin: input.PublicTCPPortMin, PublicTCPPortMax: input.PublicTCPPortMax}))
+		ActorID: input.ActorID, Now: now, PublicTCPListenerID: listener, PublicTCPPortMin: input.PublicTCPPortMin, PublicTCPPortMax: input.PublicTCPPortMax})
+	params.ServiceID = input.serviceID()
+	route, err := queries.CreateTunnelRouteV1(ctx, params)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return route, ErrPublicListenerCapacity
 	}

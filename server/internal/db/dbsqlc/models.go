@@ -2098,6 +2098,8 @@ type MachinePortName struct {
 	Address               *netip.Addr
 	Mac                   net.HardwareAddr
 	PortsCheckRequestedAt sql.NullTime
+	DeviceID              sql.NullString
+	NetworkID             sql.NullString
 }
 
 type MachineServiceDiscoveryPolicy struct {
@@ -3901,6 +3903,7 @@ type TunnelRoute struct {
 	RewriteRules            []byte
 	ProxyProtocol           string
 	SealedRules             []byte
+	ServiceID               sql.NullString
 }
 
 type TunnelRouteOriginHealth struct {

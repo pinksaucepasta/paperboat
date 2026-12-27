@@ -276,6 +276,11 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		if err := validateEffectiveRouteCandidate(tunnel, candidate); err != nil {
 			return err
 		}
+		if routeRecordChanges(current, input) {
+			if err := serviceStandsTx(ctx, tx, tunnel, candidate); err != nil {
+				return err
+			}
+		}
 		if candidate.OriginAddress != current.OriginAddress {
 			if err := checkAbusedService(candidate.OriginScheme, candidate.OriginAddress, input.Origin.AcknowledgeAbuseRisk); err != nil {
 				return err
@@ -597,6 +602,9 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 	}
 	if input.OriginSet {
 		candidate.OriginScheme = input.Origin.Scheme
+		if input.Origin.Address != current.OriginAddress {
+			candidate.ServiceID = sql.NullString{} // an address somebody typed, no longer the service's
+		}
 		candidate.OriginAddress = input.Origin.Address
 		candidate.PreserveHost = input.Origin.PreserveHost
 		candidate.HostOverride = nullableStringPtr(input.Origin.HostOverride)
@@ -698,8 +706,10 @@ UPDATE paperboat.tunnel_certificate_records c SET route_id=moved.route_id FROM m
 // tunnel-access, host-match, and origin semantics atomic across partial
 // updates.
 func validateEffectiveRouteCandidate(tunnel dbsqlc.Tunnel, candidate dbsqlc.TunnelRoute) error {
-	if err := checkTargetHere(candidate.Protocol, candidate.OriginScheme, candidate.OriginAddress); err != nil {
-		return err
+	if !candidate.ServiceID.Valid {
+		if err := checkTargetHere(candidate.Protocol, candidate.OriginScheme, candidate.OriginAddress); err != nil {
+			return err
+		}
 	}
 	if rules, err := tunnelrouterules.Decode(candidate.RewriteRules); candidate.Protocol != "http" && (err != nil || !rules.Empty()) {
 		return fmt.Errorf("%w: rewrite rules apply to http routes only; clear them before changing the protocol", ErrInvalidInput)

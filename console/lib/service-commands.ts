@@ -20,6 +20,9 @@ export const serviceClients: { port: number; command: string }[] = [
 export const webServicePorts = [80, 443, 3000, 5000, 5001, 8000, 8080, 8123, 8443, 8888, 9000, 32400]
 const httpsPorts = [443, 5001, 8443]
 
+/** What a web port speaks by convention. */
+export const webScheme = (port: number) => (httpsPorts.includes(port) ? "https" : "http")
+
 export type Connect = {
   port: number
   /** What is copied: a command, or for "open …" the address alone (`open` exists only on a Mac). */
@@ -37,7 +40,7 @@ export function connectLines(address: string, ports: string | undefined): Connec
     ...webServicePorts
       .filter((port) => hasPort(ports, port))
       .map((port) => {
-        const href = `${httpsPorts.includes(port) ? "https" : "http"}://${address}:${port}`
+        const href = `${webScheme(port)}://${address}:${port}`
         return { port, text: href, href }
       }),
   ]

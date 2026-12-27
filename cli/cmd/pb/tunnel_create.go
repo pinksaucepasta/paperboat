@@ -139,9 +139,9 @@ func tunnelCreateNameArgs(command *cobra.Command, args []string) error {
 
 // tunnelCreateTarget takes what to share from the arguments (web 3000, or 3000 alone) into --from, and returns the name.
 func tunnelCreateTarget(command *cobra.Command, args []string) ([]string, error) {
-	if command.Flags().Changed("from") || command.Flags().Changed("port") || command.Flags().Changed("tcp") || command.Flags().Changed("udp") {
+	if sharedTargetFlag(command) {
 		if len(args) == 2 {
-			return nil, localArgumentError("name what to share once: as an argument, or with --port, --tcp, --udp or --from")
+			return nil, localArgumentError("name what to share once: as an argument, or with --port, --tcp, --udp, --from or --service")
 		}
 		return args, nil
 	}
@@ -203,7 +203,7 @@ func tunnelCreateCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if interactive := tunnelDependenciesOf(command.Context()).isTerminal(command) && !jsonOutputRequested(command); interactive && len(args) == 0 && !command.Flags().Changed("from") && !command.Flags().Changed("port") && !command.Flags().Changed("tcp") && !command.Flags().Changed("udp") {
+		if interactive := tunnelDependenciesOf(command.Context()).isTerminal(command) && !jsonOutputRequested(command); interactive && len(args) == 0 && !sharedTargetFlag(command) {
 			return runShareScreen(command)
 		}
 		if len(args) == 0 && (jsonOutputRequested(command) || !tunnelDependenciesOf(command.Context()).isTerminal(command)) {
@@ -225,17 +225,18 @@ func tunnelCreateCommand() *cobra.Command {
 			return localArgumentError(err.Error())
 		}
 		origin, _ := command.Flags().GetString("from")
+		serviceRef, _ := command.Flags().GetString("service")
 		port, _ := command.Flags().GetInt("port")
 		tcpPort, _ := command.Flags().GetInt("tcp")
 		udpPort, _ := command.Flags().GetInt("udp")
 		named := 0
-		for _, set := range []bool{origin != "", port != 0, tcpPort != 0 || udpPort != 0} {
+		for _, set := range []bool{origin != "", serviceRef != "", port != 0, tcpPort != 0 || udpPort != 0} {
 			if set {
 				named++
 			}
 		}
 		if named != 1 {
-			return localArgumentError("say what to share, for example `pb tunnel create web 3000` (or one of --port, --from, and --tcp or --udp or both)")
+			return localArgumentError("say what to share, for example `pb tunnel create web 3000` (or one of --port, --from, --service, and --tcp or --udp or both)")
 		}
 		for _, value := range []int{port, tcpPort, udpPort} {
 			if value < 0 || value > 65535 {
@@ -249,6 +250,16 @@ func tunnelCreateCommand() *cobra.Command {
 			origin = fmt.Sprintf("tcp://127.0.0.1:%d", tcpPort)
 		case udpPort != 0:
 			origin = fmt.Sprintf("udp://127.0.0.1:%d", udpPort)
+		}
+		var service *api.TunnelServiceInput
+		if serviceRef != "" {
+			client, ctx, err := tunnelClient(command)
+			if err != nil {
+				return err
+			}
+			if service, origin, err = tunnelService(ctx, client, serviceRef); err != nil {
+				return err
+			}
 		}
 		udpAddress := ""
 		if tcpPort != 0 && udpPort != 0 {
@@ -335,6 +346,9 @@ func tunnelCreateCommand() *cobra.Command {
 		}
 		creating := hostruntimecmd.StartStep(ctx, progress, "Creating tunnel... Ctrl+C to cancel.", false)
 		defer creating.End(false)
+		if service != nil { // the server knows the address; until then the checks above saw the service's port on this machine
+			address, origin = service.ID+":"+strconv.Itoa(service.Port), serviceRef
+		}
 		requestDigest, err := tunnelCreateRequestDigest(name, mode, scheme, address, udpAddress, subdomain, hostHeader, expiry, domains, allowed, region)
 		if err != nil {
 			return err
@@ -364,13 +378,16 @@ func tunnelCreateCommand() *cobra.Command {
 			preserve := false
 			originInput.PreserveHost, originInput.HostOverride = &preserve, &hostHeader
 		}
+		if service != nil {
+			originInput.Address = ""
+		}
 		var udpOrigin *api.TunnelOriginInput
 		if udpAddress != "" {
 			originInput.AcknowledgeAbuseRisk = false
 			udpOrigin = &api.TunnelOriginInput{Scheme: "udp", Address: udpAddress, AcknowledgeAbuseRisk: acknowledged}
 		}
 		out, err := retryTunnelRead(ctx, func() (api.TunnelMutation, error) {
-			return client.CreateTunnelV1(ctx, api.TunnelCreateInput{Name: name, Subdomain: subdomain, AccessMode: mode, Origin: originInput, UDPOrigin: udpOrigin, ExpiresAt: expires, Region: region}, journal.TunnelKey)
+			return client.CreateTunnelV1(ctx, api.TunnelCreateInput{Name: name, Subdomain: subdomain, AccessMode: mode, Origin: originInput, UDPOrigin: udpOrigin, ExpiresAt: expires, Region: region, Service: service}, journal.TunnelKey)
 		})
 		if err != nil {
 			var apiErr *api.APIError
@@ -528,6 +545,7 @@ func tunnelCreateCommand() *cobra.Command {
 	command.Flags().Int("udp", 0, "local UDP port to serve, such as a game server's; with --tcp, both at one address and port")
 	addRegionFlag(command)
 	command.Flags().String("from", "", "origin URL: http, https, h2c, tcp, udp or unix (instead of --port)")
+	command.Flags().String("service", "", "an app or device this machine publishes, instead of a local port: name, name:port, or tcp://name:port; private unless you say otherwise")
 	command.Flags().String("subdomain", "", "web apps: the name the address starts with, instead of a random one")
 	addYesFlag(command)
 	tunnelMutationWaitFlags(command)

@@ -5020,8 +5020,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "scheme",
-          "address"
+          "scheme"
         ],
         "properties": {
           "scheme": {
@@ -5037,8 +5036,8 @@
           },
           "address": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 512
+            "maxLength": 512,
+            "description": "host:port on the machine itself, or a socket path. Left out or empty with service, whose address the server knows; required otherwise."
           },
           "preserve_host": {
             "type": "boolean",
@@ -5114,6 +5113,27 @@
             "maxLength": 63,
             "pattern": "^[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])$",
             "description": "The label the tunnel's address starts with. Left out, it is random. Refused with subdomain_taken, subdomain_reserved or invalid_subdomain, and with address_not_available for a tcp or udp origin, whose address is its region's name and its port, and where the workspace serves tunnels on its own edges."
+          },
+          "service": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "port"
+            ],
+            "description": "Makes the tunnel open a published service of this machine: an app, or one port of a device. The origins then give only a scheme. It needs the right to manage tunnels on the machine and your own access to the service on that port (service_not_available otherwise). The tunnel follows the service to a new address, and stops serving while the service is gone or closed to its owner. Without access_mode it starts private. Not for a temporary tunnel.",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            }
           },
           "udp_origin": {
             "allOf": [

@@ -55,8 +55,8 @@ func tunnelLeaseCreate(service TunnelLeaseAPI, identities machineRequestVerifier
 			writeTunnelError(w, r, fmt.Errorf("%w: owner_session_kind must be local_lease or foreground", tunnellease.ErrInvalidInput))
 			return
 		}
-		if body.Name != "" || body.Subdomain != "" || body.Region != "" || body.UDPOrigin != nil || body.Origin.PreserveHost != nil {
-			writeTunnelError(w, r, fmt.Errorf("%w: a temporary tunnel serves one web address that Paperboat picks: it takes no name, subdomain, region, udp_origin or preserve_host", tunnellease.ErrInvalidInput))
+		if body.Name != "" || body.Subdomain != "" || body.Region != "" || body.UDPOrigin != nil || body.Service != nil || body.Origin.PreserveHost != nil {
+			writeTunnelError(w, r, fmt.Errorf("%w: a temporary tunnel serves one web address that Paperboat picks: it takes no name, subdomain, region, udp_origin, service or preserve_host", tunnellease.ErrInvalidInput))
 			return
 		}
 		target := tunnellease.Target{Scheme: body.Origin.Scheme, Address: body.Origin.Address}

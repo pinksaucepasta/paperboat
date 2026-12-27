@@ -138,7 +138,7 @@ func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID str
 // explanations with the specific cause and what to do about it.
 func explainHealth(view HealthView, facts HealthFacts) HealthView {
 	switch view.OverallCode {
-	case "tunnel_expired", "tunnel_deleted", "tunnel_paused", "custom_domain_required":
+	case "tunnel_expired", "tunnel_deleted", "tunnel_paused", "custom_domain_required", serviceUnavailable:
 		return view
 	}
 	set := func(code, summary, action string, retrying bool) HealthView {
@@ -243,9 +243,9 @@ func originAction(reason string) string {
 	case "refused":
 		return "Start the app on the route's port (or fix the port with `pb tunnel route update`); the tunnel recovers within seconds."
 	case "timeout":
-		return "The app is running but not responding: check that it is healthy and not blocked by a firewall."
+		return "Check that the app is healthy and not blocked by a firewall, and that the device it runs on is on."
 	case "unreachable":
-		return "Check the route's origin address with `pb tunnel route list <tunnel>`; it must be reachable from the host."
+		return "If the app is on another device, check that the device is on. Otherwise check the route's origin address with `pb tunnel route list <tunnel>`; it must be reachable from the host."
 	case "tls":
 		return "Trust the app's certificate (route TLS settings: custom CA) or use an http origin for this route."
 	case "certificate_changed":

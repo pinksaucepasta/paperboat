@@ -132,6 +132,9 @@ func newEndpointBuilder(baseURL string, random io.Reader) (EndpointBuilder, erro
 
 // ValidateCreateRequest checks a create request's own fields before a machine is asked to make it.
 func ValidateCreateRequest(input CreateTunnelRequest) error {
+	if err := input.atService(); err != nil {
+		return err
+	}
 	if _, err := validateTunnelName(input.Name); err != nil {
 		return err
 	}
@@ -171,6 +174,9 @@ func (s *Service) CreateTunnel(ctx context.Context, request tunnelapi.RequestCon
 	}
 	name, err := validateTunnelName(input.Name)
 	if err != nil {
+		return MutationResult{}, err
+	}
+	if err := input.atService(); err != nil {
 		return MutationResult{}, err
 	}
 	if strings.TrimSpace(input.AccessMode) == "" {
@@ -259,7 +265,7 @@ func (s *Service) CreateTunnel(ctx context.Context, request tunnelapi.RequestCon
 		}
 		result, err := s.repository.Create(ctx, CreateRecord{
 			OperationID: operationID, TunnelID: tunnelID, StableEndpointID: endpointID, StableEndpoint: endpoint,
-			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin, UDPOrigin: input.UDPOrigin, Region: input.Region, ChosenAddress: input.Subdomain != "",
+			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin, UDPOrigin: input.UDPOrigin, Service: input.Service, Region: input.Region, ChosenAddress: input.Subdomain != "",
 			ExpiresAt: expiresAt, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash,
 			ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor), HostID: request.Actor.HostID,
 			RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID,
@@ -639,6 +645,11 @@ func (s *Service) ReconcileExpired(ctx context.Context, input ExpiryReconcileReq
 	return results, nil
 }
 
+// FollowServices points the tunnels of published services at the address their service has now: see SQLRepository.FollowServices.
+func (s *Service) FollowServices(ctx context.Context, actorID string) error {
+	return s.repository.FollowServices(ctx, actorID)
+}
+
 // SettleAddressMoves finishes (or undoes) the address changes in progress: see SQLRepository.SettleAddressMoves.
 func (s *Service) SettleAddressMoves(ctx context.Context, input ExpiryReconcileRequest) error {
 	if input.Limit == 0 {
@@ -751,6 +762,13 @@ func projectHealth(tunnel dbsqlc.Tunnel, protocols []string, correlationID strin
 		}
 		dimensions.Edge = HealthDimension{Status: "degraded", Code: "traffic_paused"}
 		dimensions.Route = HealthDimension{Status: "degraded", Code: "route_paused"}
+	} else if tunnel.SummaryCode == serviceUnavailable {
+		overallCode = serviceUnavailable
+		summary = "This tunnel is closed: the app or device it opens is no longer published, or a rule keeps its owner from it."
+		retrying = false
+		repairAction = "When a rule closed it, the tunnel comes back with the access. For an app or device published again, create a new tunnel and delete this one."
+		dimensions.Route = HealthDimension{Status: "down", Code: serviceUnavailable}
+		dimensions.Origin = HealthDimension{Status: "not_applicable", Code: "origin_not_reached"}
 	} else if tunnel.SummaryCode == "custom_domain_required" {
 		overallCode = "custom_domain_required"
 		summary = "The self-hosted tunnel needs a verified custom domain before it can accept traffic."
@@ -832,6 +850,7 @@ var ErrTargetBlocked = errors.New("A tunnel can't point at this address: cloud m
 // (connectorprotocol.IngressBinding.Validate). The text is for the person who asked for it.
 var ErrTargetElsewhere = errors.New("A tunnel can only point at an app on the machine itself, such as localhost:3000.")
 
+// checkTargetHere is for an address somebody typed; a service's is the server's own (serviceOriginsTx).
 func checkTargetHere(protocol, scheme, address string) error {
 	if protocol == "private_tcp" || scheme == "unix" || scheme == "file" || wire.OriginHostIsLoopback(address) {
 		return nil

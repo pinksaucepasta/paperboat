@@ -113,6 +113,8 @@ func (f *fakeTunnelRepository) Patch(_ context.Context, input PatchRecord) (Muta
 	return f.patchResult, nil
 }
 
+func (f *fakeTunnelRepository) FollowServices(context.Context, string) error { return nil }
+
 func (f *fakeTunnelRepository) SettleAddressMoves(context.Context, AddressSettleRecord) error {
 	return nil
 }

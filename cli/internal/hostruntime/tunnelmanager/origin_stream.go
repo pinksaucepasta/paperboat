@@ -75,6 +75,13 @@ type OriginStreamForwarder struct {
 	cutAfter time.Duration
 }
 
+// RouteTargetAllowed reports whether a route may reach its target from here: this machine itself, or another device as the
+// published service the server filled in (or for a private TCP tunnel). A free-typed address elsewhere is never dialed.
+func RouteTargetAllowed(route hoststate.TunnelConfigRoute) bool {
+	return route.Protocol == "tcp_private" || route.OriginScheme == "unix" || route.OriginScheme == "file" ||
+		connectorprotocol.OriginHostIsLoopback(route.OriginAddress) || connectorprotocol.ServiceOriginAllowed(route.ServiceID, route.OriginAddress)
+}
+
 // opaqueTCP reports a TCP, TLS passthrough or private TCP route: its streams are bytes to a tcp origin.
 func opaqueTCP(route hoststate.TunnelConfigRoute) bool {
 	return route.Protocol == "tcp" || route.Protocol == "tls" || route.Protocol == "tcp_private"
@@ -232,7 +239,7 @@ func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, i
 			_ = stream.Close()
 			continue
 		}
-		if !ok || !(route.Protocol == "http" && validOriginStreamKind(open.Kind) || opaqueTCP(route) && open.Kind == tcpStreamKind(route) && (f.IngressAuthority != nil || f.EngineRoutes) ||
+		if !ok || !RouteTargetAllowed(route) || !(route.Protocol == "http" && validOriginStreamKind(open.Kind) || opaqueTCP(route) && open.Kind == tcpStreamKind(route) && (f.IngressAuthority != nil || f.EngineRoutes) ||
 			route.Protocol == "udp" && open.Kind == connectorprotocol.UDPPublic && f.EngineRoutes && f.UDP != nil && !f.Restricted) {
 			refuseOriginStream(ctx, open, "route_binding")
 			_ = stream.Close()

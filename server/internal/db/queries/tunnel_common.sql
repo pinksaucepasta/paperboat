@@ -78,7 +78,7 @@ INSERT INTO tunnel_routes
    tls_server_name, ca_reference, mtls_credential_reference, connect_timeout_ms,
    idle_timeout_ms, max_concurrent_streams, desired_state, created_by_actor_id,
    public_tcp_listener_id, public_tcp_port,
-   updated_by_actor_id, created_at, updated_at)
+   updated_by_actor_id, created_at, updated_at, service_id)
 VALUES
   (sqlc.arg(id), sqlc.arg(tunnel_id), sqlc.arg(name), sqlc.arg(protocol), sqlc.arg(match_type),
    sqlc.narg(match_hostname), sqlc.narg(wildcard_suffix), sqlc.narg(path_prefix), sqlc.arg(priority),
@@ -87,7 +87,7 @@ VALUES
    sqlc.narg(mtls_credential_reference), sqlc.arg(connect_timeout_ms), sqlc.arg(idle_timeout_ms),
    sqlc.arg(max_concurrent_streams), sqlc.arg(desired_state), sqlc.arg(created_by_actor_id),
    sqlc.narg(public_tcp_listener_id), (SELECT port FROM public_port),
-   sqlc.arg(updated_by_actor_id), sqlc.arg(now), sqlc.arg(now))
+   sqlc.arg(updated_by_actor_id), sqlc.arg(now), sqlc.arg(now), sqlc.narg(service_id))
 RETURNING *;
 
 -- name: CreateTunnelConfigGeneration :one

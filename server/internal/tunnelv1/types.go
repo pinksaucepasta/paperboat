@@ -47,6 +47,8 @@ type CreateTunnelRequest struct {
 	Origin     OriginRequest
 	// UDPOrigin makes a public TCP tunnel a UDP one as well: a second route at the same address and port number.
 	UDPOrigin *OriginRequest
+	// Service is the published service the tunnel opens; the origins then have no address of their own.
+	Service *ServiceTarget
 	// Subdomain is the label a web tunnel's address starts with; a random one when empty.
 	Subdomain string
 	ExpiresAt *time.Time

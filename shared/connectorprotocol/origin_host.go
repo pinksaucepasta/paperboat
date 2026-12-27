@@ -3,8 +3,11 @@ package connectorprotocol
 import (
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
 // OriginHost returns the host part of a route origin address ("host:port", unbracketed IPv6 host).
@@ -23,6 +26,19 @@ func OriginHostIsLoopback(address string) bool {
 	host := OriginHost(address)
 	ip := net.ParseIP(host)
 	return strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback()
+}
+
+// ServiceOriginAllowed reports whether a route may open address on another device: only as a published service, whose
+// address the server filled in, and never one no tunnel opens. A name is checked again by the machine, at every dial.
+func ServiceOriginAllowed(serviceID, address string) bool {
+	host := OriginHost(address)
+	if ValidateIdentifier(serviceID) != nil || host == "" {
+		return false
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.Zone() == "" && !lanaddr.TunnelBlocked(ip)
+	}
+	return strings.Contains(host, ".") && ValidOriginHostName(host)
 }
 
 // OriginHostIsLocalhostOrIP reports whether the origin host is "localhost" or an IP literal. Neither

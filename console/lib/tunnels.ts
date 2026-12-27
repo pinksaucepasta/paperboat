@@ -268,7 +268,9 @@ export const createTunnel = (input: {
   subdomain?: string
   port: number
   access: Tunnel["access_mode"]
-  scheme: "http" | "tcp" | "udp"
+  scheme: "http" | "https" | "tcp" | "udp"
+  /** The published service it opens, by id: the server knows its address. */
+  service?: string
   /** Which of your own regions a TCP or UDP one enters through; the primary one without. */
   region?: string
   /** A TCP one that serves UDP too, on the same port. */
@@ -280,7 +282,7 @@ export const createTunnel = (input: {
 }) => {
   const origin = (scheme: string) => ({
     scheme,
-    address: `localhost:${input.port}`,
+    ...(!input.service && { address: `localhost:${input.port}` }),
     ...(input.acknowledge && { acknowledge_abuse_risk: true }),
   })
   return change<Tunnel>(`machines/${encodeURIComponent(input.machineId)}/tunnels`, "POST", {
@@ -291,6 +293,7 @@ export const createTunnel = (input: {
       access_mode: input.access,
       ...(input.region && { region: input.region }),
       ...(input.hours > 0 && { expires_at: new Date(Date.now() + input.hours * 3_600_000).toISOString() }),
+      ...(input.service && { service: { id: input.service, port: input.port } }),
       origin: origin(input.scheme),
       ...(input.alsoUdp && { udp_origin: origin("udp") }),
     },

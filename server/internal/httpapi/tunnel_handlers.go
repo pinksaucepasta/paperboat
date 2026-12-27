@@ -374,6 +374,13 @@ type tunnelCreateDocument struct {
 	UDPOrigin  *tunnelOriginDocument `json:"udp_origin,omitempty"`
 	ExpiresAt  *time.Time            `json:"expires_at"`
 	Region     string                `json:"region,omitempty"`
+	// Service is the published service it opens; the origins then have no address.
+	Service *tunnelServiceDocument `json:"service,omitempty"`
+}
+
+type tunnelServiceDocument struct {
+	ID   string `json:"id"`
+	Port int    `json:"port"`
 }
 
 func (d tunnelCreateDocument) request() tunnelv1.CreateTunnelRequest {
@@ -381,6 +388,9 @@ func (d tunnelCreateDocument) request() tunnelv1.CreateTunnelRequest {
 	if d.UDPOrigin != nil {
 		udp := d.UDPOrigin.request()
 		input.UDPOrigin = &udp
+	}
+	if d.Service != nil {
+		input.Service = &tunnelv1.ServiceTarget{ID: d.Service.ID, Port: d.Service.Port}
 	}
 	return input
 }
@@ -614,6 +624,10 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
 		writeTunnelAPIError(w, r, http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrTargetBlocked, tunnelv1.ErrTargetElsewhere):
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request", err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrServiceUnavailable):
+		writeTunnelAPIError(w, r, http.StatusConflict, "service_not_available", err.Error(), "unchanged", false, "fix_request", err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrServiceTCPOnly):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrRegionChoice):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "region_not_available", err.Error(), "unchanged", false, "choose_another_region", err)
