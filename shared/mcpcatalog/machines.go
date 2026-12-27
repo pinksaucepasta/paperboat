@@ -310,16 +310,12 @@ func describeSession(item row, shown terminaldetails.Session) {
 }
 
 func (c *Caller) sessions(ctx context.Context, machineID, state string) ([]row, error) {
-	query := url.Values{"limit": {"200"}}
+	query := url.Values{}
 	if state != "" {
 		query.Set("state", state)
 	}
 	if state == "closed" {
 		query.Set("closed", "true")
 	}
-	var page struct {
-		Items []row `json:"items"`
-	}
-	err := c.get(ctx, &page, query, "machines", machineID, "terminal-sessions")
-	return page.Items, err
+	return c.all(ctx, query, "machines", machineID, "terminal-sessions")
 }

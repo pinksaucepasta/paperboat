@@ -216,7 +216,7 @@ func TestRenderBoundsAndCleans(t *testing.T) {
 func TestNoSecretsInAnswers(t *testing.T) {
 	secret := "pbr_" + strings.Repeat("a1B2", 10)
 	f := &fakeAPI{answers: map[string]func(Request) (any, error){
-		"GET /workspaces/personal/recipes": always(row{"recipes": []row{{"name": "ci", "token": secret, "source": "x " + secret, "public_key": "k", "recipe": row{"tags": []string{"ci"}}}}}),
+		"GET /workspaces/personal/recipes": always(row{"items": []row{{"name": "ci", "token": secret, "source": "x " + secret, "public_key": "k", "recipe": row{"tags": []string{"ci"}}}}}),
 		"GET /machines":                    always(row{"items": []row{{"id": "m", "alias": "prints " + secret, "public_identity_key": "k"}}}),
 	}}
 	for _, name := range []string{"recipe_list", "machine_list"} {

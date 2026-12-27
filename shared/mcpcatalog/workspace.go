@@ -40,11 +40,11 @@ func workspaceTools() []Tool {
 		New(Tool{Name: "recipe_list", Title: "List recipes", Toolset: "account", Scope: accountScope,
 			Description: "List recipes: what each sets up on a machine paired with it, and how many machines use it. Tokens are never shown."}, nil,
 			func(ctx context.Context, c *Caller, _ Workspace) (any, error) {
-				var out row
-				if err := c.get(ctx, &out, nil, "workspaces", c.Workspace, "recipes"); err != nil {
+				recipes, err := c.all(ctx, nil, "workspaces", c.Workspace, "recipes")
+				if err != nil {
 					return nil, err
 				}
-				return Page{Items: rows(out, "recipes")}.each(func(r row) row {
+				return Page{Items: recipes}.each(func(r row) row {
 					return pick(r, "name", "revision", "recipe", "created_by", "updated_at", "expires_at", "last_used_at", "machines", "max_machines")
 				}), nil
 			}),
@@ -94,17 +94,14 @@ func getTeam(ctx context.Context, c *Caller, in struct {
 			out[list.name+"_note"] = "only the first 100 are shown"
 		}
 	}
-	var invitations struct {
-		Items []row `json:"items"`
-	}
-	err = c.get(ctx, &invitations, url.Values{"state": {"pending"}, "limit": {"100"}, "offset": {"0"}}, "teams", id, "invitations")
+	invitations, err := c.all(ctx, url.Values{"state": {"pending"}}, "teams", id, "invitations")
 	var refused *Error
 	if errors.As(err, &refused) && refused.Status == http.StatusForbidden { // a member's role may not see them
 		return out, nil
 	}
-	if len(invitations.Items) > 0 {
+	if len(invitations) > 0 {
 		list := []row{}
-		for _, item := range invitations.Items {
+		for _, item := range invitations {
 			list = append(list, pick(item, "email", "role", "expires_at"))
 		}
 		out["invitations"] = list
