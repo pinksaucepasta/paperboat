@@ -22,6 +22,8 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
 import { RegionIdHint, regionIdLabel } from "@/components/selfhost/region-id-hint"
+import { cleanInput } from "@/lib/lowercase"
+import { cn } from "@/lib/utils"
 
 type Scope = ReturnType<typeof scopeOf>
 
@@ -75,7 +77,7 @@ export function NewRegionDialog({
           value={id}
           onChange={(event) => {
             save.reset()
-            setTyped(event.target.value.toLowerCase())
+            setTyped(cleanInput(event.target))
           }}
           autoComplete="off"
           autoCapitalize="none"
@@ -83,7 +85,11 @@ export function NewRegionDialog({
           aria-invalid={wrong || undefined}
           aria-describedby="region-id-help"
         />
-        <p id="region-id-help" className="text-xs text-muted-foreground" data-sentence>
+        <p
+          id="region-id-help"
+          className={cn("text-xs", wrong ? "text-destructive" : "text-muted-foreground")}
+          data-sentence
+        >
           <RegionIdHint id={id} domain={domain} wrong={wrong} />
         </p>
       </Field>

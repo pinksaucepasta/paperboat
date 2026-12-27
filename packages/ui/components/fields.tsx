@@ -6,6 +6,7 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
+import { cleanInput } from "@/lib/lowercase"
 
 /** A field's label. An optional field says so at the right of it, the same way everywhere. */
 export function FieldName({
@@ -66,8 +67,9 @@ export function TextField({
   hint,
   wrong,
   optional,
+  lowercase,
   ...rest
-}: Common & { value: string; onChange: (v: string) => void } & Omit<
+}: Common & { value: string; onChange: (v: string) => void; lowercase?: boolean } & Omit<
     React.ComponentProps<typeof Input>,
     "onChange" | "value"
   >) {
@@ -78,7 +80,8 @@ export function TextField({
       <Input
         id={id}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(lowercase ? cleanInput(e.target) : e.target.value)}
+        autoCapitalize={lowercase ? "none" : undefined}
         aria-invalid={wrong}
         aria-describedby={hint ? `${id}-hint` : undefined}
         {...rest}

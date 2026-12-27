@@ -50,7 +50,7 @@ export function S3Fields({
       })}
       <div className="grid grid-cols-2 gap-3">
         {field("region", "Region", { required: true })}
-        {field("bucket", "Bucket", { required: true })}
+        {field("bucket", "Bucket", { required: true, lowercase: true })}
       </div>
       {field("prefix", "Folder", { optional: true })}
       {field("access_key_id", "Access key ID", { required: true })}

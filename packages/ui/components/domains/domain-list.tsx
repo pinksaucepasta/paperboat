@@ -26,6 +26,7 @@ import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { Table } from "@/components/data-table"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
+import { cleanInput } from "@/lib/lowercase"
 
 export function State({ tone, label }: { tone: Tone; label: string }) {
   return (
@@ -478,8 +479,9 @@ function AddDomainDialog({
               autoFocus
               placeholder={example}
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => setDraft(cleanInput(event.target))}
               aria-invalid={Boolean(problem)}
+              autoCapitalize="none"
               autoComplete="off"
               spellCheck={false}
               className="font-mono"
