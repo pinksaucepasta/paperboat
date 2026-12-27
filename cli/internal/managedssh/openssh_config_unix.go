@@ -42,6 +42,8 @@ type OpenSSHConfig struct {
 	// CertificateCommand is the quoted pb executable the fragment's Match exec runs (see ownedOpenSSH).
 	CertificateCommand string
 	Targets            []OpenSSHAliasTarget
+	// ShortHosts are the LAN hosts reached without a machine's name (see ownedOpenSSH).
+	ShortHosts []string
 }
 
 // OpenSSHConfigResult is what an install did: Endings are the ones installed, without those the user's own configuration routes (usableEndings).

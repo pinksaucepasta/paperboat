@@ -26,7 +26,8 @@ func validServiceName(host, domain string) bool {
 // serviceLease reports whether a listener is a published LAN host's: by its name, or by its address for one with a workspace
 // name (<service>.<domain>), which looks like a machine's.
 func serviceLease(name, ip, domain string) bool {
-	return validServiceName(name, domain) || validServiceAddressText(ip) && validName(name, domain)
+	label, _, _ := strings.Cut(name, ".")
+	return validServiceName(name, domain) || validServiceAddressText(ip) && validName(name, domain) && !splitdns.NumericBrowserLabel(label)
 }
 
 func validServiceAddressText(ip string) bool {
