@@ -127,6 +127,10 @@ for (const [name, options] of [
     `${name}: the rows are there before the machines answer`,
     !(await row("api server").innerText()).match(/in use|vim/i),
   )
+  check(
+    `${name}: the server's in-use dot is there before the machine answers`,
+    (await row("api server").locator('[aria-label="In use"]').count()) > 0,
+  )
   const before = await boxes()
   if (out) await page.screenshot({ path: `${out}/${name}-before.png` })
   await row("api server").locator('[aria-label="In use"]').filter({ visible: true }).first().waitFor()

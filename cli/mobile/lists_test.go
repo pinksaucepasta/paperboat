@@ -73,6 +73,13 @@ func TestTerminalRowsKeepWhatTheListShows(t *testing.T) {
 	if _, ok := row["lastActiveAt"]; ok {
 		t.Fatal("a session never used got a last-used time")
 	}
+	if row["state"] != "running" {
+		t.Fatalf("state = %v, want running while nobody is in it", row["state"])
+	}
+	s.InUse = true
+	if state := terminalRows([]api.SharedTerminalSession{s})[0]["state"]; state != "attached" {
+		t.Fatalf("state = %v, want attached before the machine answers", state)
+	}
 }
 
 func TestTerminalDetailRowsSayWhatTheMachineSaid(t *testing.T) {

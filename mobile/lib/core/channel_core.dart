@@ -261,7 +261,7 @@ class ChannelCore implements Core {
   };
 
   TerminalRow _withSaid(TerminalRow t) => switch (_said[t.id]) {
-    final d? when t.state == 'running' => t.describe(d),
+    final d? when t.state == 'running' || t.state == 'attached' => t.describe(d),
     _ => t,
   };
 
