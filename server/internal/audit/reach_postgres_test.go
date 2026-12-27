@@ -25,6 +25,9 @@ func TestEveryCustomerEventReachesALog(t *testing.T) {
 			return err
 		}
 		for _, m := range eventAbout.FindAllStringSubmatch(string(raw), -1) {
+			if m[2] == "route" { // tunnelv1's own input: it stores these as events about the tunnel
+				continue
+			}
 			actor := ActorUser
 			if m[2] == "audit_log" { // only staff write about the whole log
 				actor = ActorAdmin

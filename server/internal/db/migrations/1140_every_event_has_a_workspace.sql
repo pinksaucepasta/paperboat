@@ -104,9 +104,7 @@ BEGIN
   -- The person's own. What nobody is signed in for yet (a computer that only asked to be added) is in no log.
   NEW.activity_workspace_id := 'personal:'||NEW.actor_user_id;
  ELSIF NEW.resource_type='config_repository' THEN
-  NEW.activity_workspace_id := 'personal:'||coalesce(
-   (SELECT c.owner_user_id FROM paperboat.control_config_repositories c WHERE c.id=NEW.resource_id),
-   (SELECT g.user_id FROM paperboat.github_config_repositories g WHERE g.id=NEW.resource_id));
+  NEW.activity_workspace_id := 'personal:'||(SELECT c.owner_user_id FROM paperboat.control_config_repositories c WHERE c.id=NEW.resource_id);
  ELSIF NEW.resource_type='billing_workspace' AND NEW.resource_id LIKE 'team:%' THEN
   SELECT 'team:'||t.team_id,t.display_name INTO NEW.activity_workspace_id,NEW.activity_target_name FROM paperboat.teams t WHERE t.team_id=substr(NEW.resource_id,6);
  ELSIF NEW.resource_type='billing_workspace' THEN

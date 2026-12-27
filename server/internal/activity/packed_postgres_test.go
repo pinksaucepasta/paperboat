@@ -22,7 +22,7 @@ import (
 )
 
 // The queries and the decoding from before chunks, over audit_reference: an unpacked copy of the log.
-const oldEventsSQL = `WITH events AS (SELECT * FROM audit_reference WHERE activity_workspace_id=$1)
+const oldEventsSQL = `WITH events AS (SELECT * FROM audit_reference WHERE activity_workspace_id=$1 AND event_type<>ALL($16::text[]))
  SELECT id,created_at,event_type,actor_type,coalesce(actor_user_id,''),coalesce(actor_email,''),coalesce(actor_token_id,''),
   resource_type,resource_id,coalesce(activity_target_name,''),coalesce(activity_machine_id,''),coalesce(activity_machine_name,''),
   result,coalesce(reason,''),coalesce(client_ip,''),coalesce(user_agent,''),metadata,cursor_sequence,coalesce(targets::text,'[]'),coalesce(changes::text,'[]'),coalesce(request_id,'')
@@ -104,7 +104,7 @@ func (f *packedFixture) old(ws string, retention time.Duration, before int64, q 
 		}
 		return t
 	}
-	return f.oldRows(ws, oldEventsSQL, ws, retention.Seconds(), before, q.MachineID, q.Area, q.Search, q.Actor, q.Action, q.Target, q.Result, when(q.Since), when(q.Until), limit, types, append([]string{}, audit.TypesSaying(q.Search)...))
+	return f.oldRows(ws, oldEventsSQL, ws, retention.Seconds(), before, q.MachineID, q.Area, q.Search, q.Actor, q.Action, q.Target, q.Result, when(q.Since), when(q.Until), limit, types, append([]string{}, audit.TypesSaying(q.Search)...), audit.TypesIn(audit.Operators))
 }
 
 func (f *packedFixture) oldRows(ws, query string, args ...any) []Event {
