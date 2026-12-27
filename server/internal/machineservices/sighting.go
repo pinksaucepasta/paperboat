@@ -142,13 +142,18 @@ func followHostsTx(ctx context.Context, tx *sql.Tx, hosts []publishedHost, seen 
 		if _, e := tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET target=$2,gone_at=NULL WHERE id=$1`, h.id, to.String()); e != nil {
 			return nil, e
 		}
-		// A deny on the service names it also once it is unpublished: by the address it has now.
-		if _, e := tx.ExecContext(ctx, `UPDATE paperboat.workspace_policy_rules SET service_target=$2 WHERE target_kind='service' AND target_id=$1`, h.id, to.String()); e != nil {
+		if e := moveServiceRulesTx(ctx, tx, h.id, to.String()); e != nil {
 			return nil, e
 		}
 		out = append(out, wire.Moved{From: h.target, To: to.String()})
 	}
 	return out, nil
+}
+
+// moveServiceRulesTx keeps a deny on a service naming it also once it is unpublished: by the address it has now.
+func moveServiceRulesTx(ctx context.Context, tx *sql.Tx, id, target string) error {
+	_, e := tx.ExecContext(ctx, `UPDATE paperboat.workspace_policy_rules SET service_target=$2 WHERE target_kind='service' AND target_id=$1`, id, target)
+	return e
 }
 
 type foundHost struct {

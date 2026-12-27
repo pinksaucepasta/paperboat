@@ -469,13 +469,25 @@ func requireServiceManagerTx(ctx context.Context, tx *sql.Tx, actor string, scop
 	return nil
 }
 
-// ChangeService renames a service (same rules as publishing it; the address stays) and adds or removes ports of a
+// TargetTakenError refuses moving a published host to an address another one of the machine already has.
+type TargetTakenError struct{ Name, Target string }
+
+func (e *TargetTakenError) Error() string { return "service target taken" }
+
+// ChangeService renames a service (same rules as publishing it; the address stays), moves a host service to another
+// target, and adds or removes ports of a
 // host or subnet service ("22", "8000-8100" or "53/udp" each). Machine managers change machine services, workspace admins the
 // workspace names.
 func (s *Service) ChangeService(ctx context.Context, actor string, scope workspace.Scope, id string, in wire.ServiceChange) (wire.Service, error) {
-	if (in.Name == "" && len(in.AddPorts) == 0 && len(in.RemovePorts) == 0) || (in.Name != "" && !wire.ValidPortName(in.Name)) ||
+	if (in.Name == "" && in.Target == "" && len(in.AddPorts) == 0 && len(in.RemovePorts) == 0) || (in.Name != "" && !wire.ValidPortName(in.Name)) ||
 		len(in.AddPorts) > wire.MaxPortRanges || len(in.RemovePorts) > wire.MaxPortRanges {
 		return wire.Service{}, wire.ErrInvalid
+	}
+	if in.Target != "" {
+		var e error
+		if in.Target, e = wire.CanonicalHost(in.Target); e != nil {
+			return wire.Service{}, e
+		}
 	}
 	add, remove := strings.Join(in.AddPorts, ","), strings.Join(in.RemovePorts, ",")
 	for _, list := range []string{add, remove} {
@@ -502,6 +514,14 @@ func (s *Service) ChangeService(ctx context.Context, actor string, scope workspa
 		}
 		if in.Name != "" && in.Name != c.name {
 			if e = renameServiceTx(ctx, tx, actor, scope, id, c, in.Name); e != nil {
+				return e
+			}
+		}
+		if in.Target != "" && in.Target != c.target {
+			if c.kind != wire.KindHost {
+				return wire.ErrInvalid // only a published host has an address of its own
+			}
+			if c.ports, e = retargetServiceTx(ctx, tx, actor, id, c, in.Target); e != nil {
 				return e
 			}
 		}
@@ -551,6 +571,44 @@ func renameServiceTx(ctx context.Context, tx *sql.Tx, actor string, scope worksp
 	}
 	_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET name=$2 WHERE id=$1`, id, name)
 	return e
+}
+
+// retargetServiceTx moves a published host to the address a manager names, under the refusals of publishing it there.
+// Its name, client address, rules and hand-added ports stay; the card is learned again at the new target and the ports
+// are checked again. It returns the ports the service has now.
+func retargetServiceTx(ctx context.Context, tx *sql.Tx, actor, id string, c changedService, target string) (string, error) {
+	if _, _, _, e := publishServiceAllowedTx(ctx, tx, actor, c.machine); e != nil {
+		return "", e
+	}
+	held := &TargetTakenError{Target: target}
+	e := tx.QueryRowContext(ctx, `SELECT name FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host' AND target=$2 AND id<>$3 ORDER BY name LIMIT 1`,
+		c.machine, target, id).Scan(&held.Name)
+	if e == nil {
+		return "", held
+	} else if !machineServiceRowMissing(e) {
+		return "", e
+	}
+	var kept, removed string
+	if e = tx.QueryRowContext(ctx, `SELECT coalesce(ports_kept,''),coalesce(ports_removed,'') FROM paperboat.machine_port_names WHERE id=$1`, id).Scan(&kept, &removed); e != nil {
+		return "", e
+	}
+	hinted, e := discoveredPortsTx(ctx, tx, c.machine, target)
+	if e != nil {
+		return "", e
+	}
+	ports := unionPorts(kept, hinted)
+	if left, e := wire.RemovePorts(ports, removed); e == nil {
+		ports = left
+	}
+	if _, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET target=$2,ports=nullif($3,''),mac=NULL,gone_at=NULL,
+ ports_missed=NULL,ports_more=false,ports_full_at=NULL,ports_full_requested_at=NULL,ports_check_requested_at=now() WHERE id=$1`, id, target, ports); e != nil {
+		return "", e
+	}
+	if e = moveServiceRulesTx(ctx, tx, id, target); e != nil {
+		return "", e
+	}
+	_, e = tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'lan_requests')`, c.machine)
+	return ports, e
 }
 
 // keepPortsTx remembers what a person did to a service's ports: added ones are kept when a check finds them closed,

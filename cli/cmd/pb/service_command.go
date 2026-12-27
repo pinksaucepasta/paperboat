@@ -27,7 +27,7 @@ var serviceScopes = map[string]string{"machine": wire.ScopeMachine, "all-machine
 // network). A service never grants access: only the publisher reaches it until a policy rule allows others.
 func serviceCommand() *cobra.Command {
 	command := &cobra.Command{Use: "service", Short: "Publish Services: names for ports and LAN hosts of a machine"}
-	command.AddCommand(servicePublishCommand(), serviceListCommand(), serviceHostsCommand(), serviceRenameCommand(), serviceUnpublishCommand(), servicePortsCommand())
+	command.AddCommand(servicePublishCommand(), serviceListCommand(), serviceHostsCommand(), serviceRenameCommand(), serviceTargetCommand(), serviceUnpublishCommand(), servicePortsCommand())
 	return command
 }
 
@@ -411,6 +411,43 @@ service does not change.`, Example: "  pb service rename nas.homelab files",
 				return writeJSON(command.OutOrStdout(), renamed)
 			}
 			_, err = fmt.Fprintf(command.OutOrStdout(), "Renamed %s to %s.\n", found.FQDN, namesHere(command.Context()).BrowserHost(renamed.FQDN))
+			return err
+		}}
+	command.Flags().Bool("json", false, "print JSON")
+	return command
+}
+
+func serviceTargetCommand() *cobra.Command {
+	command := &cobra.Command{Use: "target <service> <ip|host>", Short: "Change the address of a published host", Long: `Point a published host at another IP address or DNS name on its machine's network.
+<service> is <name>.<machine> or its id. Its name, its 127.100.128.x address, who may
+reach it and the ports you added stay; the other ports are found again.`, Example: "  pb service target nas.homelab 192.168.1.40",
+		Args: commandArgs(cobra.ExactArgs(2)), RunE: func(command *cobra.Command, args []string) error {
+			target, err := parseServiceTarget(args[1])
+			if err != nil {
+				return err
+			}
+			if target.kind != wire.KindHost {
+				return localArgumentError("say an IP address or a DNS name, such as 192.168.1.40 or nas.example.test")
+			}
+			client, err := backendClient(actionContext(command, args))
+			if err != nil {
+				return err
+			}
+			found, err := resolveService(command.Context(), client, args[0])
+			if err != nil {
+				return err
+			}
+			if found.Kind != wire.KindHost {
+				return localArgumentError("only a published host has an address to change; publish a port or a network again instead")
+			}
+			changed, err := client.ChangeServiceTarget(command.Context(), found.ID, target.target)
+			if err != nil {
+				return friendlyCommandError(err)
+			}
+			if wantsJSON(command) {
+				return writeJSON(command.OutOrStdout(), changed)
+			}
+			_, err = fmt.Fprintf(command.OutOrStdout(), "%s is now at %s.\n", namesHere(command.Context()).BrowserHost(changed.FQDN), changed.Target)
 			return err
 		}}
 	command.Flags().Bool("json", false, "print JSON")

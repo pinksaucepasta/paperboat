@@ -1,8 +1,10 @@
 package machineservices_test
 
 import (
+	"errors"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
@@ -74,5 +76,35 @@ func TestFoundAndHandAddedPortsOnPostgres(t *testing.T) {
 	}
 	if got := ports(); got != "22,5555,8123,9000" {
 		t.Fatalf("added again %q", got)
+	}
+}
+
+// A manager moves a device: what people know it by stays, what was found at the old address goes.
+func TestChangingAPublishedTargetOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	nas := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "10.0.0.5", Ports: "22", MachineID: f.machine})
+	f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "printer", Target: "10.0.0.9", MachineID: f.machine})
+	f.exec(`UPDATE paperboat.machine_port_names SET ports='22,8123',mac='00:11:22:33:44:55' WHERE id=$1`, nas.ID)
+	move := func(target string) error {
+		_, e := f.s.ChangeService(f.ctx, f.owner, f.personal, nas.ID, wire.ServiceChange{Target: target})
+		return e
+	}
+	if e := move("127.0.0.1"); !errors.Is(e, wire.ErrTargetRefused) {
+		t.Fatalf("loopback: %v", e)
+	}
+	var held *machineservices.TargetTakenError
+	if e := move("10.0.0.9"); !errors.As(e, &held) || held.Name != "printer" {
+		t.Fatalf("another device there: %v", e)
+	}
+	if e := move("10.0.0.7"); e != nil {
+		t.Fatal(e)
+	}
+	got := f.get(nas.ID)
+	if got.Target != "10.0.0.7" || got.Address != nas.Address || got.Name != "nas" || got.Ports != "22" {
+		t.Fatalf("moved: %+v", got)
+	}
+	requests, e := f.s.LANRequests(f.ctx, f.machine)
+	if e != nil || requests.Check == nil || requests.Check.Target != "10.0.0.7" {
+		t.Fatalf("the new target is checked: %+v %v", requests.Check, e)
 	}
 }

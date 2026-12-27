@@ -20,7 +20,10 @@ import (
 
 func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 	var taken *machineservices.NameTakenError
+	var held *machineservices.TargetTakenError
 	switch {
+	case errors.As(e, &held):
+		writeError(w, r, 409, "target_taken", fmt.Sprintf("%s is already published at %s. Change or unpublish that service first.", held.Name, held.Target))
 	case errors.As(e, &taken):
 		writeError(w, r, 409, "name_taken", fmt.Sprintf("The name %s is already used by the %s service. Choose another name, or unpublish that service first.", taken.Name, taken.Holder()))
 	case expectedHTTPErrorOnly(e, machineservices.ErrNameIsMachine):
@@ -30,7 +33,7 @@ func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 	case expectedHTTPErrorOnly(e, wire.ErrTargetRefused):
 		writeError(w, r, 422, "target_refused", "That target is never a service: loopback, link-local, cloud metadata, unspecified, multicast and broadcast addresses, and .local, .lan, localhost and single-label names are refused. Use the host's LAN address or full DNS name.")
 	case expectedHTTPErrorOnly(e, wire.ErrInvalid):
-		writeError(w, r, 400, "invalid", "A name is one lowercase DNS label that is not a number (letters, digits and '-', at most 63). kind is port (with port 1-65535), host (target: an IP address or DNS name) or subnet (target: a CIDR, IPv4 /16-/32 or IPv6 /48-/128); host and subnet are machine scope. ports are ports and ranges like 22,80,8000-8100 (at most 32 ranges and 1024 ports); there is no \"all\".")
+		writeError(w, r, 400, "invalid", "A name is one lowercase DNS label that is not a number (letters, digits and '-', at most 63). kind is port (with port 1-65535), host (target: an IP address or DNS name) or subnet (target: a CIDR, IPv4 /16-/32 or IPv6 /48-/128); host and subnet are machine scope. ports are ports and ranges like 22,80,8000-8100 (at most 128 ranges and 1024 ports); there is no \"all\".")
 	case errors.Is(e, teams.ErrSSORequired):
 		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case errors.Is(e, workspace.ErrForbidden):

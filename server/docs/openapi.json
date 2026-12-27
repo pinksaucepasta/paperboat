@@ -22176,9 +22176,14 @@
             "maxLength": 63,
             "description": "One lowercase DNS label that is not a number (letters, digits and -, at most 63)."
           },
+          "target": {
+            "type": "string",
+            "maxLength": 253,
+            "description": "A host service's new IP address or DNS name, refused as at publishing. Its name, client address, rules and hand-added ports stay; the other ports are found again."
+          },
           "add_ports": {
             "type": "array",
-            "maxItems": 32,
+            "maxItems": 128,
             "items": {
               "type": "string",
               "maxLength": 11
@@ -22187,7 +22192,7 @@
           },
           "remove_ports": {
             "type": "array",
-            "maxItems": 32,
+            "maxItems": 128,
             "items": {
               "type": "string",
               "maxLength": 11
@@ -69919,7 +69924,7 @@
             "description": "forbidden: not a manager of the machine (or a workspace owner or admin for all-machines and top-level names), or a policy rule with action publish_service denies it; the message says which."
           },
           "409": {
-            "description": "name_taken (the message names the service holding the name), name_is_machine (a top-level name equal to a machine name) or limit_reached."
+            "description": "name_taken (the message names the service holding the name), target_taken (another host service of the machine is at that target), name_is_machine (a top-level name equal to a machine name) or limit_reached."
           }
         },
         "parameters": [

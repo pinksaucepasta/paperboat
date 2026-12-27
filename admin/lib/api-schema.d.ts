@@ -17465,6 +17465,8 @@ export interface components {
         ServiceChange: {
             /** @description One lowercase DNS label that is not a number (letters, digits and -, at most 63). */
             name?: string;
+            /** @description A host service's new IP address or DNS name, refused as at publishing. Its name, client address, rules and hand-added ports stay; the other ports are found again. */
+            target?: string;
             /** @description Ports or ranges ("5498", "8000-8100") to add to a host or subnet service. */
             add_ports?: string[];
             /** @description Ports or ranges to remove. */
@@ -41203,7 +41205,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description name_taken (the message names the service holding the name), name_is_machine (a top-level name equal to a machine name) or limit_reached. */
+            /** @description name_taken (the message names the service holding the name), target_taken (another host service of the machine is at that target), name_is_machine (a top-level name equal to a machine name) or limit_reached. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -41306,7 +41308,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description name_taken (the message names the service holding the name), name_is_machine (a top-level name equal to a machine name) or limit_reached. */
+            /** @description name_taken (the message names the service holding the name), target_taken (another host service of the machine is at that target), name_is_machine (a top-level name equal to a machine name) or limit_reached. */
             409: {
                 headers: {
                     [name: string]: unknown;

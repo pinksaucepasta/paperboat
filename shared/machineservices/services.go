@@ -67,10 +67,12 @@ type SubnetHostAdd struct {
 	IP string `json:"ip"`
 }
 
-// ServiceChange is the body of PATCH /v1/services/{service_id}: a new name, and ports ("22", "8000-8100" or "53/udp") to add
-// to or remove from a host or subnet service. At least one is set.
+// ServiceChange is the body of PATCH /v1/services/{service_id}: a new name, a host service's new target (an IP address
+// or a DNS name), and ports ("22", "8000-8100" or "53/udp") to add to or remove from a host or subnet service. At
+// least one is set.
 type ServiceChange struct {
 	Name        string   `json:"name,omitempty"`
+	Target      string   `json:"target,omitempty"`
 	AddPorts    []string `json:"add_ports,omitempty"`
 	RemovePorts []string `json:"remove_ports,omitempty"`
 }

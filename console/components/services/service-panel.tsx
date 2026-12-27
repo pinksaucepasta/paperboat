@@ -14,11 +14,13 @@ import {
   browserUrl,
   canonicalPorts,
   changePorts,
+  changeTarget,
   hostName,
   policyTarget,
   readableName,
   subnetHostPageSize,
   subnetHostsQuery,
+  targetProblem,
   wakeService,
   type Service,
   type SubnetHost,
@@ -29,6 +31,7 @@ import { useTimeFormat } from "@/lib/use-time-format"
 import { CommandBlock } from "@/components/command-block"
 import { CopyRow, CopyText } from "@/components/copy-button"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
+import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
 import { ListPager } from "@/components/list-pager"
 import { SearchField } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
@@ -89,9 +92,13 @@ export function ServicePanel({
           </TextButton>
         )}
         <SheetTitle className="text-base">{host ? host.name || host.ip : service.name}</SheetTitle>
-        <p className="text-sm text-muted-foreground">
-          {host ? `Device · ${host.ip} near ${alias}` : `${typeLabels[service.kind]} · ${describe(service)}`}
-        </p>
+        {!host && service.kind === "host" && service.can_manage ? (
+          <TargetLine key={service.id} service={service} />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {host ? `Device · ${host.ip} near ${alias}` : `${typeLabels[service.kind]} · ${describe(service)}`}
+          </p>
+        )}
         {offline && (
           <p className="mt-1 flex items-center gap-2 text-sm">
             <StatusDot online={false} letters="small" />
@@ -156,6 +163,71 @@ function describe(service: Service): string {
   if (service.scope === "all_machines") return `Port ${service.port} on every machine`
   if (service.kind === "port") return `Port ${service.port} on ${service.machine_alias}`
   return `${service.target} near ${service.machine_alias}`
+}
+
+/** A device's IP line. Whoever manages it changes the address there: Enter saves, Escape cancels. */
+function TargetLine({ service }: { service: Service }) {
+  // undefined: not edited yet; false: an edit just closed.
+  const [editing, setEditing] = useState<boolean>()
+  if (editing) return <TargetEditor service={service} onDone={() => setEditing(false)} />
+  return (
+    <div className="group/title flex min-w-0 items-center gap-1">
+      <p className="text-sm text-muted-foreground">
+        {typeLabels[service.kind]} · {describe(service)}
+      </p>
+      <EditPencil label="Edit IP address" returned={editing === false} onClick={() => setEditing(true)} />
+    </div>
+  )
+}
+
+function TargetEditor({ service, onDone }: { service: Service; onDone: () => void }) {
+  const ws = useWorkspace()?.id ?? ""
+  const queryClient = useQueryClient()
+  const current = service.target ?? ""
+  const [target, setTarget] = useState(current)
+  const next = target.trim()
+  const wrong = next ? targetProblem("host", next) : "Enter an IP address or a DNS name."
+  const save = useMutation({
+    mutationFn: () => changeTarget(ws, service.id, next),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["services"] })
+      onDone()
+    },
+  })
+  return (
+    <form
+      className="flex min-w-0 flex-col gap-1 text-sm"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (next === current) onDone()
+        else if (!wrong && !save.isPending) save.mutate()
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return
+        event.stopPropagation() // the panel stays open
+        if (!save.isPending) onDone()
+      }}
+    >
+      <div className="flex min-w-0 items-center gap-1">
+        <Input
+          autoFocus
+          aria-label="IP address"
+          value={target}
+          maxLength={253}
+          onChange={(event) => setTarget(event.target.value)}
+          aria-invalid={Boolean(wrong)}
+          size={Math.max(target.length, 15)}
+          className={`${inPlaceInput} font-mono text-code`}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <InPlaceButtons pending={save.isPending} invalid={Boolean(wrong)} onCancel={onDone} />
+      </div>
+      {(wrong || save.isError) && (
+        <p className="text-xs text-destructive">{wrong ?? <ErrorMessage error={save.error} />}</p>
+      )}
+    </form>
+  )
 }
 
 /** The service by name, then its computer and app IPs. */

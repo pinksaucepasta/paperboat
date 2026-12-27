@@ -95,6 +95,9 @@ const patchService = (workspace: string, id: string, body: Schemas["ServiceChang
 
 export const renameService = (workspace: string, id: string, name: string) => patchService(workspace, id, { name })
 
+/** Moves a published device to another IP address or DNS name; its name and own address stay. */
+export const changeTarget = (workspace: string, id: string, target: string) => patchService(workspace, id, { target })
+
 /** Adds or removes ports or ranges ("5498", "8000-8100", "53/udp"). */
 export const changePorts = (
   workspace: string,
@@ -193,7 +196,7 @@ export const validPort = (value: number) => Number.isInteger(value) && value >= 
 
 /**
  * "22, 80, 53/udp, 8000-8100" as the server stores it ("22,80,8000-8100,53/udp": TCP then UDP, sorted, merged, at most
- * 32 ranges), or undefined when it isn't a list of ports.
+ * 128 ranges), or undefined when it isn't a list of ports.
  */
 export function canonicalPorts(text: string): string | undefined {
   const ranges: { udp: boolean; from: number; to: number }[] = []
@@ -212,7 +215,7 @@ export function canonicalPorts(text: string): string | undefined {
     if (last?.udp === range.udp && range.from <= last.to + 1) last.to = Math.max(last.to, range.to)
     else merged.push({ ...range })
   }
-  if (merged.length === 0 || merged.length > 32) return undefined
+  if (merged.length === 0 || merged.length > 128) return undefined
   return merged.map(({ udp, from, to }) => `${from === to ? from : `${from}-${to}`}${udp ? "/udp" : ""}`).join(",")
 }
 

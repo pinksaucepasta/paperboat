@@ -106,9 +106,9 @@ test("ports are written the way the server stores them", () => {
   expect(canonicalPorts("53/udp, 443/UDP,443, 54/udp")).toBe("443,53-54/udp,443/udp")
   for (const bad of ["", "0", "65536", "80-", "90-80", "a", "22,,80", "1-2-3", "53/tcp", "/udp"])
     expect(canonicalPorts(bad)).toBeUndefined()
-  const tooMany = Array.from({ length: 33 }, (_, i) => i * 2 + 1).join(",")
+  const tooMany = Array.from({ length: 129 }, (_, i) => i * 2 + 1).join(",")
   expect(canonicalPorts(tooMany)).toBeUndefined()
-  expect(canonicalPorts(tooMany.split(",").slice(0, 32).join(","))).toBeDefined()
+  expect(canonicalPorts(tooMany.split(",").slice(0, 128).join(","))).toBeDefined()
 })
 
 test("names are one lowercase label that is not a number", () => {
