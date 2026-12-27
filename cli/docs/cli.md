@@ -92,6 +92,11 @@ Readable names for ports are Services: `pb service publish <machine> <port> --na
 on the server and work on every computer of everyone allowed the port; a new service is
 reachable only by its publisher until a policy rule allows others.
 
+With `--on` the port is an app's on another device: `pb service publish <machine> <port> --name <name>
+--on <host>`, a host you published on that machine or an address in a subnet you published. Only that
+port opens, in a browser, at `<name>.<host>.<domain>` or with `--scope top-level` at `<name>.<domain>`,
+and it ends when the host or subnet is unpublished.
+
 The same command publishes a host on a machine's local network (`pb service publish <machine>
 <ip|host>`; it finds the common ports of the host, and `pb service ports add|remove <service> <port>...` changes them) or a whole network (`<cidr>`). `pb discover <machine>` lists what the
 machine sees and prints a ready publish command for each device; `pb wake <service>` sends a

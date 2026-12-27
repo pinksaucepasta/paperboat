@@ -145,6 +145,9 @@ func followHostsTx(ctx context.Context, tx *sql.Tx, hosts []publishedHost, seen 
 		if e := moveServiceRulesTx(ctx, tx, h.id, to.String()); e != nil {
 			return nil, e
 		}
+		if e := followAppsTx(ctx, tx, h.id, []wire.Moved{{From: h.target, To: to.String()}}); e != nil {
+			return nil, e
+		}
 		out = append(out, wire.Moved{From: h.target, To: to.String()})
 	}
 	return out, nil
@@ -153,6 +156,19 @@ func followHostsTx(ctx context.Context, tx *sql.Tx, hosts []publishedHost, seen 
 // moveServiceRulesTx keeps a deny on a service naming it also once it is unpublished: by the address it has now.
 func moveServiceRulesTx(ctx context.Context, tx *sql.Tx, id, target string) error {
 	_, e := tx.ExecContext(ctx, `UPDATE paperboat.workspace_policy_rules SET service_target=$2 WHERE target_kind='service' AND target_id=$1`, id, target)
+	return e
+}
+
+// followAppsTx keeps the apps that run on a device (on: its service, or the network it is found in) at its address when
+// it moves, and the denies on them. All moves happen at once: two devices may swap addresses.
+func followAppsTx(ctx context.Context, tx *sql.Tx, on string, moves []wire.Moved) error {
+	list, e := json.Marshal(moves)
+	if e != nil {
+		return e
+	}
+	_, e = tx.ExecContext(ctx, `WITH m AS (SELECT x->>'from' AS old,x->>'to' AS new FROM jsonb_array_elements($2::jsonb) x),
+ a AS (UPDATE paperboat.machine_port_names n SET target=m.new FROM m WHERE (n.device_id=$1 OR n.network_id=$1) AND n.target=m.old RETURNING n.id,n.target)
+ UPDATE paperboat.workspace_policy_rules r SET service_target=a.target FROM a WHERE r.target_kind='service' AND r.target_id=a.id`, on, list)
 	return e
 }
 
@@ -194,7 +210,7 @@ func followSubnetHostsTx(ctx context.Context, tx *sql.Tx, subnet publishedSubnet
 			vacated = append(vacated, h.ip)
 		}
 	}
-	var out []wire.Moved
+	var out, shifted []wire.Moved // shifted: every row that changes address, the displaced ones too
 	var again []foundHost
 	for _, h := range rows {
 		ip, _ := netip.ParseAddr(h.ip)
@@ -209,10 +225,12 @@ func followSubnetHostsTx(ctx context.Context, tx *sql.Tx, subnet publishedSubnet
 		switch {
 		case leaves:
 			out = append(out, wire.Moved{From: h.ip, To: to.String()})
+			shifted = append(shifted, wire.Moved{From: h.ip, To: to.String()})
 			h.ip = to.String()
 		case h.mac == "" || h.mac == mover.mac || len(vacated) == 0:
 			continue
 		default:
+			shifted = append(shifted, wire.Moved{From: h.ip, To: vacated[0]})
 			h.ip, vacated = vacated[0], vacated[1:]
 		}
 		again = append(again, h)
@@ -223,7 +241,7 @@ func followSubnetHostsTx(ctx context.Context, tx *sql.Tx, subnet publishedSubnet
 			return nil, e
 		}
 	}
-	return out, nil
+	return out, followAppsTx(ctx, tx, subnet.id, shifted)
 }
 
 // keepOlder takes back the move of a row whose new address already holds an older row of the same card.

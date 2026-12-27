@@ -38,6 +38,8 @@ type OpenSSHConfig struct {
 	// CertificateCommand is the pb executable the fragment's Match exec runs (see ownedOpenSSH).
 	CertificateCommand string
 	Targets            []OpenSSHAliasTarget
+	// ShortHosts are the LAN hosts reached without a machine's name (see ownedOpenSSH).
+	ShortHosts []string
 	// OwnerUID is retained for the cross-platform API. Windows validates the
 	// current token SID instead; numeric POSIX IDs have no security meaning.
 	OwnerUID uint32
@@ -265,7 +267,7 @@ func renderOwnedOpenSSHConfig(config OpenSSHConfig) ([]byte, error) {
 	if ValidateAliasDomain(config.Endings.Canonical()) != nil || !validOpenSSHCommand(config.ProxyCommand) || !validOpenSSHCommand(config.LANKnownHostsCommand) || !validOpenSSHCommand(config.KnownHostsCommand) || !validWindowsAgentPipe(config.AgentSocket) || strings.ContainsAny(config.AgentSocket, "\r\n\x00\"") || !filepath.IsAbs(config.IdentityFile) || strings.ContainsAny(config.IdentityFile, "\r\n\x00\"") {
 		return nil, ErrOpenSSHConfigConflict
 	}
-	return formatOwnedOpenSSH(config.Endings, ownedOpenSSH{LANKnownHostsCommand: config.LANKnownHostsCommand, Targets: config.Targets, ProxyCommand: config.ProxyCommand, KnownHostsCommand: config.KnownHostsCommand, Agent: config.AgentSocket, Identity: config.IdentityFile, CertificateCommand: config.CertificateCommand})
+	return formatOwnedOpenSSH(config.Endings, ownedOpenSSH{LANKnownHostsCommand: config.LANKnownHostsCommand, Targets: config.Targets, ShortHosts: config.ShortHosts, ProxyCommand: config.ProxyCommand, KnownHostsCommand: config.KnownHostsCommand, Agent: config.AgentSocket, Identity: config.IdentityFile, CertificateCommand: config.CertificateCommand})
 }
 
 func validRecordedInclude(chunk, line string) bool { return chunk == line || chunk == "\n"+line }

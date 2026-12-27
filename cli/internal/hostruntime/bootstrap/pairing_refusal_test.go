@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -16,7 +17,10 @@ func TestPairingRefusalsKeepTheServerReason(t *testing.T) {
 		code, message string
 		check         func(error) bool
 	}{
-		{"machine_name_conflict", "A machine with this alias already exists in this ownership scope. Choose another alias.", func(err error) bool { return errors.Is(err, ErrMachineNameTaken) }},
+		{"machine_name_conflict", "A service named studio already exists. Choose another name.", func(err error) bool {
+			var holder NameHolder
+			return errors.Is(err, ErrMachineNameTaken) && errors.As(err, &holder) && holder.Sentence == "A service named studio already exists. Choose another name." && !strings.Contains(err.Error(), "studio")
+		}},
 		{"machine_identity_conflict", "This machine identity belongs to another account.", func(err error) bool { return errors.Is(err, ErrMachineOtherAccount) }},
 		{"team_sso_required", "This team requires signing in through your company's SSO.", func(err error) bool { return errors.Is(err, ErrTeamSSORequired) }},
 	} {

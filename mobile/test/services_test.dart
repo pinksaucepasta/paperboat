@@ -68,6 +68,20 @@ PublishedService _device({
 );
 
 void main() {
+  test('an app on another device is an app that opens by its name', () {
+    const app = PublishedService(
+      id: 'c1',
+      name: 'coolify',
+      kind: 'host_port',
+      target: '192.168.1.20',
+      ports: '8000',
+      host: 'coolify.example.test',
+    );
+    expect(app.type, 'App');
+    expect(app.opensInBrowser, isTrue);
+    expect(serviceSummary(app), startsWith('coolify.example.test\nApp'));
+  });
+
   Future<FakeCore> openServices(
     WidgetTester tester,
     List<PublishedService> services, {
