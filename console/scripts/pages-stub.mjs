@@ -1002,7 +1002,7 @@ const policyView = (workspace, policy = defaultPolicy) =>
       ),
       groups: ["group:platform"],
       tags: ["tag:prod"],
-      machines: machines.map((row) => `machine:${row.alias}`),
+      machines: machines.map((row) => row.alias),
     },
   })
 

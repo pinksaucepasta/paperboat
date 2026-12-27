@@ -142,12 +142,14 @@ function EmailField({
     const saving = onAdd(added)
     if (!saving) return setDraft("")
     for (const part of added) sending.current.add(part)
-    // It stays in the field until the server has it, selected so that the next address types over it.
+    // It stays in the field until the server has it, selected so that the next address types over it. Selected now,
+    // not after the render: a fast typist's next letter must not join this address.
     const kept = added.join(" ")
+    if (inputRef.current) {
+      inputRef.current.value = kept
+      inputRef.current.select()
+    }
     setDraft(kept)
-    requestAnimationFrame(() => {
-      if (inputRef.current?.value === kept) inputRef.current.select()
-    })
     const done = () => added.forEach((part) => sending.current.delete(part))
     saving.then(
       () => {

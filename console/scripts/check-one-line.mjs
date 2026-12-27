@@ -143,6 +143,8 @@ const create = async (page) => {
   return request.postDataJSON()
 }
 const machines = (page) => page.getByRole("button", { name: /^Machines / })
+// Not the role "option": the Expires select has options too.
+const rows = (page) => page.locator("[data-slot=command-item]")
 
 async function tokens(page, view) {
   await page.goto(`${origin}/access/tokens/new`, { timeout: 90_000 })
@@ -160,8 +162,8 @@ async function tokens(page, view) {
   pass(`${view}: with one it reads All machines`, (await machines(page).innerText()).trim() === "All machines")
   const pick = async () => {
     await machines(page).click()
-    await page.getByRole("option").first().click() // a tag
-    await page.getByRole("option").nth(1).click() // a machine
+    await rows(page).first().click() // a tag
+    await rows(page).nth(1).click() // a machine
     await page.keyboard.press("Escape")
   }
   await pick()
