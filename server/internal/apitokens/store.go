@@ -137,8 +137,8 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 		}
 		for _, r := range scopeRows {
 			for _, p := range r.Ports {
-				if _, err := tx.Exec(ctx, `INSERT INTO api_token_scope_rules(token_id,entry,target_kind,target_id,action,ports) VALUES($1,$2,$3,$4,$5,int4range($6,$7,'[]'))`,
-					id, r.Rule, r.TargetKind, r.TargetID, r.Action, p.From, p.To); err != nil {
+				if _, err := tx.Exec(ctx, `INSERT INTO api_token_scope_rules(token_id,entry,target_kind,target_id,action,ports,service_range) VALUES($1,$2,$3,$4,$5,int4range($6,$7,'[]'),nullif($8,''))`,
+					id, r.Rule, r.TargetKind, r.TargetID, r.Action, p.From, p.To, r.TargetRange); err != nil {
 					return err
 				}
 			}

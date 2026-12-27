@@ -85,7 +85,7 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 			if off, offErr := machineservices.TeamPrivateAccessOffTx(ctx, tx, in.UserID, in.ResourceID); offErr == nil && off {
 				return Target{}, machineservices.ErrTeamPrivateAccessOff
 			}
-			return Target{}, machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", port, ErrDenied)
+			return Target{}, machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", "", port, ErrDenied)
 		}
 		return Target{}, e
 	}

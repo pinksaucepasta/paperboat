@@ -38,6 +38,9 @@ func TestSchemaAgreesWithTheServer(t *testing.T) {
 		            {"src": ["role:member"], "dst": ["machine:*"], "deny": ["publish_service"]},
 		            {"src": ["role:admin"], "dst": ["tag:db"], "allow": ["exit_node"]}],
 		  "tests": [{"src": "user:bo@example.test", "dst": "service:db1/nas", "allow": ["private_access:22"]}]}`,
+		`{"rules": [{"src": ["*"], "dst": ["service:web1/lan/10.1.0.5", "service:web1/lan/10.1.0.0/28"], "deny": ["private_access"]}],
+		  "tests": [{"src": "user:bo@example.test", "dst": "service:web1/lan/10.1.0.5", "deny": ["private_access:22"]},
+		            {"src": "user:bo@example.test", "dst": "service:web1/lan/10.1.0.0/28", "deny": ["private_access"]}]}`,
 	}
 	invalid := []struct{ doc, code string }{
 		{`{"extra": 1}`, "unknown_field"},

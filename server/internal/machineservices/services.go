@@ -94,7 +94,8 @@ SELECT c.id,coalesce(c.machine_id,''),c.alias,c.name,c.kind,c.scope,coalesce(c.p
  coalesce(c.ports_check_requested_at>now()-$10::integer*interval '1 second',false),coalesce(host(c.address),''),coalesce(c.mac::text,''),c.created_by,coalesce(u.display_name,''),c.created_at,
  c.scope='top_level' AND EXISTS(SELECT 1 FROM ws other WHERE other.alias=c.name),
  c.scope='machine' AND paperboat.machine_management_allowed($1,c.machine_id),c.kind<>'port' AND paperboat.viewer_reaches_service($1,c.id),
- (SELECT count(*) FROM paperboat.machine_subnet_hosts h WHERE h.service_id=c.id),c.k,c.total,
+ CASE WHEN c.kind<>'subnet' THEN 0 WHEN paperboat.machine_management_allowed($1,c.machine_id) THEN (SELECT count(*) FROM paperboat.machine_subnet_hosts h WHERE h.service_id=c.id)
+  ELSE (SELECT count(*) FROM paperboat.viewer_subnet_hosts($1,c.id)) END,c.k,c.total,
  CASE WHEN w.error<>'' THEN 'not_sent' WHEN w.answered THEN 'on' WHEN NOT w.answered THEN 'no_answer'
   WHEN NOT w.taken AND w.requested_at<now()-interval '30 seconds' THEN 'not_sent' WHEN w.requested_at>now()-interval '3 minutes' THEN 'waiting' ELSE '' END,
  w.requested_at,coalesce(w.error,''),c.gone_at,c.ports_more

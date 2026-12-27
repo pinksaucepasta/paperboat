@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
@@ -143,8 +144,8 @@ type SubnetHostPage struct {
 const subnetHostSelect = `SELECT host(h.ip),host(h.address),coalesce(h.ports,''),h.name,coalesce(h.ports_check_requested_at>now()-$2::integer*interval '1 second',false),h.gone_at,h.ports_more,count(*) OVER ()
  FROM paperboat.machine_subnet_hosts h WHERE h.service_id=$1`
 
-// SubnetHosts lists the hosts of a subnet service that have an address, matching q in the address or name, to whom may
-// reach the service or manages its machine.
+// SubnetHosts lists the hosts of a subnet service that have an address, matching q in the address or name: all of them to
+// who manages its machine, else those the actor may reach. A scoped API token sees those its scope covers.
 func (s *Service) SubnetHosts(ctx context.Context, actor string, scope workspace.Scope, id, q string, limit, offset int) (page SubnetHostPage, resultErr error) {
 	page.Items = []wire.SubnetHost{}
 	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
@@ -155,11 +156,14 @@ func (s *Service) SubnetHosts(ctx context.Context, actor string, scope workspace
 		return page, e
 	}
 	defer captureServiceRollback(tx, &resultErr)
-	if _, e = subnetForUseTx(ctx, tx, actor, scope, id); e != nil {
+	c, e := subnetForUseTx(ctx, tx, actor, scope, id)
+	if e != nil {
 		return page, e
 	}
-	rows, e := tx.QueryContext(ctx, subnetHostSelect+` AND ($3='' OR strpos(lower(host(h.ip)||' '||host(h.address)||' '||h.name),lower($3))>0) ORDER BY h.ip LIMIT $4 OFFSET $5`,
-		id, seconds(subnetProbeWait), strings.TrimSpace(q), limit, offset)
+	rows, e := tx.QueryContext(ctx, subnetHostSelect+` AND ($3='' OR strpos(lower(host(h.ip)||' '||host(h.address)||' '||h.name),lower($3))>0)
+ AND ((SELECT paperboat.machine_management_allowed($6,$7)) OR h.ip IN (SELECT found FROM paperboat.viewer_subnet_hosts($6,$1)))
+ AND ($8::text IS NULL OR paperboat.api_token_scope_allows_service($8,$1,NULL,host(h.ip))) ORDER BY h.ip LIMIT $4 OFFSET $5`,
+		id, seconds(subnetProbeWait), strings.TrimSpace(q), limit, offset, actor, c.machine, auth.ScopedToken(ctx))
 	if e != nil {
 		return page, e
 	}
@@ -174,7 +178,7 @@ func (s *Service) SubnetHosts(ctx context.Context, actor string, scope workspace
 	return page, rows.Err()
 }
 
-// AddSubnetHost gives one host of a subnet service an address, for whom may reach the service or manages its machine:
+// AddSubnetHost gives one host of a subnet service an address, for whom may reach that host or manages its machine:
 // for a host a scan does not see. A known host is returned as it is.
 func (s *Service) AddSubnetHost(ctx context.Context, actor string, scope workspace.Scope, id, ip string) (out wire.SubnetHost, err error) {
 	host, e := netip.ParseAddr(ip)
@@ -200,6 +204,12 @@ func (s *Service) AddSubnetHost(ctx context.Context, actor string, scope workspa
 		}
 		if prefix, e := netip.ParsePrefix(c.target); e != nil || !prefix.Contains(host) {
 			return ErrNotInSubnet
+		}
+		var allowed bool
+		if e = tx.QueryRowContext(ctx, `SELECT paperboat.machine_management_allowed($1,$2) OR paperboat.viewer_reaches_service($1,$3,$4)`, actor, c.machine, id, host.String()).Scan(&allowed); e != nil {
+			return e
+		} else if !allowed {
+			return ErrDenied
 		}
 		added, e := addSubnetHostsTx(ctx, tx, id, []wire.Neighbor{{IP: host.String()}}, false)
 		if e != nil {

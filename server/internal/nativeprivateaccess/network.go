@@ -122,7 +122,7 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 	sourceKind, sourceID := networkSource(in)
 	var rows *sql.Rows
 	var subnetHost netip.Addr
-	var kind string
+	var kind, lanAddress string // lanAddress: the host inside a subnet, which a rule may name
 	if sourceKind == "lan_service" {
 		var target string
 		e = tx.QueryRowContext(ctx, `SELECT kind,coalesce(target,'') FROM paperboat.machine_port_names WHERE id=$1 AND machine_id=$2 AND kind IN ('host','subnet')`, in.ServiceID, in.ResourceID).Scan(&kind, &target)
@@ -140,11 +140,12 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 			if subnetHost, e = netip.ParseAddr(host); e != nil {
 				return Target{}, ErrInvalid
 			}
+			lanAddress = subnetHost.Unmap().String()
 		}
-		if e = authorizeSDKService(ctx, tx, in, port); e != nil {
+		if e = authorizeSDKService(ctx, tx, in, port, lanAddress); e != nil {
 			return Target{}, e
 		}
-		rows, e = tx.QueryContext(ctx, `SELECT source_kind,source_id,source_generation,coalesce(team_id,'') FROM paperboat.machine_lan_service_authorities($1,$2,$3,$4) ORDER BY team_id NULLS FIRST`, in.UserID, in.ResourceID, in.ServiceID, port)
+		rows, e = tx.QueryContext(ctx, `SELECT source_kind,source_id,source_generation,coalesce(team_id,'') FROM paperboat.machine_lan_service_authorities($1,$2,$3,$4,nullif($5,'')) ORDER BY team_id NULLS FIRST`, in.UserID, in.ResourceID, in.ServiceID, port, lanAddress)
 	} else {
 		if e = auth.AuthorizeAPITokenSession(ctx, tx, in.UserID, in.CLIClientSessionID, in.ResourceID, "exit_node", 0); e != nil {
 			return Target{}, sdkScopeError(e)
@@ -159,9 +160,9 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 	}
 	authority, e := pickAuthority(rows)
 	if e == ErrDenied && sourceKind == "lan_service" {
-		e = lanServiceDenial(ctx, tx, in.UserID, in.ResourceID, in.ServiceID, port)
+		e = lanServiceDenial(ctx, tx, in.UserID, in.ResourceID, in.ServiceID, lanAddress, port)
 	} else if e == ErrDenied {
-		e = machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", 0, ErrDenied)
+		e = machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", "", 0, ErrDenied)
 	}
 	if e != nil {
 		return Target{}, e
@@ -256,18 +257,18 @@ func pickAuthority(rows *sql.Rows) (out machineservices.Authority, resultErr err
 // lanServiceDenial names why no authority allows a LAN service grant: a service: rule of a team that has not turned
 // private access on is all that stands in the way (ErrTeamPrivateAccessOff, as for machine ports), a deny covers the port
 // (ErrDeniedByRule), policy lets the actor reach the service on other ports but not this one (ErrPortNotAllowed), or
-// only the team's SSO sign-in is missing (teams.ErrSSORequired); else ErrDenied.
-func lanServiceDenial(ctx context.Context, tx *sql.Tx, actor, machine, service string, port int) error {
+// only the team's SSO sign-in is missing (teams.ErrSSORequired); else ErrDenied. lanAddress is the host inside a subnet.
+func lanServiceDenial(ctx context.Context, tx *sql.Tx, actor, machine, service, lanAddress string, port int) error {
 	var off, denied, otherPorts bool
 	e := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b JOIN paperboat.workspace_policies w ON w.team_id=b.team_id AND NOT w.allow_private_access
 	 JOIN paperboat.teams t ON t.team_id=b.team_id JOIN paperboat.team_members member ON member.team_id=b.team_id AND member.account_id=$1 AND member.active
 	 WHERE b.resource_kind='machine' AND b.resource_id=$2 AND b.active AND paperboat.team_machine_bound_for($1,b.team_id,$2)
-	 AND NOT isempty(paperboat.service_policy_ports($1,w.id,CASE WHEN t.owner_account=$1 THEN 'owner' ELSE member.role END,$3,$2,false))),
+	 AND NOT isempty(paperboat.service_policy_ports($1,w.id,CASE WHEN t.owner_account=$1 THEN 'owner' ELSE member.role END,$3,$2,false,nullif($5,'')))),
 	 EXISTS(SELECT 1 FROM (SELECT NULL::text AS team UNION ALL SELECT b.team_id FROM paperboat.team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=$2 AND b.active) w
-	  CROSS JOIN LATERAL paperboat.service_denies($1,w.team,$2,$4) d JOIN paperboat.machine_port_names n ON n.id=$3 AND paperboat.service_target_closes(d.kind,d.target,NULL,n.kind,n.target,NULL)),
-	 coalesce((SELECT bool_or(paperboat.service_reach_allowed($1,w.team,$3,NULL)) AND NOT bool_or(paperboat.service_reach_allowed($1,w.team,$3,$4))
+	  CROSS JOIN LATERAL paperboat.service_denies($1,w.team,$2,$4) d JOIN paperboat.machine_port_names n ON n.id=$3 AND paperboat.service_target_closes(d.kind,d.target,NULL,paperboat.service_range_kind(nullif($5,''),n.kind),coalesce(nullif($5,''),n.target),NULL)),
+	 coalesce((SELECT bool_or(paperboat.service_reach_allowed($1,w.team,$3,NULL,nullif($5,''))) AND NOT bool_or(paperboat.service_reach_allowed($1,w.team,$3,$4,nullif($5,'')))
 	  FROM (SELECT NULL::text AS team UNION ALL SELECT b.team_id FROM paperboat.team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=$2 AND b.active) w), false)`,
-		actor, machine, service, port).Scan(&off, &denied, &otherPorts)
+		actor, machine, service, port, lanAddress).Scan(&off, &denied, &otherPorts)
 	switch {
 	case e != nil:
 		return e
@@ -278,12 +279,12 @@ func lanServiceDenial(ctx context.Context, tx *sql.Tx, actor, machine, service s
 	case otherPorts:
 		return ErrPortNotAllowed
 	}
-	return machineservices.SSODueTx(ctx, tx, actor, machine, service, port, ErrDenied)
+	return machineservices.SSODueTx(ctx, tx, actor, machine, service, lanAddress, port, ErrDenied)
 }
 
 // authorizeSDKService checks an API token's scope or a recipe's reach for a LAN service, as auth.AuthorizeAPITokenSession
 // and auth.AuthorizeRecipeSession do for a machine (a recipe machine reaches its own machine's services unasked).
-func authorizeSDKService(ctx context.Context, tx *sql.Tx, in Request, port int) error {
+func authorizeSDKService(ctx context.Context, tx *sql.Tx, in Request, port int, lanAddress string) error {
 	scope, selected := workspace.FromContext(ctx)
 	if token, ok := auth.APITokenFromContext(ctx); ok {
 		var allowed bool
@@ -292,7 +293,7 @@ func authorizeSDKService(ctx context.Context, tx *sql.Tx, in Request, port int) 
 		}
 		if e := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.cli_client_sessions c JOIN paperboat.api_tokens t ON t.id=c.api_token_id
 		 WHERE c.id=$1 AND c.user_id=$2 AND c.state='active' AND c.revoked_at IS NULL AND t.id=$3 AND t.account_id=$2 AND t.team_id IS NOT DISTINCT FROM nullif($4,'')
-		 AND paperboat.api_token_scope_allows_service(t.id,$5,$6))`, in.CLIClientSessionID, in.UserID, token, scope.TeamID, in.ServiceID, port).Scan(&allowed); e != nil {
+		 AND paperboat.api_token_scope_allows_service(t.id,$5,$6,nullif($7,'')))`, in.CLIClientSessionID, in.UserID, token, scope.TeamID, in.ServiceID, port, lanAddress).Scan(&allowed); e != nil {
 			return e
 		}
 		if !allowed {
@@ -306,7 +307,7 @@ func authorizeSDKService(ctx context.Context, tx *sql.Tx, in Request, port int) 
 		}
 		if e := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.cli_client_sessions c JOIN paperboat.recipes r ON r.id=c.recipe_id
 		 WHERE c.id=$1 AND c.user_id=$2 AND c.state='active' AND c.revoked_at IS NULL AND r.id=$3 AND r.account_id=$2 AND r.team_id IS NOT DISTINCT FROM nullif($4,'')
-		 AND paperboat.recipe_reach_allows_service(r.id,$5,$6))`, in.CLIClientSessionID, in.UserID, recipe, scope.TeamID, in.ServiceID, port).Scan(&allowed); e != nil {
+		 AND paperboat.recipe_reach_allows_service(r.id,$5,$6,nullif($7,'')))`, in.CLIClientSessionID, in.UserID, recipe, scope.TeamID, in.ServiceID, port, lanAddress).Scan(&allowed); e != nil {
 			return e
 		}
 		if !allowed {
@@ -324,11 +325,11 @@ func sdkScopeError(e error) error {
 }
 
 // networkCurrent is MachineServiceCurrent for a LAN service or exit grant: the session's own authority is still current
-// (published, ports, policy, fences), the machine's announcement fences are the binding's, and the binding's target is
-// still a target of that service (or, for an exit, an address an exit may dial).
+// (published, ports, policy, fences), also for this very address of a subnet, the machine's announcement fences are the
+// binding's, and the binding's target is still a target of that service (or, for an exit, an address an exit may dial).
 func (r *SQLResolver) networkCurrent(ctx context.Context, in Request, session string, expected Target) (Current, error) {
 	protocol, port, e := wire.ParseRoute(in.RouteID)
-	_, targetPort, splitErr := net.SplitHostPort(expected.TargetAddress)
+	host, targetPort, splitErr := net.SplitHostPort(expected.TargetAddress)
 	if e != nil || splitErr != nil || targetPort != strconv.Itoa(port) || !mint.ValidNativeTarget(in.ResourceKind, expected.TargetAddress) {
 		return Current{}, ErrDenied
 	}
@@ -336,15 +337,19 @@ func (r *SQLResolver) networkCurrent(ctx context.Context, in Request, session st
 	if in.ResourceKind == "machine_lan_service" {
 		sourceKind = "lan_service"
 	}
+	lanAddress := "" // a name is no address of a subnet: serviceTargetHolds refuses it there
+	if ip, e := netip.ParseAddr(host); e == nil {
+		lanAddress = ip.Unmap().String()
+	}
 	var current, online bool
 	var expiry time.Time
 	var kind, target, team string
-	e = r.database.QueryRowContext(ctx, `SELECT paperboat.machine_service_session_allowed(a.id),s.expires_at,m.online,coalesce(n.kind,''),coalesce(n.target,''),coalesce(a.team_id,'')
+	e = r.database.QueryRowContext(ctx, `SELECT paperboat.machine_service_session_allowed(a.id) AND (coalesce(n.kind,'')<>'subnet' OR paperboat.service_reach_allowed(a.user_id,a.team_id,n.id,a.machine_service_port,nullif($12,''))),s.expires_at,m.online,coalesce(n.kind,''),coalesce(n.target,''),coalesce(a.team_id,'')
 	 FROM paperboat.user_machine_access_sessions a JOIN paperboat.user_machines m ON m.id=a.user_machine_id JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id
 	 LEFT JOIN paperboat.machine_port_names n ON a.machine_service_source_kind='lan_service' AND n.id=a.machine_service_source_id AND n.machine_id=a.user_machine_id
 	 WHERE a.id=$1 AND a.user_id=$2 AND a.cli_client_session_id=$3 AND a.user_machine_id=$4 AND a.machine_service_port=$5 AND a.machine_service_source_kind=$6 AND a.machine_service_source_generation=$7
 	 AND m.environment_id=$8 AND m.installation_generation=$9 AND s.installation_generation=$9 AND s.boot_id=$10 AND s.generation>=$11`,
-		session, in.UserID, in.CLIClientSessionID, in.ResourceID, port, sourceKind, expected.PolicyGeneration, expected.EnvironmentID, expected.InstallationGeneration, expected.BootID, expected.AnnouncementGeneration).Scan(&current, &expiry, &online, &kind, &target, &team)
+		session, in.UserID, in.CLIClientSessionID, in.ResourceID, port, sourceKind, expected.PolicyGeneration, expected.EnvironmentID, expected.InstallationGeneration, expected.BootID, expected.AnnouncementGeneration, lanAddress).Scan(&current, &expiry, &online, &kind, &target, &team)
 	if pureNativeRejection(e, sql.ErrNoRows) {
 		return Current{}, ErrDenied
 	}

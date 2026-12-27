@@ -171,7 +171,7 @@ type ConfigSyncRule struct {
 // over an allow, so rule order never matters.
 type Rule struct {
 	Src   []string    `json:"src" required:"true" ref:"subject" minItems:"1" doc:"Who the rule covers: user:<email>, group:<name>, role:owner, role:admin, role:billing, role:auditor, role:member or * for every member." examples:"[[\"group:platform\"], [\"user:ana@example.test\", \"role:admin\"]]"`
-	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"What the rule covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team; one rule names only machines and tags, only tunnels, only services, or only env:team." examples:"[[\"tag:ci\"], [\"machine:web\", \"machine:db\"]]"`
+	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"What the rule covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range>, service:<machine>/*, service:* or env:team; one rule names only machines and tags, only tunnels, only services, or only env:team." examples:"[[\"tag:ci\"], [\"machine:web\", \"machine:db\"]]"`
 	Allow []string    `json:"allow,omitempty" ref:"action" minItems:"1" doc:"The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record, recording_view, publish_service or exit_node." examples:"[[\"terminal\", \"exec\"], [\"*\"]]"`
 	Deny  []string    `json:"deny,omitempty" ref:"action" minItems:"1" doc:"The actions the rule takes away, with exactly one of allow and deny per rule; a deny wins over every allow." examples:"[[\"private_access\"]]"`
 	Ports []PortRange `json:"ports,omitempty" minItems:"1" doc:"The ports the rule covers, only when allow or deny is exactly [\"private_access\"]; without it an allow on machines covers 80, 443 and 1024-65535, and an allow on services and every deny cover every port." examples:"[[5432, \"8000-8100\"]]"`
@@ -188,7 +188,7 @@ func (r Rule) Actions() ([]string, bool) {
 
 type Test struct {
 	Src   string   `json:"src" required:"true" ref:"user" doc:"The member to test, as user:<email>." examples:"[\"user:ana@example.test\"]"`
-	Dst   string   `json:"dst" required:"true" pattern:"^(machine:[^*]+|tunnel:.+|service:[^*]+/[^/*]+|env:team)$" doc:"The one target to test: machine:<alias>, tunnel:<name>, service:<machine>/<name> or env:team." examples:"[\"machine:ci-1\"]"`
+	Dst   string   `json:"dst" required:"true" pattern:"^(machine:[^*]+|tunnel:.+|service:[^*]+/[^/*]+|env:team)$" doc:"The one target to test: machine:<alias>, tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range> or env:team." examples:"[\"machine:ci-1\"]"`
 	Allow []string `json:"allow,omitempty" doc:"The actions that must be allowed, each an action name or private_access:<port>; a test has allow, deny or both." examples:"[[\"exec\", \"private_access:5432\"]]"`
 	Deny  []string `json:"deny,omitempty" doc:"The actions that must be denied, each an action name or private_access:<port>." examples:"[[\"files\"]]"`
 }

@@ -13,10 +13,11 @@ import (
 type Row struct {
 	Rule        int         `json:"rule"`
 	Deny        bool        `json:"deny"`
-	SubjectKind string      `json:"subject_kind"` // all, role, account or group
-	SubjectID   string      `json:"subject_id"`   // "", owner/admin/member, account ID, group name
-	TargetKind  string      `json:"target_kind"`  // all_machines, machine, tag, tunnel, service, machine_services, all_services or env
-	TargetID    string      `json:"target_id"`    // "", machine ID, tag name, resource ID, service ID, team ID
+	SubjectKind string      `json:"subject_kind"`           // all, role, account or group
+	SubjectID   string      `json:"subject_id"`             // "", owner/admin/member, account ID, group name
+	TargetKind  string      `json:"target_kind"`            // all_machines, machine, tag, tunnel, service, machine_services, all_services or env
+	TargetID    string      `json:"target_id"`              // "", machine ID, tag name, resource ID, service ID, team ID
+	TargetRange string      `json:"target_range,omitempty"` // service: the addresses of the network it is about, "" for all
 	Action      string      `json:"action"`
 	Ports       []PortRange `json:"ports"` // private_access only; other actions every port
 }
@@ -56,9 +57,9 @@ func symbolicRows(x *index, idx int, r Rule) []Row {
 	for _, s := range r.Src {
 		sk, sid := symbolicSubject(x, s)
 		for _, d := range r.Dst {
-			tk, tid := symbolicTarget(x, d)
+			tk, tid, within := symbolicTarget(x, d)
 			for _, a := range actions {
-				row := Row{Rule: idx, Deny: deny, SubjectKind: sk, SubjectID: sid, TargetKind: tk, TargetID: tid, Action: a, Ports: allPorts}
+				row := Row{Rule: idx, Deny: deny, SubjectKind: sk, SubjectID: sid, TargetKind: tk, TargetID: tid, TargetRange: within, Action: a, Ports: allPorts}
 				if a == ActionPrivateAccess {
 					row.Ports = ports
 				}
@@ -84,20 +85,20 @@ func symbolicSubject(x *index, s string) (string, string) {
 	return "role", name
 }
 
-func symbolicTarget(x *index, d string) (string, string) {
+func symbolicTarget(x *index, d string) (kind, id, within string) {
 	switch {
 	case d == "machine:*":
-		return "all_machines", ""
+		return "all_machines", "", ""
 	case strings.HasPrefix(d, "tag:"):
-		return "tag", d
+		return "tag", d, ""
 	case d == "service:*":
-		return "all_services", ""
+		return "all_services", "", ""
 	case strings.HasPrefix(d, "service:") && strings.HasSuffix(d, "/*"):
 		m, _ := x.machine(strings.TrimSuffix(strings.TrimPrefix(d, "service:"), "/*"))
-		return "machine_services", m.ID
+		return "machine_services", m.ID, ""
 	}
 	t, _ := x.target(d)
-	return t.Kind, t.ID
+	return t.Kind, t.ID, t.Range
 }
 
 func sortRows(rows []Row) {

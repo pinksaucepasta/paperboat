@@ -191,12 +191,13 @@ type ApiTokenCreateRequest struct {
 }
 
 type ApiTokenScopeRule struct {
-	TokenID    string
-	Entry      int32
-	TargetKind string
-	TargetID   string
-	Action     string
-	Ports      pgtype.Range[pgtype.Int4]
+	TokenID      string
+	Entry        int32
+	TargetKind   string
+	TargetID     string
+	Action       string
+	Ports        pgtype.Range[pgtype.Int4]
+	ServiceRange sql.NullString
 }
 
 type AppDelivery struct {
@@ -2749,12 +2750,13 @@ type RecipeMachineKey struct {
 }
 
 type RecipeReachRule struct {
-	RecipeID   string
-	Entry      int32
-	TargetKind string
-	TargetID   string
-	Action     string
-	Ports      pgtype.Range[pgtype.Int4]
+	RecipeID     string
+	Entry        int32
+	TargetKind   string
+	TargetID     string
+	Action       string
+	Ports        pgtype.Range[pgtype.Int4]
+	ServiceRange sql.NullString
 }
 
 type RecipeVaultWrap struct {
@@ -4405,6 +4407,7 @@ type WorkspacePolicyRule struct {
 	ServiceKind    sql.NullString
 	ServiceTarget  sql.NullString
 	ServicePort    sql.NullInt32
+	ServiceRange   sql.NullString
 }
 
 type WorkspacePolicyTag struct {

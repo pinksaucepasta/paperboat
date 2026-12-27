@@ -150,7 +150,7 @@ func (r *rewriter) incomplete(e hujson.Value) bool {
 
 // Internalize turns names into stable IDs for storage: machine:<name> → machine:#<id>,
 // user:<email> → user:#<account>, tunnel:<name> → tunnel:#<id>, service:<machine>/<name> →
-// service:#<id> and service:<machine>/* → service:#<machine id>/*. Names that do not resolve are left as they are
+// service:#<id> (an IP or range after it stays) and service:<machine>/* → service:#<machine id>/*. Names that do not resolve are left as they are
 // (Validate reports them). Stored files survive renames and alias collisions unchanged.
 func Internalize(src []byte, inv Inventory) ([]byte, error) {
 	x := newIndex(inv)
@@ -174,6 +174,9 @@ func Internalize(src []byte, inv Inventory) ([]byte, error) {
 					return "service:#" + m.ID + "/*", true
 				}
 			} else if t, ok := x.target(s); ok {
+				if t.Range != "" {
+					return "service:#" + t.ID + "/" + t.Range, true
+				}
 				return "service:#" + t.ID, true
 			}
 		}
@@ -207,8 +210,9 @@ func Externalize(src []byte, inv Inventory) ([]byte, error) {
 				m, ok := x.byMachineID[machine]
 				return "service:" + x.machineName(m) + "/*", ok
 			}
+			id, within, _ := strings.Cut(id, "/")
 			svc, ok := x.serviceIDs[id]
-			return x.targetLabel(Target{Kind: "service", ID: id}), ok && (deny || !svc.Gone)
+			return x.targetLabel(Target{Kind: "service", ID: id, Range: within}), ok && (deny || !svc.Gone)
 		}
 		return s, true
 	})
@@ -235,6 +239,7 @@ func LosesDeny(src []byte, inv Inventory) bool {
 	x, lost := newIndex(inv), false
 	_, _, _ = RewriteFunc(src, func(s string, deny bool) (string, bool) {
 		if id, ok := strings.CutPrefix(s, "service:#"); ok && deny && !strings.HasSuffix(id, "/*") {
+			id, _, _ = strings.Cut(id, "/")
 			_, known := x.serviceIDs[id]
 			lost = lost || !known
 		}

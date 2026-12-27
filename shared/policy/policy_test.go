@@ -28,7 +28,7 @@ func team() Inventory {
 		// bo published a LAN host through db1, cy a LAN range through web1, ana a name for a port of runner.
 		Services: []Service{
 			{ID: "sv-nas", Name: "nas", MachineID: "m-db1", Kind: "host", Publisher: "bo"},
-			{ID: "sv-lan", Name: "lan", MachineID: "m-web1", Kind: "subnet", Publisher: "cy"},
+			{ID: "sv-lan", Name: "lan", MachineID: "m-web1", Kind: "subnet", Target: "10.1.0.0/24", Publisher: "cy"},
 			{ID: "sv-app", Name: "app", MachineID: "m-runner", Kind: "port", Publisher: "ana"},
 		},
 	}

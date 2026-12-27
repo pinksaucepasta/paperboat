@@ -369,12 +369,73 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	if reach(3001) {
 		t.Fatal("moving a denied service to another port opened the port")
 	}
+	networkAddressGrants(t, exec, team, member, stranger, publish("flat", "subnet", "192.168.31.0/24", ""), publish("cam2", "host", "192.168.31.50", "127.100.128.16"),
+		func(actor, service, address string) (Target, error) {
+			return grant(actor, "machine_lan_service", service, address)
+		},
+		func(target Target) (Current, error) {
+			return resolver.MachineServiceCurrent(ctx, Request{AccountID: target.UserID, UserID: target.UserID, CLIClientSessionID: target.UserID, ResourceKind: target.ResourceKind, ResourceID: machine, RouteID: target.RouteID, Protocol: "tcp"}, target.AccessSessionID, target)
+		})
 	exec(`UPDATE paperboat.user_machines SET exit_node_offered=false WHERE id=$1`, machine)
 	if !revoked(memberExit.AccessSessionID) {
 		t.Fatal("ending the offer kept the exit session active")
 	}
 	if err := current(memberExit); !errors.Is(err, ErrDenied) {
 		t.Fatalf("exit stayed current after the offer ended: %v", err)
+	}
+}
+
+// networkAddressGrants checks rules on an IP and on a range of a published subnet where grants are made and renewed.
+func networkAddressGrants(t *testing.T, exec func(string, ...any), team, member, other, network, device string,
+	grant func(actor, service, address string) (Target, error), current func(Target) (Current, error)) {
+	t.Helper()
+	exec(`DELETE FROM paperboat.workspace_policy_rules WHERE subject_id=ANY($1::text[])`, []string{member, other})
+	rule := func(deny bool, account, within string, from, to int) {
+		t.Helper()
+		exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target,service_range)
+		 SELECT p.id,0,$2,'account',$3,'service',n.id,'private_access',int4range($5,$6,'[]'),n.machine_id,n.kind,n.target,nullif($7,'') FROM paperboat.workspace_policies p, paperboat.machine_port_names n WHERE p.team_id=$1 AND n.id=$4`,
+			team, deny, account, network, from, to, within)
+	}
+	check := func(when, actor, service string, want map[string]error) {
+		t.Helper()
+		for address, reason := range want {
+			if _, err := grant(actor, service, address); !errors.Is(err, reason) {
+				t.Errorf("%s, %s: %v, want %v", when, address, err, reason)
+			}
+		}
+	}
+	rule(false, member, "192.168.31.50", 22, 22)
+	rule(false, member, "192.168.31.16/28", 80, 80)
+	check("some addresses allowed", member, network, map[string]error{"192.168.31.50:22": nil, "192.168.31.50:80": ErrPortNotAllowed, "192.168.31.51:22": ErrDenied,
+		"192.168.31.17:80": nil, "192.168.31.31:80": nil, "192.168.31.32:80": ErrDenied, "192.168.31.17:22": ErrPortNotAllowed})
+	check("an address opens no device of its own", member, device, map[string]error{"192.168.31.50:22": ErrDenied})
+	one, err := grant(member, network, "192.168.31.50:22")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := current(one); err != nil {
+		t.Fatalf("current: %v", err)
+	}
+	beside := one
+	beside.TargetAddress = "192.168.31.51:22"
+	if _, err := current(beside); !errors.Is(err, ErrDenied) {
+		t.Fatalf("the session of one address holds for the next: %v", err)
+	}
+	rule(true, member, "192.168.31.48/28", 1, 65535)
+	if _, err := current(one); !errors.Is(err, ErrDenied) {
+		t.Fatalf("a deny kept the running connection: %v", err)
+	}
+	check("the range around it denied", member, network, map[string]error{"192.168.31.50:22": ErrDeniedByRule, "192.168.31.17:80": nil})
+
+	rule(false, other, "", 1, 65535)
+	rule(true, other, "192.168.31.50", 22, 22)
+	check("the network without one address", other, network, map[string]error{"192.168.31.50:22": ErrDeniedByRule, "192.168.31.50:80": nil, "192.168.31.51:22": nil})
+	neighbour, err := grant(other, network, "192.168.31.51:22")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer, err := current(neighbour); err != nil || !slices.Equal(answer.Denied, []string{"192.168.31.50"}) {
+		t.Fatalf("the machine is told %v, %v", answer.Denied, err)
 	}
 }
 

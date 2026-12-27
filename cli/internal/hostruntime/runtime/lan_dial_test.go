@@ -295,6 +295,44 @@ func TestAuthorizeNativePrivateReturnsTheService(t *testing.T) {
 	}
 }
 
+// A rule that denies an IP or a range of a published subnet is about the address dialed now: a followed device that moves
+// onto it is closed, off it open again, and a running flow ends when the rule comes.
+func TestLANDialRefusesDeniedAddressesOfASubnet(t *testing.T) {
+	var dialed []string
+	answer := &lanAuthorityAnswer{kind: "subnet", target: "192.168.1.0/24", denied: []string{"192.168.1.50", "192.168.1.64/28"}}
+	d := lanTestDialer(answer, map[string][]string{"cam.example.test": {"192.168.1.50"}}, &dialed)
+	device := netip.MustParseAddr("192.168.1.20")
+	d.follows = func(ip netip.Addr) bool { return ip == device }
+	d.movedFrom = func(_ context.Context, ip netip.Addr) bool { return ip != device }
+	at := func(ip string) nativeprivate.Binding {
+		device = netip.MustParseAddr(ip)
+		return lanDialBinding(nativeprivate.KindLANService, ip+":22")
+	}
+	for _, step := range []struct {
+		ip   string
+		want bool
+	}{{"192.168.1.20", true}, {"192.168.1.50", false}, {"192.168.1.70", false}, {"192.168.1.51", true}, {"192.168.1.80", true}} {
+		dialed = nil
+		err := admitAndDial(d, at(step.ip))
+		if step.want && (err != nil || len(dialed) != 1 || dialed[0] != step.ip+":22") || !step.want && (!errors.Is(err, server.ErrPrivateTargetDenied) || len(dialed) != 0) {
+			t.Errorf("the device at %s: %v, dialed %v, want open %v", step.ip, err, dialed, step.want)
+		}
+	}
+	running := at("192.168.1.51")
+	if err := d.validate(t.Context(), running); err != nil {
+		t.Fatalf("renewal: %v", err)
+	}
+	answer.denied = []string{"192.168.1.51"}
+	if err := d.validate(t.Context(), running); !errors.Is(err, admission.ErrRevoked) {
+		t.Fatalf("a deny added later kept the flow: %v", err)
+	}
+	// A Device published by name, whose name leads to a denied address of the network.
+	answer.kind, answer.target, answer.denied, dialed = "host", "cam.example.test", []string{"192.168.1.48/28"}, nil
+	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindLANService, "cam.example.test:22")); !errors.Is(err, server.ErrPrivateTargetDenied) || len(dialed) != 0 {
+		t.Fatalf("a name of a denied address: %v, dialed %v", err, dialed)
+	}
+}
+
 // A host an access rule denies stays closed when a name or a wider route leads to it, and a rule added later ends the flow.
 func TestLANDialRefusesDeniedTargets(t *testing.T) {
 	var dialed []string

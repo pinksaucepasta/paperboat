@@ -66,31 +66,39 @@ func (c Compiled) owns(account string, t Target, action string) bool {
 // matching returns the grants in gs that answer (account, t, action): the target's own, and
 // for a tunnel also the grant on the machine it runs on.
 func (c Compiled) matching(gs []Grant, account string, t Target, action string) []Grant {
-	var out []Grant
-	if g, ok := findGrant(gs, account, t, action); ok {
-		out = append(out, g)
-	}
+	out := covering(gs, account, t, action)
 	if t.Kind == "tunnel" {
 		if r, ok := c.x.resourceIDs[t.ID]; ok {
-			if g, ok := findGrant(gs, account, Target{Kind: "machine", ID: r.MachineID}, action); ok {
-				out = append(out, g)
-			}
+			out = append(out, covering(gs, account, Target{Kind: "machine", ID: r.MachineID}, action)...)
+		}
+	}
+	return out
+}
+
+// parts are t itself and the addresses inside it that gs name: who reaches some addresses of a network reaches a part of it.
+func parts(gs []Grant, account string, t Target, action string) []Target {
+	out := []Target{t}
+	for _, g := range findGrants(gs, account, t, action) {
+		if r := g.Target.Range; r != "" && r != t.Range && (t.Range == "" || rangeHolds(t.Range, r)) {
+			out = append(out, g.Target)
 		}
 	}
 	return out
 }
 
 // sameTargetDenies are the denies that close a target under its other names: a deny on a service naming a port closes the
-// port of the machine, one on the machine closes the services that name it, and one on a host or subnet closes every
-// service for the same target or a host in the range.
+// port of the machine, one on the machine closes the services that name it, and one on a host or subnet, or on addresses of
+// a subnet, closes every service for the same target or a host in the range.
 func (c Compiled) sameTargetDenies(account string, t Target, port int) (out []Grant) {
 	machine := t.ID
 	if t.Kind == "service" {
 		s, ok := c.x.serviceIDs[t.ID]
 		if ok && s.Kind != "port" {
 			for _, o := range c.x.byMachineSvc[s.MachineID] {
-				if o.ID != s.ID && o.closes(s) {
-					out = append(out, c.matching(c.Denies, account, Target{Kind: "service", ID: o.ID}, ActionPrivateAccess)...)
+				for _, g := range findGrants(c.Denies, account, Target{Kind: "service", ID: o.ID}, ActionPrivateAccess) {
+					if (o.ID != s.ID || g.Target.Range != "") && o.within(g.Target.Range).closes(s.within(t.Range)) {
+						out = append(out, g)
+					}
 				}
 			}
 			return out
@@ -145,7 +153,34 @@ func portsContain(ps []PortRange, port int) bool {
 // private_access; 0 asks whether any port is allowed. Guardrails outside the policy (suspension,
 // membership state, entitlement) are the server's.
 // A service a shared machine's own personal policy turns off (Machine.Off) is off in a team too.
+// A network, or a range of one, is allowed when any address in it is, as port 0 is with any port.
 func (c Compiled) Decide(account string, t Target, action string, port int) Decision {
+	return c.decideIn(nil, "", account, t, action, port)
+}
+
+// decideIn is Decide within a token's scope or a recipe's reach, whose refusals say outside; "" is no scope.
+func (c Compiled) decideIn(scope []Grant, outside, account string, t Target, action string, port int) Decision {
+	var first Decision
+	for i, part := range append(parts(c.Allows, account, t, action), parts(scope, "", t, action)[1:]...) {
+		d := c.decide(account, part, action, port)
+		if d.Allowed && outside != "" {
+			in := c.matching(scope, "", part, action)
+			if len(in) == 0 || (action == ActionPrivateAccess && port != 0 && !portsContain(ports(in), port)) {
+				d = Decision{Reason: outside}
+			}
+		}
+		if d.Allowed {
+			return d
+		}
+		if i == 0 {
+			first = d
+		}
+	}
+	return first
+}
+
+// decide is Decide for the whole of t.
+func (c Compiled) decide(account string, t Target, action string, port int) Decision {
 	if _, ok := c.x.byAccount[account]; !ok {
 		return Decision{Reason: "unknown_subject"}
 	}
@@ -200,30 +235,17 @@ func (c Compiled) Decide(account string, t Target, action string, port int) Deci
 // DecideToken answers for a request made with an API token: the token acts as its creator,
 // and a scoped token (one in Inventory.Tokens) also needs its scope to cover the request.
 func (c Compiled) DecideToken(token, creator string, t Target, action string, port int) Decision {
-	d := c.Decide(creator, t, action, port)
 	scope, scoped := c.Scopes[token]
-	if !d.Allowed || !scoped {
-		return d
+	if !scoped {
+		return c.Decide(creator, t, action, port)
 	}
-	in := c.matching(scope, "", t, action)
-	if len(in) == 0 || (action == ActionPrivateAccess && port != 0 && !portsContain(ports(in), port)) {
-		return Decision{Reason: "outside_token_scope"}
-	}
-	return d
+	return c.decideIn(scope, "outside_token_scope", creator, t, action, port)
 }
 
 // DecideRecipe answers for a request of a recipe machine: it acts as the recipe's creator, and
 // the recipe's reach (Inventory.Recipes) must also cover the request.
 func (c Compiled) DecideRecipe(recipe, creator string, t Target, action string, port int) Decision {
-	d := c.Decide(creator, t, action, port)
-	if !d.Allowed {
-		return d
-	}
-	in := c.matching(c.Reach[recipe], "", t, action)
-	if len(in) == 0 || (action == ActionPrivateAccess && port != 0 && !portsContain(ports(in), port)) {
-		return Decision{Reason: "outside_recipe_reach"}
-	}
-	return d
+	return c.decideIn(c.Reach[recipe], "outside_recipe_reach", creator, t, action, port)
 }
 
 func rulePaths(gs []Grant) []string {

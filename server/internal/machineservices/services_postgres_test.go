@@ -8,6 +8,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -905,4 +906,74 @@ func TestConcurrentPublishesTakeDifferentAddressesOnPostgres(t *testing.T) {
 	if e != nil || service.Address != "127.100.128.2" {
 		t.Fatalf("concurrent publish got %q (%v), want the next address", service.Address, e)
 	}
+}
+
+// Who may reach some addresses of a subnet sees the subnet with the devices there, whichever they are now, and is told
+// nothing of the others.
+func TestASubnetListsOnlyReachedAddressesOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, f.team)
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true) ON CONFLICT DO NOTHING`, f.team, f.machine, f.owner)
+	lab, e := f.publish(f.owner, f.teamScope, wire.ServicePublish{Kind: wire.KindSubnet, Name: "lab", Target: "10.0.0.0/24", MachineID: f.machine})
+	if e != nil {
+		t.Fatal(e)
+	}
+	f.exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, f.team)
+	rule := func(deny bool, within string) {
+		t.Helper()
+		f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target,service_range)
+ SELECT p.id,0,$2,'account',$3,'service',n.id,'private_access',int4range(1,65536),n.machine_id,n.kind,n.target,nullif($5,'') FROM paperboat.workspace_policies p, paperboat.machine_port_names n WHERE p.team_id=$1 AND n.id=$4`, f.team, deny, f.member, lab.ID, within)
+	}
+	sees := func(when string, devices string, pairs ...string) {
+		t.Helper()
+		var items []wire.Neighbor
+		for i := 0; i < len(pairs); i += 2 {
+			items = append(items, wire.Neighbor{IP: pairs[i], MAC: pairs[i+1], Names: []string{}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: time.Now().UTC()})
+		}
+		if len(items) > 0 {
+			if _, e := f.s.RecordSighting(f.ctx, f.machine, wire.Sighting{Items: items, Follow: true}); e != nil {
+				t.Fatal(e)
+			}
+		}
+		page, e := f.s.SubnetHosts(f.ctx, f.member, f.teamScope, lab.ID, "", 50, 0)
+		if e != nil || page.Total != len(page.Items) {
+			t.Fatalf("%s: %+v %v", when, page, e)
+		}
+		var listed, snapshot []string
+		for _, h := range page.Items {
+			listed = append(listed, h.IP)
+		}
+		item, _ := f.item(f.member)
+		if len(item.LANServices) != 1 {
+			t.Fatalf("%s: the subnet is not shown: %+v", when, item)
+		}
+		for _, h := range item.LANServices[0].Hosts {
+			snapshot = append(snapshot, h.IP)
+		}
+		services, e := f.s.ListServices(f.ctx, f.member, f.teamScope, machineservices.ServiceQuery{Limit: 50})
+		if e != nil || len(services.Items) != 1 || services.Items[0].HostCount != len(listed) {
+			t.Errorf("%s: %+v %v, want %d devices", when, services.Items, e, len(listed))
+		}
+		if got := strings.Join(listed, " "); got != devices || strings.Join(snapshot, " ") != devices {
+			t.Errorf("%s: listed %v, in the snapshot %v, want %s", when, listed, snapshot, devices)
+		}
+	}
+	const cam, nas = "3c:5a:b4:00:00:01", "3c:5a:b4:00:00:02"
+	rule(false, "10.0.0.5")
+	sees("one address allowed", "10.0.0.5", "10.0.0.5", cam, "10.0.0.6", nas)
+	if got, e := f.s.AddSubnetHost(f.ctx, f.member, f.teamScope, lab.ID, "10.0.0.6"); !errors.Is(e, machineservices.ErrDenied) || got != (wire.SubnetHost{}) {
+		t.Errorf("another address was told: %+v %v", got, e)
+	}
+	if _, e := f.s.AddSubnetHost(f.ctx, f.member, f.teamScope, lab.ID, "10.0.0.5"); e != nil {
+		t.Errorf("the allowed address: %v", e)
+	}
+	if page, e := f.s.SubnetHosts(f.ctx, f.owner, f.teamScope, lab.ID, "", 50, 0); e != nil || page.Total != 2 {
+		t.Errorf("who manages the machine sees all: %+v %v", page, e)
+	}
+	f.exec(`DELETE FROM paperboat.workspace_policy_rules WHERE subject_id=$1`, f.member)
+	rule(false, "")
+	rule(true, "10.0.0.8/30")
+	sees("a range denied", "10.0.0.5 10.0.0.6")
+	sees("a device moved into it", "10.0.0.6", "10.0.0.9", cam, "10.0.0.6", nas)
+	sees("and out again", "10.0.0.6 10.0.0.20", "10.0.0.20", cam, "10.0.0.6", nas)
 }

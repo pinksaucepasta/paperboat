@@ -287,7 +287,7 @@ func TeamPrivateAccessOffTx(ctx context.Context, tx *sql.Tx, actor, machine stri
 }
 
 // ssoDueSQL: would a team whose SSO sign-in the actor $1 lacks let them reach machine $2 otherwise: on port $3, at its
-// published service $4 on that port, or (port 0) as an exit node.
+// published service $4 on that port (at $5 when it is a subnet), or (port 0) as an exit node.
 const ssoDueSQL = `SELECT EXISTS(SELECT 1 FROM paperboat.team_members member JOIN paperboat.teams t ON t.team_id=member.team_id AND t.deleted_at IS NULL
  JOIN paperboat.team_resource_bindings b ON b.team_id=t.team_id AND b.active LEFT JOIN paperboat.workspace_policies w ON w.team_id=t.team_id
  WHERE member.account_id=$1 AND member.active AND NOT paperboat.team_member_sso_ok(t.team_id,$1) AND paperboat.team_paid_entitled(t.team_id)
@@ -296,13 +296,13 @@ const ssoDueSQL = `SELECT EXISTS(SELECT 1 FROM paperboat.team_members member JOI
  -- a way in through another team was refused for another reason (more than one team): the sign-in does not help
  AND NOT EXISTS(SELECT 1 FROM paperboat.machine_service_authorities($1,$2,$3::int) WHERE $4='')
  AND NOT EXISTS(SELECT 1 FROM paperboat.machine_exit_authorities($1,$2) WHERE $3::int=0)
- AND NOT EXISTS(SELECT 1 FROM paperboat.machine_lan_service_authorities($1,$2,$4,$3::int) WHERE $4<>'')
+ AND NOT EXISTS(SELECT 1 FROM paperboat.machine_lan_service_authorities($1,$2,$4,$3::int,nullif($5::text,'')) WHERE $4<>'')
  AND (b.resource_kind='machine' AND b.resource_id=$2 AND CASE WHEN $3::int=0
    THEN (SELECT m.exit_node_offered FROM paperboat.user_machines m WHERE m.id=$2) AND NOT isempty(paperboat.workspace_policy_rule_ports($1,t.team_id,$2,'exit_node'))
    ELSE $4='' AND w.allow_private_access AND paperboat.workspace_policy_rule_ports($1,t.team_id,$2,'private_access') @> $3::int
     OR EXISTS(SELECT 1 FROM paperboat.machine_port_names n WHERE n.machine_id=$2 AND (n.id=$4 OR $4='' AND n.kind='port' AND n.port=$3::int)
-     AND NOT paperboat.service_policy_ports($1,w.id,member.role,n.id,$2,true) @> $3::int
-     AND (n.kind<>'port' AND n.created_by=$1 OR w.allow_private_access AND paperboat.service_policy_ports($1,w.id,member.role,n.id,$2,false) @> $3::int)) END
+     AND NOT paperboat.service_policy_ports($1,w.id,member.role,n.id,$2,true,nullif($5,'')) @> $3::int
+     AND (n.kind<>'port' AND n.created_by=$1 OR w.allow_private_access AND paperboat.service_policy_ports($1,w.id,member.role,n.id,$2,false,nullif($5,'')) @> $3::int)) END
   OR $4='' AND EXISTS(SELECT 1 FROM (
     SELECT 'tunnel' AS kind,x.id,x.access_mode,x.owner_team_id FROM paperboat.tunnels x JOIN paperboat.tunnel_routes r ON r.tunnel_id=x.id
      WHERE x.created_by_host_id=$2 AND x.account_id=b.owner_account AND x.desired_state='active' AND x.deleted_at IS NULL AND (x.expires_at IS NULL OR x.expires_at>now())
@@ -326,9 +326,10 @@ func ssoDue(row interface{ Scan(...any) error }, refusal error) error {
 	return refusal
 }
 
-// SSODueTx is why a grant for port of machine, for its published service, or for its exit node (port 0) is refused.
-func SSODueTx(ctx context.Context, tx *sql.Tx, actor, machine, service string, port int, refusal error) error {
-	return ssoDue(tx.QueryRowContext(ctx, ssoDueSQL, actor, machine, port, service), refusal)
+// SSODueTx is why a grant for port of machine, for its published service (at lanAddress in a subnet), or for its exit node
+// (port 0) is refused.
+func SSODueTx(ctx context.Context, tx *sql.Tx, actor, machine, service, lanAddress string, port int, refusal error) error {
+	return ssoDue(tx.QueryRowContext(ctx, ssoDueSQL, actor, machine, port, service, lanAddress), refusal)
 }
 
 func (s *Service) GetPolicy(ctx context.Context, actor, machine string) (wire.Policy, error) {
@@ -847,7 +848,8 @@ func announcedPorts(i wire.Item) []int {
 	return ports
 }
 
-// tokenCoversTx narrows what the creator reaches to what a scoped API token's scope covers: ports and services.
+// tokenCoversTx narrows what the creator reaches to what a scoped API token's scope covers: ports, services and the hosts
+// of a subnet.
 func tokenCoversTx(ctx context.Context, tx *sql.Tx, token string, candidates []wire.Item, granted map[machinePort]bool, automatic []bool, lan map[string][]wire.LANService) (map[machinePort]bool, map[string][]wire.LANService, error) {
 	covered, services := map[machinePort]bool{}, map[string][]wire.LANService{}
 	for index, i := range candidates {
@@ -866,6 +868,20 @@ func tokenCoversTx(ctx context.Context, tx *sql.Tx, token string, candidates []w
 			var yes bool
 			if e := tx.QueryRowContext(ctx, `SELECT paperboat.api_token_scope_allows_service($1,$2,NULL)`, token, l.ID).Scan(&yes); e != nil {
 				return nil, nil, e
+			}
+			if yes && len(l.Hosts) > 0 {
+				ips, covered := make([]string, len(l.Hosts)), []string{}
+				for n, h := range l.Hosts {
+					ips[n] = h.IP
+				}
+				var raw []byte
+				if e := tx.QueryRowContext(ctx, `SELECT coalesce(json_agg(ip),'[]') FROM unnest($3::text[]) ip WHERE paperboat.api_token_scope_allows_service($1,$2,NULL,ip)`, token, l.ID, ips).Scan(&raw); e != nil {
+					return nil, nil, e
+				}
+				if e := json.Unmarshal(raw, &covered); e != nil {
+					return nil, nil, e
+				}
+				l.Hosts = slices.DeleteFunc(l.Hosts, func(h wire.SubnetHost) bool { return !slices.Contains(covered, h.IP) })
 			}
 			if yes {
 				services[i.MachineID] = append(services[i.MachineID], l)

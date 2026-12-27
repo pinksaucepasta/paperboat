@@ -60,6 +60,7 @@ func Changes(before, after Compiled) []Change {
 			i, j = i+1, j+1
 		}
 	}
+	out = append(out, addressChanges(before, after, slices.Concat(b, a))...)
 	for _, m := range after.x.inv.Machines {
 		t := Target{Kind: "machine", ID: m.ID}
 		for _, action := range MachineCapabilities {
@@ -84,6 +85,51 @@ func Changes(before, after Compiled) []Change {
 	return out
 }
 
+// addressChanges are the ports gained and lost at addresses of a network that a deny names, without those in listed.
+func addressChanges(before, after Compiled, listed []Grant) (out []Change) {
+	denies := slices.Concat(before.Denies, after.Denies)
+	slices.SortFunc(denies, func(a, b Grant) int {
+		if grantLess(a, b) {
+			return -1
+		}
+		if grantLess(b, a) {
+			return 1
+		}
+		return 0
+	})
+	same := func(a, b Grant) bool { return a.Account == b.Account && a.Target == b.Target }
+	for _, g := range slices.CompactFunc(denies, same) {
+		if g.Target.Range == "" || slices.ContainsFunc(listed, func(l Grant) bool { return same(l, g) }) {
+			continue
+		}
+		b, a := before.openPorts(g.Account, g.Target), after.openPorts(g.Account, g.Target)
+		if b == a {
+			continue
+		}
+		access := Access{Subject: after.x.userLabel(g.Account), Target: after.x.targetLabel(g.Target), Action: g.Action, Reason: "rule"}
+		if after.owns(g.Account, g.Target, g.Action) {
+			access.Reason = "owner"
+		}
+		for _, c := range []Change{{Change: "lost", Access: access}, {Change: "gained", Access: access}} {
+			if c.Ports = map[string]string{"lost": b, "gained": a}[c.Change]; c.Ports != "" {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}
+
+// openPorts labels the ports account reaches at the addresses of t.
+func (c Compiled) openPorts(account string, t Target) string {
+	var open []PortRange
+	if c.owns(account, t, ActionPrivateAccess) {
+		open = allPorts
+	} else if c.AllowPrivateAccess {
+		open = ports(c.matching(c.Allows, account, t, ActionPrivateAccess))
+	}
+	return portsLabel(subtractPorts(open, ports(c.matching(c.Denies, account, t, ActionPrivateAccess))))
+}
+
 // ownerPorts labels the ports the owner keeps for private access on their machine: every port minus their denies.
 func (c Compiled) ownerPorts(owner string, t Target) string {
 	return portsLabel(subtractPorts(allPorts, ports(c.matching(c.Denies, owner, t, ActionPrivateAccess))))
@@ -100,19 +146,21 @@ func (c Compiled) unowned(gs []Grant) []Grant {
 	return out
 }
 
-// WhoCan lists every member allowed action on t, with the reason.
+// WhoCan lists every member allowed action on t, or on some addresses of it, with the reason.
 func (c Compiled) WhoCan(t Target, action string) []Access {
 	var out []Access
 	for _, m := range c.x.inv.Members {
-		d := c.Decide(m.AccountID, t, action, 0)
-		if !d.Allowed {
-			continue
+		for _, t := range parts(c.Grants, m.AccountID, t, action) {
+			d := c.decide(m.AccountID, t, action, 0)
+			if !d.Allowed {
+				continue
+			}
+			a := Access{Subject: c.x.userLabel(m.AccountID), Target: c.x.targetLabel(t), Action: action, Reason: d.Reason, Rules: d.Rules}
+			if action == ActionPrivateAccess && d.Reason == "rule" {
+				a.Ports = portsLabel(subtractPorts(ports(c.matching(c.Allows, m.AccountID, t, action)), ports(c.matching(c.Denies, m.AccountID, t, action))))
+			}
+			out = append(out, a)
 		}
-		a := Access{Subject: c.x.userLabel(m.AccountID), Target: c.x.targetLabel(t), Action: action, Reason: d.Reason, Rules: d.Rules}
-		if action == ActionPrivateAccess && d.Reason == "rule" {
-			a.Ports = portsLabel(subtractPorts(ports(c.matching(c.Allows, m.AccountID, t, action)), ports(c.matching(c.Denies, m.AccountID, t, action))))
-		}
-		out = append(out, a)
 	}
 	return out
 }
