@@ -146,8 +146,8 @@ func TestOwnRegionAddressesOnPostgres(t *testing.T) {
 	p.must(`UPDATE paperboat.tunnel_domains SET hostname=$2 WHERE hostname=$1`, "www."+first, label+"."+first)
 	want("a website has the name under the first domain", label+"."+later)
 	// Nor is a record for it asked for, which would send that web name to one region's edges only.
-	domains, err := workspacedomain.New(p.database, workspacedomain.Config{ChallengeZone: "challenges.example.test", RoutingBase: "example.test"}).
-		List(workspace.WithContext(t.Context(), workspace.Scope{ID: p.team, TeamID: p.team}), p.a)
+	domains, _, err := workspacedomain.New(p.database, workspacedomain.Config{ChallengeZone: "challenges.example.test", RoutingBase: "example.test"}).
+		List(workspace.WithContext(t.Context(), workspace.Scope{ID: p.team, TeamID: p.team}), p.a, 200, 0)
 	if err != nil || len(domains) != 2 {
 		t.Fatalf("domains = %+v, %v", domains, err)
 	}

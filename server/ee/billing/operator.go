@@ -127,14 +127,14 @@ func (s *OperatorService) ListProducts(ctx context.Context, actorID, after strin
 			p.PriceVerified = amount.Valid && currency.Valid && interval.Valid
 			p.Currency = currency.String
 			p.Interval = interval.String
-			out.Products = append(out.Products, p)
+			out.Items = append(out.Items, p)
 		}
 		if err = rows.Err(); err != nil {
 			return err
 		}
-		if len(out.Products) > limit {
-			out.Next = out.Products[limit-1].Code
-			out.Products = out.Products[:limit]
+		if len(out.Items) > limit {
+			out.NextCursor = cursors.Cursor(out.Items[limit-1].Code)
+			out.Items = out.Items[:limit]
 		}
 		return nil
 	})

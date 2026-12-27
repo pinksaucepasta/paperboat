@@ -446,7 +446,7 @@ func TestEachAccountCallsTheNodeWhatItLikes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cursor, err := base64.RawURLEncoding.DecodeString(newest.Pagination.NextCursor)
+		cursor, err := base64.RawURLEncoding.DecodeString(newest.NextCursor)
 		if err != nil || len(cursor) == 0 {
 			t.Fatalf("cursor %q: %v", cursor, err)
 		}

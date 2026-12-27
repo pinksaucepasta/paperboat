@@ -122,7 +122,7 @@ func TestScopedInstallationInventoryPaginationOnPostgres(t *testing.T) {
 				}
 				walked[i.InstallationID] = true
 			}
-			if cursor = page.Pagination.NextCursor; cursor == "" {
+			if cursor = page.NextCursor; cursor == "" {
 				break
 			}
 		}

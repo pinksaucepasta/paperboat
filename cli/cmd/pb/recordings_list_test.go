@@ -83,7 +83,12 @@ func TestRecordingsListReadsBoundedPages(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 			}
-			var envelope struct{ Data recording.List }
+			var envelope struct {
+				Data struct {
+					Recordings []recording.Recording `json:"recordings"`
+					Total      int64                 `json:"total"`
+				}
+			}
 			if err := json.Unmarshal([]byte(out), &envelope); err != nil {
 				t.Fatal(err)
 			}

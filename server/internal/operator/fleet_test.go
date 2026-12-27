@@ -221,7 +221,7 @@ func TestFleetVersionsRolloutsAndOfflineOnPostgres(t *testing.T) {
 		if failed, err = s.readMachines(ctx, tx, "q="+suffix+"&update=failed", "", 50); err != nil {
 			return err
 		}
-		if failed.Total < 1 || failed.Machines[0].UpdateState == "" {
+		if failed.Count() < 1 || failed.Items[0].UpdateState == "" {
 			t.Errorf("machines whose update failed = %+v", failed)
 		}
 		return nil

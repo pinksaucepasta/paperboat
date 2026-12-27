@@ -39,7 +39,7 @@ func (d *Dispatcher) machineChannel(ctx context.Context, authorization Authoriza
 		machinechannel.ActionInboxSend:   inboxReadCapability,
 	}[request.Action]
 	listsInbox := request.Action == machinechannel.ActionInboxList && request.FileID == ""
-	if !ok || !listsInbox && !inbox.ValidFileID(request.FileID) || request.Offset < 0 || request.Offset > inbox.ScanLimit {
+	if !ok || !listsInbox && !inbox.ValidFileID(request.FileID) || request.Offset < 0 || listsInbox && request.Offset > inbox.ScanLimit {
 		return failure("invalid_request")
 	}
 	if !authorization.BrowserInbox {

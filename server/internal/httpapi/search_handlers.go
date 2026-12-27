@@ -132,7 +132,7 @@ func searchSources(opts Options) []searchSource {
 		return out, err
 	})
 	add(opts.Recipes != nil, "recipe", func(ctx context.Context, s searchQuery) ([]searchItem, error) {
-		list, err := opts.Recipes.List(workspace.WithInventoryFilters(ctx, workspace.InventoryFilters{Q: s.q}), s.account, s.ws)
+		list, _, err := opts.Recipes.List(workspace.WithInventoryFilters(ctx, workspace.InventoryFilters{Q: s.q}), s.account, s.ws, s.limit+1, 0)
 		out := []searchItem{}
 		for _, v := range list {
 			out = append(out, searchItem{ID: v.ID, Name: v.Name})
