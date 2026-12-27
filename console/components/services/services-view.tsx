@@ -186,7 +186,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
         },
         {
           header: "Type",
-          className: "hidden w-24 lg:table-cell",
+          className: "hidden w-32 lg:table-cell",
           bar: "w-16",
           cell: (row) => <TypeName type={row.exit ? "exit" : row.service.kind} />,
         },
