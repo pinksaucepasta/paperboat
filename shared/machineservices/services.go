@@ -128,6 +128,11 @@ type SubnetHost struct {
 	// Name is a hint from the last scan ("" if none), for display only.
 	Name          string `json:"name,omitempty"`
 	PortsChecking bool   `json:"ports_checking"`
+	// LastSeen is set when the last complete scan of the network did not find the device.
+	LastSeen *time.Time `json:"last_seen,omitempty"`
+	// ServiceID is set in a subnet's host list when the device is published as a service of its own: Name and Address
+	// are that service's.
+	ServiceID string `json:"service_id,omitempty"`
 }
 
 // Neighbor is one LAN neighbour a machine found on demand (ARP/neighbour table and mDNS answers).

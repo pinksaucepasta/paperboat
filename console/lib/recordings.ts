@@ -79,19 +79,23 @@ export function recordingLoadError(error: Error | null): Error | null {
 /** What a recording holds, as the list names it: a terminal session or a `pb exec` run. */
 export const recordingKinds: Record<Recording["kind"], string> = { terminal: "Terminal", exec: "Command" }
 
+/** What the list's filter shows: one kind, or the deleted ones, which are left out otherwise. */
+export const recordingFilters = { terminal: "Terminals", exec: "Commands", deleted: "Deleted" }
+export type RecordingFilter = keyof typeof recordingFilters
+
 /** How often the recordings list refreshes: 3 s while one is actively recording, else 15 s. */
 export const recordingsPoll = (recordings: Pick<Recording, "state">[] | undefined) =>
   recordings?.some((recording) => recording.state === "recording") ? 3_000 : 15_000
 
-export const recordingsQuery = (teamId: string, machine: string | undefined, page: number, kind?: Recording["kind"]) =>
+export const recordingsQuery = (teamId: string, machine: string | undefined, page: number, filter?: RecordingFilter) =>
   queryOptions({
-    queryKey: ["recordings", teamId, machine ?? "", page, kind ?? ""],
+    queryKey: ["recordings", teamId, machine ?? "", page, filter ?? ""],
     queryFn: ({ signal }) => {
       const params = new URLSearchParams({
         limit: String(recordingPageSize),
         offset: String((page - 1) * recordingPageSize),
         ...(machine && { machine }),
-        ...(kind && { kind }),
+        ...(filter === "deleted" ? { deleted: "true" } : filter && { kind: filter }),
       })
       return api<Schemas["RecordingList"]>(`${team(teamId)}/recordings?${params}`, { signal })
     },

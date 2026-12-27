@@ -189,7 +189,7 @@ await side("Machines")
 pass("add-machine / no stray dialog after navigation", (await dlgCount()) === 0, `${await dlgCount()} visible`)
 
 // 2) Create API token form.
-const access = (name) => page.getByRole("radio", { name }).filter({ visible: true })
+const access = (name) => page.getByRole("button", { name }).filter({ visible: true })
 for (const way of ["back", "forward", "sidebar", "cancel"])
   await round(
     "api-token-form",
@@ -197,10 +197,10 @@ for (const way of ["back", "forward", "sidebar", "cancel"])
     "Access",
     way,
     async () => {
-      if ((await access(/^Custom/).count()) === 0) return false
-      await access(/^Custom/)
+      if ((await access(/^Limited$/).count()) === 0) return false
+      await access(/^Limited$/)
         .first()
-        .check()
+        .click()
       return true
     },
     async () => {
@@ -215,13 +215,13 @@ for (const way of ["back", "forward", "sidebar", "cancel"])
       )
     },
     async () => {
-      if ((await access(/^Custom/).count()) === 0) return { ok: false, detail: "the form is not shown" }
+      if ((await access(/^Limited$/).count()) === 0) return { ok: false, detail: "the form is not shown" }
       if (
-        await access(/^Custom/)
+        (await access(/^Limited$/)
           .first()
-          .isChecked()
+          .getAttribute("aria-pressed")) === "true"
       )
-        return { ok: false, detail: "the Custom choice survived" }
+        return { ok: false, detail: "the Limited choice survived" }
       if ((await page.getByRole("checkbox", { name: "Terminal", exact: true }).filter({ visible: true }).count()) > 0)
         return { ok: false, detail: "stale permissions visible" }
       return { ok: true }

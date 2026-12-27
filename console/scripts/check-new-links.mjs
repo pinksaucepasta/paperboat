@@ -727,17 +727,15 @@ for (const { name: view, ...device } of views)
       pass(`${at}: People I choose opens the one list`, (await list.count()) === 1)
       await shot("access-private")
       await list.getByRole("textbox").fill("ana@example.test")
-      await list.getByRole("textbox").press("Enter")
       const [listSaved] = await Promise.all([
         written("PUT", /\/browser-access\/policies\/tunnel\/tunnel_p1$/),
-        list.getByRole("button", { name: "Save", exact: true }).click(),
+        list.getByRole("textbox").press("Enter"),
       ])
       pass(
         `${at}: the list is saved for the tunnel`,
         listSaved.postDataJSON().allowed_emails.join() === "ana@example.test",
       )
-      // "Saving…" is the same button: wait for it too, the page has the saved list only after it.
-      await list.getByRole("button", { name: /^(Save|Saving…)$/ }).waitFor({ state: "detached" })
+      await list.getByRole("button", { name: "Remove ana@example.test" }).waitFor()
       await access.click()
       await page.getByRole("menuitemradio", { name: /^Only me/ }).click()
       const [ended] = await Promise.all([

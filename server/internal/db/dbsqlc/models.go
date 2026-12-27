@@ -2178,6 +2178,7 @@ type MachineSubnetHost struct {
 	PortsCheckRequestedAt sql.NullTime
 	Name                  string
 	LastSeen              time.Time
+	Seen                  bool
 }
 
 type MachineTopicGeneration struct {

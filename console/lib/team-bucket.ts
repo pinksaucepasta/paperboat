@@ -1,7 +1,7 @@
 "use client"
 
 import { queryOptions } from "@tanstack/react-query"
-import { api, ApiError } from "@/lib/api"
+import { api, apiAction, ApiError } from "@/lib/api"
 import type { components } from "@/lib/api-schema"
 
 // A team's or a person's own S3-compatible bucket (contract: shared/teambucket). The server stores the access key encrypted and
@@ -36,7 +36,7 @@ export const saveBucket = (team: string | undefined, input: TeamBucketInput) =>
     body: JSON.stringify(input),
   })
 
-export const removeBucket = (team?: string) => api<unknown>(path(team), { method: "DELETE" })
+export const removeBucket = (team?: string) => apiAction(path(team), { method: "DELETE" })
 
 /** Server refusals worded for what the person can do next; a refused check carries the bucket's own words. */
 export const bucketMessage = (error: unknown) =>
