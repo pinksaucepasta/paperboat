@@ -52,6 +52,12 @@ details[open] .chev{transform:rotate(90deg)}
 .status{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:12px 0 4px;padding:10px 16px;border:1px solid var(--border);border-radius:calc(var(--radius)*1.4);background:var(--card)}
 .status.bad{border-color:var(--bad)}
 .retry{flex:none;color:var(--link);font-weight:500;text-decoration:none}
+.tabs{display:flex;gap:16px;margin:16px 0;border-bottom:1px solid var(--border)}
+.tabs a{margin-bottom:-1px;padding:8px 0;border-bottom:2px solid transparent;color:var(--muted-foreground);font-weight:500;text-decoration:none}
+.tabs a[aria-current]{border-bottom-color:var(--brand);color:var(--foreground)}
+.tabs a:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.kind{margin-left:8px;color:var(--muted-foreground);font-weight:400}
+.copy{color:inherit;user-select:all}
 @media (max-width:640px){body{font-size:16px;line-height:1.5}main{padding:20px 16px 40px}h1{font-size:22px;line-height:1.75rem}.row{flex-direction:column;align-items:flex-start;gap:4px;min-height:56px;padding:12px 16px}summary.row{flex-direction:column}.lead{width:100%}.url{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;font-size:14px}summary .url{padding-left:26px}.sub{font-size:13px}.addrs{align-items:flex-start}.services .row,.services .none{padding-left:16px}.services .none{padding-top:12px;padding-bottom:12px}}`
 
 // pageFontsURL loads only the brand weights the pages use: Geist 400/500, Figtree 600, JetBrains Mono 400.
@@ -78,13 +84,16 @@ var pageTemplates = template.Must(template.New("page").Funcs(template.FuncMap{
 <title>{{.Title}} · Paperboat</title><style>{{css}}</style></head>
 <body><header><div class="bar">{{mark}}<span class="tag">Local access</span></div></header>
 <main><h1>{{.Title}}</h1>
-{{with .Reach}}<div class="status{{if not .OK}} bad{{end}}" role="status"><span class="name">{{if .OK}}{{.Text}}{{else}}Can't reach {{$.Title}} right now<span class="sub">{{.Text}}</span>{{end}}</span>{{if not .OK}}<a class="retry" href="?retry=1">Retry</a>{{end}}</div>{{end}}
-{{if .Machine}}<p>Open ports on this machine. Only your own devices can reach these addresses.</p>
-{{if .Ports}}<ul class="card"><li class="row"><span class="name">This machine<span class="sub">{{.Count}}</span></span>{{template "addrs" .Addrs}}</li>{{range .Ports}}<li class="row"><span class="name">{{.Label}}{{if .Names}}<span class="sub">{{.Names}}</span>{{end}}</span>{{template "addrs" .Addrs}}</li>{{end}}</ul>
-{{else}}<div class="empty">No open ports on {{.Title}} yet. Start a server and it appears here.</div>{{end}}
+{{with .Reach}}<div class="status{{if not .OK}} bad{{end}}" role="status"><span class="name">{{if .OK}}{{.Text}}{{else}}Can't reach {{$.Title}} right now<span class="sub">{{.Text}}</span>{{end}}</span>{{if not .OK}}<a class="retry" href="?{{if $.Tab}}tab={{$.Tab}}&{{end}}retry=1">Retry</a>{{end}}</div>{{end}}
+{{if .Machine}}<nav class="tabs" aria-label="Views"><a href="?tab=services"{{if eq .Tab "services"}} aria-current="page"{{end}}>Published services</a><a href="?tab=ports"{{if eq .Tab "ports"}} aria-current="page"{{end}}>All ports</a></nav>
+{{if eq .Tab "services"}}{{if .Services}}<ul class="card">{{range .Services}}<li class="row"><span class="name">{{.Name}}<span class="kind">{{.Kind}}</span></span>{{if .URL}}<a class="url" href="{{.URL}}" title="{{.Text}}">{{.Text}}</a>{{else if .Text}}<span class="url copy" title="{{.Text}}">{{.Text}}</span>{{end}}</li>{{end}}</ul>
+{{else}}<div class="empty">No published services.</div>{{end}}
+{{else}}{{if not .Device}}<p>Open ports on this machine. Only your own devices can reach these addresses.</p>
+{{end}}{{if .Ports}}<ul class="card">{{if not .Device}}<li class="row"><span class="name">This machine<span class="sub">{{.Count}}</span></span>{{template "addrs" .Addrs}}</li>{{end}}{{range .Ports}}<li class="row"><span class="name">{{.Label}}{{if .Names}}<span class="sub">{{.Names}}</span>{{end}}</span>{{template "addrs" .Addrs}}</li>{{end}}</ul>
+{{else}}<div class="empty">{{if .Device}}No known ports on {{.Title}}.{{else}}No open ports on {{.Title}} yet. Start a server and it appears here.{{end}}</div>{{end}}{{end}}
 {{else}}<p>Your machines, reachable by name from this device. Open one to see its running services.</p>
 {{if .Machines}}<ul class="card">{{range .Machines}}<li><details><summary class="row"><span class="lead"><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="name">{{.Label}}<span class="sub">{{.Count}}</span></span></span>{{template "addrs" .Addrs}}</summary>
-<ul class="services"><li><a class="row" href="{{.URL}}"><span class="name">All ports<span class="sub">Machine page</span></span><span class="url" title="{{.Host}}">{{.Host}}</span></a></li>{{range .Ports}}<li class="row"><span class="name">{{.Label}}{{if .Names}}<span class="sub">{{.Names}}</span>{{end}}</span>{{template "addrs" .Addrs}}</li>{{else}}<li class="none">No open ports yet.</li>{{end}}</ul></details></li>{{end}}</ul>
+<ul class="services"><li><a class="row" href="{{.URL}}?tab=ports"><span class="name">All ports<span class="sub">Machine page</span></span><span class="url" title="{{.Host}}">{{.Host}}</span></a></li>{{range .Ports}}<li class="row"><span class="name">{{.Label}}{{if .Names}}<span class="sub">{{.Names}}</span>{{end}}</span>{{template "addrs" .Addrs}}</li>{{else}}<li class="none">No open ports yet.</li>{{end}}</ul></details></li>{{end}}</ul>
 {{else}}<div class="empty">No machines are reachable from here yet. {{if .ConsoleURL}}<a href="{{.ConsoleURL}}">Open the Paperboat console</a> to add one.{{else}}Add one from the Paperboat console.{{end}}</div>{{end}}
 {{end}}</main></body></html>
 {{define "addrs"}}<span class="addrs">{{range .}}<a class="url" href="{{.URL}}" title="{{.Text}}">{{.Text}}</a>{{end}}</span>{{end}}
@@ -117,7 +126,10 @@ type pageReach struct {
 
 type pageData struct {
 	Title      string
-	Machine    bool
+	Machine    bool // a machine's or a device's page: the two tabs
+	Device     bool
+	Tab        string // "services" or "ports"
+	Services   []pageService
 	Count      string
 	Addrs      []pageAddr // the machine's own addresses, on its page
 	Reach      *pageReach // nil: the machine was not checked
@@ -126,16 +138,16 @@ type pageData struct {
 	ConsoleURL string
 }
 
-// hostURL is https://host/ for a hostname the route table already validated (DNS labels only).
-func hostURL(host string) template.URL {
-	return template.URL((&url.URL{Scheme: "https", Host: host, Path: "/"}).String())
+// nameAddr is the link to a routed name (DNS labels only, as the route table validated).
+func nameAddr(scheme, host string) pageAddr {
+	return pageAddr{host, template.URL((&url.URL{Scheme: scheme, Host: host, Path: "/"}).String())}
 }
 
 // pageAddrs are the addresses of a machine (port 0) or one of its ports: its name, and the IP address the route
 // holds, which is the platform's own (100.127.x.y on a phone, 127.100.x.y on a laptop) and never taken from the
 // request's Host, so a page lists the same links however it was opened.
-func pageAddrs(host string, route BrowserRoute, port int) []pageAddr {
-	addrs := []pageAddr{{host, hostURL(host)}}
+func pageAddrs(host string, route BrowserRoute, port int, link pageLink) []pageAddr {
+	addrs := []pageAddr{link(host)}
 	if !route.Address.IsValid() {
 		return addrs
 	}
@@ -152,7 +164,7 @@ func pageAddrs(host string, route BrowserRoute, port int) []pageAddr {
 // machinePageData lists the published ports of one machine (base = <machine>.<domain>). services are the
 // routed names under base; a named service (<name>.<base>) that routes to the same port as a numeric
 // one is shown as that port's name.
-func machinePageData(base, domain string, services []string, routes map[string]BrowserRoute) pageData {
+func machinePageData(base, domain string, services []string, routes map[string]BrowserRoute, link pageLink) pageData {
 	ports := map[int]*pagePort{}
 	names := map[int][]string{}
 	for _, host := range services {
@@ -163,14 +175,14 @@ func machinePageData(base, domain string, services []string, routes map[string]B
 			if err != nil {
 				continue
 			}
-			ports[port] = &pagePort{Label: "Port " + label, Host: host, Addrs: pageAddrs(host, route, port), port: port}
+			ports[port] = &pagePort{Label: "Port " + label, Host: host, Addrs: pageAddrs(host, route, port, link), port: port}
 			continue
 		}
 		names[route.Port] = append(names[route.Port], label)
 	}
 	data := pageData{Title: strings.TrimSuffix(base, "."+domain), Machine: true}
 	if len(services) > 0 { // every route of a machine shares its address
-		data.Addrs = pageAddrs(base, routes[services[0]], 0)
+		data.Addrs = pageAddrs(base, routes[services[0]], 0, link)
 	}
 	for port, entry := range ports {
 		if list := names[port]; len(list) > 0 {
@@ -184,27 +196,25 @@ func machinePageData(base, domain string, services []string, routes map[string]B
 	return data
 }
 
-// rename puts a machine page's links under the ending its address was opened with.
-func (d *pageData) rename(name func(string) string) {
-	addrs := func(list []pageAddr) {
-		if len(list) > 0 { // pageAddrs puts the name first, then the IP address
-			list[0] = pageAddr{name(list[0].Text), hostURL(name(list[0].Text))}
+// show picks the tab: the asked one, else Published services when there are any, else All ports.
+func (d *pageData) show(tab string) {
+	if tab == "" {
+		tab = "ports"
+		if len(d.Services) > 0 {
+			tab = "services"
 		}
 	}
-	addrs(d.Addrs)
-	for i := range d.Ports {
-		d.Ports[i].Host = name(d.Ports[i].Host)
-		addrs(d.Ports[i].Addrs)
-	}
+	d.Tab = tab
 }
 
 // rootPageData lists the machines this gateway routes (machines maps <machine>.<domain> to its names),
 // each with its published ports.
-func rootPageData(domain, consoleURL string, machines map[string][]string, routes map[string]BrowserRoute) pageData {
+func rootPageData(domain, consoleURL string, machines map[string][]string, routes map[string]BrowserRoute, link pageLink) pageData {
 	data := pageData{Title: domain, ConsoleURL: safeConsoleURL(consoleURL)}
 	for base, services := range machines {
-		machine := machinePageData(base, domain, services, routes)
-		data.Machines = append(data.Machines, pageMachine{Label: machine.Title, Count: machine.Count, Host: base, URL: hostURL(base), Addrs: machine.Addrs, Ports: machine.Ports})
+		machine := machinePageData(base, domain, services, routes, link)
+		own := link(base)
+		data.Machines = append(data.Machines, pageMachine{Label: machine.Title, Count: machine.Count, Host: own.Text, URL: own.URL, Addrs: machine.Addrs, Ports: machine.Ports})
 	}
 	sort.Slice(data.Machines, func(i, j int) bool { return data.Machines[i].Label < data.Machines[j].Label })
 	return data
@@ -243,26 +253,4 @@ func writePage(w http.ResponseWriter, r *http.Request, data pageData) {
 		return
 	}
 	_, _ = w.Write(body.Bytes())
-}
-
-// GatewayPage writes, for a gateway other than Proxy (the app's, cli/mobile/gateway.go), the same local access
-// pages Proxy.ServeHTTP shows: the machine list for the bare domain, or one machine's ports for <machine>.<domain>,
-// both from routes. It reports false, writing nothing, when host is neither.
-func GatewayPage(w http.ResponseWriter, r *http.Request, domain, host string, routes map[string]BrowserRoute) bool {
-	routes, _, machines, err := browserRouteTable(routes, nil, domain)
-	if err != nil {
-		return false
-	}
-	var data pageData
-	if services, ok := machines[host]; ok {
-		data = machinePageData(host, domain, services, routes)
-	} else if host == domain {
-		data = rootPageData(domain, "", machines, routes)
-	} else {
-		return false
-	}
-	if localPageRequest(w, r) {
-		writePage(w, r, data)
-	}
-	return true
 }

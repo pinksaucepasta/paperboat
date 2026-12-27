@@ -61,6 +61,7 @@ type inventory struct {
 	lan       []lanroute.Service               // published LAN hosts and subnets, as the laptop's route table
 	lanHosts  map[netip.Addr]lanHost           // the hosts that have an address (services.go)
 	lanNames  map[string]netip.Addr            // their names, with the domain
+	owner     map[string]string                // the machine each local name means, service machines included
 	domain    string
 	names     sshnames.Endings  // the domain, and the others for the machines they name (domains.go)
 	refused   string            // the domain the server uses and this device does not (machineNames)
@@ -115,7 +116,7 @@ func (i *inventory) set(scope uint64, machines []api.UserMachine, services []api
 		return
 	}
 	i.byAddress, i.byAlias, i.services, i.routes, i.domain, i.loaded, i.scope = byAddress, byAlias, services, routes, domain, time.Now(), scope
-	i.machines, i.lan, i.lanHosts, i.lanNames = machines, lan, lanHosts, lanNames
+	i.machines, i.lan, i.lanHosts, i.lanNames, i.owner = machines, lan, lanHosts, lanNames, owner
 	if i.names.Canonical() != domain {
 		i.names, _ = sshnames.New(domain, []string{domain}) // no names without a domain
 	}
@@ -132,7 +133,7 @@ func (i *inventory) clear(scope uint64, keepDomain bool) {
 		return
 	}
 	i.byAddress, i.byAlias, i.services, i.routes, i.loaded, i.scope = nil, nil, nil, map[string]splitdns.BrowserRoute{}, time.Now(), scope
-	i.machines, i.lan, i.lanHosts, i.lanNames = nil, nil, nil, nil
+	i.machines, i.lan, i.lanHosts, i.lanNames, i.owner = nil, nil, nil, nil, nil
 	i.refused = ""
 	i.names = i.names.Without(func(string) bool { return true }) // the others were the old workspace's
 	if !keepDomain {
@@ -229,6 +230,25 @@ func (i *inventory) browserRoutes() map[string]splitdns.BrowserRoute {
 	return i.routes
 }
 
+// listing is what the gateway's pages show of one machine (splitdns.ProxyConfig.Listing): the server's live listing, or
+// just its name when it publishes nothing.
+func (i *inventory) listing(alias, machineID string) (api.MachineServicesMachine, bool) {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	if machineID == "" {
+		machineID = i.owner[strings.ToLower(alias)]
+	}
+	if machineID == "" {
+		return api.MachineServicesMachine{}, false
+	}
+	for _, s := range i.services {
+		if s.MachineID == machineID && s.ExpiresAt.After(serverclock.Now()) {
+			return s, true
+		}
+	}
+	return api.MachineServicesMachine{MachineID: machineID, Alias: alias}, true
+}
+
 func (i *inventory) machineAt(addr netip.Addr) (api.UserMachine, bool) {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
@@ -297,7 +317,7 @@ func (c *Core) listMachines(arguments) (any, error) {
 		return nil, err
 	}
 	out := make([]map[string]any, 0, len(machines))
-	routes, names := c.inventory.browserRoutes(), shownNames{c.inventory.endings()}
+	names := shownNames{c.inventory.endings()}
 	for _, m := range machines {
 		if m.State == "deleted" {
 			continue
@@ -306,7 +326,7 @@ func (c *Core) listMachines(arguments) (any, error) {
 			out = append(out, phoneRow(m, s.profile.MachineID))
 			continue
 		}
-		row := machineRow(m, domain, routes)
+		row := machineRow(m, domain)
 		names.show(row)
 		out = append(out, row)
 	}
@@ -390,7 +410,7 @@ func phoneRow(m api.UserMachine, own string) map[string]any {
 }
 
 // machineRow is one computer as the app shows it, with its published ports as the gateway names them.
-func machineRow(m api.UserMachine, domain string, routes map[string]splitdns.BrowserRoute) map[string]any {
+func machineRow(m api.UserMachine, domain string) map[string]any {
 	row := map[string]any{
 		"id": m.ID, "alias": m.Alias, "online": m.Online, "state": m.State, "platform": m.Platform, "shared": m.Shared,
 		// As the console decides (console/components/terminal/new-terminal.tsx:16 canHostTerminal and
@@ -415,7 +435,6 @@ func machineRow(m api.UserMachine, domain string, routes map[string]splitdns.Bro
 	if domain != "" {
 		row["dnsName"] = strings.ToLower(m.Alias) + "." + domain
 	}
-	row["services"] = machineServices(m.ID, domain, routes)
 	return row
 }
 
@@ -432,33 +451,6 @@ func blocked(m api.UserMachine, capability api.MachineCapability, action string)
 		return "starting"
 	}
 	return ""
-}
-
-// machineServices lists a machine's published ports, each with its <port>.<machine> host and its names, by port.
-func machineServices(machineID, domain string, routes map[string]splitdns.BrowserRoute) []map[string]any {
-	byPort := map[int]map[string]any{}
-	for host, route := range routes {
-		_, label, err := splitdns.ParseBrowserHostname(host, domain)
-		if route.MachineID != machineID || err != nil || label == "" || route.ServiceID != "" {
-			continue // the front desk (*.<machine>) and LAN hosts are not ports of the machine
-		}
-		service, ok := byPort[route.Port]
-		if !ok {
-			service = map[string]any{"port": route.Port, "names": []string{}}
-			byPort[route.Port] = service
-		}
-		if splitdns.NumericBrowserLabel(label) {
-			service["host"] = host
-		} else {
-			service["names"] = append(service["names"].([]string), label)
-		}
-	}
-	out := make([]map[string]any, 0, len(byPort))
-	for _, port := range slices.Sorted(maps.Keys(byPort)) {
-		slices.Sort(byPort[port]["names"].([]string))
-		out = append(out, byPort[port])
-	}
-	return out
 }
 
 // refreshInventory reads the account's machines, phones included and in the server's order, and the deployment's local-access domain (server discovery, never a
