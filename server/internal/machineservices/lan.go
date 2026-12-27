@@ -328,6 +328,9 @@ func (s *Service) LANRequests(ctx context.Context, machine string) (out wire.LAN
 	if out.Wakes, e = takeWakes(ctx, tx, machine); e != nil {
 		return out, e
 	}
+	if out.Watch, e = watchedTx(ctx, tx, machine); e != nil {
+		return out, e
+	}
 	return out, tx.Commit()
 }
 

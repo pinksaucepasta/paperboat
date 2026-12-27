@@ -2098,6 +2098,7 @@ type MachinePortName struct {
 	Address               *netip.Addr
 	Mac                   net.HardwareAddr
 	PortsCheckRequestedAt sql.NullTime
+	GoneAt                sql.NullTime
 }
 
 type MachineServiceDiscoveryPolicy struct {
@@ -2178,6 +2179,9 @@ type MachineSubnetHost struct {
 	PortsCheckRequestedAt sql.NullTime
 	Name                  string
 	LastSeen              time.Time
+	Mac                   net.HardwareAddr
+	GoneAt                sql.NullTime
+	FirstSeen             time.Time
 }
 
 type MachineTopicGeneration struct {

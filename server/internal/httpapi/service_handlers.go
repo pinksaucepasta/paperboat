@@ -321,8 +321,8 @@ func runtimeLANRequests(identities machineRequestVerifier, s *machineservices.Se
 }
 
 // runtimeDiscoveries serves POST /v1/runtime-discoveries from the machine itself: a discovery's neighbours (or why
-// it failed), with probe set a host service's common-port check result, with learned set a host service's MAC, or
-// with woke set what became of a wake request.
+// it failed), with probe set a host service's common-port check result, with learned set a host service's MAC,
+// with woke set what became of a wake request, or with seen set what its own scan sees (answered: what moved).
 func runtimeDiscoveries(identities machineRequestVerifier, s *machineservices.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
@@ -337,6 +337,15 @@ func runtimeDiscoveries(identities machineRequestVerifier, s *machineservices.Se
 			return
 		}
 		in, e := wire.ValidateDiscoveryReport(in)
+		if e == nil && in.Seen != nil {
+			out, e := s.RecordSighting(r.Context(), machine, *in.Seen)
+			if e != nil {
+				serviceError(w, r, e)
+				return
+			}
+			writeJSON(w, 200, SuccessResponse{Data: out})
+			return
+		}
 		if e == nil && in.Probe != nil {
 			e = s.RecordProbe(r.Context(), machine, *in.Probe)
 		} else if e == nil && in.Learned != nil {

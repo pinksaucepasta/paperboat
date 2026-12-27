@@ -50,9 +50,14 @@ type lanRequestService struct {
 	lookup      func(ctx context.Context, host string) ([]netip.Addr, error)
 	neighbor    func(ctx context.Context, target netip.Addr) (string, error)
 	up          func(ctx context.Context, host string, ports []int) (bool, error)
+	online      func() bool // the control plane is reachable; nil: assume so
+
+	scanning sync.Mutex
+	lan      lanWatch
 
 	mu      sync.Mutex
 	unknown []wire.MACRequest // published hosts whose MAC the server does not have, from the last fetch
+	watch   wire.LANWatch     // what to look for by itself, from the last fetch
 	cancel  context.CancelFunc
 	done    chan struct{}
 
@@ -66,7 +71,8 @@ func newLANRequestService(base *url.URL, transport http.RoundTripper, credential
 	client.SetMachineAuth(credentials)
 	prober := lanscan.NewProber()
 	prober.Dial = dialLAN
-	return &lanRequestService{client: client, operationID: operationID, events: events.Subscribe(machineevents.TopicLANRequests), scan: scanLAN, probe: prober.Probe, wake: wakeLAN, neighbor: macOf, up: prober.Up,
+	subscription := events.Subscribe(machineevents.TopicLANRequests)
+	return &lanRequestService{client: client, operationID: operationID, events: subscription, online: subscription.Healthy, scan: scanLAN, probe: prober.Probe, wake: wakeLAN, neighbor: macOf, up: prober.Up,
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
 		}, done: make(chan struct{})}
@@ -86,6 +92,10 @@ func (s *lanRequestService) Start(ctx context.Context) error {
 		defer s.stopWatches()
 		var learner sync.WaitGroup
 		defer learner.Wait()
+		learner.Go(func() {
+			defer safego.Report()
+			s.watchLoop(run)
+		})
 		learner.Go(func() {
 			defer safego.Report()
 			s.learnMACs(run)
@@ -172,6 +182,7 @@ func (s *lanRequestService) pull(ctx context.Context) (more bool, resultErr erro
 	}
 	s.mu.Lock()
 	s.unknown = requests.MACs[:min(len(requests.MACs), lanMACsAtOnce)]
+	s.watch = requests.Watch
 	s.mu.Unlock()
 	var failures error
 	for _, wake := range requests.Wakes[:min(len(requests.Wakes), lanWakesPerPull)] {
@@ -185,7 +196,7 @@ func (s *lanRequestService) pull(ctx context.Context) (more bool, resultErr erro
 	}
 	failures = errors.Join(failures, s.runProbes(ctx, requests.Probes))
 	if discovery := requests.Discovery; discovery != nil {
-		items, err := s.scan(ctx, discovery.Warm)
+		items, err := s.scanOnce(ctx, discovery.Warm)
 		report := wire.DiscoveryReport{RequestedAt: discovery.RequestedAt, Items: append([]wire.Neighbor{}, items...), Error: failureText(err)}
 		failures = errors.Join(failures, s.report(ctx, func(operation string) error { return s.client.ReportLANDiscovery(ctx, operation, report) }))
 	}

@@ -1,0 +1,183 @@
+//go:build darwin || linux || windows
+
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	clientconfig "github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
+	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
+)
+
+const watchedNAS, watchedCamera = "3c:5a:b4:00:00:01", "3c:5a:b4:00:00:02"
+
+// watchTest is a machine that publishes a subnet and a device, with a network the test sets.
+type watchTest struct {
+	*lanRequestService
+	mu      sync.Mutex
+	network map[string]string // ip to mac
+	answers map[string]bool   // addresses that answer a connection
+	scans   []bool            // warm, per scan
+	sent    []wire.Sighting
+	moved   []wire.Moved
+}
+
+func newWatchTest(t *testing.T) *watchTest {
+	x := &watchTest{network: map[string]string{"10.0.0.5": watchedNAS, "10.0.0.20": watchedCamera, "172.16.0.9": "3c:5a:b4:00:00:09"}, answers: map[string]bool{}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var report wire.DiscoveryReport
+		if err := json.NewDecoder(r.Body).Decode(&report); err != nil || report.Seen == nil {
+			t.Error("not a sighting", err)
+			return
+		}
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		x.sent = append(x.sent, *report.Seen)
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": wire.SightingAnswer{Moved: x.moved}})
+	}))
+	t.Cleanup(srv.Close)
+	client := api.New(srv.URL, clientconfig.Credential{}, srv.Client())
+	client.SetMachineAuth(lanTestMachineAuth{})
+	x.lanRequestService = &lanRequestService{client: client, operationID: func() (string, error) { return "operation", nil },
+		scan: func(_ context.Context, warm bool) ([]wire.Neighbor, error) {
+			x.mu.Lock()
+			defer x.mu.Unlock()
+			x.scans = append(x.scans, warm)
+			var out []wire.Neighbor
+			for ip, mac := range x.network {
+				out = append(out, wire.Neighbor{IP: ip, MAC: mac, Names: []string{}, Sources: []string{"arp"}, LastSeen: time.Now()})
+			}
+			return out, nil
+		},
+		up: func(_ context.Context, host string, _ []int) (bool, error) {
+			x.mu.Lock()
+			defer x.mu.Unlock()
+			return x.answers[host], nil
+		},
+	}
+	x.watch = wire.LANWatch{Subnets: []string{"10.0.0.0/24"}, Devices: []wire.WatchedDevice{{IP: "10.0.0.5", MAC: watchedNAS}}}
+	return x
+}
+
+func (x *watchTest) pass(t *testing.T, sweep bool) {
+	t.Helper()
+	if _, err := x.watchPass(t.Context(), sweep); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (x *watchTest) last() (ips []string) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	for _, n := range x.sent[len(x.sent)-1].Items {
+		ips = append(ips, n.IP)
+	}
+	return ips
+}
+
+func (x *watchTest) set(ip, mac string) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if mac == "" {
+		delete(x.network, ip)
+	} else {
+		x.network[ip] = mac
+	}
+}
+
+func TestLANWatchReportsChangesOnly(t *testing.T) {
+	x := newWatchTest(t)
+	x.pass(t, false) // the first pass sweeps
+	if !slices.Equal(x.scans, []bool{true}) || !slices.Equal(x.last(), []string{"10.0.0.20", "10.0.0.5"}) || x.sent[0].Complete || !x.sent[0].Follow {
+		t.Fatalf("first: scans %v, sent %+v (what is not published stays at home)", x.scans, x.sent)
+	}
+	x.pass(t, false)
+	x.pass(t, true) // the second sweep can say who is gone
+	x.pass(t, false)
+	x.pass(t, true)
+	if len(x.sent) != 2 || !x.sent[1].Complete {
+		t.Fatalf("an unchanged network was sent again: %+v", x.sent)
+	}
+	x.set("10.0.0.30", "3c:5a:b4:00:00:03")
+	x.pass(t, false)
+	if len(x.sent) != 3 || x.sent[2].Follow || x.sent[2].Complete {
+		t.Fatalf("a new device: %+v", x.sent)
+	}
+	x.set("10.0.0.20", "")
+	x.pass(t, false) // a quiet pass says nothing about who left
+	x.pass(t, true)  // one lost answer is not a departure
+	if len(x.sent) != 3 {
+		t.Fatalf("gone too early: %+v", x.sent)
+	}
+	x.pass(t, true)
+	if len(x.sent) != 4 || !x.sent[3].Complete || slices.Contains(x.last(), "10.0.0.20") {
+		t.Fatalf("a device that left: %+v", x.sent)
+	}
+}
+
+func TestLANWatchScansNothingUnlessSomethingIsPublished(t *testing.T) {
+	x := newWatchTest(t)
+	x.watch = wire.LANWatch{}
+	x.pass(t, true)
+	x.watch = wire.LANWatch{Subnets: []string{"10.0.0.0/24"}}
+	x.online = func() bool { return false }
+	x.pass(t, true)
+	if len(x.scans)+len(x.sent) != 0 {
+		t.Fatalf("scanned %v, sent %v", x.scans, x.sent)
+	}
+}
+
+// A followed device at a new address is confirmed by a sweep; the address it left, still in the neighbour table but no
+// longer answering, is left out. While both answer, both are reported and the server moves nothing.
+func TestLANWatchConfirmsAMove(t *testing.T) {
+	x := newWatchTest(t)
+	x.pass(t, false)
+	x.lan.swept = time.Now().Add(-2 * time.Minute)
+	x.set("10.0.0.31", watchedNAS)
+	x.answers["10.0.0.31"] = true
+	x.pass(t, false)
+	if !slices.Equal(x.scans, []bool{true, false, true}) || !slices.Equal(x.last(), []string{"10.0.0.20", "10.0.0.31"}) || !x.sent[len(x.sent)-1].Follow {
+		t.Fatalf("scans %v, sent %v", x.scans, x.last())
+	}
+	x.answers["10.0.0.5"] = true
+	x.pass(t, true)
+	if !slices.Equal(x.last(), []string{"10.0.0.20", "10.0.0.31", "10.0.0.5"}) {
+		t.Fatalf("both answer: %v", x.last())
+	}
+}
+
+// A dial that finds nothing looks for the device once and, when the server moved it, says so.
+func TestLANDialLooksForAMovedDevice(t *testing.T) {
+	x := newWatchTest(t)
+	x.moved = []wire.Moved{{From: "10.0.0.5", To: "10.0.0.31"}}
+	if !x.follows(netip.MustParseAddr("10.0.0.5")) || x.follows(netip.MustParseAddr("10.0.0.20")) {
+		t.Fatal("only a followed device is looked for")
+	}
+	var dialed []string
+	d := lanTestDialer(&lanAuthorityAnswer{kind: "host", target: "10.0.0.5"}, nil, &dialed)
+	d.follows, d.movedFrom = x.follows, x.movedFrom
+	failure := errors.New("no route to host")
+	d.dial = func(context.Context, string, string) (net.Conn, error) { return nil, failure }
+	for range 2 { // the second failure shares the look
+		err := admitAndDial(d, lanDialBinding(nativeprivate.KindLANService, "10.0.0.5:22"))
+		if !errors.Is(err, server.ErrPrivateTargetMoved) || !errors.Is(err, failure) {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(x.scans, []bool{true}) {
+		t.Fatalf("scans %v", x.scans)
+	}
+}

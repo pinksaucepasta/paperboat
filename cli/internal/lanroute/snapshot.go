@@ -17,6 +17,12 @@ func FromSnapshot(machines []api.MachineServicesMachine, owner map[string]string
 		alias := strings.ToLower(machine.Alias)
 		for _, item := range machine.LANServices {
 			service := Service{ID: item.ID, MachineID: machine.MachineID, Machine: machine.Alias, Kind: item.Kind, Target: item.Target}
+			if len(item.Hosts) > 0 {
+				service.Hosts = make(map[string]string, len(item.Hosts))
+				for _, host := range item.Hosts {
+					service.Hosts[host.Address] = host.IP
+				}
+			}
 			if domain != "" && owner[alias] == machine.MachineID {
 				service.Host = alias + "." + domain
 				if item.Kind == "host" {

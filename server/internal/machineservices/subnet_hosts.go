@@ -140,7 +140,7 @@ type SubnetHostPage struct {
 	Total int
 }
 
-const subnetHostSelect = `SELECT host(h.ip),host(h.address),coalesce(h.ports,''),h.name,coalesce(h.ports_check_requested_at>now()-$2::integer*interval '1 second',false),count(*) OVER ()
+const subnetHostSelect = `SELECT host(h.ip),host(h.address),coalesce(h.ports,''),h.name,coalesce(h.ports_check_requested_at>now()-$2::integer*interval '1 second',false),h.gone_at,count(*) OVER ()
  FROM paperboat.machine_subnet_hosts h WHERE h.service_id=$1`
 
 // SubnetHosts lists the hosts of a subnet service that have an address, matching q in the address or name, to whom may
@@ -166,7 +166,7 @@ func (s *Service) SubnetHosts(ctx context.Context, actor string, scope workspace
 	defer func() { resultErr = withServiceCleanupFailure(resultErr, rows.Close()) }()
 	for rows.Next() {
 		var h wire.SubnetHost
-		if e = rows.Scan(&h.IP, &h.Address, &h.Ports, &h.Name, &h.PortsChecking, &page.Total); e != nil {
+		if e = rows.Scan(&h.IP, &h.Address, &h.Ports, &h.Name, &h.PortsChecking, &h.LastSeen, &page.Total); e != nil {
 			return page, e
 		}
 		page.Items = append(page.Items, h)
@@ -211,7 +211,7 @@ func (s *Service) AddSubnetHost(ctx context.Context, actor string, scope workspa
 			}
 		}
 		var total int
-		e = tx.QueryRowContext(ctx, subnetHostSelect+` AND h.ip=$3::inet`, id, seconds(subnetProbeWait), host.String()).Scan(&out.IP, &out.Address, &out.Ports, &out.Name, &out.PortsChecking, &total)
+		e = tx.QueryRowContext(ctx, subnetHostSelect+` AND h.ip=$3::inet`, id, seconds(subnetProbeWait), host.String()).Scan(&out.IP, &out.Address, &out.Ports, &out.Name, &out.PortsChecking, &out.LastSeen, &total)
 		if machineServiceRowMissing(e) { // already a host service of this machine, or no address is free
 			return hostServiceAtTx(ctx, tx, actor, c.machine, host.String(), &out)
 		} else if e != nil {

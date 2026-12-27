@@ -22011,6 +22011,11 @@
               "state"
             ]
           },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time",
+            "description": "host: set while its machine no longer sees the device on its network, saying since when."
+          },
           "created_by": {
             "type": "object",
             "additionalProperties": false,
@@ -22083,6 +22088,11 @@
           "name": {
             "type": "string",
             "description": "A hint from the last scan, for display only; absent when there is none."
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Set while the publishing machine no longer sees the device on its network, saying since when; it keeps its address."
           },
           "ports_checking": {
             "type": "boolean",
@@ -22473,19 +22483,60 @@
               ]
             },
             "description": "Host services whose MAC is unknown: report each once the neighbour table holds it."
+          },
+          "watch": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "What the machine scans for by itself; both empty, it does not scan.",
+            "properties": {
+              "subnets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Its published subnets."
+              },
+              "devices": {
+                "type": "array",
+                "maxItems": 3072,
+                "description": "Published hosts with an IP target and the found hosts of its subnets, followed by MAC.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "ip": {
+                      "type": "string"
+                    },
+                    "mac": {
+                      "type": "string",
+                      "description": "Empty while unknown."
+                    }
+                  },
+                  "required": [
+                    "ip",
+                    "mac"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "subnets",
+              "devices"
+            ]
           }
         },
         "required": [
           "discovery",
           "probes",
           "wakes",
-          "macs"
+          "macs",
+          "watch"
         ]
       },
       "RuntimeDiscoveryReport": {
         "type": "object",
         "additionalProperties": false,
-        "description": "A discovery result (requested_at with items, or error), a common-port check result (probe alone), the MAC of a host service (learned alone), or what became of a wake request (woke alone). Body at most 256 KiB.",
+        "description": "A discovery result (requested_at with items, or error), a common-port check result (probe alone), the MAC of a host service (learned alone), or what became of a wake request (woke alone), or what the machine's own scan sees (seen alone, answered 200). Body at most 256 KiB.",
         "properties": {
           "requested_at": {
             "type": "string",
@@ -22582,6 +22633,32 @@
               "service_id",
               "requested_at",
               "answered"
+            ]
+          },
+          "seen": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "items": {
+                "type": "array",
+                "maxItems": 1024,
+                "items": {
+                  "$ref": "#/components/schemas/LANNeighbor"
+                }
+              },
+              "follow": {
+                "type": "boolean",
+                "description": "Items hold every address that answers for their MACs: a published device seen only elsewhere has moved."
+              },
+              "complete": {
+                "type": "boolean",
+                "description": "Items are everything that answers: a device not listed is gone."
+              }
+            },
+            "required": [
+              "items",
+              "follow",
+              "complete"
             ]
           },
           "learned": {
@@ -69480,6 +69557,50 @@
       "post": {
         "operationId": "post_v1_runtime_discoveries",
         "responses": {
+          "200": {
+            "description": "A seen report: what moved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "moved": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "from": {
+                                "type": "string"
+                              },
+                              "to": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "from",
+                              "to"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "moved"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
           "204": {
             "description": "Recorded"
           },

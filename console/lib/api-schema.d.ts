@@ -17381,6 +17381,11 @@ export interface components {
                 /** @description not_sent: why the machine could not send the packet, when it could tell. */
                 error?: string;
             };
+            /**
+             * Format: date-time
+             * @description host: set while its machine no longer sees the device on its network, saying since when.
+             */
+            last_seen?: string;
             created_by: {
                 id: string;
                 display_name: string;
@@ -17405,6 +17410,11 @@ export interface components {
             ports: string;
             /** @description A hint from the last scan, for display only; absent when there is none. */
             name?: string;
+            /**
+             * Format: date-time
+             * @description Set while the publishing machine no longer sees the device on its network, saying since when; it keeps its address.
+             */
+            last_seen?: string;
             /** @description The publishing machine is checking the host's common ports; open ones join ports. */
             ports_checking: boolean;
         };
@@ -17513,6 +17523,17 @@ export interface components {
                 service_id: string;
                 target: string;
             }[];
+            /** @description What the machine scans for by itself; both empty, it does not scan. */
+            watch: {
+                /** @description Its published subnets. */
+                subnets: string[];
+                /** @description Published hosts with an IP target and the found hosts of its subnets, followed by MAC. */
+                devices: {
+                    ip: string;
+                    /** @description Empty while unknown. */
+                    mac: string;
+                }[];
+            };
         };
         /** @description A discovery result (requested_at with items, or error), a common-port check result (probe alone), the MAC of a host service (learned alone), or what became of a wake request (woke alone). Body at most 256 KiB. */
         RuntimeDiscoveryReport: {
@@ -17540,6 +17561,13 @@ export interface components {
                 answered: boolean;
                 /** @description Why no packet was sent. */
                 error?: string;
+            };
+            seen?: {
+                items: components["schemas"]["LANNeighbor"][];
+                /** @description Items hold every address that answers for their MACs: a published device seen only elsewhere has moved. */
+                follow: boolean;
+                /** @description Items are everything that answers: a device not listed is gone. */
+                complete: boolean;
             };
             learned?: {
                 service_id: string;
@@ -40998,6 +41026,22 @@ export interface operations {
             };
         };
         responses: {
+            /** @description A seen report: what moved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            moved: {
+                                from: string;
+                                to: string;
+                            }[];
+                        };
+                    };
+                };
+            };
             /** @description Recorded */
             204: {
                 headers: {

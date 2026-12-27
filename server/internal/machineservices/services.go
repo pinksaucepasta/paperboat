@@ -97,7 +97,7 @@ SELECT c.id,coalesce(c.machine_id,''),c.alias,c.name,c.kind,c.scope,coalesce(c.p
  (SELECT count(*) FROM paperboat.machine_subnet_hosts h WHERE h.service_id=c.id),c.k,c.total,
  CASE WHEN w.error<>'' THEN 'not_sent' WHEN w.answered THEN 'on' WHEN NOT w.answered THEN 'no_answer'
   WHEN NOT w.taken AND w.requested_at<now()-interval '30 seconds' THEN 'not_sent' WHEN w.requested_at>now()-interval '3 minutes' THEN 'waiting' ELSE '' END,
- w.requested_at,coalesce(w.error,'')
+ w.requested_at,coalesce(w.error,''),c.gone_at
 FROM counted c LEFT JOIN paperboat.users u ON u.id=c.created_by
  LEFT JOIN paperboat.machine_lan_wakes w ON w.service_id=c.id AND w.requested_at>now()-interval '10 minutes'
 WHERE $7='' OR (c.k,c.id)>($8::text,$7::text)
@@ -208,7 +208,7 @@ func (s *Service) servicesTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		var woken sql.NullTime
 		if e = rows.Scan(&r.ID, &r.MachineID, &r.MachineAlias, &r.Name, &r.Kind, &r.Scope, &r.Port, &r.Target, &r.Ports, &r.PortsChecking, &r.Address, &r.MAC,
 			&r.CreatedBy.ID, &r.CreatedBy.DisplayName, &r.CreatedAt, &r.Shadowed, &r.CanManage, &r.ReachableByYou, &r.HostCount, &r.key, &total,
-			&wake.State, &woken, &wake.Error); e != nil {
+			&wake.State, &woken, &wake.Error, &r.LastSeen); e != nil {
 			return nil, 0, e
 		}
 		if wake.State != "" {
@@ -563,6 +563,11 @@ func (s *Service) UnpublishService(ctx context.Context, actor string, scope work
 		}
 		if _, e = tx.ExecContext(ctx, `DELETE FROM paperboat.machine_port_names WHERE id=$1`, id); e != nil {
 			return e
+		}
+		if c.kind != wire.KindPort { // the machine stops looking for it
+			if _, e = tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'lan_requests')`, c.machine); e != nil {
+				return e
+			}
 		}
 		if e = publishPortNames(ctx, tx, actor, scope, c.scope, c.machine); e != nil {
 			return e

@@ -54,7 +54,7 @@ func TestPublishedHostsAnswerEveryApp(t *testing.T) {
 		got, _ := io.ReadAll(conn)
 		return string(got), nil
 	}
-	for last, want := range map[byte]string{5: "svc_nas", 6: "svc_net/192.168.1.50"} {
+	for last, want := range map[byte]string{5: "svc_nas", 6: "svc_net/127.100.128.6"} {
 		if got, err := dial(last, 22); err != nil || got != want {
 			t.Errorf("100.127.128.%d:22 answered %q, %v; want %q", last, got, err, want)
 		}

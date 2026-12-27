@@ -310,9 +310,7 @@ func servicesHere(services []api.Service, moved map[string]string, names sshname
 
 func subnetHostsHere(subnetID string, hosts []api.SubnetHost, moved map[string]string) []api.SubnetHost {
 	for i := range hosts {
-		if ip, err := netip.ParseAddr(hosts[i].IP); err == nil {
-			hosts[i].Address = cmp.Or(moved[lanroute.HostID(subnetID, ip)], hosts[i].Address)
-		}
+		hosts[i].Address = cmp.Or(moved[lanroute.HostID(subnetID, hosts[i].Address)], hosts[i].Address)
 	}
 	return hosts
 }

@@ -74,7 +74,7 @@ func servedHosts(machines []api.UserMachine, services []api.MachineServicesMachi
 		for _, service := range machine.LANServices {
 			for _, host := range service.Hosts {
 				if ip, err := netip.ParseAddr(host.IP); err == nil && service.Kind == wire.KindSubnet {
-					add(lanroute.HostID(service.ID, ip), lanaddr.HostLabels(ip), host.Address, host.Ports, false)
+					add(lanroute.HostID(service.ID, host.Address), lanaddr.HostLabels(ip), host.Address, host.Ports, false)
 				}
 			}
 		}

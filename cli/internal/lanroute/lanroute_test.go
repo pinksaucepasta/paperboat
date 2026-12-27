@@ -29,7 +29,8 @@ func testRouter() *Router {
 	r.SetServices([]Service{
 		{ID: "svc_nas", MachineID: "machine_home", Machine: "home", Host: "NAS.home.example.test.", Kind: "host", Target: "192.168.1.5"},
 		{ID: "svc_new", MachineID: "machine_home", Host: "new.home.example.test", Kind: "host", Target: "printer.lan.example.test"},
-		{ID: "svc_lan", MachineID: "machine_home", Machine: "home", Host: "home.example.test", Kind: "subnet", Target: "192.168.0.0/16"},
+		{ID: "svc_lan", MachineID: "machine_home", Machine: "home", Host: "home.example.test", Kind: "subnet", Target: "192.168.0.0/16",
+			Hosts: map[string]string{"127.100.128.9": "192.168.1.5"}},
 		{ID: "svc_cams", MachineID: "machine_home", Host: "home.example.test", Kind: "subnet", Target: "192.168.7.0/24"},
 		{ID: "svc_v6", MachineID: "machine_home", Host: "home.example.test", Kind: "subnet", Target: "fd00:1::/48"},
 		{ID: "svc_office", MachineID: "machine_office", Machine: "office", Host: "office.example.test", Kind: "subnet", Target: "192.168.0.0/16"},
@@ -237,7 +238,7 @@ func TestEveryRouteSaysAnAccessRuleBlocksIt(t *testing.T) {
 		"address":     func() (net.Conn, error) { return r.OpenService(t.Context(), "svc_nas", 443) },
 		"subnet name": func() (net.Conn, error) { return r.OpenLAN(t.Context(), "192.168.1.5.home.example.test", 443) },
 		"subnet's own": func() (net.Conn, error) {
-			return r.OpenService(t.Context(), HostID("svc_lan", netip.MustParseAddr("192.168.1.5")), 443)
+			return r.OpenService(t.Context(), HostID("svc_lan", "127.100.128.9"), 443)
 		},
 		"exit node": func() (net.Conn, error) { return r.OpenLAN(t.Context(), "example.org", 443) },
 	}
@@ -295,5 +296,33 @@ func TestServiceMachinesAreOnlyTheServicesOfAMachineNotListed(t *testing.T) {
 	owner := NameServiceMachines(map[string]string{"home": "mch_mine"}, map[string]bool{"picked": true}, found)
 	if len(owner) != 2 || owner["home"] != "mch_mine" || owner["lab"] != "mch_team" {
 		t.Errorf("names = %v, want home kept and lab added", owner)
+	}
+}
+
+// A device the publishing machine has just found at another address is dialed there, once this computer has it.
+func TestAMovedDeviceIsDialedAtItsNewAddress(t *testing.T) {
+	services := func(ip string) []Service {
+		return []Service{{ID: "svc_nas", MachineID: "machine_home", Machine: "home", Host: "nas.home.example.test", Kind: "host", Target: ip},
+			{ID: "svc_lan", MachineID: "machine_home", Kind: "subnet", Target: "192.168.1.0/24", Hosts: map[string]string{"127.100.128.9": ip}}}
+	}
+	for name, id := range map[string]string{"a published device": "svc_nas", "a subnet's device": HostID("svc_lan", "127.100.128.9")} {
+		var dialed []string
+		var r *Router
+		r = NewRouter(func(_ context.Context, target Target) (net.Conn, error) {
+			dialed = append(dialed, target.Address)
+			if target.Address == "192.168.1.5:22" {
+				go r.SetServices(services("192.168.1.31"))
+				return nil, ErrMoved
+			}
+			conn, peer := net.Pipe()
+			_ = peer.Close()
+			return conn, nil
+		})
+		r.SetServices(services("192.168.1.5"))
+		conn, err := r.OpenService(t.Context(), id, 22)
+		if err != nil || len(dialed) != 2 || dialed[1] != "192.168.1.31:22" {
+			t.Fatalf("%s: dialed %v, %v", name, dialed, err)
+		}
+		_ = conn.Close()
 	}
 }

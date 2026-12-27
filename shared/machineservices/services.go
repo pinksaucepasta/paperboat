@@ -94,7 +94,9 @@ type Service struct {
 	HostCount int    `json:"host_count,omitempty"`
 	MAC       string `json:"mac,omitempty"`
 	// Wake is the last Wake-on-LAN request of the past ten minutes and what became of it.
-	Wake      *WakeState     `json:"wake,omitempty"`
+	Wake *WakeState `json:"wake,omitempty"`
+	// LastSeen is set while the publishing machine no longer sees a host service's device on its network: since when.
+	LastSeen  *time.Time     `json:"last_seen,omitempty"`
 	CreatedBy ServiceCreator `json:"created_by"`
 	CreatedAt time.Time      `json:"created_at"`
 	// Shadowed: a top-level name whose label is also a machine's name; <name>.<domain> opens that machine.
@@ -128,6 +130,9 @@ type SubnetHost struct {
 	// Name is a hint from the last scan ("" if none), for display only.
 	Name          string `json:"name,omitempty"`
 	PortsChecking bool   `json:"ports_checking"`
+	// LastSeen is set while the publishing machine no longer sees the device on its network: since when. It keeps its
+	// address.
+	LastSeen *time.Time `json:"last_seen,omitempty"`
 }
 
 // Neighbor is one LAN neighbour a machine found on demand (ARP/neighbour table and mDNS answers).
@@ -170,7 +175,7 @@ const (
 // DiscoveryReport is what a machine posts to /v1/runtime-discoveries: its neighbours for a discovery, or why the
 // scan failed; or, with Probe set (and nothing else), the result of a host service's common-port check; or, with
 // Learned set (and nothing else), the MAC of a host service that had none; or, with Woke set (and nothing else), what
-// became of a wake request.
+// became of a wake request; or, with Seen set (and nothing else), what the machine's own scan of its network sees.
 type DiscoveryReport struct {
 	RequestedAt time.Time    `json:"requested_at"`
 	Items       []Neighbor   `json:"items"`
@@ -178,6 +183,67 @@ type DiscoveryReport struct {
 	Probe       *ProbeReport `json:"probe,omitempty"`
 	Learned     *LearnedMAC  `json:"learned,omitempty"`
 	Woke        *WakeReport  `json:"woke,omitempty"`
+	Seen        *Sighting    `json:"seen,omitempty"`
+}
+
+// Sighting is what a publishing machine sees of the devices on its network, sent without being asked, when it changed.
+type Sighting struct {
+	Items []Neighbor `json:"items"`
+	// Follow: Items hold every address that answers for their MACs, so a published device seen only at another address
+	// has moved there.
+	Follow bool `json:"follow"`
+	// Complete: Items are everything that answers, so a device that is not listed is gone.
+	Complete bool `json:"complete"`
+}
+
+// Moved is one published device the server moved to the address its MAC answers at now.
+type Moved struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// SightingAnswer is the server's answer to a Sighting.
+type SightingAnswer struct {
+	Moved []Moved `json:"moved"`
+}
+
+// LANWatch is what a publishing machine looks after on its network: its published subnets, and the devices it follows by
+// MAC (published hosts with an IP target, and the hosts found in its subnets).
+type LANWatch struct {
+	Subnets []string        `json:"subnets"`
+	Devices []WatchedDevice `json:"devices"`
+}
+
+// WatchedDevice is one address of LANWatch, with its MAC while the server knows it.
+type WatchedDevice struct {
+	IP  string `json:"ip"`
+	MAC string `json:"mac"`
+}
+
+// MovedTo is where the device with mac, published at from, answers now according to seen: the one private IPv4 address
+// with its MAC. It refuses a randomised or group MAC, an address that is not private, a MAC that answers at more than
+// one address (a router or proxy ARP, or the old address still answering) and one that answers at from.
+func MovedTo(mac, from string, seen []Neighbor) (netip.Addr, bool) {
+	card, err := net.ParseMAC(mac)
+	old, oldErr := netip.ParseAddr(from)
+	if err != nil || oldErr != nil || len(card) != 6 || card[0]&3 != 0 || !old.Is4() {
+		return netip.Addr{}, false
+	}
+	var to netip.Addr
+	for _, n := range seen {
+		addr, err := netip.ParseAddr(n.IP)
+		if err != nil || !addr.Is4() || !strings.EqualFold(n.MAC, card.String()) {
+			continue
+		}
+		if to.IsValid() && to != addr {
+			return netip.Addr{}, false
+		}
+		to = addr
+	}
+	if _, blocked := lanaddr.Blocked(to); blocked || !to.IsPrivate() || to == old {
+		return netip.Addr{}, false
+	}
+	return to, true
 }
 
 // LearnedMAC is the MAC the publishing machine's neighbour table holds for a host service's target.
@@ -209,6 +275,8 @@ type LANRequests struct {
 	Probes    []ProbeRequest    `json:"probes"`
 	Wakes     []WakeRequest     `json:"wakes"`
 	MACs      []MACRequest      `json:"macs"`
+	// Watch is what the machine scans for by itself; nil or empty, it does not scan.
+	Watch LANWatch `json:"watch"`
 }
 
 // MACRequest asks the publishing machine to report Target's MAC once its neighbour table holds it.
@@ -632,6 +700,19 @@ var mdnsType = lazyre.New(`^_[a-z0-9-]{1,15}\._(tcp|udp)$`)
 // ValidateDiscoveryReport checks a machine's discovery report and returns it canonical (addresses and MACs in
 // their canonical text, published_service_id cleared: the server sets it).
 func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
+	if seen := in.Seen; seen != nil {
+		if in.Probe != nil || in.Learned != nil || in.Woke != nil || !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" || len(seen.Items) > MaxNeighbors {
+			return in, ErrInvalid
+		}
+		items, err := validNeighbors(seen.Items)
+		if err != nil {
+			return in, err
+		}
+		checked := *seen
+		checked.Items = items
+		in.Seen = &checked
+		return in, nil
+	}
 	if l := in.Learned; l != nil {
 		mac, ok := hostMAC(l.MAC)
 		if !ok || in.Probe != nil || in.Woke != nil || !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" || l.ServiceID == "" || len(l.ServiceID) > 64 || l.Target == "" || len(l.Target) > maxNameHint {
@@ -677,12 +758,22 @@ func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 	if in.Error != "" && len(in.Items) > 0 {
 		return in, ErrInvalid
 	}
-	seen := make(map[netip.Addr]bool, len(in.Items))
-	out := make([]Neighbor, len(in.Items))
-	for i, n := range in.Items {
+	out, err := validNeighbors(in.Items)
+	if err != nil {
+		return in, err
+	}
+	in.Items = out
+	return in, nil
+}
+
+// validNeighbors checks reported neighbours and returns them canonical.
+func validNeighbors(items []Neighbor) ([]Neighbor, error) {
+	seen := make(map[netip.Addr]bool, len(items))
+	out := make([]Neighbor, len(items))
+	for i, n := range items {
 		a, e := netip.ParseAddr(n.IP)
 		if e != nil || a.Zone() != "" || seen[a.Unmap()] || n.LastSeen.IsZero() {
-			return in, ErrInvalid
+			return nil, ErrInvalid
 		}
 		a = a.Unmap()
 		seen[a] = true
@@ -690,29 +781,29 @@ func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 		if n.MAC != "" {
 			mac, e := net.ParseMAC(n.MAC)
 			if e != nil || len(mac) != 6 {
-				return in, ErrInvalid
+				return nil, ErrInvalid
 			}
 			n.MAC = mac.String()
 		}
 		if len(n.Vendor) > maxVendor || !printable(n.Vendor) || len(n.Names) > MaxNeighborNames || len(n.MDNSServices) > MaxMDNSServices {
-			return in, ErrInvalid
+			return nil, ErrInvalid
 		}
 		for _, name := range n.Names {
 			if !NameHint(name) {
-				return in, ErrInvalid
+				return nil, ErrInvalid
 			}
 		}
 		if len(n.Sources) == 0 || len(n.Sources) > 2 {
-			return in, ErrInvalid
+			return nil, ErrInvalid
 		}
 		for j, s := range n.Sources {
 			if (s != "arp" && s != "mdns") || slices.Contains(n.Sources[:j], s) {
-				return in, ErrInvalid
+				return nil, ErrInvalid
 			}
 		}
 		for _, m := range n.MDNSServices {
 			if !MDNSHint(m) {
-				return in, ErrInvalid
+				return nil, ErrInvalid
 			}
 		}
 		if n.Names == nil {
@@ -723,8 +814,7 @@ func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 		}
 		out[i] = n
 	}
-	in.Items = out
-	return in, nil
+	return out, nil
 }
 
 // hostMAC reads the hardware address of one network card (never zero, broadcast or multicast) in canonical text.
