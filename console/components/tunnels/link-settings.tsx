@@ -163,7 +163,12 @@ function useAddress(
     return {
       hostname,
       addressProblem: problem,
-      addressNote: taken && !problem ? `Another tunnel uses ${hostname}.` : name ? "With HTTPS." : undefined,
+      addressNote:
+        taken && !problem
+          ? `Another tunnel uses ${hostname}.`
+          : name
+            ? "With HTTPS."
+            : `Leave it empty for a random name, or type @ for ${own} itself.`,
     }
   }
   if (!web) return {} // a port's address is its region's name and a number, with nothing to choose
