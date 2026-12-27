@@ -601,7 +601,7 @@ func retargetServiceTx(ctx context.Context, tx *sql.Tx, actor, id string, c chan
 		ports = left
 	}
 	if _, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET target=$2,ports=nullif($3,''),mac=NULL,gone_at=NULL,
- ports_missed=NULL,ports_more=false,ports_full_at=NULL,ports_full_requested_at=NULL,ports_check_requested_at=now() WHERE id=$1`, id, target, ports); e != nil {
+ ports_missed=NULL,ports_more=false,ports_full_at=NULL,ports_full_requested_at=now(),ports_check_requested_at=now() WHERE id=$1`, id, target, ports); e != nil {
 		return "", e
 	}
 	if e = moveServiceRulesTx(ctx, tx, id, target); e != nil {
