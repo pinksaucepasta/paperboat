@@ -23,8 +23,8 @@ def attach(arguments):
     return Terminal(winhost.terminal_argv(PB, arguments), env=winhost.terminal_env(PB))
 
 
-# A Windows target's session shell is cmd.exe under ConPTY: it announces no bracketed paste and has no printf, so the
-# variable is a cmd one and every marker is a typed PowerShell line whose parent is that cmd.exe (its pid names the shell).
+# A Windows target's session shell is PowerShell under ConPTY: it announces no bracketed paste and has no printf, so
+# every marker is a typed child PowerShell line whose parent is that shell (its pid names the shell).
 WIN_ID = "+'_'+$env:PB_IDLE+'_'+(Get-CimInstance Win32_Process -Filter ('ProcessId='+$PID)).ParentProcessId"
 
 
@@ -49,7 +49,7 @@ def establish(terminal, nonce, windows):
     if windows:
         terminal.wait_windows_prompt()
         deadline = time.monotonic() + 120
-        # Not a Paperboat drop (2026-11-11, runner target, Linux test machine client): the host writes the line to the ConPTY (echoed) and cmd.exe's
+        # Not a Paperboat drop (2026-11-11, runner target, Linux test machine client): the host writes the line to the ConPTY (echoed) and the shell's
         # startup discards it before its first read. Typed 0 s after first output it arrives 1/3 times with `pb connect`, 0/3 with plain
         # ssh -tt; from 5 s on, or once the prompt is on screen, 3/3 both ways. So type it again until it answers.
         while True:
@@ -60,7 +60,7 @@ def establish(terminal, nonce, windows):
             except RuntimeError as error:
                 if 'closed' in str(error) or time.monotonic() >= deadline:
                     raise
-        terminal.send('set PB_IDLE=%s\r' % nonce)
+        terminal.send("$env:PB_IDLE='%s'\r" % nonce)
         return windows_marker(terminal, 'PB_SET', nonce, 60)
     terminal.expect(b'\x1b[?2004h')
     terminal.expect(terminal.marker('READY', 'stty -echo; '))

@@ -18,7 +18,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
-	"golang.org/x/sys/windows"
 )
 
 // RunHostChildHostd is hostd inside pb daemon __host on Windows, as on Unix (worker_unix.go): it owns the workloads,
@@ -59,9 +58,6 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	// The marker is cleared here so a crash never leaves the next start saying goodbye.
 	goodbyePath := filepath.Join(stateDir, hostdproto.GoodbyeFile)
 	if err := errors.Join(hostdproto.ClearGoodbye(goodbyePath), os.Setenv(hostruntime.GoodbyeFileEnv, goodbyePath)); err != nil {
-		return err
-	}
-	if err := pinWindowsHostdShell(); err != nil {
 		return err
 	}
 	// The generation this one replaces (after paperboatd restarted for an update or reinstall) still serves the
@@ -232,17 +228,4 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 			}
 		}
 	}
-}
-
-// pinWindowsHostdShell: the host child's environment (paperboatd's, service.UserChildEnvironment) need not carry
-// ComSpec and never carries a PAPERBOAT_SHELL from the user's profile, so pin the native shell the host validates.
-func pinWindowsHostdShell() error {
-	if os.Getenv("PAPERBOAT_SHELL") != "" {
-		return nil
-	}
-	system, err := windows.GetSystemDirectory()
-	if err != nil {
-		return err
-	}
-	return os.Setenv("PAPERBOAT_SHELL", filepath.Join(system, "cmd.exe"))
 }

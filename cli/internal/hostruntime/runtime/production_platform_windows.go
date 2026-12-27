@@ -102,9 +102,38 @@ func windowsHostPublicKeys(dir string) func() ([]string, error) {
 	}
 }
 
+// interactiveShell is the shell of a new terminal (not of pb exec, recipes or ssh): PowerShell 7 installed for the
+// machine, else Windows PowerShell, else cmd.exe. Only folders an administrator writes are asked, never PATH or the
+// environment, which the user sets.
+// shortcut: PowerShell 7 is looked for in its installer's folder only; a Store or custom-folder install gets Windows
+// PowerShell. Add the HKLM InstalledVersions key if someone needs another folder.
+func interactiveShell(programFiles, system string) string {
+	for _, path := range []string{filepath.Join(programFiles, "PowerShell", "7", "pwsh.exe"), filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe")} {
+		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+			return path
+		}
+	}
+	return filepath.Join(system, "cmd.exe")
+}
+
+func machineInteractiveShell() (string, error) {
+	programFiles, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, windows.KF_FLAG_DEFAULT)
+	if err != nil {
+		return "", errors.Join(errors.New("find the Program Files folder for the terminal shell"), err)
+	}
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		return "", errors.Join(errors.New("find the Windows system folder for the terminal shell"), err)
+	}
+	return interactiveShell(programFiles, system), nil
+}
+
 func validatedMachineShell(path string) (string, error) {
 	if strings.TrimSpace(path) == "" {
-		path = os.Getenv("ComSpec")
+		var err error
+		if path, err = machineInteractiveShell(); err != nil {
+			return "", errors.Join(ErrProductionInvalid, err)
+		}
 	}
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return "", ErrProductionInvalid

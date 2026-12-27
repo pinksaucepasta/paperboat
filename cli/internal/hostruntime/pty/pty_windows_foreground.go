@@ -27,7 +27,7 @@ type extendedHandle struct {
 	reserved   uint32
 }
 
-// shellIsCommandInterpreter reports whether the session's shell is cmd.exe, the default (%ComSpec%). Only there does the process
+// shellIsCommandInterpreter reports whether the session's shell is cmd.exe (a terminal gets it only without PowerShell). Only there does the process
 // handle rule below identify a foreground program; for any other shell (PowerShell keeps handles to its job workers and background
 // processes while idle) nothing may be terminated on a Ctrl-C: missing a cancel is better than killing background work.
 func (p *Process) shellIsCommandInterpreter() bool {

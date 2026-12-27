@@ -131,7 +131,7 @@ def main():
     error = None
 
     def shell_identity(label):
-        """Ask the held shell for its process id: $$ in sh; under cmd.exe the parent of a PowerShell typed there."""
+        """Ask the held shell for its process id: $$ in sh; on Windows the parent of a PowerShell typed there."""
         if windows:
             held.send(windows_target.typed_marker('PB_' + label + '_', SHELL_PID) + '\r')
         else:
@@ -159,7 +159,7 @@ def main():
                 if not windows:
                     held.expect(b'\x1b[?2004h')
                     held.expect(held.marker('READY', 'stty -echo; '))
-                else:  # no bracketed paste under cmd.exe: wait for a printed marker, not for a quiet pty (typed bytes before attach are swallowed)
+                else:  # no bracketed paste on Windows: wait for a printed marker, not for a quiet pty (typed bytes before attach are swallowed)
                     held.wait_windows_prompt()
                     wait_windows_shell(held)
                 shell_pid = shell_identity('SHELL')

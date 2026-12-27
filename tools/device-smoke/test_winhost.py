@@ -1089,31 +1089,32 @@ class SshFamilyPlumbing(unittest.TestCase):
 
 
 
-# Stands in for cmd.exe in a pty: a prompt, `a & b`, `set "N=V"`, exit, and Ctrl-C that ends only the foreground
-# program. Each `powershell -NoProfile -Command "<script>"` it is given runs for real in PB_TEST_PWSH.
-FAKE_CMD = r"""
+# Stands in for a terminal's PowerShell in a pty: a prompt, `a; b`, `$env:N='V'`, a prompt function, exit, and Ctrl-C
+# that ends only the foreground program. Each `powershell ... -EncodedCommand` it is given runs for real in PB_TEST_PWSH.
+FAKE_SHELL = r"""
 import os, re, signal, subprocess, sys
 signal.signal(signal.SIGINT, signal.SIG_IGN)
 env = dict(os.environ, LC_ALL='C.UTF-8')
-prompt = 'C:\\>'
+prompt = 'PS C:\\> '
 while True:
     print(prompt, end='', flush=True)
     line = sys.stdin.readline()
     if not line or line.strip() == 'exit':
         break
-    for part in line.strip().split(' & '):
-        setting = re.fullmatch(r'set "(\w+)=(.*)"', part)
-        script = re.fullmatch(r'powershell -NoProfile -Command "(.*)"', part)
+    parts = line.strip().split('; ')
+    for part in parts:
+        setting = re.fullmatch(r"\$env:(\w+)='(.*)'", part)
+        custom = re.fullmatch(r"function global:prompt \{'(.*)'\+'(.*)'\}", part)
         if setting:
             env[setting[1]] = setting[2]
-        elif part.startswith('prompt '):
-            prompt = part[len('prompt '):].replace('$G', '>')
-        elif script:
-            subprocess.run([sys.argv[1], '-NoProfile', '-Command', script[1]], env=env,
+        elif custom:
+            prompt = custom[1] + custom[2]
+        elif part.startswith('powershell -NoProfile '):
+            subprocess.run([sys.argv[1]] + part.split()[1:], env=env,
                            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
-        elif part:
+        elif part and part != 'exit':
             print('not a command of this fixture: ' + part)
-    if line.strip().split(' & ')[-1] == 'exit':  # cmd.exe ends the session after `... & exit`
+    if parts[-1] == 'exit':
         break
 """
 
@@ -1134,9 +1135,8 @@ class TerminalFamilyInPowerShell(unittest.TestCase):
         self.assertEqual(b'PB_FOREGROUND_abc', self.run_line(windows_target.foreground_line('PB_FOREGROUND_abc', 0)).stdout.strip())
         self.assertNotIn('PB_FOREGROUND_abc', windows_target.foreground_line('PB_FOREGROUND_abc', 0))
         self.assertEqual(b'PB_ARITH_42', self.run_line(windows_target.typed_marker('PB_ARITH_', '+(6*7)')).stdout.strip())
-        for bad in ('say "x"', 'echo 100%', 'a\nb'):
-            with self.assertRaises(AssertionError):
-                windows_target.typed_line(bad)
+        for line in (windows_target.count_line('LR', 3), windows_target.colour_line()):
+            self.assertNotRegex(line, r'["\'$`&|<>^%\n]')  # nothing a terminal's PowerShell or cmd.exe would interpret
 
     def test_count_in_files_reads_files_another_process_writes(self):
         SnippetsInPowerShell.setUpClass()
@@ -1149,17 +1149,17 @@ class TerminalFamilyInPowerShell(unittest.TestCase):
             with open(str(directory / 'events-2.ndjson'), 'a'):  # held open for writing, as the daemon does
                 self.assertEqual(3, device.count_in_files(directory, 'events-*.ndjson', 'peer_stream_opened'))
 
-    def fake_cmd(self):
+    def fake_shell(self):
         import tempfile
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        script = pathlib.Path(directory.name) / 'cmd.py'
-        script.write_text(FAKE_CMD)
+        script = pathlib.Path(directory.name) / 'shell.py'
+        script.write_text(FAKE_SHELL)
         return [sys.executable, str(script), PWSH]
 
     def test_terminal_lifecycle_windows_phases_against_a_console_that_echoes(self):
         import terminal_lifecycle
-        terminal = terminal_lifecycle.Terminal(self.fake_cmd())
+        terminal = terminal_lifecycle.Terminal(self.fake_shell())
         terminal.wait_raw = lambda: None  # the fake console stays in line mode; ssh -tt, which wait_raw polls, goes raw
         try:
             phases = terminal_lifecycle.windows_phases(terminal, 'main', 'off')
@@ -1176,7 +1176,7 @@ class TerminalFamilyInPowerShell(unittest.TestCase):
         import windows_target
         with patch.object(terminal_matrix, 'TARGET', 'windows'), \
                 patch.dict(windows_target._platforms, {(str(terminal_matrix.PB), 'windows'): True}):
-            client = terminal_matrix.Client(self.fake_cmd())
+            client = terminal_matrix.Client(self.fake_shell())
             client.wait_raw = lambda *timeout: None  # as above: the fake console stays in line mode
             try:
                 client.resize(31, 97)
@@ -1215,14 +1215,14 @@ class TerminalFamilyPlumbing(unittest.TestCase):
         import windows_target
         with patch.object(matrix, 'TARGET', 'windows'), patch.dict(windows_target._platforms, {(str(matrix.PB), 'windows'): True}), \
                 patch.object(matrix, 'RESULTS', []), patch('builtins.print'):
-            self.assertEqual('set "PB_RESTART_MARK=m"', matrix.set_mark('m'))
+            self.assertEqual("$env:PB_RESTART_MARK='m'", matrix.set_mark('m'))
             sent = []
             client = object.__new__(matrix.Client)
             client.send, client.expect = sent.append, lambda token, timeout: token
             client.run(matrix.set_mark('m'))
             client.run(matrix.noop())
-            self.assertRegex(sent[0], r'^set "PB_RESTART_MARK=m" & powershell -NoProfile -Command ".*"\r$')
-            self.assertRegex(sent[1], r'^powershell -NoProfile -Command ".*"\r$')
+            self.assertRegex(sent[0], r"^\$env:PB_RESTART_MARK='m'; powershell -NoProfile .* -EncodedCommand \S+\r$")
+            self.assertRegex(sent[1], r'^powershell -NoProfile .* -EncodedCommand \S+\r$')
             self.assertFalse(matrix.target_darwin('windows'))  # without running uname there
             # reconnect_keeps_control no longer skips on a Windows target: the size is read from `pb session list --json`
             matrix.large_paste(SimpleNamespace(target='windows'), [])
@@ -1641,18 +1641,18 @@ class TeammateSigninOnTheDevice(unittest.TestCase):
         self.assertNotIn('pbt_secret', ' '.join(login['argv']))
 
 
-class FakeCmdMixin:
-    def fake_cmd(self):
+class FakeShellMixin:
+    def fake_shell(self):
         import tempfile
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        script = pathlib.Path(directory.name) / 'cmd.py'
-        script.write_text(FAKE_CMD)
+        script = pathlib.Path(directory.name) / 'shell.py'
+        script.write_text(FAKE_SHELL)
         return [sys.executable, str(script), PWSH]
 
 
 @unittest.skipUnless(PWSH, 'set PB_TEST_PWSH to a pwsh binary to run the ENV target scripts for real')
-class EnvFamilyInPowerShell(FakeCmdMixin, unittest.TestCase):
+class EnvFamilyInPowerShell(FakeShellMixin, unittest.TestCase):
     def run_ps(self, script, env):
         import windows_target
         argv = windows_target.ps_argv(script)
@@ -1696,7 +1696,7 @@ class EnvFamilyInPowerShell(FakeCmdMixin, unittest.TestCase):
     def test_a_new_terminal_on_a_windows_target_reports_the_value(self):
         import env_scopes
         import windows_target
-        argv = self.fake_cmd()
+        argv = self.fake_shell()
         with patch.object(winhost, 'terminal_argv', lambda binary, arguments: argv), \
                 patch.object(env_scopes, 'windows', lambda machine: True), \
                 patch.dict(os.environ, {'PB_T_TERM': 'o-77'}):
@@ -2498,7 +2498,7 @@ class RemainingFamilyPlumbing(unittest.TestCase):
         self.assertEqual([b'\x1b[?2004h', 'PB_UNIX_MARKER'], limit_unix.expected)
         self.assertEqual([b'\x04'], doctor_unix.sent)
         self.assertEqual(1, len(limit_windows.expected))
-        self.assertTrue(limit_windows.sent[0].startswith('powershell -NoProfile -Command'))
+        self.assertRegex(limit_windows.sent[0], r'^powershell -NoProfile .* -EncodedCommand ')
         self.assertNotIn(limit_windows.expected[0], limit_windows.sent[0])  # the echo of the typed line is not the marker
         self.assertEqual('exit\r', doctor_windows.sent[-1])
 
