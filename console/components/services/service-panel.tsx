@@ -290,7 +290,11 @@ function Ports({ service }: { service: Service }) {
   const entries = portEntries(service.ports)
   if (!service.can_manage && !entries.length) return null
   return (
-    <PanelSection title="Ports">
+    <PanelSection
+      title="Ports"
+      // True of cli coordinator_services.go: the IP listens on the listed ports; every other way asks only the policy.
+      info="On a computer, the device’s IP answers only on these ports. As <port>.<name> in a browser, over SSH and on a phone, any allowed port works."
+    >
       {entries.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {entries.map((entry) => (
