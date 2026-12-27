@@ -127,12 +127,13 @@ const posted = (page, method, path) =>
 /** Fills the token form up to Limited with one area and one machine action. */
 async function limited(page) {
   await page.goto(`${origin}/access/tokens/new`, { timeout: 90_000 })
-  await page.locator("#token-name:visible").fill("ci-runner")
   await page.getByRole("button", { name: "Limited", exact: true }).click()
   await page
     .getByRole("group", { name: "Machines", exact: true })
     .getByRole("button", { name: "Read", exact: true })
     .click()
+  // Typed last: the clicks above only take once the page is live, and what is typed before that is lost.
+  await page.locator("#token-name:visible").fill("ci-runner")
 }
 const create = async (page) => {
   const [request] = await Promise.all([
@@ -147,8 +148,7 @@ const machines = (page) => page.getByRole("button", { name: /^Machines / })
 const rows = (page) => page.locator("[data-slot=command-item]")
 
 async function tokens(page, view) {
-  await page.goto(`${origin}/access/tokens/new`, { timeout: 90_000 })
-  await page.locator("#token-name:visible").fill("ci-runner")
+  await limited(page)
   await page.getByRole("button", { name: "Full access", exact: true }).click()
   pass(`${view}: Full access has no Machines row`, (await machines(page).count()) === 0)
   await shot(page, `token-new-full-${view}`)
