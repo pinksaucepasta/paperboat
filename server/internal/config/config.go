@@ -620,11 +620,14 @@ var githubAppSlug = regexp.MustCompile(`^[a-z0-9-]{1,100}$`)
 // PAPERBOAT_RELEASE_BASE_URL names another; empty falls back to the public URL.
 // DefaultLocalAccessBaseDomain is the domain an official image gives machines on people's own computers: public DNS leads
 // every name under it to the computer that asks, so it works for every server. Empty falls back to local.<domain>.
+// DefaultSSHEndings are the SSH endings (comma-separated, the one to show first) an official image accepts beside the local
+// access domain unless PAPERBOAT_SSH_ENDINGS names others.
 var (
 	DefaultSentryDSN             string
 	DefaultSentryRelease         string
 	DefaultReleaseBaseURL        string
 	DefaultLocalAccessBaseDomain string
+	DefaultSSHEndings            string
 )
 
 func Load(ctx context.Context, opts LoadOptions) (Config, error) {

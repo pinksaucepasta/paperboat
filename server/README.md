@@ -165,7 +165,9 @@ Overrides, only where a deployment differs from the derived names:
 - `PAPERBOAT_PUBLIC_BASE_URL`: the API on another domain (production keeps it apart from the tunnel domain)
 - `PAPERBOAT_BROWSER_LOGIN_ORIGIN`: console origins, comma-separated, primary first
 - `PAPERBOAT_ADMIN_ORIGIN`: the admin panel, on a server with its own accounts
-- `PAPERBOAT_ALLOWED_ORIGINS`, `PAPERBOAT_RUNTIME_BASE_DOMAIN`, `PAPERBOAT_SSH_ENDINGS`, `PAPERBOAT_MAIL_FROM`
+- `PAPERBOAT_ALLOWED_ORIGINS`, `PAPERBOAT_RUNTIME_BASE_DOMAIN`, `PAPERBOAT_MAIL_FROM`
+- `PAPERBOAT_SSH_ENDINGS`: endings `ssh` accepts beside the local access domain, the one to show first. An official image
+  has its own list (`config.DefaultSSHEndings`, from the repository variable `PAPERBOAT_DEFAULT_SSH_ENDINGS`).
 - `PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN`: where machines open on people's own computers. An official image uses `ppr.boats`
   (`config.DefaultLocalAccessBaseDomain`, from the repository variable `PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN`), which
   leads every name to the computer that asks. For a name under the server's own domain the server makes the DNS record;
