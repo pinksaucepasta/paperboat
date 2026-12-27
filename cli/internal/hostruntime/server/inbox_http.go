@@ -133,7 +133,7 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 			return
 		}
 		if listing {
-			listing, err := listInbox(root)
+			listing, err := listInbox(root, 0)
 			serveInboxListing(writer, listing, err)
 			return
 		}
@@ -186,7 +186,8 @@ type inboxItem struct {
 }
 
 // inboxListing is the Inbox, newest first, or one level of a folder in it, folders first and then by name. Total counts
-// every file and folder there, Items holds the first inboxListLimit, or inboxFolderLimit in a folder.
+// every file and folder there, Items holds inboxListLimit of the Inbox (a browser asks on by offset), or the first
+// inboxFolderLimit in a folder.
 type inboxListing struct {
 	Total int         `json:"total"`
 	Items []inboxItem `json:"items"`
@@ -194,8 +195,9 @@ type inboxListing struct {
 	LeftOut bool `json:"left_out,omitempty"`
 }
 
-func listInbox(root string) (inboxListing, error) {
-	return listingOf(inbox.Entries(root, inboxListLimit))
+// listInbox is the Inbox from its offset-th newest file on, at most inboxListLimit.
+func listInbox(root string, offset int) (inboxListing, error) {
+	return listingOf(inbox.Entries(root, offset, inboxListLimit))
 }
 
 func listInboxFolder(root, id string) (inboxListing, error) {

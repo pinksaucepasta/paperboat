@@ -3,6 +3,7 @@ package inbox
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -39,11 +40,11 @@ func TestFilesListsDeliveredFilesNewestFirstAndFindsByID(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(root, "folder"), base, base.Add(2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	files, total, err := Entries(root, 10)
+	files, total, err := Entries(root, 0, 10)
 	if err != nil || total != 3 || len(files) != 3 || files[0].Name != "folder" || !files[0].Folder || files[0].Items != 2 || files[1].Name != "new.txt" || files[1].Size != 5 || files[2].Name != "old.txt" {
 		t.Fatalf("files = %+v err=%v", files, err)
 	}
-	if files, total, err := Entries(root, 1); err != nil || total != 3 || len(files) != 1 {
+	if files, total, err := Entries(root, 0, 1); err != nil || total != 3 || len(files) != 1 {
 		t.Fatalf("limited to one: %+v of %d, %v", files, total, err)
 	}
 	found, err := Find(root, idIn(root, "old.txt"))
@@ -54,6 +55,21 @@ func TestFilesListsDeliveredFilesNewestFirstAndFindsByID(t *testing.T) {
 		if _, err := Find(root, id); !errors.Is(err, ErrFileNotFound) {
 			t.Errorf("id %q: %v", id, err)
 		}
+	}
+}
+
+// A browser reads the Inbox on from where the machine's page ended: every file past the first 200 is listed once.
+func TestEntriesGoOnFromAnOffset(t *testing.T) {
+	root := t.TempDir()
+	base := time.Date(2026, 10, 18, 9, 0, 0, 0, time.UTC)
+	for i := range 201 {
+		writeFile(t, root, fmt.Sprintf("f%03d", i), "x", base.Add(time.Duration(i)*time.Second))
+	}
+	if files, total, err := Entries(root, 200, 200); err != nil || total != 201 || len(files) != 1 || files[0].Name != "f000" {
+		t.Fatalf("from 200: %+v of %d, %v", files, total, err)
+	}
+	if files, total, err := Entries(root, 500, 200); err != nil || total != 201 || len(files) != 0 {
+		t.Fatalf("past the end: %d of %d, %v", len(files), total, err)
 	}
 }
 

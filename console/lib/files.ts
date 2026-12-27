@@ -191,8 +191,17 @@ export const fileKeys = {
   requests: queryKeys.inboxRequests,
 }
 
-const listInbox = (machineId: string, workspace: string) =>
-  machines.request<InboxListing>(machineId, workspace, { action: "inbox-list" })
+/** Every file and folder of the Inbox, newest first: the machine answers 200 at a time. */
+const listInbox = async (machineId: string, workspace: string) => {
+  const files = new Map<string, InboxListing["items"][number]>()
+  for (let offset = 0; ; ) {
+    const page = await machines.request<InboxListing>(machineId, workspace, { action: "inbox-list", offset })
+    // One that arrived while reading moves the others on: each is listed once.
+    for (const file of page.items) files.set(file.id, file)
+    offset += page.items.length
+    if (!page.items.length || offset >= page.total) return { ...page, items: [...files.values()], total: files.size }
+  }
+}
 
 /** One level of a folder in an Inbox, at any depth; at most 1,000 of `total`. */
 export const listInboxFolder = (machineId: string, workspace: string, folderId: string) =>

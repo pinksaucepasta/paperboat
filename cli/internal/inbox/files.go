@@ -86,7 +86,7 @@ func fileOf(info fs.FileInfo) File {
 }
 
 // Entries lists the delivered files and folders, newest first, at most limit of them, and how many there are.
-func Entries(root string, limit int) ([]File, int, error) {
+func Entries(root string, offset, limit int) ([]File, int, error) {
 	inbox, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, 0, err
@@ -97,7 +97,8 @@ func Entries(root string, limit int) ([]File, int, error) {
 		return nil, 0, err
 	}
 	total := len(files)
-	files = files[:min(total, limit)]
+	files = files[min(total, max(0, offset)):]
+	files = files[:min(len(files), limit)]
 	for i, file := range files {
 		if file.Folder {
 			files[i].Items = countItems(inbox, file.Name)

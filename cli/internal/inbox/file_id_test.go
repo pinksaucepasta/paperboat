@@ -39,7 +39,7 @@ func TestFileIDsTellNothingAboutTheName(t *testing.T) {
 	if idIn(other, "salary.pdf") == ids[0] {
 		t.Fatal("two Inboxes give a name the same id")
 	}
-	files, total, err := Entries(root, 10)
+	files, total, err := Entries(root, 0, 10)
 	if err != nil || total != 1 || files[0].ID != ids[0] {
 		t.Fatalf("listed %+v, %d, %v: the key must not be listed, and the ids agree", files, total, err)
 	}
@@ -64,7 +64,7 @@ func TestFileIDsWithoutAPlaceForTheKey(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, idKeyName, "in the way"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	files, _, err := Entries(root, 10)
+	files, _, err := Entries(root, 0, 10)
 	if err != nil || len(files) != 1 {
 		t.Fatalf("listed %+v, %v", files, err)
 	}

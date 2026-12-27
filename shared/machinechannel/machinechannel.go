@@ -45,7 +45,8 @@ const (
 type Request struct {
 	Action string `json:"action"`
 	// FileID names a file or folder of the Inbox, at any depth, by the id a listing gave. ActionInboxList without it lists
-	// the Inbox, with it that folder's level; ActionInboxRead of a folder reads a zip of it.
+	// the Inbox, newest first, from the Offset-th file on; with it that folder's level; ActionInboxRead of a folder reads a
+	// zip of it.
 	FileID string `json:"file_id,omitempty"`
 	Offset int64  `json:"offset,omitempty"`
 	Length int64  `json:"length,omitempty"`

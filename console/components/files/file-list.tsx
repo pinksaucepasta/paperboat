@@ -136,7 +136,6 @@ function MachineInbox({ machineId }: { machineId: string }) {
     shown.map((entry) => ({ ...entry, machine: owner, within: "" })),
     folders.folder,
   )
-  const truncated = inbox.data && inbox.data.total > inbox.data.items.length
   // What a refreshed listing no longer has leaves the selection.
   const kept = prune(selected, inbox.data?.items, folders.children)
   if (kept !== selected) setSelected(kept)
@@ -286,11 +285,6 @@ function MachineInbox({ machineId }: { machineId: string }) {
           )}
           {inbox.isError && (
             <LoadError what={`${owner.alias}’s Inbox`} error={inbox.error} retry={() => inbox.refetch()} />
-          )}
-          {truncated && (
-            <p className="text-sm text-muted-foreground">
-              Showing the newest 200 files and folders of {owner.alias}’s Inbox.
-            </p>
           )}
         </div>
       )}
