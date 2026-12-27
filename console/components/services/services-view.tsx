@@ -12,7 +12,6 @@ import {
   TrashIcon,
 } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
-import Link from "next/link"
 import { useDeferredValue, useState } from "react"
 import { toast } from "sonner"
 import { meQuery, useApiQuery, useMachine, useWorkspace, type Machine, type Workspace } from "@/lib/api"
@@ -156,6 +155,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               machine you browse the internet through.
             </InfoTip>
           ),
+          className: "sm:w-[34%] xl:w-[24%]",
           bar: "w-24",
           second: "w-28",
           cell: (row) => (
@@ -174,11 +174,13 @@ export function ServicesView({ machine }: { machine?: Machine }) {
                 )}
               </span>
               {row.exit ? (
-                <span className="max-w-full truncate text-xs text-muted-foreground lg:hidden">{typeLabels.exit}</span>
+                <span className="max-w-full truncate text-xs text-muted-foreground xl:hidden">{typeLabels.exit}</span>
               ) : (
                 <span className="max-w-full truncate text-xs text-muted-foreground">
-                  <span className="lg:hidden">{typeLabels[row.service.kind]} · </span>
-                  {row.service.shadowed ? `A machine named ${row.service.name} uses this name` : what(row.service)}
+                  <span className="xl:hidden">{typeLabels[row.service.kind]} · </span>
+                  {row.service.shadowed
+                    ? `A machine named ${row.service.name} uses this name`
+                    : what(row.service, !machine)}
                 </span>
               )}
             </div>
@@ -186,7 +188,8 @@ export function ServicesView({ machine }: { machine?: Machine }) {
         },
         {
           header: "Type",
-          className: "hidden w-32 lg:table-cell",
+          // Beside the name from xl; narrower, it is in the line under the name, so that Ports has room.
+          className: "hidden w-32 xl:table-cell",
           bar: "w-16",
           cell: (row) => <TypeName type={row.exit ? "exit" : row.service.kind} />,
         },
@@ -197,7 +200,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               The name works everywhere, the IP on computers running pb. The app IP is in the service’s details.
             </InfoTip>
           ),
-          className: "w-[52%] sm:w-[34%] xl:w-[25%]",
+          className: "w-[52%] sm:w-[36%] xl:w-[31%]",
           cellClassName: "text-foreground",
           // The address over the name; in the whole workspace's list most services have only the name.
           ...(machine ? { bar: "w-28", second: "w-40" } : { bar: "w-44" }),
@@ -212,7 +215,8 @@ export function ServicesView({ machine }: { machine?: Machine }) {
         },
         {
           header: "Ports",
-          className: "hidden w-[16%] md:table-cell xl:w-[11%]",
+          // No width: what the others leave is its own.
+          className: "hidden md:table-cell",
           cellClassName: "text-foreground",
           bar: "w-20",
           cell: ({ service }) =>
@@ -224,21 +228,6 @@ export function ServicesView({ machine }: { machine?: Machine }) {
                 {service.kind === "subnet" ? "Any" : portsText(service.ports, service.ports_checking)}
               </span>
             )),
-        },
-        !machine && {
-          header: "Machine",
-          className: "hidden w-[12%] xl:table-cell",
-          bar: "w-16",
-          cell: ({ service, exit }) => {
-            const id = exit ? exit.id : service.machine_id
-            return id ? (
-              <Link href={`/machines/${id}/services`} className="relative z-10 hover:text-foreground hover:underline">
-                {exit ? exit.alias : service.machine_alias}
-              </Link>
-            ) : (
-              "Every machine"
-            )
-          },
         },
         team && {
           header: "Published by",
@@ -342,11 +331,14 @@ function TypeName({ type }: { type: ServiceType }) {
   )
 }
 
-/** What the service is, under its name. A LAN address is there to recognise the host, never to connect to. */
-function what(service: Service): string {
-  if (service.kind !== "port") return service.target ?? ""
-  if (service.scope === "all_machines") return `Port ${service.port} on every machine`
-  return `Port ${service.port}`
+/**
+ * What the service is and which machine it goes through, under its name (on a machine's own page that goes unsaid). A LAN
+ * address is there to recognise the host, never to connect to.
+ */
+function what(service: Service, through: boolean): string {
+  if (service.kind === "port" && service.scope === "all_machines") return `Port ${service.port} on every machine`
+  const it = service.kind === "port" ? `Port ${service.port}` : (service.target ?? "")
+  return through && service.machine_alias ? `${it} via ${service.machine_alias}` : it
 }
 
 function ServiceAddress({ service: listed, machine }: { service: Service; machine?: Machine }) {
