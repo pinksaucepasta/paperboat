@@ -178,7 +178,8 @@ func (g *guardServer) leafAuthorized(conn controlConn, owner string, leaf leafRe
 	if err != nil {
 		return false
 	}
-	return label == "" || browserAliasTarget(g.aliases[conn], leaf.local, leaf.domain) != ""
+	return label == "" || browserAliasTarget(g.aliases[conn], leaf.local, leaf.domain) != "" ||
+		numericBrowserLabel(label) && g.aliases[conn][leaf.alias+"."+leaf.domain] == splitdns.BrowserGatewayHostname // a port of a LAN host named <alias>
 }
 
 // Registry lock held. Trust never authorizes a requested machine or service.

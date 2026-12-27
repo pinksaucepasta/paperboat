@@ -27,7 +27,7 @@ type BrowserRoute struct {
 	// it sends the browser's hostname as SNI and skips certificate verification, because the hop
 	// is inside Paperboat's encrypted connection (as tunnel origins do).
 	HTTPS bool
-	// ServiceID marks a published LAN service (<service>.<machine>): <port>.<service>.<machine> reaches any port
+	// ServiceID marks a published LAN service (<service>.<machine> or <service>): <port>.<its name> reaches any port
 	// of it through its machine; Address is ServiceDialKey(ServiceID).
 	ServiceID string
 }
@@ -104,8 +104,17 @@ func ResolveBrowserRoute(routes map[string]BrowserRoute, host, domain string) (B
 	if route, ok := routes[host]; ok {
 		return route, true
 	}
-	if label == "" || NumericBrowserLabel(label) {
+	if label == "" {
 		return BrowserRoute{}, false
+	}
+	if NumericBrowserLabel(label) { // <port>.<service>, a LAN host with a workspace name
+		route, ok := routes[machine+"."+domain]
+		if !ok || route.ServiceID == "" {
+			return BrowserRoute{}, false
+		}
+		route.Port, _ = strconv.Atoi(label) // ParseBrowserHostname checked it
+		route.HTTPS = wire.WebPortTLS(route.Port)
+		return route, true
 	}
 	route, ok := routes["*."+machine+"."+domain]
 	return route, ok

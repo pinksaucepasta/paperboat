@@ -6,18 +6,54 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
+// ShortNames are the listed services named after the workspace instead of a machine (<name>.<domain>), by service ID. A
+// machine's name always wins: owner holds the names that mean one machine, shared those that mean several. A name two
+// services have is the one's that is in the selected workspace, else nobody's.
+func ShortNames[T any](machines []api.MachineServicesMachine, owner map[string]string, shared map[string]T, workspace string) map[string]string {
+	taken := map[string]bool{"gateway": true}
+	claims := map[string][]api.LANService{}
+	for _, machine := range machines {
+		taken[strings.ToLower(machine.Alias)] = true
+		for _, item := range machine.LANServices {
+			if item.Scope == wire.ScopeTopLevel && item.ID != "" {
+				claims[strings.ToLower(item.Name)] = append(claims[strings.ToLower(item.Name)], item)
+			}
+		}
+	}
+	out := map[string]string{}
+	for name, items := range claims {
+		if _, several := shared[name]; several || taken[name] || owner[name] != "" || !wire.ValidPortName(name) {
+			continue
+		}
+		if len(items) > 1 {
+			items = slices.DeleteFunc(items, func(s api.LANService) bool { return !slices.Contains(s.Workspaces, workspace) })
+		}
+		if len(items) == 1 {
+			out[items[0].ID] = name
+		}
+	}
+	return out
+}
+
 // FromSnapshot are the viewer snapshot's LAN services as routes. owner is which machine each lower-cased name means:
-// machines that share a name answer for neither, so their services have no name, only an address.
-func FromSnapshot(machines []api.MachineServicesMachine, owner map[string]string, domain string) []Service {
+// machines that share a name answer for neither, so their services have no name, only an address. short are ShortNames.
+func FromSnapshot(machines []api.MachineServicesMachine, owner, short map[string]string, domain string) []Service {
 	var out []Service
 	for _, machine := range machines {
 		alias := strings.ToLower(machine.Alias)
 		for _, item := range machine.LANServices {
 			service := Service{ID: item.ID, MachineID: machine.MachineID, Machine: machine.Alias, Kind: item.Kind, Target: item.Target}
-			if domain != "" && owner[alias] == machine.MachineID {
+			switch {
+			case domain == "":
+			case item.Scope == wire.ScopeTopLevel:
+				if service.Short = short[item.ID]; service.Short != "" {
+					service.Host = service.Short + "." + domain
+				}
+			case owner[alias] == machine.MachineID:
 				service.Host = alias + "." + domain
 				if item.Kind == "host" {
 					service.Host = strings.ToLower(item.Name) + "." + service.Host

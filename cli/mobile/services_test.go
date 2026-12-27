@@ -27,6 +27,8 @@ func TestPublishedHostsAnswerEveryApp(t *testing.T) {
 	x.c.inventory.set(0, []api.UserMachine{{ID: "mch_1", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7", InstallationGeneration: 1}},
 		[]api.MachineServicesMachine{{MachineID: "mch_1", Alias: "Homelab", InstallationGeneration: 1, ExpiresAt: time.Now().Add(time.Hour), LANServices: []api.LANService{
 			{ID: "svc_nas", Name: "nas", Kind: "host", Target: "192.168.1.20", Ports: "22", Address: "127.100.128.5"},
+			{ID: "svc_tv", Name: "tv", Kind: "host", Scope: "top_level", Target: "192.168.1.30", Ports: "8096", Address: "127.100.128.7"},
+			{ID: "svc_mask", Name: "homelab", Kind: "host", Scope: "top_level", Target: "192.168.1.31", Ports: "22", Address: "127.100.128.8"}, // the machine keeps its name
 			{ID: "svc_net", Name: "lan", Kind: "subnet", Target: "192.168.1.0/24", Hosts: []api.SubnetHost{{IP: "192.168.1.50", Address: "127.100.128.6"}}},
 		}}}, "example.test")
 	var mu sync.Mutex
@@ -73,12 +75,16 @@ func TestPublishedHostsAnswerEveryApp(t *testing.T) {
 	if len(dialed) != before || len(x.dials()) != 0 {
 		t.Errorf("an unknown address was dialed, or a service was dialed as a machine port: %v", dialed)
 	}
-	for name, want := range map[string]string{"nas.homelab": "100.127.128.5", "192.168.1.50.homelab": "100.127.128.6", "8080.nas.homelab": "100.127.0.1", "homelab": "100.127.1.7"} {
+	for name, want := range map[string]string{"nas.homelab": "100.127.128.5", "192.168.1.50.homelab": "100.127.128.6", "8080.nas.homelab": "100.127.0.1", "homelab": "100.127.1.7",
+		"tv": "100.127.128.7", "8000.tv": "100.127.0.1"} {
 		if got, ok := x.v.dns.lookup(t.Context(), name); !ok || got != netip.MustParseAddr(want) {
 			t.Errorf("%s is %v, want %s", name, got, want)
 		}
 	}
-	if _, route, _ := x.c.inventory.routeSnapshot(); route["nas.homelab.example.test"].ServiceID != "svc_nas" {
+	if _, ok := x.v.dns.lookup(t.Context(), "tv.homelab"); !ok {
+		t.Error("the gateway does not say that a name under a machine leads nowhere")
+	}
+	if _, route, _ := x.c.inventory.routeSnapshot(); route["nas.homelab.example.test"].ServiceID != "svc_nas" || route["tv.example.test"].ServiceID != "svc_tv" || route["homelab.example.test"].ServiceID != "" {
 		t.Errorf("the gateway has no route for the service's name: %v", route)
 	}
 }

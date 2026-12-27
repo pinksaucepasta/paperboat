@@ -17422,7 +17422,7 @@ export interface components {
             /** @description host and subnet: ports and ranges like 22,80,8000-8100,53/udp; may be left out (a host's common ports are checked). */
             ports?: string;
             /**
-             * @description Default machine; host and subnet are machine scope only.
+             * @description Default machine. A host is machine or top_level; left out, it keeps the one it has, and a new one is top_level where the caller may set that. A subnet is machine only.
              * @enum {string}
              */
             scope?: "machine" | "all_machines" | "top_level";
@@ -17446,6 +17446,11 @@ export interface components {
             ports: string;
             /** @description host: the server's preferred client address. */
             address?: string;
+            /**
+             * @description A host's name is <name>.<machine>.<domain> (machine) or <name>.<domain> (top_level). A machine named <name> wins.
+             * @enum {string}
+             */
+            scope?: "machine" | "top_level";
             /** @description subnet: its hosts that have an address. */
             hosts?: components["schemas"]["SubnetHost"][];
         };

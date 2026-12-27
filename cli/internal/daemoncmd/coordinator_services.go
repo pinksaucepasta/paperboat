@@ -25,14 +25,15 @@ import (
 
 // servedLANHosts are a machine's published LAN hosts: its host services first, so they win when there are more hosts
 // than this computer serves.
-func servedLANHosts(services []api.LANService) []daemonrpc.ServiceUpdate {
+func servedLANHosts(services []api.LANService, short map[string]string) []daemonrpc.ServiceUpdate {
 	var named, found []daemonrpc.ServiceUpdate
 	for _, service := range services {
 		if service.ID == "" {
 			continue
 		}
 		if service.Kind == "host" {
-			named = append(named, daemonrpc.ServiceUpdate{ID: service.ID, Name: service.Name, Address: service.Address, Ports: service.Ports})
+			named = append(named, daemonrpc.ServiceUpdate{ID: service.ID, Name: service.Name, Address: service.Address, Ports: service.Ports,
+				TopLevel: service.Scope == wire.ScopeTopLevel, Short: short[service.ID]})
 		}
 		for _, host := range service.Hosts {
 			if ip, err := netip.ParseAddr(host.IP); err == nil && service.Kind == "subnet" {
@@ -41,6 +42,16 @@ func servedLANHosts(services []api.LANService) []daemonrpc.ServiceUpdate {
 		}
 	}
 	return append(named, found...)
+}
+
+// serviceHostname is the name a published LAN host is served under and whether that name leads to it: machines that share a
+// name answer for neither, and a workspace name can be taken. Without its name the host keeps its address.
+func (c *Coordinator) serviceHostname(peer *daemonrpc.PeerUpdate, service daemonrpc.ServiceUpdate, owner map[string]string) (hostname string, named bool) {
+	alias := strings.ToLower(peer.GetAlias())
+	if service.Short != "" {
+		return service.Short + "." + c.localDomain(), true
+	}
+	return strings.ToLower(service.Name) + "." + alias + "." + c.localDomain(), !service.TopLevel && owner[alias] == peer.GetPeerId()
 }
 
 // maxServicePorts bounds the listeners of one service; a wider set listens on its lowest ports.
@@ -64,11 +75,9 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 		if peer == nil || !peer.GetApproved() || !peer.GetOnline() || peer.GetAlias() == "" {
 			continue
 		}
-		// Machines that share a name answer for neither: their services keep their addresses, without a name.
-		named := machineNames.Owner[strings.ToLower(peer.GetAlias())] == peer.GetPeerId()
 		for _, service := range peer.GetServices() {
 			set, udpSet, parseErr := parseServicePorts(service.Ports)
-			hostname := strings.ToLower(service.Name) + "." + strings.ToLower(peer.GetAlias()) + "." + c.localDomain()
+			hostname, named := c.serviceHostname(peer, service, machineNames.Owner)
 			label := strings.ToLower(service.Name)
 			if parseErr != nil || service.ID == "" || !service.SubnetHost && (!splitdns.ValidBrowserLabel(label) || splitdns.NumericBrowserLabel(label)) {
 				diagnosticlog.TryWarn("a published service the server listed is invalid; it is left out", "error", parseErr)
@@ -132,21 +141,21 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 	return conflicted, nil
 }
 
-// addServiceBrowserRoutesLocked routes each service's name through the browser gateway: <service>.<machine> at its
-// default web port and <port>.<service>.<machine> at any port (splitdns.ResolveBrowserRoute), dialed with
+// addServiceBrowserRoutesLocked routes each service's name through the browser gateway: <service>.<machine>, or a workspace
+// name <service>, at its default web port and <port>.<that name> at any port (splitdns.ResolveBrowserRoute), dialed with
 // DialService. c.mu held.
 func (c *Coordinator) addServiceBrowserRoutesLocked(peers []*daemonrpc.PeerUpdate, machineNames daemonrpc.MachineNames, routes map[string]splitdns.BrowserRoute, aliases *browserAliasSet) {
 	if c.cfg.DialService == nil {
 		return
 	}
 	for _, peer := range peers {
-		if peer == nil || !peer.GetApproved() || !peer.GetOnline() || machineNames.Owner[strings.ToLower(peer.GetAlias())] != peer.GetPeerId() {
+		if peer == nil || !peer.GetApproved() || !peer.GetOnline() {
 			continue
 		}
 		for _, service := range peer.GetServices() {
 			_, _, parseErr := parseServicePorts(service.Ports)
-			name := strings.ToLower(service.Name) + "." + strings.ToLower(peer.GetAlias()) + "." + c.localDomain()
-			if parseErr != nil || service.ID == "" || service.SubnetHost { // a subnet's host is opened by its address
+			name, named := c.serviceHostname(peer, service, machineNames.Owner)
+			if parseErr != nil || !named || service.ID == "" || service.SubnetHost { // a subnet's host is opened by its address
 				continue
 			}
 			if _, exists := routes[name]; exists || !aliases.add(name, splitdns.BrowserGatewayHostname) {

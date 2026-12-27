@@ -213,7 +213,7 @@ func TestPortServicesOnPostgres(t *testing.T) {
 func TestLANServicesOnPostgres(t *testing.T) {
 	f := newServicesFixture(t)
 	f.mustPublish(wire.ServicePublish{Kind: wire.KindPort, Name: "app", Port: 8080, MachineID: f.machine})
-	nas := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "192.168.1.10", Ports: "443,22", MachineID: f.machine})
+	nas := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Scope: wire.ScopeMachine, Name: "nas", Target: "192.168.1.10", Ports: "443,22", MachineID: f.machine})
 	if nas.Address != "127.100.128.1" || nas.Ports != "22,443" || !nas.PortsChecking || nas.FQDN != "nas.office.local.example.test" || !nas.ReachableByYou || !nas.CanManage || nas.Scope != wire.ScopeMachine {
 		t.Fatalf("nas %+v", nas)
 	}
@@ -240,13 +240,14 @@ func TestLANServicesOnPostgres(t *testing.T) {
 		in    wire.ServicePublish
 		want  error
 	}{
-		"metadata":    {f.owner, wire.ServicePublish{Kind: wire.KindHost, Name: "md", Target: "169.254.169.254", MachineID: f.machine}, wire.ErrTargetRefused},
-		"loopback":    {f.owner, wire.ServicePublish{Kind: wire.KindHost, Name: "lo", Target: "127.0.0.1", MachineID: f.machine}, wire.ErrTargetRefused},
-		"mdns name":   {f.owner, wire.ServicePublish{Kind: wire.KindHost, Name: "pr", Target: "printer.local", MachineID: f.machine}, wire.ErrTargetRefused},
-		"all ports":   {f.owner, wire.ServicePublish{Kind: wire.KindHost, Name: "x", Target: "192.168.1.30", Ports: "all", MachineID: f.machine}, wire.ErrInvalid},
-		"wide subnet": {f.owner, wire.ServicePublish{Kind: wire.KindSubnet, Name: "x", Target: "10.0.0.0/8", MachineID: f.machine}, wire.ErrInvalid},
-		"top-level":   {f.owner, wire.ServicePublish{Kind: wire.KindHost, Scope: wire.ScopeTopLevel, Name: "x", Target: "192.168.1.30", MachineID: f.machine}, wire.ErrInvalid},
-		"non-manager": {f.member, wire.ServicePublish{Kind: wire.KindHost, Name: "x", Target: "192.168.1.30", MachineID: f.machine}, machineservices.ErrDenied},
+		"metadata":     {f.owner, wire.ServicePublish{Kind: wire.KindHost, Name: "md", Target: "169.254.169.254", MachineID: f.machine}, wire.ErrTargetRefused},
+		"loopback":     {f.owner, wire.ServicePublish{Kind: wire.KindHost, Name: "lo", Target: "127.0.0.1", MachineID: f.machine}, wire.ErrTargetRefused},
+		"mdns name":    {f.owner, wire.ServicePublish{Kind: wire.KindHost, Name: "pr", Target: "printer.local", MachineID: f.machine}, wire.ErrTargetRefused},
+		"all ports":    {f.owner, wire.ServicePublish{Kind: wire.KindHost, Name: "x", Target: "192.168.1.30", Ports: "all", MachineID: f.machine}, wire.ErrInvalid},
+		"wide subnet":  {f.owner, wire.ServicePublish{Kind: wire.KindSubnet, Name: "x", Target: "10.0.0.0/8", MachineID: f.machine}, wire.ErrInvalid},
+		"all machines": {f.owner, wire.ServicePublish{Kind: wire.KindHost, Scope: wire.ScopeAllMachines, Name: "x", Target: "192.168.1.30", MachineID: f.machine}, wire.ErrInvalid},
+		"short subnet": {f.owner, wire.ServicePublish{Kind: wire.KindSubnet, Scope: wire.ScopeTopLevel, Name: "x", Target: "10.9.0.0/24", MachineID: f.machine}, wire.ErrInvalid},
+		"non-manager":  {f.member, wire.ServicePublish{Kind: wire.KindHost, Name: "x", Target: "192.168.1.30", MachineID: f.machine}, machineservices.ErrDenied},
 	} {
 		if _, e := f.publish(c.actor, f.personal, c.in); !errors.Is(e, c.want) {
 			t.Errorf("%s: %v, want %v", name, e, c.want)
@@ -339,6 +340,107 @@ func TestLANServicesOnPostgres(t *testing.T) {
 	}
 	if page, e := f.s.ListServices(f.ctx, f.owner, f.personal, machineservices.ServiceQuery{Limit: 50, Q: "192.168.1"}); e != nil || page.Total != 1 || page.Items[0].ID != nas.ID {
 		t.Fatalf("q filter %+v %v", page, e)
+	}
+}
+
+// A host is named after the workspace by default. The name is never moved to another machine or target by publishing it
+// again, needs a workspace admin who manages the machine, tells nobody without access anything, and goes back under the
+// machine when that leaves the workspace.
+func TestAHostIsNamedAfterTheWorkspaceOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	second, mine := f.machine+"-2", f.machine+"-3"
+	f.addMachine(second, "lab")
+	f.addMachine(mine, "mine")
+	for _, id := range []string{f.machine, second} {
+		f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, id, f.team)
+		f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true) ON CONFLICT DO NOTHING`, f.team, id, f.owner)
+	}
+	host := wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "192.168.1.10", Ports: "22", MachineID: f.machine}
+	nas, e := f.publish(f.owner, f.teamScope, host)
+	if e != nil || nas.Scope != wire.ScopeTopLevel || nas.FQDN != "nas.local.example.test" || !nas.CanManage || nas.Address == "" {
+		t.Fatalf("nas %+v %v", nas, e)
+	}
+	with := func(change func(*wire.ServicePublish)) wire.ServicePublish {
+		in := host
+		change(&in)
+		return in
+	}
+	var taken *machineservices.NameTakenError
+	for name, in := range map[string]wire.ServicePublish{
+		"another target":          with(func(in *wire.ServicePublish) { in.Target = "192.168.1.99" }),
+		"another machine":         with(func(in *wire.ServicePublish) { in.MachineID, in.Target = second, "192.168.1.99" }),
+		"the target through both": with(func(in *wire.ServicePublish) { in.MachineID = second }),
+		"an app":                  {Kind: wire.KindPort, Scope: wire.ScopeTopLevel, Name: "nas", Port: 8080, MachineID: f.machine},
+		"an app elsewhere":        {Kind: wire.KindPort, Scope: wire.ScopeTopLevel, Name: "nas", Port: 8080, MachineID: second},
+		"an app of the machine":   {Kind: wire.KindPort, Name: "nas", Port: 8080, MachineID: f.machine},
+	} {
+		if _, e := f.publish(f.owner, f.teamScope, in); !errors.As(e, &taken) || taken.Holder() != "host 192.168.1.10" {
+			t.Errorf("%s under the name of a host: %v", name, e)
+		}
+	}
+	if _, e := f.publish(f.owner, f.teamScope, with(func(in *wire.ServicePublish) { in.Name, in.Target = "lab", "192.168.1.98" })); !errors.Is(e, machineservices.ErrNameIsMachine) {
+		t.Errorf("a machine's name: %v", e)
+	}
+	// A machine that is not in the team has no name of the team's: under the machine by default, refused when asked for.
+	other := wire.ServicePublish{Kind: wire.KindHost, Name: "cam", Target: "192.168.1.20", MachineID: mine}
+	if got, e := f.publish(f.owner, f.teamScope, other); e != nil || got.Scope != wire.ScopeMachine {
+		t.Errorf("a machine outside the workspace: %+v %v", got, e)
+	}
+	other.Scope = wire.ScopeTopLevel
+	if _, e := f.publish(f.owner, f.teamScope, other); !errors.Is(e, machineservices.ErrDenied) {
+		t.Errorf("a team name for a machine outside the team: %v", e)
+	}
+	// A member who may do nothing here learns nothing, also not through a list; a rule gives the service with its name.
+	lists := func() []wire.Service {
+		t.Helper()
+		page, e := f.s.ListServices(f.ctx, f.member, f.teamScope, machineservices.ServiceQuery{Limit: 50, Q: "nas"})
+		if e != nil || page.Total != len(page.Items) {
+			t.Fatalf("list %+v %v", page, e)
+		}
+		return page.Items
+	}
+	f.exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, f.team)
+	if got, listed := f.item(f.member); len(lists()) != 0 || listed && (len(got.LANServices) != 0 || got.BlockedServices != nil || got.TopLevelNames != nil) {
+		t.Errorf("a member without access: %+v %+v", lists(), got)
+	}
+	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+ SELECT id,0,false,'account',$2,'service',$3,'private_access',int4range(22,23) FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, nas.ID)
+	if got, _ := f.item(f.member); len(got.LANServices) != 1 || got.LANServices[0].Scope != wire.ScopeTopLevel || got.LANServices[0].Name != "nas" {
+		t.Errorf("a member with a rule: %+v", got)
+	}
+	if got := lists(); len(got) != 1 || got[0].CanManage {
+		t.Errorf("a member with a rule lists %+v", got)
+	}
+	for what, e := range map[string]error{
+		"rename": func() error {
+			_, e := f.s.ChangeService(f.ctx, f.member, f.teamScope, nas.ID, wire.ServiceChange{Name: "x"})
+			return e
+		}(),
+		"ports": func() error {
+			_, e := f.s.ChangeService(f.ctx, f.member, f.teamScope, nas.ID, wire.ServiceChange{AddPorts: []string{"80"}})
+			return e
+		}(),
+		"unpublish": f.s.UnpublishService(f.ctx, f.member, f.teamScope, nas.ID),
+	} {
+		if !errors.Is(e, machineservices.ErrDenied) {
+			t.Errorf("%s by a member: %v", what, e)
+		}
+	}
+	// Its other name keeps the service, its address and its rules.
+	long, e := f.publish(f.owner, f.teamScope, with(func(in *wire.ServicePublish) { in.Scope = wire.ScopeMachine }))
+	if e != nil || long.ID != nas.ID || long.Address != nas.Address || long.FQDN != "nas.office.local.example.test" {
+		t.Errorf("under its machine: %+v %v", long, e)
+	}
+	if again, e := f.publish(f.owner, f.teamScope, host); e != nil || again.Scope != wire.ScopeMachine {
+		t.Errorf("published again without a choice: %+v %v", again, e)
+	}
+	if short, e := f.publish(f.owner, f.teamScope, with(func(in *wire.ServicePublish) { in.Scope = wire.ScopeTopLevel })); e != nil || short.ID != nas.ID || short.FQDN != nas.FQDN {
+		t.Errorf("back to the short name: %+v %v", short, e)
+	}
+	f.exec(`UPDATE paperboat.team_resource_bindings SET active=false WHERE team_id=$1 AND resource_id=$2`, f.team, f.machine)
+	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, f.machine)
+	if got := f.get(nas.ID); got.Scope != wire.ScopeMachine || got.FQDN != "nas.office.local.example.test" {
+		t.Errorf("after its machine left the team: %+v", got)
 	}
 }
 
@@ -511,7 +613,7 @@ func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
 	nas := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "192.168.1.10", Ports: "22", MachineID: f.machine})
 	f.mustPublish(wire.ServicePublish{Kind: wire.KindSubnet, Name: "lab", Target: "10.0.0.0/24", Ports: "443", MachineID: f.machine})
 	got, ok := f.item(f.owner)
-	if !ok || len(got.LANServices) != 2 || got.LANServices[0].Name != "lab" || !reflect.DeepEqual(got.LANServices[1], wire.LANService{ID: nas.ID, Name: "nas", Kind: wire.KindHost, Target: "192.168.1.10", Ports: "22", Address: "127.100.128.1", Workspaces: []string{"personal", f.team}}) || got.ExitNode {
+	if !ok || len(got.LANServices) != 2 || got.LANServices[0].Name != "lab" || !reflect.DeepEqual(got.LANServices[1], wire.LANService{ID: nas.ID, Name: "nas", Kind: wire.KindHost, Scope: wire.ScopeTopLevel, Target: "192.168.1.10", Ports: "22", Address: "127.100.128.1", Workspaces: []string{"personal", f.team}}) || got.ExitNode {
 		t.Fatalf("owner item %+v", got)
 	}
 	if got, ok := f.item(f.member); ok && len(got.LANServices) != 0 {

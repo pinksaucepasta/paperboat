@@ -11,7 +11,7 @@ import (
 )
 
 // Published LAN hosts are ordinary machine leases: a claim keyed service:<id> holds an address in 127.100.128.0/17,
-// one listener per known port, its name <service>.<machine>.<domain>.
+// one listener per known port, its name <service>.<machine>.<domain> or <service>.<domain>.
 
 // validServiceName admits <service>.<machine>.<domain>, a non-numeric service label (numbers are ports) above one
 // machine name, and <address>.<machine>.<domain>, a published subnet's host (lanaddr.HostLabels).
@@ -23,6 +23,12 @@ func validServiceName(host, domain string) bool {
 	return ok && splitdns.ValidBrowserLabel(label) && !splitdns.NumericBrowserLabel(label) && validName(machine, domain)
 }
 
+// serviceLease reports whether a listener is a published LAN host's: by its name, or by its address for one with a workspace
+// name (<service>.<domain>), which looks like a machine's.
+func serviceLease(name, ip, domain string) bool {
+	return validServiceName(name, domain) || validServiceAddressText(ip) && validName(name, domain)
+}
+
 func validServiceAddressText(ip string) bool {
 	address, err := netip.ParseAddr(ip)
 	return err == nil && validServiceAddress(address)
@@ -31,7 +37,7 @@ func validServiceAddressText(ip string) bool {
 // validLeaseName pairs a listener's name with its address: a machine name with a machine address, a service name
 // with a service address.
 func validLeaseName(name, ip, domain, cidr string) bool {
-	if validServiceName(name, domain) {
+	if serviceLease(name, ip, domain) {
 		return validServiceAddressText(ip)
 	}
 	return validName(name, domain) && validAddressInCIDR(ip, cidr)

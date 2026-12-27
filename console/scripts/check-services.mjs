@@ -148,6 +148,22 @@ try {
   await page.getByRole("alertdialog").getByRole("button", { name: "Unpublish" }).click()
   log(await gone(row("app2")), "Unpublish removes it")
 
+  // A device is named without its machine unless the other name is chosen; every machine is an app's choice only.
+  await button(page, "New service").click()
+  await chooseMachine("homelab")
+  await button(dialog, "Device").click()
+  await dialog.getByLabel("IP or DNS name").fill("192.168.1.44")
+  await dialog.getByLabel("Name").fill("tv")
+  log(await seen(shows("tv.boats.example.test")), "a device has the short name")
+  await shows("tv.boats.example.test").click()
+  log(
+    await page.getByRole("menuitemradio", { name: /apps only/ }).isDisabled(),
+    "and cannot be named on every machine",
+  )
+  await page.getByRole("menuitemradio", { name: /^tv\.homelab\.boats/ }).click()
+  log(await seen(shows("tv.homelab.boats.example.test")), "or the name under its machine")
+  await button(dialog, "Cancel").click()
+
   // An exit node is one more kind of service: offered in the dialog on submit, a row in the table, stopped from its panel.
   await button(page, "New service").click()
   await chooseMachine("homelab")

@@ -22140,7 +22140,7 @@
               "all_machines",
               "top_level"
             ],
-            "description": "Default machine; host and subnet are machine scope only."
+            "description": "Default machine. A host is machine or top_level; left out, it keeps the one it has, and a new one is top_level where the caller may set that. A subnet is machine only."
           }
         },
         "required": [
@@ -22206,6 +22206,14 @@
           "address": {
             "type": "string",
             "description": "host: the server's preferred client address."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "machine",
+              "top_level"
+            ],
+            "description": "A host's name is <name>.<machine>.<domain> (machine) or <name>.<domain> (top_level). A machine named <name> wins."
           },
           "hosts": {
             "type": "array",

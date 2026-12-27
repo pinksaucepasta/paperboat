@@ -337,6 +337,6 @@ function hostLabels(ip: string): string {
 export const hostName = (service: Service, ip = "<ip>") =>
   service.kind === "subnet" ? `${hostLabels(ip)}.${machineDomain(service)}` : service.fqdn
 
-/** How the access policy names a service, or undefined for a name of no single machine. */
+/** How the access policy names a service, or undefined for an app's name that is not one machine's. */
 export const policyTarget = (service: Service): string | undefined =>
-  service.scope === "machine" && service.machine_alias ? `service:${service.machine_alias}/${service.name}` : undefined
+  (service.scope === "machine" || service.kind !== "port") && service.machine_alias ? `service:${service.machine_alias}/${service.name}` : undefined

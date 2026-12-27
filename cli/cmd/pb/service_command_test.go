@@ -212,12 +212,35 @@ func TestServicePublishPortAndSubnetBodies(t *testing.T) {
 	}
 }
 
+// Without --scope the server names a host; its short name is then what every command shows and takes.
+func TestAHostWithoutAMachineInItsName(t *testing.T) {
+	fake, url := newServiceFake(t)
+	short := strings.NewReplacer("nas.homelab.", "nas.", `"scope":"machine"`, `"scope":"top_level"`).Replace(nasService)
+	fake.on("POST /v1/services", 200, `{"data":`+short+`}`)
+	fake.on("POST /v1/services", 200, `{"data":`+nasService+`}`)
+	if code, out, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas"); code != 0 || !strings.Contains(out, "(ports 22,80): nas.\n") || !strings.Contains(out, "Browser: https://nas.example.test\n") {
+		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
+	}
+	if code, out, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas", "--scope", "machine"); code != 0 || !strings.Contains(out, ": nas.homelab.\n") {
+		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
+	}
+	if sent := fake.sent("POST /v1/services"); sent[0]["scope"] != nil || sent[1]["scope"] != "machine" {
+		t.Fatalf("scopes sent: %v", sent)
+	}
+	fake.on("GET /v1/services", 200, `{"data":{"items":[`+short+`]}}`)
+	fake.on("DELETE /v1/services/svc_1", 200, `{"data":{}}`)
+	if code, out, errOut := runServiceCLI(t, url, "service", "unpublish", "nas"); code != 0 || !strings.Contains(out, "Unpublished nas.example.test") {
+		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
+	}
+}
+
 func TestServicePublishRefusesBadInputBeforeCallingTheServer(t *testing.T) {
 	_, url := newServiceFake(t) // any request fails the test: no route is queued but the machine list
 	for name, args := range map[string][]string{
 		"port needs a name":           {"service", "publish", "homelab", "3000"},
 		"ports on a port":             {"service", "publish", "homelab", "3000", "--name", "app", "--ports", "80"},
-		"scope on a LAN host":         {"service", "publish", "homelab", "192.168.1.20", "--scope", "top-level"},
+		"every machine for a host":    {"service", "publish", "homelab", "192.168.1.20", "--scope", "all-machines"},
+		"a short name for a subnet":   {"service", "publish", "homelab", "192.168.1.0/24", "--scope", "top-level"},
 		"unknown scope":               {"service", "publish", "homelab", "3000", "--name", "a", "--scope", "world"},
 		"bad port set":                {"service", "publish", "homelab", "192.168.1.20", "--ports", "22,x"},
 		"mdns target":                 {"service", "publish", "homelab", "printer.local"},

@@ -25,6 +25,9 @@ type PeerUpdate struct {
 type ServiceUpdate struct {
 	ID, Name, Address, Ports string
 	SubnetHost               bool
+	// TopLevel: the host is named <Short>.<domain>, or nothing while Short is empty (lanroute.ShortNames), not under its machine.
+	TopLevel bool
+	Short    string
 }
 
 func (p *PeerUpdate) GetServices() []ServiceUpdate {

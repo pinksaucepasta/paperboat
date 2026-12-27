@@ -91,7 +91,8 @@ type Service struct {
 	ID        string
 	MachineID string
 	Machine   string // the publishing machine's name, for messages
-	Host      string // host: <name>.<machine>.<domain>; subnet: <machine>.<domain>; empty without a name
+	Host      string // host: <name>.<machine>.<domain> or <name>.<domain>; subnet: <machine>.<domain>; empty without a name
+	Short     string // host with a workspace name: that name, when it leads here
 	Kind      string // "host" or "subnet"
 	Target    string // host: IP literal or DNS name; subnet: canonical CIDR
 }
@@ -125,6 +126,8 @@ type ExitRule interface {
 type Routes struct {
 	Exit  string            `json:"exit,omitempty"`
 	Moved map[string]string `json:"moved,omitempty"`
+	// Short are the hosts that are reached as <name>.<domain>, without a machine's name.
+	Short []string `json:"short,omitempty"`
 }
 
 // Dialer opens one authorized stream to a Target (a fresh grant per stream). Its errors wrap ErrNotPublished,
@@ -153,6 +156,7 @@ type Router struct {
 	offline map[string]string // <machine>.<domain> of a machine that is not online, to its name
 	blocked map[string]bool   // names an access rule closes to this user
 	moved   map[string]string
+	short   []string // names of Service.Short, sorted
 }
 
 // NewRouter returns an empty table. A nil dial makes OpenLAN answer ErrUnavailable.
@@ -169,6 +173,7 @@ func (r *Router) WithPackets(packets PacketDialer) *Router {
 func (r *Router) SetServices(services []Service) {
 	byHost, byID := make(map[string]Service, len(services)), make(map[string]Service, len(services))
 	subnets, ranges := map[string][]subnet{}, map[string]subnet{}
+	var short []string
 	for _, service := range services {
 		if service.ID == "" || service.MachineID == "" {
 			continue
@@ -182,6 +187,9 @@ func (r *Router) SetServices(services []Service) {
 			byID[service.ID] = service
 			if named {
 				byHost[host] = service
+			}
+			if service.Short != "" {
+				short = append(short, service.Short)
 			}
 		case "subnet":
 			prefix, err := netip.ParsePrefix(service.Target)
@@ -197,9 +205,17 @@ func (r *Router) SetServices(services []Service) {
 	for _, list := range subnets {
 		sort.SliceStable(list, func(i, j int) bool { return list[i].prefix.Bits() > list[j].prefix.Bits() })
 	}
+	sort.Strings(short)
 	r.mu.Lock()
-	r.byHost, r.byID, r.subnets, r.ranges = byHost, byID, subnets, ranges
+	r.byHost, r.byID, r.subnets, r.ranges, r.short = byHost, byID, subnets, ranges, short
 	r.mu.Unlock()
+}
+
+// Short are the names of the hosts reached without a machine's name, sorted. The slice is not changed afterwards.
+func (r *Router) Short() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.short
 }
 
 // SetRefused says why names the snapshot gives no route for are refused, instead of as not published: offline has the
@@ -235,7 +251,7 @@ func (r *Router) SetMoved(moved map[string]string) {
 func (r *Router) LANRoutes(context.Context) (Routes, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	routes := Routes{Moved: r.moved}
+	routes := Routes{Moved: r.moved, Short: r.short}
 	if r.exit != nil {
 		routes.Exit = r.exit.PAC()
 	}

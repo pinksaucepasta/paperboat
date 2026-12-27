@@ -134,35 +134,37 @@ func TestValidateServicePublish(t *testing.T) {
 		{Name: "app", Kind: KindPort, Port: 8080, MachineID: "m"},
 		{Name: "app", Kind: KindPort, Port: 8080, Scope: ScopeAllMachines},
 		{Name: "nas", Kind: KindHost, Target: "192.168.1.10", MachineID: "m"},
+		{Name: "nas", Kind: KindHost, Target: "192.168.1.10", Scope: ScopeTopLevel, MachineID: "m"},
 		{Name: "lan", Kind: KindSubnet, Target: "10.0.0.0/24", Ports: "443,22", MachineID: "m"},
 	}
 	for _, in := range ok {
 		got, err := ValidateServicePublish(in)
-		if err != nil || got.Scope == "" {
+		if err != nil || got.Scope == "" && in.Kind != KindHost { // a host's default scope is the server's choice
 			t.Errorf("ValidateServicePublish(%+v) = %+v %v", in, got, err)
 		}
 	}
-	if got, _ := ValidateServicePublish(ok[3]); got.Ports != "22,443" {
+	if got, _ := ValidateServicePublish(ok[4]); got.Ports != "22,443" {
 		t.Errorf("ports not canonical: %q", got.Ports)
 	}
 	bad := map[ServicePublish]error{
-		{Name: "8080", Kind: KindPort, Port: 8080, MachineID: "m"}:                                  ErrInvalid,
-		{Name: "App", Kind: KindHost, Target: "10.0.0.1", MachineID: "m"}:                           ErrInvalid,
-		{Name: "app", Kind: "device", Target: "10.0.0.1", MachineID: "m"}:                           ErrInvalid,
-		{Name: "app", Kind: KindPort, MachineID: "m"}:                                               ErrInvalid,
-		{Name: "app", Kind: KindPort, Port: 80, Target: "10.0.0.1", MachineID: "m"}:                 ErrInvalid,
-		{Name: "app", Kind: KindHost, Target: "10.0.0.1", Port: 80, MachineID: "m"}:                 ErrInvalid,
-		{Name: "app", Kind: KindHost, Target: "10.0.0.1", Scope: ScopeTopLevel, MachineID: "m"}:     ErrInvalid,
-		{Name: "app", Kind: KindHost, Target: "10.0.0.1"}:                                           ErrInvalid,
-		{Name: "app", Kind: KindHost, Target: "10.0.0.1", Ports: "0", MachineID: "m"}:               ErrInvalid,
-		{Name: "app", Kind: KindHost, Target: "10.0.0.1", Ports: "all", MachineID: "m"}:             ErrInvalid,
-		{Name: "app", Kind: KindHost, Target: "127.0.0.1", MachineID: "m"}:                          ErrTargetRefused,
-		{Name: "app", Kind: KindSubnet, Target: "169.254.0.0/16", MachineID: "m"}:                   ErrTargetRefused,
-		{Name: "app", Kind: KindSubnet, Target: "192.168.1.10", MachineID: "m"}:                     ErrInvalid,
-		{Name: "app", Kind: KindHost, Target: "10.0.0.0/24", MachineID: "m"}:                        ErrInvalid,
-		{Name: "app", Kind: KindHost, Target: "printer.local", Ports: "631", MachineID: "m"}:        ErrTargetRefused,
-		{Name: strings.Repeat("a", 64), Kind: KindHost, Target: "10.0.0.1", MachineID: "m"}:         ErrInvalid,
-		{Name: "app", Kind: KindSubnet, Target: "10.0.0.0/24", Scope: ScopeAllMachines, Ports: "1"}: ErrInvalid,
+		{Name: "8080", Kind: KindPort, Port: 8080, MachineID: "m"}:                                   ErrInvalid,
+		{Name: "App", Kind: KindHost, Target: "10.0.0.1", MachineID: "m"}:                            ErrInvalid,
+		{Name: "app", Kind: "device", Target: "10.0.0.1", MachineID: "m"}:                            ErrInvalid,
+		{Name: "app", Kind: KindPort, MachineID: "m"}:                                                ErrInvalid,
+		{Name: "app", Kind: KindPort, Port: 80, Target: "10.0.0.1", MachineID: "m"}:                  ErrInvalid,
+		{Name: "app", Kind: KindHost, Target: "10.0.0.1", Port: 80, MachineID: "m"}:                  ErrInvalid,
+		{Name: "app", Kind: KindHost, Target: "10.0.0.1", Scope: ScopeAllMachines, MachineID: "m"}:   ErrInvalid,
+		{Name: "app", Kind: KindSubnet, Target: "10.0.0.0/24", Scope: ScopeTopLevel, MachineID: "m"}: ErrInvalid,
+		{Name: "app", Kind: KindHost, Target: "10.0.0.1"}:                                            ErrInvalid,
+		{Name: "app", Kind: KindHost, Target: "10.0.0.1", Ports: "0", MachineID: "m"}:                ErrInvalid,
+		{Name: "app", Kind: KindHost, Target: "10.0.0.1", Ports: "all", MachineID: "m"}:              ErrInvalid,
+		{Name: "app", Kind: KindHost, Target: "127.0.0.1", MachineID: "m"}:                           ErrTargetRefused,
+		{Name: "app", Kind: KindSubnet, Target: "169.254.0.0/16", MachineID: "m"}:                    ErrTargetRefused,
+		{Name: "app", Kind: KindSubnet, Target: "192.168.1.10", MachineID: "m"}:                      ErrInvalid,
+		{Name: "app", Kind: KindHost, Target: "10.0.0.0/24", MachineID: "m"}:                         ErrInvalid,
+		{Name: "app", Kind: KindHost, Target: "printer.local", Ports: "631", MachineID: "m"}:         ErrTargetRefused,
+		{Name: strings.Repeat("a", 64), Kind: KindHost, Target: "10.0.0.1", MachineID: "m"}:          ErrInvalid,
+		{Name: "app", Kind: KindSubnet, Target: "10.0.0.0/24", Scope: ScopeAllMachines, Ports: "1"}:  ErrInvalid,
 	}
 	for in, want := range bad {
 		if _, err := ValidateServicePublish(in); !errors.Is(err, want) {

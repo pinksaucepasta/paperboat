@@ -31,12 +31,14 @@ func TestOpenSSHRoutesLANHostsThroughTheProxy(t *testing.T) {
 	if err := os.WriteFile(config, rendered, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for host, want := range map[string]struct{ proxied, pinned bool }{
-		"web.box.machines.example.test":          {true, false},
-		"192.168.1.50.box.machines.example.test": {true, false},
-		"box.machines.example.test":              {true, true},
-		"192.168.1.50":                           {false, false},
-		"files.example.test":                     {false, false},
+	for host, want := range map[string]struct{ proxied, pinned, service bool }{
+		"web.box.machines.example.test":          {true, false, false},
+		"nas.machines.example.test":              {true, false, true}, // a LAN host without a machine's name
+		"laptop.machines.example.test":           {true, true, false}, // a machine the fragment does not list
+		"192.168.1.50.box.machines.example.test": {true, false, false},
+		"box.machines.example.test":              {true, true, false},
+		"192.168.1.50":                           {false, false, false},
+		"files.example.test":                     {false, false, false},
 	} {
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 		out, err := exec.CommandContext(ctx, ssh, "-F", config, "-G", "-l", "deploy", host).CombinedOutput()
@@ -46,8 +48,12 @@ func TestOpenSSHRoutesLANHostsThroughTheProxy(t *testing.T) {
 		}
 		text := string(out)
 		pinned := strings.Contains(text, "knownhostscommand /bin/cat known\n") && strings.Contains(text, "userknownhostsfile none\n")
-		if strings.Contains(text, "proxycommand pb-proxy %h %p\n") != want.proxied || pinned != want.pinned {
-			t.Errorf("%s: want proxied=%v pinned=%v:\n%s", host, want.proxied, want.pinned, text)
+		proxy, known := "proxycommand pb-proxy %h %p\n", "knownhostscommand pb-lan-known %K\n"
+		if want.service {
+			proxy, known = "proxycommand pb-proxy %h %p --service\n", "knownhostscommand pb-lan-known %K --service\n"
+		}
+		if strings.Contains(text, proxy) != want.proxied || pinned != want.pinned || strings.Contains(text, known) != (want.proxied && !want.pinned) {
+			t.Errorf("%s: want %+v:\n%s", host, want, text)
 		}
 	}
 }

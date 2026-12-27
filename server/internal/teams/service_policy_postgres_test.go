@@ -14,13 +14,14 @@ import (
 // The SQL that enforces service reach, exit_node and publish_service and shared/policy Decide that explains them agree.
 func TestServicePolicySQLMatchesGo(t *testing.T) {
 	f := newPolicyFixture(t)
-	nas, lan, app, cam := "pn_nas"+f.team, "pn_lan"+f.team, "pn_app"+f.team, "pn_cam"+f.team
+	nas, lan, app, cam, tv := "pn_nas"+f.team, "pn_lan"+f.team, "pn_app"+f.team, "pn_cam"+f.team, "pn_tv"+f.team
 	// admin published a LAN host through db1, member a LAN range through web1 (their personal machine), owner a name for
-	// runner's port 3000. cam is a host in member's range.
+	// runner's port 3000. cam is a host in member's range; tv is one on db1 with the team's name (<name>.<domain>).
 	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports,port,address) VALUES
 	 ($1,'machine','nas',$4,$7,'host','192.168.1.10','445',NULL,'127.100.128.1'),($2,'machine','lan',$5,$8,'subnet','10.1.0.0/24',NULL,NULL,NULL),
 	 ($3,'machine','app',$6,$9,'port',NULL,NULL,3000,NULL),
 	 ($10,'machine','cam',$5,$8,'host','10.1.0.7',NULL,NULL,'127.100.128.2')`, nas, lan, app, f.db1, f.web1, f.runner, f.admin, f.member, f.owner, cam)
+	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,ports,address) VALUES($1,'top_level',$2,'tv',$3,$4,'host','192.168.1.11','8080','127.100.128.3')`, tv, f.team, f.db1, f.admin)
 	m, o, a := "user:"+f.email(f.member), "user:"+f.email(f.other), "user:"+f.email(f.admin)
 	web1 := f.email(f.member) + "/web1"
 	policies := []string{
@@ -28,6 +29,7 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 		fmt.Sprintf(`{"allow_private_access": true, "groups": {"group:ops": ["%s", "%s"]}, "tags": {"tag:prod": ["machine:db1", "machine:runner"]},
 		  "rules": [
 		    {"src": ["%s"], "dst": ["service:db1/nas"], "allow": ["private_access"], "ports": [22, 445]},
+		    {"src": ["role:member"], "dst": ["service:db1/tv"], "allow": ["private_access"], "ports": [8080]},
 		    {"src": ["group:ops"], "dst": ["service:*"], "allow": ["private_access"]},
 		    {"src": ["%s"], "dst": ["service:db1/*"], "deny": ["private_access"], "ports": [445]},
 		    {"src": ["%s"], "dst": ["service:db1/nas"], "deny": ["private_access"], "ports": [22]},
@@ -52,7 +54,7 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if len(inv.Services) != 4 {
+		if len(inv.Services) != 5 {
 			t.Fatalf("inventory services %+v", inv.Services)
 		}
 		_, c, errs := policy.Validate([]byte(source), inv, policy.Limits{})
@@ -60,7 +62,7 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 			t.Fatal(errs)
 		}
 		for _, actor := range members {
-			for _, service := range []string{nas, lan, app, cam} {
+			for _, service := range []string{nas, lan, app, cam, tv} {
 				for _, port := range []int{0, 22, 445, 3000, 8080} {
 					want := c.Decide(actor, policy.Target{Kind: "service", ID: service}, policy.ActionPrivateAccess, port).Allowed
 					var got bool
@@ -92,7 +94,7 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 	for _, x := range []struct {
 		actor, service string
 		want           bool
-	}{{f.member, lan, true}, {f.admin, nas, true}, {f.member, nas, false}, {f.owner, nas, false}, {f.owner, app, false}} {
+	}{{f.member, lan, true}, {f.admin, nas, true}, {f.member, nas, false}, {f.owner, nas, false}, {f.owner, app, false}, {f.admin, tv, true}, {f.owner, tv, false}, {f.other, tv, false}} {
 		var got bool
 		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.viewer_reaches_service($1,$2)`, x.actor, x.service).Scan(&got); err != nil || got != x.want {
 			t.Errorf("viewer_reaches_service(%s, %s) = %v %v, want %v", x.actor, x.service, got, err, x.want)

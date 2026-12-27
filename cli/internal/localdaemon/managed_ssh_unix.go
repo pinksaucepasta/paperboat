@@ -32,6 +32,8 @@ type ManagedSSHConfig struct {
 	InheritedAgentSocket string
 	// MachineDomains are the domains machine names work under here (daemoncmd Coordinator.MachineDomains).
 	MachineDomains func(ctx context.Context, machines []api.UserMachine) []sshnames.Domain
+	// ShortHosts are the published LAN hosts reached without a machine's name (lanroute.Router.Short).
+	ShortHosts func() []string
 }
 
 type ManagedSSHRuntime struct {
@@ -94,6 +96,7 @@ func StartManagedSSH(ctx context.Context, cfg ManagedSSHConfig, machines []api.U
 			// Match exec runs through the user's shell: single quotes keep the path one word.
 			CertificateCommand: "'" + cfg.Executable + "'",
 			Targets:            managedSSHAliasTargets(machines),
+			ShortHosts:         cfg.shortHosts(machines),
 		})
 		if err == nil {
 			*installed = result.Endings

@@ -290,7 +290,7 @@ func renderOwnedOpenSSHConfig(config OpenSSHConfig) ([]byte, error) {
 	if ValidateAliasDomain(config.Endings.Canonical()) != nil || !validOpenSSHCommand(config.ProxyCommand) || !validOpenSSHCommand(config.LANKnownHostsCommand) || !validOpenSSHCommand(config.KnownHostsCommand) || !filepath.IsAbs(config.AgentSocket) || strings.ContainsAny(config.AgentSocket, "\r\n\x00\"") || !filepath.IsAbs(config.IdentityFile) || strings.ContainsAny(config.IdentityFile, "\r\n\x00\"") {
 		return nil, ErrOpenSSHConfigConflict
 	}
-	return formatOwnedOpenSSH(config.Endings, ownedOpenSSH{LANKnownHostsCommand: config.LANKnownHostsCommand, Targets: config.Targets, ProxyCommand: config.ProxyCommand, KnownHostsCommand: config.KnownHostsCommand, Agent: config.AgentSocket, Identity: config.IdentityFile, CertificateCommand: config.CertificateCommand})
+	return formatOwnedOpenSSH(config.Endings, ownedOpenSSH{LANKnownHostsCommand: config.LANKnownHostsCommand, Targets: config.Targets, ShortHosts: config.ShortHosts, ProxyCommand: config.ProxyCommand, KnownHostsCommand: config.KnownHostsCommand, Agent: config.AgentSocket, Identity: config.IdentityFile, CertificateCommand: config.CertificateCommand})
 }
 
 func validRecordedInclude(chunk, line string) bool {

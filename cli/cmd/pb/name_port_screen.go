@@ -128,22 +128,36 @@ func namePort(command *cobra.Command, client *api.Client, machine api.UserMachin
 	if err != nil {
 		return err
 	}
-	args := []string{"service", "publish", machine.ID, number, "--name", name}
-	if names := namesHereOr(command.Context(), client); names.Canonical() != "" {
-		under := func(host string) string { return "https://" + names.BrowserHost(host+"."+names.Canonical()) }
-		choice, err := chooseHomeActionIn(command, "Address of "+name, "Only you can open it until an access rule allows others", []selector.Item{
-			{ID: "machine", Title: under(name + "." + machine.Alias), Description: "On " + machine.Alias},
-			{ID: "top-level", Title: under(name), Description: "On " + machine.Alias + ", short; in a team only admins can set it"},
-			{ID: "all-machines", Title: under(name + ".<machine>"), Description: "The same port on every machine; in a team only admins can set it"},
-		})
-		if err != nil {
-			return err
-		}
-		if choice.ID != "machine" {
-			args = append(args, "--scope", choice.ID)
-		}
+	args, err := chooseServiceScope(command, client, []string{"service", "publish", machine.ID, number, "--name", name}, name, machine.Alias, "machine", "top-level", "all-machines")
+	if err != nil {
+		return err
 	}
 	return publishAndOpen(command, client, args)
+}
+
+// chooseServiceScope asks where name works, of the --scope words in scopes, and adds the choice to a pb service publish.
+func chooseServiceScope(command *cobra.Command, client *api.Client, args []string, name, alias string, scopes ...string) ([]string, error) {
+	names := namesHereOr(command.Context(), client)
+	if names.Canonical() == "" {
+		return args, nil
+	}
+	under := func(host string) string { return "https://" + names.BrowserHost(host+"."+names.Canonical()) }
+	rows := map[string]selector.Item{
+		"machine":      {Title: under(name + "." + alias), Description: "On " + alias},
+		"top-level":    {Title: under(name), Description: "On " + alias + ", short; in a team only admins can set it"},
+		"all-machines": {Title: under(name + ".<machine>"), Description: "The same port on every machine; in a team only admins can set it"},
+	}
+	var items []selector.Item
+	for _, scope := range scopes {
+		item := rows[scope]
+		item.ID = scope
+		items = append(items, item)
+	}
+	choice, err := chooseHomeActionIn(command, "Address of "+name, "Only you can open it until an access rule allows others", items)
+	if err != nil {
+		return nil, err
+	}
+	return append(args, "--scope", choice.ID), nil
 }
 
 func askServiceName(command *cobra.Command, title, initial string) (string, error) {

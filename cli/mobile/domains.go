@@ -5,11 +5,13 @@ package mobile
 import (
 	"context"
 	"errors"
+	"maps"
 	"net"
 	"slices"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
@@ -17,9 +19,9 @@ import (
 // The server lists every domain the machines' names work under. The device answers those names itself,
 // once DNS says they are nobody else's.
 
-// machineNames are the endings of the machines' names in workspace, and the first domain the server lists that this device does
+// machineNames are the endings of the names in workspace that lead here (local: localNames), and the first domain the server lists that this device does
 // not take from it (domainAllowed), or "". checked is the network's checker that answered, nil without an answer.
-func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain string, machines []api.UserMachine) (names sshnames.Endings, refused string, checked *sshnames.Checker) {
+func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain string, local func() []string) (names sshnames.Endings, refused string, checked *sshnames.Checker) {
 	c.mu.Lock()
 	checker := c.names
 	c.mu.Unlock()
@@ -42,7 +44,7 @@ func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain s
 					refused = other
 				}
 			}
-			answered := checker.Domains(ctx, domain, allowed, aliases(machines), func(ctx context.Context, host string) (bool, error) {
+			answered := checker.Domains(ctx, domain, allowed, local(), func(ctx context.Context, host string) (bool, error) {
 				if ours, err := client.CheckPrivateName(ctx, host); err != nil || !ours {
 					return false, err
 				}
@@ -84,14 +86,17 @@ func (c *Core) leadsHere(ctx context.Context, host string) (bool, error) {
 	return false, err
 }
 
-// aliases are the machines' names, each once. A phone has none.
-func aliases(machines []api.UserMachine) []string {
+// localNames are the names of the machines and of the LAN hosts named without one, each once. A phone has none.
+func localNames(machines []api.UserMachine, services []api.MachineServicesMachine) []string {
 	var names []string
+	owner := map[string]string{}
 	for _, m := range machines {
 		if m.Phone == nil {
 			names = append(names, strings.ToLower(m.Alias))
+			owner[strings.ToLower(m.Alias)] = m.ID
 		}
 	}
+	names = slices.AppendSeq(names, maps.Values(lanroute.ShortNames(services, owner, map[string]bool(nil), "")))
 	slices.Sort(names)
 	return slices.Compact(names)
 }

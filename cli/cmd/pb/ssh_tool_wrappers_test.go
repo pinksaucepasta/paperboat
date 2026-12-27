@@ -56,6 +56,30 @@ func TestRewriteManagedSCPOperandsPreservesFlagsAndLocalPaths(t *testing.T) {
 	}
 }
 
+// A LAN host is named by our own ending: the SSH configuration has its rules. Any other host stays the tool's.
+func TestRewriteManagedToolsTakeLANHosts(t *testing.T) {
+	var calls []string
+	resolve := func(ctx *command.Context, target, user string) (managedssh.Destination, error) {
+		if target == "nas" { // without a machine's name; found once no machine has it
+			return managedssh.Destination{Host: "nas." + managedToolTestDomain}, nil
+		}
+		return managedToolTestResolver(&calls)(ctx, target, user)
+	}
+	for tool, test := range map[string]struct{ in, want []string }{
+		"scp":   {[]string{"a", "tv.lab.box.test:/x", "root@nas:/y", "nas.box.test:/z", "example.com:/w"}, []string{"a", "tv.lab." + managedToolTestDomain + ":/x", "root@nas." + managedToolTestDomain + ":/y", "nas." + managedToolTestDomain + ":/z", "example.com:/w"}},
+		"rsync": {[]string{"a", "bob@192.168.1.50.lab.exampleboat:b"}, []string{"a", "bob@192.168.1.50.lab." + managedToolTestDomain + ":b"}},
+		"sftp":  {[]string{"tv.lab.box.test"}, []string{"tv.lab." + managedToolTestDomain}},
+	} {
+		got, err := rewriteManagedToolArguments(managedToolTestContext(), tool, test.in, managedToolTestNames, resolve, nil)
+		if err != nil || !reflect.DeepEqual(got, test.want) {
+			t.Errorf("%s: %q %v, want %q", tool, got, err, test.want)
+		}
+	}
+	if len(calls) != 0 {
+		t.Errorf("a LAN host was looked up as a machine: %q", calls)
+	}
+}
+
 func TestRewriteManagedToolsApplyExplicitUserAndNamespace(t *testing.T) {
 	var calls []string
 	resolver := managedToolTestResolver(&calls)

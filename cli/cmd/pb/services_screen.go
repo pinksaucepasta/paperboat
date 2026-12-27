@@ -74,13 +74,10 @@ func serviceAddress(s api.Service) string {
 func serviceItems(services []api.Service) []selector.Item {
 	items := make([]selector.Item, 0, len(services)+1)
 	for _, s := range services {
-		name, about := s.Name+"."+s.MachineAlias, facts(serviceAddress(s), servicePortsText(s))
+		name, about := serviceName(s), facts(serviceAddress(s), servicePortsText(s))
 		switch s.Kind {
 		case wire.KindPort:
 			about = serviceAddress(s)
-			if s.Scope != wire.ScopeMachine {
-				name = s.Name
-			}
 		case wire.KindSubnet:
 			about = facts(s.Target, countOf(s.HostCount, "host"))
 		}
@@ -146,7 +143,7 @@ func serviceMenu(command *cobra.Command, client *api.Client, s api.Service) erro
 		if s.Kind == wire.KindSubnet {
 			about = s.Target
 		}
-		choice, err := chooseHomeActionIn(command, s.Name+"."+s.MachineAlias, about+" on "+s.MachineAlias, serviceMenuItems(s))
+		choice, err := chooseHomeActionIn(command, serviceName(s), about+" on "+s.MachineAlias, serviceMenuItems(s))
 		if errors.Is(err, selector.ErrCanceled) && (s.Name != before.Name || s.Ports != before.Ports) {
 			return nil
 		}
@@ -191,7 +188,7 @@ func runServiceAction(command *cobra.Command, client *api.Client, s api.Service,
 		}
 		return changedService(command, s, []string{"service", "rename", s.ID, name})
 	case "unpublish":
-		if err := confirmHomeAction(command, "Unpublish "+s.Name+"."+s.MachineAlias+"?", "Its address stops working for everyone at once."); err != nil {
+		if err := confirmHomeAction(command, "Unpublish "+serviceName(s)+"?", "Its address stops working for everyone at once."); err != nil {
 			return s, false, err
 		}
 		return s, true, runHomeResult(command, []string{"service", "unpublish", s.ID})
@@ -340,6 +337,11 @@ func actionPublish(command *cobra.Command, machine *api.UserMachine) error {
 	args := []string{"service", "publish", machine.ID, target.target, "--name", name}
 	if ports := announcedPorts(host); ports != "" {
 		args = append(args, "--ports", ports)
+	}
+	if target.kind == wire.KindHost {
+		if args, err = chooseServiceScope(command, client, args, name, machine.Alias, "top-level", "machine"); err != nil {
+			return err
+		}
 	}
 	return publishAndOpen(command, client, args)
 }

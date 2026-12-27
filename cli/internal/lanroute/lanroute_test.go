@@ -297,3 +297,40 @@ func TestServiceMachinesAreOnlyTheServicesOfAMachineNotListed(t *testing.T) {
 		t.Errorf("names = %v, want home kept and lab added", owner)
 	}
 }
+
+// A workspace name leads to its host unless a machine has it, or two hosts do and the selected workspace does not decide.
+func TestShortNamesNeverTakeAMachinesName(t *testing.T) {
+	host := func(id, name string, workspaces ...string) api.LANService {
+		return api.LANService{ID: id, Name: name, Kind: "host", Scope: "top_level", Target: "192.168.1.5", Workspaces: workspaces}
+	}
+	services := []api.MachineServicesMachine{
+		{MachineID: "m_1", Alias: "Home", LANServices: []api.LANService{host("svc_nas", "nas", "team-a"), host("svc_box", "box", "team-a"), host("svc_home", "home", "team-a"),
+			host("svc_two", "two", "team-a"), host("svc_gw", "gateway", "team-a"), {ID: "svc_long", Name: "long", Kind: "host", Scope: "machine", Target: "192.168.1.6"}}},
+		{MachineID: "m_2", Alias: "lab", LANServices: []api.LANService{host("svc_nas2", "nas", "personal"), host("svc_twin", "twin", "team-a"), host("svc_twin2", "twin", "team-a")}},
+	}
+	owner := map[string]string{"home": "m_1", "lab": "m_2", "box": "m_3"}
+	shared := map[string]bool{"two": true}
+	short := ShortNames(services, owner, shared, "team-a")
+	if len(short) != 1 || short["svc_nas"] != "nas" {
+		t.Errorf("short names = %v, want only nas of the selected workspace", short)
+	}
+	if other := ShortNames(services, owner, shared, "team-b"); len(other) != 0 {
+		t.Errorf("short names = %v in a workspace that has neither", other)
+	}
+	router := NewRouter(nil)
+	router.SetServices(FromSnapshot(services, owner, short, "example.test"))
+	if got := router.Short(); len(got) != 1 || got[0] != "nas" {
+		t.Errorf("Short() = %v", got)
+	}
+	if target, err := router.Resolve("nas.example.test", 22); err != nil || target.ServiceID != "svc_nas" {
+		t.Errorf("nas: %+v %v", target, err)
+	}
+	for _, name := range []string{"nas.home.example.test", "box.example.test", "home.example.test", "twin.example.test"} {
+		if target, err := router.Resolve(name, 22); err == nil {
+			t.Errorf("%s leads to %+v", name, target)
+		}
+	}
+	if target, err := router.Resolve("long.home.example.test", 22); err != nil || target.ServiceID != "svc_long" {
+		t.Errorf("a name under a machine: %+v %v", target, err)
+	}
+}

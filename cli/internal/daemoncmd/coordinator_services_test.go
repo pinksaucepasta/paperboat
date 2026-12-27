@@ -36,10 +36,11 @@ func TestCoordinatorServesPublishedServicesPerPort(t *testing.T) {
 	coordinator.ctx = t.Context()
 	peer := &daemonrpc.PeerUpdate{PeerId: "m_home", Alias: "Home", AssignedIp: "127.100.1.22", Approved: true, Online: true, Services: []daemonrpc.ServiceUpdate{
 		{ID: "svc_nas", Name: "nas", Address: "127.100.130.7", Ports: "22,445"},
-		{ID: "svc_cam", Name: "cam", Address: "127.100.1.9", Ports: "554"},  // not a /17 address: the guard picks one (the fake echoes)
-		{ID: "svc_new", Name: "new", Address: "127.100.130.8", Ports: ""},   // no ports yet
-		{ID: "svc_bad", Name: "bad", Ports: "all"},                          // not a known port list
-		{ID: "svc_num", Name: "123", Address: "127.100.130.9", Ports: "22"}, // a port, not a name: left out alone
+		{ID: "svc_cam", Name: "cam", Address: "127.100.1.9", Ports: "554"},                                // not a /17 address: the guard picks one (the fake echoes)
+		{ID: "svc_new", Name: "new", Address: "127.100.130.8", Ports: ""},                                 // no ports yet
+		{ID: "svc_bad", Name: "bad", Ports: "all"},                                                        // not a known port list
+		{ID: "svc_num", Name: "123", Address: "127.100.130.9", Ports: "22"},                               // a port, not a name: left out alone
+		{ID: "svc_tv", Name: "tv", Address: "127.100.130.11", Ports: "8096", TopLevel: true, Short: "tv"}, // without a machine's name
 		{ID: "svc_und", Name: "my_db", Address: "127.100.130.10", Ports: "22"},
 	}}
 	if err := coordinator.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
@@ -49,10 +50,14 @@ func TestCoordinatorServesPublishedServicesPerPort(t *testing.T) {
 	acquires := names.acquires
 	nas, cam := names.names["nas.home."+testBrowserDomain], names.names["cam.home."+testBrowserDomain]
 	_, empty := names.names["new.home."+testBrowserDomain]
+	tv, long := names.names["tv."+testBrowserDomain], names.names["tv.home."+testBrowserDomain]
 	address := names.addresses[445]
 	names.mu.Unlock()
-	// nas 22 and 445, cam 554 (the fake guard echoes the preferred address; the real one claims a /17 one).
-	if acquires != 3 || nas != netip.MustParseAddr("127.100.130.7") || cam != netip.MustParseAddr("127.100.128.0") || empty {
+	// nas 22 and 445, tv 8096, cam 554 (the fake guard echoes the preferred address; the real one claims a /17 one).
+	if tv != netip.MustParseAddr("127.100.130.11") || long.IsValid() {
+		t.Fatalf("tv is %v, and %v under its machine", tv, long)
+	}
+	if acquires != 4 || nas != netip.MustParseAddr("127.100.130.7") || cam != netip.MustParseAddr("127.100.128.0") || empty {
 		t.Fatalf("acquires=%d names nas=%v cam=%v new=%v", acquires, nas, cam, empty)
 	}
 	if len(moved) != 1 || moved["svc_cam"] != "127.100.128.0" {

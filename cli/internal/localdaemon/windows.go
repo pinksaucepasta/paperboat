@@ -33,6 +33,8 @@ type ManagedSSHConfig struct {
 	InheritedAgentSocket string
 	// MachineDomains are the domains machine names work under here (daemoncmd Coordinator.MachineDomains).
 	MachineDomains func(ctx context.Context, machines []api.UserMachine) []sshnames.Domain
+	// ShortHosts are the published LAN hosts reached without a machine's name (lanroute.Router.Short).
+	ShortHosts func() []string
 }
 
 type DaemonConfig struct {

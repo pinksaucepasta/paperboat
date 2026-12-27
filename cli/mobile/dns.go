@@ -141,7 +141,7 @@ func (d *resolverDNS) answer(ctx context.Context, query []byte, network string) 
 }
 
 // lookup maps the labels left of the domain: "" is the gateway, "<alias>" the machine, a published LAN host its own
-// address, any other "<x>.<alias>" the gateway.
+// address, any other "<x>.<alias>" the gateway, where <alias> can be a LAN host named without a machine.
 func (d *resolverDNS) lookup(ctx context.Context, labels string) (netip.Addr, bool) {
 	if labels == "" {
 		return vpnGateway, true
@@ -156,13 +156,13 @@ func (d *resolverDNS) lookup(ctx context.Context, labels string) (netip.Addr, bo
 	if i := strings.LastIndexByte(labels, '.'); i >= 0 {
 		alias, deeper = labels[i+1:], true
 	}
-	m, ok := d.core.inventory.machineNamed(alias)
+	addr, ok := d.named(alias)
 	if !ok && d.refreshDue() {
-		// A machine added since the last list: read the list once more, at most every few seconds.
+		// A machine or service added since the last list: read the list once more, at most every few seconds.
 		refreshCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		_, _, _ = d.core.refreshInventory(refreshCtx)
 		cancel()
-		m, ok = d.core.inventory.machineNamed(alias)
+		addr, ok = d.named(alias)
 	}
 	if !ok {
 		return netip.Addr{}, false
@@ -170,8 +170,16 @@ func (d *resolverDNS) lookup(ctx context.Context, labels string) (netip.Addr, bo
 	if deeper {
 		return vpnGateway, true
 	}
-	addr, ok := deviceAddress(m.AssignedIP)
-	return addr, ok
+	return addr, addr.IsValid()
+}
+
+// named is the address of the machine named alias, invalid while it has none, or of the LAN host named so without a machine.
+func (d *resolverDNS) named(alias string) (netip.Addr, bool) {
+	if m, ok := d.core.inventory.machineNamed(alias); ok {
+		addr, _ := deviceAddress(m.AssignedIP)
+		return addr, true
+	}
+	return d.core.inventory.lanNamed(alias + "." + d.core.inventory.localDomain())
 }
 
 func (d *resolverDNS) refreshDue() bool {

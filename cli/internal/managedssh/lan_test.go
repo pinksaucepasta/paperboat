@@ -39,7 +39,7 @@ func TestParseServiceHostTakesExactlyServiceAndMachineLabels(t *testing.T) {
 func lanFragment() ownedOpenSSH {
 	return ownedOpenSSH{
 		Agent: "/run/pb/agent.sock", Identity: "/home/u/.ssh/pb.pub", ProxyCommand: `"/usr/local/bin/pb" __ssh-proxy --host %h --port %p --user "%r"`, KnownHostsCommand: "/bin/cat /run/pb/known", LANKnownHostsCommand: "pb-lan-known %K", CertificateCommand: "'/usr/local/bin/pb'",
-		Targets: []OpenSSHAliasTarget{{Alias: "box", User: "deploy", Port: 22}},
+		Targets: []OpenSSHAliasTarget{{Alias: "box", User: "deploy", Port: 22}}, ShortHosts: []string{"nas"},
 	}
 }
 
@@ -50,12 +50,21 @@ func TestOwnedOpenSSHRoutesLANHostsToTheProxy(t *testing.T) {
 	}
 	proxy := `    ProxyCommand "/usr/local/bin/pb" __ssh-proxy --host %h --port %p --user "%r"` + "\n"
 	want := "Host *.*.machines.example.test\n" + proxy + "    KnownHostsCommand pb-lan-known %K\n" +
-		"Host *.machines.example.test !*.*.machines.example.test\n" + proxy +
+		"Host nas.machines.example.test\n" + strings.TrimSuffix(proxy, "\n") + " --service\n    KnownHostsCommand pb-lan-known %K --service\n" +
+		"Host *.machines.example.test !*.*.machines.example.test !nas.machines.example.test\n" + proxy +
 		"    KnownHostsCommand /bin/cat /run/pb/known\n"
 	if !strings.Contains(string(rendered), want) {
 		t.Fatalf("fragment lacks the LAN block:\n%s", rendered)
 	}
-	if parsed, ok := parseOwnedOpenSSH(rendered, testEndings); !ok || len(parsed.Targets) != 1 {
+	if parsed, ok := parseOwnedOpenSSH(rendered, testEndings); !ok || len(parsed.Targets) != 1 || len(parsed.ShortHosts) != 1 || parsed.ShortHosts[0] != "nas" {
 		t.Fatalf("the fragment must parse back: ok=%v %+v", ok, parsed)
+	}
+	// A machine's name as a LAN host would take its pinned keys away; a number is a port.
+	for _, name := range []string{"box", "BOX", "22", "a.b", ""} {
+		owned := lanFragment()
+		owned.ShortHosts = []string{name}
+		if rendered, err := formatOwnedOpenSSH(testEndings, owned); err == nil {
+			t.Errorf("%q written as a LAN host:\n%s", name, rendered)
+		}
 	}
 }

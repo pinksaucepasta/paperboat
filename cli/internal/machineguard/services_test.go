@@ -95,7 +95,6 @@ func TestGuardRefusesInvalidServiceListenerRequests(t *testing.T) {
 		t.Fatalf("claim: %+v %v", in, err)
 	}
 	for label, bad := range map[string]request{
-		"machine name at a service address": {Hostname: "home." + testBrowserDomain, IP: "127.100.128.5", Port: 22},
 		"numeric label":                     {Hostname: "22.home." + testBrowserDomain, IP: "127.100.128.5", Port: 22},
 		"other domain":                      {Hostname: "nas.home.example.org", IP: "127.100.128.5", Port: 22},
 		"three labels":                      {Hostname: "a.nas.home." + testBrowserDomain, IP: "127.100.128.5", Port: 22},
@@ -108,6 +107,12 @@ func TestGuardRefusesInvalidServiceListenerRequests(t *testing.T) {
 		if _, err := g.handle(t.Context(), conn, "1000", bad); err == nil || err.Error() != "invalid protected machine listener" {
 			t.Errorf("%s: %v", label, err)
 		}
+	}
+	// One label at a service address is a LAN host with a workspace name, never a machine's: that one has a machine address.
+	short := "nas." + testBrowserDomain
+	if !validLeaseName(short, "127.100.128.5", testBrowserDomain, "127.100.0.0/16") || !serviceLease(short, "127.100.128.5", testBrowserDomain) ||
+		serviceLease(short, "127.100.1.5", testBrowserDomain) || validLeaseName("22."+testBrowserDomain, "127.100.128.5", testBrowserDomain, "127.100.0.0/16") {
+		t.Error("a workspace name and a machine's are told apart by their address")
 	}
 	if len(g.leases) != 0 {
 		t.Fatalf("a refused request left a lease: %v", g.leases)

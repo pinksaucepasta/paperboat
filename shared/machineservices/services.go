@@ -44,7 +44,8 @@ const (
 var ErrTargetRefused = errors.New("service target refused")
 
 // ServicePublish is the body of POST /v1/services. Kind port takes Port (and any Scope); kinds host and subnet take
-// Target and Ports and are always machine scope.
+// Target and Ports. A host is machine or top-level scope: without one the server gives it the workspace name when the
+// publisher may set those, else a name under its machine. A subnet is always machine scope.
 type ServicePublish struct {
 	MachineID string `json:"machine_id,omitempty"`
 	Name      string `json:"name"`
@@ -106,9 +107,11 @@ type Service struct {
 // LANService is a host or subnet service in the viewer snapshot (GET /v1/machine-services): only services the
 // viewer may reach are sent, so a name never grants anything.
 type LANService struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Kind   string `json:"kind"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	// Scope is top_level for a host named <name>.<domain>, else machine: <name>.<machine>.<domain>.
+	Scope  string `json:"scope"`
 	Target string `json:"target"`
 	Ports  string `json:"ports"`
 	// Address is the server's preferred client address (127.100.128.1-127.100.255.254) of a host service.
@@ -470,7 +473,7 @@ func ValidateServicePublish(in ServicePublish) (ServicePublish, error) {
 	if !ValidPortName(in.Name) {
 		return in, ErrInvalid
 	}
-	if in.Scope == "" {
+	if in.Scope == "" && in.Kind != KindHost {
 		in.Scope = ScopeMachine
 	}
 	var e error
@@ -490,7 +493,8 @@ func ValidateServicePublish(in ServicePublish) (ServicePublish, error) {
 	if e != nil {
 		return in, e
 	}
-	if in.Port != 0 || in.Scope != ScopeMachine || in.MachineID == "" {
+	named := in.Scope == ScopeMachine || in.Kind == KindHost && (in.Scope == ScopeTopLevel || in.Scope == "")
+	if in.Port != 0 || !named || in.MachineID == "" {
 		return in, ErrInvalid
 	}
 	in.Ports, e = CanonicalPorts(in.Ports)

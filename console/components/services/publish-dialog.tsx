@@ -76,7 +76,9 @@ export function PublishDialog({
   const wide = workspace?.kind === "personal" || workspace?.role === "owner" || workspace?.role === "admin"
   const [domain] = useMachineDomains()
   const [kind, setKind] = useShellState<ServiceType>("services/publish-dialog.tsx:kind", draft?.kind ?? "port")
-  const [scope, setScope] = useShellState<ServiceScope>("services/publish-dialog.tsx:scope", "machine")
+  // Null until it is chosen: a device has the short name, where one may set it, and the rest a name under the machine.
+  const [chosenScope, setScope] = useShellState<ServiceScope | null>("services/publish-dialog.tsx:scope", null)
+  const scope = chosenScope ?? (kind === "host" && wide ? "top_level" : "machine")
   const [picked, setPicked] = useShellState<string | null>(
     "services/publish-dialog.tsx:machineId",
     draft?.machineId ?? null,
@@ -129,7 +131,8 @@ export function PublishDialog({
         name,
         kind,
         ...(!everywhere && machineId && { machine_id: machineId }),
-        ...(app ? { port, scope } : { target }),
+        ...(app ? { port } : { target }),
+        scope,
         ...(kind === "host" && ports && { ports }),
       })
     },
@@ -210,6 +213,7 @@ export function PublishDialog({
               options={typeLabels}
               onChange={(next) => {
                 setKind(next)
+                setScope(null)
                 choose()
               }}
             />
@@ -302,11 +306,13 @@ export function PublishDialog({
                 <Field className="gap-1.5">
                   <FieldTitle>Address</FieldTitle>
                   {lan === "host" ? (
-                    // The server names a device under its machine only, so the other two cannot be chosen.
                     <AddressChoice
                       addressOf={(each) => serviceAddress(name || "<name>", each, machine.alias, domain)}
-                      scope="machine"
-                      refusal={(each) => each !== "machine" && "apps only"}
+                      scope={scope}
+                      refusal={(each) =>
+                        each === "all_machines" ? "apps only" : each === "top_level" && !wide && "admins only"
+                      }
+                      onChange={setScope}
                     />
                   ) : (
                     <span className="truncate text-muted-foreground">One for each device</span>

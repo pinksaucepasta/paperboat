@@ -570,7 +570,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		if err != nil && !gateway {
 			return nil, err
 		}
-		service := validServiceName(in.Hostname, domain) // a published LAN service: a /17 address, its browser alias may exist
+		service := serviceLease(in.Hostname, in.IP, domain) // a published LAN service: a /17 address, its browser alias may exist
 		if !gateway && (!validLeaseName(in.Hostname, in.IP, domain, g.cfg.LoopbackCIDR) || in.Port < 1 || in.Port > 65535) {
 			return nil, errors.New("invalid protected machine listener")
 		}

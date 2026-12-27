@@ -29,6 +29,23 @@ func TestBrowserNamespaceRejectsForeignNames(t *testing.T) {
 	}
 }
 
+func TestAPortOfAHostNamedWithoutAMachine(t *testing.T) {
+	routes := map[string]BrowserRoute{
+		"tv." + testBrowserDomain:  {Address: ServiceDialKey("svc_tv"), Port: 8096, ServiceID: "svc_tv"},
+		"app." + testBrowserDomain: {Address: netip.MustParseAddr("127.100.1.2"), Port: 3000}, // an app's top-level name is one port
+	}
+	for host, want := range map[string]int{"tv": 8096, "8000.tv": 8000, "443.tv": 443, "app": 3000} {
+		if route, ok := ResolveBrowserRoute(routes, host+"."+testBrowserDomain, testBrowserDomain); !ok || route.Port != want {
+			t.Errorf("%s: %+v %v, want port %d", host, route, ok, want)
+		}
+	}
+	for _, host := range []string{"8000.app", "x.tv", "8000.other"} {
+		if route, ok := ResolveBrowserRoute(routes, host+"."+testBrowserDomain, testBrowserDomain); ok {
+			t.Errorf("%s opens %+v", host, route)
+		}
+	}
+}
+
 func TestBrowserHostsUseSelectedPortMachineNames(t *testing.T) {
 	a, err := BrowserHostname("machine", 3000, testBrowserDomain)
 	if err != nil {

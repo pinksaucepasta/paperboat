@@ -106,9 +106,10 @@ func (i *inventory) set(scope uint64, machines []api.UserMachine, services []api
 			named[alias] = m
 		}
 	}
-	routes := browserRoutes(named, services, domain)
-	lan := lanroute.FromSnapshot(services, owner, domain)
-	lanHosts, lanNames := servedHosts(slices.Concat(machines, serviceMachines), services, owner, domain)
+	short := lanroute.ShortNames(services, owner, ambiguous, "") // the listing is the selected workspace's
+	routes := browserRoutes(named, services, short, domain)
+	lan := lanroute.FromSnapshot(services, owner, short, domain)
+	lanHosts, lanNames := servedHosts(slices.Concat(machines, serviceMachines), services, owner, short, domain)
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if scope < i.scope {
@@ -142,10 +143,11 @@ func (i *inventory) clear(scope uint64, keepDomain bool) {
 
 // browserRoutes names each online machine's published ports as the laptop gateway does
 // (cli/internal/daemoncmd/coordinator_routes.go:244-310): <port>.<machine>, the port's names <name>.<machine>, and the
-// front desk *.<machine> for any other name. Top-level names (<name>.<domain>) are the laptop's alone. Like the laptop
+// front desk *.<machine> for any other name, and a LAN host's name, which can be <name>.<domain> (short, lanroute.ShortNames).
+// An app's top-level name (<name>.<domain>) is the laptop's alone. Like the laptop
 // it skips unapproved machines and expired listings (coordinator.go:270), keeps a name's first route
 // (coordinator_routes.go:301), and bounds the table (machineguard.MaxBrowserAliases).
-func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineServicesMachine, domain string) map[string]splitdns.BrowserRoute {
+func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineServicesMachine, short map[string]string, domain string) map[string]splitdns.BrowserRoute {
 	routes := map[string]splitdns.BrowserRoute{}
 	if domain == "" {
 		return routes
@@ -198,6 +200,10 @@ func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineSer
 		for _, lan := range service.LANServices {
 			label := strings.ToLower(lan.Name)
 			host := label + "." + alias + "." + domain
+			if lan.Scope == wire.ScopeTopLevel {
+				label = short[lan.ID] // none: another has the name
+				host = label + "." + domain
+			}
 			if _, exists := routes[host]; lan.Kind == wire.KindHost && !exists && len(routes) < maxBrowserRoutes && splitdns.ValidBrowserLabel(label) && !splitdns.NumericBrowserLabel(label) {
 				port := wire.DefaultWebPort(lan.Ports)
 				routes[host] = splitdns.BrowserRoute{Address: splitdns.ServiceDialKey(lan.ID), Port: port, MachineID: m.ID, ServiceID: lan.ID, HTTPS: wire.WebPortTLS(port)}
@@ -496,9 +502,15 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 	var refused string
 	var checked *sshnames.Checker
 	var wait sync.WaitGroup
-	wait.Go(func() { names, refused, checked = c.machineNames(ctx, s, workspace, domain, machines) })
+	listServices := sync.OnceValues(func() ([]api.MachineServicesMachine, error) { return client.MachineServices(ctx) })
+	wait.Go(func() {
+		names, refused, checked = c.machineNames(ctx, s, workspace, domain, func() []string {
+			services, _ := listServices()
+			return localNames(machines, lanroute.InWorkspace(services, workspace))
+		})
+	})
 	// The gateway's names and pages; without them machines still list and connect by address.
-	services, servicesErr := client.MachineServices(ctx)
+	services, servicesErr := listServices()
 	wait.Wait()
 	if servicesErr != nil {
 		c.report("machine_services", servicesErr)
