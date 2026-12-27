@@ -707,7 +707,8 @@ try {
     pageText.slice(0, 200),
   )
 } catch (error) {
-  check("check ran to the end", false, String(error).split("\n")[0])
+  // The call log under the message names the locator that was waited for.
+  check("check ran to the end", false, String(error).split("\n").slice(0, 4).join(" "))
   if (page && process.env.SHOTS)
     await page.screenshot({ path: `${process.env.SHOTS}/regions-failure.png`, fullPage: true }).catch(() => {})
   if (state.unstubbed.size) console.log("unstubbed reads:", [...state.unstubbed].join(", "))
