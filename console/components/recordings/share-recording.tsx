@@ -17,7 +17,7 @@ import {
   type ShareState,
 } from "@/lib/recording-share"
 import { useTimeFormat } from "@/lib/use-time-format"
-import { AccessList, type AccessChange } from "@/components/access-list"
+import { AccessList } from "@/components/access-list"
 import { Choice } from "@/components/choice"
 import { CopyRow } from "@/components/copy-button"
 import { EnvUnlock } from "@/components/environment/env-unlock"
@@ -74,19 +74,14 @@ function TermsFields({
   terms,
   ends,
   disabled,
-  listDisabled = disabled,
   onChange,
-  onPeople,
 }: {
   state: ShareState
   terms: Terms
   /** When a live share ends, as its field shows it until another end is chosen. */
   ends?: string
   disabled: boolean
-  /** Adding and removing people queue behind each other, so they stay open while one saves. */
-  listDisabled?: boolean
   onChange: (change: Partial<Terms>) => void
-  onPeople: (change: AccessChange) => void | Promise<unknown>
 }) {
   return (
     <>
@@ -125,9 +120,8 @@ function TermsFields({
       {terms.audience === "specific_emails" && (
         <AccessList
           entries={terms.emails}
-          disabled={listDisabled}
-          onChange={onPeople}
-          describe={recordingMessage}
+          disabled={disabled}
+          onChange={(emails) => onChange({ emails })}
           hint="Or *@company.com for everyone there."
         />
       )}
@@ -175,7 +169,6 @@ function New({ id, state, onClose }: { id: string; state: ShareState; onClose: (
         terms={terms}
         disabled={create.isPending}
         onChange={(change) => setTerms({ ...terms, ...change })}
-        onPeople={(change) => setTerms({ ...terms, emails: change(terms.emails) })}
       />
       {create.isError && <Problem error={create.error} />}
       <DialogFooter>
@@ -224,10 +217,7 @@ function Live({
     gcTime: 0,
     retry: false,
   })
-  // Every change to this share waits for the one before it.
-  const scope = { id: `recording-share:${share.id}` }
   const save = useMutation({
-    scope,
     mutationFn: (change: Schemas["RecordingShareUpdate"]) => updateShare(id, change),
     onSuccess: (next) => {
       setInviting(false)
@@ -235,25 +225,7 @@ function Live({
     },
     onError: () => queryClient.invalidateQueries({ queryKey: shareQuery(id).queryKey }),
   })
-  const people = useMutation({
-    scope,
-    mutationFn: async (change: AccessChange) => {
-      const now = queryClient.getQueryData<ShareState>(shareQuery(id).queryKey)?.share
-      if (!now) return
-      const emails = change(now.audience === "specific_emails" ? now.allowed_emails : [])
-      // Nobody left would be nobody at all, which is what Stop sharing does.
-      if (!emails.length) {
-        await stopShare(id)
-        stored(null)
-        return onClose()
-      }
-      stored(await updateShare(id, { audience: "specific_emails", allowed_emails: emails }))
-      setInviting(false)
-    },
-    onError: () => queryClient.invalidateQueries({ queryKey: shareQuery(id).queryKey }),
-  })
   const stop = useMutation({
-    scope,
     mutationFn: () => stopShare(id),
     onSuccess: () => {
       stored(null)
@@ -264,11 +236,14 @@ function Live({
     audience: inviting ? "specific_emails" : share.audience,
     emails: inviting ? [] : share.allowed_emails,
   }
-  const change = ({ audience, seconds }: Partial<Terms>) => {
+  const change = ({ audience, emails, seconds }: Partial<Terms>) => {
     if (seconds !== undefined) save.mutate({ ttl_seconds: seconds })
     else if (audience === "specific_emails") setInviting(share.audience !== "specific_emails")
     else if (audience === share.audience) setInviting(false)
     else if (audience) save.mutate({ audience })
+    // Nobody left would be nobody at all, which is what Stop sharing does.
+    else if (emails?.length) save.mutate({ audience: "specific_emails", allowed_emails: emails })
+    else if (emails) stop.mutate()
   }
   const busy = save.isPending || stop.isPending
   return (
@@ -286,10 +261,8 @@ function Live({
         state={state}
         terms={terms}
         ends={share.expires_at ? relative(share.expires_at).replace(/^i/, "I") : "Never"}
-        disabled={busy || people.isPending}
-        listDisabled={busy}
+        disabled={busy}
         onChange={change}
-        onPeople={(next) => people.mutateAsync(next)}
       />
       {inviting && (
         <p className="-mt-2 text-xs text-muted-foreground">

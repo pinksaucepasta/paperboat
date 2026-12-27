@@ -75,7 +75,7 @@ function ViewerList({ tunnel, policy, onSaved }: { tunnel: Tunnel; policy: Viewe
       <AccessList
         entries={savedViewers(policy)}
         disabled={false}
-        onChange={(change) => save.mutateAsync(change)}
+        save={(change) => save.mutateAsync(change)}
         describe={viewerSaveMessage}
         hint={
           (tunnel.owner_team_id || machine?.owner_team_id) && tunnel.access_mode === "private"

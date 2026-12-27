@@ -15,8 +15,8 @@ export type AccessChange = (entries: string[]) => string[]
  * sharing and web tunnels all use it. The server checks every entry again
  * (shared/viewerallow).
  *
- * Adding and removing take effect at once. A caller that saves to the server returns the save's promise and sends one
- * change after the other (a mutation `scope`); the address then stays in the field until the server has it.
+ * A list that saves each change to the server at once passes `save` instead of `onChange` and sends one change after the
+ * other (a mutation `scope`): the field stays open, and keeps the address until the server has it.
  *
  * `rowAction` adds a control to each entry (terminals: watch or type). `whenEmpty` shows in place of the empty list
  * (terminals: guests joining with a code); tunnels have no guests and pass nothing.
@@ -24,6 +24,7 @@ export type AccessChange = (entries: string[]) => string[]
 export function AccessList({
   entries,
   onChange,
+  save,
   disabled,
   hint,
   rowAction,
@@ -31,19 +32,22 @@ export function AccessList({
   describe,
 }: {
   entries: string[]
-  onChange: (change: AccessChange) => void | Promise<unknown>
-  /** The page's own words for a refused change; the server's sentence otherwise. */
+  /** The page's own words for a refused save; the server's sentence otherwise. */
   describe?: (error: unknown) => string | null
   disabled: boolean
   hint: string
   rowAction?: (entry: string) => ReactNode
   whenEmpty?: ReactNode
-}) {
+} & (
+  | { onChange: (entries: string[]) => void; save?: never }
+  | { save: (change: AccessChange) => Promise<unknown>; onChange?: never }
+)) {
+  const apply = (change: AccessChange) => (save ? save(change) : onChange(change(entries)))
   const [refused, setRefused] = useState<{ error: unknown }>()
   const [removing, setRemoving] = useState<string[]>([])
   const remove = (entry: string) => {
     setRefused(undefined)
-    const saving = onChange((now) => now.filter((other) => other !== entry))
+    const saving = apply((now) => now.filter((other) => other !== entry))
     if (!saving) return
     setRemoving((now) => [...now, entry])
     saving
@@ -55,7 +59,7 @@ export function AccessList({
       <EmailField
         disabled={disabled}
         onStart={() => setRefused(undefined)}
-        onAdd={(added) => onChange((now) => [...now, ...added.filter((entry) => !now.includes(entry))])}
+        onAdd={(added) => apply((now) => [...now, ...added.filter((entry) => !now.includes(entry))])}
         onRefused={(error) => setRefused({ error })}
       />
       {refused && (
