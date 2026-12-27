@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -80,12 +82,12 @@ type Usage struct {
 		Native bool `json:"native"`
 	} `json:"coverage"`
 	Totals    UsageTotals     `json:"totals"`
-	Resources []UsageResource `json:"resources"`
+	Resources []UsageResource `json:"items"`
 	Series    []UsagePoint    `json:"series"`
 }
 
-// Usage is the client's workspace's traffic from start to end (at most 90 days), with the first 200 resources, as the
-// console's Usage page asks for it; with a machineID, that machine's traffic alone.
+// Usage is the client's workspace's traffic from start to end (at most 90 days), with every resource; with a
+// machineID, that machine's traffic alone.
 func (c *Client) Usage(ctx context.Context, start, end time.Time, machineID string) (Usage, error) {
 	query := url.Values{"start": {start.UTC().Format(time.RFC3339)}, "end": {end.UTC().Format(time.RFC3339)}, "limit": {"200"}}
 	if w := c.Workspace(); w != "" {
@@ -94,9 +96,32 @@ func (c *Client) Usage(ctx context.Context, start, end time.Time, machineID stri
 	if machineID != "" {
 		query.Set("machine_id", machineID)
 	}
-	var usage Usage
-	err := c.do(ctx, http.MethodGet, "/v1/usage?"+query.Encode(), nil, &usage)
-	return usage, err
+	var all Usage
+	for offset := 0; ; {
+		var page struct {
+			Usage
+			Pagination struct {
+				NextOffset *int `json:"next_offset"`
+			} `json:"pagination"`
+		}
+		query.Set("offset", strconv.Itoa(offset))
+		if err := c.do(ctx, http.MethodGet, "/v1/usage?"+query.Encode(), nil, &page); err != nil {
+			return Usage{}, err
+		}
+		if offset == 0 {
+			all = page.Usage
+		} else {
+			all.Resources = append(all.Resources, page.Resources...)
+		}
+		next := page.Pagination.NextOffset
+		if next == nil {
+			return all, nil
+		}
+		if *next <= offset {
+			return Usage{}, &ResponseDecodeError{Err: errors.New("usage pages did not advance")}
+		}
+		offset = *next
+	}
 }
 
 func (c *Client) WorkspaceBandwidth(ctx context.Context, teamID string) (WorkspaceBandwidth, error) {

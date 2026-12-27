@@ -74,7 +74,7 @@ func TestSessionListWithoutAMachineListsEveryMachine(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/terminal-sessions":
-			writeAPIData(t, w, map[string]any{"sessions": []map[string]any{
+			writeAPIData(t, w, map[string]any{"items": []map[string]any{
 				{"id": "terminal_a", "name": "zoë build", "state": "running", "target": map[string]any{"kind": "user_machine", "id": "machine_m", "name": "studio-mac"}},
 				{"id": "terminal_b", "name": "logs", "state": "unavailable", "target": map[string]any{"kind": "user_machine", "id": "machine_w", "name": "studio-win"}},
 			}, "pagination": map[string]any{"limit": echoedLimit(r), "offset": 0, "total": 2, "next_offset": nil}})

@@ -371,7 +371,7 @@ func (c *Client) ListMachines(ctx context.Context, filters url.Values) ([]UserMa
 			query.Set(key, value)
 		}
 	}
-	return collectOffsetInventory[UserMachine](ctx, c, "/v1/machines", "items", query)
+	return collectOffsetInventory[UserMachine](ctx, c, "/v1/machines", query)
 }
 
 // GetUserMachine reads one machine by id across every workspace the caller can see (personal and team),

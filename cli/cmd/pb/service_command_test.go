@@ -483,7 +483,7 @@ func TestServicePortsAddRemoveAndListShowsNoneYet(t *testing.T) {
 func TestServiceHostsListsAndAdds(t *testing.T) {
 	fake, url := newServiceFake(t)
 	fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`,{"id":"svc_2","machine_id":"m_1","machine_alias":"homelab","name":"office","fqdn":"office.homelab.example.test","kind":"subnet","scope":"machine","target":"192.168.1.0/24","host_count":1,"reachable_by_you":true}]}}`)
-	fake.on("GET /v1/services/svc_2/hosts", 200, `{"data":{"items":[{"ip":"192.168.1.50","address":"127.100.128.9","ports":"22","name":"camera","ports_checking":false}],"total":1}}`)
+	fake.on("GET /v1/services/svc_2/hosts", 200, `{"data":{"items":[{"ip":"192.168.1.50","address":"127.100.128.9","ports":"22","name":"camera","ports_checking":false}],"total":1,"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`)
 	if code, out, errOut := runServiceCLI(t, url, "service", "hosts", "office.homelab"); code != 0 || !strings.Contains(out, "127.100.128.9  192.168.1.50  camera  22") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}

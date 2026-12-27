@@ -306,11 +306,11 @@ func (c *Client) ListUserMachineTerminalSessions(ctx context.Context, machineID 
 
 // ListUserMachineTerminalSessionsPage reads at most maxItems sessions and the server's total (PQ-04).
 func (c *Client) ListUserMachineTerminalSessionsPage(ctx context.Context, machineID string, filters url.Values, maxItems int) ([]TerminalSession, int, error) {
-	return clientapi.CollectOffsetInventoryPage[TerminalSession](ctx, c.retryingInventoryRequest(), "/v1/machines/"+url.PathEscape(machineID)+"/terminal-sessions", "items", filters, maxItems)
+	return clientapi.CollectOffsetInventoryPage[TerminalSession](ctx, c.retryingInventoryRequest(), "/v1/machines/"+url.PathEscape(machineID)+"/terminal-sessions", filters, maxItems)
 }
 
 func (c *Client) ListUserMachineTerminalSessionsFiltered(ctx context.Context, machineID string, filters url.Values) ([]TerminalSession, error) {
-	return clientapi.CollectOffsetInventory[TerminalSession](ctx, c.retryingInventoryRequest(), "/v1/machines/"+url.PathEscape(machineID)+"/terminal-sessions", "items", filters)
+	return clientapi.CollectOffsetInventory[TerminalSession](ctx, c.retryingInventoryRequest(), "/v1/machines/"+url.PathEscape(machineID)+"/terminal-sessions", filters)
 }
 
 func (c *Client) CreateUserMachineTerminalSession(ctx context.Context, machineID, name, idempotencyKey string) (TerminalSession, error) {

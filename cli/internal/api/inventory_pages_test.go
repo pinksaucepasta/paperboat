@@ -11,8 +11,8 @@ import (
 )
 
 func TestOffsetInventoriesCollectBeyondFirstPage(t *testing.T) {
-	for _, resource := range []struct{ path, field string }{
-		{"/v1/config-repositories", "items"}, {"/v1/team-inbox/requests", "requests"}, {"/v1/terminal-sessions", "sessions"}, {"/v1/team-invitations", "items"},
+	for _, resource := range []struct{ path string }{
+		{"/v1/config-repositories"}, {"/v1/team-inbox/requests"}, {"/v1/terminal-sessions"}, {"/v1/team-invitations"},
 	} {
 		t.Run(resource.path, func(t *testing.T) {
 			calls := 0
@@ -32,10 +32,10 @@ func TestOffsetInventoriesCollectBeyondFirstPage(t *testing.T) {
 				if r.URL.Query().Get("offset") != wantOffset {
 					t.Errorf("offset=%s", r.URL.Query().Get("offset"))
 				}
-				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{resource.field: []map[string]string{{"id": "resource"}}, "pagination": map[string]any{"limit": 200, "offset": calls - 1, "next_offset": next, "total": 2}}})
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"items": []map[string]string{{"id": "resource"}}, "pagination": map[string]any{"limit": 200, "offset": calls - 1, "next_offset": next, "total": 2}}})
 			}))
 			defer server.Close()
-			items, err := collectOffsetInventory[map[string]string](context.Background(), New(server.URL, config.Credential{}, server.Client()), resource.path, resource.field, nil)
+			items, err := collectOffsetInventory[map[string]string](context.Background(), New(server.URL, config.Credential{}, server.Client()), resource.path, nil)
 			if err != nil || len(items) != 2 || calls != 2 {
 				t.Fatalf("items=%v calls=%d err=%v", items, calls, err)
 			}
@@ -57,7 +57,7 @@ func TestOffsetInventoryRejectsNonadvancingOrEmptyContinuation(t *testing.T) {
 		`{"data":{"items":[{}],"pagination":{"next_offset":200}}}`,
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(response)) }))
-		_, err := collectOffsetInventory[map[string]string](context.Background(), New(server.URL, config.Credential{}, server.Client()), "/v1/config-repositories", "items", nil)
+		_, err := collectOffsetInventory[map[string]string](context.Background(), New(server.URL, config.Credential{}, server.Client()), "/v1/config-repositories", nil)
 		server.Close()
 		if err == nil {
 			t.Fatalf("accepted %s", response)
@@ -69,7 +69,7 @@ func TestPendingInboxFiltersBeforePagination(t *testing.T) {
 		if r.URL.Query().Get("owner") != "mine" || r.URL.Query().Get("state") != "pending" {
 			t.Errorf("missing filters: %s", r.URL.String())
 		}
-		_, _ = w.Write([]byte(`{"data":{"requests":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`))
+		_, _ = w.Write([]byte(`{"data":{"items":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`))
 	}))
 	defer server.Close()
 	if _, err := New(server.URL, config.Credential{}, server.Client()).PendingTeamInboxRequests(context.Background()); err != nil {

@@ -21,11 +21,14 @@ func (c *Client) retryingInventoryRequest() clientapi.Request {
 	}
 	return request
 }
-func collectOffsetInventory[T any](ctx context.Context, c *Client, path, field string, filters url.Values) ([]T, error) {
-	return clientapi.CollectOffsetInventory[T](ctx, c.inventoryRequest(), path, field, filters)
+func collectOffsetInventory[T any](ctx context.Context, c *Client, path string, filters url.Values) ([]T, error) {
+	return clientapi.CollectOffsetInventory[T](ctx, c.inventoryRequest(), path, filters)
 }
-func collectOffsetInventoryPage[T any](ctx context.Context, c *Client, path, field string, filters url.Values, maxItems int) ([]T, int, error) {
-	return clientapi.CollectOffsetInventoryPage[T](ctx, c.inventoryRequest(), path, field, filters, maxItems)
+func collectOffsetInventoryPage[T any](ctx context.Context, c *Client, path string, filters url.Values, maxItems int) ([]T, int, error) {
+	return clientapi.CollectOffsetInventoryPage[T](ctx, c.inventoryRequest(), path, filters, maxItems)
+}
+func collectCursor[T any](ctx context.Context, c *Client, path string, filters url.Values) ([]T, error) {
+	return clientapi.CollectCursor[T](ctx, c.inventoryRequest(), path, filters)
 }
 func collectKeysetPage[T any](ctx context.Context, c *Client, path string, filters url.Values, maxItems int) ([]T, int, error) {
 	return clientapi.CollectKeysetPage[T](ctx, c.inventoryRequest(), path, filters, maxItems)
@@ -34,5 +37,5 @@ func collectKeysetPage[T any](ctx context.Context, c *Client, path string, filte
 // SharedTerminalSessionsOffsetPage reads one page of the terminal catalog at offset with the server's total and the next
 // offset (nil on the last page): the console's Terminals list pages the same way.
 func (c *Client) SharedTerminalSessionsOffsetPage(ctx context.Context, filters url.Values, limit, offset int) ([]SharedTerminalSession, int, *int, error) {
-	return clientapi.FetchOffsetPage[SharedTerminalSession](ctx, c.retryingInventoryRequest(), "/v1/terminal-sessions", "sessions", filters, limit, offset)
+	return clientapi.FetchOffsetPage[SharedTerminalSession](ctx, c.retryingInventoryRequest(), "/v1/terminal-sessions", filters, limit, offset)
 }

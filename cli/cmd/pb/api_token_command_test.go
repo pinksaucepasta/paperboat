@@ -69,7 +69,7 @@ func TestAPITokenCreateServerErrors(t *testing.T) {
 
 func TestAPITokenListAndRevoke(t *testing.T) {
 	fake, url := newPolicyFake(t)
-	list := data(`{"total":2,"api_tokens":[` + testTokenJSON + `,{"id":"apitok_2","name":"old","workspace":"acme","created_by":"user:ana@example.test","created_at":"2026-10-01T00:00:00Z","expires_at":"2026-10-02T00:00:00Z","revoked_at":"2026-10-01T01:00:00Z"}]}`)
+	list := data(`{"total":2,"items":[` + testTokenJSON + `,{"id":"apitok_2","name":"old","workspace":"acme","created_by":"user:ana@example.test","created_at":"2026-10-01T00:00:00Z","expires_at":"2026-10-02T00:00:00Z","revoked_at":"2026-10-01T01:00:00Z"}]}`)
 	for range 2 {
 		fake.on("GET "+tokensPath+"?limit=50", 200, list)
 		fake.on("GET "+tokensPath+"?limit=200", 200, list)
@@ -109,7 +109,7 @@ func TestAPITokenListPagesAndRevokeSearchesEveryPage(t *testing.T) {
 		if next != "" {
 			cursor = `,"next_cursor":"` + next + `"`
 		}
-		return data(`{"total":250,"api_tokens":[` + strings.Join(items, ",") + `]` + cursor + `}`)
+		return data(`{"total":250,"items":[` + strings.Join(items, ",") + `]` + cursor + `}`)
 	}
 	fake.on("GET "+tokensPath+"?limit=50", 200, page(0, 50, "c1"))
 	code, out, errOut := runPolicyCLI(t, url, "api-token", "list")

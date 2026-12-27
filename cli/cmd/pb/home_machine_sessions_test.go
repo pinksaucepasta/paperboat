@@ -32,7 +32,7 @@ func TestMachineSessionMenuListsSessionsInOneCatalogRequest(t *testing.T) {
 				"target": map[string]any{"kind": "machine", "id": machine, "machine_id": machine}}
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"sessions": []any{
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"items": []any{
 			row("pts_old", "build", "mch_a", now.Add(-time.Minute)),
 			row("pts_new", "default", "mch_b", now),
 			row("pts_x", "other", "mch_unlisted", now),

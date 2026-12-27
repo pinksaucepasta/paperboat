@@ -21,7 +21,7 @@ func TestWorkspaceDomainCallsUseTheDomainsAPI(t *testing.T) {
 		}
 		var data any = domain
 		if r.Method == http.MethodGet && r.URL.Path == "/v1/domains" {
-			data = map[string]any{"items": []WorkspaceDomain{domain}}
+			data = map[string]any{"items": []WorkspaceDomain{domain}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 1, "next_offset": nil}}
 		}
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/domains" {
 			var body map[string]string

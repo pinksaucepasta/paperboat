@@ -14,7 +14,7 @@ import (
 func TestFilesThatWaitForAPhoneAreWaitingSends(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/team-inbox/requests" {
-			_, _ = fmt.Fprint(w, `{"data":{"requests":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
+			_, _ = fmt.Fprint(w, `{"data":{"items":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
 			return
 		}
 		_, _ = fmt.Fprint(w, `{"data":{"items":[{"id":"machine_2","alias":"Pixel","app":{"waiting":[{"id":"delivery_1","machine_id":"mch_n","machine_name":"nas","file_count":3,"total_bytes":9,"expires_at":"2099-01-01T00:00:00Z","machine_online":true,"overdue":false}]}}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`)

@@ -157,28 +157,8 @@ type TeamPage[T any] struct {
 	Total      int    `json:"total"`
 }
 
-// teamPagesMax is a safety cap on one list walk (200 rows a page): 20,000 rows, room for a 10,000-member team.
-const teamPagesMax = 100
-
 func allTeamRows[T any](ctx context.Context, c *Client, id, list string) ([]T, error) {
-	var rows []T
-	cursor := ""
-	for range teamPagesMax {
-		query := url.Values{"limit": {"200"}}
-		if cursor != "" {
-			query.Set("cursor", cursor)
-		}
-		var page TeamPage[T]
-		if err := c.do(ctx, http.MethodGet, "/v1/teams/"+url.PathEscape(id)+"/"+list+"?"+query.Encode(), nil, &page); err != nil {
-			return nil, err
-		}
-		rows = append(rows, page.Items...)
-		if page.NextCursor == "" {
-			return rows, nil
-		}
-		cursor = page.NextCursor
-	}
-	return nil, errors.New("the team list is too long to read; narrow it with the console")
+	return collectCursor[T](ctx, c, "/v1/teams/"+url.PathEscape(id)+"/"+list, nil)
 }
 
 // ListTeamMembers reads every row of the list, page by page. ListTeamGrants and ListTeamMachines do the same.
@@ -333,7 +313,7 @@ func (c *Client) TeamInvitationsPage(ctx context.Context, team string, extra url
 	if q := extra.Get("q"); q != "" {
 		filters.Set("q", q)
 	}
-	return collectOffsetInventoryPage[TeamInvitation](ctx, c, path, "items", filters, maxItems)
+	return collectOffsetInventoryPage[TeamInvitation](ctx, c, path, filters, maxItems)
 }
 func (c *Client) GetTeamInvitation(ctx context.Context, id string) (TeamInvitation, error) {
 	var out TeamInvitation

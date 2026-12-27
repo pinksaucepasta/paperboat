@@ -39,7 +39,7 @@ func knownHome(t *testing.T, status int, health ...localapi.HealthItem) (command
 		case r.URL.Path == "/v1/machines":
 			answer["data"] = map[string]any{"items": []any{testMachine("machine_destination", "renamed", false)}, "pagination": page}
 		case r.URL.Path == "/v1/terminal-sessions":
-			answer["data"] = map[string]any{"sessions": []any{map[string]any{"id": "s1", "name": "deploy", "state": "running", "target": map[string]any{"machine_id": "machine_destination", "name": "renamed"}}}, "pagination": page}
+			answer["data"] = map[string]any{"items": []any{map[string]any{"id": "s1", "name": "deploy", "state": "running", "target": map[string]any{"machine_id": "machine_destination", "name": "renamed"}}}, "pagination": page}
 		}
 		_ = json.NewEncoder(w).Encode(answer)
 	}))

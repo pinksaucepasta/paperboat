@@ -48,9 +48,9 @@ func TestEdgeListShowsPaperboatRegionsAndPaginates(t *testing.T) {
 			http.Error(w, "unexpected", http.StatusBadRequest)
 			return
 		}
-		if r.URL.Query().Get("after") == "" {
+		if r.URL.Query().Get("cursor") == "" {
 			_, _ = w.Write([]byte(`{"data":{"items":[{"id":"frankfurt","name":"Frankfurt","status":"ready"}],"next_cursor":"frankfurt","observed_at":"2026-09-23T00:00:00Z"}}`))
-		} else if r.URL.Query().Get("after") == "frankfurt" {
+		} else if r.URL.Query().Get("cursor") == "frankfurt" {
 			_, _ = w.Write([]byte(`{"data":{"items":[{"id":"helsinki","name":"Helsinki","status":"draining"}],"observed_at":"2026-09-23T00:00:01Z"}}`))
 		} else {
 			http.Error(w, "bad cursor", http.StatusBadRequest)

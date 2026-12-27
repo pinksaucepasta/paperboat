@@ -72,18 +72,16 @@ func (d WorkspaceDomain) valid() bool {
 var errUnsafeWorkspaceDomain = errors.New("the server returned an invalid domain")
 
 func (c *Client) ListWorkspaceDomains(ctx context.Context) ([]WorkspaceDomain, error) {
-	var out struct {
-		Items []WorkspaceDomain `json:"items"`
-	}
-	if err := c.do(ctx, http.MethodGet, "/v1/domains", nil, &out); err != nil {
+	domains, err := collectOffsetInventory[WorkspaceDomain](ctx, c, "/v1/domains", nil)
+	if err != nil {
 		return nil, err
 	}
-	for _, d := range out.Items {
+	for _, d := range domains {
 		if !d.valid() {
 			return nil, errUnsafeWorkspaceDomain
 		}
 	}
-	return out.Items, nil
+	return domains, nil
 }
 
 func (c *Client) AddWorkspaceDomain(ctx context.Context, hostname, purpose string) (WorkspaceDomain, error) {

@@ -70,7 +70,7 @@ func newInventoryServer(t *testing.T, byWorkspace map[string][]api.UserMachine, 
 		case "/v1/tunnels":
 			data = map[string]any{"items": []any{}, "next_cursor": ""}
 		case "/v1/terminal-sessions":
-			data = map[string]any{"sessions": []any{}, "pagination": page}
+			data = map[string]any{"items": []any{}, "pagination": page}
 		default:
 			t.Errorf("unexpected request %s", r.URL.RequestURI())
 		}

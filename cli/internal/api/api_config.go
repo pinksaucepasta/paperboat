@@ -93,12 +93,12 @@ func (c *Client) SetFavorite(ctx context.Context, kind, resourceID string, favor
 }
 
 func (c *Client) ListConfigRepositories(ctx context.Context) ([]ConfigRepository, error) {
-	return collectOffsetInventory[ConfigRepository](ctx, c, "/v1/config-repositories", "items", nil)
+	return collectOffsetInventory[ConfigRepository](ctx, c, "/v1/config-repositories", nil)
 }
 
 // ListConfigRepositoriesPage reads at most maxItems repositories and the server's total (PQ-04).
 func (c *Client) ListConfigRepositoriesPage(ctx context.Context, filters url.Values, maxItems int) ([]ConfigRepository, int, error) {
-	return collectOffsetInventoryPage[ConfigRepository](ctx, c, "/v1/config-repositories", "items", filters, maxItems)
+	return collectOffsetInventoryPage[ConfigRepository](ctx, c, "/v1/config-repositories", filters, maxItems)
 }
 
 type ConfigRepositoryCandidate struct {
@@ -199,7 +199,7 @@ func (c *Client) AcceptConfigConsent(ctx context.Context, machineID, warningRevi
 // details when rendering its local status line.
 type ConfigSyncStatus struct {
 	State        string                       `json:"state"`
-	Environments []ConfigSyncEnvironmentState `json:"environments"`
+	Environments []ConfigSyncEnvironmentState `json:"items"`
 }
 
 type ConfigSyncEnvironmentState struct {

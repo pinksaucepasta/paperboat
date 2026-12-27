@@ -72,10 +72,10 @@ func TestOffsetListsShowOnePageAndTheServersTotal(t *testing.T) {
 		noun, row   string
 	}
 	lists := []list{
-		{[]string{"session", "shared"}, "/v1/terminal-sessions", "sessions", func(i int) map[string]any {
+		{[]string{"session", "shared"}, "/v1/terminal-sessions", "items", func(i int) map[string]any {
 			return map[string]any{"id": fmt.Sprintf("session_%03d", i), "name": fmt.Sprintf("s%03d", i)}
 		}, "sessions", "session_"},
-		{[]string{"inbox", "requests"}, "/v1/team-inbox/requests", "requests", func(i int) map[string]any {
+		{[]string{"inbox", "requests"}, "/v1/team-inbox/requests", "items", func(i int) map[string]any {
 			return map[string]any{"request_id": fmt.Sprintf("request_%03d", i), "status": "pending"}
 		}, "requests", "request_"},
 		{[]string{"team", "invitations"}, "/v1/team-invitations", "items", func(i int) map[string]any {

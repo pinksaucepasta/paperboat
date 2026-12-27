@@ -89,7 +89,7 @@ func TestRecipeCreatePrintsServerRefusalsWithDetails(t *testing.T) {
 
 func TestRecipeListShowAndUpdate(t *testing.T) {
 	fake, url := newPolicyFake(t)
-	fake.on("GET "+recipeBase, 200, data(`{"recipes":[`+recipeJSON(2, `{"tags":["ci"],"expires":"90d"}`)+`]}`))
+	fake.on("GET "+recipeBase, 200, data(`{"items":[`+recipeJSON(2, `{"tags":["ci"],"expires":"90d"}`)+`],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}`))
 	code, out, errOut := runPolicyCLI(t, url, "recipe", "list")
 	if code != 0 || !strings.Contains(out, "NAME") || !strings.Contains(out, "ci") || !strings.Contains(out, "3 / 20") || !strings.Contains(out, "never") {
 		t.Fatalf("list code=%d out=%s err=%s", code, out, errOut)

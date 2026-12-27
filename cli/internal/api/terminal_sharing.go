@@ -151,11 +151,11 @@ func (c *Client) SharedTerminalSessions(ctx context.Context) ([]SharedTerminalSe
 
 // SharedTerminalSessionsPage reads at most maxItems catalog sessions and the server's total (PQ-04).
 func (c *Client) SharedTerminalSessionsPage(ctx context.Context, filters url.Values, maxItems int) ([]SharedTerminalSession, int, error) {
-	return collectOffsetInventoryPage[SharedTerminalSession](ctx, c, "/v1/terminal-sessions", "sessions", filters, maxItems)
+	return collectOffsetInventoryPage[SharedTerminalSession](ctx, c, "/v1/terminal-sessions", filters, maxItems)
 }
 
 func (c *Client) SharedTerminalSessionsFiltered(ctx context.Context, filters url.Values) ([]SharedTerminalSession, error) {
-	return collectOffsetInventory[SharedTerminalSession](ctx, c, "/v1/terminal-sessions", "sessions", filters)
+	return collectOffsetInventory[SharedTerminalSession](ctx, c, "/v1/terminal-sessions", filters)
 }
 
 func (c *Client) TerminalSharing(ctx context.Context, id string) (SharedTerminalSession, error) {
