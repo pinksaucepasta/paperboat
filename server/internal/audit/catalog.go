@@ -289,6 +289,7 @@ func init() {
 		"billing": {
 			"plan.changed":            "changed the plan",
 			"plan.addons_changed":     "changed add-ons",
+			"plan.topup_added":        "added extra traffic to",
 			"plan.seats_changed":      "asked to change the number of seats of",
 			"bandwidth.limit_reached": "reached the bandwidth limit on",
 			"payment.recovered":       "finished a payment change for",
