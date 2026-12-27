@@ -345,9 +345,13 @@ func TestMachinePageTabsAndDevicePage(t *testing.T) {
 		Listing: func(alias, machineID string) (api.MachineServicesMachine, bool) {
 			return listing, alias == "laptop" || machineID == "mch_1"
 		},
-		DialContext: func(context.Context, string, string) (net.Conn, error) {
+		DialContext: func(_ context.Context, _, target string) (net.Conn, error) {
 			dialed++
-			return nil, errors.New("no dial in page tests")
+			if target != net.JoinHostPort(address.String(), "8080") {
+				return nil, errors.New("nothing answers")
+			}
+			conn, other := net.Pipe()
+			return conn, other.Close()
 		}})
 	if err != nil {
 		t.Fatal(err)
