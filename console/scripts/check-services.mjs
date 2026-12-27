@@ -2,9 +2,9 @@
 // (run-network-checks.mjs starts it): the name first, both copied by a click or a key, ready commands, ports,
 // New service (what listens, the scan's devices and networks, the address as it changes, an exit node), change port,
 // rename, unpublish, a subnet's devices, wake, the Type filter, access, search, a phone's width, and how many requests a screen makes.
-//   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> [PW_MODULE=<playwright-core index.mjs>] node check-services.mjs
+//   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> [PW_MODULE=<playwright-core index.mjs>] [SHOTS=<folder>] node check-services.mjs
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
-const { STATE, CHROME, CONSOLE_ORIGIN: origin } = process.env
+const { STATE, CHROME, SHOTS, CONSOLE_ORIGIN: origin } = process.env
 for (const [name, value] of Object.entries({ STATE, CHROME, CONSOLE_ORIGIN: origin }))
   if (!value) throw new Error(`${name} is not set; see the header of check-services.mjs`)
 
@@ -48,6 +48,7 @@ const row = (name) =>
 const panel = page.locator("[data-slot=sheet-content]")
 const dialog = page.locator("[data-slot=dialog-content]")
 const button = (scope, name) => scope.getByRole("button", { name, exact: true })
+const picture = (name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png`, animations: "disabled" })
 const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
 const goto = (path) => page.goto(origin + path, { waitUntil: "networkidle", timeout: 60000 })
 const closePanel = async () => {
@@ -100,6 +101,24 @@ try {
     (await seen(panel.getByText("Checking for nas…"))) && (await seen(panel.getByText("nas is on."))),
     "Wake asks the machine, and the panel says the device came on",
   )
+
+  // Create tunnel opens the normal form for this device: its name stands, its port is typed, and nobody else can open it yet.
+  await picture("service-tunnel-button")
+  await button(panel, "Create tunnel").click()
+  await dialog.getByLabel("Port", { exact: true }).fill("80")
+  log(
+    (await seen(dialog.getByText("Only me"))) &&
+      (await dialog.getByText("nas", { exact: true }).count()) === 1 &&
+      (await button(dialog, "Choose machine").count()) === 0,
+    "Create tunnel opens the form for the device, open to its owner only",
+  )
+  await picture("service-tunnel-web")
+  await button(dialog, "TCP / UDP").click()
+  await dialog.getByLabel("Port", { exact: true }).fill("22")
+  log(await button(dialog, "Create tunnel").isEnabled(), "a device's TCP and UDP ports can be shared too")
+  await picture("service-tunnel-port")
+  await button(dialog, "Cancel").click()
+  await gone(dialog)
   await closePanel()
 
   // New service asks for the machine first, then offers what listens there; the address follows every change.

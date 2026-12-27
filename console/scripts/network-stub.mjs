@@ -190,6 +190,7 @@ export async function startNetworkStub() {
       runtime_versions: { paperboatd: "1.4.0" },
       platform: "linux",
       architecture: "arm64",
+      capabilities: { ...answerFor("machines/x").capabilities, tunnel_host: { configured: true, observed: true } },
       // What every paired machine has: without them its page is shorter than the placeholders it is compared with.
       owner_account: ana.id,
       workspace_root: "/home/ana",
@@ -330,6 +331,12 @@ export async function startNetworkStub() {
           tunnel_base_domain: "tunnel.example.test",
           runtime_base_domain: "run.example.test",
         })
+      if (path === "tunnels/subdomain-availability")
+        return ok(response, { ...answerFor(path), available: true, domain: "tunnel.example.test" })
+      if (path.startsWith("billing/workspaces/")) {
+        const billing = answerFor(path)
+        return ok(response, { ...billing, limits: { ...billing.limits, raw_tunnels: { used: 0, limit: 5 } } })
+      }
       if (path === "relays" || path === "edges") return ok(response, { items: managed, observed_at: iso() })
       if (path === "edges/pair" && state.ownPair)
         return ok(response, {
