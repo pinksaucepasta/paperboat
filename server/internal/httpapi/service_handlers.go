@@ -22,9 +22,11 @@ func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 	var taken *machineservices.NameTakenError
 	switch {
 	case errors.As(e, &taken):
-		writeError(w, r, 409, "name_taken", fmt.Sprintf("The name %s is already used by the %s service. Choose another name, or unpublish that service first.", taken.Name, taken.Holder()))
-	case expectedHTTPErrorOnly(e, machineservices.ErrNameIsMachine):
-		writeError(w, r, 409, "name_is_machine", "A machine already has this name, so the address opens that machine. Choose another name.")
+		code := "name_taken"
+		if errors.Is(e, machineservices.ErrNameIsMachine) {
+			code = "name_is_machine"
+		}
+		writeError(w, r, 409, code, taken.Error())
 	case expectedHTTPErrorOnly(e, machineservices.ErrServiceNotFound):
 		writeError(w, r, 404, "not_found", "No such service in this workspace.")
 	case expectedHTTPErrorOnly(e, wire.ErrTargetRefused):

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/helperruntime"
@@ -307,7 +308,7 @@ func (s *Service) Update(ctx context.Context, userID, userMachineID string, alia
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
-			if taken := machinealias.Taken(err, ErrMachineNameConflict); taken != nil {
+			if taken := machinealias.Taken(err, ErrMachineNameConflict, *alias); taken != nil {
 				return taken
 			}
 			if err != nil {
@@ -331,6 +332,7 @@ func (s *Service) Update(ctx context.Context, userID, userMachineID string, alia
 		}
 		return nil
 	})
+	err = machinealias.Describe(ctx, s.db.SQL(), userID, userMachineID, auth.ScopedToken(ctx), err)
 	if err == nil {
 		err = s.describeMachineAccess(ctx, userID, &result)
 	}

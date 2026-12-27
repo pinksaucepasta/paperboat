@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
@@ -35,15 +36,32 @@ var ErrPublishDenied = errors.New("publishing services is denied by policy")
 // ErrNoMAC refuses waking a service that is not a host service whose MAC its machine has learned.
 var ErrNoMAC = errors.New("service has no MAC address")
 
-// NameTakenError refuses a name the machine (or the workspace, for all-machines and top-level names) already uses
+// NameTakenError refuses a name that a machine (ErrNameIsMachine) has, or that the machine (or the workspace, for all-machines
+// and top-level names) already uses
 // for another service: publish never moves a name to a different kind or target.
 type NameTakenError struct {
 	Name, Kind, Target string
 	Port               int
 	Ports              string // the holder's ports (publishing the same service again adds to them)
+	Hidden             bool   // the request's API token may not see it
 }
 
-func (e *NameTakenError) Error() string { return "service name taken" }
+// Error says what has the name, as machinealias.TakenError does for a machine's.
+func (e *NameTakenError) Error() string {
+	by := machinealias.Service
+	if errors.Is(e, ErrNameIsMachine) {
+		by = machinealias.Machine
+	}
+	if e.Hidden {
+		by = ""
+	}
+	return (&machinealias.TakenError{Name: e.Name, By: by}).Error()
+}
+
+// Is reports the holder as a machine.
+func (e *NameTakenError) Is(target error) bool {
+	return target == ErrNameIsMachine && e.Kind == machinealias.Machine
+}
 
 // Holder names the service that has the name: "port 8080", "host 192.168.1.10", "subnet 10.0.0.0/24",
 // "port 8000 of 192.168.1.10".
@@ -339,7 +357,7 @@ func shortNameFreeTx(ctx context.Context, tx *sql.Tx, actor string, scope worksp
 	if name == "gateway" {
 		return wire.ErrInvalid // gateway.<domain> is the local browser gateway's own name
 	}
-	held := &NameTakenError{Name: name}
+	held := &NameTakenError{Name: name, Hidden: auth.ScopedToken(ctx).Valid}
 	var ours, isMachine bool
 	e := tx.QueryRowContext(ctx, `WITH ws AS (`+workspaceMachines+`) SELECT EXISTS(SELECT 1 FROM ws WHERE id=$3),
  n.machine_id IS NOT NULL OR EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b JOIN paperboat.user_machines m ON m.id=b.resource_id
@@ -353,7 +371,8 @@ FROM (SELECT 1) one LEFT JOIN paperboat.workspace_names n ON n.workspace=CASE WH
 	case !ours:
 		return ErrDenied
 	case isMachine:
-		return ErrNameIsMachine
+		held.Kind = machinealias.Machine
+		return held
 	case held.Kind != "":
 		return held
 	}

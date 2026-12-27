@@ -134,9 +134,7 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 				writeError(w, r, http.StatusNotFound, "not_found", "Team or resource is unavailable.")
 			case expectedHTTPErrorOnly(err, teams.ErrBillingActive):
 				writeError(w, r, http.StatusConflict, "team_subscription_active", "Cancel the team subscription or resolve its pending checkout before deleting the team.")
-			case writeMachineNameIsService(w, r, err):
-			case expectedHTTPErrorOnly(err, teams.ErrMachineAliasConflict):
-				writeError(w, r, http.StatusConflict, "machine_name_conflict", teams.ErrMachineAliasConflict.Error())
+			case writeMachineNameTaken(w, r, err):
 			case expectedHTTPErrorOnly(err, teams.ErrMachinePublication):
 				writeError(w, r, http.StatusConflict, "machine_publication_active", teams.ErrMachinePublication.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrMachineTeamResources):

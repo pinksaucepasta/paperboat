@@ -465,12 +465,7 @@ export async function startNetworkStub() {
         n.machine_id === body.machine_id
       const found = state.services.find(same)
       if (found && (found.kind !== body.kind || (!body.on && found.target !== body.target)))
-        return refuse(
-          response,
-          409,
-          "name_taken",
-          `The name ${body.name} is already used by the ${found.kind} ${found.target ?? found.port} service. Choose another name, or unpublish that service first.`,
-        )
+        return refuse(response, 409, "name_taken", `A service named ${body.name} already exists. Choose another name.`)
       const made =
         found ??
         service(`new${++state.counter}`, body.name, body.kind, {

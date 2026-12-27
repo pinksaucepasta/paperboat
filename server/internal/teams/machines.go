@@ -2,6 +2,7 @@ package teams
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
@@ -191,7 +192,7 @@ func (s *Service) Machine(ctx context.Context, account, team string, r MachineRe
 			return Team{}, err
 		}
 	}
-	return s.mutate(ctx, account, team, r.OperationID, kind, r.ExpectedGeneration, r, func(ctx context.Context, tx *db.Tx, t Team, actor Member) error {
+	out, err := s.mutate(ctx, account, team, r.OperationID, kind, r.ExpectedGeneration, r, func(ctx context.Context, tx *db.Tx, t Team, actor Member) error {
 		owner, ownerTeam, err := machineOwnerTx(ctx, tx, r.MachineID)
 		if errors.Is(err, ErrNotFound) && r.Action == "unshare" {
 			// A revoked or deleted machine has already left the team; unsharing it is done.
@@ -288,7 +289,8 @@ func (s *Service) Machine(ctx context.Context, account, team string, r MachineRe
 				}
 			}
 			_, err = tx.Exec(ctx, `UPDATE user_machines SET owner_team_id=$2,version=version+1,updated_at=now() WHERE id=$1`, r.MachineID, team)
-			if taken := machinealias.Taken(err, ErrMachineAliasConflict); taken != nil {
+			if taken := machinealias.Taken(err, ErrMachineAliasConflict, ""); taken != nil {
+				taken.Workspace, taken.Moving = "team:"+team, true
 				return taken
 			}
 			if err != nil {
@@ -311,6 +313,7 @@ func (s *Service) Machine(ctx context.Context, account, team string, r MachineRe
 			return ErrInvalid
 		}
 	})
+	return out, machinealias.Describe(ctx, s.db.SQL(), account, r.MachineID, sql.NullString{}, err)
 }
 
 // removeMachineAllowed is the remove action's rule: a settings manager removes a machine the team owns, confirming its id.
@@ -351,7 +354,8 @@ func transferToPersonalTx(ctx context.Context, tx *db.Tx, t Team, team, owner, o
 	}
 	// The owner change comes first so the inventory topic still reaches the team's members.
 	_, err := tx.Exec(ctx, `UPDATE user_machines SET owner_team_id=NULL,owned_since=now(),version=version+1,updated_at=now() WHERE id=$1`, r.MachineID)
-	if taken := machinealias.Taken(err, ErrMachineAliasConflict); taken != nil {
+	if taken := machinealias.Taken(err, ErrMachineAliasConflict, ""); taken != nil {
+		taken.Workspace, taken.Moving = owner, true
 		return taken
 	}
 	if err != nil {

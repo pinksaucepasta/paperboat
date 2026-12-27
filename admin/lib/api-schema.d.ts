@@ -37909,7 +37909,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description Conflict: team_changed, team_suspended, machine_name_conflict (a machine, app or device of the destination has the machine's name), machine_publication_active (public tunnels block transfer_to_team), machine_team_resources_active (the team's tunnels on the machine block transfer_to_personal, another team's and those shared with another team block transfer_to_team) or machine_owner_not_member (the enroller left the team, so transfer_to_personal cannot return the machine). */
+            /** @description Conflict: team_changed, team_suspended, machine_name_conflict (a machine or service of the destination has the machine's name; the message says which, if the caller may see it), machine_publication_active (public tunnels block transfer_to_team), machine_team_resources_active (the team's tunnels on the machine block transfer_to_personal, another team's and those shared with another team block transfer_to_team) or machine_owner_not_member (the enroller left the team, so transfer_to_personal cannot return the machine). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -41132,7 +41132,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description name_taken (the message names the service holding the name), name_is_machine (a top-level name that is a machine's) or limit_reached. */
+            /** @description name_taken (a service has the name), name_is_machine (a top-level name that is a machine's) or limit_reached. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -41235,7 +41235,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description name_taken (the message names the service holding the name), name_is_machine (a top-level name that is a machine's) or limit_reached. */
+            /** @description name_taken (a service has the name), name_is_machine (a top-level name that is a machine's) or limit_reached. */
             409: {
                 headers: {
                     [name: string]: unknown;
