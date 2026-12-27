@@ -17450,11 +17450,6 @@ export interface components {
             ports_more?: boolean;
             /** @description The publishing machine is checking the host's common ports; open ones join ports. */
             ports_checking: boolean;
-            /**
-             * Format: date-time
-             * @description When it was last seen; present only when the last complete scan of the network did not find it.
-             */
-            last_seen?: string;
             /** @description Set in a subnet's host list when the device is published as a service of its own: name and address are that service's. */
             service_id?: string;
         };
