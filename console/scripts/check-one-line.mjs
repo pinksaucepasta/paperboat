@@ -1,5 +1,5 @@
 // Browser check of the token form, a recipe's token after creating and rotating it (one line), the vault picker with many
-// vaults, the ssh commands of a published network, the services table, the list of people that saves each change at once, and a failure toast. Takes their pictures. Runs against
+// vaults, the ssh commands of a published network, the services table, deleted recordings, the list of people that saves each change at once, and a failure toast. Takes their pictures. Runs against
 // scripts/pages-stub.mjs; what the stub lacks is answered here. Nothing real is read or changed.
 //   ORIGIN=<console on the stub> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [SHOTS=<folder>] node scripts/check-one-line.mjs
 import { mkdirSync } from "node:fs"
@@ -429,6 +429,35 @@ async function table(context, page, view) {
   }
 }
 
+/** Deleted recordings are listed only when the filter asks, also when the workspace has no other. */
+async function deleted(context, page, view) {
+  const listed = () =>
+    page.locator("[data-recording-id]").evaluateAll((rows) => rows.map((row) => row.dataset.recordingId))
+  const gone = (ids) => ids.map((id) => id.startsWith("rec_5"))
+  const choose = async () => {
+    await page.getByRole("button", { name: "Filter", exact: true }).click()
+    await page.getByRole("menuitemradio", { name: "Deleted" }).click()
+    await page.locator('[data-recording-id^="rec_5"]').first().waitFor()
+  }
+  await page.goto(`${origin}/terminals?view=recordings`, { timeout: 90_000 })
+  await page.locator("[data-recording-id]").first().waitFor()
+  pass(`${view}: no deleted recording is listed`, !gone(await listed()).includes(true))
+  await choose()
+  pass(`${view}: Deleted lists only those`, !gone(await listed()).includes(false))
+  await shot(page, `recordings-deleted-${view}`)
+
+  // Nothing but deleted ones: the list and its filter stay, so that they can be chosen.
+  await context.route(/\/api\/v1\/teams\/personal\/recordings\?/, (route) =>
+    route.request().url().includes("deleted=true")
+      ? route.fallback()
+      : json(route, "teams/personal/recordings", "get", { recordings: [], total: 0, team_id: "personal", chain: [] }),
+  )
+  await page.goto(`${origin}/terminals?view=recordings`, { timeout: 90_000 })
+  await page.getByText("No recordings here.").waitFor()
+  await choose()
+  pass(`${view}: with only deleted ones, they can still be chosen`, true)
+}
+
 const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
 const views = {
   1440: { viewport: { width: 1440, height: 900 } },
@@ -439,10 +468,10 @@ for (const [view, device] of Object.entries(views)) {
   await probe.addCookies([{ name: "pb-dev-session", value: "rows", url: origin }])
   const me = (await (await probe.request.get(`${origin}/api/v1/me`, { timeout: 90_000 })).json()).data
   await probe.close()
-  for (const run of [tokens, recipes, vaultPicker, network, table, people]) {
+  for (const run of [tokens, recipes, vaultPicker, network, table, deleted, people]) {
     const { context, page } = await open(browser, device, me)
     try {
-      await ([people, network, table].includes(run) ? run(context, page, view) : run(page, view))
+      await ([people, network, table, deleted].includes(run) ? run(context, page, view) : run(page, view))
     } catch (error) {
       pass(`${view}: ${run.name} finished`, false, String(error.message).split("\n").slice(0, 3).join(" | "))
       await shot(page, `failed-${run.name}-${view}`)
