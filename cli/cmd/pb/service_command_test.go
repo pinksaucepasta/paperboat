@@ -216,6 +216,7 @@ func TestAHostWithoutAMachineInItsName(t *testing.T) {
 	fake, url := newServiceFake(t)
 	short := strings.NewReplacer("nas.homelab.", "nas.", `"names":[`, `"names":["nas",`, `"scope":"machine"`, `"scope":"top_level"`).Replace(nasService)
 	fake.on("POST /v1/services", 200, `{"data":`+short+`}`)
+	fake.on("GET /v1/client-configuration", 200, sshEndingsConfig)
 	fake.on("POST /v1/services", 200, `{"data":`+nasService+`}`)
 	if code, out, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas"); code != 0 || !strings.Contains(out, "(ports 22,80): nas.\n") || !strings.Contains(out, "Browser: https://nas.example.test\n") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
