@@ -177,7 +177,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
                 <span className="max-w-full truncate text-xs text-muted-foreground xl:hidden">{typeLabels.exit}</span>
               ) : (
                 <span className="max-w-full truncate text-xs text-muted-foreground">
-                  <span className="xl:hidden">{typeLabels[row.service.kind]} · </span>
+                  <TypeMark type={row.service.kind} />
                   {row.service.shadowed
                     ? `A machine named ${row.service.name} uses this name`
                     : what(row.service, !machine)}
@@ -188,7 +188,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
         },
         {
           header: "Type",
-          // Beside the name from xl; narrower, it is in the line under the name, so that Ports has room.
+          // Beside the name from xl; narrower, its icon starts the line under the name, so that Ports has room.
           className: "hidden w-32 xl:table-cell",
           bar: "w-16",
           cell: (row) => <TypeName type={row.exit ? "exit" : row.service.kind} />,
@@ -200,7 +200,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               The name works everywhere, the IP on computers running pb. The app IP is in the service’s details.
             </InfoTip>
           ),
-          className: "w-[52%] sm:w-[36%] xl:w-[31%]",
+          className: "w-[52%] sm:w-[32%] xl:w-[31%]",
           cellClassName: "text-foreground",
           // The address over the name; in the whole workspace's list most services have only the name.
           ...(machine ? { bar: "w-28", second: "w-40" } : { bar: "w-44" }),
@@ -329,6 +329,12 @@ function TypeName({ type }: { type: ServiceType }) {
       <span className="whitespace-nowrap trim-cap">{label}</span>
     </span>
   )
+}
+
+/** The type's icon at the start of a line, where the Type column has no room. */
+function TypeMark({ type }: { type: ServiceType }) {
+  const { label, icon: TypeIcon } = serviceTypes[type]
+  return <TypeIcon role="img" aria-label={label} className="mr-1 inline size-3.5 align-[-0.15em] xl:hidden" />
 }
 
 /**
