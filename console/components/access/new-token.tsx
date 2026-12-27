@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useId } from "react"
-import { clientConfigQuery, useApiQuery, useMachines, useWorkspace } from "@/lib/api"
+import { clientConfigQuery, useApiQuery, useWorkspace } from "@/lib/api"
 import {
   actionLabels,
   createApiToken,
@@ -34,15 +34,15 @@ import { TokenMachines } from "@/components/access/token-machines"
 import { CommandBlock } from "@/components/command-block"
 import { NativeSelect } from "@/components/native-select"
 import { OneTimeSecret } from "@/components/one-time-secret"
-import { SectionHeading } from "@/components/section"
+import { InfoTip } from "@/components/info-tip"
+import { Section, SectionHeading, SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { Label } from "@/components/label"
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { useShellState } from "@/lib/use-shell-state"
 
 type Mode = "full" | "limited"
@@ -52,7 +52,7 @@ type Form = {
   customDate: string
   /** Not chosen for the user: what a token may do is the one thing to decide here. */
   mode: Mode | null
-  machines: "all" | "selected"
+  /** Tags and machines; none means all machines. */
   targets: string[]
   actions: string[]
   permissions: AreaPermissions
@@ -65,7 +65,6 @@ export function NewToken() {
     expiry: "90",
     customDate: "",
     mode: null,
-    machines: "all",
     targets: [],
     actions: [],
     permissions: {},
@@ -83,7 +82,7 @@ export function NewToken() {
         name: form.name,
         expires_in_days: days,
         ...(form.mode === "limited"
-          ? tokenLimits(form.machines === "all" ? "all" : form.targets, form.actions, form.permissions)
+          ? tokenLimits(form.targets.length ? form.targets : "all", form.actions, form.permissions)
           : {}),
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.apiTokens(workspace?.id ?? "") }),
@@ -99,14 +98,9 @@ export function NewToken() {
   const expiryProblem = days > 0 ? undefined : "Choose a date."
   const modeProblem = form.mode ? undefined : "Choose what the token can do."
   const limited = form.mode === "limited"
-  // Which machines matters only for the machine actions.
-  const machinesProblem =
-    limited && form.actions.length && form.machines === "selected" && !form.targets.length
-      ? "Choose at least one machine or tag."
-      : undefined
   const actionsProblem =
     limited && !form.actions.length && !Object.keys(form.permissions).length ? "Allow at least one thing." : undefined
-  const valid = !(nameProblem || expiryProblem || modeProblem || machinesProblem || actionsProblem)
+  const valid = !(nameProblem || expiryProblem || modeProblem || actionsProblem)
   const problems = create.error instanceof PolicyError ? (create.error.details.errors ?? []) : []
   const expires = now > 0 && days > 0 ? new Date(now + days * 86_400_000) : null
 
@@ -127,28 +121,39 @@ export function NewToken() {
         })
       }}
     >
-      <div className="grid gap-6 sm:grid-cols-2">
-        <Field className="gap-1.5" data-problem={tried && nameProblem ? "" : undefined}>
-          <FieldLabel htmlFor="token-name">Name</FieldLabel>
-          <Input
-            id="token-name"
-            autoFocus
-            placeholder="ci-runner"
-            value={form.name}
-            onChange={(event) => change({ name: event.target.value.toLowerCase() })}
-            aria-invalid={Boolean(tried && nameProblem)}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          {tried && nameProblem ? (
-            <FieldError>{nameProblem}</FieldError>
-          ) : (
-            <span className="text-xs text-muted-foreground">{nameHint}</span>
-          )}
-        </Field>
-        <Field className="gap-1.5" data-problem={tried && expiryProblem ? "" : undefined}>
-          <FieldLabel htmlFor="token-expiry">Expires after</FieldLabel>
-          <div className="flex gap-2">
+      <Section title="Token">
+        <SettingRow
+          stack
+          htmlFor="token-name"
+          label="Name"
+          description={tried && nameProblem ? <FieldError>{nameProblem}</FieldError> : nameHint}
+        >
+          <div className="sm:w-80" data-problem={tried && nameProblem ? "" : undefined}>
+            <Input
+              id="token-name"
+              autoFocus
+              placeholder="ci-runner"
+              value={form.name}
+              onChange={(event) => change({ name: event.target.value.toLowerCase() })}
+              aria-invalid={Boolean(tried && nameProblem)}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </div>
+        </SettingRow>
+        <SettingRow
+          stack
+          htmlFor="token-expiry"
+          label="Expires after"
+          description={
+            tried && expiryProblem ? (
+              <FieldError>{expiryProblem}</FieldError>
+            ) : (
+              expires && `Stops working on ${time.date(expires.toISOString(), "date")}`
+            )
+          }
+        >
+          <div className="flex gap-2 sm:w-80" data-problem={tried && expiryProblem ? "" : undefined}>
             <NativeSelect
               id="token-expiry"
               className="min-w-32 flex-1"
@@ -173,28 +178,44 @@ export function NewToken() {
               />
             )}
           </div>
-          {tried && expiryProblem ? (
-            <FieldError>{expiryProblem}</FieldError>
-          ) : (
-            <span className="min-h-4 text-xs text-muted-foreground">
-              {expires && `Stops working on ${time.date(expires.toISOString(), "date")}`}
+        </SettingRow>
+        <SettingRow
+          stack
+          label={
+            <span className="flex items-center gap-1.5">
+              Access
+              <InfoTip label="About access">
+                <span className="text-muted-foreground">
+                  A token never does more than you may do at that moment. No token can buy, change sign-in settings,
+                  make tokens, make or change recipes, or delete or give away a team.
+                </span>
+              </InfoTip>
             </span>
-          )}
-        </Field>
-      </div>
-      <Block title="Access" problem={tried ? modeProblem : undefined}>
-        <ModeChoice value={form.mode} onChange={(mode) => change({ mode })} />
-        <p className="text-xs text-muted-foreground">
-          A token never does more than you may do at that moment. No token can buy, change sign-in settings, make
-          tokens, make or change recipes, or delete or give away a team.
-        </p>
-      </Block>
+          }
+          description={tried && modeProblem ? <FieldError>{modeProblem}</FieldError> : undefined}
+        >
+          <div className="sm:w-80" data-problem={tried && modeProblem ? "" : undefined}>
+            <ToggleGroup
+              aria-label="Access"
+              value={form.mode ? [form.mode] : []}
+              onValueChange={(next) => next[0] && change({ mode: next[0] as Mode })}
+              variant="segmented"
+            >
+              <ToggleGroupItem value="full">Full access</ToggleGroupItem>
+              <ToggleGroupItem value="limited">Limited</ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+        </SettingRow>
+        {/* Which machines matters only for the machine actions. */}
+        {limited && form.actions.length > 0 && (
+          <MachinesRow value={form.targets} onChange={(targets) => change({ targets })} />
+        )}
+      </Section>
       {limited && (
         <>
           <Block title="Areas" problem={tried ? actionsProblem : undefined}>
             <AreaTable permissions={form.permissions} onChange={(permissions) => change({ permissions })} />
           </Block>
-          <MachinesBlock form={form} onChange={change} problem={tried ? machinesProblem : undefined} />
           <Block title="On machines">
             <PermissionList actions={form.actions} onChange={(actions) => change({ actions })} />
           </Block>
@@ -234,111 +255,33 @@ export function NewToken() {
 const nameHint = "Lowercase letters, numbers, dots, dashes and underscores. Up to 63."
 
 /** A part of the form under its title, with what is wrong with it. */
-function Block({
-  title,
-  id,
-  problem,
-  children,
-}: {
-  title: string
-  id?: string
-  problem?: string
-  children: React.ReactNode
-}) {
+function Block({ title, problem, children }: { title: string; problem?: string; children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-2" data-problem={problem ? "" : undefined}>
-      <h2 id={id} className="text-sm font-medium">
-        {title}
-      </h2>
+      <h2 className="text-sm font-medium">{title}</h2>
       {children}
       {problem && <FieldError>{problem}</FieldError>}
     </section>
   )
 }
 
-const modes = [
-  { mode: "full", title: "Full access", detail: "Everything you can do in this workspace." },
-  { mode: "limited", title: "Limited", detail: "Sees and uses only what you choose." },
-] as const
-
-function ModeChoice({ value, onChange }: { value: Mode | null; onChange: (mode: Mode) => void }) {
-  return (
-    <RadioGroup
-      aria-label="Access"
-      className="gap-2 sm:grid-cols-2"
-      value={value}
-      onValueChange={(mode) => mode && onChange(mode)}
-    >
-      {modes.map(({ mode, title, detail }) => (
-        <Label
-          key={mode}
-          className="flex cursor-pointer items-start gap-3 surface rounded-lg p-4 text-sm transition-colors hover:bg-accent has-checked:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring/30"
-        >
-          <RadioGroupItem value={mode} className="mt-0.5" />
-          <span className="flex flex-col gap-0.5">
-            <span className="font-medium">{title}</span>
-            <span className="text-muted-foreground">{detail}</span>
-          </span>
-        </Label>
-      ))}
-    </RadioGroup>
-  )
-}
-
-function MachinesBlock({
-  form,
-  problem,
-  onChange,
-}: {
-  form: Form
-  problem?: string
-  onChange: (next: Partial<Form>) => void
-}) {
+/** The tags and machines the machine actions reach: all machines until some are chosen. */
+function MachinesRow({ value, onChange }: { value: string[]; onChange: (targets: string[]) => void }) {
   const workspace = useWorkspace()
   const labelId = useId()
   const policy = useApiQuery(policyQuery(workspace?.id ?? ""))
-  const machines = useMachines()
   // A member who may not see the policy picks from the tags and machines they reach.
   const hidden = policyHidden(policy.error)
   const mine = useApiQuery({ ...myAccessQuery(workspace?.id ?? ""), enabled: hidden })
   const myTags = useApiQuery({ ...tagsQuery(workspace?.id ?? ""), enabled: hidden })
   const names = hidden ? reachableMachines(mine.data ?? []) : (policy.data?.names.machines ?? [])
   const tags = hidden ? (myTags.data?.tags.map((tag) => tag.name) ?? []) : (policy.data?.names.tags ?? [])
-  const none = !machines.isPending && !policy.isPending && machines.data?.length === 0 && tags.length === 0
-  const choices = [
-    { id: "all" as const, label: "All machines", disabled: false },
-    { id: "selected" as const, label: none ? "Only selected (no machines yet)" : "Only selected", disabled: none },
-  ]
   return (
-    <Block title="Machines" id={labelId} problem={problem}>
-      <RadioGroup
-        aria-label="Machines"
-        className="flex flex-col gap-2 text-sm"
-        value={form.machines}
-        onValueChange={(machines) => onChange({ machines })}
-      >
-        {choices.map((choice) => (
-          <Label
-            key={choice.id}
-            className={`flex items-center gap-3 ${choice.disabled ? "text-muted-foreground" : "cursor-pointer"}`}
-          >
-            <RadioGroupItem value={choice.id} disabled={choice.disabled} />
-            {choice.label}
-          </Label>
-        ))}
-      </RadioGroup>
-      {form.machines === "selected" && (
-        <div className="pl-7">
-          <TokenMachines
-            labelledBy={labelId}
-            tags={tags}
-            names={names}
-            value={form.targets}
-            onChange={(targets) => onChange({ targets })}
-          />
-        </div>
-      )}
-    </Block>
+    <SettingRow stack label={<span id={labelId}>Machines</span>}>
+      <div className="sm:w-80">
+        <TokenMachines labelledBy={labelId} tags={tags} names={names} value={value} onChange={onChange} />
+      </div>
+    </SettingRow>
   )
 }
 
