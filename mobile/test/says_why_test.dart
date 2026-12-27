@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
-import 'package:paperboat/ui/browser_sheet.dart';
+import 'package:paperboat/ui/vpn_card.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
@@ -37,21 +37,13 @@ Future<void> menu(WidgetTester tester, String machine, String item) async {
 }
 
 void main() {
-  for (final (machine, says) in [
-    (box(online: false), 'box is offline'),
-    (box(canTerminal: false), 'Paperboat is starting on box'),
-    (box(), 'box has no published ports'),
-  ]) {
-    testWidgets('Open in browser says: $says', (tester) async {
-      await start(tester, [machine]);
-      await menu(tester, 'box', 'Open in browser');
-      expect(find.text(says), findsOneWidget);
-      expect(
-        find.textContaining('has no published ports'),
-        says.contains('ports') ? findsOneWidget : findsNothing,
-      );
-    });
-  }
+  testWidgets('Open in browser says an offline machine is offline', (
+    tester,
+  ) async {
+    await start(tester, [box(online: false)]);
+    await menu(tester, 'box', 'Open in browser');
+    expect(find.text('box is offline'), findsOneWidget);
+  });
 
   testWidgets('the VPN card in a sheet says what the VPN is doing', (
     tester,

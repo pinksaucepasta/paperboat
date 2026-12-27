@@ -26,14 +26,6 @@ final nas = Machine(
   canTerminal: true,
   canReceiveFiles: true,
   canShare: true,
-  services: const [
-    MachineService(
-      port: 3000,
-      host: '3000.nas.example.test',
-      names: ['grafana.example.test'],
-    ),
-    MachineService(port: 8080, host: '8080.nas.example.test'),
-  ],
   tags: const ['tag:home', 'tag:prod'],
 );
 

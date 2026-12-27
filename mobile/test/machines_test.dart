@@ -920,7 +920,7 @@ void main() {
           ];
         await openDetails(tester, core);
         expect(find.byTooltip('Send files'), findsOneWidget);
-        expect(find.byTooltip('Open in browser'), findsOneWidget);
+        expect(find.byTooltip('Open in browser'), findsNothing);
         expect(dotSaying('Connected'), findsOneWidget);
         expect(find.text('Linux'), findsOneWidget);
         expect(find.byTooltip('Details'), findsOneWidget);
@@ -1340,12 +1340,16 @@ void main() {
   });
 
   group('Open in browser', () {
-    Future<FakeCore> openSheet(
+    Future<FakeCore> start(
       WidgetTester tester, {
       bool vpnOn = true,
       bool? installed = false,
+      List<Machine>? machines,
     }) async {
       final core = FakeCore()..caInstalled = installed;
+      if (machines != null) {
+        core.onMachines = () async => MachineList(machines);
+      }
       await pumpApp(tester, core);
       if (vpnOn) {
         core.emit(
@@ -1353,86 +1357,80 @@ void main() {
         );
         await settle(tester);
       }
-      await tester.tap(find.byTooltip('Actions for nas'));
-      await settle(tester);
-      await tester.tap(find.text('Open in browser'));
-      await settle(tester);
       return core;
     }
 
-    testWidgets('lists the published ports and opens http by default', (
-      tester,
-    ) async {
-      final core = await openSheet(tester);
-      expect(find.text('Open nas in the browser'), findsOneWidget);
-      expect(find.text('3000.nas.example.test'), findsOneWidget);
-      expect(find.text('grafana.example.test'), findsOneWidget);
-      expect(find.text('8080.nas.example.test'), findsOneWidget);
-      expect(find.textContaining('Opens over http'), findsOneWidget);
-      expect(find.textContaining('Connect to nearby devices?'), findsOneWidget);
-      expect(find.textContaining('Nearby devices > Allow'), findsOneWidget);
-
-      await tester.tap(find.text('3000.nas.example.test'));
+    Future<void> fromMenu(WidgetTester tester, [String machine = 'nas']) async {
+      await tester.tap(find.byTooltip('Actions for $machine'));
       await settle(tester);
-      expect(core.calls, contains('browser.open http://3000.nas.example.test'));
-      expect(find.text('Open nas in the browser'), findsNothing);
-    });
-
-    testWidgets('opens https once the certificate is installed', (
-      tester,
-    ) async {
-      final core = await openSheet(tester, installed: true);
-      expect(find.text('Opens over https'), findsOneWidget);
-      await tester.tap(find.text('8080.nas.example.test'));
+      await tester.tap(find.text('Open in browser'));
       await settle(tester);
-      expect(
-        core.calls,
-        contains('browser.open https://8080.nas.example.test'),
-      );
+    }
+
+    Iterable<String> opened(FakeCore core) =>
+        core.calls.where((c) => c.startsWith('browser.open'));
+
+    for (final (installed, scheme) in const [
+      (false, 'http'),
+      (true, 'https'),
+    ]) {
+      testWidgets('the menu opens the machine page over $scheme', (
+        tester,
+      ) async {
+        final core = await start(tester, installed: installed);
+        await fromMenu(tester);
+        expect(opened(core), ['browser.open $scheme://nas.example.test']);
+        expect(find.byType(BottomSheet), findsNothing);
+      });
+    }
+
+    testWidgets('the details have the button', (tester) async {
+      final core = await start(tester);
+      await tester.tap(find.byTooltip('Actions for nas'));
+      await settle(tester);
+      await tester.tap(find.text('Details'));
+      await settle(tester);
+      expect(find.text('The VPN is off'), findsNothing);
+      await tester.tap(find.widgetWithText(FilledButton, 'Open in browser'));
+      await settle(tester);
+      expect(opened(core), ['browser.open http://nas.example.test']);
     });
 
     testWidgets('with the VPN off it says so and turns it on from there', (
       tester,
     ) async {
-      final core = await openSheet(tester, vpnOn: false);
+      final core = await start(tester, vpnOn: false);
+      await fromMenu(tester);
       expect(find.text('The VPN is off'), findsOneWidget);
-      expect(find.text('Set up HTTPS'), findsNothing);
-      await tester.tap(find.text('3000.nas.example.test'));
-      await settle(tester);
-      expect(core.calls.where((c) => c.startsWith('browser.open')), isEmpty);
-
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Open in browser'),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(opened(core), isEmpty);
       await tester.tap(find.text('Turn on VPN'));
       await settle(tester);
       expect(find.text('Turn on the VPN'), findsOneWidget);
     });
 
-    testWidgets('a machine with no published ports says how to add one', (
-      tester,
-    ) async {
-      final core = FakeCore()
-        ..onMachines = () async => const MachineList([
-          Machine(id: 'm2', alias: 'laptop', online: true, canTerminal: true),
-        ]);
-      await pumpApp(tester, core);
-      await tester.tap(find.byTooltip('Actions for laptop'));
-      await settle(tester);
-      await tester.tap(find.text('Open in browser'));
-      await settle(tester);
-      expect(find.text('laptop has no published ports'), findsOneWidget);
-      expect(find.text('Services are set up in the console.'), findsOneWidget);
-      await tester.tap(find.text('Open console'));
-      await settle(tester);
-      expect(
-        core.calls.last,
-        'browser.open https://console.example.test/machines/m2/services?workspace=w0',
+    testWidgets('an offline machine says why', (tester) async {
+      final core = await start(
+        tester,
+        machines: const [
+          Machine(
+            id: 'm2',
+            alias: 'laptop',
+            online: false,
+            dnsName: 'laptop.example.test',
+          ),
+        ],
       );
-    });
-
-    testWidgets('the sheet offers the certificate steps', (tester) async {
-      await openSheet(tester);
-      await tester.tap(find.text('Set up HTTPS'));
-      await settle(tester);
-      expect(find.text('Certificate not installed'), findsOneWidget);
+      await fromMenu(tester, 'laptop');
+      expect(find.text('laptop is offline'), findsOneWidget);
+      expect(opened(core), isEmpty);
     });
   });
 

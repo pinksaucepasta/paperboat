@@ -275,25 +275,17 @@ Future<List<String>> screensFlow(
     await tester.tapAt(const Offset(10, 10));
     await settle();
     await tap(find.byTooltip('Actions for nas'));
-    await tap(find.text('Open in browser'));
-    await shot('10-browser-http');
-  });
-
-  await step(() async {
-    core = home()..caInstalled = true;
-    await boot(core);
-    core.emit(vpnOn);
-    await tap(find.byTooltip('Actions for nas'));
-    await tap(find.text('Open in browser'));
-    await shot('11-browser-https');
+    await tap(find.text('Details'));
+    await shot('10-details-vpn-off');
   });
 
   await step(() async {
     core = home();
     await boot(core);
+    core.emit(vpnOn);
     await tap(find.byTooltip('Actions for nas'));
-    await tap(find.text('Open in browser'));
-    await shot('12-browser-vpn-off');
+    await tap(find.text('Details'));
+    await shot('11-details-open-in-browser');
 
     // Machine details, and why something is not available.
   });
@@ -560,8 +552,6 @@ Future<List<String>> screensFlow(
     await tap(machineNamed('laptop'));
     await tap(find.textContaining('Services').first);
     await shot('36b-services-empty');
-    await tap(find.byTooltip('Open in browser'));
-    await shot('36c-browser-nothing-published');
   });
 
   await step(() async {

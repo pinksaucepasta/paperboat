@@ -8,7 +8,6 @@ import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
 import '../widgets/sheets.dart';
-import 'browser_sheet.dart';
 import 'files/choose_machine_sheet.dart';
 import 'files/pick_sheet.dart';
 import 'format.dart';
@@ -257,7 +256,15 @@ Future<void> runMachineAction(
         await showWhyBlocked(context, machine, files: false);
       }
     case MachineAction.browser:
-      await showBrowserSheet(context, machine);
+      if (!machine.online) {
+        await showWhyBlocked(context, machine, files: false);
+      } else if (machine.dnsName != null &&
+          AppScope.of(context).vpn.state.phase == VpnPhase.on) {
+        await openMachinePage(context, machine);
+      } else {
+        // The details have the button, and turn the VPN on.
+        await showMachineDetails(context, machine);
+      }
     case MachineAction.files:
       await sendFilesTo(context, machine);
     case MachineAction.share:

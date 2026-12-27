@@ -10,7 +10,9 @@ import '../widgets/sheets.dart';
 import '../widgets/status_dot.dart';
 import 'format.dart';
 import 'machine_icon_sheet.dart';
+import 'open_url.dart';
 import 'rename_dialog.dart';
+import 'vpn_card.dart';
 
 /// Everything about [machine], from the ⋮ menu and its page: status, owner, addresses, OS, version, ids, as the console's
 /// Details. A field the core did not send is left out.
@@ -47,6 +49,16 @@ Future<void> showDetailsSheet(
       padding: Space.list(sheet),
       children: details(sheet),
     ),
+  ),
+);
+
+/// Opens the machine's own page (`<machine>.<domain>`): its published services and open ports. https once this
+/// phone's certificate is installed.
+Future<void> openMachinePage(BuildContext context, Machine machine) => openUrl(
+  context,
+  browserUrl(
+    machine.dnsName!,
+    certInstalled: AppScope.read(context).cert.installed,
   ),
 );
 
@@ -95,6 +107,29 @@ List<Widget> _details(
     // The phone in hand has no address in the list: the VPN gives it one.
     if (m.phone?.own == true && vpn.address != null)
       CopyRow(label: 'App IP', value: vpn.address!, marks: [phone]),
+    if (m.phone == null && m.dnsName != null)
+      Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: Space.x4,
+          vertical: Space.x2,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (m.online && !vpnOn) ...[
+              const VpnOffCard(),
+              const SizedBox(height: Space.x3),
+            ],
+            FilledButton(
+              // The Status line says why an offline machine's page cannot open.
+              onPressed: m.online && vpnOn
+                  ? () => openMachinePage(context, m)
+                  : null,
+              child: const Text('Open in browser'),
+            ),
+          ],
+        ),
+      ),
     if (os.isNotEmpty) DetailField('OS', os),
     if ((m.phone?.model ?? '').isNotEmpty) DetailField('Model', m.phone!.model),
     if (m.version != null) CopyRow(label: 'Version', value: m.version!),

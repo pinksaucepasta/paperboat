@@ -65,29 +65,6 @@ enum Blocked {
   };
 }
 
-/// A published port on a machine, reached at [host] (`<port>.<machine>.<domain>`) and any custom [names].
-@immutable
-class MachineService {
-  const MachineService({
-    required this.port,
-    required this.host,
-    this.names = const [],
-  });
-
-  factory MachineService.fromJson(Json j) => MachineService(
-    port: asInt(j['port']),
-    host: asText(j['host']) ?? '',
-    names: [
-      for (final n in j['names'] is List ? j['names'] as List : const [])
-        if (n is String && n.isNotEmpty) n,
-    ],
-  );
-
-  final int port;
-  final String host;
-  final List<String> names;
-}
-
 /// One row of a machine's Services tab, as the console lists it (`services.list`), or one device of a published network.
 @immutable
 class PublishedService {
@@ -234,7 +211,6 @@ class Machine {
     this.filesBlocked = Blocked.none,
     this.shared = false,
     this.teamOwned = false,
-    this.services = const [],
     this.architecture,
     this.version,
     this.workspaceRoot,
@@ -265,9 +241,6 @@ class Machine {
     filesBlocked: Blocked.parse(j['filesBlocked']),
     shared: j['shared'] == true,
     teamOwned: j['teamOwned'] == true,
-    services: [
-      for (final s in asJsonList(j['services'])) MachineService.fromJson(s),
-    ],
     architecture: asText(j['architecture']),
     version: asText(j['version']),
     workspaceRoot: asText(j['workspaceRoot']),
@@ -321,9 +294,6 @@ class Machine {
 
   /// A team owns it: the workspace's team.
   final bool teamOwned;
-
-  /// Published ports, by port.
-  final List<MachineService> services;
 
   // What the console's machine page also shows; null until the core sends it.
   final String? architecture;
