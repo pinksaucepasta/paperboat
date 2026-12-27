@@ -46,6 +46,28 @@ func TestAPortOfAHostNamedWithoutAMachine(t *testing.T) {
 	}
 }
 
+// Every name works under the server's domain, one its admin added and the workspace's own; the SSH endings open nothing.
+func TestEveryDomainOpensEveryKindOfName(t *testing.T) {
+	app := BrowserRoute{Address: netip.MustParseAddr("127.100.1.2"), Port: 3000, MachineID: "m"}
+	nas := BrowserRoute{Address: ServiceDialKey("svc_nas"), Port: 80, MachineID: "m", ServiceID: "svc_nas"}
+	routes := map[string]BrowserRoute{"3000.home." + testBrowserDomain: app, "app.home." + testBrowserDomain: app, "nas.home." + testBrowserDomain: nas, "tv." + testBrowserDomain: nas}
+	served := []string{"home.example.org", testBrowserDomain, "short.example"}
+	for _, name := range []string{"3000.home", "app.home", "nas.home", "8000.nas.home", "tv", "8000.tv"} {
+		for _, domain := range served {
+			routed, _ := RoutedName(name+"."+domain, testBrowserDomain, served)
+			if _, ok := ResolveBrowserRoute(routes, routed, testBrowserDomain); !ok {
+				t.Errorf("%s.%s opens nothing", name, domain)
+			}
+		}
+		for _, ending := range []string{"box.test", "exampleboat"} {
+			routed, _ := RoutedName(name+"."+ending, testBrowserDomain, served)
+			if route, ok := ResolveBrowserRoute(routes, routed, testBrowserDomain); ok {
+				t.Errorf("%s.%s opens %+v", name, ending, route)
+			}
+		}
+	}
+}
+
 func TestBrowserHostsUseSelectedPortMachineNames(t *testing.T) {
 	a, err := BrowserHostname("machine", 3000, testBrowserDomain)
 	if err != nil {
