@@ -3,6 +3,7 @@ package tunnelapi
 import (
 	"context"
 	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 
 	"database/sql"
@@ -97,8 +98,8 @@ func (s *Service) ListEvents(ctx context.Context, request RequestContext, resour
 		}
 		after = position.Sequence
 	}
-	if limit < 1 || limit > MaximumPageLimit {
-		return EventPage{}, fmt.Errorf("limit must be between 1 and %d", MaximumPageLimit)
+	if limit < 1 || limit > paging.MaximumLimit {
+		return EventPage{}, fmt.Errorf("limit must be between 1 and %d", paging.MaximumLimit)
 	}
 	rows, err := s.store.ListEvents(ctx, tunnelstore.ListEventsInput{
 		AccountID: request.Actor.AccountID, ResourceType: resourceKind, ResourceID: resourceID,

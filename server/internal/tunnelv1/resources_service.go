@@ -12,6 +12,7 @@ import (
 	"fmt"
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/url"
 	"regexp"
@@ -486,8 +487,8 @@ func (s *ResourceService) ListTunnelLogs(ctx context.Context, request tunnelapi.
 }
 
 func validateResourceListLimit(limit int) error {
-	if limit < 1 || limit > tunnelapi.MaximumPageLimit {
-		return fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidInput, tunnelapi.MaximumPageLimit)
+	if limit < 1 || limit > paging.MaximumLimit {
+		return fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidInput, paging.MaximumLimit)
 	}
 	return nil
 }

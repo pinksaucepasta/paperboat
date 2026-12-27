@@ -3,8 +3,8 @@ package environment
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -13,25 +13,23 @@ import (
 // VaultWorkspaceRecords is one page of the live encrypted records an account may read in a workspace: the team's,
 // its own for all its machines, and its own for single machines. Every record names its place.
 type VaultWorkspaceRecords struct {
-	Records    []VaultRecordState `json:"records"`
+	Records    []VaultRecordState `json:"items"`
 	NextCursor string             `json:"next_cursor,omitempty"`
 }
 
-// vaultWorkspaceCursor is the last record sent. It grants nothing: every page checks the account again.
-type vaultWorkspaceCursor struct{ Kind, Machine, Record string }
-
 // ListVaultWorkspaceRecords answers what an account can read across a workspace in one query, so a list of variables
 // needs no request per place. A team whose variables the account may not read adds none; that is not an error.
-func (s *Service) ListVaultWorkspaceRecords(ctx context.Context, account, workspace, cursor string) (VaultWorkspaceRecords, error) {
+func (s *Service) ListVaultWorkspaceRecords(ctx context.Context, account, workspace, cursor string, limit int) (VaultWorkspaceRecords, error) {
 	out := VaultWorkspaceRecords{Records: []VaultRecordState{}}
-	var after vaultWorkspaceCursor
-	if cursor != "" {
-		raw, err := base64.RawURLEncoding.DecodeString(cursor)
-		if err != nil || json.Unmarshal(raw, &after) != nil {
-			return out, ErrProtocolInvalid
-		}
+	// The cursor is the last record sent. It grants nothing: every page checks the account again.
+	cursors := paging.List{Name: "vault-workspace-records", Owner: account + "/" + workspace}
+	position, err := cursors.Position(cursor, 3)
+	if err != nil || limit < 1 || limit > connectorprotocol.MaximumVaultRecordsPageSize {
+		return out, ErrProtocolInvalid
 	}
-	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	after := [3]string{} // owner kind, machine, record
+	copy(after[:], position)
+	err = s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		out = VaultWorkspaceRecords{Records: []VaultRecordState{}}
 		if err := lockVaultWorkspace(ctx, tx, false, workspace, account); err != nil {
 			return err
@@ -59,7 +57,7 @@ WHERE scope.workspace_id=$1 AND (
  scope.owner_kind='personal' AND scope.owner_id=$2 AND scope.key_epoch=$3 AND (scope.machine_id='' OR EXISTS(SELECT 1 FROM user_machines m WHERE m.id=scope.machine_id AND m.user_id=$2 AND m.deleted_at IS NULL))
  OR scope.owner_kind='team' AND scope.owner_id=$1 AND scope.machine_id='' AND scope.key_epoch=$4)
 AND (scope.owner_kind,scope.machine_id,r.record_id)>($5,$6,$7)
-ORDER BY scope.owner_kind,scope.machine_id,r.record_id LIMIT $8`, workspace, account, personal, team, after.Kind, after.Machine, after.Record, connectorprotocol.MaximumVaultRecordsPageSize+1)
+ORDER BY scope.owner_kind,scope.machine_id,r.record_id LIMIT $8`, workspace, account, personal, team, after[0], after[1], after[2], limit+1)
 		if err != nil {
 			return err
 		}
@@ -77,11 +75,10 @@ ORDER BY scope.owner_kind,scope.machine_id,r.record_id LIMIT $8`, workspace, acc
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		if len(out.Records) > connectorprotocol.MaximumVaultRecordsPageSize {
-			out.Records = out.Records[:connectorprotocol.MaximumVaultRecordsPageSize]
+		if len(out.Records) > limit {
+			out.Records = out.Records[:limit]
 			last := out.Records[len(out.Records)-1]
-			raw, _ := json.Marshal(vaultWorkspaceCursor{last.OwnerKind, last.MachineID, last.RecordID})
-			out.NextCursor = base64.RawURLEncoding.EncodeToString(raw)
+			out.NextCursor = cursors.Cursor(last.OwnerKind, last.MachineID, last.RecordID)
 		}
 		return nil
 	})

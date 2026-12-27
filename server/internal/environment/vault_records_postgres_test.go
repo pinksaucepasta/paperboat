@@ -352,7 +352,7 @@ func TestPostgresVaultRecordsCurrentInventoryAndHistoryBudgets(t *testing.T) {
 // pages, without a removed variable, a removed machine's values or another account's.
 func assertWorkspaceRecords(ctx context.Context, t *testing.T, store *db.DB, service *Service, account, live string) {
 	t.Helper()
-	list, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", "")
+	list, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", "", 200)
 	if err != nil || len(list.Records) != 1 || list.Records[0].RecordID != live || list.Records[0].Revision != 2 || list.NextCursor != "" {
 		t.Fatalf("workspace list = %d records, cursor %q, err %v; want the one live record", len(list.Records), list.NextCursor, err)
 	}
@@ -396,7 +396,7 @@ func assertWorkspaceRecords(ctx context.Context, t *testing.T, store *db.DB, ser
 		seen := map[string]bool{}
 		cursor := ""
 		for page := 0; page == 0 || cursor != ""; page++ {
-			list, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", cursor)
+			list, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", cursor, 200)
 			if err != nil || page > 10 {
 				t.Fatalf("page %d: %v", page, err)
 			}
@@ -422,13 +422,13 @@ func assertWorkspaceRecords(ctx context.Context, t *testing.T, store *db.DB, ser
 			t.Fatalf("the list holds a removed machine's record %q", record)
 		}
 	}
-	if foreign, err := service.ListVaultWorkspaceRecords(ctx, "foreign", "personal", ""); err != nil || len(foreign.Records) != 0 {
+	if foreign, err := service.ListVaultWorkspaceRecords(ctx, "foreign", "personal", "", 200); err != nil || len(foreign.Records) != 0 {
 		t.Fatalf("another account was given %d records, err %v", len(foreign.Records), err)
 	}
-	if _, err := service.ListVaultWorkspaceRecords(ctx, account, "someone-elses-team", ""); err == nil {
+	if _, err := service.ListVaultWorkspaceRecords(ctx, account, "someone-elses-team", "", 200); err == nil {
 		t.Fatal("a workspace the account is not in got a list")
 	}
-	if _, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", "not a cursor"); !errors.Is(err, ErrProtocolInvalid) {
+	if _, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", "not a cursor", 200); !errors.Is(err, ErrProtocolInvalid) {
 		t.Fatal("a malformed cursor was accepted", err)
 	}
 }

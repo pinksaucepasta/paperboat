@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"maps"
 	"net/url"
 	"strings"
@@ -28,7 +29,7 @@ import (
 )
 
 func (r *SQLRepository) ListResourceRoutes(ctx context.Context, accountID, tunnelID string, after *ListPosition, limit int) ([]dbsqlc.TunnelRoute, error) {
-	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || limit < 1 || limit > tunnelapi.MaximumPageLimit+1 {
+	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || limit < 1 || limit > paging.MaximumLimit+1 {
 		return nil, ErrInvalidInput
 	}
 	createdAt, id := resourceAfter(after)
@@ -898,7 +899,7 @@ func validateRouteRecord(input RouteRecord, requireGeneration bool) error {
 }
 
 func (r *SQLRepository) ListResourceDomains(ctx context.Context, accountID, tunnelID string, after *ListPosition, limit int) ([]dbsqlc.TunnelDomain, error) {
-	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || limit < 1 || limit > tunnelapi.MaximumPageLimit+1 {
+	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || limit < 1 || limit > paging.MaximumLimit+1 {
 		return nil, ErrInvalidInput
 	}
 	createdAt, id := resourceAfter(after)
@@ -1177,7 +1178,7 @@ func validateDomainRecord(input DomainRecord, requireGeneration bool) error {
 }
 
 func (r *SQLRepository) ListResourceTunnelLogs(ctx context.Context, accountID, tunnelID string, after int64, limit int) ([]dbsqlc.TunnelLogEntry, error) {
-	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || after < 0 || limit < 1 || limit > tunnelapi.MaximumPageLimit+1 {
+	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || after < 0 || limit < 1 || limit > paging.MaximumLimit+1 {
 		return nil, ErrInvalidInput
 	}
 	rows, err := r.db.Queries().ListTunnelLogsV1(ctx, dbsqlc.ListTunnelLogsV1Params{AccountID: accountID, TunnelID: nullableString(tunnelID), AfterSequence: sql.NullInt64{Int64: after, Valid: true}, RowLimit: int32(limit)})

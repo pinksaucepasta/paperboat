@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
@@ -302,8 +303,8 @@ func (s *Service) ListTunnels(ctx context.Context, request tunnelapi.RequestCont
 	if err := s.authorize(request, false, "read"); err != nil {
 		return TunnelPage{}, err
 	}
-	if limit < 1 || limit > tunnelapi.MaximumPageLimit {
-		return TunnelPage{}, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidInput, tunnelapi.MaximumPageLimit)
+	if limit < 1 || limit > paging.MaximumLimit {
+		return TunnelPage{}, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidInput, paging.MaximumLimit)
 	}
 	var after *ListPosition
 	if strings.TrimSpace(rawCursor) != "" {

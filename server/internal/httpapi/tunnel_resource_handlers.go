@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"strings"
 
@@ -286,7 +287,7 @@ func tunnelResourceRouteList(service tunnelv1.ResourceAPI) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limit, err := tunnelapi.PageLimit(r.URL.Query().Get("limit"))
+		limit, err := paging.Limit(r.URL.Query())
 		if err != nil {
 			writeTunnelResourceError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 			return
@@ -413,7 +414,7 @@ func tunnelResourceDomainList(service tunnelv1.ResourceAPI) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limit, err := tunnelapi.PageLimit(r.URL.Query().Get("limit"))
+		limit, err := paging.Limit(r.URL.Query())
 		if err != nil {
 			writeTunnelResourceError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 			return
@@ -475,7 +476,7 @@ func tunnelResourceTunnelLogs(service tunnelv1.ResourceAPI) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limit, err := tunnelapi.PageLimit(r.URL.Query().Get("limit"))
+		limit, err := paging.Limit(r.URL.Query())
 		if err != nil {
 			writeTunnelResourceError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 			return

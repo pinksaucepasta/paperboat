@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/url"
 	"strings"
 	"time"
@@ -296,7 +297,7 @@ func (r *SQLRepository) Get(ctx context.Context, accountID, tunnelID string) (db
 
 // List pages the tunnels, temporary ones too.
 func (r *SQLRepository) List(ctx context.Context, accountID string, after *ListPosition, limit int) (TunnelRows, error) {
-	if strings.TrimSpace(accountID) == "" || limit < 1 || limit > tunnelapi.MaximumPageLimit {
+	if strings.TrimSpace(accountID) == "" || limit < 1 || limit > paging.MaximumLimit {
 		return TunnelRows{}, ErrInvalidInput
 	}
 	ws, selected := workspace.FromContext(ctx)

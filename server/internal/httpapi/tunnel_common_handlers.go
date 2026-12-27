@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/getsentry/sentry-go"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"strings"
 	"time"
@@ -77,7 +78,7 @@ func tunnelEvents(service TunnelAPI, resourceKind, pathParameter string) http.Ha
 			return
 		}
 		if !acceptsEventStream(r) {
-			limit, limitErr := tunnelapi.PageLimit(r.URL.Query().Get("limit"))
+			limit, limitErr := paging.Limit(r.URL.Query())
 			if limitErr != nil {
 				writeTunnelEventError(w, r, limitErr)
 				return

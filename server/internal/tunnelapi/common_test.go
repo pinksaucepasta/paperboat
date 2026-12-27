@@ -162,12 +162,6 @@ func TestPaginationCursorIsScopedAndTamperEvident(t *testing.T) {
 	if _, err := codec.Decode(tampered, position); !errors.Is(err, ErrInvalidCursor) {
 		t.Fatalf("tampered cursor error = %v", err)
 	}
-	if got, err := PageLimit(""); err != nil || got != DefaultPageLimit {
-		t.Fatalf("default limit = %d, %v", got, err)
-	}
-	if _, err := PageLimit("201"); err == nil {
-		t.Fatal("unbounded page limit accepted")
-	}
 }
 
 func TestCursorCodecRejectsOversizedInput(t *testing.T) {
