@@ -28,7 +28,8 @@ func policyEdits(before, after []byte) []audit.Change {
 		at := slices.IndexFunc(removed, func(r policyRule) bool { return r.about == rule.about })
 		edit := audit.Change{Field: "rule", Before: "", After: rule.words}
 		if at >= 0 {
-			edit.Before, removed = removed[at].words, slices.Delete(removed, at, at+1)
+			edit.Before = removed[at].words
+			removed = slices.Delete(removed, at, at+1)
 		}
 		edits = append(edits, edit)
 	}

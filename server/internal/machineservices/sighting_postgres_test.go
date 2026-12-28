@@ -43,7 +43,9 @@ func TestSightingsFollowDevicesOnPostgres(t *testing.T) {
 		}
 		out := map[string]wire.SubnetHost{}
 		for _, h := range page.Items {
-			out[h.IP] = h
+			if h.ServiceID == "" { // published devices are listed too
+				out[h.IP] = h
+			}
 		}
 		return out
 	}
