@@ -219,6 +219,29 @@ export async function startNetworkStub() {
       ...(s.kind === "subnet" && { host_count: state.hosts.length }),
     }
   }
+  const sharedDevice = (path) => ({
+    ...answerFor(path),
+    id: "tun1",
+    name: state.tunnel.sent.name,
+    access_mode: "private",
+    desired_state: "active",
+    paused_by_plan: false,
+    stable_endpoint: "https://nas-443.tunnel.example.test",
+    summary_code: state.tunnel.pin ? "ready" : "origin_unreachable",
+  })
+  const deviceRoute = (path) => ({
+    ...answerFor(path).items[0],
+    id: "rte1",
+    tunnel_id: "tun1",
+    protocol: "http",
+    desired_state: "active",
+    origin: {
+      scheme: "https",
+      address: "192.168.1.20:443",
+      preserve_host: true,
+      tls: { verification: state.tunnel.pin ? "pinned" : "system", pin: state.tunnel.pin || undefined },
+    },
+  })
   const ownDomain = () => {
     const record = (name, type, value, purpose, ready) => ({
       name,
@@ -440,6 +463,14 @@ export async function startNetworkStub() {
         return ok(response, { ...answerFor(path), totals: { upload_bytes: 45e6, download_bytes: 69e6, by_path } })
       }
       if (path === "machines/m1") return ok(response, machine())
+      if (state.tunnel && path === "tunnels/tun1") return ok(response, sharedDevice(path))
+      if (state.tunnel && path === "tunnels/tun1/routes")
+        return ok(response, { ...answerFor(path), items: [deviceRoute(path)], next_cursor: null })
+      if (state.tunnel && path === "tunnels/tun1/status")
+        return ok(response, {
+          ...answerFor(path),
+          untrusted_certificate: state.tunnel.pin ? undefined : { route_id: "rte1", pin: `sha256:${"ab".repeat(32)}` },
+        })
       const other = others().find((each) => path === `machines/${each.id}`)
       if (other) return ok(response, other)
       if (path === "machines/m1/front-desk") return ok(response, state.desk)
@@ -451,6 +482,17 @@ export async function startNetworkStub() {
             { region: "fsn1", role: "relay", name: "Falkenstein", rtt_ms: 25, self_hosted: false },
           ],
         })
+    }
+    // A device shared over HTTPS: its own certificate keeps the tunnel closed until exactly that one is pinned.
+    if (method === "POST" && path === "machines/m1/tunnels") {
+      state.tunnel = { sent: await read(request), pin: "" }
+      return ok(response, sharedDevice("tunnels/tun1"), 201)
+    }
+    if (method === "PATCH" && path === "tunnels/tun1/routes/rte1") {
+      const { origin } = await read(request)
+      if (origin?.tls?.verification !== "pinned") return refuse(response, 400, "invalid_request", "Pins only.")
+      state.tunnel.pin = origin.tls.pin
+      return ok(response, deviceRoute("tunnels/tun1/routes"))
     }
     if (method === "POST" && path === "domains") {
       const { hostname, purpose } = await read(request)

@@ -117,7 +117,22 @@ try {
   await dialog.getByLabel("Port", { exact: true }).fill("22")
   log(await button(dialog, "Create tunnel").isEnabled(), "a device's TCP and UDP ports can be shared too")
   await picture("service-tunnel-port")
-  await button(dialog, "Cancel").click()
+
+  // Over HTTPS a device shows a certificate it made itself: the form asks about it before it hands over the address.
+  await button(dialog, "Web app").click()
+  await dialog.getByLabel("Port", { exact: true }).fill("443")
+  await button(dialog, "Create tunnel").click()
+  log(
+    (await seen(dialog.getByText("Trust the certificate of nas?"))) &&
+      (await dialog.getByText(`sha256:${"ab".repeat(32)}`).count()) === 1 &&
+      (await dialog.getByText("is live").count()) === 0,
+    "a device's own certificate is asked about first",
+  )
+  await picture("service-tunnel-certificate")
+  await button(dialog, "Trust this certificate").click()
+  log(await seen(dialog.getByText("is live")), "and once trusted, the tunnel is live")
+  await picture("service-tunnel-live")
+  await button(dialog, "Done").click()
   await gone(dialog)
   await closePanel()
 
