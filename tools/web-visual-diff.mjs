@@ -887,7 +887,7 @@ async function consoleStub() {
           flow(9, "file_transfer", { count: 12 }),
           // One row of each kind: a named device counted, the exit node, the console's files, a phone's refusal.
           flow(10, "private_tcp", { count: 12, destination: { machine_id: "m1", machine_name: "homelab", target: "nas:445" } }),
-          flow(11, "exit_node", { count: 48 }),
+          flow(11, "exit_node", { count: 48, bytes_up: 1_062_204_000, bytes_down: 1_062_204_000, path: { mode: "relay", node_id: "node_dd2ed3a5-85d9-4b02-bfa0-9c9d0bb0655c", node_name: "Mumbai" } }),
           flow(12, "files", { source: { account_id: ana.id, email: ana.email, machine_id: "", machine_name: "Console" }, path: { mode: "edge", node_id: "" } }),
           flow(13, "private_tcp", {
             source: { account_id: ana.id, email: ana.email, machine_id: "", machine_name: "App" },

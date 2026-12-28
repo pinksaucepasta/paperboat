@@ -18,12 +18,12 @@ const (
 var errLogBusy = errors.New("too many network log writes are waiting")
 
 // Later runs a write of the log beside what it records, which is already decided: logging never refuses, delays or
-// holds a connection. A write that does not fit or fails is counted, reported and dropped.
-func (s *Service) Later(ctx context.Context, write func(context.Context) error) {
+// holds a connection. A write that does not fit or fails is counted, reported as operation's and dropped.
+func (s *Service) Later(ctx context.Context, operation string, write func(context.Context) error) {
 	ctx = context.WithoutCancel(ctx)
 	drop := func(err error) {
 		err = fmt.Errorf("network log write dropped (%d so far): %w", s.dropped.Add(1), err)
-		supportreport.CaptureFromContext(ctx, "paperboat-server", "http_machines", "service_error", "machine_access_denied_audit_failed", err)
+		supportreport.CaptureFromContext(ctx, "paperboat-server", operation, "service_error", "machine_access_denied_audit_failed", err)
 	}
 	select {
 	case s.writes <- struct{}{}:

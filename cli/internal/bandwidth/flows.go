@@ -52,6 +52,8 @@ type flowEntry struct {
 	quiet    bool          // not in the log until the stream is Used
 	// live counts the open streams of an exit node bucket; 0 and unused for every other entry.
 	live int
+	// held marks a refused row the server already holds as allowed: it keeps its allowed place, not a refusal's.
+	held bool
 	// account is the peer account the native session proved; the flow names it only once the stream is refused
 	// (an allowed online row is attributed by its access session). workspace is the credential's.
 	account, workspace string
@@ -150,7 +152,7 @@ func (t *flowTable) remove(e *flowEntry) {
 	if t.buckets[e.bucket] == e {
 		delete(t.buckets, e.bucket)
 	}
-	if e.flow.Outcome == "denied" {
+	if e.flow.Outcome == "denied" && !e.held {
 		t.denied--
 	} else {
 		t.allowed--
@@ -253,20 +255,33 @@ func (r *Recorder) endFlowLocked(e *flowEntry, reason string, now time.Time) {
 	}
 	e.settle()
 	e.flow.LastSeen, e.flow.EndedAt, e.flow.CloseReason = now, &now, reason
-	if e.span != 0 || e.offered || now.Sub(e.flow.StartedAt) >= shortFlow {
-		return
-	}
 	f := e.flow
-	key, span := allowedKey(f, cmp.Or(f.PeerAccountID, e.account), e.workspace), flowSpan
-	if f.Outcome == "denied" {
-		key, span = r.flows.deniedBucket(f.PeerAccountID, f.PeerEndpointID, f.Consumer, f.Target, f.Reason, now), deniedSpan
+	var key flowBucket
+	var span time.Duration
+	switch {
+	case f.Outcome == "denied":
+		// Under the caps of a refusal reported as such, however long the stream ran and whatever was handed out.
+		key = r.flows.deniedBucket(f.PeerAccountID, f.PeerEndpointID, f.Consumer, f.Target, f.Reason, now)
 		e.flow.Target, f.Target = key.target, key.target
+		span = now.Sub(f.StartedAt) + deniedSpan
+	case e.span != 0 || e.offered || now.Sub(f.StartedAt) >= shortFlow:
+		return
+	default:
+		key, span = allowedKey(f, cmp.Or(f.PeerAccountID, e.account), e.workspace), flowSpan
 	}
 	b := r.flows.buckets[key]
 	if b == nil || now.Sub(b.flow.StartedAt) >= b.span {
+		if f.Outcome == "denied" && !e.held && r.flows.denied > maxDeniedBuckets {
+			r.flows.dropped += int64(f.Count)
+			r.flows.remove(e)
+			return
+		}
 		e.bucket, e.span = key, span
 		r.flows.buckets[key] = e
 		return
+	}
+	if e.offered {
+		return // the server holds its row: it cannot join another's
 	}
 	b.flow.Count++
 	b.flow.UploadBytes += f.UploadBytes
@@ -392,8 +407,12 @@ func MarkDenied(conn net.Conn, reason string) bool {
 			delete(r.flows.buckets, e.bucket)
 		}
 		e.flow.Outcome, e.flow.Reason, e.flow.PeerAccountID, e.quiet = "denied", reason, account, false
-		r.flows.allowed--
-		r.flows.denied++
+		if e.offered {
+			e.held = true
+		} else {
+			r.flows.allowed--
+			r.flows.denied++
+		}
 		r.endFlowLocked(e, "closed", now) // a denied row joins the identical refusals before it
 		r.mu.Unlock()
 		return true

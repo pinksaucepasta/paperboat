@@ -130,7 +130,7 @@ func (s *Service) recordAccessDenied(ctx context.Context, q *dbsqlc.Queries, in 
 			cliSession, console := auth.RequestSource(ctx)
 			refusal := flowlog.Refusal{Machine: in.ID, Actor: in.UserID, Capability: in.Capability, Reason: reason,
 				Workspace: decision.Workspace, CLISession: cliSession, Console: console}
-			s.policy.Flows.Later(ctx, func(ctx context.Context) error { return s.policy.Flows.RecordDenied(ctx, refusal) })
+			s.policy.Flows.Later(ctx, "http_machines", func(ctx context.Context) error { return s.policy.Flows.RecordDenied(ctx, refusal) })
 		}
 		report(err)
 	})

@@ -46,13 +46,13 @@ func (r *SQLResolver) ResolveNativePrivate(ctx context.Context, in Request) (Tar
 			return Target{}, err
 		}
 	}
-	var refused string
+	var refused refusal
 	resolve := r.resolveMachineService
 	if in.ResourceKind != "machine_service" {
 		resolve = r.resolveNetwork
 	}
 	target, err := resolve(ctx, in, &refused)
-	if err != nil && refused != "" {
+	if err != nil && refused.reason != "" {
 		r.recordRefusal(ctx, in, refused)
 	}
 	return target, err
@@ -77,24 +77,28 @@ func refusalReason(err error) string {
 	return ""
 }
 
+// refusal is why access was refused, and the workspace that did where the resolver knows it ("team:<id>").
+type refusal struct{ reason, workspace string }
+
 // recordRefusal writes the refusal into the network log, after its transaction ended and beside the answer.
-func (r *SQLResolver) recordRefusal(ctx context.Context, in Request, reason string) {
+func (r *SQLResolver) recordRefusal(ctx context.Context, in Request, refused refusal) {
 	if r.Flows == nil {
 		return
 	}
-	refusal := flowlog.Refusal{Machine: in.ResourceID, Actor: in.UserID, Consumer: "private_" + in.Protocol, Reason: reason, CLISession: in.CLIClientSessionID}
-	if scope, ok := workspace.FromContext(ctx); ok && scope.TeamID != "" {
-		refusal.Workspace = "team:" + scope.TeamID
+	entry := flowlog.Refusal{Machine: in.ResourceID, Actor: in.UserID, Consumer: "private_" + in.Protocol, Reason: refused.reason, Workspace: refused.workspace, CLISession: in.CLIClientSessionID}
+	// The token's or recipe's limit is the selected workspace's own. Anything else may be another team's of the machine.
+	if scope, ok := workspace.FromContext(ctx); ok && scope.TeamID != "" && (refused.reason == "outside_token_scope" || refused.reason == "outside_recipe_reach") {
+		entry.Workspace = "team:" + scope.TeamID
 	}
 	switch _, port, _ := strings.Cut(in.RouteID, ":"); in.ResourceKind {
 	case "machine_exit":
-		refusal.Consumer = nativeflow.ExitNode // never its destination
+		entry.Consumer = nativeflow.ExitNode // never its destination
 	case "machine_lan_service":
-		refusal.Service, refusal.Target = in.ServiceID, in.TargetAddress
+		entry.Service, entry.Target = in.ServiceID, in.TargetAddress
 	default:
-		refusal.Target = port
+		entry.Target = port
 	}
-	r.Flows.Later(ctx, func(ctx context.Context) error { return r.Flows.RecordDenied(ctx, refusal) })
+	r.Flows.Later(ctx, "http_network", func(ctx context.Context) error { return r.Flows.RecordDenied(ctx, entry) })
 }
 
 func mapResolveError(err error) error {

@@ -96,20 +96,20 @@ export function NetworkLog({
           },
           {
             header: "Protocol",
-            className: "hidden w-24 md:table-cell xl:w-[10%]",
+            className: "hidden w-28 md:table-cell xl:w-32",
             cellClassName: "text-foreground",
             bar: "w-16",
             cell: (flow) => protocolText(flow.protocol),
           },
           {
             header: "Path",
-            className: "hidden w-36 lg:table-cell xl:w-[15%]",
+            className: "hidden w-44 xl:table-cell",
             bar: "w-12",
             cell: (flow) => pathText(flow.path),
           },
           {
             header: "Bytes",
-            className: "hidden w-40 text-right lg:table-cell xl:w-[15%]",
+            className: "hidden w-56 text-right xl:table-cell",
             cellClassName: "whitespace-nowrap tabular-nums",
             bar: "w-20",
             cell: (flow) => bytes(flow),
@@ -123,7 +123,7 @@ export function NetworkLog({
           },
           {
             header: "Result",
-            className: "w-[32%] md:w-32 xl:w-[14%]",
+            className: "w-[32%] md:w-32",
             cellClassName: "text-foreground",
             bar: "w-16",
             cell: (flow) => <Result flow={flow} />,
@@ -175,16 +175,14 @@ function Result({ flow }: { flow: Flow }) {
         {times}
       </span>
     )
+  // The reason is a sentence no column holds: it is in the row's details.
   return (
-    <>
+    <span title={reasonText(flow.reason)}>
       <Badge variant="destructive" className="font-normal">
         Denied
       </Badge>
       {times}
-      <span className="ml-2 text-muted-foreground max-sm:hidden" title={reasonText(flow.reason)}>
-        {reasonText(flow.reason)}
-      </span>
-    </>
+    </span>
   )
 }
 

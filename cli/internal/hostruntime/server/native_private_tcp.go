@@ -35,7 +35,12 @@ var ErrPrivateTargetBlocked = errors.New("private target address refused by this
 // ErrPrivateTargetMoved is a published device that answered nowhere at its address and was just found at another.
 var ErrPrivateTargetMoved = errors.New("the published device now has another address")
 
-// privateTCPTargetFailure names a failed target dial. ObservePrivateTCPRefusal ignores these replies.
+// refusedTarget is a failed dial that is a refusal: an access rule or this machine's safety check closes the target.
+func refusedTarget(failure nativeprivate.TargetFailure) bool {
+	return failure == nativeprivate.TargetDenied || failure == nativeprivate.TargetBlocked
+}
+
+// privateTCPTargetFailure names a failed target dial.
 func privateTCPTargetFailure(err error) nativeprivate.TargetFailure {
 	var timeout interface{ Timeout() bool }
 	switch {
@@ -90,6 +95,8 @@ func (c *privateTCPRefusalConn) Read(p []byte) (int, error) {
 		c.seen = true
 		if code := int(p[0]); code > 0 && code < len(privateTCPRefusals) {
 			c.refused(privateTCPRefusals[code])
+		} else if refusedTarget(nativeprivate.TargetFailure(p[0])) {
+			c.refused(native.DenyScope)
 		}
 	}
 	return n, err
@@ -190,7 +197,11 @@ func serveNativePrivate(ctx context.Context, header streamauth.Header, client ne
 	}
 	serve, err := open(deadlineCtx, lease, binding)
 	if err != nil {
-		replyPrivateTCP(client, byte(privateTCPTargetFailure(err)))
+		failure := privateTCPTargetFailure(err)
+		if refusedTarget(failure) {
+			markFlowDenied(client, native.DenyScope)
+		}
+		replyPrivateTCP(client, byte(failure))
 		return classifyNativePrivateFailure("target_connect", "native_private_failed", err)
 	}
 	if _, err = client.Write([]byte{0}); err != nil {

@@ -837,7 +837,7 @@ func New(opts Options) (*App, error) {
 			return resourceUsageService.RecordBrowserChannel(ctx, attachment, machine, node, actor, expires)
 		},
 		RecordChannelFlow: func(ctx context.Context, attachment, machine, node, actor string, expires time.Time) {
-			flowLog.Later(ctx, func(ctx context.Context) error {
+			flowLog.Later(ctx, "http_terminal", func(ctx context.Context) error {
 				return resourceUsageService.RecordBrowserFlow(ctx, attachment, machine, node, actor, expires)
 			})
 		},
@@ -1296,6 +1296,7 @@ func New(opts Options) (*App, error) {
 		cfg:                  opts.Config,
 		logger:               opts.Logger,
 		db:                   store,
+		flowLog:              flowLog,
 		server:               newHTTPServer(opts.Config.HTTP, router),
 		worker:               workers.NewLeaderSupervisor(workerLeader(store, telemetryMetrics, opts.Logger), serverWorkers...),
 		listeners:            processListeners,

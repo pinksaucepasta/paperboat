@@ -94,7 +94,7 @@ func targetDenied(address string, denied []string) bool {
 // resolveNetwork authorizes a grant to a published LAN service or through an exit node, as resolveMachineService does
 // for a port of the machine itself: one grant per CLI session at a time, READ COMMITTED, deadlocks replayed, and the
 // authority re-read at every use (machine_service_session_allowed).
-func (r *SQLResolver) resolveNetwork(ctx context.Context, in Request, refused *string) (Target, error) {
+func (r *SQLResolver) resolveNetwork(ctx context.Context, in Request, refused *refusal) (Target, error) {
 	release, err := r.sessions.enter(ctx, in.UserID+"\x00"+in.CLIClientSessionID)
 	if err != nil {
 		return Target{}, err
@@ -103,14 +103,14 @@ func (r *SQLResolver) resolveNetwork(ctx context.Context, in Request, refused *s
 	var out Target
 	inserted := false // kept over a replay: what follows the commit is then still done
 	err = db.RetrySerializable(ctx, func() (e error) {
-		*refused = ""
+		*refused = refusal{}
 		out, e = r.resolveNetworkAttempt(ctx, in, &inserted, refused)
 		return e
 	})
 	return out, err
 }
 
-func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, inserted *bool, refused *string) (target Target, returnErr error) {
+func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, inserted *bool, refused *refusal) (target Target, returnErr error) {
 	protocol, port, e := wire.ParseRoute(in.RouteID)
 	_, targetPort, splitErr := net.SplitHostPort(in.TargetAddress)
 	if e != nil || splitErr != nil || targetPort != strconv.Itoa(port) || in.Protocol != protocol || !validRequest(in) {
@@ -142,7 +142,7 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 			return Target{}, e
 		}
 		if !serviceTargetHolds(kind, target, only, protocol, in.TargetAddress) {
-			*refused = "policy"
+			refused.reason = "policy"
 			return Target{}, ErrDenied
 		}
 		if kind == wire.KindSubnet {
@@ -153,18 +153,18 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 		}
 		if e = authorizeSDKService(ctx, tx, in, port); e != nil {
 			if e == ErrDenied {
-				*refused = scopeReason(ctx)
+				refused.reason = scopeReason(ctx)
 			}
 			return Target{}, e
 		}
 		rows, e = tx.QueryContext(ctx, `SELECT source_kind,source_id,source_generation,coalesce(team_id,'') FROM paperboat.machine_lan_service_authorities($1,$2,$3,$4) ORDER BY team_id NULLS FIRST`, in.UserID, in.ResourceID, in.ServiceID, port)
 	} else {
 		if e = auth.AuthorizeAPITokenSession(ctx, tx, in.UserID, in.CLIClientSessionID, in.ResourceID, "exit_node", 0); e != nil {
-			*refused = refusalReason(e)
+			refused.reason = refusalReason(e)
 			return Target{}, sdkScopeError(e)
 		}
 		if e = auth.AuthorizeRecipeSession(ctx, tx, in.UserID, in.CLIClientSessionID, in.ResourceID, "exit_node", 0); e != nil {
-			*refused = refusalReason(e)
+			refused.reason = refusalReason(e)
 			return Target{}, sdkScopeError(e)
 		}
 		rows, e = tx.QueryContext(ctx, `SELECT source_kind,source_id,source_generation,coalesce(team_id,'') FROM paperboat.machine_exit_authorities($1,$2) ORDER BY team_id NULLS FIRST`, in.UserID, in.ResourceID)
@@ -179,19 +179,22 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 		e = machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", 0, ErrDenied)
 	}
 	if e != nil {
-		*refused = refusalReason(e)
+		refused.reason = refusalReason(e)
 		return Target{}, e
 	}
 	if denied, e := deniedTargets(ctx, tx, in.UserID, authority.TeamID, in.ResourceID, port); e != nil {
 		return Target{}, e
 	} else if targetDenied(in.TargetAddress, denied) {
-		*refused = "policy"
+		refused.reason = "policy"
+		if authority.TeamID != "" {
+			refused.workspace = "team:" + authority.TeamID
+		}
 		return Target{}, ErrDeniedByRule
 	}
 	if _, token := auth.SDKSessionFromContext(ctx); token {
 		scope, _ := workspace.FromContext(ctx)
 		if authority.TeamID != scope.TeamID {
-			*refused = "outside_token_scope"
+			refused.reason = "outside_token_scope"
 			return Target{}, ErrDenied
 		}
 	}

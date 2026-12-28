@@ -42,6 +42,8 @@ const (
 	// maxServerDenialsPerHour bounds one person's server refusal rows per machine and workspace, so one person's tries
 	// never push out another's.
 	maxServerDenialsPerHour = 120
+	// maxClosedRows bounds the closed rows a late try steps past to start its own.
+	maxClosedRows = 4
 )
 
 var (
@@ -504,11 +506,13 @@ func (s *Service) RecordDenied(ctx context.Context, in Refusal) error {
 		}
 	}
 	console := sql.NullString{String: "Console", Valid: in.Console}
+	// One clock for the row's hour, its start and the hourly cap, and Prune closes by the same.
+	now := s.now()
 	digest := sha256.Sum256([]byte(strings.Join([]string{in.Machine, in.Actor, consumer, in.Reason, in.Workspace, target, in.CLISession, console.String,
-		s.now().Truncate(time.Hour).Format(time.RFC3339)}, "\x00")))
+		now.Truncate(time.Hour).Format(time.RFC3339)}, "\x00")))
 	// Past the hourly cap a new refusal is not logged but counted, like the host's rows over its caps.
-	_, err := s.db.SQL().ExecContext(ctx, `WITH c AS (SELECT w.ws,m.id,m.alias,EXISTS(SELECT 1 FROM flow_events WHERE flow_key=$1)
- OR (SELECT count(*) FROM flow_events e WHERE e.workspace_id=w.ws AND e.dst_machine_id=m.id AND e.src_account_id=$3 AND e.path_mode='server' AND e.started_at>now()-interval '1 hour')<$10 room
+	const insert = `WITH c AS (SELECT w.ws,m.id,m.alias,EXISTS(SELECT 1 FROM flow_events WHERE flow_key=$1)
+ OR (SELECT count(*) FROM flow_events e WHERE e.workspace_id=w.ws AND e.dst_machine_id=m.id AND e.src_account_id=$3 AND e.path_mode='server' AND e.started_at>$14::timestamptz-interval '1 hour')<$10 room
 FROM user_machines m CROSS JOIN LATERAL (SELECT coalesce('team:'||m.owner_team_id,'personal:'||m.user_id) own) o
 CROSS JOIN LATERAL (SELECT coalesce(nullif($6::text,''),CASE WHEN (SELECT count(*) FROM team_resource_bindings b JOIN team_members t ON t.team_id=b.team_id AND t.account_id=$3 AND t.active WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active)>1 THEN o.own
 	ELSE (SELECT workspace FROM machine_access_decision($3,m.id,'private_access',false,NULL)) END) decided) d
@@ -516,13 +520,24 @@ CROSS JOIN LATERAL (SELECT CASE WHEN $5<>'machine_not_in_workspace' AND (d.decid
 WHERE m.id=$2 AND m.deleted_at IS NULL AND CASE audit_retention_class(w.ws) WHEN 'team' THEN $7::float8 WHEN 'pro' THEN $8::float8 ELSE $9::float8 END>0),
 src AS (SELECT m.id,left(coalesce(m.alias,CASE WHEN s.device_type='app' THEN 'App' END),256) name FROM cli_client_sessions s LEFT JOIN user_machines m ON m.id=s.user_machine_id WHERE s.id=$11 AND s.user_id=$3),
 ins AS (INSERT INTO flow_events AS f(flow_key,workspace_id,dst_machine_id,dst_machine_name,src_account_id,src_email,src_machine_id,src_machine_name,consumer,target,path_mode,started_at,last_seen,ended_at,outcome,reason)
-SELECT $1,c.ws,c.id,left(c.alias,256),$3,(SELECT left(primary_email,320) FROM users WHERE id=$3),(SELECT id FROM src),coalesce((SELECT name FROM src),$12),$4,nullif($13,''),'server',now(),now(),now(),'denied',$5
-FROM c WHERE c.room ON CONFLICT(flow_key) DO UPDATE SET count=f.count+1,last_seen=now(),ended_at=now())
-INSERT INTO flow_ingest_hours(machine_id,workspace_id,hour,dropped) SELECT c.id,c.ws,date_trunc('hour',now(),'UTC'),1 FROM c WHERE NOT c.room
-ON CONFLICT(machine_id,hour,workspace_id) DO UPDATE SET dropped=flow_ingest_hours.dropped+1`, "s:"+hex.EncodeToString(digest[:]), in.Machine, in.Actor, consumer, in.Reason, in.Workspace,
-		s.cfg.FlowRetentionTeam.Seconds(), s.cfg.FlowRetentionPro.Seconds(), s.cfg.FlowRetentionFree.Seconds(), maxServerDenialsPerHour, in.CLISession, console, target)
-	if err != nil {
-		return fmt.Errorf("persist server flow refusal: %w", err)
+SELECT $1,c.ws,c.id,left(c.alias,256),$3,(SELECT left(primary_email,320) FROM users WHERE id=$3),(SELECT id FROM src),coalesce((SELECT name FROM src),$12),$4,nullif($13,''),'server',$14::timestamptz,$14::timestamptz,$14::timestamptz,'denied',$5
+FROM c WHERE c.room ON CONFLICT(flow_key) DO UPDATE SET count=f.count+1,last_seen=EXCLUDED.last_seen,ended_at=EXCLUDED.ended_at WHERE f.final_sequence IS NULL RETURNING 1),
+past AS (INSERT INTO flow_ingest_hours(machine_id,workspace_id,hour,dropped) SELECT c.id,c.ws,date_trunc('hour',$14::timestamptz,'UTC'),1 FROM c WHERE NOT c.room
+ON CONFLICT(machine_id,hour,workspace_id) DO UPDATE SET dropped=flow_ingest_hours.dropped+1)
+SELECT EXISTS(SELECT 1 FROM c WHERE c.room) AND NOT EXISTS(SELECT 1 FROM ins)`
+	// A row already closed has gone to the audit streams as it is: the try starts the next row under the key.
+	key := "s:" + hex.EncodeToString(digest[:])
+	for range maxClosedRows {
+		var closed bool
+		err := s.db.SQL().QueryRowContext(ctx, insert, key, in.Machine, in.Actor, consumer, in.Reason, in.Workspace,
+			s.cfg.FlowRetentionTeam.Seconds(), s.cfg.FlowRetentionPro.Seconds(), s.cfg.FlowRetentionFree.Seconds(), maxServerDenialsPerHour, in.CLISession, console, target, now).Scan(&closed)
+		if err != nil {
+			return fmt.Errorf("persist server flow refusal: %w", err)
+		}
+		if !closed {
+			return nil
+		}
+		key += "+"
 	}
-	return nil
+	return errors.New("persist server flow refusal: every row of this hour is closed")
 }
