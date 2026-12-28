@@ -732,7 +732,8 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("PUT /v1/machines/{machine_id}/exit-node", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineExitNode(opts.MachineServices))))
 				if opts.RuntimeIdentity != nil {
 					mux.HandleFunc("GET /v1/runtime-lan-requests", runtimeLANRequests(opts.RuntimeIdentity, opts.MachineServices))
-					mux.HandleFunc("POST /v1/runtime-discoveries", runtimeDiscoveries(opts.RuntimeIdentity, opts.MachineServices))
+					mux.HandleFunc("POST /v1/runtime-discoveries", runtimeDiscoveries(opts.RuntimeIdentity, opts.MachineServices,
+						ratelimit.New(opts.Config.RateLimits.MachineDiscoveryReportPerMinute, opts.Config.RateLimits.MachineDiscoveryReportBurst, opts.Config.RateLimits.MaxClients)))
 				}
 				mux.Handle("GET /v1/machines/{machine_id}/front-desk", userMachineAuth("machines:read", machineFrontDesk(opts.MachineServices)))
 				mux.Handle("PUT /v1/machines/{machine_id}/front-desk", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineFrontDesk(opts.MachineServices))))

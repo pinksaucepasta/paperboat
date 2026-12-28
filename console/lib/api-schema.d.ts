@@ -41560,6 +41560,13 @@ export interface operations {
                     };
                 };
             };
+            /** @description invalid: ip is not an address, or is set for a host service or missing for a network. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Exact resource access denied */
             403: {
                 headers: {
@@ -41576,6 +41583,13 @@ export interface operations {
             };
             /** @description no_mac: only a host service whose MAC its machine has learned can be woken. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description rate_limited: too many checks asked by this person or of this machine; Retry-After says when. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
