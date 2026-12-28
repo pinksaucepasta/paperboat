@@ -162,7 +162,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               machine you browse the internet through.
             </InfoTip>
           ),
-          className: "sm:w-[36%] xl:w-[28%]",
+          className: "sm:w-[34%] xl:w-[28%]",
           bar: "w-24",
           second: "w-28",
           cell: (row) => (
@@ -192,7 +192,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               <span>IP: on computers with pb.</span>
             </InfoTip>
           ),
-          className: "w-[52%] sm:w-[34%] xl:w-[33%]",
+          className: "w-[52%] sm:w-[32%] xl:w-[33%]",
           cellClassName: "text-foreground",
           // The address over the name; in the whole workspace's list most services have only the name.
           ...(machine ? { bar: "w-28", second: "w-40" } : { bar: "w-44" }),

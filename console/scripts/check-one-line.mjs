@@ -577,6 +577,163 @@ async function logs(context, page, view) {
   pass(`${view}: Activity lists the new sentences and opens one`, true)
 }
 
+/** The team's Machine access: an owner or admin has the section even with no machine, and the add-machine line links to it; a member has neither. */
+async function machineAccess(context, page, view) {
+  await context.route(/\/api\/v1\/teams\/acme(\?|$)/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback()
+    const response = await route.fetch()
+    const body = await response.json()
+    body.data.machines = []
+    body.data.machine_grants = []
+    return route.fulfill({ json: body })
+  })
+  await context.addCookies([{ name: "pb-workspace", value: "acme", url: origin }])
+  const heading = page.getByRole("heading", { name: "Machine access" })
+  await visit(page, "/team#machine-access")
+  await heading.waitFor()
+  await page.waitForTimeout(800)
+  const box = await heading.boundingBox()
+  pass(
+    `${view}: /team#machine-access scrolls the section into view`,
+    box !== null && box.y >= 0 && box.y < Number(view),
+    JSON.stringify(box),
+  )
+  pass(
+    `${view}: with no machine, its table says No machines yet`,
+    (await page.getByText("No machines yet", { exact: true }).filter({ visible: true }).count()) === 1,
+  )
+  await shot(page, `machine-access-${view}`)
+
+  const noteHref = async () => {
+    await visit(page, "/")
+    await page.getByRole("button", { name: /^Add machine/ }).click()
+    const note = page.locator("[data-new-machine-access]")
+    await note.waitFor()
+    const href = (await note.locator("a").count()) ? await note.locator("a").first().getAttribute("href") : null
+    await page.keyboard.press("Escape")
+    await note.waitFor({ state: "detached" }).catch(() => {})
+    return href
+  }
+  pass(`${view}: the add-machine line links to the section for an owner`, (await noteHref()) === "/team#machine-access")
+
+  await context.addCookies([{ name: "pb-dev-session", value: "member", url: origin }])
+  await visit(page, "/team")
+  await page.getByRole("tab", { name: /^Members/ }).waitFor()
+  pass(`${view}: a member has no Machine access section`, (await heading.count()) === 0)
+  pass(`${view}: the add-machine line has no link for a member`, (await noteHref()) === null)
+}
+
+/** Search rows for machines and services: the address, the computer IP and the app IP on one line, the later ones giving way on a phone. */
+async function search(context, page, view) {
+  const base = {
+    scope: "machine",
+    machine_id: "m1",
+    machine_alias: "homelab",
+    can_manage: true,
+    reachable_by_you: true,
+    created_by: { id: "acc_0", display_name: "Ana Kovač", email: "ana@example.test" },
+    created_at: "2026-01-01T00:00:00Z",
+  }
+  const published = [
+    {
+      ...base,
+      name: "nas",
+      id: "svc_nas",
+      fqdn: "nas.homelab.boats.test",
+      kind: "host",
+      target: "192.168.31.133",
+      ports: "22",
+      address: "127.100.128.7",
+    },
+    { ...base, name: "jellyfin", id: "svc_jelly", fqdn: "jellyfin.homelab.boats.test", kind: "port", port: 8096 },
+  ]
+  await context.route(/\/api\/v1\/services\?/, (route) =>
+    json(route, "services", "get", {
+      items: published,
+      total: published.length,
+      pagination: { limit: 50, offset: 0, total: published.length, next_offset: null },
+    }),
+  )
+  await context.route(/\/api\/v1\/search\?/, (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          groups: [
+            {
+              type: "machine",
+              more: false,
+              items: [{ id: "m1", name: "homelab", address: "127.100.1.7", online: true }],
+            },
+            {
+              type: "port_name",
+              more: false,
+              items: [
+                {
+                  id: "svc_nas",
+                  name: "nas",
+                  detail: "192.168.31.133 on homelab",
+                  address: "127.100.128.7",
+                  machine_id: "m1",
+                },
+                {
+                  id: "svc_jelly",
+                  name: "jellyfin",
+                  detail: "Port 8096 on homelab",
+                  address: "jellyfin.homelab.boats.test",
+                  machine_id: "m1",
+                },
+              ],
+            },
+          ],
+          failed: [],
+        },
+      },
+    }),
+  )
+  await context.route(/\/api\/v1\/machines\/m1(\?|$)/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback()
+    const response = await route.fetch()
+    const body = await response.json()
+    body.data.assigned_ip = "127.100.1.7"
+    return route.fulfill({ json: body })
+  })
+  await visit(page, "/")
+  await page.waitForFunction(
+    () =>
+      /Mac|iPhone|iPad/.test(navigator.platform) ||
+      [...document.querySelectorAll('button[aria-label="Search"] kbd')].some((key) => key.textContent === "Ctrl K"),
+  )
+  await page.keyboard.press("Control+k")
+  await page.locator("[data-slot=command-input]").waitFor()
+  await page.keyboard.type("nas", { delay: 50 })
+  const visible = async (text) => (await page.getByText(text, { exact: true }).filter({ visible: true }).count()) > 0
+  const wide = view === "1440"
+  if (wide) await page.getByText("127.100.1.7:8096", { exact: true }).waitFor()
+  else await page.getByText("jellyfin.homelab.boats.test", { exact: true }).waitFor()
+  pass(
+    `${view}: a service row shows its address on one line`,
+    (await visible("nas.homelab.boats.test")) &&
+      (await oneLine(page.getByText("nas.homelab.boats.test", { exact: true }).first())),
+  )
+  pass(
+    `${view}: a service row shows the computer IP ${wide ? "" : "not "}on this screen`,
+    (await visible("127.100.128.7")) === wide,
+  )
+  pass(
+    `${view}: a service row shows the app IP ${wide ? "" : "not "}on this screen`,
+    (await visible("100.127.128.7")) === wide,
+  )
+  pass(
+    `${view}: a port row shows its machine's IP with the port ${wide ? "" : "not "}on this screen`,
+    (await visible("127.100.1.7:8096")) === wide,
+  )
+  pass(
+    `${view}: a machine row shows its address, not only its IP`,
+    (await visible("homelab.boats.test")) && (await visible("127.100.1.7")) === wide,
+  )
+  await shot(page, `search-${view}`)
+}
+
 const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
 const views = {
   1440: { viewport: { width: 1440, height: 900 } },
@@ -587,10 +744,12 @@ for (const [view, device] of Object.entries(views)) {
   await probe.addCookies([{ name: "pb-dev-session", value: "rows", url: origin }])
   const me = (await (await probe.request.get(`${origin}/api/v1/me`, { timeout: 90_000 })).json()).data
   await probe.close()
-  for (const run of [tokens, recipes, vaultPicker, network, table, deleted, people, logs]) {
+  for (const run of [tokens, recipes, vaultPicker, network, table, deleted, people, logs, machineAccess, search]) {
     const { context, page } = await open(browser, device, me)
     try {
-      await ([people, network, table, deleted, logs].includes(run) ? run(context, page, view) : run(page, view))
+      await ([people, network, table, deleted, logs, machineAccess, search].includes(run)
+        ? run(context, page, view)
+        : run(page, view))
     } catch (error) {
       pass(`${view}: ${run.name} finished`, false, String(error.message).split("\n").slice(0, 3).join(" | "))
       await shot(page, `failed-${run.name}-${view}`)

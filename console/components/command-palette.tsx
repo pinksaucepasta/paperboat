@@ -43,7 +43,7 @@ import {
   type Machine,
 } from "@/lib/api"
 import { copyWithToast } from "@/lib/clipboard"
-import { machineAddressRows, serviceAddressRows } from "@/lib/machine-addresses"
+import { computerTitle, machineAddressRows, phoneTitle, serviceAddressRows } from "@/lib/machine-addresses"
 import { useServerDomain } from "@/lib/machine-domains"
 import { vaultUnlocked } from "@/lib/envvault/crypto"
 import { readRecents } from "@/lib/recents"
@@ -233,10 +233,19 @@ function Palette({
   const domain = useServerDomain()
   // A search result doesn't say that a machine is a phone, nor what addresses a service has: both are read here.
   const phones = new Set(usePhones(mode === "all" || mode === "copy").data?.map((phone) => phone.id))
-  const services = useQuery({ ...servicesQuery(ws, undefined, q, 1), enabled: Boolean(ws) && mode === "copy" })
+  // In every search the Services rows read their addresses from the services list, as Copy an address does.
+  const services = useQuery({
+    ...servicesQuery(ws, undefined, q, 1),
+    enabled: Boolean(ws) && (mode === "copy" || (mode === "all" && q !== "")),
+  })
   const published = new Map(services.data?.items.map((service) => [service.id, service]))
+  const wanted = new Set<string>()
+  for (const group of [...(found.data?.groups ?? []), ...(wider.data?.groups ?? [])])
+    if (group.type === "port_name") for (const item of group.items) wanted.add(item.id)
   const portMachines = [...published.values()].flatMap((service) =>
-    service.kind === "port" && service.scope !== "all_machines" && service.machine_id ? [service.machine_id] : [],
+    service.kind === "port" && service.scope !== "all_machines" && service.machine_id && wanted.has(service.id)
+      ? [service.machine_id]
+      : [],
   )
   const machineIps = useQueries({
     queries: [...new Set(portMachines)].map(machineQuery),
@@ -396,6 +405,38 @@ function Palette({
   const machineGroup = groups.filter((group) => group.type === "machine")
   const otherGroups = groups.filter((group) => group.type !== "machine")
 
+  /** A machine's or service's addresses on one line, or undefined for the detail the search answer carries. */
+  const addressAside = (type: SearchType, item: Copyable) => {
+    if (mode !== "all" || (type !== "machine" && type !== "port_name")) return undefined
+    const service = type === "port_name" ? published.get(item.id) : undefined
+    const rows =
+      type === "machine"
+        ? machineAddressRows(item.name, item.address, domain)
+        : service
+          ? serviceAddressRows(service, machineIps.get(service.machine_id))
+          : []
+    if (!rows.length) return undefined
+    return (
+      <span className="ml-auto flex min-w-0 max-w-[70%] shrink-0 items-center gap-2 text-xs font-normal text-muted-foreground">
+        {rows.map((row, at) => (
+          <span
+            key={row.label}
+            title={row.label === "Computer IP" ? computerTitle : row.label === "App IP" ? phoneTitle : row.address}
+            className={
+              at === 0
+                ? "min-w-0 truncate"
+                : at === 1
+                  ? "hidden shrink-0 min-[420px]:inline"
+                  : "hidden shrink-0 min-[560px]:inline"
+            }
+          >
+            {row.address}
+          </span>
+        ))}
+      </span>
+    )
+  }
+
   const resultGroup = ({ type, items, more }: { type: SearchType; items: Copyable[]; more: boolean }) => (
     // Temporary tunnels go on under the tunnels' heading.
     <CommandGroup key={type} heading={types[type].title}>
@@ -411,21 +452,23 @@ function Palette({
             online={item.online}
             capitals={type === "machine" && items.some((each) => phones.has(each.id))}
           />
-          <SearchAside>
-            {mode === "copy" || type === "machine" ? (
-              item.label ? (
-                `${item.label} ${item.address}`
+          {addressAside(type, item) ?? (
+            <SearchAside>
+              {mode === "copy" || type === "machine" ? (
+                item.label ? (
+                  `${item.label} ${item.address}`
+                ) : (
+                  item.address
+                )
+              ) : item.at ? (
+                <>
+                  {item.detail === "exec" ? "Command" : "Terminal"} · <Time iso={item.at} relative />
+                </>
               ) : (
-                item.address
-              )
-            ) : item.at ? (
-              <>
-                {item.detail === "exec" ? "Command" : "Terminal"} · <Time iso={item.at} relative />
-              </>
-            ) : (
-              item.detail
-            )}
-          </SearchAside>
+                item.detail
+              )}
+            </SearchAside>
+          )}
         </SearchRow>
       ))}
       {more && (
@@ -562,24 +605,25 @@ function Palette({
             {!typed && <CommandGroup heading="Pages">{shownPages.map(pageRow)}</CommandGroup>}
           </>
         )}
-        {(failed.length > 0 || (searchable && (found.isError || services.isError))) && !searching && (
-          <CommandGroup>
-            <SearchRow
-              value="retry"
-              icon={ArrowClockwiseIcon}
-              onSelect={() => {
-                if (services.isError) void services.refetch()
-                void found.refetch()
-              }}
-            >
-              <span className="text-muted-foreground">
-                {found.isError || services.isError
-                  ? "Couldn’t search. Try again"
-                  : `Couldn’t search ${failed.map((type) => types[type].title.toLowerCase()).join(", ")}. Try again`}
-              </span>
-            </SearchRow>
-          </CommandGroup>
-        )}
+        {(failed.length > 0 || (searchable && (found.isError || (mode === "copy" && services.isError)))) &&
+          !searching && (
+            <CommandGroup>
+              <SearchRow
+                value="retry"
+                icon={ArrowClockwiseIcon}
+                onSelect={() => {
+                  if (services.isError) void services.refetch()
+                  void found.refetch()
+                }}
+              >
+                <span className="text-muted-foreground">
+                  {found.isError || services.isError
+                    ? "Couldn’t search. Try again"
+                    : `Couldn’t search ${failed.map((type) => types[type].title.toLowerCase()).join(", ")}. Try again`}
+                </span>
+              </SearchRow>
+            </CommandGroup>
+          )}
       </SearchList>
     </Command>
   )
