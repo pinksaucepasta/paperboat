@@ -2,6 +2,7 @@ package lazyaccess
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
@@ -126,6 +128,50 @@ func TestPolicyPostgres(t *testing.T) {
 	var retained int
 	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.lazy_access_policies WHERE id=$1 AND deleted_at IS NOT NULL`, p.ID).Scan(&retained); err != nil || retained != 1 {
 		t.Fatalf("tombstone=%d err=%v", retained, err)
+	}
+	type policyRow struct {
+		event   string
+		port    string
+		changes []audit.Change
+	}
+	rows, err := store.SQL().QueryContext(ctx, `SELECT event_type,actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(metadata->>'port',''),coalesce(changes::text,'[]')
+ FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('machine.browser_access_changed','machine.browser_access_removed') ORDER BY cursor_sequence`, machine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []policyRow
+	for rows.Next() {
+		var r policyRow
+		var actorType, actorID, result, resourceType, rawChanges string
+		if err = rows.Scan(&r.event, &actorType, &actorID, &result, &resourceType, &r.port, &rawChanges); err != nil {
+			t.Fatal(err)
+		}
+		if err = json.Unmarshal([]byte(rawChanges), &r.changes); err != nil {
+			t.Fatal(err)
+		}
+		if actorType != "user" || actorID != owner || result != "success" || resourceType != "user_machine" {
+			t.Fatalf("%s row = actor_type=%q actor_user_id=%q result=%q resource_type=%q", r.event, actorType, actorID, result, resourceType)
+		}
+		got = append(got, r)
+	}
+	want := []policyRow{
+		{event: "machine.browser_access_changed", port: "http://127.0.0.1:3210", changes: []audit.Change{
+			{Field: "port", Before: "", After: "http://127.0.0.1:3210"},
+			{Field: "access", Before: "", After: "private"},
+		}},
+		{event: "machine.browser_access_changed", port: "https://127.0.0.1:3210", changes: []audit.Change{
+			{Field: "port", Before: "http://127.0.0.1:3210", After: "https://127.0.0.1:3210"},
+			{Field: "access", Before: "private", After: "team"},
+		}},
+		{event: "machine.browser_access_changed", port: "https://127.0.0.1:3210"},
+		{event: "machine.browser_access_removed", port: "https://127.0.0.1:3210", changes: []audit.Change{
+			{Field: "port", Before: "https://127.0.0.1:3210", After: ""},
+			{Field: "access", Before: "team", After: ""},
+		}},
+	}
+	if rows.Err() != nil || fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", want) {
+		t.Fatalf("browser access events:\ngot  %+v\nwant %+v (%v)", got, want, rows.Err())
 	}
 }
 

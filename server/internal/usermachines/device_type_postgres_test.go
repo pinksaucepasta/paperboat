@@ -75,6 +75,41 @@ func TestDeviceTypeDetectedOverrideAndEffectivePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("override set", m, devicetype.Windows, devicetype.Laptop, &windows)
+	// Setting the same type again writes no second event.
+	if _, err := service.SetDeviceType(ctx, owner, m.ID, devicetype.Windows); err != nil {
+		t.Fatal(err)
+	}
+	typeChanges := func() []audit.Change {
+		t.Helper()
+		rows, err := store.SQL().QueryContext(ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(changes::text,'[]')
+ FROM paperboat.audit_events WHERE event_type='machine.type_changed' AND resource_id=$1 ORDER BY cursor_sequence`, m.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []audit.Change
+		for rows.Next() {
+			var actorType, actorID, result, resourceType, rawChanges string
+			if err := rows.Scan(&actorType, &actorID, &result, &resourceType, &rawChanges); err != nil {
+				t.Fatal(err)
+			}
+			var changes []audit.Change
+			if err := json.Unmarshal([]byte(rawChanges), &changes); err != nil {
+				t.Fatal(err)
+			}
+			if actorType != "user" || actorID != owner || result != "success" || resourceType != "user_machine" || len(changes) != 1 {
+				t.Fatalf("machine.type_changed row = actor_type=%q actor_user_id=%q result=%q resource_type=%q changes=%+v", actorType, actorID, result, resourceType, changes)
+			}
+			out = append(out, changes[0])
+		}
+		if rows.Err() != nil {
+			t.Fatal(rows.Err())
+		}
+		return out
+	}
+	if got := typeChanges(); len(got) != 1 || got[0] != (audit.Change{Field: "type", Before: "automatic", After: devicetype.Windows}) {
+		t.Fatalf("machine.type_changed after set/repeat = %+v", got)
+	}
 	got, err := service.Get(ctx, owner, m.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -92,6 +127,9 @@ func TestDeviceTypeDetectedOverrideAndEffectivePostgres(t *testing.T) {
 	var stored bool
 	if err := store.SQL().QueryRowContext(ctx, `SELECT device_type_override IS NULL FROM paperboat.user_machines WHERE id=$1`, m.ID).Scan(&stored); err != nil || !stored {
 		t.Fatalf("cleared override must be NULL in the row: %v %v", stored, err)
+	}
+	if got := typeChanges(); len(got) != 2 || got[1] != (audit.Change{Field: "type", Before: devicetype.Windows, After: "automatic"}) {
+		t.Fatalf("machine.type_changed after clear = %+v", got)
 	}
 
 	if _, err := service.SetDeviceType(ctx, owner, m.ID, "quantum-toaster"); !errors.Is(err, ErrInvalidDeviceType) {
