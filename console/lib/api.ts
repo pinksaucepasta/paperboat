@@ -520,13 +520,11 @@ export type NodeLatency = Data<"/v1/machines/{machine_id}/network-latency">["ite
 export const machineLatencyQuery = (machineId: string) =>
   queryOptions({
     queryKey: ["machine-latency", machineId],
-    queryFn: async ({ signal }) =>
-      (
-        await api<Data<"/v1/machines/{machine_id}/network-latency">>(
-          `machines/${encodeURIComponent(machineId)}/network-latency`,
-          { signal },
-        )
-      ).items,
+    queryFn: ({ signal }) =>
+      api<Data<"/v1/machines/{machine_id}/network-latency">>(
+        `machines/${encodeURIComponent(machineId)}/network-latency`,
+        { signal },
+      ),
     staleTime: 60_000,
     refetchInterval: 120_000,
   })

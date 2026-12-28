@@ -80,7 +80,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/problems"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
-	"github.com/pinksaucepasta/paperboat/server/internal/releaseauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/retention"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
@@ -373,19 +372,6 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 
-	var releaseAuthorityService *releaseauthority.Service
-	if len(opts.Config.ReleaseAuthority.PublicKeys) > 0 {
-		authorityKeys, authorityErr := releaseauthority.ParseKeys(opts.Config.ReleaseAuthority.PublicKeys)
-		if authorityErr != nil {
-			_ = store.Close()
-			return nil, fmt.Errorf("configure release authority keys: %w", authorityErr)
-		}
-		releaseAuthorityService, authorityErr = releaseauthority.New(store, auditWriter, releaseauthority.Config{Keys: authorityKeys, Threshold: opts.Config.ReleaseAuthority.Threshold})
-		if authorityErr != nil {
-			_ = store.Close()
-			return nil, fmt.Errorf("configure release authority: %w", authorityErr)
-		}
-	}
 	var releaseFileHandler http.Handler
 	if strings.TrimSpace(opts.Config.ReleaseDirectory) != "" {
 		releaseFileHandler, err = httpapi.NewReleaseFiles(opts.Config.ReleaseDirectory)
@@ -492,6 +478,16 @@ func New(opts Options) (*App, error) {
 					readErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, readErr)
 				}
 				if !ok || readErr != nil {
+					return nil, readErr
+				}
+				return &configsync.SharedFile{Revision: file.Commit, Content: file.Content}, nil
+			},
+			ReadSharedWithToken: func(ctx context.Context, token, repositoryID, branch string) (*configsync.SharedFile, error) {
+				file, readErr := githubService.ReadRepositoryFileWithToken(ctx, token, repositoryID, branch, configsync.SharedFilePath)
+				if errors.Is(readErr, pbgithub.ErrRepositoryUnreachable) {
+					readErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, readErr)
+				}
+				if readErr != nil {
 					return nil, readErr
 				}
 				return &configsync.SharedFile{Revision: file.Commit, Content: file.Content}, nil
@@ -985,6 +981,7 @@ func New(opts Options) (*App, error) {
 		Machines:                 userMachineService,
 		Inbox:                    inboxDispatcher,
 		MachineTunnels:           tunnelDispatcher,
+		MachineConfig:            tunnelDispatcher,
 		Workspaces:               workspace.New(store, opts.Config.LocalAccessBaseDomain),
 		BrowserTerminal:          browserTerminalGateway,
 		MintKeys:                 mintKeys,
@@ -1027,7 +1024,6 @@ func New(opts Options) (*App, error) {
 		ManagedSSH:               managedSSHService,
 		DiagnosticUploads:        diagnosticUploadService,
 		ReleaseFiles:             releaseFileHandler,
-		ReleaseAuthority:         releaseAuthorityService,
 		TunnelAPI:                tunnelAPI,
 		LazyPolicies:             lazyPolicyService,
 		LazyActivation:           lazyActivator,

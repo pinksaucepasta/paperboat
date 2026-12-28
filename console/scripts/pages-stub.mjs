@@ -1243,13 +1243,15 @@ function answer(path, url, scenario, wrote, workspace = "personal") {
     case "config-sync/status": {
       const wanted = url.searchParams.get("state")
       const rows =
-        wanted === "disabled"
-          ? [idleSync]
-          : wanted === "conflict"
-            ? syncs.filter((row) => row.state === "conflict")
-            : at
-              ? [...syncs, idleSync]
-              : syncs
+        scenario === "unsynced"
+          ? [{ ...idleSync, machine_id: "m1", environment_id: "env_m1", alias: "homelab" }]
+          : wanted === "disabled"
+            ? [idleSync]
+            : wanted === "conflict"
+              ? syncs.filter((row) => row.state === "conflict")
+              : at
+                ? [...syncs, idleSync]
+                : syncs
       const page = paged(
         pick(rows, rows, (row) => row.machine_id),
         url,
@@ -1324,6 +1326,32 @@ function answer(path, url, scenario, wrote, workspace = "personal") {
     case "usage":
       return usageOf(url, { empty, rest: many })
     case "domains":
+      // pb-dev-session=waiting: two domains whose DNS is not right yet (check-narrow.mjs).
+      if (scenario === "waiting")
+        return {
+          items: [
+            ["waiting.example.test", { dns_health: "missing" }],
+            [
+              "elsewhere.example.test",
+              {
+                dns_health: "wrong_address",
+                dns_failure: { code: "wrong_record", message: "The record points elsewhere." },
+              },
+            ],
+          ].map(([hostname, dns], index) =>
+            named("WorkspaceDomain", {
+              id: `domain_w${index}`,
+              hostname,
+              workspace: "personal",
+              state: "pending_dns",
+              certificate: { state: "pending" },
+              records: [],
+              observed_records: [],
+              used_by: [],
+              ...dns,
+            }),
+          ),
+        }
       return {
         items: empty
           ? []
@@ -1516,6 +1544,20 @@ function answer(path, url, scenario, wrote, workspace = "personal") {
     )
   }
   if ((m = path.match(/^machines\/([^/]+)\/browser-ticket$/))) return machineTicket(m[1])
+  if (path.match(/^machines\/[^/]+\/config-assignment\/warning$/))
+    return {
+      ...answerFor(path),
+      revision: "warning_1",
+      repository_visibility:
+        "Selected configuration content and history are ordinary plaintext in the connected Git repository. Repository visibility and storage access are controlled by its owner; custom repositories are not guaranteed private.",
+      history_retention:
+        "Git history can retain earlier and removed versions after files are changed, un-managed, or deleted.",
+      access_consequence:
+        "Anyone who gains repository, provider-account, Git server, or underlying filesystem/mount access may read selected configuration content and retained history.",
+      offline_behavior:
+        "Offline changes remain local; synchronization requires fresh server authorization after reconnecting.",
+      disable_action: "Remove consent or unassign the repository to stop synchronization immediately.",
+    }
   if ((m = path.match(/^machines\/([^/]+)\/config-rule$/)))
     return m[1] === longMachine
       ? {

@@ -10,7 +10,7 @@ import { recentMachines, rememberMachine } from "@/lib/recent-machines"
 import { cn } from "@/lib/utils"
 import { pickerOption } from "@/components/crumb-picker"
 import { MachineOptionLabel } from "@/components/machine-status"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { CommandGroup, CommandItem, CommandSeparator } from "@/components/command"
 import { SearchPicker } from "@/components/search-picker"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -82,13 +82,12 @@ export function MachinePicker({ value, onChange, allowAll = false, field = false
       serverSearch
       trigger={
         selected ? (
-          <>
+          // On a phone the name needs the room, and the page says whether it is online.
+          <WithDot dot={<StatusDot online={selected.online} className="max-sm:hidden" />} className="max-sm:gap-0">
             <span className={cn("truncate-x min-w-0 text-foreground trim-cap", !field && "max-w-48")}>
               {selected.alias}
             </span>
-            {/* On a phone the name needs the room, and the page says whether it is online. */}
-            <StatusDot online={selected.online} letters="small" className="max-sm:hidden" />
-          </>
+          </WithDot>
         ) : (
           // A phone's header has no room for the second word; the page's name beside it says the rest.
           <span className={cn("trim-cap", field && "text-muted-foreground")}>

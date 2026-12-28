@@ -16686,6 +16686,11 @@
           "items"
         ],
         "properties": {
+          "relays_silent_since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "No relay has answered the machine since then, as it reported; absent otherwise."
+          },
           "items": {
             "type": "array",
             "maxItems": 64,
@@ -19968,12 +19973,6 @@
             "type": "string",
             "format": "date-time"
           },
-          "action": {
-            "type": "string"
-          },
-          "rollout_percentage": {
-            "type": "integer"
-          },
           "updated": {
             "type": "integer"
           },
@@ -20012,8 +20011,6 @@
           "version",
           "platforms",
           "started_at",
-          "action",
-          "rollout_percentage",
           "updated",
           "older",
           "other",
@@ -30154,6 +30151,101 @@
         ]
       }
     },
+    "/v1/machines/{machine_id}/config-assignment/start": {
+      "post": {
+        "summary": "Start config sync on one of your online machines, or change its repository or direction",
+        "description": "For the web console: what `pb config sync apply --repository` does on the machine. The server asks the named machine, which must be the caller's own, online and one they may open a terminal on, to work out its configuration with its own file (it writes a changed direction there), then saves the answer and the consent. Without `repository_id` it takes the repository the policy's config_sync rule names. Offline: 409 `machine_offline`, and nothing is queued. A configuration the person has to fix on the machine or in the repository is 409 `config_sync_refused`. Needs a browser session.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "machine_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "personal; the owner sets up their machine from Personal."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "warning_revision",
+                  "expected_version"
+                ],
+                "properties": {
+                  "repository_id": {
+                    "type": "string"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "bidirectional",
+                      "pull_only",
+                      "push_only"
+                    ],
+                    "description": "The direction to set on the machine; without it the config files decide."
+                  },
+                  "warning_revision": {
+                    "type": "string",
+                    "description": "The warning the owner read (GET .../config-assignment/warning)."
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0,
+                    "description": "The assignment's version, 0 for a machine that never synced."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Config sync is on with this assignment."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_machines_machine_id_config_assignment_start"
+      }
+    },
     "/v1/machines/{machine_id}/config-assignment/consent": {
       "post": {
         "summary": "Accept config warning revision",
@@ -33805,378 +33897,6 @@
           }
         },
         "operationId": "post_v1_admin_mint_signing_keys_key_id_revoke",
-        "x-operator-capability": "admin",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result."
-      }
-    },
-    "/v1/admin/release-authority/bundles": {
-      "get": {
-        "summary": "List imported threshold-signed release authority bundles",
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Imported release authority bundles."
-          },
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "operationId": "get_v1_admin_release_authority_bundles",
-        "x-operator-capability": "admin",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 50
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647,
-              "default": 0
-            }
-          }
-        ]
-      },
-      "post": {
-        "summary": "Import a threshold-signed release authority bundle",
-        "security": [
-          {
-            "csrfHeader": [],
-            "operatorCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          },
-          {
-            "name": "Operator-Target",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "name": "Operator-Reason",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Signed authority bundle imported."
-          },
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Stale resource revision or conflicting idempotency request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "operationId": "post_v1_admin_release_authority_bundles",
-        "x-operator-capability": "admin",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result."
-      }
-    },
-    "/v1/admin/release-authority/requests": {
-      "get": {
-        "summary": "List pending release authority requests",
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Release authority requests."
-          },
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "operationId": "get_v1_admin_release_authority_requests",
-        "x-operator-capability": "admin",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 50
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647,
-              "default": 0
-            }
-          }
-        ]
-      },
-      "post": {
-        "summary": "Request an external threshold-signed release policy change",
-        "security": [
-          {
-            "csrfHeader": [],
-            "operatorCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          },
-          {
-            "name": "Operator-Target",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "name": "Operator-Reason",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Release authority request created."
-          },
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Stale resource revision or conflicting idempotency request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "operationId": "post_v1_admin_release_authority_requests",
         "x-operator-capability": "admin",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result."
       }
@@ -60037,7 +59757,7 @@
       },
       "put": {
         "summary": "Report a machine's relay latency",
-        "description": "Sent by the machine's signed-in daemon. Each relay must be one this account may use; times are 0 to 10000 ms. The caller must be able to manage the machine.",
+        "description": "Sent by the machine's signed-in daemon. Each relay must be one this account may use; times are 0 to 10000 ms. An empty list says that no relay answers the machine. The caller must be able to manage the machine.",
         "security": [
           {
             "cookieSession": [],
@@ -60063,7 +59783,6 @@
                 "properties": {
                   "relays": {
                     "type": "array",
-                    "minItems": 1,
                     "maxItems": 64,
                     "items": {
                       "type": "object",
