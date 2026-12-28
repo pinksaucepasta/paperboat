@@ -46,8 +46,7 @@ func TestRelayLatencyReporterPutsMeasurementsForThisMachine(t *testing.T) {
 	}))
 	defer server.Close()
 	reporter := newRelayLatencyReporter(server.URL, "machine_1", server.Client().Transport,
-		func(context.Context) (config.Credential, error) { return config.Credential{AccessToken: "token"}, nil },
-		func(context.Context) ([]tailnet.RegionalNode, error) { return nil, nil })
+		func(context.Context) (config.Credential, error) { return config.Credential{AccessToken: "token"}, nil })
 	if err := reporter.Report(t.Context(), []netlatency.Measurement{{NodeID: "node_relay", RTTMillis: 23}}); err != nil {
 		t.Fatal(err)
 	}
@@ -62,9 +61,10 @@ func TestRelayLatencyFailureIsRecordedWithStageAndCode(t *testing.T) {
 	faults := make(chan errorreport.Fault, 1)
 	defer errorreport.InstallFaultObserver(func(_ context.Context, fault errorreport.Fault) { faults <- fault })()
 	reporter := newRelayLatencyReporter("https://api.example.test", "machine_1", http.DefaultTransport,
-		func(context.Context) (config.Credential, error) { return config.Credential{}, nil },
-		func(context.Context) ([]tailnet.RegionalNode, error) { return nil, tailnet.ErrRegionalAuthority })
-	reporter.OnFailure("targets", tailnet.ErrRegionalAuthority)
+		func(context.Context) (config.Credential, error) { return config.Credential{}, nil })
+	watcher := newRelayWatcher(func(context.Context) ([]tailnet.RegionalNode, error) { return nil, tailnet.ErrRegionalAuthority },
+		nil, nil, reporter)
+	watcher.Once(t.Context())
 	fault := <-faults
 	if fault.Operation != "relay_latency" || fault.Stage != "relay_targets" || fault.Code != "relay_latency_failed" {
 		t.Fatalf("fault=%+v", fault)

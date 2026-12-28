@@ -2077,6 +2077,12 @@ type MachinePortName struct {
 	PortsCheckRequestedAt sql.NullTime
 }
 
+type MachineRelaySilence struct {
+	MachineID  string
+	Since      time.Time
+	ReportedAt time.Time
+}
+
 type MachineServiceDiscoveryPolicy struct {
 	MachineID                 string
 	Generation                int64
