@@ -212,10 +212,8 @@ func (s *Service) PoolScoped(ctx context.Context, actor, capability string, scop
 		out.Mode = "managed-only"
 	}
 	var raw []byte
-	err = s.database.SQL().QueryRowContext(ctx, `SELECT mode,array_to_json(installation_ids) FROM paperboat.selfhost_pool_policies WHERE scope_kind=$1 AND scope_id=$2 AND capability=$3`, scope.Kind, scope.ID, capability).Scan(&out.Mode, &raw)
-	if err == sql.ErrNoRows {
-		return out, nil
-	}
+	err = s.database.SQL().QueryRowContext(ctx, `SELECT coalesce(p.mode,$4),array_to_json(CASE WHEN $3='relay' THEN ARRAY(`+ownRelaysSQL+` LIMIT 32) ELSE coalesce(p.installation_ids,'{}') END)
+ FROM (VALUES(1)) one LEFT JOIN paperboat.selfhost_pool_policies p ON p.scope_kind=$1 AND p.scope_id=$2 AND p.capability=$3`, scope.Kind, scope.ID, capability, out.Mode).Scan(&out.Mode, &raw)
 	if err != nil {
 		return out, err
 	}
@@ -225,6 +223,10 @@ func (s *Service) PoolScoped(ctx context.Context, actor, capability string, scop
 	out.Members, err = s.poolMembers(ctx, scope, out.InstallationIDs)
 	return out, err
 }
+
+// ownRelaysSQL lists the relays that are the workspace's own to use ($1 kind, $2 id), as node_pool_eligible counts them.
+const ownRelaysSQL = `SELECT i.id FROM paperboat.selfhost_installations i WHERE i.capability='relay' AND i.state='active' AND i.claim_complete
+  AND i.scope_kind<>'global' AND paperboat.selfhost_node_usable_v1(i.id,$1,$2) ORDER BY i.id`
 
 // poolMembers reads what scope calls the active servers of its pool (a pool holds at most 32), in pool order.
 func (s *Service) poolMembers(ctx context.Context, scope Scope, ids []string) ([]PoolMember, error) {
@@ -267,7 +269,9 @@ func (s *Service) SetPoolScoped(ctx context.Context, actor, capability string, p
 		return p, fmt.Errorf("%w: relay pools belong to Personal; browser edge pools belong to Personal or a Team", ErrInvalid)
 	}
 	validMode := capability == "relay" && (p.Mode == "mixed" || p.Mode == "self-hosted-only") || capability == "tunnel" && (p.Mode == "managed-only" || p.Mode == "self-hosted-only")
-	if !validMode || len(p.InstallationIDs) > 32 || p.Mode == "self-hosted-only" && len(p.InstallationIDs) == 0 || p.Mode == "managed-only" && len(p.InstallationIDs) != 0 {
+	// A relay pool is not told its relays: it is every one the account may use, also one added later.
+	named := capability == "tunnel" && p.Mode == "self-hosted-only"
+	if !validMode || len(p.InstallationIDs) > 32 || named != (len(p.InstallationIDs) > 0) {
 		return p, ErrInvalid
 	}
 	if p.InstallationIDs == nil {
@@ -329,6 +333,15 @@ func (s *Service) storePool(ctx context.Context, tx *db.Tx, actor, capability st
 		return false, ErrUnauthorized
 	}
 	if capability == "relay" {
+		if p.Mode == "self-hosted-only" {
+			var any bool
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(`+ownRelaysSQL+`)`, scope.Kind, scope.ID).Scan(&any); err != nil {
+				return false, err
+			}
+			if !any {
+				return false, fmt.Errorf("%w: the account has no relay of its own", ErrInvalid)
+			}
+		}
 		if err = handOverRelays(ctx, tx, scope.ID, p); err != nil {
 			return false, err
 		}

@@ -125,6 +125,9 @@ func reconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]
 		keep = Rebalance(current, rtt, usable, Size)
 	}
 	pair := choose(scope.Kind+"/"+scope.ID, keep, retained, rtt, usable, Size)
+	if !chosen || currentMode != mode {
+		pair = nearestFirst(pair, rtt)
+	}
 	if len(pair) == 0 {
 		// No edge can serve the workspace right now; keep whatever it had.
 		return false, nil
@@ -191,10 +194,10 @@ ON CONFLICT (scope_kind,scope_id) DO UPDATE SET mode=excluded.mode,regions=exclu
 	return EnqueueWake(ctx, tx, scope)
 }
 
-// MarkChosen records that a person chose the stored pair (selfhost.SetEdgePair, after Store): the system then only
+// MarkChosen records whether a person chose the stored pair (selfhost.SetEdgePair): the system then only
 // replaces a region that is gone and never re-ranks it by latency (Rebalance). A change of mode clears it again.
-func MarkChosen(ctx context.Context, tx *db.Tx, scope Scope) error {
-	if _, err := tx.Exec(ctx, `UPDATE workspace_edge_sets SET chosen=true WHERE scope_kind=$1 AND scope_id=$2`, scope.Kind, scope.ID); err != nil {
+func MarkChosen(ctx context.Context, tx *db.Tx, scope Scope, chosen bool) error {
+	if _, err := tx.Exec(ctx, `UPDATE workspace_edge_sets SET chosen=$3 WHERE scope_kind=$1 AND scope_id=$2`, scope.Kind, scope.ID, chosen); err != nil {
 		return fmt.Errorf("mark workspace edge pair chosen: %w", err)
 	}
 	return nil
@@ -247,9 +250,11 @@ func equal(a, b []string) bool {
 // Every other workspace keeps its pair (choose keeps retained regions), so it costs nothing: walking every workspace
 // each second was ~7 queries per workspace and grew with accounts, not machines.
 //
-// full adds the per-workspace eligibility of nodes (node_workspace_edge_candidate, ~1 ms per call and node), and the re-ranking of a
-// pair nobody chose (Rebalance), once its machines measured a region outside it after the assignment; machines repeat samples every
-// machinelatency.Refresh, so a quiet workspace costs one cheap pass. The quick form leaves both out: a region that stopped being
+// A pair nobody chose is ranked again (Rebalance, nearestFirst) once its machines measured another region than its first after the
+// assignment; machines repeat samples every machinelatency.Refresh, so a quiet workspace costs one cheap pass. The quick form does that only
+// for a pair of the last 10 minutes: a new workspace's first pair was chosen before anything was measured.
+//
+// full adds the per-workspace eligibility of nodes (node_workspace_edge_candidate, ~1 ms per call and node): a region that stopped being
 // eligible without going silent is found by the next full pass. Mode is read from the pool policy row, not through workspace_edge_mode.
 func scopesSQL(full bool) string {
 	// node is the test that one of the workspace's nodes meets test. This is the one place where the two kinds of workspace differ, because
@@ -264,14 +269,15 @@ func scopesSQL(full bool) string {
   WHERE i.id=ANY(pool.installation_ids) AND ` + test("paperboat.node_region_v1(n.id,s.kind,s.id)") + eligible + `)
  ELSE EXISTS (SELECT 1 FROM control_tunnel_nodes n WHERE ` + test("n.region") + eligible + `) END`
 	}
-	rebalance := ""
+	fresh := " AND e.assigned_at>$5::timestamptz-interval '10 minutes'"
 	if full {
-		rebalance = `
- OR (NOT e.chosen AND EXISTS (SELECT 1 FROM machine_node_latency l
-  JOIN user_machines m ON m.id=l.machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
-  WHERE l.measured_at>e.assigned_at AND paperboat.node_region_v1(l.node_id,s.kind,s.id)<>ALL(e.regions)
-   AND CASE WHEN s.kind='team' THEN m.owner_team_id=s.id ELSE m.user_id=s.id AND m.owner_team_id IS NULL END))`
+		fresh = ""
 	}
+	rebalance := `
+ OR (NOT e.chosen` + fresh + ` AND EXISTS (SELECT 1 FROM machine_node_latency l
+  JOIN user_machines m ON m.id=l.machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
+  WHERE l.measured_at>e.assigned_at AND paperboat.node_region_v1(l.node_id,s.kind,s.id)<>e.regions[1]
+   AND CASE WHEN s.kind='team' THEN m.owner_team_id=s.id ELSE m.user_id=s.id AND m.owner_team_id IS NULL END))`
 	return `SELECT s.kind,s.id,s.account FROM (
  SELECT 'account'::text AS kind,m.user_id AS id,m.user_id AS account,NULL::text AS team FROM user_machines m JOIN users u ON u.id=m.user_id AND u.status='active'
   WHERE m.owner_team_id IS NULL AND m.deleted_at IS NULL AND m.revoked_at IS NULL GROUP BY m.user_id
