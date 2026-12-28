@@ -163,8 +163,9 @@ class WrapperTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('testwrapper', WRAPPER)
         wrapper = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(wrapper)
-        a = '2026/12/28 06:00:59 OK   1215.sql (3.39ms)\n    a_test.go:10: boom\n--- FAIL: TestX (15.07s)\n'
-        b = '2026/12/28 06:01:15 OK   1215.sql (4.02ms)\n    a_test.go:10: boom\n--- FAIL: TestX (14.84s)\n'
+        # Different-length prefixes (as when OUTPUT_KEPT slices long goose output at a shifted offset) still match.
+        a = 'truncated-prefix-a\n' + 'x\n' * 20 + '2026/12/28 06:00:59 OK   1215.sql (3.39ms)\n    a_test.go:10: boom\n--- FAIL: TestX (15.07s)\n'
+        b = 'b\n' + 'x\n' * 20 + '2026/12/28 06:01:15 OK   1215.sql (14.02ms)\n    a_test.go:10: boom\n--- FAIL: TestX (14.84s)\n'
         self.assertEqual(wrapper.failure_key(a), wrapper.failure_key(b))
 
     def test_changing_failures_retry_up_to_max_retries(self):
