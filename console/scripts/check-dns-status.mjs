@@ -1,7 +1,8 @@
 // Browser check of the per-record DNS status on a custom domain's panel (Network page > Domains). It runs the console from this
-// checkout against a small stub control plane (no real server, nothing is sent or changed) and walks four domain states:
-//   healthy (every record verified), wrong (DNS has an address that is not a region machine), missing (one region machine is not
-//   in DNS), checking (nothing looked up yet). The optional root-domain record is `not_checked` in all of them: it shows as optional.
+// checkout against a small stub control plane (no real server, nothing is sent or changed) and walks the cloud custom domain states:
+//   healthy (every record verified), wrong (DNS points somewhere else), missing (the wildcard CNAME is not in DNS),
+//   checking (nothing looked up yet), the optional root-domain ALIAS / ANAME record, and one own-edges case where all routing
+//   records are A records.
 // usage: node scripts/check-dns-status.mjs          PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
 // It starts `next dev` on a free port with PAPERBOAT_SERVER_URL pointing at the stub. Exits 1 when a step fails.
 // LIVE MODE (read-only, set ORIGIN, or LIVE=1): no stub and no `next dev`; ORIGIN=<real console> DOMAIN=<real test domain>
@@ -90,6 +91,7 @@ const HOST = "shop.example.test"
 const A = "203.0.113.10"
 const B = "203.0.113.11"
 const STRAY = "198.51.100.7"
+const WRONG_TARGET = "other.example.test"
 const rec = (name, type, value, purpose, record_status, observed_values, required = purpose !== "apex_routing") => ({
   name,
   type,
@@ -119,38 +121,33 @@ const apex = [root("not_checked", ADD)]
 const scenarios = {
   healthy: {
     health: "healthy",
-    records: [
-      verification("verified"),
-      rec(`*.${HOST}`, "A", A, "routing", "verified", [A, B]),
-      rec(`*.${HOST}`, "A", B, "routing", "verified", [A, B]),
-      ...apex,
-    ],
+    records: [verification("verified"), rec(`*.${HOST}`, "CNAME", VALUE, "routing", "verified", [VALUE]), ...apex],
   },
   wrong: {
     health: "wrong_address",
     records: [
       verification("verified"),
-      rec(`*.${HOST}`, "A", A, "routing", "wrong_address", [A, STRAY]),
-      rec(`*.${HOST}`, "A", B, "routing", "wrong_address", [A, STRAY]),
-      ...apex,
-    ],
-  }, // the server marks every record of a name wrong_address
-  missing: {
-    health: "missing",
-    records: [
-      verification("verified"),
-      rec(`*.${HOST}`, "A", A, "routing", "verified", [A]),
-      rec(`*.${HOST}`, "A", B, "routing", "missing", [A]),
+      rec(`*.${HOST}`, "CNAME", VALUE, "routing", "wrong_address", [WRONG_TARGET]),
       ...apex,
     ],
   },
+  missing: {
+    health: "missing",
+    records: [verification("verified"), rec(`*.${HOST}`, "CNAME", VALUE, "routing", "missing", []), ...apex],
+  },
   checking: {
     health: "checking",
+    records: [verification("pending"), rec(`*.${HOST}`, "CNAME", VALUE, "routing", "pending", []), ...apex],
+  },
+  "own-edges": {
+    health: "healthy",
+    ownEdges: true,
     records: [
-      verification("pending"),
-      rec(`*.${HOST}`, "A", A, "routing", "pending", []),
-      rec(`*.${HOST}`, "A", B, "routing", "pending", []),
-      ...apex,
+      verification("verified"),
+      rec(`*.${HOST}`, "A", A, "routing", "verified", [A, B]),
+      rec(`*.${HOST}`, "A", B, "routing", "verified", [A, B]),
+      rec(HOST, "A", A, "apex_routing", "not_checked", [], false),
+      rec(HOST, "A", B, "apex_routing", "not_checked", [], false),
     ],
   },
 }
@@ -185,7 +182,7 @@ for (const [status, health, label, note, observed] of [
     root: { label, note },
     records: [
       verification("verified"),
-      rec(`*.${HOST}`, "A", A, "routing", "verified", [A]),
+      rec(`*.${HOST}`, "CNAME", VALUE, "routing", "verified", [VALUE]),
       root(status, note, observed, true),
     ],
   }
@@ -337,34 +334,50 @@ try {
         wrong: ["wrong_address", "Wrong address"],
         missing: ["missing", "Missing"],
         checking: ["checking", "Checking"],
+        "own-edges": ["healthy", "Healthy"],
       }[s]
       check(
         `${name}/${s}: the header pill says ${expectHealth[1]}`,
         health === expectHealth[0] && healthText === expectHealth[1],
         `${health} ${healthText}`,
       )
+      const ownEdges = Boolean(scenarios[s].ownEdges)
       check(
         `${name}/${s}: the root-domain record is shown as optional`,
-        (await panel.$$("[data-dns-record=apex_routing]")).length === 1 &&
+        (await panel.$$("[data-dns-record=apex_routing]")).length === (ownEdges ? 2 : 1) &&
           text.includes(`Optional: only to use ${HOST} itself`),
       )
       const expectPills = {
-        healthy: "verified,verified,verified",
-        wrong: "verified,wrong_address,wrong_address",
-        missing: "verified,verified,missing",
-        checking: "pending,pending,pending",
+        healthy: "verified,verified",
+        wrong: "verified,wrong_address",
+        missing: "verified,missing",
+        checking: "pending,pending",
+        "own-edges": "verified,verified,verified",
       }[s]
       check(`${name}/${s}: each record has its own pill`, pills.join() === expectPills, pills.join())
-      const apexNote = squash(await panel.$eval("[data-dns-apex-note]", (e) => e.innerText))
-      check(`${name}/${s}: before the record exists, the root record says how to add it`, apexNote === ADD, apexNote)
-      const labels = { healthy: "Verified", wrong: "Wrong address", missing: "Missing", checking: "Checking" }[s]
+      if (ownEdges) {
+        check(`${name}/${s}: own edges show A records and no ALIAS / ANAME`, !/ALIAS \/ ANAME/.test(text))
+      } else {
+        const apexNote = squash(await panel.$eval("[data-dns-apex-note]", (e) => e.innerText))
+        check(`${name}/${s}: before the record exists, the root record says how to add it`, apexNote === ADD, apexNote)
+      }
+      const labels = {
+        healthy: "Verified",
+        wrong: "Wrong address",
+        missing: "Missing",
+        checking: "Checking",
+        "own-edges": "Verified",
+      }[s]
       check(`${name}/${s}: the pill says ${labels}`, new RegExp(labels).test(text))
       if (s === "wrong") {
         check(
-          `${name}/${s}: it names the stray IP and says to remove it`,
+          `${name}/${s}: it names the wrong target and says to remove it`,
           notes.some(
             (n) =>
-              n.includes(STRAY) && /not one of your region machines/.test(n) && /remove it/.test(n) && !n.includes(A),
+              n.includes(WRONG_TARGET) &&
+              /not one of your region machines/.test(n) &&
+              /remove it/.test(n) &&
+              !n.includes(VALUE),
           ),
           notes.join(" | "),
         )
@@ -378,11 +391,12 @@ try {
         check(`${name}/${s}: no problem notes`, notes.length === 0, notes.join(" | "))
       }
       const copies = await panel.$$eval("button[aria-label^='Copy']", (b) => b.length)
-      check(`${name}/${s}: every name and value has a copy button`, copies === 8, `${copies}`)
+      const expectCopies = ownEdges ? 10 : 6
+      check(`${name}/${s}: every name and value has a copy button`, copies === expectCopies, `${copies}`)
       if (s === "healthy" && name === "desktop") {
         await (await panel.$$("button[aria-label='Copy value']"))[1].click()
         const copied = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "")
-        check(`${name}/${s}: the copy button copies the value`, copied === A, copied)
+        check(`${name}/${s}: the copy button copies the value`, copied === VALUE, copied)
       }
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
