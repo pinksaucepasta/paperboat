@@ -225,15 +225,15 @@ func TestFlowOpenFlowResentOnlyWhenChanged(t *testing.T) {
 	}
 }
 
-// Every connection through an exit node, open or ended, joins one row per person and device that names no
-// destination and no port.
+// Every connection of one exit node session, open or ended, joins one row that names no destination and no port.
+// Two exit access sessions produce two rows.
 func TestFlowExitNodeIsOneRowWithoutDestination(t *testing.T) {
 	advance := setFlowClock(t, minuteStart)
 	r := newTestRecorder(t, &testSink{})
 	exit := func(access, target string) net.Conn {
 		return r.Wrap(echoConn{}, Binding{AccessSessionID: access, StreamID: "s", Consumer: "private_tcp", Target: target, Exit: true, SessionAccountID: "acct", PeerEndpointID: "ep", Workspace: "personal"}, relay)
 	}
-	a, b := exit("as_443", "site.example.test:443"), exit("as_22", "22")
+	a, b := exit("as_exit", "site.example.test:443"), exit("as_exit", "22")
 	_, _ = a.Write(make([]byte, 10))
 	_, _ = b.Write(make([]byte, 5))
 	advance(2 * time.Minute)
@@ -245,7 +245,7 @@ func TestFlowExitNodeIsOneRowWithoutDestination(t *testing.T) {
 	_ = a.Close()
 	_ = b.Close()
 	_ = b.Close()
-	c := exit("as_80", "other.example.test:80")
+	c := exit("as_exit", "other.example.test:80")
 	_, _ = c.Write(make([]byte, 1))
 	_ = c.Close()
 	flows, _, token = pending(t, r)
@@ -254,18 +254,32 @@ func TestFlowExitNodeIsOneRowWithoutDestination(t *testing.T) {
 	}
 	r.flowsAck(token, nil)
 	// A stream the worker then refused leaves the row and is its own refusal, still without a destination.
-	d := exit("as_25", "mail.example.test:25")
+	d := exit("as_exit", "mail.example.test:25")
 	MarkDenied(d, "unavailable")
 	_ = d.Close()
+	// A second access session of the same person and device gets its own exit row.
+	other := exit("as_exit_2", "second.example.test:443")
+	_ = other.Close()
 	advance(flowSpan)
 	flows, _, _ = pending(t, r)
-	if len(flows) != 2 {
-		t.Fatalf("flows %+v", flows)
+	if len(flows) != 3 {
+		t.Fatalf("flows %+v, want two allowed exit rows and one denied", flows)
 	}
+	var allowedCounts []int
+	var deniedCount int
 	for _, f := range flows {
-		if f.Consumer != nativeflow.ExitNode || f.Target != "" || f.Growing || f.Outcome == "allowed" && f.Count != 3 || f.Outcome == "denied" && f.Count != 1 {
+		if f.Consumer != nativeflow.ExitNode || f.Target != "" || f.Growing {
 			t.Fatalf("exit row %+v", f)
 		}
+		if f.Outcome == "allowed" {
+			allowedCounts = append(allowedCounts, f.Count)
+		} else if f.Outcome == "denied" {
+			deniedCount += f.Count
+		}
+	}
+	slices.Sort(allowedCounts)
+	if !slices.Equal(allowedCounts, []int{1, 3}) || deniedCount != 1 {
+		t.Fatalf("exit rows allowed=%v denied=%d, want [1 3] and 1", allowedCounts, deniedCount)
 	}
 	raw, _ := json.Marshal(r.flowsExport())
 	if strings.Contains(string(raw), "example.test") {
@@ -497,7 +511,7 @@ func TestFlowMarkDeniedNamesTheSessionAccount(t *testing.T) {
 	}
 	MarkDenied(conn, "login_not_allowed")
 	_ = conn.Close()
-	// Already offered as allowed: the refusal is its own row, named too.
+	// Already offered as open allowed: the same row turns denied and names the account too.
 	offered := r.Wrap(echoConn{}, online, relay)
 	advance(shortFlow)
 	pending(t, r)
@@ -505,14 +519,17 @@ func TestFlowMarkDeniedNamesTheSessionAccount(t *testing.T) {
 	_ = offered.Close()
 	advance(time.Minute)
 	flows, _, _ := pending(t, r)
-	named := 0
+	named, allowed := 0, 0
 	for _, f := range flows {
+		if f.Outcome == "allowed" {
+			allowed++
+		}
 		if f.Outcome == "denied" && f.PeerAccountID == "acct" {
 			named++
 		}
 	}
-	if named != 2 {
-		t.Fatalf("refused flows %+v, want two denied rows naming acct", flows)
+	if named != 2 || allowed != 0 {
+		t.Fatalf("refused flows %+v, want two denied rows naming acct and no allowed row", flows)
 	}
 }
 
@@ -568,9 +585,9 @@ func TestFlowsImportBoundsRowCountsAndDropsRowsTheServerRefuses(t *testing.T) {
 	}
 }
 
-// Once the flow went to the server as allowed its row keeps that outcome, so the refusal becomes its own denied row;
-// an unknown reason is logged as unavailable.
-func TestFlowMarkDeniedAfterOfferedLogsOwnRow(t *testing.T) {
+// A stream refused after its open row was handed out turns that same row denied and leaves no allowed row (also for a
+// single exit stream); an unknown reason is logged as unavailable.
+func TestFlowMarkDeniedAfterOfferedTurnsSameRowDenied(t *testing.T) {
 	advance := setFlowClock(t, minuteStart.Add(5*time.Second))
 	r := newTestRecorder(t, &testSink{})
 	conn := r.Wrap(echoConn{}, Binding{AccessSessionID: "as_1", StreamID: "s", Consumer: "private_tcp", PeerEndpointID: "ep", Target: "5432"}, relay)
@@ -580,27 +597,99 @@ func TestFlowMarkDeniedAfterOfferedLogsOwnRow(t *testing.T) {
 	if len(flows) != 1 || flows[0].EndedAt != nil {
 		t.Fatalf("open flows %+v", flows)
 	}
+	offeredID := flows[0].ID
 	r.flowsAck(token, nil)
 	if !MarkDenied(conn, "not-a-reason") {
 		t.Fatal("MarkDenied reported false")
 	}
 	_ = conn.Close()
 	advance(time.Minute)
-	flows, _, _ = pending(t, r)
-	if len(flows) != 2 {
-		t.Fatalf("flows %+v, want the allowed final and one denied", flows)
+	flows, _, token = pending(t, r)
+	if len(flows) != 1 {
+		t.Fatalf("flows %+v, want the offered row turned denied with no allowed row", flows)
 	}
-	var allowed, denied int
-	for _, f := range flows {
-		switch {
-		case f.Outcome == "allowed" && f.EndedAt != nil && f.UploadBytes == 3:
-			allowed++
-		case f.Outcome == "denied" && f.Reason == "unavailable" && f.Target == "5432" && f.Count == 1:
-			denied++
+	f := flows[0]
+	if f.ID != offeredID || f.Outcome != "denied" || f.Reason != "unavailable" || f.Target != "5432" || f.Count != 1 || f.UploadBytes != 3 || f.EndedAt == nil || f.Growing {
+		t.Fatalf("turned denied flow %+v (want id %s)", f, offeredID)
+	}
+	r.flowsAck(token, nil)
+
+	// A single offered exit stream turns its own row denied, and a later stream on the same session starts fresh.
+	exit := r.Wrap(echoConn{}, Binding{AccessSessionID: "as_exit_one", StreamID: "s", Consumer: "private_tcp", Target: "secret.example.test:443", Exit: true, SessionAccountID: "acct", PeerEndpointID: "ep", Workspace: "personal"}, relay)
+	advance(shortFlow)
+	flows, _, token = pending(t, r)
+	if len(flows) != 1 || flows[0].Consumer != nativeflow.ExitNode || flows[0].EndedAt != nil {
+		t.Fatalf("open exit flows %+v", flows)
+	}
+	exitID := flows[0].ID
+	r.flowsAck(token, nil)
+	if !MarkDenied(exit, "revoked") {
+		t.Fatal("MarkDenied on single exit stream reported false")
+	}
+	_ = exit.Close()
+	flows, _, token = pending(t, r)
+	if len(flows) != 1 || flows[0].ID != exitID || flows[0].Outcome != "denied" || flows[0].Reason != "revoked" || flows[0].Consumer != nativeflow.ExitNode || flows[0].Target != "" || flows[0].PeerAccountID != "acct" || flows[0].EndedAt == nil || flows[0].Growing {
+		t.Fatalf("single exit refused flow %+v (want id %s)", flows, exitID)
+	}
+	r.flowsAck(token, nil)
+	next := r.Wrap(echoConn{}, Binding{AccessSessionID: "as_exit_one", StreamID: "s2", Consumer: "private_tcp", Target: "other.example.test:443", Exit: true, SessionAccountID: "acct", PeerEndpointID: "ep", Workspace: "personal"}, relay)
+	_ = next.Close()
+	advance(flowSpan)
+	flows, _, _ = pending(t, r)
+	if len(flows) != 1 || flows[0].ID == exitID || flows[0].Outcome != "allowed" || flows[0].Count != 1 {
+		t.Fatalf("exit stream after refused one = %+v", flows)
+	}
+}
+
+// A row handed out as final takes no new stream in even if the clock steps back before its receipt.
+func TestFlowFinalOfferedRowTakesNoMoreAfterClockStepsBack(t *testing.T) {
+	advance := setFlowClock(t, minuteStart)
+	r := newTestRecorder(t, &testSink{})
+	r.Denied("acct", "ep", "ssh", "root", "login_not_allowed", directly)
+	advance(deniedSpan)
+	first, _, _ := pending(t, r) // not acked
+	if len(first) != 1 || first[0].EndedAt == nil || first[0].Growing {
+		t.Fatalf("expected final row, got %+v", first)
+	}
+	advance(-time.Minute)
+	r.Denied("acct", "ep", "ssh", "root", "login_not_allowed", directly)
+	both, _, _ := pending(t, r)
+	if len(both) != 2 {
+		t.Fatalf("flows %+v, want the handed-out final row and a fresh one", both)
+	}
+	for _, f := range both {
+		if f.Count != 1 {
+			t.Fatalf("final row took another refusal after clock step-back: %+v", both)
 		}
 	}
-	if allowed != 1 || denied != 1 {
-		t.Fatalf("flows %+v", flows)
+}
+
+// The per-peer denied target cap holds when a wrapped stream is refused via MarkDenied, and an expired bucket frees its target's place.
+func TestFlowMarkDeniedTargetCapAndExpiredBucket(t *testing.T) {
+	advance := setFlowClock(t, minuteStart)
+	r := newTestRecorder(t, &testSink{})
+	for i := range maxDeniedTargets {
+		r.Denied("acct", "ep", "ssh", fmt.Sprintf("user%d", i), "login_not_allowed", directly)
+	}
+	conn := r.Wrap(echoConn{}, Binding{AccessSessionID: "as_cap", StreamID: "s", Consumer: "ssh", PeerAccountID: "acct", PeerEndpointID: "ep", Target: "user16"}, relay)
+	if !MarkDenied(conn, "login_not_allowed") {
+		t.Fatal("MarkDenied reported false")
+	}
+	_ = conn.Close()
+	if got := r.flows.buckets[flowBucket{outcome: "denied", account: "acct", endpoint: "ep", consumer: "ssh", target: "user16", reason: "login_not_allowed"}]; got != nil {
+		t.Fatalf("MarkDenied bypassed target cap: %+v", got)
+	}
+	unnamed := r.flows.buckets[flowBucket{outcome: "denied", account: "acct", endpoint: "ep", consumer: "ssh", target: "", reason: "login_not_allowed"}]
+	if unnamed == nil || unnamed.flow.Count != 1 {
+		t.Fatalf("unnamed refusal bucket = %+v, want count 1", unnamed)
+	}
+
+	// Once the old buckets expire, their targets give up their places even without pending/ack clearing them.
+	advance(deniedSpan)
+	r.Denied("acct", "ep", "ssh", "fresh", "login_not_allowed", directly)
+	fresh := r.flows.buckets[flowBucket{outcome: "denied", account: "acct", endpoint: "ep", consumer: "ssh", target: "fresh", reason: "login_not_allowed"}]
+	if fresh == nil || fresh.flow.Target != "fresh" {
+		t.Fatalf("expired buckets did not free a target place: %+v", fresh)
 	}
 }
 
