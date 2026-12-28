@@ -33,7 +33,8 @@ type client struct {
 	oob     []byte // the control messages of its last packet
 	from    []byte // the same as those of a reply: from the address the client sent to
 	in, out int
-	// proven: it sent an ID back that only an answer to this address, or an earlier one of its connection, could tell it.
+	// proven: it sent an ID a holder made for this route. A client that has a connection of its own to the route can send that ID in
+	// another's name, so what bounds the answers to such an address is the holder's QUIC server, per connection.
 	proven bool
 }
 

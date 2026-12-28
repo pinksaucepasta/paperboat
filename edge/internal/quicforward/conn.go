@@ -331,10 +331,13 @@ func (c *Conn) evictPending() {
 
 // decide records who takes a connection, for the packets its client still sends to the ID it chose.
 func (c *Conn) decide(key firstKey, f *firstPackets, r *route) {
-	if len(f.held) > 0 {
+	split := len(f.held) > 0
+	if split {
 		c.pending--
-	} else if len(c.first) >= maxFirst || r == nil {
-		return // read again when it is sent again
+	}
+	if len(c.first) >= maxFirst || r == nil && !split {
+		delete(c.first, key) // read again when it is sent again
+		return
 	}
 	*f = firstPackets{at: f.at, decided: true, route: r}
 	c.first[key] = f

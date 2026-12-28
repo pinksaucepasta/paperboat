@@ -6,6 +6,7 @@ import (
 	"crypto/aes"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"slices"
@@ -168,6 +169,23 @@ func TestUnfinishedHellosAreBounded(t *testing.T) {
 	}
 	if last := from(20000 + maxPending + 99); !c.take(packet{data: flight[1], addr: last}) || c.pending != maxPending-1 {
 		t.Fatal("the newest client's complete hello was not passed on")
+	}
+}
+
+// The table of decided connections has its bound for a hello in two packets too.
+func TestDecidedConnectionsAreBounded(t *testing.T) {
+	c, _ := testConn(t)
+	for i := range maxFirst - 1 {
+		c.first[firstKey{id: fmt.Sprint(i)}] = &firstPackets{at: time.Now(), decided: true}
+	}
+	flight := firstFlight(t, quic.Version1)
+	for i := range 5 {
+		if !c.take(packet{data: flight[0], addr: from(1000 + i)}) || !c.take(packet{data: flight[1], addr: from(1000 + i)}) {
+			t.Fatalf("client %d was not passed on", i)
+		}
+	}
+	if len(c.first) >= maxFirst || c.pending != 0 {
+		t.Fatalf("%d connections are remembered, %d pending", len(c.first), c.pending)
 	}
 }
 
