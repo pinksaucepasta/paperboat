@@ -177,9 +177,10 @@ func TestPlacementDNSCreationAndResetOnPostgres(t *testing.T) {
 			}
 			got = append(got, changes[0])
 		}
+		// Switching the pool to managed removes the placement itself (recorded as server.pool_changed), so only the two
+		// explicit placements write tunnel.server_changed.
 		want := []audit.Change{
 			{Field: "server", Before: "", After: serverName},
-			{Field: "server", Before: serverName, After: ""},
 			{Field: "server", Before: "", After: serverName},
 		}
 		if rows.Err() != nil || fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", want) {
