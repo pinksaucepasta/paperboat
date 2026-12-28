@@ -348,7 +348,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 		t.Fatalf("assignments = %v, served only where observed", assignments())
 	}
 	// Ready means every live edge holding the route serves it (paperboat.endpoint_route_ready, the tunnels' rule):
-	// both edges answer the wildcard name and do not forward, so one serving edge is not ready.
+	// both edges the machine is connected to must serve, so one is not enough.
 	if err := gate(); !errors.Is(err, errNotServing) {
 		t.Fatalf("readiness with one of two live edges serving = %v, want not serving", err)
 	}
@@ -405,7 +405,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 	}
 	exec(`UPDATE endpoint_edge_assignments SET observed_ready=false WHERE endpoint_id=$1 AND edge_node_id=$2`, endpoint, backupNode)
 	// A managed temporary tunnel is not ready until EVERY live edge serves it: the wildcard answers with all of them and
-	// edges do not forward, so a visitor may land on any live edge.
+	// every edge the machine is connected to serves the name.
 	exec(`UPDATE control_tunnel_nodes SET public_ingress_ipv4='192.0.2.10',public_ingress_verified_at=now() WHERE id=$1`, node)
 	exec(`UPDATE control_tunnel_nodes SET public_ingress_ipv4='192.0.2.11',public_ingress_verified_at=now(),last_heartbeat_at=now() WHERE id=$1`, backupNode)
 	agree := func(pending bool, why string) {

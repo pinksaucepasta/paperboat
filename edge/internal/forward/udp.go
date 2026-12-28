@@ -138,7 +138,7 @@ func (m *Mesh) openUDP(ctx context.Context, l *link, mux *udpflow.Mux, h Holder,
 }
 
 // serveUDP is the holder side of openUDP, with serveForward's checks of the peer.
-func (m *Mesh) serveUDP(l *link, st *yamux.Stream) {
+func (m *Mesh) serveUDP(ctx context.Context, l *link, st *yamux.Stream) {
 	var open nodemesh.OpenUDP
 	_ = st.SetReadDeadline(time.Now().Add(m.cfg.OpenTimeout))
 	err := nodemesh.ReadMessage(st, &open)
@@ -153,7 +153,7 @@ func (m *Mesh) serveUDP(l *link, st *yamux.Stream) {
 	case err != nil || open.Validate() != nil || open.From != l.peer.NodeID:
 		refuse(nodemesh.RefusalBadRequest)
 		return
-	case !m.PeerCurrent(l.peer) || m.cfg.UDPInjector == nil || !m.holds(nodemesh.UDPKey(port)):
+	case !m.PeerCurrent(l.peer) || m.cfg.UDPInjector == nil || !m.holds(nodemesh.UDPKey(port)) || !m.mayForward(ctx, l.peer.NodeID, nodemesh.UDPKey(port)):
 		refuse(nodemesh.RefusalNotHolder)
 		return
 	}

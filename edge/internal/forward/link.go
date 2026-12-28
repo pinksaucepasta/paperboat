@@ -330,7 +330,9 @@ func (m *Mesh) runLink(ctx context.Context, l *link) {
 		defer time.AfterFunc(time.Until(l.notAfter), func() { _ = l.sess.Close() }).Stop()
 	}
 	var streams sync.WaitGroup
-	streams.Go(func() { m.sendWatch(ctx, l) })
+	if !m.cfg.ByWorkspace {
+		streams.Go(func() { m.sendWatch(ctx, l) })
+	}
 	for {
 		st, err := l.sess.AcceptStream()
 		if err != nil {

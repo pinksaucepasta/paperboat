@@ -55,7 +55,7 @@ const (
 	nodeNameOwner   = "selfhost_node:"
 	tunnelNameOwner = "selfhost_node_tunnel:" // + the first label of the node's NodeName, as nodeNameOwner
 	partNameOwner   = "installation_part:"    // + the part
-	regionNameOwner = "tunnel_region:"        // + the region's label in tunnel addresses
+	regionNameOwner = "tunnel_region:"        // + the region's label in tunnel addresses, or a workspace's (own_workspace_label_v1)
 	localNameOwner  = "local_access:"         // + "wildcard"
 )
 
@@ -229,7 +229,60 @@ WHERE coalesce(s.addresses,published.desired_addresses) IS NOT NULL ORDER BY r.h
 	if err = rows.Err(); err != nil {
 		return err
 	}
+	own, err := n.workspaceNames(ctx)
+	if err != nil {
+		return err
+	}
+	for _, name := range own {
+		hosts, owners, addresses = append(hosts, name.label+"."+n.TunnelBaseDomain), append(owners, regionNameOwner+name.label), append(addresses, name.addresses)
+	}
 	return n.syncOwned(ctx, regionNameOwner, hosts, owners, addresses)
+}
+
+type workspaceName struct{ label, addresses string }
+
+// workspaceNames are the names of the workspaces with own edges, where their domains point, and what each answers now: every
+// live edge of all their regions, at most $2 addresses, one node of each region first. One that is down, draining or removed leaves at
+// once; a new one enters as soon as it is linked to another edge, so that it can pass visitors on, or when no other could be listed.
+// When none is live, the last addresses that are still the workspace's stay: without the record the wildcard above would send
+// its visitors to Paperboat's edges.
+// shortcut: a link to any edge counts, also to one of another workspace; name the peers in the heartbeat if a shared node ever enters early.
+func (n *NodeNames) workspaceNames(ctx context.Context) ([]workspaceName, error) {
+	rows, err := n.DB.Pool().Query(ctx, `WITH pool AS MATERIALIZED (
+ SELECT m.scope_kind AS kind,m.scope_id AS id,n.id AS node,paperboat.node_region_v1(n.id,m.scope_kind,m.scope_id) AS region,a.ip,
+  coalesce(d.desired_addresses ? a.ip,false) AS named,coalesce((n.observation->'forward'->>'links')::bigint,0)>0 AS linked,
+  n.state='ready' AND n.ready AND n.drain_deadline IS NULL AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.registry_expires_at>now()
+   AND n.roles @> ARRAY['edge']::text[] AND n.public_ingress_verified_at IS NOT NULL AND n.public_ingress_failed_at IS NULL AS live
+ FROM paperboat.own_edge_members_v1 m JOIN paperboat.control_tunnel_nodes n ON n.id=m.node_id
+ CROSS JOIN LATERAL (VALUES (host(n.public_ingress_ipv4)),(host(n.public_ingress_ipv6))) a(ip)
+ LEFT JOIN paperboat.edge_dns_publications d ON d.owner_id=$1||paperboat.own_workspace_label_v1(m.scope_kind,m.scope_id)
+ WHERE a.ip IS NOT NULL
+), live AS (
+ SELECT kind,id,node,region,ip,bool_or(named OR linked) OVER (PARTITION BY kind,id,node) AS enters,bool_or(named OR linked) OVER (PARTITION BY kind,id) AS any_enters
+ FROM pool WHERE live IS TRUE
+), ranked AS (
+ SELECT kind,id,node,region,ip,row_number() OVER (PARTITION BY kind,id,region ORDER BY family(ip::inet),node) AS place FROM live WHERE enters OR NOT any_enters
+), listed AS (
+ SELECT kind,id,ip,row_number() OVER (PARTITION BY kind,id ORDER BY place,region,node) AS place FROM ranked
+)
+SELECT paperboat.own_workspace_label_v1(p.kind,p.id),coalesce(
+ (SELECT to_jsonb(array_agg(DISTINCT l.ip COLLATE "C")) FROM listed l WHERE l.kind=p.kind AND l.id=p.id AND l.place<=$2),
+ to_jsonb(array_agg(DISTINCT p.ip COLLATE "C") FILTER (WHERE p.named)))::text
+FROM pool p GROUP BY p.kind,p.id ORDER BY 1`, regionNameOwner, tunnelcert.MaxDesiredAddressRecords)
+	if err != nil {
+		return nil, err
+	}
+	var names []workspaceName
+	var name workspaceName
+	var addresses *string
+	_, err = pgx.ForEachRow(rows, []any{&name.label, &addresses}, func() error {
+		if addresses != nil { // none was ever live: there is no name yet
+			name.addresses = *addresses
+			names = append(names, name)
+		}
+		return nil
+	})
+	return names, err
 }
 
 // syncPartNames does the same for the installation's own parts: a name follows its part to another machine and the machine to

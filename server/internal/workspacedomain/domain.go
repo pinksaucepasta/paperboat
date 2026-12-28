@@ -112,15 +112,17 @@ type Failure struct {
 }
 
 type View struct {
-	ID          string   `json:"id"`
-	Hostname    string   `json:"hostname"`
-	Workspace   string   `json:"workspace"`         // "" for the installation's
-	Default     bool     `json:"default,omitempty"` // the installation's domain shown to workspaces without one of their own
-	Purpose     string   `json:"purpose"`           // PurposeTunnels or PurposePrivate
-	State       string   `json:"state"`             // pending_dns, verified, failed
-	Records     []Record `json:"records"`
-	Observed    []string `json:"observed_records"`
-	DNSHealth   string   `json:"dns_health"` // HealthHealthy, HealthWrongAddress, HealthMissing or HealthChecking
+	ID        string   `json:"id"`
+	Hostname  string   `json:"hostname"`
+	Workspace string   `json:"workspace"`         // "" for the installation's
+	Default   bool     `json:"default,omitempty"` // the installation's domain shown to workspaces without one of their own
+	Purpose   string   `json:"purpose"`           // PurposeTunnels or PurposePrivate
+	State     string   `json:"state"`             // pending_dns, verified, failed
+	Records   []Record `json:"records"`
+	Observed  []string `json:"observed_records"`
+	DNSHealth string   `json:"dns_health"` // HealthHealthy, HealthWrongAddress, HealthMissing or HealthChecking
+	// RoutingNote says why the routing records are not among Records yet, in one line, the same for console and pb.
+	RoutingNote string   `json:"routing_note,omitempty"`
 	CheckedAt   *string  `json:"last_checked_at,omitempty"`
 	NextCheckAt string   `json:"next_check_at"`
 	VerifiedAt  *string  `json:"verified_at,omitempty"`
@@ -538,14 +540,14 @@ func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.Works
 	if err != nil {
 		return nil, err
 	}
-	edges, err := s.managedEdges(ctx)
-	if err != nil {
-		return nil, err
-	}
 	out := make([]View, 0, len(rows))
 	waiting := []string{} // for a region's record: its owner may be adding it right now
 	for _, r := range rows {
 		records, err := s.Records(ctx, r, apex[r.ID])
+		if err != nil {
+			return nil, err
+		}
+		edges, err := s.edgeAddresses(ctx, r)
 		if err != nil {
 			return nil, err
 		}
@@ -581,20 +583,20 @@ func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexU
 		return nil, err
 	}
 	records := []Record{{Name: verificationName(row), Type: "CNAME", Value: challenge, Purpose: "verification", Required: true}}
-	targets, err := s.Targets(ctx, row)
+	target, err := s.Target(ctx, row)
 	if err != nil {
 		return nil, err
 	}
-	for _, target := range targets {
-		records = append(records, Record{Name: "*." + row.Hostname, Type: publicationdns.DomainRecordType(target, "*."+row.Hostname, "generic"), Value: target, Purpose: "routing", Required: true})
+	if target != "" {
+		records = append(records, Record{Name: "*." + row.Hostname, Type: "CNAME", Value: target, Purpose: "routing", Required: true})
 	}
 	regions, err := s.regionRecords(ctx, row)
 	if err != nil {
 		return nil, err
 	}
 	records = append(records, regions...)
-	for _, target := range targets {
-		records = append(records, Record{Name: row.Hostname, Type: publicationdns.DomainRecordType(target, row.Hostname, "generic"), Value: target, Purpose: "apex_routing", Required: apexUsed})
+	if target != "" {
+		records = append(records, Record{Name: row.Hostname, Type: publicationdns.DomainRecordType(row.Hostname, "generic"), Value: target, Purpose: "apex_routing", Required: apexUsed})
 	}
 	return records, nil
 }
@@ -618,19 +620,19 @@ func (s *Service) regionRecords(ctx context.Context, row dbsqlc.WorkspaceDomain)
 	})
 }
 
-// Targets are where the domain's names point: RoutingTarget for managed edges, or the addresses of the
-// workspace's self-hosted edges.
-func (s *Service) Targets(ctx context.Context, row dbsqlc.WorkspaceDomain) ([]string, error) {
-	var targets []string
+// Target is the name the domain's names point at: RoutingTarget for managed edges, or the one of all the workspace's own; ""
+// while none of those can be reached.
+func (s *Service) Target(ctx context.Context, row dbsqlc.WorkspaceDomain) (string, error) {
+	var target string
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var err error
-		targets, err = publicationdns.WorkspaceTargetsTx(ctx, tx, row.AccountID.String, row.OwnerTeamID, RoutingTarget(s.cfg.RoutingBase))
+		target, err = publicationdns.WorkspaceTargetTx(ctx, tx, row.AccountID.String, row.OwnerTeamID, s.cfg.RoutingBase, RoutingTarget(s.cfg.RoutingBase))
 		return err
 	})
 	if errors.Is(err, publicationdns.ErrSelfhostPlacementRequired) {
-		return nil, nil // shown without routing records until a self-hosted edge has verified public ingress
+		return "", nil // viewOf says it
 	}
-	return targets, err
+	return target, err
 }
 
 // RoutingLabel is the label under the tunnel base every managed custom domain points at; tunnel addresses
@@ -662,6 +664,9 @@ func viewOf(r dbsqlc.WorkspaceDomain, records []Record, edges []string) View {
 		v.Observed = []string{}
 	}
 	v.DNSHealth = applyStatus(r, v.Records, v.Observed, edges)
+	if r.Purpose != PurposePrivate && len(records) > 0 && !slices.ContainsFunc(records, func(r Record) bool { return r.Purpose == "routing" }) {
+		v.RoutingNote = "None of your own nodes can be reached from the internet yet, so the records that send visitors to them are not listed. A new node is checked within a minute; its page under Network shows which ports are closed."
+	}
 	stamp := func(t sql.NullTime) *string {
 		if !t.Valid {
 			return nil

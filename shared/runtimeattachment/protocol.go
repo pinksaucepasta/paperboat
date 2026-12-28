@@ -28,8 +28,8 @@ const (
 const DrainLimit = 6 * time.Hour
 const MaximumEdgeCandidates = 32
 
-// MaximumRegionCarriers is how many edge nodes of a workspace's two regions one machine holds a carrier to.
-const MaximumRegionCarriers = 8
+// MaximumRegionCarriers is how many edge nodes of a workspace's two regions one machine holds a carrier to: at most 2 of each region.
+const MaximumRegionCarriers = 4
 
 // MaximumManagedTerminalCarriers is how many of Paperboat's managed edges, in different managed regions, a self-hosted-only
 // workspace's machine holds for browser terminals next to its own regions: the first is the active terminal edge, the

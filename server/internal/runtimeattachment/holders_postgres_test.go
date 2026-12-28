@@ -230,8 +230,8 @@ func TestHoldersPagesAcrossMoreThan4096Names(t *testing.T) {
 	_, _, err := f.service.Holders(first, f.node, "", nodemesh.MaxHolderPage)
 	cancel()
 	if err != nil {
-		f.explain(t, keyPage, "", nodemesh.MaxHolderPage+1)
-		f.explain(t, validHolders, "", "zzzz")
+		f.explain(t, keyPage(managedHolders), "", nodemesh.MaxHolderPage+1)
+		f.explain(t, validHolders(managedHolders), "", "zzzz")
 		t.Fatalf("first page: %v", err)
 	}
 	got, pages := allHolders(t, f, f.node, nodemesh.MaxHolderPage)

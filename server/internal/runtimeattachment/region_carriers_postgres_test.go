@@ -1,6 +1,7 @@
 package runtimeattachment
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -76,17 +77,120 @@ func (f *regionFixture) held(t *testing.T) []string {
 	return out
 }
 
-// Edges do not forward, so a machine holds a carrier to every ready node of both regions: two nodes of the primary
-// region come first, then the backup region's.
-func TestAttachHoldsEveryReadyNodeOfBothRegions(t *testing.T) {
-	f := newRegionFixture(t)
-	second := f.addNode(t, "a2", f.ra)
-	nodes, _ := f.attach(t)
-	if len(nodes) != 3 || !slices.Contains(nodes[:2], f.node) || !slices.Contains(nodes[:2], second) || nodes[2] != f.backupNode {
-		t.Fatalf("carriers=%v, want the two nodes of %s then %s", nodes, f.ra, f.backupNode)
+// A machine holds carriers to at most two nodes of each of its two regions, always different ones, the primary region's first.
+func TestMachineNodesPerRegion(t *testing.T) {
+	for _, c := range []struct{ primary, backup, other, want, wantPrimary int }{
+		{1, 0, 0, 1, 1}, {2, 0, 0, 2, 2}, {5, 0, 0, 2, 2}, {2, 1, 0, 3, 2}, {5, 5, 0, 4, 2}, {5, 5, 5, 4, 2},
+	} {
+		t.Run(fmt.Sprintf("%d+%d+%d", c.primary, c.backup, c.other), func(t *testing.T) {
+			f := newRegionFixture(t)
+			region := map[string]string{f.node: f.ra, f.backupNode: f.rb}
+			add := func(name, in string, have, n int) {
+				for i := have; i < n; i++ {
+					region[f.addNode(t, name+string(rune('a'+i)), in)] = in
+				}
+			}
+			add("p", f.ra, 1, c.primary)
+			add("b", f.rb, 1, c.backup)
+			add("o", "rc_"+f.prefix, 0, c.other)
+			if c.backup == 0 {
+				f.drain(t, f.backupNode, "10 minutes")
+			}
+			nodes, _ := f.attach(t)
+			perRegion := map[string]int{}
+			for _, n := range nodes {
+				perRegion[region[n]]++
+			}
+			if len(nodes) != c.want || len(slices.Compact(sorted(nodes))) != c.want || perRegion[f.ra] != c.wantPrimary || perRegion["rc_"+f.prefix] != 0 || region[nodes[0]] != f.ra {
+				t.Fatalf("carriers=%v per region %v, want %d different nodes, %d of the primary region, which comes first", nodes, perRegion, c.want, c.wantPrimary)
+			}
+			if len(nodes) > runtimewire.MaximumRegionCarriers {
+				t.Fatalf("%d carriers", len(nodes))
+			}
+		})
 	}
-	if held := f.held(t); len(held) != 3 {
-		t.Fatalf("held rows=%v", held)
+	if runtimewire.MaximumRegionCarriers != 4 {
+		t.Fatal("machine_edge_nodes_v1 chooses 2 nodes of each of 2 regions; keep it and MaximumRegionCarriers in step")
+	}
+}
+
+// The machines of a workspace spread over all nodes of a region. A new node takes over only its share of them, and the machines of a
+// node that dies each go to another node while keeping the one they have.
+func TestMachinesSpreadOverTheNodesOfARegion(t *testing.T) {
+	f := newRegionFixture(t)
+	f.drain(t, f.backupNode, "10 minutes")
+	for _, name := range []string{"a", "b", "c", "d"} {
+		f.addNode(t, name, f.ra)
+	}
+	const machines = 300
+	choice := func() map[string][]string {
+		t.Helper()
+		out := map[string][]string{}
+		rows, err := f.database.SQL().QueryContext(f.ctx, `SELECT m::text,c.node_id FROM generate_series(1,$2) m CROSS JOIN LATERAL paperboat.machine_edge_nodes_v1('machine_'||m,$1,NULL) c ORDER BY 1,2`, f.account, machines)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var machine, node string
+			if err := rows.Scan(&machine, &node); err != nil {
+				t.Fatal(err)
+			}
+			out[machine] = append(out[machine], node)
+		}
+		return out
+	}
+	load := func(all map[string][]string) map[string]int {
+		n := map[string]int{}
+		for machine, nodes := range all {
+			if len(nodes) != 2 {
+				t.Fatalf("machine %s is on %v", machine, nodes)
+			}
+			n[nodes[0]]++
+			n[nodes[1]]++
+		}
+		return n
+	}
+	five := choice()
+	for node, n := range load(five) {
+		if n < 80 || n > 160 { // 120 each if even
+			t.Errorf("%s has %d of %d machines on 5 nodes", node, n, machines)
+		}
+	}
+	added := f.addNode(t, "e", f.ra)
+	six := choice()
+	moved := 0
+	for machine, nodes := range six {
+		for _, n := range nodes {
+			if !slices.Contains(five[machine], n) {
+				if moved++; n != added {
+					t.Errorf("machine %s moved to %s, which is not the new node", machine, n)
+				}
+			}
+		}
+	}
+	if moved == 0 || moved > 150 { // 100 if even
+		t.Errorf("%d of %d machines moved to the new node", moved, machines)
+	}
+	f.exec(t, `UPDATE control_tunnel_nodes SET last_heartbeat_at=now()-interval '16 seconds' WHERE id=$1`, added)
+	for machine, nodes := range choice() {
+		if !slices.Equal(nodes, five[machine]) {
+			t.Fatalf("after the node died machine %s is on %v, want %v", machine, nodes, five[machine])
+		}
+	}
+}
+
+// A node a machine holds a carrier to dies: the next attach has another node of the region in its place, and the other carrier stays.
+func TestAttachReplacesADeadNode(t *testing.T) {
+	f := newRegionFixture(t)
+	f.addNode(t, "a", f.ra)
+	f.addNode(t, "b", f.ra)
+	before, _ := f.attach(t)
+	dead := before[0]
+	f.exec(t, `UPDATE control_tunnel_nodes SET last_heartbeat_at=now()-interval '16 seconds' WHERE id=$1`, dead)
+	after, _ := f.attach(t)
+	if len(after) != 3 || slices.Contains(after, dead) || !slices.Contains(after, before[1]) || !slices.Contains(after, f.backupNode) {
+		t.Fatalf("carriers %v, then without %s %v", before, dead, after)
 	}
 }
 
@@ -109,17 +213,6 @@ func TestAttachFallsBackToBackupRegion(t *testing.T) {
 	nodes, out := f.attach(t)
 	if !slices.Equal(nodes, []string{f.backupNode}) || out.ActiveEdgeNodeID != f.backupNode {
 		t.Fatalf("carriers=%v active=%q, want only %s", nodes, out.ActiveEdgeNodeID, f.backupNode)
-	}
-}
-
-func TestAttachCapsAtMaximumRegionCarriers(t *testing.T) {
-	f := newRegionFixture(t)
-	for i := range 10 {
-		f.addNode(t, "c"+string(rune('a'+i)), f.ra)
-	}
-	nodes, _ := f.attach(t)
-	if len(nodes) != runtimewire.MaximumRegionCarriers || slices.Contains(nodes, f.backupNode) {
-		t.Fatalf("carriers=%d %v, want %d nodes of the primary region", len(nodes), nodes, runtimewire.MaximumRegionCarriers)
 	}
 }
 

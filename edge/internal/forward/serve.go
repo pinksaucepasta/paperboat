@@ -61,6 +61,10 @@ func (m *Mesh) serveForward(ctx context.Context, l *link, st *yamux.Stream) {
 		refuse(refusalFor(err))
 		return
 	}
+	if !m.mayForward(ctx, l.peer.NodeID, open.Name) {
+		refuse(nodemesh.RefusalNotHolder)
+		return
+	}
 	release, ok := m.admitInbound(l)
 	if !ok {
 		refuse(nodemesh.RefusalBusy)

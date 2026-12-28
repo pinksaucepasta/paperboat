@@ -999,7 +999,7 @@ func (f *sharedFixture) places(node string, want map[Scope]string) {
 			f.t.Errorf("%v has the node in %s, want %s", scope, got, region)
 		}
 		for _, entry := range want {
-			listens := f.one(`SELECT (paperboat.edge_entry_v1(id,CASE WHEN $2='account' THEN $3 END,CASE WHEN $2='team' THEN $3 END,$4)=region)::text FROM paperboat.control_tunnel_nodes WHERE id=$1`, node, scope.Kind, scope.ID, entry)
+			listens := f.one(`SELECT (paperboat.edge_entry_v1(id,CASE WHEN $2='account' THEN $3 END,CASE WHEN $2='team' THEN $3 END,$4)=ANY(paperboat.node_entries_v1(id)))::text FROM paperboat.control_tunnel_nodes WHERE id=$1`, node, scope.Kind, scope.ID, entry)
 			if (listens == "true") != (entry == region && region != "none") {
 				f.t.Errorf("the edge listens for a tunnel of %v in %s: %s", scope, entry, listens)
 			}
@@ -1144,7 +1144,7 @@ func TestANodeStaysThroughATeam(t *testing.T) {
 	served := func(what, region string) {
 		t.Helper()
 		got := f.one(`SELECT concat_ws(' ',t.entry_region,array_to_string(s.regions,','),(SELECT count(*) FROM paperboat.selfhost_placements p WHERE p.resource_id=t.id),
- paperboat.edge_entry_v1(n.id,t.account_id,NULL,t.entry_region)=n.region) FROM paperboat.tunnels t JOIN paperboat.workspace_edge_sets s ON s.scope_id=t.account_id,paperboat.control_tunnel_nodes n WHERE t.account_id=$1 AND n.id=$2`, f.lisa, f.edge)
+ paperboat.edge_entry_v1(n.id,t.account_id,NULL,t.entry_region)=ANY(paperboat.node_entries_v1(n.id))) FROM paperboat.tunnels t JOIN paperboat.workspace_edge_sets s ON s.scope_id=t.account_id,paperboat.control_tunnel_nodes n WHERE t.account_id=$1 AND n.id=$2`, f.lisa, f.edge)
 		if want := region + " " + region + " 1 t"; got != want || f.holds(f.lisa) != "1" || !f.mayUse(f.lisa, "tunnel") {
 			t.Errorf("%s: tunnel, pair, pins and served are %q, want %q; %s numbers; may use it: %v", what, got, want, f.holds(f.lisa), f.mayUse(f.lisa, "tunnel"))
 		}

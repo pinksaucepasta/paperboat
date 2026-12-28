@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/publicationdns"
 )
 
 var ErrPlacementMode = fmt.Errorf("%w: placement must match the workspace edge mode", ErrInvalid)
@@ -56,6 +57,9 @@ func (s *Service) SetPlacement(ctx context.Context, actor, tunnel string, instal
 		out, placeErr = setPlacementTx(ctx, tx, actor, tunnel, installation)
 		return placeErr
 	})
+	if err == nil {
+		edgeset.DrainWakesLogged(ctx, s.database)
+	}
 	return out, err
 }
 
@@ -86,13 +90,11 @@ func setPlacementTx(ctx context.Context, tx *db.Tx, actor, tunnel string, instal
 		}
 	}
 	out := Placement{}
-	var targets []string
-	selectedHost := ""
 	if installation == nil {
 		_, err = tx.Exec(ctx, `DELETE FROM paperboat.selfhost_placements WHERE resource_kind='tunnel' AND resource_id=$1`, tunnel)
 	} else {
-		var node, v4, v6 string
-		err = tx.QueryRow(ctx, `SELECT i.node_id,n.endpoint_host,coalesce(host(n.public_ingress_ipv4),''),coalesce(host(n.public_ingress_ipv6),'') FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.id=$1 AND i.capability='tunnel' AND i.state='active' AND i.claim_complete AND i.scope_kind<>'global' AND paperboat.node_workspace_edge_eligible(i.node_id,$2,$3) FOR SHARE OF i,n`, *installation, owner, team).Scan(&node, &selectedHost, &v4, &v6)
+		var node string
+		err = tx.QueryRow(ctx, `SELECT i.node_id FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.id=$1 AND i.capability='tunnel' AND i.state='active' AND i.claim_complete AND i.scope_kind<>'global' AND paperboat.node_workspace_edge_eligible(i.node_id,$2,$3) FOR SHARE OF i,n`, *installation, owner, team).Scan(&node)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return out, ErrUnauthorized
 		}
@@ -101,21 +103,25 @@ func setPlacementTx(ctx context.Context, tx *db.Tx, actor, tunnel string, instal
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO paperboat.selfhost_placements(resource_kind,resource_id,installation_id) VALUES('tunnel',$1,$2) ON CONFLICT(resource_kind,resource_id) DO UPDATE SET installation_id=excluded.installation_id`, tunnel, *installation)
 		out = Placement{installation, &node}
-		for _, value := range []string{v4, v6} {
-			if value != "" {
-				targets = append(targets, value)
-			}
-		}
-		if len(targets) > 0 {
-			selectedHost = targets[0]
-		}
 	}
 	if err != nil {
 		return out, err
 	}
+	// The tunnel's machine holds a carrier to the edge its tunnel is pinned to (migration 1230, machine_edge_nodes_v1).
+	wake := edgeset.Scope{Kind: "account", ID: owner}
+	if team.Valid {
+		wake = edgeset.Scope{Kind: "team", ID: team.String}
+	}
+	if err = edgeset.EnqueueWake(ctx, tx, wake); err != nil {
+		return out, err
+	}
 	// An edge's snapshot filters on node_route_eligible, so the move takes effect on its next pull.
 	// The resource lock serializes domain creation and placement changes.
-	if err = retargetDomains(ctx, tx, tunnel, endpoint, selectedHost, targets); err != nil {
+	target, err := publicationdns.TargetTx(ctx, tx, tunnel, endpoint)
+	if err != nil {
+		return out, err
+	}
+	if err = retargetDomains(ctx, tx, tunnel, target); err != nil {
 		return out, err
 	}
 	return out, nil

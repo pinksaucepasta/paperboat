@@ -43,7 +43,7 @@ func forwarderStarting(hooks *ForwardHooks) bool {
 // MeshAcceptor takes an inbound node link (forward.Mesh). It owns the connection once it returns nil.
 type MeshAcceptor interface{ Accept(conn net.Conn) error }
 
-// ForwardHooks make a SharedTLSListener forward. A node that does not forward (self-hosted, forward_enabled off)
+// ForwardHooks make a SharedTLSListener forward. A node that does not forward (forward_enabled off)
 // sets none, and the listener behaves as before.
 type ForwardHooks struct {
 	Forwarder Forwarder
@@ -86,12 +86,20 @@ func (l *SharedTLSListener) forwardVisitor(hooks *ForwardHooks, conn, replay net
 	holders := hooks.Forwarder.Holders(host)
 	if len(holders) == 0 {
 		// A fresh node may not know the holder yet: wait briefly for its first load, then look again.
-		if !forwarderStarting(hooks) {
+		// So may a customer's node, which only the server tells, of a name that is new.
+		ctx, cancel := context.WithTimeout(l.ctx, startupSeedWait)
+		waited := true
+		if forwarderStarting(hooks) {
+			hooks.Forwarder.(startingForwarder).AwaitSeeded(ctx)
+		} else if told, ok := hooks.Forwarder.(interface{ Refresh(context.Context) bool }); ok {
+			waited = told.Refresh(ctx)
+		} else {
+			waited = false
+		}
+		cancel()
+		if !waited {
 			return false
 		}
-		ctx, cancel := context.WithTimeout(l.ctx, startupSeedWait)
-		hooks.Forwarder.(startingForwarder).AwaitSeeded(ctx)
-		cancel()
 		if holders = hooks.Forwarder.Holders(host); len(holders) == 0 {
 			return false
 		}

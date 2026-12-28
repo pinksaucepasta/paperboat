@@ -1,4 +1,5 @@
-// Package forward links this managed edge node to the other managed edge nodes so that a visitor who reaches a
+// Package forward links this edge node to the other edge nodes it may forward to (Paperboat's to each other, a customer's to
+// those that serve the same workspace, Config.ByWorkspace) so that a visitor who reaches a
 // node that does not hold the carrier is passed on, as raw bytes, to the node that does.
 //
 // The forwarding node never terminates TLS: it copies the visitor's ClientHello and every later byte over an
@@ -52,7 +53,8 @@ type Directory struct {
 	watch  map[Source]*peerWatch
 	byKey  map[string]map[Source]struct{}
 	seed   map[string]map[string]time.Time
-	rev    uint64 // last watch announcement revision handed out
+	marks  map[string]string // key -> the workspace whose it is (nodemesh.Holder.Workspace)
+	rev    uint64            // last watch announcement revision handed out
 }
 
 type peerWatch struct {
@@ -270,9 +272,13 @@ func (d *Directory) seedHiddenLocked(node string) bool {
 
 // ApplySeed records a page of the server's holder snapshot; each entry expires after the seed TTL.
 func (d *Directory) ApplySeed(page []nodemesh.Holder) {
-	expires := d.now().Add(d.ttl)
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.applySeedLocked(page)
+}
+
+func (d *Directory) applySeedLocked(page []nodemesh.Holder) {
+	expires := d.now().Add(d.ttl)
 	for _, h := range page {
 		nodes := d.seed[h.Name]
 		if nodes == nil {
@@ -283,6 +289,31 @@ func (d *Directory) ApplySeed(page []nodemesh.Holder) {
 			nodes[id] = expires
 		}
 	}
+}
+
+// ReplaceSeed sets the seed to the server's whole holder snapshot: a key it no longer names has no holder and no workspace.
+func (d *Directory) ReplaceSeed(all []nodemesh.Holder) {
+	marks := make(map[string]string, len(all))
+	for _, h := range all {
+		marks[h.Name] = h.Workspace
+	}
+	d.mu.Lock()
+	d.seed, d.marks = map[string]map[string]time.Time{}, marks
+	d.applySeedLocked(all)
+	d.mu.Unlock()
+}
+
+// Workspace is the mark of the workspace whose key is key, by the exact key or the one-label wildcard covering it; "" when unknown.
+func (d *Directory) Workspace(key string) string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	if mark, ok := d.marks[key]; ok {
+		return mark
+	}
+	if wild, ok := nodemesh.WildcardMatch(key); ok {
+		return d.marks[wild]
+	}
+	return ""
 }
 
 // Refused forgets that the process h names holds key: it answered that it does not. h.Rev is the revision observed

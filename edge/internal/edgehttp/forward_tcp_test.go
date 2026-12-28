@@ -440,7 +440,7 @@ func TestPublicPortsOfAnotherRegionAreNotBound(t *testing.T) {
 		local, forwarded := ports[0], ports[1]
 		n := newTCPNode(t, true, nil)
 		region := "elsewhere"
-		n.p.cfg.Entry = func() string { return region }
+		n.p.cfg.Entries = func() []string { return []string{region} }
 		udp := udpDecision(local)
 		udp.Binding.ListenerID = "listener_udp"
 		n.authority.set(publicTCPListenerDecision(int(local), "listener_1"), udp)

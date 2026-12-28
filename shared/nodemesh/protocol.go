@@ -80,7 +80,8 @@ const (
 	WatchRemove   = "remove"
 )
 
-// Peer is one managed node of the same operator that a node may link to.
+// Peer is one node a node may link to: another of Paperboat's, or, between the nodes of customers, one that serves a workspace the asking
+// node serves too.
 type Peer struct {
 	NodeID       string `json:"node_id"`
 	Region       string `json:"region"`
@@ -89,6 +90,8 @@ type Peer struct {
 	SPKISHA256   string `json:"spki_sha256"` // "sha256:" + hex of the node's certificate SubjectPublicKeyInfo
 	ProcessEpoch string `json:"process_epoch,omitempty"`
 	Draining     bool   `json:"draining,omitempty"`
+	// Workspaces marks the workspaces both a customer's node and the asking one serve: they forward only for those (Holder.Workspace).
+	Workspaces []string `json:"workspaces,omitempty"`
 }
 
 func (p Peer) Validate() error {
@@ -123,7 +126,7 @@ func (r PeersRequest) Validate() error {
 	return nil
 }
 
-// PeersResponse is the directory: managed edge nodes other than the caller, ready or draining. Region is
+// PeersResponse is the directory: the edge nodes other than the caller that it may link to, ready or draining. Region is
 // the caller's own region, in the same id space as Peer.Region, so the caller can prefer same-region holders.
 type PeersResponse struct {
 	Region     string    `json:"region,omitempty"`
@@ -158,6 +161,8 @@ func (r HoldersRequest) PageLimit() int {
 type Holder struct {
 	Name    string   `json:"name"`
 	NodeIDs []string `json:"node_ids"`
+	// Workspace marks whose key it is, on customers' nodes only (Peer.Workspaces).
+	Workspace string `json:"workspace,omitempty"`
 }
 
 func (h Holder) Validate() error {

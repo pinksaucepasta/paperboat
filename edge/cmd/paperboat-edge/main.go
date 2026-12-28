@@ -570,7 +570,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		}
 		return false
 	}
-	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{Local: localHTTPS, Maintenance: maintenanceMode, Entry: ingressAuthority.Entry, RouteGrace: routeGrace, HoldableName: holdableName, Moved: func(host string) bool {
+	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{Local: localHTTPS, Maintenance: maintenanceMode, Entries: ingressAuthority.Entries, RouteGrace: routeGrace, HoldableName: holdableName, Moved: func(host string) bool {
 		return runtimeRoutes.Moved(host) || durableRoutes.Moved(host, canonicalRoutes)
 	}, OnFailure: reportPublicTCPFailure(reporter), UnknownNameTLS: certificateSelector.WildcardTLSConfig(), ListenHost: publicListenHost, InfrastructureHostname: deployment.ConnectorAdvertiseHost, CarrierTunnelHostname: tunnelHost, Relay: ownRelay(deployment.SelfHosted, typedMetrics), Authority: ingressAuthority, Routes: durableRoutes, Interval: deployment.ControlInterval, StateDir: filepath.Dir(cfg.StatePath)})
 	if err != nil {

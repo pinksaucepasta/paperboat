@@ -6,62 +6,43 @@ import (
 	"database/sql"
 	"errors"
 	"golang.org/x/net/publicsuffix"
-	"net"
 	"net/url"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
-// ResolveTargetsTx returns the complete DNS address set for the selected
-// self-hosted edges (every ready node of the workspace's pair regions, at most runtimewire.MaximumRegionCarriers). Observed ingress addresses, rather than operator claims,
-// own public DNS. The resource lock fences this selection against mode changes.
-func ResolveTargetsTx(ctx context.Context, tx *db.Tx, tunnel, endpoint string) ([]string, error) {
-	var mode string
-	if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode(account_id,paperboat.publication_workspace_team('tunnel',id)) FROM paperboat.tunnels WHERE id=$1`, tunnel).Scan(&mode); err != nil {
-		return nil, err
-	}
-	if mode == "managed-only" {
-		var forced bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_placements WHERE resource_kind='tunnel' AND resource_id=$1)`, tunnel).Scan(&forced); err != nil {
-			return nil, err
-		}
-		if forced {
-			return nil, ErrPlacementModeMismatch
-		}
-		target, err := Target(endpoint, "")
-		if err != nil {
-			return nil, err
-		}
-		return []string{target}, nil
-	}
-	rows, err := tx.Query(ctx, `SELECT coalesce(host(n.public_ingress_ipv4),''),coalesce(host(n.public_ingress_ipv6),'') FROM paperboat.publication_edge_nodes('tunnel',$1) selected JOIN paperboat.control_tunnel_nodes n ON n.id=selected.node_id ORDER BY n.id`, tunnel)
+// TargetTx is the name a tunnel's own hostnames point at: its managed name, or on a workspace's own edges the one name of
+// all of them (selfhost.NodeNames keeps it in DNS), under the same base domain as endpoint.
+func TargetTx(ctx context.Context, tx *db.Tx, tunnel, endpoint string) (string, error) {
+	managed, err := Target(endpoint)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	defer rows.Close()
-	targets := []string{}
-	seen := map[string]bool{}
-	for rows.Next() {
-		var v4, v6 string
-		if err := rows.Scan(&v4, &v6); err != nil {
-			return nil, err
-		}
-		for _, value := range []string{v4, v6} {
-			if value != "" && !seen[value] {
-				targets = append(targets, value)
-				seen[value] = true
-			}
-		}
+	_, base, _ := strings.Cut(managed, ".")
+	var target string
+	err = tx.QueryRow(ctx, `SELECT CASE WHEN paperboat.workspace_edge_mode(t.account_id,w.team)='managed-only' THEN $2::text
+ ELSE paperboat.own_workspace_label_v1(CASE WHEN w.team IS NULL THEN 'account' ELSE 'team' END,coalesce(w.team,t.account_id))||'.'||$3::text END
+ FROM paperboat.tunnels t CROSS JOIN LATERAL (SELECT paperboat.publication_workspace_team('tunnel',t.id) AS team) w WHERE t.id=$1`, tunnel, managed, base).Scan(&target)
+	return target, err
+}
+
+// ResolveTargetTx is TargetTx for a tunnel that is about to get or move a hostname: on own edges at least one must be able to
+// serve it. The resource lock fences this against mode changes.
+func ResolveTargetTx(ctx context.Context, tx *db.Tx, tunnel, endpoint string) (string, error) {
+	var own, forced, served bool
+	if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode(account_id,paperboat.publication_workspace_team('tunnel',id))<>'managed-only',
+ EXISTS(SELECT 1 FROM paperboat.selfhost_placements WHERE resource_kind='tunnel' AND resource_id=$1),
+ EXISTS(SELECT 1 FROM paperboat.publication_edge_nodes('tunnel',$1)) FROM paperboat.tunnels WHERE id=$1`, tunnel).Scan(&own, &forced, &served); err != nil {
+		return "", err
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	if !own && forced {
+		return "", ErrPlacementModeMismatch
 	}
-	if len(targets) == 0 {
-		return nil, ErrSelfhostPlacementRequired
+	if own && !served {
+		return "", ErrSelfhostPlacementRequired
 	}
-	return targets, nil
+	return TargetTx(ctx, tx, tunnel, endpoint)
 }
 
 type Record struct {
@@ -71,12 +52,9 @@ type Record struct {
 	TTL   int    `json:"ttl"`
 }
 
-func Records(targets []string, hostname, provider string) []Record {
-	records := make([]Record, 0, len(targets))
-	for _, target := range targets {
-		records = append(records, Record{hostname, DomainRecordType(target, hostname, provider), target, 300})
-	}
-	return records
+// Records are what a hostname needs in DNS, as stored with it.
+func Records(target, hostname, provider string) []Record {
+	return []Record{{hostname, DomainRecordType(hostname, provider), target, 300}}
 }
 
 var ErrSelfhostPlacementRequired = errors.New("self-hosted DNS target is unavailable; select eligible servers with verified public ingress before configuring the domain")
@@ -87,93 +65,54 @@ type targetParseError struct{ cause error }
 func (e targetParseError) Error() string { return "publication DNS target is unavailable" }
 func (e targetParseError) Unwrap() error { return e.cause }
 
-func Target(endpoint, selected string) (string, error) {
-	host := strings.TrimSpace(selected)
+// Target is the host of a tunnel's stable endpoint.
+func Target(endpoint string) (string, error) {
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
+		return "", targetParseError{cause: err}
+	}
+	host := strings.TrimSuffix(parsed.Hostname(), ".")
 	if host == "" {
-		parsed, err := url.Parse(endpoint)
-		if err != nil {
-			return "", targetParseError{cause: err}
-		}
-		if parsed.Hostname() == "" {
-			return "", errors.New("publication DNS target is unavailable")
-		}
-		host = parsed.Hostname()
+		return "", errors.New("publication DNS target is unavailable")
 	}
-	host = strings.TrimSuffix(strings.Trim(host, "[]"), ".")
-	if ip := net.ParseIP(host); ip != nil {
-		return ip.String(), nil
-	}
-	if host == "" || strings.ContainsAny(host, "/: \t\r\n") {
+	if strings.ContainsAny(host, "/: \t\r\n") {
 		return "", errors.New("publication DNS target is invalid")
 	}
 	return strings.ToLower(host), nil
 }
 
-func RecordType(target, hostnameRecordType string) string {
-	if ip := net.ParseIP(target); ip != nil {
-		if ip.To4() != nil {
-			return "A"
-		}
-		return "AAAA"
-	}
-	return hostnameRecordType
-}
-
-// DomainRecordType preserves provider-specific apex aliases for hostname targets.
-func DomainRecordType(target, hostname, provider string) string {
-	hostnameType := "CNAME"
+// DomainRecordType is the type of the record that points hostname at a name: a CNAME, or at the root of a domain, which
+// takes none, what the provider calls its alias.
+func DomainRecordType(hostname, provider string) string {
 	base := strings.TrimPrefix(hostname, "*.")
 	registrable, err := publicsuffix.EffectiveTLDPlusOne(base)
-	if err == nil && registrable == base && !strings.HasPrefix(hostname, "*.") {
-		hostnameType = "ANAME"
-		if provider == "route53" {
-			hostnameType = "ALIAS"
-		}
-		if provider == "cloudflare" {
-			hostnameType = "CNAME"
-		}
+	if err != nil || registrable != base || strings.HasPrefix(hostname, "*.") {
+		return "CNAME"
 	}
-	return RecordType(target, hostnameType)
+	switch provider {
+	case "route53":
+		return "ALIAS"
+	case "cloudflare":
+		return "CNAME"
+	}
+	return "ANAME"
 }
 
-// WorkspaceTargetsTx is where a workspace domain's names point: managedName (a name under the platform
-// wildcard) for a managed workspace, or the observed ingress addresses of every ready node of the workspace's pair
-// regions (at most runtimewire.MaximumRegionCarriers): edges do not forward, so a visitor may land on any of them.
-func WorkspaceTargetsTx(ctx context.Context, tx *db.Tx, account string, team sql.NullString, managedName string) ([]string, error) {
-	var mode string
-	if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode($1,$2)`, account, team).Scan(&mode); err != nil {
-		return nil, err
+// WorkspaceTargetTx is where a workspace domain's names point: managedName for a workspace on Paperboat's edges, or the one
+// name under base of all its own. That one is ErrSelfhostPlacementRequired until it is published with an edge behind it.
+func WorkspaceTargetTx(ctx context.Context, tx *db.Tx, account string, team sql.NullString, base, managedName string) (string, error) {
+	var own, published bool
+	var name string
+	if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode($1,$2)<>'managed-only',w.name,
+ EXISTS(SELECT 1 FROM paperboat.edge_dns_publications p WHERE p.hostname=w.name AND p.desired_addresses<>'[]'::jsonb)
+ FROM (SELECT paperboat.own_workspace_label_v1(CASE WHEN $2::text IS NULL THEN 'account' ELSE 'team' END,coalesce($2::text,$1::text))||'.'||$3::text AS name) w`, account, team, base).Scan(&own, &name, &published); err != nil {
+		return "", err
 	}
-	if mode == "managed-only" {
-		return []string{managedName}, nil
+	if !own {
+		return managedName, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT coalesce(host(n.public_ingress_ipv4),'') v4,coalesce(host(n.public_ingress_ipv6),'') v6
- FROM paperboat.control_tunnel_nodes n
- WHERE paperboat.node_workspace_edge_eligible(n.id,$1,$2) AND n.ready AND n.state='ready' AND n.drain_deadline IS NULL
-   AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.registry_expires_at>now() AND n.roles @> ARRAY['edge']::text[]
-   AND n.public_ingress_verified_at IS NOT NULL AND (n.public_ingress_ipv4 IS NOT NULL OR n.public_ingress_ipv6 IS NOT NULL)
- ORDER BY n.id LIMIT $3`, account, team, runtimewire.MaximumRegionCarriers)
-	if err != nil {
-		return nil, err
+	if !published {
+		return "", ErrSelfhostPlacementRequired
 	}
-	defer rows.Close()
-	targets := []string{}
-	for rows.Next() {
-		var v4, v6 string
-		if err := rows.Scan(&v4, &v6); err != nil {
-			return nil, err
-		}
-		for _, value := range []string{v4, v6} {
-			if value != "" {
-				targets = append(targets, value)
-			}
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(targets) == 0 {
-		return nil, ErrSelfhostPlacementRequired
-	}
-	return targets, nil
+	return name, nil
 }

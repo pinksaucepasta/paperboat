@@ -74,7 +74,7 @@ var ErrNewEdgesNotAddressable = fmt.Errorf("%w: your domains cannot point at the
 // workspace's placements on servers of the old mode and points every domain of its tunnels at the
 // new edges (bumping the domain generation, so observations of the old target are ignored). Without it the
 // resources would resume with records for edges that no longer serve them.
-func repointWorkspaceDomains(ctx context.Context, tx *db.Tx, account string, team any, mode string) error {
+func repointWorkspaceDomains(ctx context.Context, tx *db.Tx, account string, team any) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM paperboat.selfhost_placements WHERE resource_kind='tunnel' AND resource_id IN (SELECT t.id FROM paperboat.tunnels t WHERE ($2::text IS NOT NULL OR t.account_id=$1) AND paperboat.publication_workspace_team('tunnel',t.id) IS NOT DISTINCT FROM $2::text)`, account, team); err != nil {
 		return err
 	}
@@ -97,32 +97,23 @@ func repointWorkspaceDomains(ctx context.Context, tx *db.Tx, account string, tea
 		return err
 	}
 	for _, r := range resources {
-		targets, resolveErr := publicationdns.ResolveTargetsTx(ctx, tx, r.id, r.endpoint)
+		target, resolveErr := publicationdns.ResolveTargetTx(ctx, tx, r.id, r.endpoint)
 		if errors.Is(resolveErr, publicationdns.ErrSelfhostPlacementRequired) {
 			return ErrNewEdgesNotAddressable
 		}
 		if resolveErr != nil {
 			return resolveErr
 		}
-		host := ""
-		if mode == "self-hosted-only" {
-			host = targets[0]
-		}
-		if err = retargetDomains(ctx, tx, r.id, r.endpoint, host, targets); err != nil {
+		if err = retargetDomains(ctx, tx, r.id, target); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// retargetDomains points every domain of a tunnel at targets (host is the one its dns_target names,
-// empty for the managed name), resetting what was observed against the old target and bumping the generation
-// that fences observations still in flight. A domain already at the target with the same records is left alone; a changed second address alone also retargets.
-func retargetDomains(ctx context.Context, tx *db.Tx, tunnel, endpoint, host string, targets []string) error {
-	target, err := publicationdns.Target(endpoint, host)
-	if err != nil {
-		return err
-	}
+// retargetDomains points every domain of a tunnel at target, resetting what was observed against the old one and bumping the
+// generation that fences observations still in flight. A domain already at the target is left alone.
+func retargetDomains(ctx context.Context, tx *db.Tx, tunnel, target string) error {
 	type domain struct{ id, hostname, provider string }
 	rows, err := tx.Query(ctx, `SELECT id,hostname,dns_provider FROM paperboat.tunnel_domains WHERE tunnel_id=$1 AND deleted_at IS NULL FOR UPDATE`, tunnel)
 	if err != nil {
@@ -141,19 +132,16 @@ func retargetDomains(ctx context.Context, tx *db.Tx, tunnel, endpoint, host stri
 	if err = rows.Err(); err != nil {
 		return err
 	}
-	if len(targets) == 0 {
-		targets = []string{target}
-	}
 	for _, d := range domains {
-		if err = retargetDomain(ctx, tx, d.id, d.hostname, d.provider, target, targets); err != nil {
+		if err = retargetDomain(ctx, tx, d.id, d.hostname, d.provider, target); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func retargetDomain(ctx context.Context, tx *db.Tx, id, hostname, provider, target string, targets []string) error {
-	records, err := json.Marshal(publicationdns.Records(targets, hostname, provider))
+func retargetDomain(ctx context.Context, tx *db.Tx, id, hostname, provider, target string) error {
+	records, err := json.Marshal(publicationdns.Records(target, hostname, provider))
 	if err != nil {
 		return err
 	}

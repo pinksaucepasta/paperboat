@@ -21,7 +21,7 @@ const (
 )
 
 // seedLoop refreshes the holder map from the server (anti-entropy for what the watches miss) once the peer
-// directory is known; a node with no peers (a self-hosted edge) never asks.
+// directory is known; a node with no peers never asks.
 func (m *Mesh) seedLoop(ctx context.Context) {
 	select {
 	case <-m.peersReady:
@@ -62,6 +62,7 @@ func (m *Mesh) refreshSeed(ctx context.Context, forced bool) {
 		return
 	}
 	page, err, complete := "", error(nil), false
+	var all []nodemesh.Holder
 	for range pages {
 		var resp nodemesh.HoldersResponse
 		rctx, cancel := context.WithTimeout(ctx, 2*m.cfg.DialTimeout+m.cfg.OpenTimeout)
@@ -76,12 +77,18 @@ func (m *Mesh) refreshSeed(ctx context.Context, forced bool) {
 				valid = append(valid, h)
 			}
 		}
-		m.dir.ApplySeed(valid)
+		if all = append(all, valid...); !m.cfg.ByWorkspace {
+			m.dir.ApplySeed(valid)
+			all = nil
+		}
 		if resp.Next == "" {
 			complete = true
 			break
 		}
 		page = resp.Next
+	}
+	if complete && m.cfg.ByWorkspace {
+		m.dir.ReplaceSeed(all)
 	}
 	m.seededAt = time.Now()
 	// A full refresh that read every page it may without an error is as loaded as the node gets; a forced one
@@ -90,6 +97,27 @@ func (m *Mesh) refreshSeed(ctx context.Context, forced bool) {
 		m.markSeeded()
 	}
 	m.report(StageLookup, "holder seed", err)
+}
+
+// Refresh, on a node only the server tells who holds what (Config.ByWorkspace), brings the holder map up to date with this moment and
+// reports whether it did: a name that is new has not been told yet. The callers of one moment share a refresh, at most one per forceSeedGap.
+func (m *Mesh) Refresh(ctx context.Context) bool {
+	if !m.cfg.ByWorkspace || m.peerSet().Len() == 0 {
+		return false
+	}
+	asked := time.Now()
+	for {
+		m.seedMu.Lock()
+		last := m.seededAt
+		m.seedMu.Unlock()
+		if last.After(asked) {
+			return true
+		}
+		if !sleep(ctx, max(0, forceSeedGap-time.Since(last))) {
+			return false
+		}
+		m.refreshSeed(ctx, true)
+	}
 }
 
 // startupWait (measured from New) bounds how long a fresh node treats unheld names as "not loaded yet" rather than unknown, when the

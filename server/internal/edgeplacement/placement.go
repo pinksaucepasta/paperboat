@@ -12,16 +12,15 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 var ErrInvalid = errors.New("invalid edge placement")
 
-// Candidates returns only currently usable edges in the owning workspace's
-// browser-edge pool. Addresses are for bounded latency probes, never bearer authority.
-func Candidates(ctx context.Context, tx *db.Tx, accountID string, teamID sql.NullString, now time.Time) ([]runtimewire.EdgeCandidate, error) {
-	if ctx == nil || tx == nil || connectorprotocol.ValidateIdentifier(accountID) != nil || now.IsZero() {
+// Candidates returns the edges of the owning workspace's pool that this machine holds carriers to
+// (migration 1230, machine_edge_nodes_v1). Addresses are for bounded latency probes, never bearer authority.
+func Candidates(ctx context.Context, tx *db.Tx, machineID, accountID string, teamID sql.NullString, now time.Time) ([]runtimewire.EdgeCandidate, error) {
+	if ctx == nil || tx == nil || connectorprotocol.ValidateIdentifier(accountID) != nil || connectorprotocol.ValidateIdentifier(machineID) != nil || now.IsZero() {
 		return nil, ErrInvalid
 	}
 	rows, err := tx.Query(ctx, `SELECT n.id,n.process_epoch,coalesce(paperboat.node_region_v1(n.id,CASE WHEN $4::text IS NULL THEN 'account' ELSE 'team' END,coalesce($4::text,$1)),''),coalesce(n.failure_domain,''),coalesce(nullif(paperboat.own_edge_address_v1(n.id),''),n.carrier_endpoint_host),n.carrier_endpoint_tcp_port
@@ -30,11 +29,10 @@ WHERE n.ready AND n.state='ready' AND n.roles @> ARRAY['edge']::text[]
 AND n.transports @> ARRAY['http2','http3']::text[]
 AND n.last_heartbeat_at>$2::timestamptz-interval '30 seconds'
 AND n.registry_expires_at>$2 AND n.capacity_observed_at>$2::timestamptz-interval '30 seconds'
-AND n.drain_deadline IS NULL AND paperboat.node_workspace_edge_eligible(n.id,$1,$4)
-AND paperboat.workspace_edge_set_allows(n.id,$1,$4) AND `+edgeset.ServingOnly+`
+AND n.drain_deadline IS NULL AND n.id IN (SELECT m.node_id FROM paperboat.machine_edge_nodes_v1($5,$1,$4) m)
 AND n.carrier_endpoint_host IS NOT NULL AND n.carrier_endpoint_tcp_port IS NOT NULL
 AND n.carrier_server_spki_sha256 IS NOT NULL AND n.carrier_server_certificate_chain_pem IS NOT NULL
-ORDER BY n.id LIMIT $3`, accountID, now, runtimewire.MaximumEdgeCandidates, teamID)
+ORDER BY n.id LIMIT $3`, accountID, now, runtimewire.MaximumEdgeCandidates, teamID, machineID)
 	if err != nil {
 		return nil, err
 	}

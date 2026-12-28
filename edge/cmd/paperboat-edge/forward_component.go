@@ -93,18 +93,25 @@ type forwardSpec struct {
 	stats       *forwardStats
 }
 
+// customerSeedInterval is how often a customer's edge asks the server who holds what.
+const customerSeedInterval = 10 * time.Second
+
 // newForwardComponent builds the mesh and hooks it into the public listener; it returns nil when this node does not
-// forward (forward_enabled off, or a self-hosted edge: managed nodes are never mixed with self-hosted ones).
+// forward (forward_enabled off). A customer's edge forwards to those that serve the same workspace, never to Paperboat's.
 func newForwardComponent(spec forwardSpec) (*forwardComponent, error) {
 	d := spec.deployment
-	if !d.ForwardOn() || d.SelfHosted {
+	if !d.ForwardOn() {
 		return nil, nil
+	}
+	seed := d.ForwardSeed()
+	if d.SelfHosted { // the server is all it hears from: a new TCP port or a workspace that left shows within this
+		seed = min(seed, customerSeedInterval)
 	}
 	sources := forwardSources{client: spec.client, nodeID: spec.nodeID, epoch: spec.epoch}
 	mesh, err := forward.New(forward.Config{
 		NodeID: spec.nodeID, Certificate: spec.certificate,
 		Peers: sources, Holders: sources, Held: spec.held, Injector: spec.public, TCPInjector: spec.public, UDPInjector: spec.public,
-		DialTimeout: d.ForwardDial(), OpenTimeout: d.ForwardOpen(), PeerInterval: d.ForwardPeers(), MaxPeerStale: d.ForwardPeerStale(), SeedInterval: d.ForwardSeed(), MaxStreamsPerPeer: d.ForwardMaxStreams(),
+		DialTimeout: d.ForwardDial(), OpenTimeout: d.ForwardOpen(), PeerInterval: d.ForwardPeers(), MaxPeerStale: d.ForwardPeerStale(), SeedInterval: seed, ByWorkspace: d.SelfHosted, MaxStreamsPerPeer: d.ForwardMaxStreams(),
 		OnFailure: func(stage string, err error) { spec.reporter.ObserveFailure(context.Background(), stage, err) },
 		OnOutcome: func(outcome string) {
 			_ = spec.metrics.IncCounter(edgetelemetry.MetricForward, sharedmetrics.Labels{"outcome": outcome})

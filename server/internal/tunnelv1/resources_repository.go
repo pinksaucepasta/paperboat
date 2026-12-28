@@ -995,11 +995,10 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 				return ErrRouteConflict
 			}
 		}
-		targets, err := publicationdns.ResolveTargetsTx(ctx, tx, input.TunnelID, tunnel.StableEndpoint)
+		input.DNSTarget, err = publicationdns.ResolveTargetTx(ctx, tx, input.TunnelID, tunnel.StableEndpoint)
 		if err != nil {
 			return err
 		}
-		input.DNSTarget = targets[0]
 		if input.DNSProvider == "" {
 			input.DNSProvider = "generic"
 		}
@@ -1010,7 +1009,7 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 			return err
 		}
 		{
-			input.ExpectedRecords, err = json.Marshal(publicationdns.Records(targets, input.Hostname, input.DNSProvider))
+			input.ExpectedRecords, err = json.Marshal(publicationdns.Records(input.DNSTarget, input.Hostname, input.DNSProvider))
 			if err != nil {
 				return err
 			}

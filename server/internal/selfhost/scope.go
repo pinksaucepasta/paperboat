@@ -349,7 +349,7 @@ func (s *Service) storePool(ctx context.Context, tx *db.Tx, actor, capability st
 		if err = edgeset.EnqueueWake(ctx, tx, ws); err != nil {
 			return false, err
 		}
-		if err = repointWorkspaceDomains(ctx, tx, actor, team, p.Mode); err != nil {
+		if err = repointWorkspaceDomains(ctx, tx, actor, team); err != nil {
 			return false, err
 		}
 	}
