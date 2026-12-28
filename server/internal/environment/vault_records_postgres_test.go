@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -104,6 +105,33 @@ func TestPostgresVaultRecordsCASAtomicSnapshotAndDeletion(t *testing.T) {
 	}
 	if replay, err := put("record_first_", []uint64{0, 0}, []uint64{1, 1}, []bool{false, false}); err != nil || replay.Sequence != first.Sequence {
 		t.Fatal("lost-ACK exact replay failed", err)
+	}
+	envRows, err := store.SQL().QueryContext(ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(activity_target_name,''),coalesce(metadata::text,'{}'),coalesce(changes::text,'[]')
+ FROM paperboat.audit_events WHERE event_type='environment.changed' AND resource_id=$1 AND idempotency_key=$2`, account, account+":records:record_first_"+account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer envRows.Close()
+	envCount := 0
+	for envRows.Next() {
+		var actorType, actorID, result, resourceType, targetName, rawMeta, rawChanges string
+		if err := envRows.Scan(&actorType, &actorID, &result, &resourceType, &targetName, &rawMeta, &rawChanges); err != nil {
+			t.Fatal(err)
+		}
+		var meta map[string]any
+		if err := json.Unmarshal([]byte(rawMeta), &meta); err != nil {
+			t.Fatal(err)
+		}
+		if actorType != "user" || actorID != account || result != "success" || resourceType != "user" || targetName != "" || rawChanges != "[]" || meta["count"] != float64(2) {
+			t.Fatalf("environment.changed = actor_type=%q actor_user_id=%q result=%q resource_type=%q target=%q meta=%v changes=%s", actorType, actorID, result, resourceType, targetName, meta, rawChanges)
+		}
+		if strings.Contains(rawMeta, ids[0]) || strings.Contains(rawMeta, ids[1]) {
+			t.Fatalf("environment.changed leaked record id: %s", rawMeta)
+		}
+		envCount++
+	}
+	if envRows.Err() != nil || envCount != 1 {
+		t.Fatalf("environment.changed count = %d, want 1 (%v)", envCount, envRows.Err())
 	}
 	frozen, err := service.ListVaultRecords(ctx, account, c, VaultRecordsQuery{Limit: 1})
 	if err != nil || frozen.NextCursor == "" {
