@@ -58,6 +58,11 @@ func TestFlakySub(t *testing.T) {
 	})
 }''',
     'broken': 'func TestAlwaysFails(t *testing.T) { ran(t, "TestAlwaysFails"); t.Fatal("always") }',
+    'changing': '''func TestChangingFailure(t *testing.T) {
+	ran(t, "TestChangingFailure")
+	b, _ := os.ReadFile(os.Getenv("MARKERS") + "/ran-TestChangingFailure")
+	t.Fatalf("failure %d", len(b))
+}''',
     # The panic ends the binary: TestAfterPanic never runs the first time, so no rerun can clear the package.
     'panics': '''func TestPanics(t *testing.T) {
 	if once(t, "panic") {
@@ -145,12 +150,18 @@ class WrapperTests(unittest.TestCase):
         self.assertEqual(sorted(r['test'] for r in records), ['example.test/fake/flaky.TestFlaky', 'example.test/fake/flaky.TestFlakySub'])
         self.assertIn('first-run failure', next(r for r in records if r['test'].endswith('.TestFlaky'))['output'])
 
-    def test_a_test_that_never_passes_fails_the_run_after_its_retries(self):
+    def test_a_test_that_never_passes_stops_after_three_equal_failures(self):
         code, output = self.wrap('./broken', './flaky')
         self.assertEqual(code, 1, output)
-        self.assertIn('FAILED: example.test/fake/broken.TestAlwaysFails (failed, and failed or did not run on 3 retries)', output)
+        self.assertIn('FAILED: example.test/fake/broken.TestAlwaysFails (failed, and failed or did not run on 2 retries)', output)
         self.assertIn('FLAKY: example.test/fake/flaky.TestFlaky ', output)
-        self.assertEqual(self.runs('TestAlwaysFails'), 4, 'the first run and 3 retries')
+        self.assertEqual(self.runs('TestAlwaysFails'), 3, 'the first run and 2 equal retries')
+
+    def test_changing_failures_retry_up_to_max_retries(self):
+        code, output = self.wrap('./changing')
+        self.assertEqual(code, 1, output)
+        self.assertIn('FAILED: example.test/fake/changing.TestChangingFailure (failed, and failed or did not run on 3 retries)', output)
+        self.assertEqual(self.runs('TestChangingFailure'), 4, 'the first run and 3 retries')
 
     def test_zero_max_retries_fails_a_failing_test_without_running_it_again(self):  # the e2e job: a retry cannot fit CircleCI's 60 min
         code, output = self.wrap('./broken', env_extra={'PB_TESTWRAPPER_MAX_RETRIES': '0'})
