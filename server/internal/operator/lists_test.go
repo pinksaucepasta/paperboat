@@ -103,21 +103,21 @@ SELECT 10000+n,p,'tun_adm_ports','account:adm',CASE n WHEN 34999 THEN now() WHEN
 		t.Fatalf("stuck work before=%v after=%v err=%v", before, after, err)
 	}
 	v, err := service.Read(ctx, actor, "accounts", filter("q", "usr_adm_"+"%"+suffix[:3]), "", 10)
-	if err != nil || v.(AccountPage).Total != 0 {
+	if err != nil || v.(AccountPage).Count() != 0 {
 		t.Fatalf("percent in q must be literal: %+v err=%v", v, err)
 	}
 	v, err = service.Read(ctx, actor, "accounts", filter("q", "_adm_"+"a_"+suffix), "", 10)
-	if err != nil || v.(AccountPage).Total != 1 || v.(AccountPage).Accounts[0].ID != activeID {
+	if err != nil || v.(AccountPage).Count() != 1 || v.(AccountPage).Items[0].ID != activeID {
 		t.Fatalf("search by id: %+v err=%v", v, err)
 	}
-	if v, err = service.Read(ctx, actor, "accounts", filter("q", "usr_adm_", "state", "password_only"), "", 10); err != nil || v.(AccountPage).Total != 0 {
+	if v, err = service.Read(ctx, actor, "accounts", filter("q", "usr_adm_", "state", "password_only"), "", 10); err != nil || v.(AccountPage).Count() != 0 {
 		t.Fatalf("nobody here has a password: %+v err=%v", v, err)
 	}
 	v, err = service.Read(ctx, actor, "accounts", filter("q", "usr_adm_", "state", "banned"), "", 10)
-	if err != nil || len(v.(AccountPage).Accounts) < 1 {
+	if err != nil || len(v.(AccountPage).Items) < 1 {
 		t.Fatalf("status filter: %+v err=%v", v, err)
 	}
-	for _, a := range v.(AccountPage).Accounts {
+	for _, a := range v.(AccountPage).Items {
 		if a.Status != "suspended" {
 			t.Fatalf("status filter leaked %+v", a)
 		}
@@ -129,17 +129,17 @@ SELECT 10000+n,p,'tun_adm_ports','account:adm',CASE n WHEN 34999 THEN now() WHEN
 	// real total with a one-row page: total stays the full match count and a next cursor exists.
 	v, err = service.Read(ctx, actor, "machines", filter("q", activeID), "", 1)
 	m := v.(MachinePage)
-	if err != nil || m.Total != 2 || len(m.Machines) != 1 || m.NextAfter == "" {
+	if err != nil || m.Count() != 2 || len(m.Items) != 1 || m.NextCursor == "" {
 		t.Fatalf("machines page: %+v err=%v", m, err)
 	}
-	if v, err = service.Read(ctx, actor, "machines", filter("account", activeID), "", 10); err != nil || v.(MachinePage).Total != 2 {
+	if v, err = service.Read(ctx, actor, "machines", filter("account", activeID), "", 10); err != nil || v.(MachinePage).Count() != 2 {
 		t.Fatalf("exact owner filter: %+v err=%v", v, err)
 	}
-	if v, err = service.Read(ctx, actor, "machines", filter("account", activeID[:len(activeID)-1]), "", 10); err != nil || v.(MachinePage).Total != 0 {
+	if v, err = service.Read(ctx, actor, "machines", filter("account", activeID[:len(activeID)-1]), "", 10); err != nil || v.(MachinePage).Count() != 0 {
 		t.Fatalf("an account filter is exact, not a prefix: %+v err=%v", v, err)
 	}
 	v, err = service.Read(ctx, actor, "machines", filter("q", activeID, "platform", "darwin"), "", 10)
-	if err != nil || v.(MachinePage).Total != 1 || v.(MachinePage).Machines[0].Alias != "adm-mac" || v.(MachinePage).Machines[0].Owner.ID != activeID {
+	if err != nil || v.(MachinePage).Count() != 1 || v.(MachinePage).Items[0].Alias != "adm-mac" || v.(MachinePage).Items[0].Owner.ID != activeID {
 		t.Fatalf("machines platform filter: %+v err=%v", v, err)
 	}
 	machine, err := service.Read(ctx, actor, "machine", "host-adm-l-"+suffix, "", 1)
@@ -160,23 +160,23 @@ SELECT 10000+n,p,'tun_adm_ports','account:adm',CASE n WHEN 34999 THEN now() WHEN
 		return v.(AuditPage)
 	}
 	page := audited(filter("by", "staff", "about", suffix), "")
-	if len(page.Events) != 1 || page.Events[0].Action != "tunnel.resumed" || page.Events[0].Actor.ID != actorID || page.NextAfter == "" {
+	if len(page.Items) != 1 || page.Items[0].Action != "tunnel.resumed" || page.Items[0].Actor.ID != actorID || page.NextCursor == "" {
 		t.Fatalf("audit page 1: %+v", page)
 	}
-	if next := audited(filter("by", "staff", "about", suffix), page.NextAfter); len(next.Events) != 1 || next.Events[0].Action != "tunnel.paused" || next.NextAfter != "" {
+	if next := audited(filter("by", "staff", "about", suffix), page.NextCursor); len(next.Items) != 1 || next.Items[0].Action != "tunnel.paused" || next.NextCursor != "" {
 		t.Fatalf("audit page 2: %+v", next)
 	}
 	for _, target := range []string{filter("actor", actorID, "action", "tunnel.paused"), filter("actor", actorID+"@example.test", "action", "tunnel.paused,member"), filter("about", actorID, "action", "tunnel.paused", "result", "success"),
 		filter("about", actorID+"@example.test", "action", "tunnel.paused")} {
-		if got := audited(target, ""); len(got.Events) != 1 || got.Events[0].Action != "tunnel.paused" {
+		if got := audited(target, ""); len(got.Items) != 1 || got.Items[0].Action != "tunnel.paused" {
 			t.Fatalf("%s: %+v", target, got)
 		}
 	}
 	// A word of the sentence the log shows finds the event too.
-	if got := audited(filter("actor", actorID, "about", audit.Describe("tunnel.paused").Phrase), ""); len(got.Events) != 1 || got.Events[0].Action != "tunnel.paused" {
+	if got := audited(filter("actor", actorID, "about", audit.Describe("tunnel.paused").Phrase), ""); len(got.Items) != 1 || got.Items[0].Action != "tunnel.paused" {
 		t.Fatalf("a search by what happened: %+v", got)
 	}
-	if got := audited(filter("actor", actorID, "since", time.Now().Add(time.Hour).UTC().Format(time.RFC3339)), ""); len(got.Events) != 0 {
+	if got := audited(filter("actor", actorID, "since", time.Now().Add(time.Hour).UTC().Format(time.RFC3339)), ""); len(got.Items) != 0 {
 		t.Fatalf("since filter: %+v", got)
 	}
 	for _, bad := range [][2]string{{filter("since", "yesterday"), ""}, {filter("by", "me"), ""}, {filter("action", "nothing.like_it"), ""}, {"", "not-a-number"}} {
@@ -197,14 +197,14 @@ SELECT 10000+n,p,'tun_adm_ports','account:adm',CASE n WHEN 34999 THEN now() WHEN
 		t.Fatal(err)
 	}
 	got := sessions.(OperatorSessions)
-	if got.Total != 3 || len(got.Sessions) != 2 || got.Sessions[0].ID != strings.Repeat("03", 32) || got.NextAfter == "" {
+	if got.Count() != 3 || len(got.Items) != 2 || got.Items[0].ID != strings.Repeat("03", 32) || got.NextCursor == "" {
 		t.Fatalf("first session page = %+v", got)
 	}
-	rest, err := service.Read(ctx, actor, "operator_sessions", actorID, got.NextAfter, 2)
+	rest, err := service.Read(ctx, actor, "operator_sessions", actorID, got.NextCursor, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := rest.(OperatorSessions); len(got.Sessions) != 1 || got.Sessions[0].ID != strings.Repeat("01", 32) || got.NextAfter != "" {
+	if got := rest.(OperatorSessions); len(got.Items) != 1 || got.Items[0].ID != strings.Repeat("01", 32) || got.NextCursor != "" {
 		t.Fatalf("second session page = %+v", got)
 	}
 
@@ -221,14 +221,14 @@ SELECT 10000+n,p,'tun_adm_ports','account:adm',CASE n WHEN 34999 THEN now() WHEN
 		t.Fatal(err)
 	}
 	members := first.(TeamMemberPage)
-	if members.Total != 2 || len(members.Members) != 1 || members.Members[0].ID != bannedID || members.NextAfter == "" {
+	if members.Count() != 2 || len(members.Items) != 1 || members.Items[0].ID != bannedID || members.NextCursor == "" {
 		t.Fatalf("first member page = %+v", members)
 	}
-	second, err := service.Read(ctx, actor, "team_members", teamID, members.NextAfter, 1)
+	second, err := service.Read(ctx, actor, "team_members", teamID, members.NextCursor, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if members := second.(TeamMemberPage); members.Total != 2 || len(members.Members) != 1 || members.Members[0].Role != "owner" || members.NextAfter != "" {
+	if members := second.(TeamMemberPage); members.Count() != 2 || len(members.Items) != 1 || members.Items[0].Role != "owner" || members.NextCursor != "" {
 		t.Fatalf("second member page = %+v", members)
 	}
 }

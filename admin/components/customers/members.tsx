@@ -19,7 +19,7 @@ export function MembersList({ team }: { team: string }) {
     <CursorTable
       what="the members"
       list={list}
-      rows={(d) => d.members}
+      rows={(d) => d.items}
       rowKey={(m) => m.id}
       empty="No members."
       actions={(m) => [copyAction("email", m.email)]}

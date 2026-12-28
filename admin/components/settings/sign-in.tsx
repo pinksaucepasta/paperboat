@@ -1,5 +1,6 @@
 "use client"
 
+import { useAllPages } from "@/lib/paging"
 import { PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useState } from "react"
@@ -46,7 +47,7 @@ const joined = (teams: Schemas["OperatorTeam"][] | undefined, id: string) => {
 /** Who may join this server and how they sign in. Every change saves the whole set of rules. */
 export function SignIn() {
   const settings = useApiQuery<Settings>(["sign-in-rules"], "/v1/admin/settings/sign-in")
-  const teams = useApiQuery<Data<"/v1/admin/teams">>(["teams", "for-sign-in"], "/v1/admin/teams?state=active")
+  const teams = useAllPages<Schemas["OperatorTeam"]>("/v1/admin/teams?state=active")
   const [editing, setEditing] = useState<Edit>()
   if (settings.isError && !settings.data)
     return <ErrorBlock what="the sign-in rules" error={settings.error} retry={() => settings.refetch()} />
@@ -75,7 +76,7 @@ export function SignIn() {
               "Allowed emails and IP ranges",
               <OneLine key="list">{rules.registration_list.join(", ")}</OneLine>,
             ],
-            ["New people join", value((r) => (r.join_team_id ? joined(teams.data?.teams, r.join_team_id) : "No team"))],
+            ["New people join", value((r) => (r.join_team_id ? joined(teams.data, r.join_team_id) : "No team"))],
             ["Create teams", value((r) => creators[r.team_creation])],
           ]}
         />
@@ -90,7 +91,7 @@ export function SignIn() {
           ]}
         />
       </Panel>
-      {editing === "join" && data && <JoinDialog {...control} settings={data} teams={teams.data?.teams ?? []} />}
+      {editing === "join" && data && <JoinDialog {...control} settings={data} teams={teams.data ?? []} />}
       {editing === "addresses" && data && <AddressDialog {...control} settings={data} />}
     </>
   )
@@ -167,7 +168,6 @@ function JoinDialog({
         label="New people join"
         value={team}
         onChange={setTeam}
-        // shortcut: the first page of teams only; search them here when a server has more than one page.
         options={[
           { value: none, label: "No team" },
           ...teams.map((each) => ({ value: each.id, label: teamName(each) })),

@@ -14,7 +14,7 @@ page.on("response", async (r) => {
     if (re.test(u)) {
       try {
         const b = await r.json(); const d = b.data ?? b
-        const list = d.api_tokens ?? d.versions ?? d.installations ?? []
+        const list = d.items ?? []
         const items = list.length
         // Distinct rows fetched so far (refetches repeat pages); a search or filter starts a new set.
         const sig = u.replace(/[?&]cursor=[^&]*/, "")

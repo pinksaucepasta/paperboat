@@ -58,7 +58,7 @@ export const terminalsPageQuery = (options: {
         }),
         { signal },
       )
-      return { items: page.sessions, total: page.pagination.total }
+      return { items: page.items, total: page.pagination.total }
     },
     // Keep the last page while paging or searching, never across Open/Closed or to another machine
     // or workspace: those rows don't belong there.

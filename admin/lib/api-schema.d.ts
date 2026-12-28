@@ -7034,7 +7034,7 @@ export interface paths {
         };
         /**
          * Search the workspace network flow log
-         * @description Cookie session or account:read bearer scope. Readers are the audit log's: the owner of a personal workspace, or a team member whose role holds audit.read (owner, admin, auditor). Rows are the native streams a destination host admitted or refused, identical short ones sharing one row (count), and the server's refusals. Exit node traffic is one row per person and exit node and never names a destination. Flows are kept per workspace plan (server config business.flow_retention_*: Free 0 = off, Pro 30, Team 90 days); a plan whose flow retention is 0 has no flow logs (409 plan_required). Newest first by started_at with an opaque cursor; authorization is rechecked for each page. dropped counts flows not logged (host and per-machine hourly caps) on the workspace's machines in the window.
+         * @description Cookie session or account:read bearer scope. Readers are the audit log's: the owner of a personal workspace, or a team member whose role holds audit.read (owner, admin, auditor). Rows are the native streams a destination host admitted or refused, identical short ones sharing one row (count), and the server's refusals. Exit node traffic is one row per exit node session and never names a destination. Flows are kept per workspace plan (server config business.flow_retention_*: Free 0 = off, Pro 30, Team 90 days); a plan whose flow retention is 0 has no flow logs (409 plan_required). Newest first by started_at with an opaque cursor; authorization is rechecked for each page. dropped counts flows not logged (host and per-machine hourly caps) on the workspace's machines in the window.
          */
         get: operations["get_v1_flows"];
         put?: never;
@@ -11411,11 +11411,7 @@ export interface components {
             share: components["schemas"]["RecordingShareStatus"] | null;
         };
         RecordingList: {
-            recordings: components["schemas"]["Recording"][];
-            /**
-             * Format: int64
-             * @description Matching recordings across all pages.
-             */
+            items: components["schemas"]["Recording"][];
             total: number;
             /** @description With viewer_key: the scope the key copy and chain are bound to (as RecordingReplay.team_id). */
             team_id?: string;
@@ -11423,6 +11419,7 @@ export interface components {
             viewer_key?: components["schemas"]["RecordingSealedKey"];
             /** @description With viewer_key: the links from viewer_key.generation down to the oldest key generation of the page's sealed names and commands, stopping at a reset. */
             chain?: components["schemas"]["RecordingChainLink"][];
+            pagination: components["schemas"]["InventoryOffsetPagination"];
         };
         RecordingName: {
             /** @description The new name, sealed like Recording.name_sealed. */
@@ -11946,8 +11943,9 @@ export interface components {
         };
         SharedTerminalCatalogResponse: {
             data: {
-                sessions: components["schemas"]["SharedTerminalSession"][];
+                items: components["schemas"]["SharedTerminalSession"][];
                 pagination: components["schemas"]["InventoryOffsetPagination"];
+                total: number;
             };
         };
         TerminalDetailGrantsResponse: {
@@ -13021,12 +13019,8 @@ export interface components {
         };
         CLIClientSessionList: {
             items: components["schemas"]["CLIClientSession"][];
-            pagination: {
-                limit: number;
-                offset: number;
-                total: number;
-                next_offset: number | null;
-            };
+            pagination: components["schemas"]["InventoryOffsetPagination"];
+            total: number;
         };
         JSONWebKeySet: {
             keys: {
@@ -13064,7 +13058,7 @@ export interface components {
                 manifest_max_pattern_bytes: number;
             };
             state: string;
-            environments: {
+            items: {
                 environment_id: string;
                 alias: string;
                 environment_state: string;
@@ -13111,7 +13105,13 @@ export interface components {
                 /** Format: date-time */
                 updated_at?: string;
             }[];
-            pagination?: components["schemas"]["InventoryCursorPagination"];
+            pagination: components["schemas"]["InventoryOffsetPagination"];
+            next_cursor?: string;
+            total: number;
+            /** @description Rows of the filtered list per state (states with none are absent). */
+            counts?: {
+                [key: string]: number;
+            };
         };
         AvailabilityPolicy: {
             /** @constant */
@@ -13278,6 +13278,7 @@ export interface components {
                 [key: string]: number;
             };
             pagination: components["schemas"]["InventoryOffsetPagination"];
+            total: number;
         };
         privateAccessCarrierAdmission: {
             /** @constant */
@@ -14650,32 +14651,32 @@ export interface components {
             note?: string;
         };
         OperatorAuditPage: {
-            events: components["schemas"]["OperatorAuditEvent"][];
-            next_after?: string;
+            items: components["schemas"]["OperatorAuditEvent"][];
+            next_cursor?: string;
         };
         OperatorAccountPage: {
             total: number;
             total_capped?: boolean;
-            accounts: components["schemas"]["OperatorAccount"][];
-            next_after?: string;
+            items: components["schemas"]["OperatorAccount"][];
+            next_cursor?: string;
         };
         OperatorTeamPage: {
             total: number;
             total_capped?: boolean;
-            teams: components["schemas"]["OperatorTeam"][];
-            next_after?: string;
+            items: components["schemas"]["OperatorTeam"][];
+            next_cursor?: string;
         };
         OperatorBillingOperationPage: {
             total: number;
             total_capped?: boolean;
-            operations: components["schemas"]["OperatorBillingOperation"][];
-            next_after?: string;
+            items: components["schemas"]["OperatorBillingOperation"][];
+            next_cursor?: string;
         };
         OperatorControlOperationPage: {
             total: number;
             total_capped?: boolean;
-            operations: components["schemas"]["OperatorControlOperation"][];
-            next_after?: string;
+            items: components["schemas"]["OperatorControlOperation"][];
+            next_cursor?: string;
         };
         /** @description A part the role may not read is absent. */
         OperatorOverview: {
@@ -14729,8 +14730,8 @@ export interface components {
         AdminBillingProductPage: {
             /** @description Every product in the catalog. */
             total: number;
-            products: components["schemas"]["AdminBillingProduct"][];
-            next?: string;
+            items: components["schemas"]["AdminBillingProduct"][];
+            next_cursor?: string;
         };
         AbuseReportInput: {
             /** @description The http or https address of the link. */
@@ -14743,10 +14744,7 @@ export interface components {
         AbuseReportPage: {
             /** @description Reports matching the hostname filter. */
             total: number;
-            reports: components["schemas"]["AbuseReport"][];
-            /** Format: date-time */
-            next_before?: string;
-            next_before_id?: string;
+            items: components["schemas"]["AbuseReport"][];
             next_cursor?: string;
         };
         AbuseReport: {
@@ -14844,7 +14842,7 @@ export interface components {
             last_seen: string;
         };
         SentryIssuePage: {
-            issues: components["schemas"]["SentryIssue"][];
+            items: components["schemas"]["SentryIssue"][];
             next_cursor?: string;
         };
         SentryDetail: {
@@ -14919,9 +14917,9 @@ export interface components {
         };
         OperatorRegionPage: {
             items: components["schemas"]["OperatorRegion"][];
-            next_after?: string;
             /** @description Rows matching the filters. */
             total: number;
+            next_cursor?: string;
         };
         OperatorNode: {
             id: string;
@@ -14991,9 +14989,9 @@ export interface components {
         };
         OperatorNodePage: {
             items: components["schemas"]["OperatorNode"][];
-            next_after?: string;
             /** @description Rows matching the filters. */
             total: number;
+            next_cursor?: string;
         };
         OperatorNodeMutationResult: {
             node: components["schemas"]["OperatorNode"];
@@ -15212,7 +15210,7 @@ export interface components {
                 download_bytes: number;
                 by_path: components["schemas"]["ResourceBandwidthPathTotal"][];
             };
-            resources: {
+            items: {
                 resource_kind: string;
                 resource_id: string;
                 resource_route_id?: string;
@@ -15247,6 +15245,7 @@ export interface components {
                 by_path: components["schemas"]["ResourceBandwidthPathTotal"][];
             }[];
             pagination: components["schemas"]["InventoryOffsetPagination"];
+            total: number;
         };
         NativeBandwidthReport: {
             reports: {
@@ -15438,30 +15437,21 @@ export interface components {
         };
         EnvironmentVaultLayerRecipientPage: {
             items: components["schemas"]["EnvironmentVaultLayerRecipient"][];
-            pagination: {
-                limit: number;
-                offset: number;
-                total: number;
-                next_offset: number | null;
-            };
+            pagination: components["schemas"]["InventoryOffsetPagination"];
+            total: number;
         };
         SelfhostInventoryPageEnvelope: {
             data: {
-                installations: components["schemas"]["SelfhostInstallation"][];
-                pagination: {
-                    limit: number;
-                    offset: number;
-                    total: number;
-                    next_offset: number | null;
-                    /** @description Pass as cursor for the next page; absent on the last. */
-                    next_cursor?: string;
-                };
+                items: components["schemas"]["SelfhostInstallation"][];
+                pagination: components["schemas"]["InventoryOffsetPagination"];
                 /** @description Counts across the complete filtered authorized inventory before pagination. */
                 counts: {
                     ready: number;
                     enrolled: number;
                     pending: number;
                 };
+                next_cursor?: string;
+                total: number;
             };
         };
         VaultRecordState: {
@@ -15479,7 +15469,7 @@ export interface components {
             deleted: boolean;
         };
         VaultRecordsPage: {
-            records: components["schemas"]["VaultRecordState"][];
+            items: components["schemas"]["VaultRecordState"][];
             sequence: number;
             after_sequence: number;
             next_cursor?: string;
@@ -15505,7 +15495,7 @@ export interface components {
             data: components["schemas"]["VaultRecordsWritten"];
         };
         VaultWorkspaceRecords: {
-            records: components["schemas"]["VaultRecordState"][];
+            items: components["schemas"]["VaultRecordState"][];
             next_cursor?: string;
         };
         VaultWorkspaceRecordsResponse: {
@@ -15683,9 +15673,7 @@ export interface components {
             data: {
                 items: components["schemas"]["Machine"][];
                 pagination: components["schemas"]["InventoryOffsetPagination"];
-                /** @description Every machine the filters select (the same on every page). */
-                total?: number;
-                /** @description Present when machines follow this page; pass it as cursor. */
+                total: number;
                 next_cursor?: string;
             };
         };
@@ -16120,35 +16108,20 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
-        InventoryCursorPagination: {
-            limit: number;
-            offset: number;
-            total: number;
-            next_offset: number | null;
-            /** @description Keyset position of the next page (cursor); absent on the last page. */
-            next_cursor?: string;
-            /** @description Rows of the filtered list per state (states with none are absent). */
-            counts?: {
-                [key: string]: number;
-            };
-        };
         TeamMemberPage: {
             items: components["schemas"]["TeamMember"][];
-            /** @description Opaque team-scoped cursor; absent when no later page exists. */
             next_cursor?: string;
             /** @description Every member row of the team (active or not). */
             total: number;
         };
         TeamGrantPage: {
             items: components["schemas"]["TeamGrant"][];
-            /** @description Opaque team-scoped cursor; absent when no later page exists. */
             next_cursor?: string;
             /** @description Stored grants plus the policy's grants. */
             total: number;
         };
         TeamMachinePage: {
             items: components["schemas"]["TeamMachine"][];
-            /** @description Opaque team-scoped cursor; absent when no later page exists. */
             next_cursor?: string;
             /** @description Every machine shared into the team. */
             total: number;
@@ -16175,8 +16148,8 @@ export interface components {
             data: {
                 /** @description Every server node that is not removed. */
                 total: number;
-                next_after?: string;
-                nodes: components["schemas"]["ServerNode"][];
+                items: components["schemas"]["ServerNode"][];
+                next_cursor?: string;
             };
         };
         ServerNodeEnrollment: {
@@ -16199,6 +16172,8 @@ export interface components {
         WorkspaceDomainListResponse: {
             data: {
                 items: components["schemas"]["WorkspaceDomain"][];
+                total: number;
+                pagination: components["schemas"]["InventoryOffsetPagination"];
             };
         };
         PortName: {
@@ -16260,7 +16235,7 @@ export interface components {
             api_token?: string;
         };
         PolicyVersionsPage: {
-            versions: components["schemas"]["PolicyVersion"][];
+            items: components["schemas"]["PolicyVersion"][];
             total: number;
             next_cursor?: string;
         };
@@ -16657,8 +16632,8 @@ export interface components {
         OperatorMachinePage: {
             total: number;
             total_capped?: boolean;
-            machines: components["schemas"]["OperatorMachine"][];
-            next_after?: string;
+            items: components["schemas"]["OperatorMachine"][];
+            next_cursor?: string;
         };
         OperatorAnalyticsCount: {
             name: string;
@@ -16831,8 +16806,7 @@ export interface components {
                 cpu_sustained_seconds: number;
             };
             items: components["schemas"]["OperatorNodeCapacity"][];
-            /** @description The cursor of the next page; absent on the last one. */
-            next_after?: string;
+            next_cursor?: string;
         };
         /** @description What an edge or relay reports about itself with a heartbeat. Bytes are cumulative since the process started. */
         NodeMetricsReport: {
@@ -16880,8 +16854,8 @@ export interface components {
         OperatorPage: {
             total: number;
             total_capped?: boolean;
-            operators: components["schemas"]["OperatorSummary"][];
-            next_after?: string;
+            items: components["schemas"]["OperatorSummary"][];
+            next_cursor?: string;
         };
         OperatorSession: {
             id: string;
@@ -16896,8 +16870,8 @@ export interface components {
             email: string;
             total: number;
             total_capped?: boolean;
-            sessions: components["schemas"]["OperatorSession"][];
-            next_after?: string;
+            items: components["schemas"]["OperatorSession"][];
+            next_cursor?: string;
         };
         OperatorAnalyticsPair: {
             /** Format: int64 */
@@ -17153,8 +17127,8 @@ export interface components {
             queued_at?: string;
         };
         OperatorNoticePage: {
-            notices: components["schemas"]["OperatorNotice"][];
-            next_after?: string;
+            items: components["schemas"]["OperatorNotice"][];
+            next_cursor?: string;
         };
         /** @description Title and text are plain text: clients show them as text, never as markup. */
         OperatorAnnouncementInput: {
@@ -17215,9 +17189,9 @@ export interface components {
             dismissals: number;
         };
         OperatorAnnouncementPage: {
-            announcements: components["schemas"]["OperatorAnnouncement"][];
-            next_after?: string;
+            items: components["schemas"]["OperatorAnnouncement"][];
             total: number;
+            next_cursor?: string;
         };
         AnnouncementBanner: {
             id: string;
@@ -17304,8 +17278,8 @@ export interface components {
         OperatorMailFailurePage: {
             total: number;
             total_capped?: boolean;
-            mails: components["schemas"]["OperatorMailFailure"][];
-            next_after?: string;
+            items: components["schemas"]["OperatorMailFailure"][];
+            next_cursor?: string;
         };
         Flow: {
             id: string;
@@ -17347,7 +17321,7 @@ export interface components {
             access_session_id: string;
         };
         FlowPage: {
-            flows: components["schemas"]["Flow"][];
+            items: components["schemas"]["Flow"][];
             next_cursor?: string;
             retention_days: number;
             dropped: number;
@@ -17748,8 +17722,8 @@ export interface components {
         OperatorTeamMemberPage: {
             total: number;
             total_capped?: boolean;
-            members: components["schemas"]["OperatorTeamMember"][];
-            next_after?: string;
+            items: components["schemas"]["OperatorTeamMember"][];
+            next_cursor?: string;
         };
         OperatorCustomerSession: {
             id: string;
@@ -17771,8 +17745,8 @@ export interface components {
         OperatorCustomerSessionPage: {
             total: number;
             total_capped?: boolean;
-            sessions: components["schemas"]["OperatorCustomerSession"][];
-            next_after?: string;
+            items: components["schemas"]["OperatorCustomerSession"][];
+            next_cursor?: string;
         };
         OperatorSupportReference: {
             support_reference: string;
@@ -17788,8 +17762,8 @@ export interface components {
         OperatorSupportReferencePage: {
             total: number;
             total_capped?: boolean;
-            references: components["schemas"]["OperatorSupportReference"][];
-            next_after?: string;
+            items: components["schemas"]["OperatorSupportReference"][];
+            next_cursor?: string;
         };
         OperatorTunnel: {
             id: string;
@@ -17821,8 +17795,8 @@ export interface components {
         OperatorTunnelPage: {
             total: number;
             total_capped?: boolean;
-            tunnels: components["schemas"]["OperatorTunnel"][];
-            next_after?: string;
+            items: components["schemas"]["OperatorTunnel"][];
+            next_cursor?: string;
         };
         OperatorMachineRecord: {
             id: string;
@@ -17880,8 +17854,8 @@ export interface components {
         OperatorBlockPage: {
             total: number;
             total_capped?: boolean;
-            blocks: components["schemas"]["OperatorBlock"][];
-            next_after?: string;
+            items: components["schemas"]["OperatorBlock"][];
+            next_cursor?: string;
         };
         OperatorFound: {
             /**
@@ -18456,7 +18430,10 @@ export type $defs = Record<string, never>;
 export interface operations {
     get_v1_mcp_clients: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -18471,7 +18448,9 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            clients: components["schemas"]["McpClient"][];
+                            items: components["schemas"]["McpClient"][];
+                            total: number;
+                            pagination: components["schemas"]["InventoryOffsetPagination"];
                         };
                     };
                 };
@@ -20881,6 +20860,7 @@ export interface operations {
                         data: {
                             items: components["schemas"]["ConfigRepository"][];
                             pagination: components["schemas"]["InventoryOffsetPagination"];
+                            total: number;
                         };
                     };
                 };
@@ -21209,7 +21189,7 @@ export interface operations {
     get_v1_edges: {
         parameters: {
             query?: {
-                after?: string;
+                cursor?: string;
                 limit?: number;
             };
             header?: never;
@@ -21575,7 +21555,7 @@ export interface operations {
     get_v1_relays: {
         parameters: {
             query?: {
-                after?: string;
+                cursor?: string;
                 limit?: number;
             };
             header?: never;
@@ -23794,7 +23774,13 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SuccessResponse"];
+                    "application/json": {
+                        data: {
+                            items: Record<string, never>[];
+                            next_cursor?: string;
+                            failed_accounts?: components["schemas"]["GitHubAccountFailure"][];
+                        };
+                    };
                 };
             };
             409: components["responses"]["Error"];
@@ -24602,8 +24588,9 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            approvals: components["schemas"]["MaintenanceApproval"][];
+                            items: components["schemas"]["MaintenanceApproval"][];
                             pagination: components["schemas"]["InventoryOffsetPagination"];
+                            total: number;
                         };
                     };
                 };
@@ -25499,7 +25486,15 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: {
+                            items: Record<string, never>[];
+                            total: number;
+                            pagination: components["schemas"]["InventoryOffsetPagination"];
+                        };
+                    };
+                };
             };
         };
     };
@@ -27300,8 +27295,9 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            requests: components["schemas"]["TeamInboxRequest"][];
+                            items: components["schemas"]["TeamInboxRequest"][];
                             pagination: components["schemas"]["InventoryOffsetPagination"];
+                            total: number;
                         };
                     };
                 };
@@ -27761,6 +27757,7 @@ export interface operations {
                         data: {
                             items: components["schemas"]["TeamInvitationSummary"][];
                             pagination: components["schemas"]["InventoryOffsetPagination"];
+                            total: number;
                         };
                     };
                 };
@@ -28549,6 +28546,7 @@ export interface operations {
                         data: {
                             items: components["schemas"]["WorkspaceBillingProduct"][];
                             pagination: components["schemas"]["InventoryOffsetPagination"];
+                            total: number;
                         };
                     };
                 };
@@ -28695,6 +28693,7 @@ export interface operations {
                         data: {
                             items: components["schemas"]["WorkspaceBillingProduct"][];
                             pagination: components["schemas"]["InventoryOffsetPagination"];
+                            total: number;
                         };
                     };
                 };
@@ -29465,7 +29464,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                after?: string;
+                cursor?: string;
                 q?: string;
                 state?: "active" | "banned" | "deleted" | "password_only";
                 plan?: "free" | "pro";
@@ -29529,7 +29528,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                after?: string;
+                cursor?: string;
                 q?: string;
                 state?: "active" | "banned" | "deleted";
             };
@@ -29633,7 +29632,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                after?: string;
+                cursor?: string;
                 state?: "pending" | "succeeded" | "failed" | "uncertain";
                 workspace?: string;
             };
@@ -29696,7 +29695,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                after?: string;
+                cursor?: string;
                 state?: "pending" | "running" | "succeeded" | "failed" | "uncertain" | "dead_letter";
             };
             header?: never;
@@ -29758,7 +29757,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                after?: string;
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -30262,7 +30261,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                after?: string;
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -30397,7 +30396,7 @@ export interface operations {
     get_v1_admin_operator_sessions: {
         parameters: {
             query?: {
-                after?: string;
+                cursor?: string;
                 limit?: number;
             };
             header?: never;
@@ -31159,12 +31158,10 @@ export interface operations {
             query?: {
                 limit?: number;
                 hostname?: string;
-                before?: string;
                 status?: "open" | "actioned" | "dismissed";
                 reason?: "phishing" | "malware" | "spam" | "illegal" | "other";
                 /** @description next_cursor of the previous page (replaces before and before_id). */
                 cursor?: string;
-                before_id?: string;
             };
             header?: never;
             path?: never;
@@ -31978,7 +31975,7 @@ export interface operations {
                 /** @description Leaves out what was refused as it should be, such as a missing sign-in or a wrong address */
                 failures?: "1";
                 limit?: number;
-                after?: string;
+                cursor?: string;
                 /** @description Only what one account was shown */
                 account?: string;
                 /** @description A whole support reference or request id */
@@ -32244,7 +32241,7 @@ export interface operations {
     get_admin_regions: {
         parameters: {
             query?: {
-                after?: string;
+                cursor?: string;
                 limit?: number;
             };
             header?: never;
@@ -32274,7 +32271,7 @@ export interface operations {
         parameters: {
             query?: {
                 region?: string;
-                after?: string;
+                cursor?: string;
                 limit?: number;
             };
             header?: never;
@@ -33344,7 +33341,10 @@ export interface operations {
     };
     get_v1_admin_selfhost_servers: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -33358,7 +33358,11 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["SelfhostServer"][];
+                        data: {
+                            items: components["schemas"]["SelfhostServer"][];
+                            total: number;
+                            pagination: components["schemas"]["InventoryOffsetPagination"];
+                        };
                     };
                 };
             };
@@ -34520,6 +34524,7 @@ export interface operations {
             query?: {
                 workspace?: string;
                 cursor?: string;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -34753,6 +34758,7 @@ export interface operations {
                         data: {
                             items: components["schemas"]["TeamInvitationSummary"][];
                             pagination: components["schemas"]["InventoryOffsetPagination"];
+                            total: number;
                         };
                     };
                 };
@@ -36378,7 +36384,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            api_tokens: components["schemas"]["ApiToken"][];
+                            items: components["schemas"]["ApiToken"][];
                             total: number;
                             active_total: number;
                             ended_total: number;
@@ -37559,6 +37565,8 @@ export interface operations {
             query?: {
                 /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
                 workspace?: string;
+                limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -37850,7 +37858,7 @@ export interface operations {
     get_v1_admin_server_nodes: {
         parameters: {
             query?: {
-                after?: string;
+                cursor?: string;
                 limit?: number;
             };
             header?: never;
@@ -38175,7 +38183,10 @@ export interface operations {
     };
     get_v1_workspace_recipes: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
             header?: never;
             path: {
                 ws: string;
@@ -38192,7 +38203,9 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            recipes: components["schemas"]["RecipeView"][];
+                            items: components["schemas"]["RecipeView"][];
+                            total: number;
+                            pagination: components["schemas"]["InventoryOffsetPagination"];
                         };
                     };
                 };
@@ -39131,7 +39144,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                after?: string;
+                cursor?: string;
                 q?: string;
                 account?: string;
                 team?: string;
@@ -39268,7 +39281,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                after?: string;
+                cursor?: string;
                 by?: "staff";
                 actor?: string;
                 action?: string;
@@ -39710,7 +39723,7 @@ export interface operations {
     get_v1_admin_infrastructure_capacity: {
         parameters: {
             query?: {
-                after?: string;
+                cursor?: string;
                 limit?: number;
             };
             header?: never;
@@ -39953,7 +39966,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                after?: string;
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -40089,7 +40102,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                after?: string;
+                cursor?: string;
                 state?: "scheduled" | "live" | "ended" | "retracted";
             };
             header?: never;
@@ -40697,7 +40710,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                after?: string;
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -40976,10 +40989,8 @@ export interface operations {
                     "application/json": {
                         data: {
                             items: components["schemas"]["Service"][];
-                            /** @description Every service the filters select (the same on every page). */
                             total: number;
                             pagination: components["schemas"]["InventoryOffsetPagination"];
-                            /** @description Present when services follow this page; pass it as cursor. */
                             next_cursor?: string;
                         };
                     };
@@ -42228,7 +42239,10 @@ export interface operations {
     };
     get_v1_auth_sessions: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -42242,7 +42256,11 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["SignInSession"][];
+                        data: {
+                            items: components["schemas"]["SignInSession"][];
+                            total: number;
+                            pagination: components["schemas"]["InventoryOffsetPagination"];
+                        };
                     };
                 };
             };
@@ -43657,7 +43675,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                after?: string;
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -43729,7 +43747,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                after?: string;
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -43801,7 +43819,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                after?: string;
+                cursor?: string;
                 account?: string;
                 team?: string;
                 machine?: string;
@@ -43865,7 +43883,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                after?: string;
+                cursor?: string;
                 q?: string;
                 state?: "ended";
             };
@@ -44493,6 +44511,8 @@ export interface operations {
                 scope_kind?: "account" | "team";
                 /** @description Required for team; account defaults to the signed-in actor. */
                 scope_id?: string;
+                limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -44507,7 +44527,11 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["SelfhostServer"][];
+                        data: {
+                            items: components["schemas"]["SelfhostServer"][];
+                            total: number;
+                            pagination: components["schemas"]["InventoryOffsetPagination"];
+                        };
                     };
                 };
             };

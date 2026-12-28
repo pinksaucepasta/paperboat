@@ -213,7 +213,7 @@ func TestFleetVersionsRolloutsAndOfflineOnPostgres(t *testing.T) {
 		if failed, err = s.readMachines(ctx, tx, "q="+suffix+"&update=failed", "", 50); err != nil {
 			return err
 		}
-		if failed.Total < 1 || failed.Machines[0].UpdateState == "" {
+		if failed.Count() < 1 || failed.Items[0].UpdateState == "" {
 			t.Errorf("machines whose update failed = %+v", failed)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE release_target_hashes SET first_seen_at=now() WHERE version='2098.1.1.1'`); err != nil {

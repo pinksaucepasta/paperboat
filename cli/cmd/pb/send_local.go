@@ -86,7 +86,7 @@ type transferHistory interface {
 }
 
 func (t thisComputerTransfers) manifests() ([]filetransfer.Manifest, error) {
-	files, _, err := inbox.Entries(t.root, inbox.ScanLimit)
+	files, _, err := inbox.Entries(t.root, 0, inbox.ScanLimit)
 	if err != nil {
 		return nil, err
 	}

@@ -99,7 +99,7 @@ async function ports(context, page, view) {
   await context.route(/\/api\/v1\/selfhost\/servers\?/, async (route) => {
     const response = await route.fetch()
     const body = await response.json()
-    for (const server of body.data) server.ports = { ...server.ports, rules: rules("open"), firewall: "ufw" }
+    for (const server of body.data.items) server.ports = { ...server.ports, rules: rules("open"), firewall: "ufw" }
     await route.fulfill({ response, json: body })
   })
   await page.reload()

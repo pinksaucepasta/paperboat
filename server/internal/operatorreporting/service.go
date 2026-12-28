@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/http"
 	"net/url"
@@ -67,10 +68,7 @@ type Issue struct {
 	LastSeen  time.Time `json:"last_seen"`
 }
 
-type IssuePage struct {
-	Issues     []Issue `json:"issues"`
-	NextCursor string  `json:"next_cursor,omitempty"`
-}
+type IssuePage = paging.Page[Issue]
 
 type trackerProject struct{ ID, Slug string }
 
@@ -92,22 +90,22 @@ func (s *Service) Latest(ctx context.Context, search string) ([]Issue, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, v := range page.Issues {
+	for _, v := range page.Items {
 		if v.Count < 1 || v.FirstSeen.IsZero() || v.LastSeen.IsZero() {
 			return nil, fmt.Errorf("%w: its issues have no count or times", ErrUnavailable)
 		}
 	}
-	return page.Issues, nil
+	return page.Items, nil
 }
 
 func (s *Service) list(ctx context.Context, query url.Values, cursor string, limit int) (IssuePage, error) {
-	page := IssuePage{Issues: []Issue{}}
-	if !validCursor(cursor) || limit < 1 || limit > 100 {
+	page := paging.New[Issue](nil)
+	if !validCursor(cursor) || limit < 1 || limit > paging.MaximumLimit {
 		return page, ErrInvalid
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	query.Set("limit", strconv.Itoa(limit))
+	query.Set("limit", strconv.Itoa(min(limit, 100))) // the tracker answers at most 100 a page
 	ours := map[trackerProject]bool{}
 	for _, slug := range s.Projects {
 		p, err := s.project(ctx, slug)
@@ -130,7 +128,7 @@ func (s *Service) list(ctx context.Context, query url.Values, cursor string, lim
 			return IssuePage{}, fmt.Errorf("%w: it answered with another project's issue", ErrUnavailable)
 		}
 		if token(v.ID) != "" {
-			page.Issues = append(page.Issues, s.issue(v))
+			page.Items = append(page.Items, s.issue(v))
 		}
 	}
 	page.NextCursor = nextCursor(header.Get("Link"))

@@ -865,7 +865,7 @@ function usageOf(url, { empty, rest }) {
     coverage: { edge: true, native: true, note: "" },
     totals,
     series,
-    resources,
+    items: resources,
     pagination: { limit: 200, offset: 0, total: resources.length, next_offset: null },
   }
 }
@@ -930,12 +930,12 @@ const large = {
 }
 
 /** One page of rows by offset or by cursor, whichever the caller used. */
-function paged(rows, url, field = "items") {
+function paged(rows, url) {
   const limit = Number(url.searchParams.get("limit") ?? 50)
   const offset = Number(url.searchParams.get("offset") ?? url.searchParams.get("cursor") ?? 0) || 0
   const next = offset + limit < rows.length ? offset + limit : null
   return {
-    [field]: rows.slice(offset, offset + limit),
+    items: rows.slice(offset, offset + limit),
     total: rows.length,
     next_cursor: next === null ? "" : String(next),
     pagination: {
@@ -1136,7 +1136,7 @@ function answer(path, url, scenario, wrote, workspace = "personal") {
       }
     case "flows":
       return {
-        flows: empty
+        items: empty
           ? []
           : [
               named("Flow", {
@@ -1157,7 +1157,7 @@ function answer(path, url, scenario, wrote, workspace = "personal") {
         dropped: 0,
       }
     case "mcp-clients":
-      return { clients: empty ? [] : agents }
+      return paged(empty ? [] : agents, url)
     case "announcements":
       return { banner: null, notices: [], unread: 0 }
     case "client-configuration":
@@ -1257,7 +1257,7 @@ function answer(path, url, scenario, wrote, workspace = "personal") {
           ? pick(closedTerminals, closedTerminals, (row) => row.target.machine_id)
           : pick(openTerminals, big?.terminals ?? manyTerminals, (row) => row.target.machine_id)
       ).filter((row) => !ownOnly || row.owner_account === me.id)
-      return paged(rows, url, "sessions")
+      return paged(rows, url)
     }
     case "config-sync/status": {
       const wanted = url.searchParams.get("state")
@@ -1271,12 +1271,10 @@ function answer(path, url, scenario, wrote, workspace = "personal") {
               : at
                 ? [...syncs, idleSync]
                 : syncs
-      const page = paged(
+      return paged(
         pick(rows, rows, (row) => row.machine_id),
         url,
-        "environments",
       )
-      return page
     }
     case "config-repositories":
       return paged(
@@ -1339,7 +1337,7 @@ function answer(path, url, scenario, wrote, workspace = "personal") {
         ),
       })
     case "team-inbox/requests":
-      return paged([], url, "requests")
+      return paged([], url)
     case "team-invitations":
       return { items: [] }
     case "usage":
@@ -1348,6 +1346,8 @@ function answer(path, url, scenario, wrote, workspace = "personal") {
       // pb-dev-session=waiting: two domains whose DNS is not right yet (check-narrow.mjs).
       if (scenario === "waiting")
         return {
+          total: 2,
+          pagination: { limit: 50, offset: 0, total: 2, next_offset: null },
           items: [
             ["waiting.example.test", { dns_health: "missing" }],
             [
@@ -1372,6 +1372,7 @@ function answer(path, url, scenario, wrote, workspace = "personal") {
           ),
         }
       return {
+        pagination: { total: empty ? 0 : 1, next_offset: null },
         items: empty
           ? []
           : [
@@ -1439,7 +1440,7 @@ function answer(path, url, scenario, wrote, workspace = "personal") {
       return team
     case "workspaces/acme/api-tokens": {
       const rows = empty || url.searchParams.get("state") === "ended" ? [] : apiTokens
-      return { api_tokens: rows, total: empty ? 0 : apiTokens.length, ended_total: 0, next_cursor: "" }
+      return { items: rows, total: empty ? 0 : apiTokens.length, ended_total: 0, next_cursor: "" }
     }
     case "teams/acme/members":
       return { items: members, next_cursor: "", total: members.length }
@@ -1542,7 +1543,7 @@ function answer(path, url, scenario, wrote, workspace = "personal") {
       return policyView(path.split("/")[1], state.policy[path.split("/")[1]])
     case "workspaces/acme/policy/versions":
     case "workspaces/personal/policy/versions":
-      return { versions: versionRows, total: versionRows.length, next_cursor: "" }
+      return { items: versionRows, total: versionRows.length, next_cursor: "" }
   }
   if ((m = path.match(/^teams\/(platform|design|full|old)(\/machines)?$/)))
     return m[2] ? { items: sharedInto(m[1]), next_cursor: "", total: sharedInto(m[1]).length } : otherTeam(m[1])
@@ -1589,8 +1590,7 @@ function answer(path, url, scenario, wrote, workspace = "personal") {
       (row) => (!kind || row.kind === kind) && (row.state === "deleted") === deleted,
     )
     return {
-      recordings: paged(rows, url).items,
-      total: rows.length,
+      ...paged(rows, url),
       team_id: m[1] === "personal" ? `personal:${me.id}` : m[1],
       viewer_key: { generation: 1, sealed: "c2VhbGVk" },
       chain: [],

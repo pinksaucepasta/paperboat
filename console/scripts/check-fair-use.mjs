@@ -91,8 +91,9 @@ const usage = () => ({
       { mode: "relay", hosting: "self_hosted", upload_bytes: 7 * GB, download_bytes: 0 },
     ],
   },
-  resources: [],
+  items: [],
   series: [],
+  total: 0,
   pagination: PAGE,
 })
 const api = createServer((request, response) => {
@@ -119,8 +120,8 @@ const api = createServer((request, response) => {
       by_state: { online: 0, offline: 0, pending: 0 },
       by_platform: { linux: 0, macos: 0, windows: 0, android: 0, app: 0 },
     },
-    "team-inbox/requests": { requests: [], pagination: PAGE },
-    "team-invitations": { items: [], pagination: PAGE },
+    "team-inbox/requests": { items: [], total: 0, pagination: PAGE },
+    "team-invitations": { items: [], total: 0, pagination: PAGE },
     announcements: { banner: null, notices: [], unread: 0 },
   }
   const data = answers[path]

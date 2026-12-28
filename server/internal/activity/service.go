@@ -6,9 +6,9 @@ package activity
 import (
 	"cmp"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"maps"
 	"slices"
 	"strconv"
@@ -88,8 +88,7 @@ type Event struct {
 	sequence  int64
 }
 type Page struct {
-	Items      []Event `json:"items"`
-	NextCursor string  `json:"next_cursor,omitempty"`
+	paging.Page[Event]
 	// RetentionDays is how long this workspace keeps its events on its plan.
 	RetentionDays int `json:"retention_days"`
 }
@@ -129,20 +128,17 @@ func (q Query) Validate() error {
 	}
 	return nil
 }
+func list(scope string) paging.List { return paging.List{Name: "activity", Owner: scope} }
 func cursor(scope string, sequence int64) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(scope + ":" + strconv.FormatInt(sequence, 10)))
+	return list(scope).Cursor(strconv.FormatInt(sequence, 10))
 }
 func parseCursor(scope, value string) (int64, error) {
 	if value == "" {
 		return 0, nil
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(value)
-	prefix := scope + ":"
-	if err != nil || !strings.HasPrefix(string(raw), prefix) {
-		return 0, ErrInvalid
-	}
-	n, err := strconv.ParseInt(strings.TrimPrefix(string(raw), prefix), 10, 64)
-	if err != nil || n <= 0 || cursor(scope, n) != value {
+	key, err := list(scope).Key(value)
+	n, numberErr := strconv.ParseInt(key, 10, 64)
+	if err != nil || numberErr != nil || n <= 0 || cursor(scope, n) != value {
 		return 0, ErrInvalid
 	}
 	return n, nil
@@ -407,7 +403,7 @@ func actorKind(actorType, tokenID string) string {
 }
 
 func (s *Service) List(ctx context.Context, account string, scope workspace.Scope, q Query) (Page, error) {
-	out := Page{Items: []Event{}}
+	out := Page{Page: paging.New[Event](nil)}
 	if err := q.Validate(); err != nil {
 		return out, err
 	}
@@ -422,7 +418,7 @@ func (s *Service) List(ctx context.Context, account string, scope workspace.Scop
 	}
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
-		out = Page{Items: []Event{}}
+		out = Page{Page: paging.New[Event](nil)}
 		retention, own, err := s.authorizeTx(ctx, tx, account, scope)
 		if err != nil {
 			return err

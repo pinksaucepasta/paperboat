@@ -74,7 +74,7 @@ function InviteDialog({ again, ...control }: { again?: Operator } & DialogContro
 
 function EndSessionsDialog({ operator: o, ...control }: { operator: Operator } & DialogControl) {
   const [session, setSession] = useState("all")
-  const sessions = useAllPages<Schemas["OperatorSession"]>(pathOf(o, "sessions"), "sessions")
+  const sessions = useAllPages<Schemas["OperatorSession"]>(pathOf(o, "sessions"))
   const time = useTimeFormat()
   return (
     <ActionDialog
@@ -213,7 +213,7 @@ export function Operators() {
       <CursorTable
         what="the operators"
         list={list}
-        rows={(d) => d.operators}
+        rows={(d) => d.items}
         rowKey={(o) => o.id}
         empty="No operators yet."
         actions={(o) => actionsFor(o, o.email === me?.email)}

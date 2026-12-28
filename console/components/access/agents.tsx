@@ -1,5 +1,8 @@
 "use client"
 
+import { ListPager } from "@/components/list-pager"
+import { listPageSize } from "@/lib/offset-page"
+import { usePageParam } from "@/lib/use-page-param"
 import { PlusIcon, RobotIcon, SlidersHorizontalIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
@@ -28,10 +31,11 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 /** Settings → AI agents: the agents connected to your account, what each may change, and how to connect another. */
 export function Agents() {
   const queryClient = useQueryClient()
-  const clients = useApiQuery(mcpClientsQuery)
+  const pages = usePageParam("")
+  const clients = useApiQuery(mcpClientsQuery(pages.page))
   const [connecting, setConnecting] = useState(false)
   const [editing, setEditing] = useState<McpClient>()
-  const agents = clients.data?.clients
+  const agents = clients.data?.items
   const connect = (
     <Button size="lg" onClick={() => setConnecting(true)}>
       <PlusIcon data-icon="inline-start" />
@@ -114,6 +118,9 @@ export function Agents() {
               },
             ]}
           />
+          {clients.data && (
+            <ListPager page={clients.data.page} size={listPageSize} total={clients.data.total} go={pages.go} />
+          )}
         </div>
       )}
       {connecting && (

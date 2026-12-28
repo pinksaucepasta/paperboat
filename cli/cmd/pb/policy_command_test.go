@@ -303,7 +303,7 @@ func TestPolicyExplainForbidden(t *testing.T) {
 
 func TestPolicyVersionsAndRestoreConfirmFlow(t *testing.T) {
 	fake, url := newPolicyFake(t)
-	fake.on("GET "+policyBase+"/versions?limit=50", 200, data(`{"total":1,"versions":[{"version":7,"digest":"sha256:ab","created_at":"2026-10-20T10:00:00Z","author":"user:ana@example.test","api_token":"ci","message":"tidy","gained":1,"lost":2,"kind":"saved"}]}`))
+	fake.on("GET "+policyBase+"/versions?limit=50", 200, data(`{"total":1,"items":[{"version":7,"digest":"sha256:ab","created_at":"2026-10-20T10:00:00Z","author":"user:ana@example.test","api_token":"ci","message":"tidy","gained":1,"lost":2,"kind":"saved"}]}`))
 	code, out, errOut := runPolicyCLI(t, url, "policy", "versions")
 	if code != 0 || !strings.Contains(out, "+1 -2") || !strings.Contains(out, "(token ci)") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
@@ -368,7 +368,7 @@ func TestPolicyVersionsPagesWithTheServersTotal(t *testing.T) {
 		if next != "" {
 			cursor = `,"next_cursor":"` + next + `"`
 		}
-		return data(`{"total":260,"versions":[` + strings.Join(items, ",") + `]` + cursor + `}`)
+		return data(`{"total":260,"items":[` + strings.Join(items, ",") + `]` + cursor + `}`)
 	}
 	fake.on("GET "+policyBase+"/versions?limit=50", 200, page(260, 210, "c1"))
 	code, out, errOut := runPolicyCLI(t, url, "policy", "versions")

@@ -18,7 +18,7 @@ export default function RegionsPage() {
   const router = useRouter()
   const admin = useCan("admin")
   const [adding, setAdding] = useState(false)
-  const regions = useAllPages<Region>("/v1/admin/regions", "items", 30_000)
+  const regions = useAllPages<Region>("/v1/admin/regions", 30_000)
   return (
     <Page title="Regions">
       <Panel

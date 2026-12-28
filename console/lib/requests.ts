@@ -36,7 +36,7 @@ export const waitingFilesQuery = (workspace: string, page: number) =>
         offset: offsetOf(page),
       })
       const data = await api<Data<"/v1/team-inbox/requests">>(`team-inbox/requests?${query}`, { signal })
-      return { rows: data.requests, total: data.pagination.total }
+      return { rows: data.items, total: data.pagination.total }
     },
     refetchInterval: 60_000,
   })

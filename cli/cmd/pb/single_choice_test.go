@@ -47,7 +47,7 @@ func emptyAccountServer(t *testing.T, data map[string]any) *api.Client {
 		}
 		if rows, list := value.([]any); list {
 			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-			value = map[string]any{"items": rows, "sessions": rows, "requests": rows, "total": len(rows), "pagination": map[string]any{"limit": limit, "offset": 0, "total": len(rows), "next_offset": nil}}
+			value = map[string]any{"items": rows, "total": len(rows), "pagination": map[string]any{"limit": limit, "offset": 0, "total": len(rows), "next_offset": nil}}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": value})

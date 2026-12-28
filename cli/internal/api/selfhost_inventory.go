@@ -44,7 +44,7 @@ type SelfhostCounts struct {
 }
 
 type SelfhostInstallationPage struct {
-	Installations []SelfhostInstallation `json:"installations"`
+	Installations []SelfhostInstallation `json:"items"`
 	Pagination    Pagination             `json:"pagination"`
 	Counts        SelfhostCounts         `json:"counts"`
 }
@@ -60,7 +60,7 @@ func (c *Client) SelfhostInstallationsPage(ctx context.Context, limit, offset in
 	query.Set("limit", strconv.Itoa(limit))
 	query.Set("offset", strconv.Itoa(offset))
 	var wire struct {
-		Installations *[]SelfhostInstallation `json:"installations"`
+		Installations *[]SelfhostInstallation `json:"items"`
 		Pagination    *struct {
 			Limit      *int            `json:"limit"`
 			Offset     *int            `json:"offset"`

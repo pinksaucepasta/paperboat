@@ -1,7 +1,9 @@
 package selfhost
 
 import (
+	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -53,7 +55,7 @@ func TestATeamsServersAskForItsSSOSignIn(t *testing.T) {
 	type action func(actor string) error
 	reads := map[string]action{
 		"regions":       func(a string) error { _, err := f.service.ListRegions(ctx, a, scope); return err },
-		"servers":       func(a string) error { _, err := f.service.ListServers(ctx, a, scope, false); return err },
+		"servers":       func(a string) error { _, err := allServers(f.service, ctx, a, scope, false); return err },
 		"server":        func(a string) error { _, err := f.service.GetServer(ctx, a, scope, server, false); return err },
 		"installations": func(a string) error { _, err := f.service.ListScoped(ctx, a, scope, false); return err },
 		"inventory": func(a string) error {
@@ -159,4 +161,10 @@ func TestATeamsServersAskForItsSSOSignIn(t *testing.T) {
 	if err := f.service.RemoveServer(ctx, admin, scope, server, false); err != nil {
 		t.Errorf("a suspended team takes its server out: %v", err)
 	}
+}
+
+// allServers is the scope's first page at the largest size, more than any test makes.
+func allServers(s *Service, ctx context.Context, actor string, scope Scope, operator bool) ([]Server, error) {
+	page, err := s.ListServers(ctx, actor, scope, operator, paging.MaximumLimit, 0)
+	return page.Items, err
 }

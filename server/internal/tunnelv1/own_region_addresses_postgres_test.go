@@ -141,8 +141,8 @@ func TestOwnRegionAddressesOnPostgres(t *testing.T) {
 	// workspace uses Paperboat's edges, so that they are there when it changes.
 	records := func(what string) {
 		t.Helper()
-		domains, err := workspacedomain.New(p.database, workspacedomain.Config{ChallengeZone: "challenges.example.test", RoutingBase: "example.test"}).
-			List(workspace.WithContext(t.Context(), workspace.Scope{ID: p.team, TeamID: p.team}), p.a)
+		domains, _, err := workspacedomain.New(p.database, workspacedomain.Config{ChallengeZone: "challenges.example.test", RoutingBase: "example.test"}).
+			List(workspace.WithContext(t.Context(), workspace.Scope{ID: p.team, TeamID: p.team}), p.a, 200, 0)
 		if err != nil || len(domains) != 2 {
 			t.Fatalf("%s: domains = %+v, %v", what, domains, err)
 		}

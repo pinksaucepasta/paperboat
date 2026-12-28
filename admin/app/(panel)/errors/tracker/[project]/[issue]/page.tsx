@@ -31,7 +31,7 @@ export default function TrackerIssuePage() {
     ["errors", "of", reference],
     reference ? `/v1/admin/support?q=${encodeURIComponent(reference)}` : null,
   )
-  const shown = lookup.data?.references[0]
+  const shown = lookup.data?.items[0]
   const missing = query.error?.status === 404
   return (
     <Page

@@ -176,7 +176,7 @@ export function selfhost(method, path, body, mail = true, me = "") {
     },
     "server-version": { version: "26.12.4", commit: "a".repeat(40) },
     "selfhost/regions": [{ id: "eu", name: "Europe", node_prefix: "eu", machines: 1 }],
-    "selfhost/servers": [server, added],
+    "selfhost/servers": { items: [server, added], total: 2, pagination: { total: 2, next_offset: null } },
   }
   if (method === "GET") return gets[path]
   if (!mail && path === "teams/acme/invitations") return invited(body.email)

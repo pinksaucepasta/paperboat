@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
@@ -195,14 +195,10 @@ func apiTokenList(tokens *apitokens.Service) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limit := 0
-		if v := r.URL.Query().Get("limit"); v != "" {
-			n, err := strconv.Atoi(v)
-			if err != nil {
-				writeAPITokenError(w, r, tokens, apitokens.ErrInvalidPage)
-				return
-			}
-			limit = n
+		limit, limitErr := paging.Limit(r.URL.Query())
+		if limitErr != nil {
+			writeAPITokenError(w, r, tokens, apitokens.ErrInvalidPage)
+			return
 		}
 		q := strings.TrimSpace(r.URL.Query().Get("q"))
 		if len(q) > 160 || !utf8.ValidString(q) || strings.ContainsRune(q, 0) {
@@ -219,11 +215,11 @@ func apiTokenList(tokens *apitokens.Service) http.HandlerFunc {
 		for _, t := range page.Items {
 			out = append(out, apiTokenView(t))
 		}
-		data := map[string]any{"api_tokens": out, "total": page.Total, "active_total": page.Active, "ended_total": page.Ended}
-		if page.NextCursor != "" {
-			data["next_cursor"] = page.NextCursor
-		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: data})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: struct {
+			paging.Page[apiTokenJSON]
+			ActiveTotal int `json:"active_total"`
+			EndedTotal  int `json:"ended_total"`
+		}{paging.Page[apiTokenJSON]{Items: out, Total: &page.Total, NextCursor: page.NextCursor}, page.Active, page.Ended}})
 	}
 }
 

@@ -383,9 +383,16 @@ export async function startNetworkStub() {
       if (path.startsWith("selfhost/pools/"))
         return ok(response, { mode: path.endsWith("tunnel") ? "managed-only" : "mixed", installation_ids: [] })
       if (path === "selfhost/regions") return ok(response, regions())
-      if (path === "selfhost/servers") return ok(response, state.noRegions ? [] : state.servers)
+      if (path === "selfhost/servers") {
+        const servers = state.noRegions ? [] : state.servers
+        return ok(response, {
+          items: servers,
+          total: servers.length,
+          pagination: { limit: 50, offset: 0, total: servers.length, next_offset: null },
+        })
+      }
       if (path === "selfhost/installations")
-        return ok(response, { installations: [], pagination: page(), counts: { ready: 0, enrolled: 0, pending: 0 } }) // no pool of your own
+        return ok(response, { items: [], total: 0, pagination: page(), counts: { ready: 0, enrolled: 0, pending: 0 } }) // no pool of your own
       if (path === "domains")
         return ok(response, {
           items: [
@@ -399,7 +406,8 @@ export async function startNetworkStub() {
             }),
             ...(state.own ? [ownDomain()] : []),
           ],
-          pagination: page(1),
+          total: state.own ? 2 : 1,
+          pagination: page(state.own ? 2 : 1),
         })
       // victus stands for a name with a DNS record of its own, which leads elsewhere.
       if (path.startsWith("private-names/"))

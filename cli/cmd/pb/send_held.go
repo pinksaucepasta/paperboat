@@ -201,15 +201,13 @@ func waitingWords(r api.TeamInboxRequest, thisMachine string) string {
 // waitingSends are the caller's sends that a machine or storage keeps until the destination takes them.
 func waitingSends(ctx context.Context, client *api.Client, account string) ([]api.TeamInboxRequest, error) {
 	var out []api.TeamInboxRequest
-	for _, state := range []string{"pending", "approved", "consumed"} {
-		page, _, err := client.TeamInboxRequestsPage(ctx, url.Values{"state": {state}, "owner": {account}}, 500)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range page {
-			if r.Stored && r.SenderAccount == account && r.ExpiresAt.After(time.Now()) {
-				out = append(out, r)
-			}
+	requests, _, err := client.TeamInboxRequestsPage(ctx, url.Values{"state": {"transfer"}, "owner": {account}}, 0)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range requests {
+		if r.Stored && r.SenderAccount == account && r.ExpiresAt.After(time.Now()) {
+			out = append(out, r)
 		}
 	}
 	phones, err := client.PhoneSends(ctx)

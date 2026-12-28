@@ -256,11 +256,11 @@ func mapInsertError(err error) error {
 	return err
 }
 
-// List returns the workspace's live recipes, by name. A recipe names machines, tags and access, so a team member who may
-// not read the policy gets only those they created.
-// shortcut: no paging; a workspace keeps few recipes. Add a cursor if lists pass a few hundred.
-func (s *Service) List(ctx context.Context, actor string, ws workspace.Scope) ([]Recipe, error) {
+// List returns a page of the workspace's live recipes, by name, and how many there are. A recipe names machines, tags
+// and access, so a team member who may not read the policy gets only those they created.
+func (s *Service) List(ctx context.Context, actor string, ws workspace.Scope, limit, offset int) ([]Recipe, int, error) {
 	var out []Recipe
+	var total int
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := workspace.ValidateTx(ctx, tx, actor, ws); err != nil {
 			return err
@@ -269,9 +269,14 @@ func (s *Service) List(ctx context.Context, actor string, ws workspace.Scope) ([
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+recipeColumns+` FROM recipes r JOIN users u ON u.id=r.account_id
+		const live = ` FROM recipes r JOIN users u ON u.id=r.account_id
 		 WHERE r.revoked_at IS NULL AND coalesce(r.team_id,'')=$1 AND (r.account_id=$2 OR r.team_id IS NOT NULL AND $4)
-		 AND ($3='' OR position(lower($3) in lower(r.name))>0) ORDER BY r.name LIMIT 500`, ws.TeamID, actor, workspace.InventoryFiltersFromContext(ctx).Q, all)
+		 AND ($3='' OR position(lower($3) in lower(r.name))>0)`
+		args := []any{ws.TeamID, actor, workspace.InventoryFiltersFromContext(ctx).Q, all}
+		if err := tx.QueryRow(ctx, `SELECT count(*)`+live, args...).Scan(&total); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT `+recipeColumns+live+` ORDER BY r.name LIMIT $5 OFFSET $6`, append(args, limit, offset)...)
 		if err != nil {
 			return err
 		}
@@ -279,9 +284,9 @@ func (s *Service) List(ctx context.Context, actor string, ws workspace.Scope) ([
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list recipes: %w", err)
+		return nil, 0, fmt.Errorf("list recipes: %w", err)
 	}
-	return out, nil
+	return out, total, nil
 }
 
 // Get returns a live recipe of ws by name with its machines.

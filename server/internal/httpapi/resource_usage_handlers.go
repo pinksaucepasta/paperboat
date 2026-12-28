@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/http"
 	"strconv"
@@ -45,11 +46,11 @@ func resourceUsageGet(service *resourceusage.Service) http.HandlerFunc {
 			n, err := strconv.Atoi(values.Get(key))
 			return n, err == nil && n >= min && n <= max
 		}
-		limit, lok := number("limit", 50, 1, resourceusage.MaxResources)
-		offset, ook := number("offset", 0, 0, 2147483647)
+		limit, limitErr := paging.Limit(values)
+		offset, offsetErr := paging.Offset(values)
 		pathLimit, plok := number("path_limit", resourceusage.MaxPaths, 1, resourceusage.MaxPaths)
 		pathOffset, pook := number("path_offset", 0, 0, 2147483647)
-		if !lok || !ook || !plok || !pook {
+		if limitErr != nil || offsetErr != nil || !plok || !pook {
 			writeError(w, r, 400, "invalid_usage_query", "Choose valid usage page limits and offsets.")
 			return
 		}

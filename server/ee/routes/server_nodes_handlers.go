@@ -16,11 +16,11 @@ func registerServerNodes(mux *http.ServeMux, opts httpapi.Options, enroller *ser
 		return
 	}
 	mux.Handle("GET /v1/admin/server-nodes", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		limit, ok := operatorPageLimit(w, r, 100)
+		limit, ok := operatorPageLimit(w, r)
 		if !ok {
 			return
 		}
-		page, err := servernodes.List(r.Context(), servernodes.ReplicaRead(r, enroller.DB), r.URL.Query().Get("after"), limit)
+		page, err := servernodes.List(r.Context(), servernodes.ReplicaRead(r, enroller.DB), r.URL.Query().Get("cursor"), limit)
 		if errors.Is(err, servernodes.ErrInvalidPage) {
 			writeError(w, r, 400, "invalid_request", "Use a bounded positive limit and a node id cursor.")
 			return

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"slices"
 	"strconv"
 	"strings"
@@ -182,8 +183,8 @@ func guardrailTx(ctx context.Context, tx *db.Tx, sc policyScope) (string, error)
 	return "", nil
 }
 
-func (s *Service) PolicyVersions(ctx context.Context, account, ws string, limit int, cursor string) (Page[PolicyVersion], error) {
-	out := Page[PolicyVersion]{Items: []PolicyVersion{}}
+func (s *Service) PolicyVersions(ctx context.Context, account, ws string, limit int, cursor string) (paging.Page[PolicyVersion], error) {
+	out := paging.New[PolicyVersion](nil)
 	limit, err := pageLimit(limit)
 	if err != nil {
 		return out, err
@@ -200,7 +201,7 @@ func (s *Service) PolicyVersions(ctx context.Context, account, ws string, limit 
 	}
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
-		out = Page[PolicyVersion]{Items: []PolicyVersion{}}
+		out = paging.New[PolicyVersion](nil)
 		sc, err := scopeTx(ctx, tx, account, ws)
 		if err != nil {
 			return err
@@ -237,7 +238,7 @@ FROM workspace_policy_versions WHERE policy_id=$1 AND ($2::bigint = 0 OR version
 		return rows.Err()
 	})
 	if err != nil {
-		return Page[PolicyVersion]{Items: []PolicyVersion{}}, err
+		return paging.New[PolicyVersion](nil), err
 	}
 	if len(out.Items) > limit {
 		out.Items = out.Items[:limit]

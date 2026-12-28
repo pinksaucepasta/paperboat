@@ -18,14 +18,14 @@ export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
   const list = useCursorList<Data<"/v1/admin/accounts/{account_id}/servers">>(
     `/v1/admin/${scope === "team" ? "teams" : "accounts"}/${encodeURIComponent(id)}/servers`,
     { sort: "newest" },
-    { cursor: "cursor", refetchMs: 30_000 },
+    { refetchMs: 30_000 },
   )
   return (
     <CursorTable
       what="their nodes"
       list={list}
       rows={(d) =>
-        [...Map.groupBy(d.installations, (i) => i.endpoint_host || i.installation_id).values()].map(([first]) => first)
+        [...Map.groupBy(d.items, (i) => i.endpoint_host || i.installation_id).values()].map(([first]) => first)
       }
       rowKey={(i) => i.installation_id}
       empty="They run no nodes of their own."

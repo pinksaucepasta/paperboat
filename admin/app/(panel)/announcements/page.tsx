@@ -94,8 +94,8 @@ export default function AnnouncementsPage() {
   const [place, setPlace] = useUrlParam("where")
   const [state, setState] = useUrlParam("state")
   const [adding, setAdding] = useState(false)
-  const shown = useAllPages<Announcement>("/v1/admin/announcements", "announcements", 60_000)
-  const mails = useAllPages<Mail>("/v1/admin/notices", "notices", 60_000)
+  const shown = useAllPages<Announcement>("/v1/admin/announcements", 60_000)
+  const mails = useAllPages<Mail>("/v1/admin/notices", 60_000)
   const failed = [shown, mails].find((q) => q.isError && !q.data)
   const rows =
     shown.data && mails.data

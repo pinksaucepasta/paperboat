@@ -76,7 +76,7 @@ export default function TeamsPage() {
         <CursorTable
           what="the teams"
           list={list}
-          rows={(d) => d.teams}
+          rows={(d) => d.items}
           rowKey={(t) => t.id}
           empty={q || state ? "No teams match." : "No teams yet."}
           columns={[

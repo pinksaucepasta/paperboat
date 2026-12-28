@@ -37,7 +37,7 @@ func (f *enrollFixture) globalRegion() string {
 // globalNode finds the node called id among the nodes for everyone.
 func (f *enrollFixture) globalNode(operator, id string) (Server, bool) {
 	f.t.Helper()
-	list, err := f.service.ListServers(f.t.Context(), operator, Scope{}, true)
+	list, err := allServers(f.service, f.t.Context(), operator, Scope{}, true)
 	if err != nil {
 		f.t.Fatal(err)
 	}

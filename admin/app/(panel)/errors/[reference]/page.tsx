@@ -222,7 +222,7 @@ function Related({ reference }: { reference: string }) {
   )
   if (query.isError && !query.data)
     return <ErrorBlock what="the related errors" error={query.error} retry={() => query.refetch()} />
-  const references: Schemas["OperatorSupportReference"][] | undefined = query.data?.references
+  const references: Schemas["OperatorSupportReference"][] | undefined = query.data?.items
   return (
     <Panel
       title="Related errors"
@@ -236,8 +236,8 @@ function Related({ reference }: { reference: string }) {
         columns={errorColumns()}
         actions={errorActions}
       />
-      {query.data && query.data.total > query.data.references.length && (
-        <p className="text-sm text-muted-foreground">{query.data.total - query.data.references.length} more</p>
+      {query.data && query.data.total > query.data.items.length && (
+        <p className="text-sm text-muted-foreground">{query.data.total - query.data.items.length} more</p>
       )}
     </Panel>
   )
