@@ -173,8 +173,11 @@ try {
   await dialog.getByLabel("Port", { exact: true }).fill("8000")
   await dialog.getByLabel("Name", { exact: true }).fill("coolify")
   await shows("coolify.nas.homelab.boats.example.test").click()
-  log(await seen(page.getByRole("menuitemradio", { name: /Under nas/ })), "said in words")
-  log((await page.getByRole("menuitemradio").count()) === 2, "with the short name and the one under the device")
+  log(
+    await seen(page.getByRole("menuitemradio", { name: /Under nas/ })),
+    "the address under the device is said in words",
+  )
+  log((await page.getByRole("menuitemradio").count()) === 2, "beside the short name, and no other")
   await page.getByRole("menuitemradio", { name: /^coolify\.boats/ }).click()
   await runsOn("nas").click()
   await page.getByRole("option", { name: /raspberrypi/ }).click()
