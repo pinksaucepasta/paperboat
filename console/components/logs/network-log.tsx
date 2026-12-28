@@ -63,7 +63,7 @@ export function NetworkLog({
         columns={[
           {
             header: "Time",
-            className: "w-32 md:w-28",
+            className: "w-32",
             cellClassName: "whitespace-nowrap text-muted-foreground tabular-nums",
             bar: "w-24",
             info,
@@ -76,7 +76,7 @@ export function NetworkLog({
           {
             header: "Source",
             // Narrow until there is room for both: a destination is the longer of the two (name and port).
-            className: "md:w-36 xl:w-auto",
+            className: "md:w-28 xl:w-auto",
             cellClassName: "text-foreground",
             bar: "w-32",
             cell: (flow) => (
@@ -98,14 +98,14 @@ export function NetworkLog({
           },
           {
             header: "Protocol",
-            className: "hidden w-28 md:table-cell",
+            className: "hidden w-[6.5rem] md:table-cell",
             cellClassName: "text-foreground",
             bar: "w-20",
             cell: (flow) => protocolText(flow.protocol),
           },
           {
             header: "Result",
-            className: "w-[32%] md:w-32",
+            className: "w-[32%] md:w-36",
             cellClassName: "text-foreground",
             bar: "w-16",
             cell: (flow) => <Result flow={flow} />,
