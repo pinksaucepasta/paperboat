@@ -110,7 +110,7 @@ export function StartSync({
       : undefined
   return (
     <div className="flex w-full flex-col gap-3 text-left">
-      <div className="border-t border-divider">
+      <div className={syncing ? undefined : "border-t border-divider"}>
         <SettingRow label="Repository" htmlFor="sync-repository">
           <NativeSelect
             id="sync-repository"

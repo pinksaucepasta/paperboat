@@ -89,7 +89,7 @@ export function SyncActions({ environment, machine }: { environment: ConfigEnvir
         </SettingRow>
       )}
       {machine && mine && changing && (
-        <div className="border-b border-divider py-4">
+        <div className="border-b border-divider pb-4">
           <StartSync machine={machine} environment={environment} onDone={() => setChanging(false)} />
         </div>
       )}
