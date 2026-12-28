@@ -335,7 +335,7 @@ or self-hosted-only, with no mixed mode or managed fallback. A workspace is serv
 from a pair of regions (primary and backup), both Paperboat's or both your own; a
 region is one or more servers, and a machine holds a connection to every ready
 server of both regions. A workspace can select up to 32 self-hosted tunnel
-installations. Relay pools remain Personal-scoped and support mixed or self-hosted-only modes.
+installations. Relay pools remain Personal-scoped and support mixed, self-hosted-only, or managed-only modes.
 
 Self-hosted browser and runtime publications require customer-owned domains. Set
 their DNS records to exactly the verified public ingress addresses Paperboat

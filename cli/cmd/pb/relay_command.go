@@ -129,6 +129,9 @@ func relayListResults(inventory localapi.RelayInventory, selfhost []api.Selfhost
 		if poolMode == "self-hosted-only" && (!isSelfhost || installation.ScopeKind == "global" || !installation.Selected) {
 			continue
 		}
+		if poolMode == "managed-only" && isSelfhost && installation.ScopeKind != "global" {
+			continue
+		}
 		// Ready when the control plane saw it lately or this machine's own probe reached it lately: an idle machine's
 		// signed inventory is minutes old, and judging only that showed every reachable relay as unavailable (G-32).
 		observed := candidate.ObservedAt <= nowUnix && nowUnix-candidate.ObservedAt <= 15
@@ -160,7 +163,7 @@ func relayListResults(inventory localapi.RelayInventory, selfhost []api.Selfhost
 		results[i].LatencyMillis = localRTT(candidate, probed, results[i].LatencyMillis)
 	}
 	for _, installation := range selfhost {
-		if installation.Selected && installation.ScopeKind != "global" && !seen[installation.NodeID] {
+		if poolMode != "managed-only" && installation.Selected && installation.ScopeKind != "global" && !seen[installation.NodeID] {
 			results = append(results, relayListResult{RelayID: installation.NodeID, Name: installation.Name, Region: installation.Region, Source: "self-hosted", Status: "unavailable", UnavailableReason: "not_listed"})
 		}
 	}

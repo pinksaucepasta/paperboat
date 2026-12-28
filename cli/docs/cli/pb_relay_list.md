@@ -5,10 +5,10 @@ List Paperboat relay regions and self-hosted relays
 ### Synopsis
 
 List the relays this computer can use: Paperboat's relay regions from the signed network
-authority and the self-hosted relays your account has selected. Paperboat's relays are shown
-once per region; your own relays are listed by name. In mixed pool mode both appear. In
-self-hosted-only mode only the selected self-hosted relays appear, including unavailable
-ones, and Paperboat's regions are never used instead.
+authority and your own relays. Paperboat's relays are shown once per region; your own
+relays are listed by name. In mixed mode both appear. In self-hosted-only mode only your
+own relays appear, including unavailable ones, and Paperboat's regions are never used
+instead. In managed-only mode only Paperboat's relay regions appear.
 
 STATUS is reported_ready when the control plane lists a relay of the region ready and either
 its signed observation is under 15 seconds old or this machine reached it within the last

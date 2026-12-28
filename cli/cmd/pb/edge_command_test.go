@@ -179,6 +179,10 @@ func TestRelayListResultsUseNativeAuthorityAndSelectedPool(t *testing.T) {
 	if len(strict) != 2 || strict[0].RelayID != "node_1" || strict[1].RelayID != "node_2" {
 		t.Fatalf("strict relays = %+v", strict)
 	}
+	managedOnly := relayListResults(inventory, selected, names, "managed-only", now)
+	if len(managedOnly) != 1 || managedOnly[0].Name != "Falkenstein" || managedOnly[0].Source != "paperboat" {
+		t.Fatalf("managed-only relays = %+v", managedOnly)
+	}
 	stale := relayListResults(inventory, selected, names, "mixed", now.Add(20*time.Second))
 	if stale[0].Status != "unavailable" || stale[1].Status != "unavailable" {
 		t.Fatalf("stale relays = %+v", stale)

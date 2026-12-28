@@ -188,7 +188,7 @@ func (c *Client) selfhostInventory(ctx context.Context, capability string, filte
 	if err := ctx.Err(); err != nil {
 		return nil, SelfhostPool{}, err
 	}
-	validMode := capability == "relay" && (pool.Mode == "mixed" || pool.Mode == "self-hosted-only") || capability == "tunnel" && (pool.Mode == "managed-only" || pool.Mode == "self-hosted-only")
+	validMode := pool.Mode == "managed-only" || pool.Mode == "self-hosted-only" || capability == "relay" && pool.Mode == "mixed"
 	if len(pool.InstallationIDs) > 32 || !validMode || pool.Mode == "managed-only" && len(pool.InstallationIDs) != 0 || capability == "tunnel" && pool.Mode == "self-hosted-only" && len(pool.InstallationIDs) == 0 { // the last own relay may be gone
 		return nil, SelfhostPool{}, invalidSelfhostInventory("paperboat-server returned invalid self-hosted pool")
 	}
