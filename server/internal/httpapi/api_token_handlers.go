@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -27,6 +28,15 @@ import (
 // carries a principal acting as the token's creator, pinned to the token's workspace: no
 // selector selects it, another selector is 403 workspace_unavailable. Other credentials pass
 // through to the route's own authentication.
+// refusalKey holds, for a request made with an API token, the code it was refused with.
+type refusalKey struct{}
+
+func noteRefusal(r *http.Request, code string) {
+	if refused, ok := r.Context().Value(refusalKey{}).(*string); ok {
+		*refused = code
+	}
+}
+
 // Failed authentications are limited per client network (F21-14): a network out of attempts is
 // refused before the database is asked.
 func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next http.Handler) http.Handler {
@@ -55,6 +65,18 @@ func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next h
 			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Couldn’t check your API token right now. Try again in a moment.", err)
 			return
 		}
+		var refused string
+		r = r.WithContext(context.WithValue(r.Context(), refusalKey{}, &refused))
+		defer func() {
+			if refused == "" {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+			defer cancel()
+			if err := tokens.Refused(ctx, token, refused); err != nil {
+				slog.WarnContext(ctx, "a refused API token was not recorded", "error", err)
+			}
+		}()
 		ctx := r.Context()
 		if selection, ok := ctx.Value(workspaceQueryKey{}).(workspaceQuerySelection); ok && selection.present && selection.err == nil && selection.scope != token.Workspace {
 			writeWorkspaceError(w, r, workspace.ErrForbidden)
@@ -398,6 +420,7 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 		}
 		covered, ok := sees(kind, id)
 		if ok && !covered {
+			noteRefusal(r, "outside_token_scope") // answered as missing, yet refused
 			r.SetPathValue(name, missingID(id))
 		}
 		return ok

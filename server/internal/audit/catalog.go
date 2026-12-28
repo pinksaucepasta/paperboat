@@ -51,6 +51,7 @@ func init() {
 			"device_sign_in.denied":        "denied a machine sign-in",
 			"api_token.created":            "created an API token",
 			"api_token.revoked":            "revoked an API token",
+			"api_token.refused":            "was refused with the API token",
 			"user.encryption_keys_created": "set up end-to-end encryption keys",
 			"github.connected":             "connected GitHub",
 			"github.disconnected":          "disconnected GitHub",

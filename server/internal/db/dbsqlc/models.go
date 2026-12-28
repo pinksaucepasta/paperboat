@@ -190,6 +190,13 @@ type ApiTokenCreateRequest struct {
 	CreatedAt        time.Time
 }
 
+type ApiTokenRefusal struct {
+	TokenID string
+	Reason  string
+	SaidAt  time.Time
+	Waiting int64
+}
+
 type ApiTokenScopeRule struct {
 	TokenID    string
 	Entry      int32
