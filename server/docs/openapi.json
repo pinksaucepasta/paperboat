@@ -1576,11 +1576,11 @@
               "mixed",
               "self-hosted-only"
             ],
-            "description": "Allowed values depend on capability: relay accepts mixed, self-hosted-only, or managed-only; tunnel accepts managed-only or self-hosted-only. On GET, relay lists all usable own relays (up to 32) in installation_ids; tunnel lists its pool's servers."
+            "description": "Allowed values depend on capability: relay accepts mixed, self-hosted-only, or managed-only; tunnel accepts managed-only or self-hosted-only. On GET, relay lists all usable own relays (up to 256) in installation_ids; tunnel lists its pool's servers."
           },
           "installation_ids": {
             "type": "array",
-            "maxItems": 32,
+            "maxItems": 256,
             "items": {
               "type": "string"
             }
@@ -27357,7 +27357,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "The tunnel capability supports account- or team-scoped policies; the relay capability remains account-scoped and lists every usable own relay in installation_ids (up to 32). Team tunnel policies govern that team's browser publications. Selected-only mode fails visibly without managed fallback."
+        "description": "The tunnel capability supports account- or team-scoped policies; the relay capability remains account-scoped and lists every usable own relay in installation_ids (up to 256). Team tunnel policies govern that team's browser publications. Selected-only mode fails visibly without managed fallback."
       },
       "put": {
         "operationId": "put_v1_selfhost_pools_capability",
@@ -27427,11 +27427,11 @@
                       "mixed",
                       "self-hosted-only"
                     ],
-                    "description": "Allowed values depend on capability: relay accepts mixed, self-hosted-only, or managed-only and refuses installation_ids (empty or absent only; self-hosted-only requires at least one usable own relay); tunnel accepts managed-only (empty or absent installation_ids) or self-hosted-only (1 to 32 installation IDs)."
+                    "description": "Allowed values depend on capability: relay accepts mixed, self-hosted-only, or managed-only and refuses installation_ids (empty or absent only; self-hosted-only requires at least one usable own relay); tunnel accepts managed-only (empty or absent installation_ids) or self-hosted-only (1 to 256 installation IDs)."
                   },
                   "installation_ids": {
                     "type": "array",
-                    "maxItems": 32,
+                    "maxItems": 256,
                     "items": {
                       "type": "string"
                     }
@@ -30304,7 +30304,7 @@
       },
       "put": {
         "summary": "Choose a workspace's primary and backup region",
-        "description": "Pass kind managed (Paperboat's regions) or self_hosted (regions of your own servers). Omitting primary_region and fallback_region is automatic: the server keeps the closest two regions of that kind, nearest first (for self_hosted, every own server joins the pool). Naming primary_region (and optionally fallback_region) chooses by hand (for self_hosted, only own servers of those regions are in the pool). fallback_region without primary_region is refused. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again. Switching between Paperboat's regions and your own servers is refused with 409 tunnels_running (details.count, and details.items: the first 50 running things as {id, name, temporary}) while the workspace has running tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.",
+        "description": "Pass kind managed (Paperboat's regions) or self_hosted (regions of your own servers). Omitting primary_region and fallback_region is automatic: the server keeps the closest two regions of that kind, nearest first. Naming primary_region (and optionally fallback_region) chooses by hand. For self_hosted, every own tunnel server stays in the pool even when regions are picked by hand; servers outside the chosen pair keep their region's TCP and UDP ports reachable by forwarding. fallback_region without primary_region is refused. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again. Switching between Paperboat's regions and your own servers is refused with 409 tunnels_running (details.count, and details.items: the first 50 running things as {id, name, temporary}) while the workspace has running tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.",
         "security": [
           {
             "bearerAccess": []
