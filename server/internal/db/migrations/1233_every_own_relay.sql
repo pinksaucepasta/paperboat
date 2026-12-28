@@ -85,7 +85,5 @@ END
 $$;
 -- +goose StatementEnd
 
-UPDATE paperboat.selfhost_pool_policies SET installation_ids='{}' WHERE capability='relay';
-
 -- +goose Down
 SELECT 1;

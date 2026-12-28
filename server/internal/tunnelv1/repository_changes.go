@@ -280,10 +280,6 @@ func translate(err error) error {
 	pgErr, ok := leaf.(*pgconn.PgError)
 	if ok && pgErr != nil {
 		switch pgErr.Code {
-		case "23514":
-			if pgErr.ConstraintName == "tunnel_region_domain" { // migration 1238
-				return ownDomainError{pgErr.Message}
-			}
 		case "23505":
 			// Exact names: a substring would misclassify any future constraint that merely contains one of them.
 			switch pgErr.ConstraintName {
@@ -306,6 +302,9 @@ func translate(err error) error {
 			}
 			return fmt.Errorf("%w: %s", ErrConflict, pgErr.ConstraintName)
 		case "23503", "23514", "23502":
+			if pgErr.ConstraintName == "tunnel_region_domain" { // migration 1238
+				return ownDomainError{pgErr.Message}
+			}
 			return fmt.Errorf("%w: %s", ErrInvalidInput, pgErr.ConstraintName)
 		}
 	}
