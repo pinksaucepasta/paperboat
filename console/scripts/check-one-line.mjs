@@ -758,8 +758,12 @@ async function accountMenu(context, page, view) {
       .getByRole("button", { name: /sidebar/i })
       .first()
       .click()
-  const group = page.getByRole("radiogroup", { name: "Theme" })
-  const choice = (label) => group.getByRole("menuitemradio", { name: new RegExp(label) })
+  const group = page.locator('[data-slot="dropdown-menu-radio-group"]')
+  const choice = (label) => group.locator('[data-slot="dropdown-menu-radio-item"]', { hasText: label })
+  const checked = (label) =>
+    choice(label).evaluate(
+      (element) => element.getAttribute("aria-checked") === "true" || element.hasAttribute("data-checked"),
+    )
   const open = async () => {
     await page.locator('[data-slot="sidebar-footer"] button').filter({ visible: true }).click()
     await group.waitFor()
@@ -810,14 +814,14 @@ async function accountMenu(context, page, view) {
   await page.waitForFunction(() => document.documentElement.classList.contains("light"))
   pass(
     `${view}: picking Light themes the page and keeps the menu open`,
-    (await choice("Light").getAttribute("aria-checked")) === "true" && (await group.isVisible()),
+    (await checked("Light")) && (await group.isVisible()),
   )
   await shot(page, `account-theme-light-${view}`)
   await choice("Dark").click()
   await page.waitForFunction(() => document.documentElement.classList.contains("dark"))
   pass(
     `${view}: picking Dark themes the page and keeps the menu open`,
-    (await choice("Dark").getAttribute("aria-checked")) === "true" && (await group.isVisible()),
+    (await checked("Dark")) && (await group.isVisible()),
   )
   await shot(page, `account-theme-dark-${view}`)
 
