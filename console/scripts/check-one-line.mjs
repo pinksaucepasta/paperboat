@@ -486,7 +486,7 @@ async function logs(context, page, view) {
     [
       ana,
       "policy.updated",
-      "access",
+      "team",
       "changed the access policy of",
       named("team", "Platform"),
       {
@@ -518,7 +518,7 @@ async function logs(context, page, view) {
     [
       ana,
       "api_token.refused",
-      "tokens",
+      "account",
       "was refused with the API token",
       named("api_token", "deploy"),
       {
@@ -528,8 +528,8 @@ async function logs(context, page, view) {
     ],
     [ana, "user.sign_in_failed", "account", "failed to sign in", { ...ana, kind: "user" }, { result: "denied" }],
     [ana, "user.signed_out_elsewhere", "account", "signed out everywhere else", { ...ana, kind: "user" }],
-    [ana, "inspector.opened", "tunnels", "opened the inspector of", named("tunnel", "shop")],
-    [ana, "server.pool_changed", "servers", "changed which servers are used by", named("team", "Platform")],
+    [ana, "inspector.opened", "network", "opened the inspector of", named("tunnel", "shop")],
+    [ana, "server.pool_changed", "network", "changed which servers are used by", named("team", "Platform")],
     [pb, "agent.token_reused", "agents", "an AI agent was signed out because a used token came back", { ...ana }],
   ]
   const items = events.map(([actor, action, area, phrase, target, more], i) => ({
