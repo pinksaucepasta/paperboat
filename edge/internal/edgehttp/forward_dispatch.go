@@ -184,12 +184,12 @@ type hostAdmission struct {
 
 // resolveHost decides how host is served from the current authority; false means it is denied (the connection is
 // dropped). It takes no connection and waits for nothing, so dispatch and Admit share it.
-func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
+func (l *SharedTLSListener) resolveHost(ctx context.Context, host string) (hostAdmission, bool) {
 	if host != "" && host == l.carrierTunnelHostname {
 		// The node's own tunnel name, like its infrastructure name: no route's decision or a control outage changes it.
 		return hostAdmission{https: true, infrastructureHTTPS: true}, true
 	}
-	ctx, cancel := context.WithTimeout(l.ctx, 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	decisions, err := l.authority.SnapshotForHost(ctx, host)
 	cancel()
 	https := l.httpsHostname(host)
@@ -276,7 +276,7 @@ func (l *SharedTLSListener) Admit(host string) error {
 	if l.ctx.Err() != nil {
 		return forward.ErrDraining // as Inject: an ended listener is draining, not a holder that lost the name
 	}
-	adm, ok := l.resolveHost(host)
+	adm, ok := l.resolveHost(l.ctx, host)
 	// The route is here without a decision: ask the server once more, because the route can arrive first. A decision, or no
 	// answer in time, takes the visitor (dispatch waits on, awaitAdmission); refusing on a slow answer gave the forwarding
 	// node's 503 (12-03 anvit 17:36Z). An answer without a decision refuses, so the forwarder tries the next holder now
@@ -287,7 +287,7 @@ func (l *SharedTLSListener) Admit(host string) error {
 		if l.servedPublicly(ctx, host, again.RefreshForHost) || ctx.Err() != nil {
 			return nil
 		}
-		adm, ok = l.resolveHost(host) // the answer may have withheld the name, which gets its own page here
+		adm, ok = l.resolveHost(l.ctx, host) // the answer may have withheld the name, which gets its own page here
 	}
 	if !ok || !(adm.selected != nil || adm.authorizedHTTPS || adm.infrastructureHTTPS) {
 		if l.holdableName != nil && l.holdableName(host) {
@@ -310,7 +310,9 @@ func (l *SharedTLSListener) HTTP3Elsewhere(host string) bool {
 	if hooks == nil || hooks.Forwarder == nil || len(hooks.Forwarder.Holders(host)) == 0 {
 		return false
 	}
-	adm, ok := l.resolveHost(host)
+	held, cancel := context.WithCancel(l.ctx)
+	cancel() // the decisions held now: a refresh that is due starts, and is not waited for
+	adm, ok := l.resolveHost(held, host)
 	if !ok || adm.selected != nil || adm.infrastructureHTTPS {
 		return false
 	}
@@ -320,7 +322,7 @@ func (l *SharedTLSListener) HTTP3Elsewhere(host string) bool {
 // ServesHTTPS reports whether dispatch would terminate TLS for host here: the name is admitted by an attached carrier
 // or a current ingress decision, or it is the infrastructure name (a TLS-passthrough name is not: it never terminates).
 func (l *SharedTLSListener) ServesHTTPS(host string) bool {
-	adm, ok := l.resolveHost(host)
+	adm, ok := l.resolveHost(l.ctx, host)
 	return ok && (adm.authorizedHTTPS || adm.infrastructureHTTPS)
 }
 

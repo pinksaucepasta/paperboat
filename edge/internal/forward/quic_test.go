@@ -212,7 +212,7 @@ func TestForwardQUICBetweenOwnEdges(t *testing.T) {
 	if body := v.get(t, appName); !strings.Contains(body, "holder=own-b") {
 		t.Fatal(body)
 	}
-	if _, _, err := entry.mesh.ForwardQUIC(t.Context(), foreign, make([]byte, 16), make([]byte, 8), func(netip.AddrPort, []byte) {}); !errors.Is(err, forward.ErrUnavailable) {
+	if _, _, err := entry.mesh.ForwardQUIC(t.Context(), foreign, make([]byte, 16), make([]byte, 8), func(netip.AddrPort, []byte) {}); !errors.Is(err, forward.ErrUnavailable) || errors.Is(err, forward.ErrNoHolder) {
 		t.Fatalf("a name of another workspace: %v", err)
 	}
 }

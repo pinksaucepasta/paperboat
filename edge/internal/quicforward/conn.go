@@ -105,6 +105,7 @@ type firstPackets struct {
 	at     time.Time
 	frames []cryptoFrame
 	held   []packet
+	naming bool // its name is being looked up: the sweep and evictPending leave it
 	// decided: route takes the connection, or this edge does when it is nil.
 	decided bool
 	route   *route
@@ -251,7 +252,7 @@ func (c *Conn) take(p packet) bool {
 	if !h.initial(p.data[0]) {
 		return false
 	}
-	return c.start(key, f, p, now)
+	return c.start(key, p, now)
 }
 
 // routeOf is the route of a connection whose ID a holder made.
@@ -262,9 +263,13 @@ func (c *Conn) routeOf(id []byte) *route {
 	return c.marks[markOf(c.block, id)]
 }
 
-// start reads a client's first packets until they tell the name. f is nil for the first one.
-func (c *Conn) start(key firstKey, f *firstPackets, p packet, now time.Time) bool {
+// start reads a client's first packets until they tell the name. Caller holds c.mu, which is free while p is decrypted and its name
+// looked up: only the one reader of the socket adds and decides connections.
+func (c *Conn) start(key firstKey, p packet, now time.Time) bool {
+	c.mu.Unlock()
 	frames, err := initialFrames(p.data)
+	c.mu.Lock()
+	f := c.first[key]
 	if f == nil {
 		f = &firstPackets{at: now}
 	}
@@ -274,10 +279,13 @@ func (c *Conn) start(key firstKey, f *firstPackets, p packet, now time.Time) boo
 		record = helloRecord(f.frames)
 	}
 	if err == nil && record == nil { // more of it is in another packet
-		if len(f.held) == 0 && c.pending < maxPending {
+		if len(f.held) == 0 {
+			if c.pending >= maxPending {
+				c.evictPending()
+			}
 			c.first[key] = f
 			c.pending++
-		} else if len(f.held) == 0 || len(f.held) == maxHeldPackets {
+		} else if len(f.held) == maxHeldPackets {
 			c.replay = append(c.replay, f.held...)
 			c.decide(key, f, nil)
 			return false
@@ -287,7 +295,13 @@ func (c *Conn) start(key firstKey, f *firstPackets, p packet, now time.Time) boo
 	}
 	var r *route
 	if err == nil {
-		if host, nameErr := c.cfg.ServerName(record); nameErr == nil && c.cfg.Elsewhere(host) {
+		f.naming = true
+		c.mu.Unlock()
+		host, nameErr := c.cfg.ServerName(record)
+		elsewhere := nameErr == nil && c.cfg.Elsewhere(host)
+		c.mu.Lock()
+		f.naming = false
+		if elsewhere {
 			r = c.routeTo(host, now)
 		}
 	}
@@ -301,6 +315,18 @@ func (c *Conn) start(key firstKey, f *firstPackets, p packet, now time.Time) boo
 		c.pass(r, key.client, h, false, now)
 	}
 	return c.pass(r, key.client, p, false, now)
+}
+
+// evictPending makes room for a client: the packets of an honest one follow each other at once, so a flood of half-sent first packets
+// rarely hits it.
+func (c *Conn) evictPending() {
+	for key, f := range c.first {
+		if !f.decided && !f.naming {
+			delete(c.first, key)
+			c.pending--
+			return
+		}
+	}
 }
 
 // decide records who takes a connection, for the packets its client still sends to the ID it chose.
@@ -437,7 +463,7 @@ func (c *Conn) sweep(now time.Time) {
 	for key, f := range c.first {
 		if f.decided && now.Sub(f.at) > firstFor {
 			delete(c.first, key)
-		} else if !f.decided && now.Sub(f.at) > pendingFor {
+		} else if !f.decided && !f.naming && now.Sub(f.at) > pendingFor {
 			delete(c.first, key)
 			c.pending--
 		}

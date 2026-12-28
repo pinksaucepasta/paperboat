@@ -128,7 +128,8 @@ func (m *Mesh) openChannel(ctx context.Context, l *link, mux *udpflow.Mux, h Hol
 		_ = st.Reset()
 		return nil, ErrNoHolder
 	}
-	stream := &releasedStream{Stream: st, release: unshare}
+	l.outbound.Add(1) // a draining duplicate waits for it
+	stream := &releasedStream{Stream: st, release: func() { unshare(); l.outbound.Add(-1) }}
 	_ = st.SetDeadline(time.Now().Add(m.cfg.OpenTimeout))
 	id := rand.Text()
 	var ack nodemesh.OpenAck

@@ -266,7 +266,7 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		return
 	}
 	began := time.Now()
-	adm, ok := l.resolveHost(host)
+	adm, ok := l.resolveHost(l.ctx, host)
 	if !ok {
 		l.logClosed(adm.refused, adm.routeID)
 		return

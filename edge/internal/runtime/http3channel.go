@@ -81,6 +81,7 @@ type channelConn struct {
 var _ net.PacketConn = (*channelConn)(nil)
 
 func (c *channelConn) deliver(client netip.AddrPort, data []byte) {
+	client = udpflow.Client(client)
 	if !c.visitor(client) {
 		return
 	}

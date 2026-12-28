@@ -132,9 +132,6 @@ func TestUnfinishedHellosAreBounded(t *testing.T) {
 			t.Fatalf("client %d was not held", i)
 		}
 	}
-	if c.take(packet{data: flight[0], addr: from(9000)}) || c.pending != maxPending {
-		t.Fatalf("held one more than %d", maxPending)
-	}
 	if !c.take(packet{data: flight[1], addr: from(1000)}) || c.pending != maxPending-1 {
 		t.Fatal("a complete hello was not passed on")
 	}
@@ -159,6 +156,18 @@ func TestUnfinishedHellosAreBounded(t *testing.T) {
 	c.sweep(time.Now().Add(2 * pendingFor))
 	if c.pending != 0 {
 		t.Fatalf("%d hellos are still held", c.pending)
+	}
+	// When all places are taken a new client gets one, so half-sent hellos lock nobody out.
+	for i := range maxPending + 100 {
+		if !c.take(packet{data: flight[0], addr: from(20000 + i)}) {
+			t.Fatalf("client %d was not held", i)
+		}
+	}
+	if c.pending != maxPending {
+		t.Fatalf("%d hellos are held, want %d", c.pending, maxPending)
+	}
+	if last := from(20000 + maxPending + 99); !c.take(packet{data: flight[1], addr: last}) || c.pending != maxPending-1 {
+		t.Fatal("the newest client's complete hello was not passed on")
 	}
 }
 

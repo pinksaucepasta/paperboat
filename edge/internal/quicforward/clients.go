@@ -25,7 +25,9 @@ type clientKey struct {
 	route *route
 }
 
-// client is one address on one route. The holder keeps QUIC's own limits; these hold whatever a holder does.
+// client is one address on one route. The holder's QUIC server keeps the protocol's limits for an address that has proven nothing, a
+// changed one included; these are a second bound. They cannot stop a holder that tells its connection IDs to someone else, but such a
+// holder sends every byte itself and gains nothing in size.
 type client struct {
 	seen    time.Time
 	oob     []byte // the control messages of its last packet

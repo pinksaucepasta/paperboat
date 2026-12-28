@@ -23,6 +23,8 @@ const (
 	// minFirstID is the shortest connection ID a client may choose for its first packets (RFC 9000 7.2).
 	minFirstID = 8
 	maxID      = 20
+	// maxInitials is how many first packets of one datagram are read: a client sends one, or two with a changed key share.
+	maxInitials = 3
 )
 
 var errNotInitial = errors.New("not a readable first QUIC packet")
@@ -76,7 +78,7 @@ type cryptoFrame struct {
 // initialFrames decrypts the client's first packets in datagram and returns the pieces of its ClientHello.
 func initialFrames(datagram []byte) ([]cryptoFrame, error) {
 	var frames []cryptoFrame
-	for len(datagram) > 0 {
+	for n := 0; len(datagram) > 0 && n < maxInitials; n++ {
 		h, ok := parseLong(datagram)
 		if !ok || !h.initial(datagram[0]) { // what follows the first packets is encrypted for the server alone
 			break
