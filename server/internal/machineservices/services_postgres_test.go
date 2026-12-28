@@ -956,6 +956,9 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 		e = f.s.RecordDiscovery(f.ctx, f.machine, wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Items: []wire.Neighbor{
 			{IP: "10.0.0.30", Names: []string{}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now}}})
 	}
+	if e != nil {
+		t.Fatal(e)
+	}
 	if page, e = f.s.SubnetHosts(f.ctx, f.owner, f.personal, lab.ID, "", 10, 0); e != nil || page.Total != 4 {
 		t.Fatalf("list after the second scan %+v %v", page, e)
 	}

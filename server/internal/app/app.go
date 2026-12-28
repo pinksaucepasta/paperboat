@@ -736,9 +736,6 @@ func New(opts Options) (*App, error) {
 	}
 	machineServices := machineservices.New(store, opts.Config.LocalAccessBaseDomain)
 	machineServices.Lease = machineservices.LeaseFor(opts.Config.UserMachines.OfflineAfter)
-	limits := opts.Config.RateLimits
-	machineServices.PortChecksByPerson = ratelimit.NewPerHour(limits.PortChecksPersonPerHour, limits.PortChecksPersonBurst, limits.MaxClients)
-	machineServices.PortChecksByMachine = ratelimit.NewPerHour(limits.PortChecksMachinePerHour, limits.PortChecksMachineBurst, limits.MaxClients)
 	supportStore, err := supportreport.NewSQLStore(store)
 	if err != nil {
 		_ = store.Close()
