@@ -164,6 +164,10 @@ export function StartSync({
         <SyncTerms
           machineId={machine.id}
           alias={machine.alias}
+          repository={
+            selected ? selected.display_name || selected.external_ref : matched ? rule.data.repository : undefined
+          }
+          currentRepository={environment?.repository_name}
           action={syncing ? "Accept and change" : "Accept and start"}
           pending={syncing ? "Changing…" : "Starting…"}
           accept={(warningRevision) =>

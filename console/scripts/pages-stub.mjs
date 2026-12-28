@@ -1567,15 +1567,7 @@ function answer(path, url, scenario, wrote, workspace = "personal") {
     return {
       ...answerFor(path),
       revision: "warning_1",
-      repository_visibility:
-        "Selected configuration content and history are ordinary plaintext in the connected Git repository. Repository visibility and storage access are controlled by its owner; custom repositories are not guaranteed private.",
-      history_retention:
-        "Git history can retain earlier and removed versions after files are changed, un-managed, or deleted.",
-      access_consequence:
-        "Anyone who gains repository, provider-account, Git server, or underlying filesystem/mount access may read selected configuration content and retained history.",
-      offline_behavior:
-        "Offline changes remain local; synchronization requires fresh server authorization after reconnecting.",
-      disable_action: "Remove consent or unassign the repository to stop synchronization immediately.",
+      text: "Anyone who can open this repository can read the synced files, old versions included.",
     }
   if ((m = path.match(/^machines\/([^/]+)\/config-rule$/)))
     return m[1] === longMachine

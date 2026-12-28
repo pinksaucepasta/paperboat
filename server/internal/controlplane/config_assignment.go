@@ -470,19 +470,8 @@ func (s *ConfigAssignmentService) ApprovePullRevision(ctx context.Context, userI
 }
 
 type ConfigWarningFacts struct {
-	Revision             string `json:"revision"`
-	MachineName          string `json:"machine_name"`
-	RepositoryName       string `json:"repository_name"`
-	CanonicalScope       string `json:"canonical_scope"`
-	Mode                 string `json:"mode"`
-	ManifestScope        string `json:"manifest_scope"`
-	RepositoryVisibility string `json:"repository_visibility"`
-	HistoryRetention     string `json:"history_retention"`
-	ConflictBehavior     string `json:"conflict_behavior"`
-	ForceBehavior        string `json:"force_behavior"`
-	DisableAction        string `json:"disable_action"`
-	OfflineBehavior      string `json:"offline_behavior"`
-	AccessConsequence    string `json:"access_consequence"`
+	Revision string `json:"revision"`
+	Text     string `json:"text"`
 }
 
 func (s *ConfigAssignmentService) Warning(ctx context.Context, userID, machineID string) (ConfigWarningFacts, error) {
@@ -500,17 +489,13 @@ func (s *ConfigAssignmentService) Warning(ctx context.Context, userID, machineID
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return ConfigWarningFacts{}, err
 	}
+	repository := strings.TrimSpace(item.RepositoryName)
+	if repository == "" {
+		repository = "this repository"
+	}
 	return ConfigWarningFacts{
-		Revision: s.warningRevision, MachineName: item.MachineName, RepositoryName: item.RepositoryName,
-		CanonicalScope: item.CanonicalScope, Mode: item.Mode,
-		ManifestScope:        "Only files selected by the effective .paperboat/config-sync.jsonc shared defaults, matching OS section, and this machine's config-sync.jsonc file are managed. Machine fields override matching OS fields, which override shared defaults. Destinations must be explicit; they are never inferred. Exclusions narrow the selected scope.",
-		RepositoryVisibility: "Selected configuration content and history are ordinary plaintext in the connected Git repository. Repository visibility and storage access are controlled by its owner; custom repositories are not guaranteed private.",
-		HistoryRetention:     "Git history can retain earlier and removed versions after files are changed, un-managed, or deleted.",
-		ConflictBehavior:     "Only conflicting paths pause; choose this machine's version or the repository version while unrelated paths continue.",
-		ForceBehavior:        "Confirmed force pull or force push can replace selected managed paths while preserving displaced versions in normal history.",
-		DisableAction:        "Remove consent or unassign the repository to stop synchronization immediately.",
-		OfflineBehavior:      "Offline changes remain local; synchronization requires fresh server authorization after reconnecting.",
-		AccessConsequence:    "Anyone who gains repository, provider-account, Git server, or underlying filesystem/mount access may read selected configuration content and retained history.",
+		Revision: s.warningRevision,
+		Text:     "Anyone who can open " + repository + " can read the synced files, old versions included.",
 	}, nil
 }
 

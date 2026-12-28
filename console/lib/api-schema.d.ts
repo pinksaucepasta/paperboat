@@ -16403,18 +16403,7 @@ export interface components {
         };
         ConfigWarning: {
             revision: string;
-            machine_name: string;
-            repository_name: string;
-            canonical_scope: string;
-            mode: string;
-            manifest_scope: string;
-            repository_visibility: string;
-            history_retention: string;
-            conflict_behavior: string;
-            force_behavior: string;
-            disable_action: string;
-            offline_behavior: string;
-            access_consequence: string;
+            text: string;
         };
         ConfigRepositoryCandidate: {
             provider: string;

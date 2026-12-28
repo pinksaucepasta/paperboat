@@ -67,7 +67,8 @@ func TestConfigAssignmentOwnershipConcurrencyAndMachineConsent(t *testing.T) {
 		t.Fatalf("accepted = %#v, %v", accepted, err)
 	}
 	warning, err := service.Warning(ctx, userA, machineID)
-	if err != nil || warning.Revision != "warning-1" || warning.MachineName != "machine" || warning.RepositoryName != "R" || warning.CanonicalScope != "/workspace" || !strings.Contains(warning.RepositoryVisibility, "ordinary plaintext") || !strings.Contains(warning.HistoryRetention, "Git history") || !strings.Contains(warning.AccessConsequence, "may read") {
+	wantWarning := "Anyone who can open R can read the synced files, old versions included."
+	if err != nil || warning.Revision != "warning-1" || warning.Text != wantWarning {
 		t.Fatalf("warning = %#v, %v", warning, err)
 	}
 	pending, err := service.RemoveConsent(ctx, userA, machineID, accepted.Version)

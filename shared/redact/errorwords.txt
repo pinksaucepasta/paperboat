@@ -27,7 +27,6 @@ accepts
 access
 access_changes
 access_ciphertext
-access_consequence
 access_decrypt_failed
 access_denied
 access_expires_at
@@ -960,7 +959,6 @@ candidate_validating
 candidates
 cannot
 canonical
-canonical_scope
 canonicalize
 canonicaljson
 cap
@@ -1433,7 +1431,6 @@ confirmation_required
 confirmed
 confirming
 conflict
-conflict_behavior
 conflict_missing
 conflict_resolution_invalid
 conflict_resolution_stale
@@ -1969,7 +1966,6 @@ directory_managed
 directory_required
 directory_url
 disable
-disable_action
 disable_certs
 disable_redirects
 disabled
@@ -2730,7 +2726,6 @@ for
 forbidden
 force
 force_after_timeout
-force_behavior
 force_confirmation_required
 force_path_style
 force_pull
@@ -3035,7 +3030,6 @@ histogram_count
 histogram_sum
 history
 history_gap
-history_retention
 history_unavailable
 hmac
 hold
@@ -4242,7 +4236,6 @@ manifest_max_lines
 manifest_max_pattern_bytes
 manifest_missing
 manifest_revision
-manifest_scope
 manifest_sha256
 manual
 manual_start
@@ -4806,7 +4799,6 @@ official
 offline
 offline_after
 offline_audit
-offline_behavior
 offline_now
 offline_peer
 offline_session_ended
@@ -6517,7 +6509,6 @@ repository_contents_write
 repository_credentials_required
 repository_id
 repository_ids
-repository_name
 repository_not_allowed
 repository_not_private
 repository_path
@@ -6527,7 +6518,6 @@ repository_selection
 repository_unavailable
 repository_unreachable
 repository_url
-repository_visibility
 reproduction_marker
 req_unknown
 request

@@ -212,13 +212,22 @@ const post = <T>(path: string, body: unknown) =>
   api<T>(path, { method: "POST", headers: json, body: JSON.stringify(body) })
 const machinePath = (machineId: string) => `machines/${encodeURIComponent(machineId)}/config-assignment`
 
-/** What the person agrees to before a machine syncs; the sentences are the server's. */
+/** What the person agrees to before a machine syncs; the sentence is the server's. */
 export type ConfigWarning = Schemas["ConfigWarning"]
 export const configWarningQuery = (machineId: string) =>
   queryOptions({
     queryKey: ["config-sync", "warning", machineId] as const,
     queryFn: ({ signal }) => api<ConfigWarning>(`${machinePath(machineId)}/warning?workspace=personal`, { signal }),
   })
+
+/** Names the chosen repository in the server's warning sentence when no assignment exists yet (or it is changing). */
+export function warningText(text: string, repository?: string, currentRepository?: string) {
+  if (!repository) return text
+  const from = [currentRepository, "this repository"].find(
+    (name) => name && text.startsWith(`Anyone who can open ${name} `),
+  )
+  return from ? `Anyone who can open ${repository} ${text.slice(`Anyone who can open ${from} `.length)}` : text
+}
 
 /** The fences (`assignment_version`, `warning_revision`, `remote_revision`) come from the machine's status row. */
 export const acceptConfigConsent = (environment: ConfigEnvironment, warningRevision: string) =>
