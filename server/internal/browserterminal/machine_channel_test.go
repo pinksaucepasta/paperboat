@@ -3,6 +3,7 @@ package browserterminal
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 )
@@ -101,5 +104,59 @@ func TestEdgeAdmitsMachineChannelAndClosesItWhenAccessChanges(t *testing.T) {
 	}
 	if ctx.Err() != nil {
 		t.Fatal("a channel outlived its Inbox access")
+	}
+}
+
+// An uncounted browser channel is admitted even when its network log write fails.
+func TestEdgeAdmitsUncountedMachineChannelWhenFlowWriteFails(t *testing.T) {
+	const origin = "https://dashboard.example.test"
+	decision := Decision{WorkspaceID: "team_1", UserID: "usr_1", OwnerAccountID: "usr_owner", MachineID: "mch_1", Inbox: false, EnvironmentID: "env_1", HostWSSURL: "wss://machine.runtime.example.test/v1/browser-terminal", EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_1", Role: machinechannel.Role, PolicyGeneration: 1}
+	authorizer := &machineTestAuthorizer{testBrowserAuthorizer{decision: decision}}
+	signer, err := mint.NewEphemeral(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	flows := flowlog.New(nil, config.Default().Business)
+	called := make(chan string, 1)
+	ticket := Ticket{UserID: "usr_1", BrowserSessionID: "ses_1", MachineID: "mch_1", Origin: origin, Role: machinechannel.Role, PolicyGeneration: 1, BrowserPublicKeySHA256: testBrowserKeyDigest}
+	gateway := &Gateway{AdmissionLifetime: time.Minute, Tickets: &edgeTestTickets{active: true, ticket: ticket, value: "flow-ticket"}, Authorizer: authorizer, Signer: signer, HoldsCarrier: holdsOnly("edge_1"), Issuer: "https://api.example.test", AllowedOrigins: []string{origin},
+		RecordChannelFlow: func(ctx context.Context, _, machine, _, actor string, _ time.Time) {
+			flows.Later(ctx, func(context.Context) error {
+				called <- machine + " " + actor
+				return errors.New("flow write failed")
+			})
+		}}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { gateway.ServeEdgeControl(w, r, "edge_1", "epoch_1") }))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	connection, _, err := websocket.Dial(ctx, "ws://"+strings.TrimPrefix(server.URL, "http://"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.CloseNow()
+	request, _ := json.Marshal(EdgeControlRequest{Ticket: "flow-ticket", Origin: origin, Host: "machine.runtime.example.test"})
+	if err := connection.Write(ctx, websocket.MessageText, request); err != nil {
+		t.Fatal(err)
+	}
+	_, payload, err := connection.Read(ctx)
+	if err != nil {
+		t.Fatalf("admission failed on flow write error: %v", err)
+	}
+	var admitted struct {
+		AttachmentID string `json:"attachment_id"`
+		Counted      bool   `json:"counted"`
+	}
+	if err := json.Unmarshal(payload, &admitted); err != nil || admitted.AttachmentID == "" || admitted.Counted {
+		t.Fatalf("admission %s: %v", payload, err)
+	}
+	flows.Wait()
+	select {
+	case who := <-called:
+		if who != "mch_1 usr_1" {
+			t.Fatalf("flow recorded for %q, want mch_1 usr_1", who)
+		}
+	default:
+		t.Fatal("RecordChannelFlow did not run")
 	}
 }

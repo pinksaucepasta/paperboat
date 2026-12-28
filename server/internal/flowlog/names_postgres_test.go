@@ -20,6 +20,7 @@ func TestFlowNamesKindsAndRefusalsOnPostgres(t *testing.T) {
 	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.machine_port_names WHERE machine_id=$1`, f.machine) })
 	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,port) VALUES('pn_web'||$1,'machine','web',$2,$3,'port',3000)`, f.s, f.machine, f.owner)
 	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES('pn_nas'||$1,'machine','nas',$2,$3,'host','192.168.1.10','127.100.129.77')`, f.s, f.machine, f.owner)
+	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES('pn_net'||$1,'machine','lan',$2,$3,'subnet','10.1.0.0/24',NULL)`, f.s, f.machine, f.owner)
 
 	authority := func(name, kind, resource, capability string) string {
 		id := "fl_" + name + "_" + f.s
@@ -90,12 +91,26 @@ VALUES($1,$2,'cli',1,0,1,sha256(convert_to('wg'||$2,'UTF8')),sha256(convert_to('
 	if err := (&resourceusage.Service{Store: f.store}).RecordBrowserChannel(ctx, guest, f.machine, "node", "", now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	watched := openFlow(now)
-	watched.AccessSessionID, watched.Consumer, watched.Mode = guest, "recording", "edge"
-	ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{watched}})
-	var account, email string
-	if err := f.store.SQL().QueryRowContext(ctx, `SELECT coalesce(src_account_id,''),coalesce(src_email,'') FROM paperboat.flow_events WHERE flow_key=$1`, "h:"+f.machine+":"+watched.ID).Scan(&account, &email); err != nil || account != "" || email != "Guest" {
-		t.Errorf("a guest's row names %q %q, want Guest alone (%v)", account, email, err)
+	for _, consumer := range []string{"recording", nativeflow.Files} {
+		watched := openFlow(now)
+		watched.AccessSessionID, watched.Consumer, watched.Mode = guest, consumer, "edge"
+		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{watched}})
+		var account, email string
+		if err := f.store.SQL().QueryRowContext(ctx, `SELECT coalesce(src_account_id,''),coalesce(src_email,'') FROM paperboat.flow_events WHERE flow_key=$1`, "h:"+f.machine+":"+watched.ID).Scan(&account, &email); err != nil || account != "" || email != "Guest" {
+			t.Errorf("a guest's %s row names %q %q, want Guest alone (%v)", consumer, account, email, err)
+		}
+	}
+	// A signed-in viewer of a shared recording keeps their own account and email.
+	signedIn := "fl_signed_" + f.s
+	if err := (&resourceusage.Service{Store: f.store}).RecordBrowserChannel(ctx, signedIn, f.machine, "node", f.member, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	viewer := openFlow(now)
+	viewer.AccessSessionID, viewer.Consumer, viewer.Mode = signedIn, "recording", "edge"
+	ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{viewer}})
+	var viewerAccount, viewerEmail string
+	if err := f.store.SQL().QueryRowContext(ctx, `SELECT coalesce(src_account_id,''),coalesce(src_email,'') FROM paperboat.flow_events WHERE flow_key=$1`, "h:"+f.machine+":"+viewer.ID).Scan(&viewerAccount, &viewerEmail); err != nil || viewerAccount != f.member || viewerEmail != f.member+"@example.test" {
+		t.Errorf("a signed-in viewer's row names %q %q, want %q %q (%v)", viewerAccount, viewerEmail, f.member, f.member+"@example.test", err)
 	}
 
 	// A row that still takes connections in stays open until the host says it does not.
@@ -112,11 +127,15 @@ VALUES($1,$2,'cli',1,0,1,sha256(convert_to('wg'||$2,'UTF8')),sha256(convert_to('
 	}
 
 	// Refusals: one row per thing asked, counting the tries; each target keeps its own.
+	// An address not of the published host or subnet leaves no target.
 	for _, in := range []Refusal{
 		{Consumer: "private_tcp", Reason: "port_not_allowed", Target: "3000"},
 		{Consumer: "private_tcp", Reason: "port_not_allowed", Target: "3000"},
 		{Consumer: "private_tcp", Reason: "port_not_allowed", Target: "4000"},
 		{Consumer: "private_tcp", Reason: "private_access_off", Service: "pn_nas" + f.s, Target: "192.168.1.10:22", CLISession: app},
+		{Consumer: "private_tcp", Reason: "port_not_allowed", Service: "pn_nas" + f.s, Target: "192.168.1.11:22"},
+		{Consumer: "private_tcp", Reason: "port_not_allowed", Service: "pn_net" + f.s, Target: "10.2.0.7:22"},
+		{Consumer: "private_tcp", Reason: "port_not_allowed", Service: "pn_net" + f.s, Target: "10.1.0.7:22"},
 		{Consumer: nativeflow.ExitNode, Reason: "policy", Target: "example.test:443"},
 		{Capability: "terminal", Reason: "outside_recipe_reach", Console: true},
 		{Capability: "terminal", Reason: "machine_deleted"}, // not a refusal of access
@@ -140,8 +159,33 @@ VALUES($1,$2,'cli',1,0,1,sha256(convert_to('wg'||$2,'UTF8')),sha256(convert_to('
 		got = append(got, line)
 	}
 	want := []string{"private_tcp port_not_allowed web:3000 - 2", "private_tcp port_not_allowed 4000 - 1",
-		"private_tcp private_access_off nas:22 App 1", "exit_node policy - - 1", "terminal outside_recipe_reach - Console 1"}
+		"private_tcp private_access_off nas:22 App 1", "private_tcp port_not_allowed - - 2", "private_tcp port_not_allowed 10.1.0.7:22 - 1",
+		"exit_node policy - - 1", "terminal outside_recipe_reach - Console 1"}
 	if !slices.Equal(got, want) {
 		t.Errorf("refusals = %q, want %q", got, want)
+	}
+
+	// With the machine in several of the actor's teams and none named, the refusal goes to the machine's own workspace.
+	team2 := "fl-team2-" + f.s
+	t.Cleanup(func() {
+		for _, q := range []string{
+			`DELETE FROM paperboat.team_resource_bindings WHERE team_id=$1`,
+			`DELETE FROM paperboat.team_members WHERE team_id=$1`,
+			`DELETE FROM paperboat.teams WHERE team_id=$1`,
+		} {
+			if _, err := f.store.SQL().ExecContext(context.Background(), q, team2); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team2, f.owner)
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, team2, f.member)
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team2, f.machine, f.owner)
+	if err := s.RecordDenied(ctx, Refusal{Machine: f.machine, Actor: f.member, Consumer: "private_tcp", Reason: "policy", Target: "9999"}); err != nil {
+		t.Fatal(err)
+	}
+	var ambiguousWS string
+	if err := f.store.SQL().QueryRowContext(ctx, `SELECT workspace_id FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' AND target='9999'`, f.machine).Scan(&ambiguousWS); err != nil || ambiguousWS != "personal:"+f.owner {
+		t.Errorf("unnamed multi-team refusal workspace = %q, want personal:%s (%v)", ambiguousWS, f.owner, err)
 	}
 }

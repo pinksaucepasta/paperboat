@@ -51,7 +51,8 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := New(store, audit.NewWriter(store), Policy{Flows: flowlog.New(store, config.Default().Business)}, nil)
+	flows := flowlog.New(store, config.Default().Business)
+	service := New(store, audit.NewWriter(store), Policy{Flows: flows}, nil)
 	t.Cleanup(func() {
 		if _, err := store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.flow_events WHERE dst_machine_id=$1`, machine); err != nil {
 			t.Error(err)
@@ -215,9 +216,10 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	if !slices.Equal(events, want) {
 		t.Fatalf("machine access audit:\n got %v\nwant %v", events, want)
 	}
-	// L11: identical policy refusals are one final flow row that counts them. The refusal before the share is
-	// logged in the owner's personal workspace, which is on Free: Free keeps no flow logs by default.
-	var flows []string
+	// L11: identical policy refusals are one flow row that counts them, still open until Prune after its hour.
+	// The refusal before the share is logged in the owner's personal workspace, which is on Free: Free keeps no flow logs by default.
+	flows.Wait()
+	var flowRowsTexts []string
 	flowRows, err := store.SQL().QueryContext(ctx, `SELECT workspace_id||' '||reason||' '||consumer||' '||src_account_id||' '||path_mode||' '||(final_sequence IS NOT NULL)::text||' '||count FROM paperboat.flow_events WHERE dst_machine_id=$1 ORDER BY id`, machine)
 	if err != nil {
 		t.Fatal(err)
@@ -227,11 +229,11 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 		if err = flowRows.Scan(&flow); err != nil {
 			t.Fatal(err)
 		}
-		flows = append(flows, flow)
+		flowRowsTexts = append(flowRowsTexts, flow)
 	}
 	flowRows.Close()
-	if want := []string{"team:" + team + " policy exec " + member + " server true 2"}; !slices.Equal(flows, want) {
-		t.Fatalf("server refusal flows:\n got %v\nwant %v", flows, want)
+	if want := []string{"team:" + team + " policy exec " + member + " server false 2"}; !slices.Equal(flowRowsTexts, want) {
+		t.Fatalf("server refusal flows:\n got %v\nwant %v", flowRowsTexts, want)
 	}
 	decide := func(actor, capability string) string {
 		t.Helper()

@@ -2,6 +2,7 @@ package nativeprivateaccess
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,7 +17,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 // A published LAN service is reachable by its publisher on any port, by others only on the ports a service: rule of
@@ -72,7 +75,9 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	t.Cleanup(func() {
 		c, done := context.WithTimeout(context.Background(), 20*time.Second)
 		defer done()
-		for _, q := range []string{`DELETE FROM paperboat.user_machine_access_sessions WHERE user_machine_id=$1`, `DELETE FROM paperboat.team_resource_bindings WHERE resource_id=$1`,
+		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.bandwidth_events WHERE workspace_hash=hashtextextended($1,0)`, "team:"+team)
+		for _, q := range []string{`DELETE FROM paperboat.native_usage_reporting_status WHERE machine_id=$1`,
+			`DELETE FROM paperboat.native_usage_authorities WHERE machine_id=$1`, `DELETE FROM paperboat.user_machine_access_sessions WHERE user_machine_id=$1`, `DELETE FROM paperboat.team_resource_bindings WHERE resource_id=$1`,
 			`DELETE FROM paperboat.flow_events WHERE dst_machine_id=$1`, `DELETE FROM paperboat.flow_ingest_hours WHERE machine_id=$1`,
 			`DELETE FROM paperboat.machine_port_names WHERE machine_id=$1`, `DELETE FROM paperboat.machine_service_snapshots WHERE machine_id=$1`, `DELETE FROM paperboat.user_machines WHERE id=$1`} {
 			_, _ = store.SQL().ExecContext(c, q, machine)
@@ -214,6 +219,18 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	if err := current(target); err != nil {
 		t.Fatalf("current: %v", err)
 	}
+	checkSessionPort := func(what, sessionID string, wantPort sql.NullInt64, wantName, wantRoute string) {
+		t.Helper()
+		var port sql.NullInt64
+		if err := store.SQL().QueryRowContext(ctx, `SELECT machine_service_port FROM paperboat.user_machine_access_sessions WHERE id=$1`, sessionID).Scan(&port); err != nil || port != wantPort {
+			t.Fatalf("%s session port = %+v, want %+v (%v)", what, port, wantPort, err)
+		}
+		var kind, name, route string
+		if err := store.SQL().QueryRowContext(ctx, `SELECT resource_kind,resource_name,resource_route_id FROM paperboat.native_usage_authorities WHERE access_session_id=$1`, sessionID).Scan(&kind, &name, &route); err != nil || kind != "machine_service" || name != wantName || route != wantRoute {
+			t.Fatalf("%s usage authority = (%q,%q,%q), want (machine_service,%q,%q) (%v)", what, kind, name, route, wantName, wantRoute, err)
+		}
+	}
+	checkSessionPort("lan service", target.AccessSessionID, sql.NullInt64{Int64: 22, Valid: true}, "gateway:22", "tcp:22")
 	protocol = "udp"
 	datagrams, err := grant(member, "machine_lan_service", host, "192.168.1.10:22")
 	protocol = "tcp"
@@ -278,6 +295,54 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	}
 	if err := current(memberExit); err != nil {
 		t.Fatalf("exit current: %v", err)
+	}
+	// Exit node sessions store no destination port, are reused across destinations, stay in peer_network_access_sessions,
+	// and report usage without a port.
+	checkSessionPort("exit node", memberExit.AccessSessionID, sql.NullInt64{}, "gateway", "")
+	secondExit, err := grant(member, "machine_exit", "", "93.184.216.35:8443")
+	if err != nil || secondExit.AccessSessionID != memberExit.AccessSessionID {
+		t.Fatalf("exit session not reused for second destination: first=%s second=%+v err=%v", memberExit.AccessSessionID, secondExit, err)
+	}
+	if err := current(secondExit); err != nil {
+		t.Fatalf("reused exit current: %v", err)
+	}
+	var listed bool
+	if err := store.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.peer_network_access_sessions($1,$2,now(),ARRAY[]::text[]) WHERE id=$3)`, member, member, memberExit.AccessSessionID).Scan(&listed); err != nil || !listed {
+		t.Fatalf("exit session missing from peer_network_access_sessions: %v %v", listed, err)
+	}
+	var admittedAt time.Time
+	if err := store.SQL().QueryRowContext(ctx, `SELECT admitted_at FROM paperboat.native_usage_authorities WHERE access_session_id=$1`, memberExit.AccessSessionID).Scan(&admittedAt); err != nil {
+		t.Fatal(err)
+	}
+	usageStart := admittedAt.UTC().Truncate(time.Minute)
+	usageEnd := usageStart.Add(time.Minute)
+	usage := resourceusage.New(store)
+	usage.Now = func() time.Time { return usageEnd.Add(time.Minute) }
+	receipt, err := usage.RecordNative(ctx, machine, 1, resourceusage.NativeBatch{Reports: []resourceusage.NativeReport{{
+		AccessSessionID: memberExit.AccessSessionID, StreamID: "exit-stream", Consumer: "private_tcp", Mode: "direct",
+		IntervalStart: usageStart, IntervalEnd: usageEnd, UploadBytes: 11, DownloadBytes: 13,
+	}}})
+	if err != nil || receipt.Accepted != 1 {
+		t.Fatalf("record exit usage: %+v %v", receipt, err)
+	}
+	gotUsage, err := usage.Get(ctx, publisher, workspace.Scope{ID: team, TeamID: team}, resourceusage.Query{Start: usageStart, End: usageEnd, ResourceID: machine})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var foundExit bool
+	for _, res := range gotUsage.Resources {
+		if res.Kind != "machine_service" {
+			continue
+		}
+		if strings.Contains(res.Name, ":") || res.RouteID != "" {
+			t.Fatalf("exit usage named a port: %+v", res)
+		}
+		if res.ID == machine && res.Name == "gateway" && res.Upload == 11 && res.Download == 13 {
+			foundExit = true
+		}
+	}
+	if !foundExit {
+		t.Fatalf("exit usage missing portless machine_service row: %+v", gotUsage.Resources)
 	}
 	// With the team's SSO sign-in due, whom a rule lets in is told so. Nobody gets in, and whom no rule lets in reads the
 	// plain refusal.
@@ -402,7 +467,16 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 		t.Fatal("ending the offer kept the exit session active")
 	}
 
+	// A machine service session keeps its port in both the session and its usage authority.
+	exec(`UPDATE paperboat.machine_service_snapshots SET services='[{"port":8080,"address_family":"ipv4"}]'::jsonb WHERE machine_id=$1`, machine)
+	svcTarget, err := resolver.ResolveNativePrivate(ctx, Request{AccountID: publisher, UserID: publisher, CLIClientSessionID: publisher, OperationID: "svc-" + publisher, ResourceKind: "machine_service", ResourceID: machine, RouteID: "tcp:8080", Protocol: "tcp"})
+	if err != nil {
+		t.Fatalf("machine service grant: %v", err)
+	}
+	checkSessionPort("machine service", svcTarget.AccessSessionID, sql.NullInt64{Int64: 8080, Valid: true}, "gateway:8080", "tcp:8080")
+
 	// Every refusal above is in the network log with what was asked, an exit node's never with a destination.
+	resolver.Flows.Wait()
 	var refusals []string
 	if err := store.SQL().QueryRowContext(ctx, `SELECT json_agg(DISTINCT concat_ws(' ',consumer,reason,coalesce(target,'-'))) FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server'`, machine).Scan(jsonInto{&refusals}); err != nil {
 		t.Fatal(err)
