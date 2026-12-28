@@ -190,6 +190,14 @@ func TestPolicySaveReviewAndRights(t *testing.T) {
 	if len(cur.Names.UserNames) != 1 || cur.Names.UserNames[f.email(f.owner)] != "Ana" {
 		t.Fatalf("names of the members who have one: %v", cur.Names.UserNames)
 	}
+	if !slices.Contains(cur.Actions.Machine, policy.ActionPublishService) || !slices.Contains(cur.Actions.Machine, policy.ActionExitNode) ||
+		!slices.Contains(cur.Actions.Machine, policy.ActionRecord) || !slices.Contains(cur.Actions.Machine, policy.ActionRecordingView) ||
+		!slices.Equal(cur.Actions.Service, []string{policy.ActionPrivateAccess}) {
+		t.Fatalf("policy actions = %+v", cur.Actions)
+	}
+	if cur.Names.Services == nil || cur.Names.Tunnels == nil {
+		t.Fatalf("services/tunnels nil: %+v", cur.Names)
+	}
 	// A team's version 1 lets owners and admins use the team ENV; this save keeps that rule.
 	gain := `{"rules": [{"src": ["role:admin"], "dst": ["env:team"], "allow": ["env_read", "env_write"]}, {"src": ["role:member"], "dst": ["machine:db1"], "allow": ["exec"]}]}`
 	_, err = f.service.SavePolicy(f.ctx, f.owner, f.team, PolicySaveRequest{Policy: `{"rules": [{"src": ["*"], "dst": ["machine:nope"], "allow": ["exec"]}]}`, ExpectedVersion: 1})

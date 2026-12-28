@@ -1002,6 +1002,26 @@ const policyView = (workspace, policy = defaultPolicy) =>
       groups: ["group:platform"],
       tags: ["tag:prod"],
       machines: machines.map((row) => row.alias),
+      tunnels: ["grafana"],
+      services: ["homelab/nas"],
+    },
+    actions: {
+      machine: [
+        "terminal",
+        "exec",
+        "managed_ssh",
+        "files",
+        "tunnel_manage",
+        "private_access",
+        "inspect",
+        "replay",
+        ...(workspace !== "personal" ? ["record", "recording_view"] : []),
+        "publish_service",
+        "exit_node",
+      ],
+      tunnel: ["inspect", "replay"],
+      service: ["private_access"],
+      env: workspace !== "personal" ? ["env_read", "env_write"] : [],
     },
   })
 

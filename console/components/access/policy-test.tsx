@@ -8,7 +8,6 @@ import {
   apiTokensQuery,
   explainPolicy,
   guardrailLabels,
-  machineActions,
   personName,
   reasonLabels,
   validatePolicy,
@@ -38,6 +37,7 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
   const team = workspace !== "personal"
   const targets = [
     ...policy.names.machines.map((name) => `machine:${name}`),
+    ...policy.names.services.map((name) => `service:${name}`),
     ...policy.names.tunnels.map((name) => `tunnel:${name}`),
     ...(team ? ["env:team"] : []),
   ]
@@ -52,11 +52,13 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
   const where = dst || targets[0] || ""
   const actions =
     where === "env:team"
-      ? ["env_read", "env_write"]
+      ? policy.actions.env
       : where.startsWith("machine:")
-        ? machineActions
-        : ["inspect", "replay"]
-  const chosen = (actions as readonly string[]).includes(action) ? action : actions[0]
+        ? policy.actions.machine
+        : where.startsWith("service:")
+          ? policy.actions.service
+          : policy.actions.tunnel
+  const chosen = actions.includes(action) ? action : (actions[0] ?? "")
   const portNumber = Number(port)
   const portValid =
     chosen !== "private_access" ||
@@ -191,7 +193,7 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
             type="submit"
             size="lg"
             className="ml-auto lg:ml-0"
-            disabled={!who || !where || !portValid || explain.isPending}
+            disabled={!who || !where || !chosen || !portValid || explain.isPending}
           >
             {explain.isPending ? "Testing…" : "Test"}
           </Button>

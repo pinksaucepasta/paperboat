@@ -18055,6 +18055,12 @@
               "type": "string"
             }
           },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -18079,9 +18085,46 @@
           "users",
           "machines",
           "tunnels",
+          "services",
           "tags",
           "groups",
           "user_names"
+        ]
+      },
+      "PolicyActions": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "machine": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tunnel": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "service": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "env": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "machine",
+          "tunnel",
+          "service",
+          "env"
         ]
       },
       "PolicyView": {
@@ -18124,6 +18167,9 @@
           "names": {
             "$ref": "#/components/schemas/PolicyNames"
           },
+          "actions": {
+            "$ref": "#/components/schemas/PolicyActions"
+          },
           "updated_with_api_token": {
             "type": "string"
           }
@@ -18136,7 +18182,8 @@
           "updated_at",
           "message",
           "can_edit",
-          "names"
+          "names",
+          "actions"
         ]
       },
       "PolicyVersion": {
