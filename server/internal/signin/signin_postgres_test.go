@@ -611,7 +611,7 @@ func TestSigningOutElsewhereEndsOpenLinksAndTrips(t *testing.T) {
 		if err = json.Unmarshal([]byte(rawCount), &n); err != nil {
 			t.Fatal(err)
 		}
-		if actorType != "user" || actorID != id || result != "success" || resourceType != "user" || n != 0 {
+		if actorType != "user" || actorID != id || result != "success" || resourceType != "user" || n != 1 {
 			t.Fatalf("user.signed_out_elsewhere = actor_type=%q actor_user_id=%q result=%q resource_type=%q count=%d", actorType, actorID, result, resourceType, n)
 		}
 		signedOutCount++
