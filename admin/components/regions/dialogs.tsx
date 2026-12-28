@@ -48,6 +48,7 @@ export function AddRegionDialog({ onDone, ...control }: DialogControl & { onDone
       <TextField
         label={regionIdLabel}
         value={id}
+        lowercase
         onChange={setTyped}
         wrong={id !== "" && !ok}
         hint={<RegionIdHint id={id} wrong={id !== "" && !ok} />}
