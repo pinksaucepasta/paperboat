@@ -26,9 +26,9 @@ export function MachineTitle({ machine }: { machine: Machine }) {
     <div className="group/title flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-1">
         <DeviceIcon type={machine.device_type} className="mr-1 size-6" />
-        <PageTitle>{machine.alias}</PageTitle>
-        {/* The dot takes its place from the size of the text it is beside. */}
-        <MachineDot machine={machine} className="ml-1.5 text-2xl" />
+        <PageTitle dot={<MachineDot machine={machine} />} capitals={Boolean(machine.app)}>
+          {machine.alias}
+        </PageTitle>
         {machine.can_manage && (
           <EditPencil label="Edit name" returned={editing === false} onClick={() => setEditing(true)} />
         )}

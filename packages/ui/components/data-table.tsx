@@ -7,7 +7,7 @@ import { ListBody, ListCell, ListHead, ListHeadCell, ListRow, ListTable } from "
 import { useRowActions, type RowAction } from "@/components/row-menu"
 import { RowMenus } from "@/components/row-menus"
 import { ShellRowCount } from "@/components/shell-scripts"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /**
@@ -85,25 +85,31 @@ export function Name({
   return (
     <div className="min-w-0">
       <div className="flex h-5 min-w-0 items-center gap-2">
-        {href ? (
-          <Link href={href} title={hover} className={cn(name, whole)}>
-            {title}
-          </Link>
-        ) : onOpen ? (
-          <button type="button" title={hover} onClick={onOpen} className={cn(name, whole)}>
-            {title}
-          </button>
-        ) : (
-          <span title={hover} className={name}>
-            {title}
-          </span>
-        )}
-        {state && (
-          <HoverTip
-            label={state.label}
-            content={<StatusDot online={Boolean(state.ok)} warn={state.warn} bad={state.bad} letters="mixed" />}
-          />
-        )}
+        <WithDot
+          capitals
+          dot={
+            state && (
+              <HoverTip
+                label={state.label}
+                content={<StatusDot online={Boolean(state.ok)} warn={state.warn} bad={state.bad} />}
+              />
+            )
+          }
+        >
+          {href ? (
+            <Link href={href} title={hover} className={cn(name, whole)}>
+              {title}
+            </Link>
+          ) : onOpen ? (
+            <button type="button" title={hover} onClick={onOpen} className={cn(name, whole)}>
+              {title}
+            </button>
+          ) : (
+            <span title={hover} className={name}>
+              {title}
+            </span>
+          )}
+        </WithDot>
         {mark}
       </div>
     </div>
@@ -189,7 +195,7 @@ function PlaceholderRows<R>({ rows, columns, menu }: { rows: number; columns: Co
               <>
                 <div className={cn("flex h-5 items-center gap-2", end && "justify-end")}>
                   <Skeleton className={cn("h-3 max-w-full", c.bar ?? (index ? "w-16" : "w-36"))} />
-                  {c.dot && <Skeleton className="dot-small-letters size-2 shrink-0 rounded-full" />}
+                  {c.dot && <Skeleton className="size-2 shrink-0 rounded-full" />}
                 </div>
                 {c.second && <Skeleton className={cn("my-[3px] h-2.5 max-w-full", c.second, end && "ml-auto")} />}
               </>

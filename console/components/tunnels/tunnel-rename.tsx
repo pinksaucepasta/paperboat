@@ -55,6 +55,7 @@ export function TunnelTitle({ tunnel, dot }: { tunnel: Tunnel; dot?: React.React
     <TitleInPlace
       name={tunnel.name}
       after={dot}
+      capitals
       problem={nameProblem}
       save={(name) => renameTunnel(queryClient, tunnel, name)}
     />

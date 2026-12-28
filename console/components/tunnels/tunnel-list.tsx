@@ -1,5 +1,6 @@
 "use client"
 
+import { WithDot } from "@/components/status-dot"
 import { PlugsIcon, PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useDeferredValue } from "react"
@@ -321,13 +322,14 @@ function TunnelName({ tunnel, who }: { tunnel: Tunnel; who: string }) {
   const type = typeOf(tunnel)
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <Link
-        href={`/tunnels/${encodeURIComponent(tunnel.id)}`}
-        className={`truncate-x rounded-sm font-medium outline-none trim-cap after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring/30 ${open ? "" : "text-muted-foreground"}`}
-      >
-        {tunnel.name}
-      </Link>
-      <TunnelDot tunnel={tunnel} over={isOver(tunnel, now)} />
+      <WithDot capitals dot={<TunnelDot tunnel={tunnel} over={isOver(tunnel, now)} />}>
+        <Link
+          href={`/tunnels/${encodeURIComponent(tunnel.id)}`}
+          className={`truncate-x rounded-sm font-medium outline-none trim-cap after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring/30 ${open ? "" : "text-muted-foreground"}`}
+        >
+          {tunnel.name}
+        </Link>
+      </WithDot>
       {type !== "Web" && (
         <Badge variant="outline" className="font-normal text-muted-foreground trim-cap xl:hidden">
           {type}

@@ -6,7 +6,7 @@ import { useState } from "react"
 import { ApiError } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import { formatDuration } from "@/lib/recordings"
-import { pathText, protocolText, reasonText, type Flow, type FlowPage } from "@/lib/logs"
+import { flowTitle, pathText, protocolText, reasonText, type Flow, type FlowPage } from "@/lib/logs"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { Time } from "@/components/time"
 import { LogsInfo, type LogPlace } from "@/components/logs/logs-page"
@@ -14,6 +14,7 @@ import { LogDrawer, LogTable, type LogQuery } from "@/components/logs/log-table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Way } from "@/components/way"
 
 const minute = 60_000
 
@@ -111,7 +112,7 @@ export function NetworkLog({
             className: "hidden w-40 text-right lg:table-cell xl:w-[15%]",
             cellClassName: "whitespace-nowrap tabular-nums",
             bar: "w-20",
-            cell: (flow) => `${formatBytes(flow.bytes_up)} up, ${formatBytes(flow.bytes_down)} down`,
+            cell: (flow) => bytes(flow),
           },
           {
             header: "Duration",
@@ -133,6 +134,17 @@ export function NetworkLog({
     </>
   )
 }
+
+const bytes = (flow: Flow) => (
+  <span className="inline-flex gap-3">
+    {[true, false].map((up) => (
+      <span key={String(up)} className="inline-flex items-center gap-1">
+        <Way up={up} label={up ? "Up" : "Down"} />
+        {formatBytes(up ? flow.bytes_up : flow.bytes_down)}
+      </span>
+    ))}
+  </span>
+)
 
 function source(flow: Flow, place: LogPlace) {
   if (place.personal && flow.source.machine_name) return flow.source.machine_name
@@ -179,7 +191,7 @@ function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onC
       open
       onOpenChange={(open) => !open && onClose()}
       rowId={flow.id}
-      title={`${protocolText(flow.protocol)} to ${flow.destination.machine_name}`}
+      title={flowTitle(flow)}
       json={flow}
       fields={[
         ["Started", at(flow.started_at)],
@@ -190,8 +202,7 @@ function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onC
         ["Destination", destination(flow)],
         ["Protocol", protocolText(flow.protocol)],
         ["Path", pathText(flow.path)],
-        ["Uploaded", formatBytes(flow.bytes_up)],
-        ["Downloaded", formatBytes(flow.bytes_down)],
+        ["Bytes", bytes(flow)],
         ["Result", flow.outcome === "denied" ? `Denied: ${reasonText(flow.reason)}` : "Allowed"],
         ["Times", flow.count > 1 ? String(flow.count) : ""],
       ]}

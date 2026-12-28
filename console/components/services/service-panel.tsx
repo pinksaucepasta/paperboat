@@ -36,7 +36,7 @@ import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { ListPager } from "@/components/list-pager"
 import { SearchField } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
 import { PanelSection } from "@/components/panel-section"
 import type { PublishDraft } from "@/components/services/publish-dialog"
@@ -117,11 +117,14 @@ export function ServicePanel({
           {host ? `Device · ${host.ip} near ${alias}` : `${typeLabels[service.kind]} · ${describe(service)}`}
         </p>
         {offline && (
-          <p className="mt-1 flex items-center gap-2 text-sm">
-            <StatusDot online={false} letters="small" />
-            {service.kind === "host" && !host
-              ? `${alias} is offline, so ${service.name} can’t be reached or woken.`
-              : `${alias} is offline. This answers once it is back.`}
+          <p className="mt-1 text-sm">
+            <WithDot before dot={<StatusDot online={false} />}>
+              <span>
+                {service.kind === "host" && !host
+                  ? `${alias} is offline, so ${service.name} can’t be reached or woken.`
+                  : `${alias} is offline. This answers once it is back.`}
+              </span>
+            </WithDot>
           </p>
         )}
       </SheetHeader>

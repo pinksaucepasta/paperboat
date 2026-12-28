@@ -2,6 +2,7 @@
 
 import { CaretUpDownIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useState } from "react"
 import { ApiError, useMachine, useMachines, useWorkspace, type Machine } from "@/lib/api"
 import {
   canonicalPorts,
@@ -45,6 +46,8 @@ export type PublishDraft = {
   kind?: ServiceType
   target?: string
   hints?: string[]
+  /** Scan the machine's network as soon as the dialog shows it (search's "Scan a machine's network"). */
+  scan?: boolean
 }
 
 const scopes: { value: ServiceScope; label: string }[] = [
@@ -88,6 +91,8 @@ export function PublishDialog({
   const [targetText, setTargetText] = useShellState("services/publish-dialog.tsx:target", draft?.target ?? "")
   const [hints, setHints] = useShellState<string[]>("services/publish-dialog.tsx:hints", draft?.hints ?? [])
   const [portsText, setPortsText] = useShellState("services/publish-dialog.tsx:ports", "")
+  // Once: another machine or type chosen in the dialog, and back, does not scan again.
+  const [scanDue, setScanDue] = useState(Boolean(draft?.scan))
   const only = useMachines(false, !fixed).data
   const machineId = fixed?.id ?? picked ?? (only?.length === 1 ? only[0].id : null)
   const machine = useMachine(fixed ? null : machineId).data ?? fixed
@@ -256,6 +261,8 @@ export function PublishDialog({
                 machine={machine}
                 kind={lan}
                 target={target}
+                scanNow={scanDue && machine.id === draft?.machineId && lan === draft.kind}
+                onScanNow={() => setScanDue(false)}
                 onPick={(next, device) =>
                   choose({ target: next, ...(device && { hints: device.names, ports: neighborPorts(device) }) })
                 }

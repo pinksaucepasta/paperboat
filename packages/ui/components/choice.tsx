@@ -9,7 +9,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/dropdown-menu"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { cn } from "@/lib/utils"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -64,8 +64,9 @@ export function Choice({
       {field ? (
         <DropdownMenuTrigger render={fieldBox} disabled={off} aria-label={spoken}>
           <FieldValue>
-            <span className="truncate">{shown}</span>
-            {picked?.online !== undefined && <StatusDot online={picked.online} />}
+            <WithDot capitals dot={picked?.online !== undefined && <StatusDot online={picked.online} />}>
+              <span className="truncate">{shown}</span>
+            </WithDot>
           </FieldValue>
         </DropdownMenuTrigger>
       ) : (
@@ -86,7 +87,6 @@ export function Choice({
           {options.map((option) => (
             <DropdownMenuRadioItem key={option.value} value={option.value} disabled={option.disabled} closeOnClick>
               <ChoiceText {...option} />
-              {option.online !== undefined && <StatusDot online={option.online} />}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -97,12 +97,14 @@ export function Choice({
 }
 
 /** An option's name and, where the name leaves something open, one short muted line. */
-export function ChoiceText({ label, detail }: { label: string; detail?: string }) {
+export function ChoiceText({ label, detail, online }: { label: string; detail?: string; online?: boolean }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col">
-      <span className="truncate" title={label}>
-        {label}
-      </span>
+      <WithDot capitals dot={online !== undefined && <StatusDot online={online} />}>
+        <span className="truncate" title={label}>
+          {label}
+        </span>
+      </WithDot>
       {detail && <span className="text-muted-foreground">{detail}</span>}
     </span>
   )

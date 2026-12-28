@@ -1,10 +1,10 @@
 "use client"
 
-import { ClockCounterClockwiseIcon } from "@phosphor-icons/react"
+import { ClockCounterClockwiseIcon, CopyIcon } from "@phosphor-icons/react"
 import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
-import { CopyButton } from "@/components/copy-button"
+import { copyWithToast } from "@/lib/clipboard"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/sheet"
 import { Table, type Column } from "@/components/data-table"
@@ -111,16 +111,12 @@ export function LogDrawer({
         }
       >
         <SheetHeader>
-          <SheetTitle className="flex min-h-8 items-center gap-1 pr-6 text-base">
-            <span className="truncate" title={title}>
-              {title}
-            </span>
-            {json && <CopyButton value={JSON.stringify(json, null, 2)} label="Copy JSON" className="shrink-0" />}
-          </SheetTitle>
+          {/* The whole event, on as many lines as it takes. */}
+          <SheetTitle className="min-h-8 pr-6 text-base wrap-anywhere whitespace-normal!">{title}</SheetTitle>
         </SheetHeader>
         <dl className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] gap-x-4 px-6 sm:grid-cols-[minmax(0,8rem)_minmax(0,1fr)]">
           {fields
-            .filter(([, value]) => value !== undefined && value !== null && value !== "")
+            .filter(([, value]) => value !== undefined && value !== null && value !== "" && value !== false)
             .map(([label, value]) => (
               <div key={label} className="col-span-2 grid grid-cols-subgrid border-b border-divider py-2">
                 <dt className="text-muted-foreground">{label}</dt>
@@ -136,7 +132,15 @@ export function LogDrawer({
               </div>
             ))}
         </dl>
-        <div className="grid auto-cols-fr gap-2 p-6 sm:grid-flow-col">{children}</div>
+        <div className="flex flex-wrap gap-2 p-6 *:grow">
+          {children}
+          {json && (
+            <Button variant="outline" onClick={() => void copyWithToast(JSON.stringify(json, null, 2), "JSON")}>
+              <CopyIcon data-icon="inline-start" />
+              Copy JSON
+            </Button>
+          )}
+        </div>
       </SheetContent>
     </Sheet>
   )

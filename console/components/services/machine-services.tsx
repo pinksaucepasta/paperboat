@@ -1,7 +1,7 @@
 "use client"
 
 import { useCurrentMachine, useMachineLoading } from "@/components/machine-shell"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { ServicesView } from "@/components/services/services-view"
 
 /** The machine page's Services tab: what is published through it, and itself when it is an exit node. */
@@ -11,9 +11,10 @@ export function MachineServices() {
   return (
     <div className="flex flex-col">
       {!loading && !machine.online && (
-        <p className="mb-4 flex items-center gap-2 text-sm">
-          <StatusDot online={false} letters="small" />
-          {machine.alias} is offline. Its services answer once it is back.
+        <p className="mb-4 text-sm">
+          <WithDot before dot={<StatusDot online={false} />}>
+            <span>{machine.alias} is offline. Its services answer once it is back.</span>
+          </WithDot>
         </p>
       )}
       <ServicesView machine={machine} />

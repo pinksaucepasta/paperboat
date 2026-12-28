@@ -12,7 +12,7 @@ import { Facts, Panel } from "@/components/page"
 import type { DialogControl } from "@/components/row-menu"
 import { HoverTip } from "@/components/hover-tip"
 import { SettingRow } from "@/components/section"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Switch } from "@/components/switch"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
@@ -143,18 +143,23 @@ function RunPanel({ run, version, admin }: { run: Run; version: string; admin: b
         {run.steps.map((step, index) => (
           <li key={index} className="flex min-h-12 items-center gap-3 border-b border-divider py-2 text-sm">
             <span className="flex min-w-0 flex-1 items-center gap-2">
-              <span className="max-w-full shrink-0 truncate font-medium">{step.name}</span>
-              <HoverTip
-                label={stepStates[step.state]}
-                content={
-                  <StatusDot
-                    online={step.state === "updated"}
-                    warn={step.state === "running"}
-                    bad={step.state === "failed"}
-                    letters="mixed"
+              <WithDot
+                capitals
+                dot={
+                  <HoverTip
+                    label={stepStates[step.state]}
+                    content={
+                      <StatusDot
+                        online={step.state === "updated"}
+                        warn={step.state === "running"}
+                        bad={step.state === "failed"}
+                      />
+                    }
                   />
                 }
-              />
+              >
+                <span className="max-w-full shrink-0 truncate font-medium">{step.name}</span>
+              </WithDot>
               {step.message && <OneLine className="text-xs text-muted-foreground">{step.message}</OneLine>}
             </span>
             {step.version && (
@@ -231,9 +236,14 @@ function UpdateDialog({ version, ...control }: { version: string } & DialogContr
       ) : (
         <ul className="flex flex-col gap-1.5 text-sm">
           {result.checks.map((each) => (
-            <li key={each.name} className="flex items-baseline gap-2">
-              <StatusDot online={each.ok} className={each.ok ? undefined : "bg-destructive"} />
-              <span className="min-w-0 wrap-anywhere">{each.message}</span>
+            <li key={each.name}>
+              <WithDot
+                capitals
+                before
+                dot={<StatusDot online={each.ok} className={each.ok ? undefined : "bg-destructive"} />}
+              >
+                <span className="min-w-0 wrap-anywhere">{each.message}</span>
+              </WithDot>
             </li>
           ))}
         </ul>
