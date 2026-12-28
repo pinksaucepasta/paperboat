@@ -109,6 +109,13 @@ func (h *heldTerminal) title(want string) {
 	})
 }
 
+// prompt waits for the shell's next prompt. After a Ctrl-C the console drops what was typed ahead, so nothing is typed
+// before it.
+func (h *heldTerminal) prompt() {
+	h.t.Helper()
+	h.expect("start folder>")
+}
+
 // testProfiles writes a marker into both editions' profile.ps1 (the files pb env hook writes) under the test's own
 // USERPROFILE, which the shell is then given: Windows finds Documents through that variable.
 func testProfiles(t *testing.T, home string) {
@@ -204,26 +211,31 @@ func powerShellTerminal(t *testing.T, shell string) {
 	h.send("'profile=' + $global:PaperboatTestProfile + ' from ' + $PROFILE.CurrentUserAllHosts\r")
 	h.expect("profile=loaded")
 
-	if err := manager.Resize(created.ID, "attachment", pty.Dimensions{Columns: 101, Rows: 37}); err != nil {
+	if err := manager.Resize(created.ID, "attachment", pty.Dimensions{Columns: 150, Rows: 37}); err != nil {
 		t.Fatal(err)
 	}
 	h.send("'size=' + $Host.UI.RawUI.WindowSize.Width + 'x' + $Host.UI.RawUI.WindowSize.Height\r")
-	h.expect("size=101x37")
+	h.expect("size=150x37")
 
 	// A running command names the terminal, its arguments do not; the prompt clears the name.
 	h.send("ping -n 5 127.0.0.1\r")
 	h.title("ping")
 	h.title("")
+	h.expect("Ping statistics")
+	h.prompt()
 
 	// Ctrl-C: a native program, a command of the shell itself, and a program that handles the key and stays.
 	h.send("ping -t 127.0.0.1\r")
 	h.expect("Reply from")
 	h.ctrlC()
+	h.expect("Control-C")
+	h.prompt()
 	h.send("'pings=' + @(Get-CimInstance Win32_Process -Filter ('ParentProcessId=' + $PID + \" and Name='PING.EXE'\")).Count\r")
 	h.expect("pings=0")
 	h.send("'sleep' + 'ing'; Start-Sleep 300\r")
 	h.expect("sleeping")
 	h.ctrlC()
+	h.prompt()
 	h.send("'after-' + 'sleep'\r")
 	h.expect("after-sleep")
 	h.send("$env:PB_TEST_CATCH_CTRL_C='1'; & '" + os.Args[0] + "' '-test.run=^TestHelperCatchesCtrlC$'\r")
@@ -231,6 +243,7 @@ func powerShellTerminal(t *testing.T, shell string) {
 	h.ctrlC()
 	h.expect("catcher-caught")
 	h.expect("catcher-survived")
+	h.prompt()
 	h.send("'after-' + 'catcher'\r")
 	h.expect("after-catcher")
 
