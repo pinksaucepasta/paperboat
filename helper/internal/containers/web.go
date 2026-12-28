@@ -265,7 +265,7 @@ func (c ServerConfig) ProbePath(host string) string {
 
 // proxyConfig is everything the proxy serves: the server, its pages and storage, and the owner's other websites.
 func proxyConfig(c ServerConfig, dir string, r serverRoute, web map[string]string, sites []Site) string {
-	config := caddyfile(c, r, sites...) + webSites(c, dir, web)
+	config := caddyfile(c, r, sites...) + webSites(c, dir, web, sites...)
 	for _, site := range sites {
 		config += site.Text
 	}
@@ -273,14 +273,15 @@ func proxyConfig(c ServerConfig, dir string, r serverRoute, web map[string]strin
 }
 
 // webSites are the sites of the pages and the file storage in the proxy's configuration.
-func webSites(c ServerConfig, dir string, web map[string]string) string {
+func webSites(c ServerConfig, dir string, web map[string]string, sites ...Site) string {
+	tls := ownCertificate(c, sites)
 	var out strings.Builder
 	for _, p := range c.webParts(dir) {
-		fmt.Fprintf(&out, "%s {\n\t%s\n\treverse_proxy %s {\n\t\tstream_close_delay 10m\n\t}\n}\n", p.host, importCertificate, web[p.role])
+		fmt.Fprintf(&out, "%s {\n\t%s\n\treverse_proxy %s {\n\t\tstream_close_delay 10m\n\t}\n}\n", p.host, tls, web[p.role])
 	}
 	if c.Storage {
 		// The name is part of what a request is signed with, and Caddy keeps it. /healthz is no file: a path starts with the bucket.
-		fmt.Fprintf(&out, "%s {\n\t%s\n\trespond /healthz 200\n\treverse_proxy %s\n}\n", c.FilesHost(), importCertificate, storageS3)
+		fmt.Fprintf(&out, "%s {\n\t%s\n\trespond /healthz 200\n\treverse_proxy %s\n}\n", c.FilesHost(), tls, storageS3)
 	}
 	return out.String()
 }
