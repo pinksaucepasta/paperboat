@@ -543,11 +543,12 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "recordings",
-          "total"
+          "items",
+          "total",
+          "pagination"
         ],
         "properties": {
-          "recordings": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Recording"
@@ -555,9 +556,7 @@
           },
           "total": {
             "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "description": "Matching recordings across all pages."
+            "minimum": 0
           },
           "team_id": {
             "type": "string",
@@ -575,6 +574,9 @@
               "$ref": "#/components/schemas/RecordingChainLink"
             },
             "description": "With viewer_key: the links from viewer_key.generation down to the oldest key generation of the page's sealed names and commands, stopping at a reset."
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/InventoryOffsetPagination"
           }
         }
       },
@@ -2107,11 +2109,12 @@
           "data": {
             "type": "object",
             "required": [
-              "sessions",
-              "pagination"
+              "items",
+              "pagination",
+              "total"
             ],
             "properties": {
-              "sessions": {
+              "items": {
                 "type": "array",
                 "maxItems": 512,
                 "items": {
@@ -2120,6 +2123,10 @@
               },
               "pagination": {
                 "$ref": "#/components/schemas/InventoryOffsetPagination"
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
               }
             }
           }
@@ -3995,8 +4002,7 @@
           },
           "next_cursor": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
+            "maxLength": 4096
           }
         }
       },
@@ -4316,8 +4322,7 @@
           },
           "next_cursor": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
+            "maxLength": 4096
           }
         }
       },
@@ -4471,8 +4476,7 @@
           },
           "next_cursor": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 128
+            "maxLength": 4096
           }
         }
       },
@@ -4949,7 +4953,7 @@
           },
           "next_cursor": {
             "type": "string",
-            "minLength": 1
+            "maxLength": 4096
           },
           "total": {
             "type": "integer",
@@ -5344,8 +5348,7 @@
           },
           "next_cursor": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
+            "maxLength": 4096
           }
         }
       },
@@ -6367,7 +6370,8 @@
         "additionalProperties": false,
         "required": [
           "items",
-          "pagination"
+          "pagination",
+          "total"
         ],
         "properties": {
           "items": {
@@ -6377,36 +6381,11 @@
             }
           },
           "pagination": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "limit",
-              "offset",
-              "total",
-              "next_offset"
-            ],
-            "properties": {
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 200
-              },
-              "offset": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "total": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "next_offset": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "minimum": 0
-              }
-            }
+            "$ref": "#/components/schemas/InventoryOffsetPagination"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },
@@ -6487,7 +6466,9 @@
         "required": [
           "policy",
           "state",
-          "environments"
+          "items",
+          "total",
+          "pagination"
         ],
         "properties": {
           "policy": {
@@ -6539,7 +6520,7 @@
           "state": {
             "type": "string"
           },
-          "environments": {
+          "items": {
             "type": "array",
             "items": {
               "type": "object",
@@ -6708,7 +6689,23 @@
             }
           },
           "pagination": {
-            "$ref": "#/components/schemas/InventoryCursorPagination"
+            "$ref": "#/components/schemas/InventoryOffsetPagination"
+          },
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "Rows of the filtered list per state (states with none are absent)."
           }
         }
       },
@@ -7317,7 +7314,8 @@
         "required": [
           "items",
           "counts",
-          "pagination"
+          "pagination",
+          "total"
         ],
         "properties": {
           "items": {
@@ -7337,6 +7335,10 @@
           },
           "pagination": {
             "$ref": "#/components/schemas/InventoryOffsetPagination"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },
@@ -12492,18 +12494,19 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "events": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorAuditEvent"
             }
           },
-          "next_after": {
-            "type": "string"
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         },
         "required": [
-          "events"
+          "items"
         ]
       },
       "OperatorAccountPage": {
@@ -12511,7 +12514,7 @@
         "additionalProperties": false,
         "required": [
           "total",
-          "accounts"
+          "items"
         ],
         "properties": {
           "total": {
@@ -12520,14 +12523,15 @@
           "total_capped": {
             "type": "boolean"
           },
-          "accounts": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorAccount"
             }
           },
-          "next_after": {
-            "type": "string"
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -12536,7 +12540,7 @@
         "additionalProperties": false,
         "required": [
           "total",
-          "teams"
+          "items"
         ],
         "properties": {
           "total": {
@@ -12545,14 +12549,15 @@
           "total_capped": {
             "type": "boolean"
           },
-          "teams": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorTeam"
             }
           },
-          "next_after": {
-            "type": "string"
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -12561,7 +12566,7 @@
         "additionalProperties": false,
         "required": [
           "total",
-          "operations"
+          "items"
         ],
         "properties": {
           "total": {
@@ -12570,14 +12575,15 @@
           "total_capped": {
             "type": "boolean"
           },
-          "operations": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorBillingOperation"
             }
           },
-          "next_after": {
-            "type": "string"
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -12586,7 +12592,7 @@
         "additionalProperties": false,
         "required": [
           "total",
-          "operations"
+          "items"
         ],
         "properties": {
           "total": {
@@ -12595,14 +12601,15 @@
           "total_capped": {
             "type": "boolean"
           },
-          "operations": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorControlOperation"
             }
           },
-          "next_after": {
-            "type": "string"
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -12777,18 +12784,19 @@
             "type": "integer",
             "description": "Every product in the catalog."
           },
-          "products": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AdminBillingProduct"
             }
           },
-          "next": {
-            "type": "string"
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         },
         "required": [
-          "products",
+          "items",
           "total"
         ]
       },
@@ -12830,29 +12838,23 @@
         "additionalProperties": false,
         "required": [
           "total",
-          "reports"
+          "items"
         ],
         "properties": {
           "total": {
             "type": "integer",
             "description": "Reports matching the hostname filter."
           },
-          "reports": {
+          "items": {
             "type": "array",
-            "maxItems": 100,
+            "maxItems": 200,
             "items": {
               "$ref": "#/components/schemas/AbuseReport"
             }
           },
-          "next_before": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "next_before_id": {
-            "type": "string"
-          },
           "next_cursor": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -13155,18 +13157,19 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "issues"
+          "items"
         ],
         "properties": {
-          "issues": {
+          "items": {
             "type": "array",
-            "maxItems": 100,
+            "maxItems": 200,
             "items": {
               "$ref": "#/components/schemas/SentryIssue"
             }
           },
           "next_cursor": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -13412,17 +13415,18 @@
         "properties": {
           "items": {
             "type": "array",
-            "maxItems": 100,
+            "maxItems": 200,
             "items": {
               "$ref": "#/components/schemas/OperatorRegion"
             }
           },
-          "next_after": {
-            "type": "string"
-          },
           "total": {
             "type": "integer",
             "description": "Rows matching the filters."
+          },
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -13610,17 +13614,18 @@
         "properties": {
           "items": {
             "type": "array",
-            "maxItems": 100,
+            "maxItems": 200,
             "items": {
               "$ref": "#/components/schemas/OperatorNode"
             }
           },
-          "next_after": {
-            "type": "string"
-          },
           "total": {
             "type": "integer",
             "description": "Rows matching the filters."
+          },
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -14354,7 +14359,7 @@
               "by_path"
             ]
           },
-          "resources": {
+          "items": {
             "type": "array",
             "maxItems": 200,
             "items": {
@@ -14495,6 +14500,10 @@
           },
           "pagination": {
             "$ref": "#/components/schemas/InventoryOffsetPagination"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "required": [
@@ -14503,9 +14512,10 @@
           "updated_at",
           "coverage",
           "totals",
-          "resources",
+          "items",
           "series",
-          "pagination"
+          "pagination",
+          "total"
         ]
       },
       "NativeBandwidthReport": {
@@ -15224,7 +15234,8 @@
         "additionalProperties": false,
         "required": [
           "items",
-          "pagination"
+          "pagination",
+          "total"
         ],
         "properties": {
           "items": {
@@ -15235,37 +15246,11 @@
             }
           },
           "pagination": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "limit",
-              "offset",
-              "total",
-              "next_offset"
-            ],
-            "properties": {
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 200
-              },
-              "offset": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 2147483647
-              },
-              "total": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "next_offset": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "minimum": 0
-              }
-            }
+            "$ref": "#/components/schemas/InventoryOffsetPagination"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },
@@ -15278,12 +15263,13 @@
           "data": {
             "type": "object",
             "required": [
-              "installations",
+              "items",
               "pagination",
-              "counts"
+              "counts",
+              "total"
             ],
             "properties": {
-              "installations": {
+              "items": {
                 "type": "array",
                 "maxItems": 200,
                 "items": {
@@ -15291,40 +15277,7 @@
                 }
               },
               "pagination": {
-                "type": "object",
-                "required": [
-                  "limit",
-                  "offset",
-                  "total",
-                  "next_offset"
-                ],
-                "properties": {
-                  "limit": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 200
-                  },
-                  "offset": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 2147483647
-                  },
-                  "total": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "next_offset": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ],
-                    "minimum": 0
-                  },
-                  "next_cursor": {
-                    "type": "string",
-                    "description": "Pass as cursor for the next page; absent on the last."
-                  }
-                }
+                "$ref": "#/components/schemas/InventoryOffsetPagination"
               },
               "counts": {
                 "type": "object",
@@ -15348,6 +15301,14 @@
                     "minimum": 0
                   }
                 }
+              },
+              "next_cursor": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
               }
             }
           }
@@ -15419,12 +15380,12 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "records",
+          "items",
           "sequence",
           "after_sequence"
         ],
         "properties": {
-          "records": {
+          "items": {
             "type": "array",
             "maxItems": 200,
             "items": {
@@ -15541,10 +15502,10 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "records"
+          "items"
         ],
         "properties": {
-          "records": {
+          "items": {
             "type": "array",
             "maxItems": 200,
             "items": {
@@ -16153,7 +16114,8 @@
             "type": "object",
             "required": [
               "items",
-              "pagination"
+              "pagination",
+              "total"
             ],
             "properties": {
               "items": {
@@ -16167,13 +16129,11 @@
               },
               "total": {
                 "type": "integer",
-                "minimum": 0,
-                "description": "Every machine the filters select (the same on every page)."
+                "minimum": 0
               },
               "next_cursor": {
                 "type": "string",
-                "minLength": 1,
-                "description": "Present when machines follow this page; pass it as cursor."
+                "maxLength": 4096
               }
             }
           }
@@ -16438,7 +16398,8 @@
             }
           },
           "next_cursor": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 4096
           },
           "retention_days": {
             "type": "integer",
@@ -17656,51 +17617,6 @@
           }
         }
       },
-      "InventoryCursorPagination": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 200
-          },
-          "offset": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "total": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "next_offset": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 0
-          },
-          "next_cursor": {
-            "type": "string",
-            "maxLength": 512,
-            "description": "Keyset position of the next page (cursor); absent on the last page."
-          },
-          "counts": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Rows of the filtered list per state (states with none are absent)."
-          }
-        },
-        "required": [
-          "limit",
-          "offset",
-          "total",
-          "next_offset"
-        ]
-      },
       "TeamMemberPage": {
         "type": "object",
         "additionalProperties": false,
@@ -17718,7 +17634,7 @@
           },
           "next_cursor": {
             "type": "string",
-            "description": "Opaque team-scoped cursor; absent when no later page exists."
+            "maxLength": 4096
           },
           "total": {
             "type": "integer",
@@ -17744,7 +17660,7 @@
           },
           "next_cursor": {
             "type": "string",
-            "description": "Opaque team-scoped cursor; absent when no later page exists."
+            "maxLength": 4096
           },
           "total": {
             "type": "integer",
@@ -17770,7 +17686,7 @@
           },
           "next_cursor": {
             "type": "string",
-            "description": "Opaque team-scoped cursor; absent when no later page exists."
+            "maxLength": 4096
           },
           "total": {
             "type": "integer",
@@ -17853,7 +17769,7 @@
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "nodes",
+              "items",
               "total"
             ],
             "properties": {
@@ -17861,14 +17777,15 @@
                 "type": "integer",
                 "description": "Every server node that is not removed."
               },
-              "next_after": {
-                "type": "string"
-              },
-              "nodes": {
+              "items": {
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/ServerNode"
                 }
+              },
+              "next_cursor": {
+                "type": "string",
+                "maxLength": 4096
               }
             }
           }
@@ -17936,7 +17853,9 @@
           "data": {
             "type": "object",
             "required": [
-              "items"
+              "items",
+              "total",
+              "pagination"
             ],
             "properties": {
               "items": {
@@ -17944,6 +17863,13 @@
                 "items": {
                   "$ref": "#/components/schemas/WorkspaceDomain"
                 }
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pagination": {
+                "$ref": "#/components/schemas/InventoryOffsetPagination"
               }
             }
           }
@@ -18200,7 +18126,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "versions": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PolicyVersion"
@@ -18210,11 +18136,12 @@
             "type": "integer"
           },
           "next_cursor": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 4096
           }
         },
         "required": [
-          "versions",
+          "items",
           "total"
         ]
       },
@@ -19579,7 +19506,7 @@
         "additionalProperties": false,
         "required": [
           "total",
-          "machines"
+          "items"
         ],
         "properties": {
           "total": {
@@ -19588,14 +19515,15 @@
           "total_capped": {
             "type": "boolean"
           },
-          "machines": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorMachine"
             }
           },
-          "next_after": {
-            "type": "string"
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -20227,9 +20155,9 @@
               "$ref": "#/components/schemas/OperatorNodeCapacity"
             }
           },
-          "next_after": {
+          "next_cursor": {
             "type": "string",
-            "description": "The cursor of the next page; absent on the last one."
+            "maxLength": 4096
           }
         }
       },
@@ -20363,7 +20291,7 @@
         "additionalProperties": false,
         "required": [
           "total",
-          "operators"
+          "items"
         ],
         "properties": {
           "total": {
@@ -20372,14 +20300,15 @@
           "total_capped": {
             "type": "boolean"
           },
-          "operators": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorSummary"
             }
           },
-          "next_after": {
-            "type": "string"
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -20416,7 +20345,7 @@
           "operator_id",
           "email",
           "total",
-          "sessions"
+          "items"
         ],
         "properties": {
           "operator_id": {
@@ -20431,14 +20360,15 @@
           "total_capped": {
             "type": "boolean"
           },
-          "sessions": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorSession"
             }
           },
-          "next_after": {
-            "type": "string"
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -21209,17 +21139,18 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "notices"
+          "items"
         ],
         "properties": {
-          "notices": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorNotice"
             }
           },
-          "next_after": {
-            "type": "string"
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -21400,21 +21331,22 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "announcements",
+          "items",
           "total"
         ],
         "properties": {
-          "announcements": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorAnnouncement"
             }
           },
-          "next_after": {
-            "type": "string"
-          },
           "total": {
             "type": "integer"
+          },
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -21726,7 +21658,7 @@
         "additionalProperties": false,
         "required": [
           "total",
-          "mails"
+          "items"
         ],
         "properties": {
           "total": {
@@ -21735,14 +21667,15 @@
           "total_capped": {
             "type": "boolean"
           },
-          "mails": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorMailFailure"
             }
           },
-          "next_after": {
-            "type": "string"
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -21910,14 +21843,15 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "flows": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Flow"
             }
           },
           "next_cursor": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 4096
           },
           "retention_days": {
             "type": "integer"
@@ -21927,7 +21861,7 @@
           }
         },
         "required": [
-          "flows",
+          "items",
           "retention_days",
           "dropped"
         ]
@@ -23235,7 +23169,7 @@
         "additionalProperties": false,
         "required": [
           "total",
-          "members"
+          "items"
         ],
         "properties": {
           "total": {
@@ -23244,14 +23178,15 @@
           "total_capped": {
             "type": "boolean"
           },
-          "members": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorTeamMember"
             }
           },
-          "next_after": {
-            "type": "string"
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -23301,7 +23236,7 @@
         "additionalProperties": false,
         "required": [
           "total",
-          "sessions"
+          "items"
         ],
         "properties": {
           "total": {
@@ -23310,14 +23245,15 @@
           "total_capped": {
             "type": "boolean"
           },
-          "sessions": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorCustomerSession"
             }
           },
-          "next_after": {
-            "type": "string"
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -23367,7 +23303,7 @@
         "additionalProperties": false,
         "required": [
           "total",
-          "references"
+          "items"
         ],
         "properties": {
           "total": {
@@ -23376,14 +23312,15 @@
           "total_capped": {
             "type": "boolean"
           },
-          "references": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorSupportReference"
             }
           },
-          "next_after": {
-            "type": "string"
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -23467,7 +23404,7 @@
         "additionalProperties": false,
         "required": [
           "total",
-          "tunnels"
+          "items"
         ],
         "properties": {
           "total": {
@@ -23476,14 +23413,15 @@
           "total_capped": {
             "type": "boolean"
           },
-          "tunnels": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorTunnel"
             }
           },
-          "next_after": {
-            "type": "string"
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -23657,7 +23595,7 @@
         "additionalProperties": false,
         "required": [
           "total",
-          "blocks"
+          "items"
         ],
         "properties": {
           "total": {
@@ -23666,14 +23604,15 @@
           "total_capped": {
             "type": "boolean"
           },
-          "blocks": {
+          "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorBlock"
             }
           },
-          "next_after": {
-            "type": "string"
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
           }
         }
       },
@@ -25704,15 +25643,24 @@
                       "type": "object",
                       "additionalProperties": false,
                       "properties": {
-                        "clients": {
+                        "items": {
                           "type": "array",
                           "items": {
                             "$ref": "#/components/schemas/McpClient"
                           }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/InventoryOffsetPagination"
                         }
                       },
                       "required": [
-                        "clients"
+                        "items",
+                        "total",
+                        "pagination"
                       ]
                     }
                   }
@@ -25726,7 +25674,31 @@
           "503": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 0
+            }
+          }
+        ]
       }
     },
     "/v1/mcp-clients/{id}": {
@@ -29703,11 +29675,16 @@
                         },
                         "pagination": {
                           "$ref": "#/components/schemas/InventoryOffsetPagination"
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
                         }
                       },
                       "required": [
                         "items",
-                        "pagination"
+                        "pagination",
+                        "total"
                       ]
                     }
                   }
@@ -29867,7 +29844,8 @@
                           }
                         },
                         "next_cursor": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 4096
                         },
                         "failed_accounts": {
                           "type": "array",
@@ -29916,7 +29894,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
@@ -30411,12 +30389,12 @@
         ],
         "parameters": [
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           },
           {
@@ -30426,7 +30404,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           }
@@ -30480,7 +30458,8 @@
                           }
                         },
                         "next_cursor": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 4096
                         },
                         "observed_at": {
                           "type": "string",
@@ -31283,12 +31262,12 @@
         ],
         "parameters": [
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           },
           {
@@ -31298,7 +31277,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           }
@@ -31352,7 +31331,8 @@
                           }
                         },
                         "next_cursor": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 4096
                         },
                         "observed_at": {
                           "type": "string",
@@ -35512,7 +35492,36 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SuccessResponse"
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "maxItems": 200,
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "next_cursor": {
+                          "type": "string"
+                        },
+                        "failed_accounts": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/GitHubAccountFailure"
+                          }
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ]
+                    }
+                  }
                 }
               }
             }
@@ -37263,11 +37272,12 @@
                     "data": {
                       "type": "object",
                       "required": [
-                        "approvals",
-                        "pagination"
+                        "items",
+                        "pagination",
+                        "total"
                       ],
                       "properties": {
-                        "approvals": {
+                        "items": {
                           "type": "array",
                           "items": {
                             "$ref": "#/components/schemas/MaintenanceApproval"
@@ -37275,6 +37285,10 @@
                         },
                         "pagination": {
                           "$ref": "#/components/schemas/InventoryOffsetPagination"
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
                         }
                       }
                     }
@@ -39176,7 +39190,43 @@
         ],
         "responses": {
           "200": {
-            "description": "Terminal session page. Confirmed-closed non-default records include expires_at, set 30 days after close; open records and reserved default sessions omit it. Updated hosts clear recent output on close or process exit. Expiry queues deletion of the remaining host record."
+            "description": "Terminal session page. Confirmed-closed non-default records include expires_at, set 30 days after close; open records and reserved default sessions omit it. Updated hosts clear recent output on close or process exit. Expiry queues deletion of the remaining host record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "maxItems": 200,
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/InventoryOffsetPagination"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "total",
+                        "pagination"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "operationId": "get_v1_user_machines_machine_id_terminal_sessions",
@@ -42938,7 +42988,7 @@
                       "type": "object",
                       "additionalProperties": false,
                       "properties": {
-                        "requests": {
+                        "items": {
                           "type": "array",
                           "items": {
                             "$ref": "#/components/schemas/TeamInboxRequest"
@@ -42946,11 +42996,16 @@
                         },
                         "pagination": {
                           "$ref": "#/components/schemas/InventoryOffsetPagination"
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
                         }
                       },
                       "required": [
-                        "requests",
-                        "pagination"
+                        "items",
+                        "pagination",
+                        "total"
                       ]
                     }
                   }
@@ -44092,7 +44147,8 @@
                       "additionalProperties": false,
                       "required": [
                         "items",
-                        "pagination"
+                        "pagination",
+                        "total"
                       ],
                       "properties": {
                         "items": {
@@ -44104,6 +44160,10 @@
                         },
                         "pagination": {
                           "$ref": "#/components/schemas/InventoryOffsetPagination"
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
                         }
                       }
                     }
@@ -45521,11 +45581,16 @@
                         },
                         "pagination": {
                           "$ref": "#/components/schemas/InventoryOffsetPagination"
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
                         }
                       },
                       "required": [
                         "items",
-                        "pagination"
+                        "pagination",
+                        "total"
                       ]
                     }
                   },
@@ -45852,11 +45917,16 @@
                         },
                         "pagination": {
                           "$ref": "#/components/schemas/InventoryOffsetPagination"
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
                         }
                       },
                       "required": [
                         "items",
-                        "pagination"
+                        "pagination",
+                        "total"
                       ]
                     }
                   },
@@ -47206,17 +47276,17 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           },
           {
@@ -47340,17 +47410,17 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           },
           {
@@ -47568,17 +47638,17 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           },
           {
@@ -47687,17 +47757,17 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           },
           {
@@ -47799,17 +47869,17 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           }
         ],
@@ -48619,17 +48689,17 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           }
         ],
@@ -48836,12 +48906,12 @@
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           },
           {
@@ -48851,7 +48921,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           }
@@ -50129,7 +50199,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100
+              "maximum": 200,
+              "default": 50
             }
           },
           {
@@ -50139,15 +50210,6 @@
             "schema": {
               "type": "string",
               "maxLength": 253
-            }
-          },
-          {
-            "name": "before",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time"
             }
           },
           {
@@ -50186,15 +50248,6 @@
             "schema": {
               "type": "string",
               "maxLength": 128
-            }
-          },
-          {
-            "name": "before_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
             }
           }
         ],
@@ -51514,17 +51567,17 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           },
           {
@@ -51595,7 +51648,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           }
@@ -51871,11 +51924,11 @@
         "x-operator-capability": "operations",
         "parameters": [
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           },
           {
@@ -51884,7 +51937,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           }
@@ -51944,11 +51997,11 @@
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           },
           {
@@ -51957,7 +52010,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           }
@@ -54255,7 +54308,30 @@
             "operatorCookie": []
           }
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 0
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Result in a data envelope.",
@@ -54268,11 +54344,28 @@
                   ],
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "maxItems": 256,
-                      "items": {
-                        "$ref": "#/components/schemas/SelfhostServer"
-                      }
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "maxItems": 200,
+                          "items": {
+                            "$ref": "#/components/schemas/SelfhostServer"
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/InventoryOffsetPagination"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "total",
+                        "pagination"
+                      ]
                     }
                   }
                 }
@@ -56896,6 +56989,17 @@
               "type": "string",
               "maxLength": 4096
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
           }
         ],
         "responses": {
@@ -56991,7 +57095,7 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 200,
-              "default": 200
+              "default": 50
             }
           }
         ],
@@ -57264,7 +57368,7 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 200,
-              "default": 200
+              "default": 50
             }
           }
         ],
@@ -57391,7 +57495,8 @@
                       "additionalProperties": false,
                       "required": [
                         "items",
-                        "pagination"
+                        "pagination",
+                        "total"
                       ],
                       "properties": {
                         "items": {
@@ -57403,6 +57508,10 @@
                         },
                         "pagination": {
                           "$ref": "#/components/schemas/InventoryOffsetPagination"
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
                         }
                       }
                     }
@@ -60724,7 +60833,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 200
+              "maximum": 200,
+              "default": 50
             },
             "description": "Page size (default 50)."
           },
@@ -61049,7 +61159,8 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 200
+              "maximum": 200,
+              "default": 50
             },
             "description": "Page size (default 50)."
           },
@@ -61102,7 +61213,7 @@
                       "type": "object",
                       "additionalProperties": false,
                       "properties": {
-                        "api_tokens": {
+                        "items": {
                           "type": "array",
                           "items": {
                             "$ref": "#/components/schemas/ApiToken"
@@ -61118,11 +61229,12 @@
                           "type": "integer"
                         },
                         "next_cursor": {
-                          "type": "string"
+                          "type": "string",
+                          "maxLength": 4096
                         }
                       },
                       "required": [
-                        "api_tokens",
+                        "items",
                         "total",
                         "active_total",
                         "ended_total"
@@ -63403,6 +63515,28 @@
               "maxLength": 63
             },
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 0
+            }
           }
         ],
         "responses": {
@@ -63970,11 +64104,11 @@
         "summary": "Operator-only: List server nodes",
         "parameters": [
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           },
           {
@@ -63983,7 +64117,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           }
@@ -64619,6 +64753,28 @@
               "type": "string",
               "maxLength": 128
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 0
+            }
           }
         ],
         "responses": {
@@ -64636,15 +64792,24 @@
                       "type": "object",
                       "additionalProperties": false,
                       "properties": {
-                        "recipes": {
+                        "items": {
                           "type": "array",
                           "items": {
                             "$ref": "#/components/schemas/RecipeView"
                           }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/InventoryOffsetPagination"
                         }
                       },
                       "required": [
-                        "recipes"
+                        "items",
+                        "total",
+                        "pagination"
                       ]
                     }
                   }
@@ -66643,17 +66808,17 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           },
           {
@@ -66910,17 +67075,17 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           },
           {
@@ -67457,11 +67622,11 @@
         "summary": "Operator node capacity",
         "parameters": [
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           },
           {
@@ -67470,7 +67635,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           }
@@ -67940,18 +68105,17 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "pattern": "^[0-9]{1,18}$",
-              "description": "The next_after of the previous page."
+              "maxLength": 2048
             }
           }
         ],
@@ -68155,18 +68319,17 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "pattern": "^[0-9]{1,18}$",
-              "description": "The next_after of the previous page."
+              "maxLength": 2048
             }
           },
           {
@@ -69331,17 +69494,17 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           }
         ],
@@ -69673,16 +69836,14 @@
                         },
                         "total": {
                           "type": "integer",
-                          "minimum": 0,
-                          "description": "Every service the filters select (the same on every page)."
+                          "minimum": 0
                         },
                         "pagination": {
                           "$ref": "#/components/schemas/InventoryOffsetPagination"
                         },
                         "next_cursor": {
                           "type": "string",
-                          "minLength": 1,
-                          "description": "Present when services follow this page; pass it as cursor."
+                          "maxLength": 4096
                         }
                       },
                       "required": [
@@ -71984,11 +72145,28 @@
                   ],
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "maxItems": 200,
-                      "items": {
-                        "$ref": "#/components/schemas/SignInSession"
-                      }
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "maxItems": 200,
+                          "items": {
+                            "$ref": "#/components/schemas/SignInSession"
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/InventoryOffsetPagination"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "total",
+                        "pagination"
+                      ]
                     }
                   }
                 }
@@ -72016,7 +72194,31 @@
           "503": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 0
+            }
+          }
+        ]
       }
     },
     "/v1/auth/sessions/{session_id}": {
@@ -75343,17 +75545,17 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           }
         ],
@@ -75456,17 +75658,17 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           }
         ],
@@ -75551,17 +75753,17 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           },
           {
@@ -75673,17 +75875,17 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 100,
+              "maximum": 200,
               "default": 50
             }
           },
           {
-            "name": "after",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 2048
             }
           },
           {
@@ -76609,6 +76811,28 @@
               "maxLength": 128
             },
             "description": "Required for team; account defaults to the signed-in actor."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 0
+            }
           }
         ],
         "responses": {
@@ -76623,11 +76847,28 @@
                   ],
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "maxItems": 256,
-                      "items": {
-                        "$ref": "#/components/schemas/SelfhostServer"
-                      }
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "maxItems": 200,
+                          "items": {
+                            "$ref": "#/components/schemas/SelfhostServer"
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/InventoryOffsetPagination"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "total",
+                        "pagination"
+                      ]
                     }
                   }
                 }

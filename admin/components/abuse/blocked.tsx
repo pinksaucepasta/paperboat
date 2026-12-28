@@ -96,7 +96,7 @@ export function Blocked() {
       <CursorTable
         what="what is blocked"
         list={list}
-        rows={(d) => d.blocks}
+        rows={(d) => d.items}
         rowKey={(b) => `${b.kind}:${b.id}`}
         empty={q ? "Nothing blocked matches." : state ? "Nothing was unblocked yet." : "Nothing is blocked."}
         actions={(b) => [

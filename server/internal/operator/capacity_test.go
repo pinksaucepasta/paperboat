@@ -159,8 +159,8 @@ func testCapacityPageAt(t *testing.T, store *db.DB, now time.Time, days []capaci
 			t.Fatal(err)
 		}
 		page := v.(CapacityPage)
-		if len(page.Items) > 3 || page.Total < int64(len(byID)+len(page.Items)) {
-			t.Fatalf("page of %d items, total %d, after %d seen", len(page.Items), page.Total, len(byID))
+		if len(page.Items) > 3 || page.Count() < len(byID)+len(page.Items) {
+			t.Fatalf("page of %d items, total %d, after %d seen", len(page.Items), page.Count(), len(byID))
 		}
 		for _, n := range page.Items {
 			if n.ID <= after {
@@ -168,7 +168,7 @@ func testCapacityPageAt(t *testing.T, store *db.DB, now time.Time, days []capaci
 			}
 			byID[n.ID] = n
 		}
-		if page.NextAfter == "" {
+		if page.NextCursor == "" {
 			// The summary counts the whole fleet with SQL; it must agree with nodeWarnings over every row walked.
 			var want CapacitySummary
 			for _, n := range byID {
@@ -187,12 +187,12 @@ func testCapacityPageAt(t *testing.T, store *db.DB, now time.Time, days []capaci
 					}
 				}
 			}
-			if page.Summary != want || page.Total != want.Edges+want.Relays+want.Servers {
+			if page.Summary != want || int64(page.Count()) != int64(want.Edges+want.Relays+want.Servers) {
 				t.Fatalf("summary %+v, nodeWarnings over every page %+v", page.Summary, want)
 			}
 			break
 		}
-		after = page.NextAfter
+		after = page.NextCursor
 	}
 	edge, relay, silent, server := byID[edgeID], byID[relayID], byID[silentID], byID[serverID]
 	if edge.Kind != "edge" || relay.Kind != "relay" || server.Kind != "server" || edge.Region != "hel" || edge.Version != "dev-x" {

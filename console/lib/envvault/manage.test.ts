@@ -71,11 +71,14 @@ beforeEach(() => {
       return ok(sampleFor("GET /v1/teams/{team_id}", { team_id: "acme", owner_account: account, generation: 1 }))
     if (url.pathname === "/api/v1/teams/acme/members") {
       const page = sampleFor("GET /v1/teams/{team_id}/members") as { items: object[] }
-      return ok({
-        ...page,
-        total: 1,
-        items: [{ ...page.items[0], account_id: account, membership_generation: 1, role: "owner", active: true }],
-      })
+      // The owner is past the first 200 members, where the check once stopped.
+      const owner = { ...page.items[0], account_id: account, membership_generation: 1, role: "owner", active: true }
+      const others = Array.from({ length: 200 }, (_, i) => ({ ...page.items[0], account_id: `member-${i}` }))
+      return ok(
+        url.searchParams.get("cursor")
+          ? { ...page, total: 201, items: [owner] }
+          : { ...page, total: 201, items: others, next_cursor: "200" },
+      )
     }
     if (failRotate && method === "POST" && url.pathname.endsWith("/rotate-personal"))
       return new Response(null, { status: 400 })

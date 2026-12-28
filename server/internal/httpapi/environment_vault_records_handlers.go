@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"strconv"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
@@ -16,7 +16,7 @@ type environmentVaultRecordsAPI interface {
 	PutVaultRecords(context.Context, string, environment.VaultLayerCoordinate, environment.VaultRecordsPut) (environment.VaultRecordsWritten, error)
 	ListVaultRecords(context.Context, string, environment.VaultLayerCoordinate, environment.VaultRecordsQuery) (environment.VaultRecordsPage, error)
 	GetVaultRecord(context.Context, string, environment.VaultLayerCoordinate, string) (environment.VaultRecordState, error)
-	ListVaultWorkspaceRecords(context.Context, string, string, string) (environment.VaultWorkspaceRecords, error)
+	ListVaultWorkspaceRecords(context.Context, string, string, string, int) (environment.VaultWorkspaceRecords, error)
 	ListVaultHostRecords(context.Context, string, string, string, string, environment.VaultLayerCoordinate, environment.VaultRecordsQuery) (environment.VaultRecordsPage, error)
 }
 
@@ -32,7 +32,7 @@ func writeVaultRecordResult(w http.ResponseWriter, r *http.Request, out any, err
 	writeVaultScopeResult(w, r, out, err)
 }
 func vaultRecordQuery(w http.ResponseWriter, r *http.Request) (environment.VaultRecordsQuery, bool) {
-	q := environment.VaultRecordsQuery{Limit: connectorprotocol.MaximumVaultRecordsPageSize}
+	q := environment.VaultRecordsQuery{}
 	values := r.URL.Query()
 	for key, v := range values {
 		if len(v) != 1 {
@@ -60,13 +60,10 @@ func vaultRecordQuery(w http.ResponseWriter, r *http.Request) (environment.Vault
 			}
 		}
 	}
-	if values.Has("limit") {
-		n, err := strconv.Atoi(values.Get("limit"))
-		if err != nil || n < 1 || n > connectorprotocol.MaximumVaultRecordsPageSize {
-			writeError(w, r, 400, "invalid_record_query", fmt.Sprintf("Record page limit must be between 1 and %d.", connectorprotocol.MaximumVaultRecordsPageSize))
-			return q, false
-		}
-		q.Limit = n
+	var limitErr error
+	if q.Limit, limitErr = paging.Limit(values); limitErr != nil {
+		writeError(w, r, 400, "invalid_record_query", fmt.Sprintf("Record page limit must be between 1 and %d.", paging.MaximumLimit))
+		return q, false
 	}
 	q.Cursor = values.Get("cursor")
 	if len(q.Cursor) > 4096 {
@@ -128,12 +125,17 @@ func registerEnvironmentVaultRecordRoutes(mux *http.ServeMux, service environmen
 			return
 		}
 		for key, values := range r.URL.Query() {
-			if len(values) != 1 || key != "workspace" && key != "cursor" || len(values[0]) > 4096 {
-				writeError(w, r, 400, "invalid_record_query", "Use workspace and cursor once each.")
+			if len(values) != 1 || key != "workspace" && key != "cursor" && key != "limit" || len(values[0]) > 4096 {
+				writeError(w, r, 400, "invalid_record_query", "Use workspace, cursor and limit once each.")
 				return
 			}
 		}
-		out, err := service.ListVaultWorkspaceRecords(r.Context(), account, ws, r.URL.Query().Get("cursor"))
+		limit, err := paging.Limit(r.URL.Query())
+		if err != nil {
+			writeError(w, r, 400, "invalid_record_query", "Record page limit must be between 1 and 200.")
+			return
+		}
+		out, err := service.ListVaultWorkspaceRecords(r.Context(), account, ws, r.URL.Query().Get("cursor"), limit)
 		writeVaultRecordResult(w, r, out, err)
 	})))
 	mux.Handle("GET /v1/environment/scopes/{owner_kind}/{owner_id}/records", read(handler(false, false)))

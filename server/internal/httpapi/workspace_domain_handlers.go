@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/http"
 
@@ -28,9 +29,14 @@ func workspaceDomainHandler(service *workspacedomain.Service, action string) htt
 		)
 		switch action {
 		case "list":
+			limit, offset, ok := readOffsetPage(w, r)
+			if !ok {
+				return
+			}
 			var views []workspacedomain.View
-			if views, err = service.List(ctx, account); err == nil {
-				writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": views}})
+			var total int
+			if views, total, err = service.List(ctx, account, limit, offset); err == nil {
+				writeJSON(w, http.StatusOK, SuccessResponse{Data: paging.ByOffset(views, limit, offset, total)})
 				return
 			}
 		case "add":

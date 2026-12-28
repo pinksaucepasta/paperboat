@@ -200,7 +200,12 @@ const api = createServer(async (request, response) => {
       response,
       rules(true, true).map(({ state: _, ...rule }) => rule),
     )
-  if (get && path === "selfhost/servers") return ok(response, state.servers)
+  if (get && path === "selfhost/servers")
+    return ok(response, {
+      items: state.servers,
+      total: state.servers.length,
+      pagination: { limit: 50, offset: 0, total: state.servers.length, next_offset: null },
+    })
   // A code for a node Bob has in his region "eu": no answer names it.
   if (method === "POST" && path === "selfhost/share-codes/inspect")
     return (await read(request)).code === "GOOD-CODE"
@@ -258,7 +263,7 @@ const api = createServer(async (request, response) => {
   }
   if (get) {
     state.unstubbed.add(path)
-    return ok(response, { items: [], total: 0 })
+    return ok(response, { items: [], total: 0, pagination: { limit: 50, offset: 0, total: 0, next_offset: null } })
   }
   return fail(response, 404, "not_found", "stub")
 })
@@ -713,7 +718,8 @@ try {
     pageText.slice(0, 200),
   )
 } catch (error) {
-  check("check ran to the end", false, String(error).split("\n")[0])
+  // The call log under the message names the locator that was waited for.
+  check("check ran to the end", false, String(error).split("\n").slice(0, 4).join(" "))
   if (page && process.env.SHOTS)
     await page.screenshot({ path: `${process.env.SHOTS}/regions-failure.png`, fullPage: true }).catch(() => {})
   if (state.unstubbed.size) console.log("unstubbed reads:", [...state.unstubbed].join(", "))

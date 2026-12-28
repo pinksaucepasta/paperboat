@@ -19,9 +19,6 @@ import (
 // ErrNotFound means the authorization does not exist for this account, or has ended.
 var ErrNotFound = errors.New("not found")
 
-// maxListedClients bounds one account's list of connected agents.
-const maxListedClients = 100
-
 // Client is one active authorization (an AI agent the person connected), as the console lists it.
 type Client struct {
 	ID             string
@@ -35,13 +32,19 @@ type Client struct {
 
 const clientColumns = `consent_id, client_id, client_name, created_at, last_used_at, write_toolsets, write_updated_at`
 
-// List returns the account's active authorizations, newest first: not revoked and younger than MaxAge.
-func (a *Authorizer) List(ctx context.Context, userID string) ([]Client, error) {
+// List returns a page of the account's active authorizations, newest first (not revoked and younger than MaxAge), and
+// how many there are.
+func (a *Authorizer) List(ctx context.Context, userID string, limit, offset int) ([]Client, int, error) {
 	clients := []Client{}
+	total := 0
 	err := a.DB.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		clients = clients[:0]
-		rows, err := tx.Query(ctx, `SELECT `+clientColumns+` FROM paperboat.mcp_authorizations
- WHERE user_id=$1 AND revoked_at IS NULL AND created_at > $2 ORDER BY created_at DESC, consent_id LIMIT $3`, userID, a.now().Add(-a.MaxAge), maxListedClients)
+		const active = ` FROM paperboat.mcp_authorizations WHERE user_id=$1 AND revoked_at IS NULL AND created_at > $2`
+		since := a.now().Add(-a.MaxAge)
+		if err := tx.QueryRow(ctx, `SELECT count(*)`+active, userID, since).Scan(&total); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT `+clientColumns+active+` ORDER BY created_at DESC, consent_id LIMIT $3 OFFSET $4`, userID, since, limit, offset)
 		if err != nil {
 			return err
 		}
@@ -59,9 +62,9 @@ func (a *Authorizer) List(ctx context.Context, userID string) ([]Client, error) 
 		return rows.Err()
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list the account's MCP authorizations: %w", err)
+		return nil, 0, fmt.Errorf("list the account's MCP authorizations: %w", err)
 	}
-	return clients, nil
+	return clients, total, nil
 }
 
 // activeClientTx reads and locks the account's active authorization id.

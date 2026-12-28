@@ -1,18 +1,20 @@
 "use client"
 
-import { queryOptions } from "@tanstack/react-query"
-import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
+import { keepPreviousData, queryOptions } from "@tanstack/react-query"
+import { api, offsetPage, idempotencyKey, type Data, type Schemas } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 
 // Connected AI agents (hosted MCP clients) and what each may change: types from the OpenAPI document.
 
 export type McpClient = Schemas["McpClient"]
 
-/** The signed-in person's connected agents; the server returns every active one, newest first. */
-export const mcpClientsQuery = queryOptions({
-  queryKey: queryKeys.mcpClients,
-  queryFn: ({ signal }) => api<Data<"/v1/mcp-clients">>("mcp-clients", { signal }),
-})
+/** A page of the signed-in person's connected agents, newest first. */
+export const mcpClientsQuery = (page: number) =>
+  queryOptions({
+    queryKey: [...queryKeys.mcpClients, page],
+    queryFn: ({ signal }) => offsetPage<McpClient>("mcp-clients", page, signal),
+    placeholderData: keepPreviousData,
+  })
 
 const json = { "content-type": "application/json" }
 const once = () => ({ "idempotency-key": idempotencyKey() })

@@ -318,16 +318,22 @@ func (s *Service) Add(ctx context.Context, account, actor, raw, purpose string) 
 	return s.view(ctx, account, row)
 }
 
-func (s *Service) List(ctx context.Context, account string) ([]View, error) {
+// List is a page of the workspace's domains, by hostname, and how many there are.
+func (s *Service) List(ctx context.Context, account string, limit, offset int) ([]View, int, error) {
 	of, err := s.owner(ctx, account)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	rows, err := s.db.Queries().ListWorkspaceDomains(ctx, dbsqlc.ListWorkspaceDomainsParams{AccountID: of.account, TeamID: of.team, RowLimit: 500})
+	total, err := s.db.Queries().CountWorkspaceDomains(ctx, dbsqlc.CountWorkspaceDomainsParams{AccountID: of.account, TeamID: of.team})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return s.views(ctx, account, rows)
+	rows, err := s.db.Queries().ListWorkspaceDomains(ctx, dbsqlc.ListWorkspaceDomainsParams{AccountID: of.account, TeamID: of.team, RowLimit: int32(limit), RowOffset: int32(offset)})
+	if err != nil {
+		return nil, 0, err
+	}
+	views, err := s.views(ctx, account, rows)
+	return views, int(total), err
 }
 
 // Search is up to limit of the workspace's domains whose hostname contains q, without their DNS records and uses.

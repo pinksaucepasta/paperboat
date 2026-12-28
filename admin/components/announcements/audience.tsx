@@ -85,7 +85,7 @@ function PersonField({ kind, value, onChange }: { kind: string; value: string; o
   const [typed, setTyped] = useState("")
   const q = useDebounced(typed.trim(), 300)
   const path = team ? "/v1/admin/teams" : "/v1/admin/accounts"
-  const found = useApiQuery<Partial<Data<"/v1/admin/teams"> & Data<"/v1/admin/accounts">>>(
+  const found = useApiQuery<Data<"/v1/admin/teams"> | Data<"/v1/admin/accounts">>(
     ["audience", kind, q],
     value ? null : `${path}?${q && `q=${encodeURIComponent(q)}&`}limit=3`,
   )
@@ -93,7 +93,9 @@ function PersonField({ kind, value, onChange }: { kind: string; value: string; o
     ["audience", kind, "one", value],
     value ? `${path}/${encodeURIComponent(value)}` : null,
   )
-  const people = team ? (found.data?.teams ?? []).map(ofTeam) : (found.data?.accounts ?? []).map(ofUser)
+  const people = (found.data?.items ?? []).map((item) =>
+    team ? ofTeam(item as Schemas["OperatorTeam"]) : ofUser(item as Schemas["OperatorAccount"]),
+  )
   if (value) {
     const person = one.data && (team ? ofTeam(one.data) : ofUser(one.data))
     return (

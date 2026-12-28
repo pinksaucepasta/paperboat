@@ -41,14 +41,6 @@ export type ConfigEnvironment = {
   updated_at?: string
 }
 
-type StatusPage = { environments: ConfigEnvironment[] | null; pagination: { total: number; next_cursor?: string } }
-
-const readStatus = (raw: StatusPage) => ({
-  items: raw.environments,
-  total: raw.pagination.total,
-  next_cursor: raw.pagination.next_cursor,
-})
-
 /**
  * One page of a workspace's machines' sync, searched and filtered by the server (`machine` is one machine's row). A team
  * lists the machines on its repositories; Personal, your own that aren't.
@@ -63,7 +55,7 @@ export const configStatusQuery = (options: {
   queryOptions({
     queryKey: queryKeys.configStatus(options),
     queryFn: ({ signal }) =>
-      cursorPage<ConfigEnvironment, StatusPage>(
+      cursorPage<ConfigEnvironment>(
         "config-sync/status",
         {
           workspace: options.workspace,
@@ -73,7 +65,6 @@ export const configStatusQuery = (options: {
         },
         options.page ?? 1,
         signal,
-        readStatus,
       ),
     // Keep the last page while paging or searching, never to another workspace, machine or list (state).
     placeholderData: (previous, previousQuery) => {

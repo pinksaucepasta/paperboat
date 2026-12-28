@@ -28,7 +28,7 @@ export function TunnelsList({
     <CursorTable
       what="tunnels"
       list={list}
-      rows={(d) => d.tunnels}
+      rows={(d) => d.items}
       rowKey={(t) => t.id}
       empty="No tunnels."
       actions={(t) => [

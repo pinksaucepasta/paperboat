@@ -290,7 +290,7 @@ func TestHostedMCPWritesFollowThePersonsGrants(t *testing.T) {
 			t.Fatalf("GET /v1/mcp-clients as %s = %d %v", name, status, out)
 		}
 		if tc.want == 200 {
-			clients := out["data"].(map[string]any)["clients"].([]any)
+			clients := out["data"].(map[string]any)["items"].([]any)
 			if len(clients) != 1 || clients[0].(map[string]any)["id"] != sid || clients[0].(map[string]any)["client_name"] != "Test Agent" {
 				t.Fatalf("clients as %s = %v", name, clients)
 			}
@@ -419,7 +419,7 @@ func TestHostedMCPDisconnectEndsTheAuthorization(t *testing.T) {
 		t.Errorf("an authorization of another client = %d, want 200", rec.Code)
 	}
 	status, out = f.api(http.MethodGet, "/v1/mcp-clients", "", true, "")
-	clients := out["data"].(map[string]any)["clients"].([]any)
+	clients := out["data"].(map[string]any)["items"].([]any)
 	if status != 200 || len(clients) != 1 || clients[0].(map[string]any)["id"] != third["sid"] {
 		t.Fatalf("clients after disconnect = %d %v", status, out)
 	}

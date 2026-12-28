@@ -177,9 +177,9 @@ func (h *homeData) load(ctx context.Context) {
 	h.client, h.view, h.loadedAt = client, next, time.Now()
 }
 
-// loadRunningSessions reads the caller's running sessions with one request, whatever the number of machines.
+// loadRunningSessions reads the caller's running sessions with one list (one request a 200), whatever the number of machines.
 func loadRunningSessions(ctx context.Context, client *api.Client) ([]machineSession, error) {
-	page, _, _, err := client.SharedTerminalSessionsOffsetPage(ctx, url.Values{"owner": {"mine"}, "state": {"running"}}, 100, 0)
+	page, err := client.SharedTerminalSessionsFiltered(ctx, url.Values{"owner": {"mine"}, "state": {"running"}})
 	if err != nil {
 		return nil, err
 	}

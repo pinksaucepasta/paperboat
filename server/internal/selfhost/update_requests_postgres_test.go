@@ -116,9 +116,9 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),'fsn1',$1,ARRAY['relay'],AR
 		t.Fatalf("finished update still pending: %+v, %v", pending, err)
 	}
 	list, err := service.ListScopedInventory(ctx, owner, Scope{Kind: "account", ID: owner}, false, InventoryOptions{})
-	if err != nil || len(list.Installations) != 1 || list.Installations[0].Update == nil || list.Installations[0].Update.State != "rolled_back" ||
-		list.Installations[0].Update.SupportReference != "support_ref_1" || !strings.Contains(list.Installations[0].Update.Detail, "health check failed") {
-		t.Fatalf("inventory = %+v, %v", list.Installations, err)
+	if err != nil || len(list.Items) != 1 || list.Items[0].Update == nil || list.Items[0].Update.State != "rolled_back" ||
+		list.Items[0].Update.SupportReference != "support_ref_1" || !strings.Contains(list.Items[0].Update.Detail, "health check failed") {
+		t.Fatalf("inventory = %+v, %v", list.Items, err)
 	}
 	if again, err := service.RequestUpdate(ctx, owner, installation, false, "2026.11.18.2"); err != nil || again.ID == first.ID || again.State != "requested" {
 		t.Fatalf("request after a finished one = %+v, %v", again, err)

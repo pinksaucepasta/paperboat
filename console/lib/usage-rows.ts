@@ -18,7 +18,7 @@ export function usageRows(
   kindLabels: Record<string, string>,
 ): UsageRow[] {
   const rows = new Map<string, UsageRow>()
-  for (const resource of usage.resources) {
+  for (const resource of usage.items) {
     const { upload, download } = trafficBreakdown({ ...resource, by_path: resource.paths }, source)
     if (source !== "all" && !upload && !download) continue
     const removed = perMachine && !resource.machine_id

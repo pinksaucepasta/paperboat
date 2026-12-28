@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"strconv"
 
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
@@ -23,25 +22,11 @@ type (
 
 // ListServices lists the services the viewer may see, every page; machineID narrows it to one machine.
 func (c *Client) ListServices(ctx context.Context, machineID string) ([]Service, error) {
-	query := url.Values{"limit": {"200"}}
+	query := url.Values{}
 	if machineID != "" {
 		query.Set("machine_id", machineID)
 	}
-	var all []Service
-	for {
-		var page struct {
-			Items      []Service `json:"items"`
-			NextCursor string    `json:"next_cursor"`
-		}
-		if err := c.do(ctx, http.MethodGet, "/v1/services?"+query.Encode(), nil, &page); err != nil {
-			return nil, err
-		}
-		all = append(all, page.Items...)
-		if page.NextCursor == "" || len(page.Items) == 0 {
-			return all, nil
-		}
-		query.Set("cursor", page.NextCursor)
-	}
+	return collectCursor[Service](ctx, c, "/v1/services", query)
 }
 
 // AddSubnetHost gives one host of a published subnet its local address.
@@ -52,19 +37,7 @@ func (c *Client) AddSubnetHost(ctx context.Context, id, ip string) (out SubnetHo
 
 // SubnetHosts lists a published subnet's hosts that have a local address, every page.
 func (c *Client) SubnetHosts(ctx context.Context, id string) ([]SubnetHost, error) {
-	var all []SubnetHost
-	for {
-		var page struct {
-			Items []SubnetHost `json:"items"`
-			Total int          `json:"total"`
-		}
-		if err := c.do(ctx, http.MethodGet, "/v1/services/"+url.PathEscape(id)+"/hosts?limit=200&offset="+strconv.Itoa(len(all)), nil, &page); err != nil {
-			return nil, err
-		}
-		if all = append(all, page.Items...); len(page.Items) == 0 || len(all) >= page.Total {
-			return all, nil
-		}
-	}
+	return collectOffsetInventory[SubnetHost](ctx, c, "/v1/services/"+url.PathEscape(id)+"/hosts", nil)
 }
 
 func (c *Client) PublishService(ctx context.Context, in ServicePublish) (out Service, err error) {

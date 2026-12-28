@@ -100,7 +100,7 @@ export default function UsersPage() {
         <CursorTable
           what="the users"
           list={list}
-          rows={(d) => d.accounts}
+          rows={(d) => d.items}
           rowKey={(a) => a.id}
           empty={filtered ? "No users match." : "No users yet."}
           columns={[

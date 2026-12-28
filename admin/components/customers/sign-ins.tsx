@@ -37,7 +37,7 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
         <CursorTable
           what="the sign-ins"
           list={list}
-          rows={(d) => d.sessions}
+          rows={(d) => d.items}
           rowKey={(s) => s.id}
           empty="Not signed in anywhere."
           columns={[

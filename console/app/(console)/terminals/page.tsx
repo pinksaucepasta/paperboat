@@ -15,8 +15,8 @@ const reads = (workspace: string) => [
     key: queryKeys.terminalPage({ workspace, closed: false, q: "", page: 1 }),
     path: `terminal-sessions?${new URLSearchParams({ workspace, limit: "50", offset: "0", closed: "false" })}`,
     select: (data: Record<string, unknown>) => {
-      const page = data as { sessions: unknown[]; pagination: { total: number } }
-      return { items: page.sessions, total: page.pagination.total }
+      const page = data as { items: unknown[]; pagination: { total: number } }
+      return { items: page.items, total: page.pagination.total }
     },
   },
 ]

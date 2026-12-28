@@ -93,7 +93,7 @@ log (`operator.invited`, `operator.disabled`, …) and needs the usual `Operator
 
 ## Reads and status
 
-Use `limit` (1–100, default 50) and `after` (the last page's `next_after`) for lists. They are newest first, and hide what
+Lists answer `items`; use `limit` (1–200, default 50) and `cursor` (the last page's `next_cursor`). They are newest first, and hide what
 is gone (deleted accounts and teams, removed machines and servers, ended blocks) unless `state` asks for it. Every list page
 also carries `total` (rows matching the filters, capped at 100000 with `total_capped: true`).
 
@@ -116,7 +116,7 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
 - `/v1/admin/audit` (admin): the whole audit log, newest first, in the shape the customers' logs have
   (docs/teams-business.md) plus the operator's `note`. Filters `by=staff`, `actor` (id, token or email), `action`
   (comma-separated; `machine` is every `machine.…`), `about` (an account, team, machine, or anything an event names),
-  `result`, `since`, `until` (RFC 3339); `after` is the last page's `next_after`. `/v1/admin/audit/export` takes the
+  `result`, `since`, `until` (RFC 3339); paged by `cursor`. `/v1/admin/audit/export` takes the
   same filters and `format=csv|jsonl`. `customer_record.opened` is left out unless `action` asks for it.
 - `/v1/admin/analytics/site` and `/console`, both with `?days=7|30|90` (admin): product
   analytics read from PostHog's Query API by the server (visits, page views,

@@ -116,11 +116,7 @@ func (c *Client) CreateRecipe(ctx context.Context, ws string, in RecipeCreate) (
 }
 
 func (c *Client) Recipes(ctx context.Context, ws string) ([]Recipe, error) {
-	var out struct {
-		Recipes []Recipe `json:"recipes"`
-	}
-	err := c.do(ctx, http.MethodGet, workspacePath(ws, "/recipes"), nil, &out)
-	return out.Recipes, err
+	return collectOffsetInventory[Recipe](ctx, c, workspacePath(ws, "/recipes"), nil)
 }
 
 func (c *Client) GetRecipe(ctx context.Context, ws, name string) (Recipe, []RecipeMachine, error) {

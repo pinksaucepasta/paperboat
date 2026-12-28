@@ -144,7 +144,7 @@ func task44QualifyConfigWorker(t *testing.T, ctx context.Context, store *db.DB, 
 				}
 				t.Fatal("real config status query failed")
 			}
-			for _, item := range account.Environments {
+			for _, item := range account.Items {
 				if item.MachineID == machine {
 					last = item
 					if match(item) {

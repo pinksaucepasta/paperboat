@@ -20,7 +20,7 @@ import {
   inboxNames,
   inboxQuery,
   maxSharedFiles,
-  requestsQuery,
+  waitingRequestsQuery,
   type InboxRequest,
 } from "@/lib/files"
 import { cursorPageSize } from "@/lib/cursor-pages"
@@ -136,7 +136,6 @@ function MachineInbox({ machineId }: { machineId: string }) {
     shown.map((entry) => ({ ...entry, machine: owner, within: "" })),
     folders.folder,
   )
-  const truncated = inbox.data && inbox.data.total > inbox.data.items.length
   // What a refreshed listing no longer has leaves the selection.
   const kept = prune(selected, inbox.data?.items, folders.children)
   if (kept !== selected) setSelected(kept)
@@ -287,11 +286,6 @@ function MachineInbox({ machineId }: { machineId: string }) {
           {inbox.isError && (
             <LoadError what={`${owner.alias}’s Inbox`} error={inbox.error} retry={() => inbox.refetch()} />
           )}
-          {truncated && (
-            <p className="text-sm text-muted-foreground">
-              Showing the newest 200 files and folders of {owner.alias}’s Inbox.
-            </p>
-          )}
         </div>
       )}
 
@@ -400,7 +394,7 @@ function FileMenu({
 function Requests({ scope }: { scope?: string | null }) {
   const workspace = useWorkspace()
   const { data: me } = useApiQuery(meQuery)
-  const requests = useApiQuery({ ...requestsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
+  const requests = useApiQuery({ ...waitingRequestsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
   const waiting = (requests.data ?? []).filter(
     (request) =>
       request.status === "pending" &&

@@ -91,7 +91,7 @@ async function open(browser, device, me) {
   }))
   await answer(/\/api\/v1\/environment\/grants/, "GET", "environment/grants", () => ({ grants: [] }))
   await answer(/\/api\/v1\/environment\/records/, "GET", "environment/records", () => ({
-    records: [
+    items: [
       {
         workspace_id: "personal",
         owner_kind: "personal",
@@ -467,7 +467,13 @@ async function deleted(context, page, view) {
   await context.route(/\/api\/v1\/teams\/personal\/recordings\?/, (route) =>
     route.request().url().includes("deleted=true")
       ? route.fallback()
-      : json(route, "teams/personal/recordings", "get", { recordings: [], total: 0, team_id: "personal", chain: [] }),
+      : json(route, "teams/personal/recordings", "get", {
+          items: [],
+          total: 0,
+          pagination: { limit: 50, offset: 0, total: 0, next_offset: null },
+          team_id: "personal",
+          chain: [],
+        }),
   )
   await visit(page, "/terminals?view=recordings")
   await page.getByText("No recordings here.").waitFor()

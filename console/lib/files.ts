@@ -2,7 +2,7 @@
 
 import { queryOptions } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
-import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
+import { allPages, api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
 import { contentSize } from "@/lib/folder-upload"
 import { formatBytes } from "@/lib/format"
 import { vaultCrypto } from "@/lib/envvault/crypto"
@@ -191,8 +191,17 @@ export const fileKeys = {
   requests: queryKeys.inboxRequests,
 }
 
-const listInbox = (machineId: string, workspace: string) =>
-  machines.request<InboxListing>(machineId, workspace, { action: "inbox-list" })
+/** Every file and folder of the Inbox, newest first: the machine answers 200 at a time. */
+const listInbox = async (machineId: string, workspace: string) => {
+  const files = new Map<string, InboxListing["items"][number]>()
+  for (let offset = 0; ;) {
+    const page = await machines.request<InboxListing>(machineId, workspace, { action: "inbox-list", offset })
+    // One that arrived while reading moves the others on: each is listed once.
+    for (const file of page.items) files.set(file.id, file)
+    offset += page.items.length
+    if (!page.items.length || offset >= page.total) return { ...page, items: [...files.values()], total: files.size }
+  }
+}
 
 /** One level of a folder in an Inbox, at any depth; at most 1,000 of `total`. */
 export const listInboxFolder = (machineId: string, workspace: string, folderId: string) =>
@@ -233,15 +242,20 @@ export const inboxQuery = (machineId: string, workspace: string) =>
     ...live,
   })
 
-export const requestsQuery = (workspace: string) =>
+/** Every file request waiting for your answer. */
+export const waitingRequestsQuery = (workspace: string) =>
   queryOptions({
-    queryKey: fileKeys.requests(workspace),
-    queryFn: async ({ signal }) =>
-      (
-        await api<Data<"/v1/team-inbox/requests">>(`team-inbox/requests?workspace=${encodeURIComponent(workspace)}`, {
-          signal,
-        })
-      ).requests,
+    queryKey: [...fileKeys.requests(workspace), "for-me"],
+    queryFn: ({ signal }) =>
+      allPages<InboxRequest>("team-inbox/requests", { workspace, state: "pending", owner: "mine" }, signal),
+    refetchInterval: 60_000,
+  })
+
+/** Every transfer on its way, and every file kept for a computer that is offline. */
+export const transfersQuery = (workspace: string) =>
+  queryOptions({
+    queryKey: [...fileKeys.requests(workspace), "transfers"],
+    queryFn: ({ signal }) => allPages<InboxRequest>("team-inbox/requests", { workspace, state: "transfer" }, signal),
     // Often only while something moves; the bell looks for new ones once a minute too.
     refetchInterval: ({ state }) =>
       state.data?.some((one) => one.status === "approved" && !["done", "failed"].includes(one.transfer_state ?? ""))

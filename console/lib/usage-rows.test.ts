@@ -12,7 +12,7 @@ const edgePath = (upload_bytes: number, download_bytes: number) => ({
 })
 
 // The server's resource totals are the sum over all of its paths (detailQuery's selected), paths may be one page of them.
-const resource = (over: Partial<Usage["resources"][number]>): Usage["resources"][number] => {
+const resource = (over: Partial<Usage["items"][number]>): Usage["items"][number] => {
   const paths = over.paths ?? [edgePath(0, 100)]
   return {
     resource_kind: "route",
@@ -30,7 +30,7 @@ const resource = (over: Partial<Usage["resources"][number]>): Usage["resources"]
 
 test("removed-machine rows show the tunnel name or Removed machine, never Not on a machine or a route id", () => {
   const usage = {
-    resources: [
+    items: [
       resource({ resource_kind: "tunnel", resource_id: "tun_1", resource_name: "docs", paths: [edgePath(0, 300)] }),
       resource({ resource_kind: "tunnel", resource_id: "tun_2", resource_name: "api", paths: [edgePath(0, 200)] }),
       resource({
@@ -60,7 +60,7 @@ test("removed-machine rows show the tunnel name or Removed machine, never Not on
   ])
 
   const perResource = usageRows(
-    { resources: [resource({ resource_id: "route_ccc", resource_name: "route_ccc" })] } as unknown as Usage,
+    { items: [resource({ resource_id: "route_ccc", resource_name: "route_ccc" })] } as unknown as Usage,
     false,
     "all",
     {},

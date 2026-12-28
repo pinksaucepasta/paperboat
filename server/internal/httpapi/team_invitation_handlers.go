@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"math"
 	"net/http"
 	"strconv"
@@ -48,7 +49,7 @@ func registerTeamInvitationRoutes(mux *http.ServeMux, service teamAPI, read, wri
 			writeError(w, r, 503, "invitations_unavailable", "Invitations could not be loaded.", err)
 			return
 		}
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"items": items, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(items))}})
+		writeJSON(w, 200, SuccessResponse{Data: paging.ByOffset(items, query.Limit, query.Offset, total)})
 	}))
 	mux.Handle("GET /v1/team-invitations", list)
 	mux.Handle("GET /v1/teams/{team_id}/invitations", list)

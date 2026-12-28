@@ -15,16 +15,11 @@ import (
 func registerOperatorBilling(mux *http.ServeMux, opts httpapi.Options, service *billing.OperatorService) {
 	mux.Handle("GET /v1/admin/billing/products", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, _ := principalFromContext(r.Context())
-		limit := 50
-		if raw := r.URL.Query().Get("limit"); raw != "" {
-			var err error
-			limit, err = strconv.Atoi(raw)
-			if err != nil || limit < 1 || limit > 100 {
-				writeError(w, r, 400, "invalid_request", "Limit must be between 1 and 100.")
-				return
-			}
+		limit, ok := operatorPageLimit(w, r)
+		if !ok {
+			return
 		}
-		result, err := service.ListProducts(r.Context(), p.User.ID, r.URL.Query().Get("after"), limit)
+		result, err := service.ListProducts(r.Context(), p.User.ID, r.URL.Query().Get("cursor"), limit)
 		if httpapi.OperatorMutationError(w, r, err) {
 			return
 		}
