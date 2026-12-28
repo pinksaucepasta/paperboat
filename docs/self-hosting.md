@@ -162,6 +162,8 @@ pb tunnel 3000                  # a public address for port 3000 here, until you
 
 **More places for tunnels and relay**: in the admin panel open **Regions**, choose a region, then **Add node**.
 
+**Routing and regions**: a new machine measures all regions first so the workspace's first pair starts with the closest two. On **Network**, **Routing** shows **Tunnels** and **Relays**. For your own tunnel nodes, **Automatic (closest)** keeps the closest two regions; picking by hand chooses one region and an optional backup. Switching between global nodes and your own previews the TCP and UDP tunnels that get a new address and (when switching to own nodes) the web tunnels that need your own domain. A taken port gets a free number instead of refusing the switch. On your own nodes, a TCP or UDP tunnel uses `<region>.<own domain>:<port>` when that domain is set up, or the node's IP address and port. You can choose a region for a new TCP or UDP tunnel only when you picked your own region pair by hand (at most two).
+
 **The console, the admin panel or the watcher elsewhere**: in the admin panel open
 **Servers**, choose **Add server**, tick what it runs, and run the command it gives you on the new machine.
 If the admin panel is to go there from the start, run `pbh admin machine console,admin` on the server's machine: it prints that command.
