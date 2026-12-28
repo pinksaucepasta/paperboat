@@ -2468,6 +2468,12 @@ type OperatorTotp struct {
 	NextExpiresAt    sql.NullTime
 }
 
+type OwnEdgeMembersV1 struct {
+	ScopeKind string
+	ScopeID   string
+	NodeID    string
+}
+
 type PeerEndpointCertificate struct {
 	Fingerprint      []byte
 	UserID           string
