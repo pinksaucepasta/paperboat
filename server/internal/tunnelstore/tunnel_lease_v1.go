@@ -283,6 +283,9 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 			if err := RequireWorkspacePublisherEntitlementTx(ctx, tx, ws.TeamID); err != nil {
 				return err
 			}
+			if err := RequireMachineTeamRoomTx(ctx, tx, ws.TeamID, input.OwnerMachineID); err != nil {
+				return err
+			}
 		}
 		if len(input.Domains) == 0 {
 			var only bool

@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
 // ErrTeamSubscriptionRequired reports a publication which would otherwise be
@@ -26,6 +28,27 @@ func RequireWorkspacePublisherEntitlementTx(ctx context.Context, tx *db.Tx, team
 	}
 	if !entitled {
 		return ErrTeamSubscriptionRequired
+	}
+	return nil
+}
+
+// ErrMachineTeamLimit refuses a tunnel for one more team than a machine holds connections for. Its text is for the user.
+var ErrMachineTeamLimit = fmt.Errorf("This machine already runs tunnels for %d teams. Delete or pause the tunnels of one of them, or use another machine.", runtimewire.MaximumTunnelTeams) //nolint:staticcheck // a sentence for the user
+
+// RequireMachineTeamRoomTx keeps a machine within runtimewire.MaximumTunnelTeams teams besides the workspace it is in: it holds
+// connections to the nodes of each of them. Two first tunnels at the same moment can pass together; the attachment logs the team it leaves out.
+func RequireMachineTeamRoomTx(ctx context.Context, tx *db.Tx, team, machine string) error {
+	if team == "" {
+		return nil
+	}
+	var others int
+	if err := tx.QueryRow(ctx, `SELECT count(DISTINCT t.owner_team_id) FROM paperboat.user_machines m JOIN paperboat.tunnels t ON t.created_by_host_id=m.id
+ WHERE m.id=$2 AND m.owner_team_id IS DISTINCT FROM $1 AND t.owner_team_id<>$1 AND t.owner_team_id IS DISTINCT FROM m.owner_team_id
+  AND t.deleted_at IS NULL AND t.desired_state='active'`, team, machine).Scan(&others); err != nil {
+		return err
+	}
+	if others >= runtimewire.MaximumTunnelTeams {
+		return ErrMachineTeamLimit
 	}
 	return nil
 }
