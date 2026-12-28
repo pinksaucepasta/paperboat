@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -204,7 +205,7 @@ func TestLANDialLooksForAMovedDevice(t *testing.T) {
 	var dialed []string
 	d := lanTestDialer(&lanAuthorityAnswer{kind: "host", target: "10.0.0.5"}, nil, &dialed)
 	d.follows, d.movedFrom = x.follows, x.movedFrom
-	failure := errors.New("no route to host")
+	failure := syscall.EHOSTUNREACH
 	d.dial = func(context.Context, string, string) (net.Conn, error) { return nil, failure }
 	for range 2 { // the second failure shares the look
 		err := admitAndDial(d, lanDialBinding(nativeprivate.KindLANService, "10.0.0.5:22"))

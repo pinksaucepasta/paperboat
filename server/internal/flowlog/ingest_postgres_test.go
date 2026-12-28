@@ -497,7 +497,11 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		if err := s.RecordDenied(context.Background(), Refusal{Machine: f.machine, Actor: f.member, Consumer: "private_tcp", Reason: "policy", Workspace: "team:" + f.team, Target: "open-cap"}); err != nil {
 			t.Fatal(err)
 		}
-		f.exec(`INSERT INTO paperboat.flow_events(flow_key,workspace_id,dst_machine_id,consumer,path_mode,started_at,last_seen,outcome) SELECT 'h:'||$1||':open'||g,'personal:'||$2,$1,'terminal','direct',now(),now(),'allowed' FROM generate_series(1,$3::int) g`, f.machine, f.owner, maxOpenFlows-1)
+		var existingOpen int
+		if err := f.store.SQL().QueryRow(`SELECT count(*) FROM paperboat.flow_events WHERE dst_machine_id=$1 AND final_sequence IS NULL AND path_mode<>'server'`, f.machine).Scan(&existingOpen); err != nil {
+			t.Fatal(err)
+		}
+		f.exec(`INSERT INTO paperboat.flow_events(flow_key,workspace_id,dst_machine_id,consumer,path_mode,started_at,last_seen,outcome) SELECT 'h:'||$1||':open'||g,'personal:'||$2,$1,'terminal','direct',now(),now(),'allowed' FROM generate_series(1,$3::int) g`, f.machine, f.owner, maxOpenFlows-1-existingOpen)
 		allowedOpen := openFlow(now)
 		allowedOpen.AccessSessionID = f.session
 		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{allowedOpen}})

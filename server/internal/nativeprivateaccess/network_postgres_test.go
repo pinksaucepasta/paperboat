@@ -325,7 +325,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	if err != nil || receipt.Accepted != 1 {
 		t.Fatalf("record exit usage: %+v %v", receipt, err)
 	}
-	gotUsage, err := usage.Get(ctx, publisher, workspace.Scope{ID: team, TeamID: team}, resourceusage.Query{Start: usageStart, End: usageEnd, ResourceID: machine})
+	gotUsage, err := usage.Get(ctx, publisher, workspace.Scope{ID: team, TeamID: team}, resourceusage.Query{Start: usageStart, End: usageEnd.Add(time.Minute), ResourceID: machine})
 	if err != nil {
 		t.Fatal(err)
 	}
