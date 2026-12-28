@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test"
-import { mainCommand, serversOf, stateOf, updateOf, type Node, type SelfhostServer } from "@/lib/servers"
+import {
+  mainCommand,
+  serversOf,
+  stateOf,
+  updateOf,
+  validServerNumber,
+  type Node,
+  type SelfhostServer,
+} from "@/lib/servers"
 
 const node = (over: Partial<Node>): Node =>
   ({
@@ -74,4 +82,9 @@ test("the command for another server of the control plane", () => {
   expect(mainCommand("hel", "2", "s.example.test")).toBe(
     "paperboat-server enroll-node -region hel -instance slot-02 -host s.example.test -config-out /etc/paperboat/node.json",
   )
+})
+
+test("a server number is a whole number from 1 to 64", () => {
+  for (const good of ["1", "01", "9", "10", "64"]) expect(validServerNumber(good)).toBe(true)
+  for (const bad of ["", "0", "00", "65", "99", "001", "-1", "1.5", "a"]) expect(validServerNumber(bad)).toBe(false)
 })

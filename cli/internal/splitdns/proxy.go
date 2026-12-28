@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -48,6 +49,13 @@ type ProxyConfig struct {
 	// ConsoleURL returns the console address linked from the bare-domain page when no machine is known;
 	// only https URLs are used. Nil leaves the page without a link.
 	ConsoleURL func(context.Context) string
+	// Listing is the server's listing of published services, as this viewer gets it, of the machine machineID or,
+	// with machineID "", of the machine the name alias means. Nil leaves the pages with ports only.
+	Listing func(alias, machineID string) (api.MachineServicesMachine, bool)
+	// Phone is the app's gateway: every listed machine has a page, also with nothing routed; the pages offer no pb
+	// command; and their links keep the scheme the page was opened with, as a phone without Paperboat's certificate
+	// installed opens them over http.
+	Phone bool
 }
 
 // awaitRouteTimeout bounds how long a TLS hello waits for a just-started service's route.
@@ -75,6 +83,8 @@ type Proxy struct {
 	issueCertificate func(context.Context, string) (tls.Certificate, error)
 	awaitRoute       func(context.Context, string) bool
 	consoleURL       func(context.Context) string
+	listing          func(string, string) (api.MachineServicesMachine, bool)
+	phone            bool
 	reach            reachCache
 	httpListener     net.Listener
 	httpsListener    net.Listener
@@ -125,6 +135,8 @@ func NewProxy(cfg ProxyConfig) (*Proxy, error) {
 		issueCertificate: cfg.IssueCertificate,
 		awaitRoute:       cfg.AwaitRoute,
 		consoleURL:       cfg.ConsoleURL,
+		listing:          cfg.Listing,
+		phone:            cfg.Phone,
 	}
 	return p, nil
 }
@@ -188,11 +200,15 @@ func browserRouteTable(explicit map[string]BrowserRoute, deniedHosts map[string]
 	}
 	machines := make(map[string][]string)
 	for host, route := range routes {
-		if _, label, _ := ParseBrowserHostname(host, domain); strings.HasPrefix(host, "*.") || label == "" || route.ServiceID != "" {
-			continue // a top-level name is no machine's service; a LAN service is no port of its machine
+		if _, label, _ := ParseBrowserHostname(host, domain); strings.HasPrefix(host, "*.") || label == "" {
+			continue // a top-level name is no machine's service
 		}
 		_, base, _ := strings.Cut(host, ".")
-		machines[base] = append(machines[base], host)
+		if route.ServiceID == "" {
+			machines[base] = append(machines[base], host)
+		} else if _, ok := machines[base]; !ok {
+			machines[base] = nil // a LAN service is no port of its machine, and still gives it a page
+		}
 	}
 	for base := range machines {
 		sort.Strings(machines[base])
@@ -332,6 +348,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		found = false
 	}
 	services, machine := p.machines[host]
+	machine = machine || p.listedPhoneMachine(host)
 	if routeHost != host {
 		machine = false
 	}
@@ -357,7 +374,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			cancel()
 		}
 		p.certCacheMu.RLock()
-		data := rootPageData(p.domain, consoleURL, p.machines, p.routes)
+		data := rootPageData(p.domain, consoleURL, p.machines, p.routes, p.pageLink(r, ending))
 		p.certCacheMu.RUnlock()
 		writePage(w, r, data)
 		return
@@ -372,22 +389,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if machine {
-		if !localPageRequest(w, r) {
-			return
-		}
-		p.certCacheMu.RLock()
-		data := machinePageData(host, p.domain, services, p.routes)
-		var first BrowserRoute
-		if len(data.Ports) > 0 {
-			first = p.routes[data.Ports[0].Host]
-		}
-		p.certCacheMu.RUnlock()
-		if first.MachineID != "" { // the page says whether the machine answers, over the dialer its ports use
-			address := net.JoinHostPort(first.Address.String(), strconv.Itoa(first.Port))
-			data.Reach = p.reach.check(r.Context(), first.MachineID, address, r.URL.RawQuery == retryQuery, p.dialContext).page()
-		}
-		data.rename(func(name string) string { return p.withEnding(name, ending) })
-		writePage(w, r, data)
+		p.serveMachinePage(w, r, host, ending, services)
+		return
+	}
+	if p.serveDevicePage(w, r, routeHost, ending, route) {
 		return
 	}
 	targetIP, targetPort := route.Address, route.Port
@@ -554,7 +559,7 @@ func (p *Proxy) routedName(name string) (permitted, machine bool) {
 		permitted = false
 	}
 	_, machine = p.machines[name]
-	return permitted, machine || name == p.domain // the bare domain serves the local access page
+	return permitted, machine || p.listedPhoneMachine(name) || name == p.domain // the bare domain serves the local access page
 }
 
 // knownMachinePort reports whether name is <port>.<machine> for a machine this gateway routes.
@@ -884,9 +889,20 @@ func (gatewayServerLog) Write(line []byte) (int, error) {
 	return len(line), nil
 }
 
-// localPageRequest admits GET or HEAD of / only for the local access pages.
 // retryQuery is the machine page's Retry link: it checks the machine again instead of reusing the last result.
 const retryQuery = "retry=1"
+
+// pageQuery reads a local page's query: the asked tab ("" is the page's own choice) and Retry.
+func pageQuery(raw string) (tab string, retry, ok bool) {
+	rest, found := strings.CutPrefix(raw, "tab=")
+	if !found {
+		return "", raw == retryQuery, raw == "" || raw == retryQuery
+	}
+	tab, rest, _ = strings.Cut(rest, "&")
+	return tab, rest == retryQuery, (tab == "services" || tab == "ports") && (rest == "" || rest == retryQuery)
+}
+
+// localPageRequest admits GET or HEAD of / only for the local access pages.
 
 func localPageRequest(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -894,7 +910,7 @@ func localPageRequest(w http.ResponseWriter, r *http.Request) bool {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return false
 	}
-	if r.URL.Path != "/" || (r.URL.RawQuery != "" && r.URL.RawQuery != retryQuery) {
+	if _, _, ok := pageQuery(r.URL.RawQuery); !ok || r.URL.Path != "/" {
 		http.NotFound(w, r)
 		return false
 	}

@@ -2,6 +2,7 @@
 
 import { CaretUpDownIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useState } from "react"
 import { ApiError, useApiQuery, useMachine, useMachines, useWorkspace, type Machine } from "@/lib/api"
 import {
   allServicesQuery,
@@ -42,6 +43,7 @@ import {
 } from "@/components/dropdown-menu"
 import { Field, FieldError, FieldLabel, FieldTitle } from "@/components/ui/field"
 import { Input } from "@/components/input"
+import { cleanInput } from "@/lib/lowercase"
 
 /** What the dialog opens with; a subnet's host fills in everything (`hints`: the names it announced). */
 export type PublishDraft = {
@@ -50,6 +52,8 @@ export type PublishDraft = {
   target?: string
   hints?: string[]
   place?: Place
+  /** Scan the machine's network as soon as the dialog shows it (search's "Scan a machine's network"). */
+  scan?: boolean
 }
 
 const scopes: ServiceScope[] = ["top_level", "machine", "all_machines"]
@@ -93,6 +97,8 @@ export function PublishDialog({
   const [targetText, setTargetText] = useShellState("services/publish-dialog.tsx:target", draft?.target ?? "")
   const [hints, setHints] = useShellState<string[]>("services/publish-dialog.tsx:hints", draft?.hints ?? [])
   const [portsText, setPortsText] = useShellState("services/publish-dialog.tsx:ports", "")
+  // Once: another machine or type chosen in the dialog, and back, does not scan again.
+  const [scanDue, setScanDue] = useState(Boolean(draft?.scan))
   const only = useMachines(false, !fixed).data
   const machineId = fixed?.id ?? picked ?? (only?.length === 1 ? only[0].id : null)
   const machine = useMachine(fixed ? null : machineId).data ?? fixed
@@ -124,7 +130,7 @@ export function PublishDialog({
     : lan && target && !targetIssue
       ? defaultName(lan, target, hints)
       : ""
-  const typed = nameText?.trim().toLowerCase()
+  const typed = nameText?.trim()
   const name = typed || suggested
   const nameIssue = typed && !serviceNamePattern.test(typed) ? nameRule : undefined
   const denied = machine && !everywhere && !machine.can_manage ? `You can’t manage ${machine.alias}.` : undefined
@@ -168,7 +174,8 @@ export function PublishDialog({
   const failure = publish.isError && <ErrorMessage error={publish.error} />
   const edit = (set: (value: string) => void) => (event: React.ChangeEvent<HTMLInputElement>) => {
     publish.reset()
-    set(event.target.value)
+    // Names, hosts and ranges are all lowercase (the server takes an IPv6 range in no other form).
+    set(cleanInput(event.target))
   }
   const choose = (next: { port?: string; target?: string; hints?: string[]; ports?: string } = {}) => {
     publish.reset()
@@ -302,6 +309,8 @@ export function PublishDialog({
                 machine={machine}
                 kind={lan}
                 target={target}
+                scanNow={scanDue && machine.id === draft?.machineId && lan === draft.kind}
+                onScanNow={() => setScanDue(false)}
                 onPick={(next, device) =>
                   choose({ target: next, ...(device && { hints: device.names, ports: neighborPorts(device) }) })
                 }

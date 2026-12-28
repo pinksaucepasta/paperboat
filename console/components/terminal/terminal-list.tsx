@@ -14,14 +14,14 @@ import {
   terminalPageSize,
   terminalsPageQuery,
 } from "@/lib/terminal/queries"
-import { inUseFirst, terminalLabel, useTerminalDetails, type TerminalDetails } from "@/lib/terminal/details"
+import { terminalLabel, useTerminalDetails, type TerminalDetails } from "@/lib/terminal/details"
 import { usePageParam } from "@/lib/use-page-param"
 import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
 import { terminalCanAttach, type TerminalSession } from "@/lib/terminal/use-terminal-connection"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { useListScope } from "@/components/list-scope"
 import { ConfirmAction, ListToolbar, useUrlValue } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
@@ -126,14 +126,11 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const shown = (query.data?.items ?? []).map((session) => ({ session, time: lastUsed(session, now) }))
   const told = useTerminalDetails(query.data?.items ?? [], ws)
 
-  // Open terminals are current: live ones first (those somebody is in before the rest), then those whose machine isn't
-  // reporting them (shown as last reported). Closed ones group by when they were used.
+  // Open terminals are current: live ones first (the server lists those somebody is in before the rest), then those
+  // whose machine isn't reporting them (shown as last reported). Closed ones group by when they were used.
   const groups: { key: string; label?: string; rows: typeof shown }[] = []
   if (view === "open") {
-    const byUse = inUseFirst(told)
-    const live = shown
-      .filter(({ session }) => session.state !== "unavailable")
-      .sort((a, b) => byUse(a.session, b.session))
+    const live = shown.filter(({ session }) => session.state !== "unavailable")
     const away = shown.filter(({ session }) => session.state === "unavailable")
     if (live.length) groups.push({ key: "open", rows: live })
     if (away.length) groups.push({ key: "away", label: "Offline machines", rows: away })
@@ -372,7 +369,8 @@ type Machines = ReturnType<typeof useMachines>
 
 /**
  * The dot behind an open terminal's name. Green: a tab or a `pb` client is in it; grey: it runs with nobody in it, or its
- * machine is offline; amber: the machine is online but doesn’t answer for it. Nothing until the machine says.
+ * machine is offline; amber: the machine is online but doesn’t answer for it. Until the machine says, the server's
+ * in-use value stands.
  */
 function TerminalDot({
   session,
@@ -387,12 +385,12 @@ function TerminalDot({
 }) {
   const { date } = useTimeFormat()
   const dot = (label: string, color: { online: boolean; warn?: boolean }, more?: React.ReactNode) => (
-    <HoverTip label={label} content={<StatusDot {...color} letters="mixed" />}>
+    <HoverTip label={label} content={<StatusDot {...color} />}>
       {label}
       {more}
     </HoverTip>
   )
-  if (details?.participants?.length) return dot("In use", { online: true })
+  if (details?.participants ? details.participants.length : session.in_use) return dot("In use", { online: true })
   if (session.state === "unavailable") {
     if (session.target.status !== "offline") return dot("Machine not answering", { online: false, warn: true })
     const seen = machines.data?.find((machine) => machine.id === session.target.machine_id)?.last_seen_at
@@ -405,7 +403,6 @@ function TerminalDot({
       </span>,
     )
   }
-  if (details === undefined) return null
   return dot(details?.participants ? "Idle" : "Running", { online: false })
 }
 
@@ -470,21 +467,22 @@ function TerminalName({
   const name = terminalLabel(session, details)
   return (
     <div className="flex min-w-0 items-center gap-2">
-      {open && !isAway(session) ? (
-        // Terminals open in their own tab, like a meeting from a calendar.
-        <a
-          href={hrefOf(session)}
-          target="_blank"
-          rel="noopener"
-          className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
-        >
-          {name}
-        </a>
-      ) : (
-        // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
-        <span className="truncate-x min-w-0 font-medium text-muted-foreground">{name}</span>
-      )}
-      {open && <TerminalDot session={session} details={details} now={now} machines={machines} />}
+      <WithDot capitals dot={open && <TerminalDot session={session} details={details} now={now} machines={machines} />}>
+        {open && !isAway(session) ? (
+          // Terminals open in their own tab, like a meeting from a calendar.
+          <a
+            href={hrefOf(session)}
+            target="_blank"
+            rel="noopener"
+            className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
+          >
+            {name}
+          </a>
+        ) : (
+          // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
+          <span className="truncate-x min-w-0 font-medium text-muted-foreground">{name}</span>
+        )}
+      </WithDot>
       {/* Someone else's terminal; your own need no label. */}
       {session.role !== "owner" && (
         <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">

@@ -34,11 +34,11 @@ func TestPublicURLOpensOnlyHTTPS(t *testing.T) {
 // A machine row carries the effective device type, the detected one and the person's choice (null = Automatic).
 func TestMachineRowCarriesDeviceType(t *testing.T) {
 	chosen := "server"
-	row := machineRow(api.UserMachine{ID: "mch_1", DeviceType: "server", DeviceTypeDetected: "laptop", DeviceTypeOverride: &chosen, CanManage: true}, "", nil)
+	row := machineRow(api.UserMachine{ID: "mch_1", DeviceType: "server", DeviceTypeDetected: "laptop", DeviceTypeOverride: &chosen, CanManage: true}, "")
 	if row["deviceType"] != "server" || row["deviceTypeDetected"] != "laptop" || *row["deviceTypeOverride"].(*string) != "server" || row["canManage"] != true {
 		t.Fatalf("row = %v", row)
 	}
-	if auto := machineRow(api.UserMachine{ID: "mch_2"}, "", nil); auto["deviceTypeOverride"].(*string) != nil {
+	if auto := machineRow(api.UserMachine{ID: "mch_2"}, ""); auto["deviceTypeOverride"].(*string) != nil {
 		t.Fatalf("an Automatic machine's override = %v, want null", auto["deviceTypeOverride"])
 	}
 }

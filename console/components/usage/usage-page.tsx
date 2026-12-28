@@ -19,6 +19,7 @@ import { FairUse } from "@/components/usage/fair-use"
 import { BarChartFrame } from "@/components/bar-chart"
 import { bucketsOf, namedPaths, PathName, paths, TrafficChart, useTraffic } from "@/components/usage/traffic"
 import { Table } from "@/components/data-table"
+import { Way } from "@/components/way"
 import { useLastCount } from "@/lib/last-count"
 import { useWorkspaceId } from "@/lib/workspace"
 import { useShellState } from "@/lib/use-shell-state"
@@ -195,8 +196,14 @@ function Loaded({
             <Figure>{formatBytes(total)}</Figure>
             <span className="flex gap-4 text-xs text-muted-foreground">
               {/* Download is what others get from the machines, so it is what they sent. */}
-              <span>Sent {formatBytes(download)}</span>
-              <span>Received {formatBytes(upload)}</span>
+              <span className="flex items-center gap-1">
+                <Way up label="Sent" />
+                {formatBytes(download)}
+              </span>
+              <span className="flex items-center gap-1">
+                <Way label="Received" />
+                {formatBytes(upload)}
+              </span>
             </span>
           </div>
           <dl className="flex flex-wrap gap-x-6 gap-y-3">
@@ -273,6 +280,7 @@ function UsageTable({ perMachine, rows, placeholders }: { perMachine: boolean; r
         },
         {
           header: "Up",
+          head: <Way up label="Up" />,
           className: "hidden w-[12%] text-right sm:table-cell",
           cellClassName: "tabular-nums",
           bar: "w-14",
@@ -280,6 +288,7 @@ function UsageTable({ perMachine, rows, placeholders }: { perMachine: boolean; r
         },
         {
           header: "Down",
+          head: <Way label="Down" />,
           className: "hidden w-[12%] text-right sm:table-cell",
           cellClassName: "tabular-nums",
           bar: "w-14",

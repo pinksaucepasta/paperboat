@@ -92,6 +92,9 @@ export const highest = (nodes: Node[], of: (n: Node) => number | undefined) => {
   return values.length ? Math.max(...values) : undefined
 }
 
+/** Whether a control-plane server number matches the server's slot-01 to slot-64 rule. */
+export const validServerNumber = (value: string) => /^\d{1,2}$/.test(value) && Number(value) >= 1 && Number(value) <= 64
+
 /** The command for another server of the control plane itself; it prints an address and a code, and waits. */
 export const mainCommand = (region: string, number: string, host: string) =>
   `paperboat-server enroll-node -region ${region} -instance slot-${number.padStart(2, "0")} -host ${host} -config-out /etc/paperboat/node.json`

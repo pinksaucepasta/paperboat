@@ -205,12 +205,13 @@ func (s *Service) ChangeServer(ctx context.Context, actor string, scope Scope, i
 					return err
 				}
 			}
-			if !operator {
-				return nil
+			if operator { // a node for everyone has one name, which the admin panel reads from its installations
+				if _, err := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_installations SET name=$2 WHERE server_id=$1`, id, name); err != nil {
+					return err
+				}
 			}
-			// A node for everyone has one name, which the admin panel reads from its installations.
-			if _, err := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_installations SET name=$2 WHERE server_id=$1`, id, name); err != nil {
-				return err
+			if name == now.Name {
+				return nil
 			}
 			return audit.WriteSQLTx(ctx, tx, shareEvent("server.changed", id, name, actor, scope, audit.Changed(audit.Change{Field: "name", Before: now.Name, After: name})...))
 		})

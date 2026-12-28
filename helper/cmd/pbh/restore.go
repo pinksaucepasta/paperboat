@@ -537,7 +537,7 @@ func (r *restore) flags() []string {
 
 // finish is a normal apply: this machine takes its place in the installation, its names move here, and the backups go on.
 func (r *restore) finish(ctx context.Context) error {
-	if err := runApply(ctx, r.out, r.flags()...); err != nil {
+	if err := runApply(ctx, r.out, append([]string{"--keep-websites"}, r.flags()...)...); err != nil {
 		return withMessage("your Paperboat is restored and its server runs, but the last step did not finish. The reason stands above. Point its names at this machine and run pbh apply; the backups start with it", err)
 	}
 	fmt.Fprintln(r.out, "Your Paperboat is back. Computers and phones reconnect by themselves. To move on to the newest version run pbh update.")

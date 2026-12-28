@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -70,6 +71,22 @@ func TestPublishedHostsAnswerEveryApp(t *testing.T) {
 	mu.Unlock()
 	if _, err := dial(9, 22); err == nil {
 		t.Error("an address no service has connected")
+	}
+	// http to a device that lists nothing on 80 is its page, never a dial to it.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	conn, err := gonet.DialContextTCP(ctx, x.app, tcpip.FullAddress{NIC: 1, Addr: tcpip.AddrFrom4([4]byte{100, 127, 128, 5}), Port: 80}, ipv4.ProtocolNumber)
+	if err != nil {
+		t.Fatalf("http to the device: %v", err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	_, _ = io.WriteString(conn, "GET / HTTP/1.1\r\nHost: 100.127.128.5\r\nConnection: close\r\n\r\n")
+	if page, _ := io.ReadAll(conn); !strings.Contains(string(page), "<h1>nas.homelab</h1>") || !strings.Contains(string(page), "Published services") {
+		t.Errorf("http://100.127.128.5/ answered %q", page)
+	}
+	if len(dialed) != before {
+		t.Errorf("the device was dialed for its page: %v", dialed)
 	}
 	mu.Lock()
 	defer mu.Unlock()

@@ -19,6 +19,7 @@ import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useShellState } from "@/lib/use-shell-state"
+import { cleanInput } from "@/lib/lowercase"
 
 /** The pencil next to a tunnel's address; opens the dialog that picks a new one. */
 export function ChangeAddress({ tunnel, disabled }: { tunnel: Tunnel; disabled?: boolean }) {
@@ -96,7 +97,7 @@ function ChangeAddressDialog({ tunnel, onClose }: { tunnel: Tunnel; onClose: () 
                 value={typed}
                 onChange={(event) => {
                   save.reset()
-                  setTyped(event.target.value.toLowerCase())
+                  setTyped(cleanInput(event.target))
                 }}
                 aria-invalid={Boolean(problem)}
                 autoComplete="off"

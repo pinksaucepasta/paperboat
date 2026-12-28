@@ -12,7 +12,7 @@ import { allowRuleHref } from "@/lib/policy-rule"
 import { exitNodeChanged, setExitNode } from "@/lib/services"
 import { CommandBlock } from "@/components/command-block"
 import { ConfirmAction } from "@/components/list-toolbar"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { PanelSection } from "@/components/panel-section"
 import { Segmented } from "@/components/services/service-types"
 import { Button } from "@/components/button"
@@ -70,11 +70,13 @@ export function ExitNodePanel({ machine, onStopped }: { machine: Machine; onStop
     <>
       <SheetHeader className="gap-1 border-b border-divider p-6 pr-14">
         <SheetTitle className="flex min-w-0 items-center gap-2 text-base">
-          <span className="truncate">{machine.alias}</span>
-          <HoverTip
-            label={machine.online ? "Online" : "Offline"}
-            content={<StatusDot online={machine.online} letters="small" />}
-          />
+          <WithDot
+            dot={
+              <HoverTip label={machine.online ? "Online" : "Offline"} content={<StatusDot online={machine.online} />} />
+            }
+          >
+            <span className="truncate">{machine.alias}</span>
+          </WithDot>
         </SheetTitle>
         <p className="text-sm text-muted-foreground">Exit node</p>
       </SheetHeader>

@@ -118,6 +118,13 @@ export const nameFromFile = (fileName: string) => fileName.replace(/\.[^.]*$/, "
 
 export const nameHint = "Lowercase letters, numbers and dashes. Up to 63."
 export const validName = (name: string) => /^[a-z0-9][a-z0-9-]{0,62}$/.test(name)
+/** Why a typed recipe or vault name is refused (shared/recipe ValidName); undefined while empty or right. */
+export function nameProblem(name: string) {
+  if (!name || validName(name)) return
+  if (name.length > 63) return "Use at most 63 characters."
+  if (name.startsWith("-")) return "Start with a letter or number."
+  return "Use only letters, numbers and dashes."
+}
 
 /** Starting points for the empty list: PLAN F26 "Three recipes". */
 export const templates = [

@@ -560,7 +560,7 @@ func (a asker) dns(ctx context.Context, file *settings.File) error {
 		}
 		fields, kept := map[string]string{}, map[string]string{} // what the company gets, and what the settings file keeps
 		for _, field := range company.Fields {
-			answer, err := a.dnsField(company, field, file, typed[field.Name])
+			answer, err := a.dnsField(company, field, zone, file, typed[field.Name])
 			if err != nil {
 				return err
 			}
@@ -599,7 +599,7 @@ func dnsAnswer(field companies.Field) string {
 	return dnsSetting(field.Name)
 }
 
-func (a asker) dnsField(company companies.Company, field companies.Field, file *settings.File, typed string) (string, error) {
+func (a asker) dnsField(company companies.Company, field companies.Field, zone string, file *settings.File, typed string) (string, error) {
 	now, err := file.Value(dnsSetting(field.Name))
 	if field.File {
 		now = file.Get(dnsAnswer(field))
@@ -610,9 +610,19 @@ func (a asker) dnsField(company companies.Company, field companies.Field, file *
 	now = cmp.Or(typed, now)
 	title := company.Label + " " + field.Label
 	for {
-		about, answer := "Paperboat creates its DNS records with it.", ""
+		const usual = "Paperboat creates its DNS records with it."
+		about, answer := usual, ""
 		if !field.Required {
 			about = "Leave it empty if you have none."
+		}
+		if field.Secret && !field.File && now != "" {
+			about = "Leave it empty to keep the present one."
+		}
+		if field.Name == company.Fields[0].Name { // what the key must be allowed to do stands above the first question
+			if about == usual {
+				about = ""
+			}
+			about = strings.Join(strings.Fields("It must be allowed to read and change the DNS records of "+zone+". "+company.Note+" "+about), " ")
 		}
 		if field.File {
 			answer, err = a.text(title, "The path of the file on this machine.", now, func(v string) error {
@@ -620,9 +630,6 @@ func (a asker) dnsField(company companies.Company, field companies.Field, file *
 				return err
 			})
 		} else if field.Secret {
-			if now != "" {
-				about = "Leave it empty to keep the present one."
-			}
 			if answer, err = a.secret(title, about, ""); answer == "" {
 				answer = now
 			}

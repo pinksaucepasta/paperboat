@@ -157,7 +157,6 @@ void main() {
       expect(m.canReceiveFiles, isFalse);
       expect(m.lastSeenAt, isNotNull);
       expect(m.terminalWhy, Blocked.none);
-      expect(m.services, isEmpty);
     });
 
     test(
@@ -192,7 +191,7 @@ void main() {
       },
     );
 
-    test('a machine parses why it is blocked and its published ports', () {
+    test('a machine parses why it is blocked', () {
       final m = Machine.fromJson({
         'id': 'm3',
         'alias': 'desk',
@@ -201,23 +200,11 @@ void main() {
         'canReceiveFiles': false,
         'terminalBlocked': 'not_allowed',
         'filesBlocked': 'starting',
-        'services': [
-          {
-            'port': 3000,
-            'host': '3000.desk.example.test',
-            'names': ['grafana.example.test', ''],
-          },
-          {'port': 22, 'host': '22.desk.example.test'},
-        ],
       });
       expect(m.terminalBlocked, Blocked.notAllowed);
       expect(m.filesBlocked, Blocked.starting);
       expect(m.terminalWhy, Blocked.notAllowed);
       expect(m.filesWhy, Blocked.starting);
-      expect(m.services.map((s) => s.port), [3000, 22]);
-      expect(m.services.first.host, '3000.desk.example.test');
-      expect(m.services.first.names, ['grafana.example.test']);
-      expect(m.services.last.names, isEmpty);
     });
 
     test(

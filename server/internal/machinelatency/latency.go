@@ -72,9 +72,10 @@ WHERE machine_node_latency.role<>'edge' OR machine_node_latency.measured_at<$5
 	return nil
 }
 
-// SaveRelays records a daemon's relay measurements. Each node must be a relay the account may use.
+// SaveRelays records a daemon's relay measurements. Each node must be a relay the account may use. An empty list (not
+// a missing one) says that no relay answers the machine: its relay times go, and RelaysSilentSince says since when.
 func SaveRelays(ctx context.Context, database *sql.DB, accountID, machineID string, samples []RelaySample, now time.Time) error {
-	if len(samples) == 0 || len(samples) > MaxItems {
+	if samples == nil || len(samples) > MaxItems {
 		return ErrInvalid
 	}
 	seen := make(map[string]bool, len(samples))
@@ -89,6 +90,21 @@ func SaveRelays(ctx context.Context, database *sql.DB, accountID, machineID stri
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if len(samples) == 0 {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM machine_node_latency WHERE machine_id=$1 AND role='relay'`, machineID); err != nil {
+			return err
+		}
+		// A silence last reported longer than Fresh ago is over (the machine was off): this one starts now.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO machine_relay_silence(machine_id,since,reported_at) VALUES($1,$2,$2)
+ON CONFLICT(machine_id) DO UPDATE SET reported_at=EXCLUDED.reported_at,
+ since=CASE WHEN machine_relay_silence.reported_at>$3 THEN machine_relay_silence.since ELSE EXCLUDED.since END`, machineID, now, now.Add(-Fresh)); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM machine_relay_silence WHERE machine_id=$1`, machineID); err != nil {
+		return err
+	}
 	for _, sample := range samples {
 		result, err := tx.ExecContext(ctx, `INSERT INTO machine_node_latency(machine_id,node_id,role,rtt_ms,measured_at)
 SELECT $1,n.id,'relay',$4,$5 FROM control_tunnel_nodes n
@@ -137,6 +153,16 @@ GROUP BY x.region,l.role,w.kind,w.id ORDER BY l.role,min(l.rtt_ms),x.region LIMI
 		return nil, err
 	}
 	return items, nil
+}
+
+// RelaysSilentSince is since when no relay has answered the machine, as it reported within Fresh; zero: it did not.
+func RelaysSilentSince(ctx context.Context, database *sql.DB, machineID string, now time.Time) (time.Time, error) {
+	var since time.Time
+	err := database.QueryRowContext(ctx, `SELECT since FROM machine_relay_silence WHERE machine_id=$1 AND reported_at>$2`, machineID, now.Add(-Fresh)).Scan(&since)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	return since.UTC(), err
 }
 
 // Service is the HTTP-facing owner of machine latency.
@@ -194,4 +220,9 @@ ORDER BY l.node_id,l.rtt_ms,l.measured_at DESC`, accountID, nodeIDs, now, Fresh.
 		out[id] = best
 	}
 	return out, rows.Err()
+}
+
+// RelaysSilentSince returns since when no relay has answered the machine.
+func (s *Service) RelaysSilentSince(ctx context.Context, machineID string) (time.Time, error) {
+	return RelaysSilentSince(ctx, s.DB, machineID, s.now())
 }

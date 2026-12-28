@@ -140,6 +140,10 @@ func TestDeviceTypeFromPairingPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var logged string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(activity_workspace_id,'') FROM paperboat.audit_events WHERE event_type='machine.enrollment_started' AND resource_id=$1`, start.ID).Scan(&logged); err != nil || logged != "personal:"+owner {
+		t.Fatalf("adding a machine is in the log of %q (%v)", logged, err)
+	}
 	first, err := service.Get(ctx, owner, status.UserMachineID)
 	if err != nil {
 		t.Fatal(err)

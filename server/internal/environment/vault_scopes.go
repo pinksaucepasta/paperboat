@@ -11,6 +11,7 @@ import (
 	"sort"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -340,9 +341,12 @@ func (s *Service) PutVaultScope(ctx context.Context, account, workspace, kind, o
 		}
 		out = scope.State
 		if kind == "team" {
-			if err := teams.AuditTx(ctx, tx, account, owner, "environment.changed", request.OperationID, map[string]any{"revision": out.Revision, "epoch": out.KeyEpoch}); err != nil {
-				return err
-			}
+			err = teams.AuditTx(ctx, tx, account, owner, "environment.changed", request.OperationID, map[string]any{"revision": out.Revision, "epoch": out.KeyEpoch})
+		} else {
+			err = recordPersonalEnvTx(ctx, tx, account, "environment.changed", request.OperationID)
+		}
+		if err != nil {
+			return err
 		}
 		return saveVaultOperationTx(ctx, tx, account, request.OperationID, digest, out)
 	})
@@ -966,9 +970,22 @@ func (s *Service) mutatePersonalVault(ctx context.Context, account string, reque
 			return err
 		}
 		out = incoming.metadata.Head
+		event := "environment.key_rotated"
+		if reset {
+			event = "environment.reset"
+		}
+		if err := recordPersonalEnvTx(ctx, tx, account, event, request.OperationID); err != nil {
+			return err
+		}
 		return saveVaultOperationTx(ctx, tx, account, request.OperationID, digest, out)
 	})
 	return out, err
+}
+
+// recordPersonalEnvTx writes a change of a person's own ENV into their log; the values and names are sealed.
+func recordPersonalEnvTx(ctx context.Context, tx *db.Tx, account, event, operation string) error {
+	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: event,
+		ResourceType: "user", ResourceID: account, IdempotencyKey: account + ":" + operation})
 }
 
 func personalVaultEpochTx(ctx context.Context, tx *db.Tx, account string) (uint64, error) {

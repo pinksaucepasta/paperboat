@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -136,6 +137,9 @@ WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL AND deleted_at IS NULL AND sta
 	if err != nil {
 		return Policy{}, err
 	}
+	if err = recordPolicy(ctx, tx, accountID, "machine.browser_access_changed", input.MachineID); err != nil {
+		return Policy{}, err
+	}
 	if err = publishMachineServices(ctx, tx, input.MachineID); err != nil {
 		return Policy{}, err
 	}
@@ -143,6 +147,10 @@ WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL AND deleted_at IS NULL AND sta
 		return Policy{}, mapWriteError(err)
 	}
 	return policy, nil
+}
+
+func recordPolicy(ctx context.Context, tx *sql.Tx, account, event, machine string) error {
+	return audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: event, ResourceType: "user_machine", ResourceID: machine})
 }
 
 // publishMachineServices wakes the host: it reads its explicit ports from the response to its next observation, which its
@@ -310,6 +318,9 @@ RETURNING p.machine_id`, now, id, accountID, expectedGeneration).Scan(&machine)
 		return fmt.Errorf("delete lazy policy: %w", err)
 	}
 	if err = askTeam(ctx, tx, accountID, machine); err != nil {
+		return err
+	}
+	if err = recordPolicy(ctx, tx, accountID, "machine.browser_access_removed", machine); err != nil {
 		return err
 	}
 	if err = publishMachineServices(ctx, tx, machine); err != nil {

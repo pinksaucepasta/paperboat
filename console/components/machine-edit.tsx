@@ -12,6 +12,7 @@ import { Input } from "@/components/input"
 import { DeviceTypePicker } from "@/components/device-type-picker"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { cleanInput } from "@/lib/lowercase"
 
 /** Name editing shared by the in-place title and the Edit dialog. */
 export function useMachineEdit(machine: Machine, onSaved: () => void) {
@@ -39,7 +40,7 @@ export function useMachineEdit(machine: Machine, onSaved: () => void) {
   })
   return {
     name,
-    setName: (value: string) => setNameRaw(app ? value : normalizeName(value)),
+    setName: (input: HTMLInputElement) => setNameRaw(app ? input.value : cleanInput(input, normalizeName)),
     finalName,
     deviceType,
     setDeviceType,
@@ -76,7 +77,7 @@ export function EditMachineDialog({ machine, onClose }: { machine: Machine; onCl
               id="edit-name"
               value={edit.name}
               maxLength={machine.app ? 120 : undefined}
-              onChange={(event) => edit.setName(event.target.value)}
+              onChange={(event) => edit.setName(event.target)}
               aria-invalid={Boolean(edit.problem)}
               autoComplete="off"
               spellCheck={false}

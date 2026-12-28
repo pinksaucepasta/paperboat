@@ -30,6 +30,7 @@ type Company struct {
 	MinTTL      int      // seconds
 	ExactDelete bool     // its module deletes only the record it is given, read in its code
 	WholeZone   bool     // every change writes the whole zone back
+	Note        string   // a lasting condition on its key, from its own documentation; one short sentence
 }
 
 // All are all companies, by name.

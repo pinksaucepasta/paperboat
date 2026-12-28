@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"net/netip"
 	"slices"
@@ -173,6 +174,15 @@ func (s *Store) Put(ctx context.Context, actor, kind, id string, rules Rules) (R
 	}
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := s.authorizeTx(ctx, tx, actor, kind, id); err != nil {
+			return err
+		}
+		var same bool
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT allow_cidrs=$3::text[] AND deny_cidrs=$4::text[] FROM access_ip_rules WHERE resource_kind=$1 AND resource_id=$2),
+ cardinality($3::text[])=0 AND cardinality($4::text[])=0)`, kind, id, rules.Allow, rules.Deny).Scan(&same); err != nil || same {
+			return err
+		}
+		if err := audit.NewWriter(s.db).WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "tunnel.access_changed",
+			ResourceType: "tunnel", ResourceID: id, Metadata: map[string]any{"ip_rules": len(rules.Allow) + len(rules.Deny)}}); err != nil {
 			return err
 		}
 		if len(rules.Allow) == 0 && len(rules.Deny) == 0 {

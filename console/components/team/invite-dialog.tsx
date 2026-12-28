@@ -24,7 +24,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+// No "*": people type *@company.com to mean everyone there, and no mail reaches that.
+const emailPattern = /^[^\s@*]+@[^\s@*]+\.[^\s@*]+$/
 const maxInvites = 20
 
 /** Emails pasted or typed, split on commas, spaces and new lines, without duplicates. */

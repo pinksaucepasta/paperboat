@@ -7,7 +7,8 @@ import {
   actorName,
   changeLines,
   detailLines,
-  eventPhrase,
+  eventParts,
+  eventSentence,
   reasonText,
   targetHref,
   targetLabel,
@@ -107,48 +108,51 @@ export function ActivityLog({
             header: "Event",
             cellClassName: "text-foreground",
             bar: "w-48",
-            cell: (event) => (
-              // One sentence: "Deleted the tunnel web". What it is about gives way first, then the rest is cut.
-              <span className="flex min-w-0 items-center gap-1.5">
-                {/* The whole row opens the details; links in it sit above this button. */}
-                <button
-                  type="button"
-                  className="min-w-0 shrink-0 truncate text-left after:absolute after:inset-0 max-sm:shrink"
-                  title={eventPhrase(event)}
-                  aria-label={[
-                    eventPhrase(event),
-                    actor(event),
-                    targetLabel(event.target),
-                    time.relative(event.occurred_at),
-                  ]
-                    .filter(Boolean)
-                    .join(", ")}
-                  onClick={() => openEvent(event)}
-                >
-                  {eventPhrase(event)}
-                </button>
-                {/* What someone did to their own account needs no name: it is theirs. */}
-                {event.target?.id !== event.actor.id && <Target target={event.target} />}
-                {place.personal && actor(event) && actor(event) !== "Paperboat" && (
-                  <span className="shrink-0 text-muted-foreground max-sm:hidden">by {actor(event)}</span>
-                )}
-                {event.result === "denied" && (
-                  <>
-                    <Badge variant="destructive" className="font-normal">
-                      Denied
-                    </Badge>
-                    {event.reason && (
-                      <span
-                        className="min-w-0 truncate text-muted-foreground max-sm:hidden"
-                        title={reasonText(event.reason)}
-                      >
-                        {reasonText(event.reason)}
-                      </span>
-                    )}
-                  </>
-                )}
-              </span>
-            ),
+            // One sentence: "Deleted the tunnel web". What it is about gives way first, then the rest is cut.
+            cell: (event) => {
+              const { phrase, object } = eventParts(event)
+              return (
+                <span className="flex min-w-0 items-center gap-1.5">
+                  {/* The whole row opens the details; links in it sit above this button. */}
+                  <button
+                    type="button"
+                    className="min-w-0 shrink-0 truncate text-left after:absolute after:inset-0 max-sm:shrink"
+                    title={phrase}
+                    aria-label={[eventSentence(event), actor(event), time.relative(event.occurred_at)]
+                      .filter(Boolean)
+                      .join(", ")}
+                    onClick={() => openEvent(event)}
+                  >
+                    {phrase}
+                  </button>
+                  {object?.lead && <span className="shrink-0">{object.lead}</span>}
+                  {object &&
+                    (object.named ? (
+                      <Target target={event.target} />
+                    ) : (
+                      <span className="min-w-0 truncate">{object.name}</span>
+                    ))}
+                  {place.personal && actor(event) && actor(event) !== "Paperboat" && (
+                    <span className="shrink-0 text-muted-foreground max-sm:hidden">by {actor(event)}</span>
+                  )}
+                  {event.result === "denied" && (
+                    <>
+                      <Badge variant="destructive" className="font-normal">
+                        Denied
+                      </Badge>
+                      {event.reason && (
+                        <span
+                          className="min-w-0 truncate text-muted-foreground max-sm:hidden"
+                          title={reasonText(event.reason)}
+                        >
+                          {reasonText(event.reason)}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </span>
+              )
+            },
           },
           showMachine && {
             header: "Machine",
@@ -225,7 +229,7 @@ function EventDrawer({
       open
       onOpenChange={(open) => !open && onClose()}
       rowId={event.id}
-      title={eventPhrase(event)}
+      title={eventSentence(event)}
       json={event}
       fields={[
         ["Time", <Time key="time" iso={event.occurred_at} second />],

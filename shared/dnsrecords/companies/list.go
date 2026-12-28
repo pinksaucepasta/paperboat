@@ -133,7 +133,7 @@ var all = []Company{
 		{Name: "gcp_project", Label: "Project ID", Required: true},
 		{Name: "gcp_application_default", Label: "File with the service account's JSON key", Secret: true, Required: true, File: true},
 	}},
-	{Name: "hetzner", Label: "Hetzner", NameServers: []string{"hetzner.com", "hetzner.de"}, Fields: []Field{
+	{Name: "hetzner", Label: "Hetzner", Note: "The token needs Read & Write.", NameServers: []string{"hetzner.com", "hetzner.de"}, Fields: []Field{
 		{Name: "api_token", Label: "API token of the project in Hetzner Console", Secret: true, Required: true},
 	}},
 	{Name: "hosterby", Label: "hoster.by", MinTTL: 600, NameServers: []string{"hoster.by"}, Fields: []Field{
@@ -194,7 +194,7 @@ var all = []Company{
 		{Name: "key_id", Label: "Key ID", Required: true},
 		{Name: "secret", Label: "Secret", Secret: true, Required: true},
 	}},
-	{Name: "namecheap", Label: "Namecheap", WholeZone: true, NameServers: []string{"registrar-servers.com"}, Fields: []Field{
+	{Name: "namecheap", Label: "Namecheap", Note: "API access must be switched on, and this machine's address allowed.", WholeZone: true, NameServers: []string{"registrar-servers.com"}, Fields: []Field{
 		{Name: "api_key", Label: "API key", Secret: true, Required: true},
 		{Name: "user", Label: "User name", Required: true},
 		{Name: "client_ip", Label: "This machine's address, as allowed at Namecheap"},
@@ -254,7 +254,7 @@ var all = []Company{
 	{Name: "parspack", Label: "ParsPack", MinTTL: 300, Fields: []Field{
 		{Name: "api_token", Label: "API token", Secret: true, Required: true},
 	}},
-	{Name: "porkbun", Label: "Porkbun", MinTTL: 600, NameServers: []string{"porkbun.com"}, Fields: []Field{
+	{Name: "porkbun", Label: "Porkbun", Note: "API access must be switched on for the domain.", MinTTL: 600, NameServers: []string{"porkbun.com"}, Fields: []Field{
 		{Name: "api_key", Label: "API key", Secret: true, Required: true},
 		{Name: "api_secret_key", Label: "Secret API key", Secret: true, Required: true},
 	}},

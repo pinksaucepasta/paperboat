@@ -383,8 +383,7 @@ class _HomeShellState extends State<HomeShell> {
       builder: (context, _) => Column(
         children: [
           if (_page == Destination.machines) _searchBar(pinned),
-          AnimatedSize(
-            duration: Motion.of(context, Motion.short4),
+          MotionSize(
             child: _models.session.online
                 ? const SizedBox(width: double.infinity)
                 : const OfflineBanner(),

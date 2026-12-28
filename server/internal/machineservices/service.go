@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
@@ -361,7 +362,8 @@ func (s *Service) updatePolicyAttempt(ctx context.Context, actor, machine string
 	}
 	defer captureServiceRollback(tx, &resultErr)
 	var gen int64
-	e = tx.QueryRowContext(ctx, `SELECT machine_service_policy_generation FROM paperboat.user_machines WHERE id=$1 AND paperboat.machine_management_allowed($2,id) FOR UPDATE`, machine, actor).Scan(&gen)
+	var auto bool
+	e = tx.QueryRowContext(ctx, `SELECT machine_service_policy_generation,personal_auto_enabled FROM paperboat.user_machines WHERE id=$1 AND paperboat.machine_management_allowed($2,id) FOR UPDATE`, machine, actor).Scan(&gen, &auto)
 	if machineServiceRowMissing(e) {
 		return wire.Policy{}, ErrDenied
 	}
@@ -379,6 +381,12 @@ func (s *Service) updatePolicyAttempt(ctx context.Context, actor, machine string
 	_, e = tx.ExecContext(ctx, `UPDATE paperboat.user_machine_access_sessions SET state='revoked',revoked_at=now(),updated_at=now(),revocation_reason='machine_service_policy_changed' WHERE user_machine_id=$1 AND state='active' AND machine_service_source_kind='automatic'`, machine)
 	if e != nil {
 		return wire.Policy{}, e
+	}
+	if auto != in.PersonalAutoEnabled {
+		if e = recordMachine(ctx, tx, actor, "machine.private_access_changed", machine,
+			audit.Change{Field: "automatic_private_access", Before: auto, After: in.PersonalAutoEnabled}); e != nil {
+			return wire.Policy{}, e
+		}
 	}
 	// The host learns the toggle from the response to its next observation: its config topic sends one at once.
 	if _, e = tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],topic) FROM unnest(ARRAY['config','machine_services']) topic`, machine); e != nil {

@@ -74,6 +74,13 @@ func apiCore(t *testing.T, handler http.HandlerFunc) (*Core, *apiPlatform) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Runs after Close and before the directory goes: the renewal a 401 starts (confirmSignedOut) may still write there.
+	var signedIn *session
+	t.Cleanup(func() {
+		for signedIn != nil && signedIn.confirming.Load() {
+			time.Sleep(time.Millisecond)
+		}
+	})
 	t.Cleanup(c.Close)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
@@ -84,6 +91,7 @@ func apiCore(t *testing.T, handler http.HandlerFunc) (*Core, *apiPlatform) {
 		t.Fatal(err)
 	}
 	c.session = &session{profile: profile, source: (&auth.Source{Store: c.store, Issuer: c.issuer}).WithContext(c.lifetime), issuer: c.issuer}
+	signedIn = c.session
 	return c, p
 }
 

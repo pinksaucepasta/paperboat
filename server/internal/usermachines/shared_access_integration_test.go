@@ -111,6 +111,10 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	if err != nil || titled.ID != first.ID || titled.Name != "api-debugging" || !titled.CreatedAt.Equal(first.CreatedAt) {
 		t.Fatalf("owner rename: session=%+v err=%v", titled, err)
 	}
+	var logged string
+	if err = store.SQL().QueryRowContext(ctx, `SELECT activity_target_name FROM paperboat.audit_events WHERE event_type='terminal.renamed' AND resource_id=$1`, first.ID).Scan(&logged); err != nil || logged != "api-debugging" {
+		t.Fatalf("rename in the activity log: %q %v", logged, err)
+	}
 	// The reserved session and owner-local namespace retain their authority.
 	reservedID, conflictID := "sm_default_"+suffix, "sm_conflict_"+suffix
 	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,is_default) VALUES($1,$3,$4,'default',true),($2,$3,$4,'occupied',false)`, reservedID, conflictID, machine, owner); err != nil {

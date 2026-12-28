@@ -438,7 +438,7 @@ func TestVerifierAcceptsInboxCredentialsWithoutCLIClientSession(t *testing.T) {
 			}
 		})
 	}
-	for class, scope := range map[string]string{"inbox_size": "inbox:size", "inbox_hold": "inbox:hold", "tunnel_create": "tunnel:create"} {
+	for class, scope := range map[string]string{"inbox_size": "inbox:size", "inbox_hold": "inbox:hold", "tunnel_create": "tunnel:create", "config_plan": "config:plan"} {
 		extra := map[string]any{}
 		if class == "inbox_hold" {
 			extra = hold // what the server signs into it (mint.CreateCredential)

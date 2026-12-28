@@ -3,10 +3,12 @@ package workspacedomain
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"net/netip"
 	"slices"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/miekg/dns"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
@@ -18,6 +20,7 @@ const (
 	RecordMissing      = "missing"
 	RecordPending      = "pending"     // not checked yet, or the resolver failed (proves nothing)
 	RecordNotChecked   = "not_checked" // optional record nothing uses (the apex without a root-domain tunnel)
+	RecordRootCNAME    = "root_cname"  // a literal CNAME at the root: it leads here and breaks the domain's other records
 )
 
 // regionRouting is the purpose of the record of one region of the workspace's own edges. It is looked up like a required one, but the
@@ -42,29 +45,20 @@ const (
 	observedUnavailable = "(unavailable)"
 )
 
-// queryType is what is looked up for a record type: an ANAME (apex alias) answers with addresses (AAAA is asked too).
-func queryType(t string) string {
-	if t == "ANAME" {
-		return "A"
-	}
-	return t
-}
-
-// observeRouting looks up the required routing records' names once per type, the wildcard through a fresh
-// random label (so no explicit record can stand in for it), and an ANAME's target too, whose addresses
-// are what the alias must answer. That target is looked up even while nothing uses the apex: the user is shown its
-// addresses. ctx bounds all of it. It never touches ownership.
-func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []string {
+// observeRouting looks up the required routing records' names once per type, the wildcard through a fresh random label (so no
+// explicit record can stand in for it). A root name (ANAME) is asked at its own name servers (own), also while nothing uses
+// it, and its target's addresses with it. ctx bounds all of it. It never touches ownership.
+func observeRouting(ctx context.Context, lookup, own DNSLookup, records []Record) []string {
 	seen := map[string]bool{}
 	out := []string{}
-	observe := func(name, typ, query string) {
+	observe := func(ask DNSLookup, name, typ, query string) []string {
 		key := name + " " + typ
 		qtype, ok := dns.StringToType[typ]
 		if seen[key] || !ok {
-			return
+			return nil
 		}
 		seen[key] = true
-		values, err := lookup(ctx, query, qtype)
+		values, err := ask(ctx, query, qtype)
 		switch {
 		case err != nil:
 			out = append(out, key+" "+observedUnavailable)
@@ -75,11 +69,20 @@ func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []s
 				out = append(out, key+" "+v)
 			}
 		}
+		return values
 	}
 	for _, r := range records {
 		if r.Type == "ANAME" {
-			observe(r.Value, "A", r.Value)
-			observe(r.Value, "AAAA", r.Value)
+			observe(lookup, r.Value, "A", r.Value)
+			observe(lookup, r.Value, "AAAA", r.Value)
+			// A flattened name answers with addresses, only a literal CNAME with a CNAME: the resolvers follow that one.
+			ask := own
+			if len(observe(own, r.Name, "CNAME", r.Name)) > 0 {
+				ask = lookup
+			}
+			observe(ask, r.Name, "A", r.Name)
+			observe(ask, r.Name, "AAAA", r.Name)
+			continue
 		}
 		if r.Purpose == "verification" || !r.checked() {
 			continue
@@ -88,12 +91,10 @@ func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []s
 		if strings.HasPrefix(r.Name, "*.") {
 			query = "_pb-probe-" + strings.ToLower(rand.Text()[:12]) + r.Name[1:]
 		}
-		observe(r.Name, queryType(r.Type), query)
-		if r.Type == "ANAME" || r.Purpose == privateRouting {
-			observe(r.Name, "AAAA", query)
-		}
+		observe(lookup, r.Name, r.Type, query)
 		if r.Purpose == privateRouting {
-			observe(r.Name, "CNAME", query)
+			observe(lookup, r.Name, "AAAA", query)
+			observe(lookup, r.Name, "CNAME", query)
 		}
 	}
 	return out
@@ -147,41 +148,40 @@ func normalizeValue(v string) string {
 	return strings.ToLower(strings.TrimSuffix(v, "."))
 }
 
-// applyStatus sets each record's status and observed values and returns the domain’s DNS health.
-func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines []string) string {
+// managedEdges are the addresses of all our own edges, in DNS right now or not.
+func (s *Service) managedEdges(ctx context.Context) ([]string, error) {
+	rows, err := s.db.Pool().Query(ctx, `SELECT host(a) FROM paperboat.control_tunnel_nodes n
+JOIN paperboat.managed_node_authority m ON m.node_id=n.id AND m.retired_at IS NULL
+CROSS JOIN unnest(ARRAY[n.public_ingress_ipv4,n.public_ingress_ipv6]) a
+WHERE n.roles @> ARRAY['edge']::text[] AND a IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// applyStatus sets each record's status and observed values and returns the domain’s DNS health. edges are the addresses
+// a root name may answer besides its target's (apexState).
+func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines, edges []string) string {
 	observed := parseObserved(observedLines)
-	// wants are the values each record accepts: its value, or for an ANAME its target's addresses.
-	wants := make([][]string, len(records))
 	expected := map[string]map[string]bool{} // per name: every value any required record there accepts
-	pending := make([]bool, len(records))
-	for i, r := range records {
-		target, target6 := observed[r.Value+" A"], observed[r.Value+" AAAA"]
-		if r.Type == "ANAME" {
-			for _, o := range []*observation{target, target6} {
-				if o != nil {
-					records[i].Addresses = append(records[i].Addresses, o.values...)
-				}
-			}
-		}
-		if r.Purpose == "verification" || !r.checked() {
+	for _, r := range records {
+		if r.Purpose == "verification" || !r.checked() || r.Type == "ANAME" {
 			continue
-		}
-		wants[i] = []string{normalizeValue(r.Value)}
-		if r.Type == "ANAME" {
-			pending[i] = target == nil || target.unavailable
-			wants[i] = records[i].Addresses
 		}
 		if expected[r.Name] == nil {
 			expected[r.Name] = map[string]bool{}
 		}
-		for _, w := range wants[i] {
-			expected[r.Name][w] = true
-		}
+		expected[r.Name][normalizeValue(r.Value)] = true
 	}
 	for i := range records {
 		r := &records[i]
 		r.ObservedValues = []string{}
-		o := observed[r.Name+" "+queryType(r.Type)]
+		if r.Type == "ANAME" {
+			apexState(r, observed, edges)
+			continue
+		}
+		o := observed[r.Name+" "+r.Type]
 		if o != nil {
 			r.ObservedValues = append(r.ObservedValues, o.values...)
 		}
@@ -190,10 +190,10 @@ func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines []s
 			r.Status = verificationStatus(row)
 		case !r.checked():
 			r.Status = RecordNotChecked
-		case o == nil || o.unavailable || pending[i]:
+		case o == nil || o.unavailable:
 			r.Status = RecordPending
 		default:
-			r.Status = routingStatus(o.values, expected[r.Name], wants[i])
+			r.Status = routingStatus(o.values, expected[r.Name], []string{normalizeValue(r.Value)})
 			if r.Purpose == privateRouting { // as each computer checks it: that one address, by itself
 				for _, other := range []*observation{observed[r.Name+" AAAA"], observed[r.Name+" CNAME"]} {
 					if other != nil && len(other.values) > 0 {
@@ -201,26 +201,85 @@ func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines []s
 					}
 				}
 			}
-			// An AAAA record left from an earlier host sends IPv6 visitors there, however right the A record is. A missing
-			// one is fine: those visitors come over IPv4.
-			o6, target6 := observed[r.Name+" AAAA"], observed[r.Value+" AAAA"]
-			if r.Type == "ANAME" && o6 != nil && target6 != nil && !target6.unavailable {
-				r.ObservedValues = append(r.ObservedValues, o6.values...)
-				if routingStatus(o6.values, expected[r.Name], nil) == RecordWrongAddress {
-					r.Status = RecordWrongAddress
-				}
-			}
 		}
 	}
 	health := HealthHealthy
 	rank := map[string]int{HealthHealthy: 0, HealthChecking: 1, HealthMissing: 2, HealthWrongAddress: 3}
 	for _, r := range records {
-		h := map[string]string{RecordVerified: HealthHealthy, RecordPending: HealthChecking, RecordMissing: HealthMissing, RecordWrongAddress: HealthWrongAddress}[r.Status]
+		h := map[string]string{RecordVerified: HealthHealthy, RecordRootCNAME: HealthHealthy, RecordPending: HealthChecking, RecordMissing: HealthMissing, RecordWrongAddress: HealthWrongAddress}[r.Status]
 		if r.Required && rank[h] > rank[health] {
 			health = h
 		}
 	}
 	return health
+}
+
+// apexState judges a root name only by what DNS answers for it, whoever serves the domain, and says so in one line. Right
+// are the addresses of its target and of our edges: a provider's ALIAS looked the target up a while ago, when another set
+// of our edges was in DNS. While nothing uses the root, what else stands there is the owner's business (their website), so
+// only an answer that leads here is reported.
+func apexState(r *Record, observed map[string]*observation, edges []string) {
+	at := func(key string) observation {
+		if o := observed[key]; o != nil {
+			return *o
+		}
+		return observation{}
+	}
+	a, a6, cname := at(r.Name+" A"), at(r.Name+" AAAA"), at(r.Name+" CNAME")
+	target, target6 := at(r.Value+" A"), at(r.Value+" AAAA")
+	ours := map[string]bool{}
+	for _, v := range slices.Concat(target.values, target6.values, edges) {
+		ours[normalizeValue(v)] = true
+	}
+	found, stray := false, []string{}
+	for _, v := range a.values {
+		if ours[v] {
+			found = true
+		} else {
+			stray = append(stray, v)
+		}
+	}
+	// An AAAA record left from an earlier host sends IPv6 visitors there, however right the A record is. A missing one is
+	// fine: those visitors come over IPv4.
+	if !target6.unavailable {
+		for _, v := range a6.values {
+			if !ours[v] {
+				stray = append(stray, v)
+			}
+		}
+	}
+	r.ObservedValues = append(append(r.ObservedValues, a.values...), a6.values...)
+	asked := observed[r.Name+" A"] != nil
+	unanswered := asked && (a.unavailable || cname.unavailable || target.unavailable)
+	switch {
+	case !asked || unanswered:
+		r.Status = RecordPending
+	case len(stray) > 0 || len(cname.values) > 0 && !found:
+		r.Status = RecordWrongAddress
+	case !found:
+		r.Status = RecordMissing
+	case len(cname.values) > 0:
+		r.Status = RecordRootCNAME
+	default:
+		r.Status = RecordVerified
+	}
+	if !r.Required && r.Status != RecordVerified && r.Status != RecordRootCNAME {
+		r.Status, unanswered = RecordNotChecked, false
+	}
+	switch {
+	case r.Status == RecordVerified:
+		r.ApexNote = r.Name + " is connected."
+	case r.Status == RecordRootCNAME:
+		r.ApexNote = fmt.Sprintf("%s has a plain CNAME at its root. It opens, but this breaks the domain's e-mail and other records: use ALIAS, ANAME or flattened CNAME instead, or use www.%s and forward %s to it.", r.Name, r.Name, r.Name)
+	case r.Status == RecordWrongAddress && len(cname.values) > 0:
+		r.ApexNote = fmt.Sprintf("DNS returns %s for this name. It needs ALIAS, ANAME or flattened CNAME to %s: change it at your DNS provider.", strings.Join(cname.values, ", "), r.Value)
+	case r.Status == RecordWrongAddress:
+		r.ApexNote = fmt.Sprintf("DNS returns %s for this name. It needs only the ALIAS, ANAME or flattened CNAME to %s: remove any A or AAAA record you added there.", strings.Join(stray, ", "), r.Value)
+	case unanswered:
+		r.ApexNote = "DNS did not answer our question, so this record is not checked yet. Nothing is wrong on your side; it is asked again."
+	default:
+		r.ApexNote = fmt.Sprintf("Add it as ALIAS, ANAME or flattened CNAME. If your DNS provider refuses this for @, use www.%s and forward %s to it, or move the domain's DNS to a provider that allows it.", r.Name, r.Name)
+	}
 }
 
 func routingStatus(values []string, expected map[string]bool, wants []string) string {

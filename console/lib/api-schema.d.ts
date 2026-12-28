@@ -1182,6 +1182,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/machines/{machine_id}/config-assignment/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start config sync on one of your online machines, or change its repository or direction
+         * @description For the web console: what `pb config sync apply --repository` does on the machine. The server asks the named machine, which must be the caller's own, online and one they may open a terminal on, to work out its configuration with its own file (it writes a changed direction there), then saves the answer and the consent. Without `repository_id` it takes the repository the policy's config_sync rule names. Offline: 409 `machine_offline`, and nothing is queued. A configuration the person has to fix on the machine or in the repository is 409 `config_sync_refused`. Needs a browser session.
+         */
+        post: operations["post_v1_machines_machine_id_config_assignment_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/machines/{machine_id}/config-assignment/consent": {
         parameters: {
             query?: never;
@@ -1799,54 +1819,6 @@ export interface paths {
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_mint_signing_keys_key_id_revoke"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/release-authority/bundles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List imported threshold-signed release authority bundles
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_release_authority_bundles"];
-        put?: never;
-        /**
-         * Import a threshold-signed release authority bundle
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
-         */
-        post: operations["post_v1_admin_release_authority_bundles"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/release-authority/requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List pending release authority requests
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_release_authority_requests"];
-        put?: never;
-        /**
-         * Request an external threshold-signed release policy change
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
-         */
-        post: operations["post_v1_admin_release_authority_requests"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7293,7 +7265,7 @@ export interface paths {
         get: operations["get_v1_user_machines_machine_id_network_latency"];
         /**
          * Report a machine's relay latency
-         * @description Sent by the machine's signed-in daemon. Each relay must be one this account may use; times are 0 to 10000 ms. The caller must be able to manage the machine.
+         * @description Sent by the machine's signed-in daemon. Each relay must be one this account may use; times are 0 to 10000 ms. An empty list says that no relay answers the machine. The caller must be able to manage the machine.
          */
         put: operations["put_v1_user_machines_machine_id_network_latency"];
         post?: never;
@@ -11912,6 +11884,8 @@ export interface components {
             can_manage: boolean;
             /** @enum {unknown} */
             role: "owner" | "viewer" | "interactive";
+            /** @description Somebody is attached to the running session, as its machine last reported; false for a viewer who may not know who is attached. */
+            in_use: boolean;
             /** @description True when this terminal is discoverable through browser viewer policy only; native join, machine and team grants do not follow from it. */
             browser_only: boolean;
             target: {
@@ -13230,6 +13204,8 @@ export interface components {
                 state: "creating" | "running" | "exited" | "restarting" | "closing" | "closed" | "deleted";
                 /** @description The session's process generation; a share made at another generation ends. */
                 generation: number;
+                /** @description Somebody is attached. Who it is stays on the machine. */
+                in_use: boolean;
             }[];
         };
         /** @description Join-only metadata; it cannot be mixed with presence, diagnostics, availability, relay, update, lazy-runtime, machine-capability, or ENV observations. */
@@ -14624,7 +14600,7 @@ export interface components {
              * @description Where the action is filed (server/internal/audit/catalog.go); other for a type the catalog does not name.
              * @enum {string}
              */
-            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other" | "operators";
+            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "recipes" | "team" | "agents" | "billing" | "support" | "other" | "operators";
             /** @description What happened, as the middle of a sentence: <actor> <phrase> <target>. */
             phrase: string;
             actor: {
@@ -15748,7 +15724,7 @@ export interface components {
              * @description Where the action is filed (server/internal/audit/catalog.go); other for a type the catalog does not name.
              * @enum {string}
              */
-            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other";
+            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "recipes" | "team" | "agents" | "billing" | "support" | "other";
             /** @description What happened, as the middle of a sentence: <actor> <phrase> <target>. */
             phrase: string;
             actor: {
@@ -15873,6 +15849,11 @@ export interface components {
             rtt_ms: number;
         };
         MachineNetworkLatencyList: {
+            /**
+             * Format: date-time
+             * @description No relay has answered the machine since then, as it reported; absent otherwise.
+             */
+            relays_silent_since?: string;
             items: components["schemas"]["MachineNetworkLatencyItem"][];
         };
         /** @description A machine in the team. */
@@ -16092,14 +16073,14 @@ export interface components {
                 purpose: "verification" | "routing" | "region_routing" | "apex_routing" | "private_access";
                 required: boolean;
                 /**
-                 * @description What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel on the root domain).
+                 * @description What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel on the root domain). root_cname: a plain CNAME at the root leads here but breaks the domain's e-mail and other records.
                  * @enum {string}
                  */
-                record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked";
+                record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked" | "root_cname";
                 /** @description What DNS answers for this record's name (the wildcard is probed with _pb-probe.<domain>). */
                 observed_values: string[];
-                /** @description ANAME records only, after the first check: the IPv4 and IPv6 addresses the value resolves to. Without ALIAS, ANAME or CNAME flattening at the DNS provider, add them as A and AAAA records. */
-                addresses?: string[];
+                /** @description ANAME records only: what to do, or how the root name stands, in one line. */
+                apex_note?: string;
             }[];
             observed_records: string[];
             /**
@@ -16798,8 +16779,6 @@ export interface components {
             platforms: string[];
             /** Format: date-time */
             started_at: string;
-            action: string;
-            rollout_percentage: number;
             updated: number;
             older: number;
             other: number;
@@ -21085,6 +21064,53 @@ export interface operations {
             409: components["responses"]["Error"];
         };
     };
+    post_v1_machines_machine_id_config_assignment_start: {
+        parameters: {
+            query?: {
+                /** @description personal; the owner sets up their machine from Personal. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                machine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    repository_id?: string;
+                    /**
+                     * @description The direction to set on the machine; without it the config files decide.
+                     * @enum {string}
+                     */
+                    mode?: "bidirectional" | "pull_only" | "push_only";
+                    /** @description The warning the owner read (GET .../config-assignment/warning). */
+                    warning_revision: string;
+                    /**
+                     * Format: int64
+                     * @description The assignment's version, 0 for a machine that never synced.
+                     */
+                    expected_version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Config sync is on with this assignment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     post_v1_machines_machine_id_config_assignment_consent: {
         parameters: {
             query?: {
@@ -22911,262 +22937,6 @@ export interface operations {
         responses: {
             /** @description Signing key revoked. */
             204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Stale resource revision or conflicting idempotency request */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_release_authority_bundles: {
-        parameters: {
-            query?: {
-                limit?: number;
-                offset?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Imported release authority bundles. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    post_v1_admin_release_authority_bundles: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                "Operator-Target": string;
-                "Operator-Reason": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": Record<string, never>;
-            };
-        };
-        responses: {
-            /** @description Signed authority bundle imported. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Stale resource revision or conflicting idempotency request */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_release_authority_requests: {
-        parameters: {
-            query?: {
-                limit?: number;
-                offset?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Release authority requests. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    post_v1_admin_release_authority_requests: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                "Operator-Target": string;
-                "Operator-Reason": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": Record<string, never>;
-            };
-        };
-        responses: {
-            /** @description Release authority request created. */
-            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -35481,7 +35251,7 @@ export interface operations {
             query?: {
                 workspace?: string;
                 machine_id?: string;
-                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other";
+                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "recipes" | "team" | "agents" | "billing" | "support" | "other";
                 q?: string;
                 cursor?: string;
                 limit?: number;
@@ -35520,7 +35290,7 @@ export interface operations {
             query: {
                 workspace?: string;
                 machine_id?: string;
-                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other";
+                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "recipes" | "team" | "agents" | "billing" | "support" | "other";
                 q?: string;
                 actor?: string;
                 action?: string;

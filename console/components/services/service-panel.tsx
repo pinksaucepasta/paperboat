@@ -10,6 +10,7 @@ import { useAddresses, useShownService } from "@/lib/machine-domains"
 import { allowRuleHref } from "@/lib/policy-rule"
 import { connectLines, hasPort, portEntries, portsText } from "@/lib/service-commands"
 import {
+  addPortsProblem,
   addSubnetHost,
   allServicesQuery,
   browserUrl,
@@ -40,13 +41,14 @@ import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
 import { ListPager } from "@/components/list-pager"
 import { SearchField, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
 import { PanelSection } from "@/components/panel-section"
 import type { PublishDraft } from "@/components/services/publish-dialog"
 import { serviceType, typeLabels } from "@/components/services/service-types"
 import { ListSkeleton } from "@/components/skeletons"
 import { Badge } from "@/components/ui/badge"
+import { FieldError } from "@/components/ui/field"
 import { Button } from "@/components/button"
 import { Input } from "@/components/input"
 import { canTunnel } from "@/components/tunnels/machine-choice"
@@ -147,11 +149,14 @@ export function ServicePanel({
           </p>
         )}
         {offline && (
-          <p className="mt-1 flex items-center gap-2 text-sm">
-            <StatusDot online={false} letters="small" />
-            {service.kind === "host" && !host
-              ? `${alias} is offline, so ${service.name} can’t be reached or woken.`
-              : `${alias} is offline. This answers once it is back.`}
+          <p className="mt-1 text-sm">
+            <WithDot before dot={<StatusDot online={false} />}>
+              <span>
+                {service.kind === "host" && !host
+                  ? `${alias} is offline, so ${service.name} can’t be reached or woken.`
+                  : `${alias} is offline. This answers once it is back.`}
+              </span>
+            </WithDot>
           </p>
         )}
       </SheetHeader>
@@ -421,6 +426,8 @@ function Ports({ service }: { service: Service }) {
   const queryClient = useQueryClient()
   const [text, setText] = useState("")
   const added = canonicalPorts(text)
+  const problem = addPortsProblem(text, service.ports)
+  const ready = Boolean(added) && !problem
   const change = useMutation({
     mutationFn: (next: { add_ports: string[] } | { remove_ports: string[] }) => changePorts(ws, service.id, next),
     onSuccess: async (_, next) => {
@@ -460,12 +467,12 @@ function Ports({ service }: { service: Service }) {
           className="flex gap-2"
           onSubmit={(event) => {
             event.preventDefault()
-            if (added && !change.isPending) change.mutate({ add_ports: added.split(",") })
+            if (added && !problem && !change.isPending) change.mutate({ add_ports: added.split(",") })
           }}
         >
           <Input
             aria-label="Ports to add"
-            aria-invalid={Boolean(text) && !added}
+            aria-invalid={Boolean(problem)}
             placeholder="8096 or 53/udp"
             value={text}
             onChange={(event) => {
@@ -475,16 +482,12 @@ function Ports({ service }: { service: Service }) {
             autoComplete="off"
             className="h-8 max-w-52 font-mono"
           />
-          <Button type="submit" size="lg" disabled={!added || change.isPending}>
+          <Button type="submit" size="lg" disabled={!ready || change.isPending}>
             {change.isPending ? "Adding…" : "Add port"}
           </Button>
         </form>
       )}
-      {change.isError && (
-        <p className="text-destructive">
-          <ErrorMessage error={change.error} />
-        </p>
-      )}
+      {(problem || change.isError) && <FieldError>{problem ?? <ErrorMessage error={change.error} />}</FieldError>}
     </PanelSection>
   )
 }
@@ -521,7 +524,7 @@ function Wake({ service, offline }: { service: Service; offline: boolean }) {
 
 /** What became of the last wake: the publishing machine checks whether the device came on. */
 function WakeResult({ service }: { service: Service }) {
-  const { state, error } = service.wake ?? {}
+  const { state } = service.wake ?? {}
   if (!state) return null
   return (
     <div role="status" className="flex flex-col gap-2">
@@ -533,14 +536,9 @@ function WakeResult({ service }: { service: Service }) {
       )}
       {state === "on" && <p>{service.name} is on.</p>}
       {state === "not_sent" && (
-        <>
-          <p>{service.machine_alias} could not send the wake packet.</p>
-          {error && (
-            <p className="break-words text-muted-foreground" data-sentence>
-              {error}
-            </p>
-          )}
-        </>
+        <p data-sentence>
+          {service.machine_alias} could not send the wake packet. Try again, or check its log for details.
+        </p>
       )}
       {state === "no_answer" && (
         <>

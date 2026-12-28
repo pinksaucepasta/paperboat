@@ -335,7 +335,10 @@ func (s *Service) Disconnect(ctx context.Context, userID, account string) (Statu
 		if removed == 0 {
 			return ErrAccountNotFound
 		}
-		return q.DisconnectGitHubAccountRepositories(ctx, dbsqlc.DisconnectGitHubAccountRepositoriesParams{UserID: userID, AccountID: account})
+		if err := q.DisconnectGitHubAccountRepositories(ctx, dbsqlc.DisconnectGitHubAccountRepositoriesParams{UserID: userID, AccountID: account}); err != nil {
+			return err
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "github.disconnected", ResourceType: "user", ResourceID: userID})
 	})
 	if err != nil {
 		return Status{}, err

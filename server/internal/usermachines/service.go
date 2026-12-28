@@ -692,7 +692,14 @@ func (s *Service) RetryEnrollment(ctx context.Context, userID, enrollmentID stri
 	if err != nil {
 		return EnrollmentStart{}, err
 	}
-	row, err := s.db.Queries().RetryBootstrapPairing(ctx, dbsqlc.RetryBootstrapPairingParams{BootstrapTokenHash: hash[:], BootstrapTokenCiphertext: ciphertext, ExpiresAt: s.now().UTC().Add(s.policy.PairingLifetime), ID: strings.TrimSpace(enrollmentID), UserID: sql.NullString{String: strings.TrimSpace(userID), Valid: true}})
+	var row dbsqlc.UserMachinePairing
+	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		row, err = tx.Queries().RetryBootstrapPairing(ctx, dbsqlc.RetryBootstrapPairingParams{BootstrapTokenHash: hash[:], BootstrapTokenCiphertext: ciphertext, ExpiresAt: s.now().UTC().Add(s.policy.PairingLifetime), ID: strings.TrimSpace(enrollmentID), UserID: sql.NullString{String: strings.TrimSpace(userID), Valid: true}})
+		if err != nil {
+			return err
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.enrollment_restarted", ResourceType: "pairing", ResourceID: row.ID})
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return EnrollmentStart{}, ErrEnrollmentState
 	}

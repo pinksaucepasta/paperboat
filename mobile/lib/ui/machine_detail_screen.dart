@@ -6,7 +6,6 @@ import '../state/page_cache.dart';
 import '../theme/space.dart';
 import '../widgets/device_icon.dart';
 import '../widgets/status_dot.dart';
-import 'browser_sheet.dart';
 import 'files/choose_machine_sheet.dart';
 import 'files/machine_files.dart';
 import 'format.dart';
@@ -16,7 +15,7 @@ import 'machine_info.dart';
 import 'service_sheet.dart';
 import 'services_list.dart';
 
-/// One machine's page, as the console's: its name and status on top; send files, browser and details as app-bar icons;
+/// One machine's page, as the console's: its name and status on top; send, share and details as app-bar icons;
 /// and its terminals, services, tunnels and Files (transfers and the Inbox) as tabs, each a list that scales.
 class MachineDetailScreen extends StatelessWidget {
   const MachineDetailScreen({super.key, required this.machineId});
@@ -142,11 +141,6 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
             tooltip: 'Share files',
             onPressed: () => shareNew(context, machine: m),
             icon: const Icon(Icons.add_link),
-          ),
-          IconButton(
-            tooltip: 'Open in browser',
-            onPressed: () => showBrowserSheet(context, m),
-            icon: const Icon(Icons.public),
           ),
           IconButton(
             tooltip: 'Details',

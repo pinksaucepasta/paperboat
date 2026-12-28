@@ -11,7 +11,7 @@ import { LevelDot } from "@/components/problems/level-dot"
 import { IncidentDialog } from "@/components/problems/status-page"
 import { StuckWork } from "@/components/problems/stuck-work"
 import { ActionMenu } from "@/components/row-menu"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -68,8 +68,9 @@ export function OpenProblems() {
           ))}
           {data?.open.length === 0 && (
             <li className={row}>
-              <StatusDot online />
-              <span className="text-muted-foreground">Nothing is wrong right now.</span>
+              <WithDot capitals before dot={<StatusDot online />}>
+                <span className="text-muted-foreground">Nothing is wrong right now.</span>
+              </WithDot>
             </li>
           )}
         </ul>

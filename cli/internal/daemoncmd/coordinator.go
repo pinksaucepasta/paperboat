@@ -108,7 +108,9 @@ type Coordinator struct {
 	lastRevision uint64
 	haveSnapshot bool
 	domain       atomic.Pointer[string] // the local access domain, as the machine guard reports it
-	private      privateDomains
+	// pages is the last listing for the gateway's local pages, read without mu: a reconciliation holds that for long.
+	pages   atomic.Pointer[listedPages]
+	private privateDomains
 }
 
 // connectTimeout bounds connecting to the protected machine-name service and stopping the coordinator.
@@ -331,6 +333,7 @@ func (c *Coordinator) applyInventoryLocked(ctx context.Context, machines []api.U
 	c.claimMachines = claimMachines
 	c.portNames, c.machineAliases, c.names, c.shortNames = byID, machineAliases, names, lanroute.ShortNames(services, serviceNames, names.Owner, names.Shared)
 	c.mu.Unlock()
+	c.pages.Store(&listedPages{byID: byID, owner: names.Owner})
 	peers := make([]*daemonrpc.PeerUpdate, 0, len(machines))
 	for _, m := range machines {
 		if m.AssignedIP == "" || !m.NetworkApproved || !m.Online || m.State != "online" {

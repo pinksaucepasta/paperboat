@@ -1,7 +1,7 @@
 // Browser check that a lasting and a temporary tunnel's own domain show the same DNS badge as its entry in the Domains list: the entry
 // with the same name or, for a name under a listed domain, that domain. Without an entry it offers to add the domain.
 // It runs the console from this checkout against a stub control plane (no real server, nothing is sent or changed) with four states:
-// healthy, wrong address (a stray IP in DNS), missing (a region machine absent from DNS) and not added (no list entry).
+// healthy, wrong address (the wildcard CNAME points elsewhere), missing (the wildcard CNAME is absent) and not added (no list entry).
 // usage: node scripts/check-dns-binding-badges.mjs     PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
 // Exits 1 when a step fails.
 // LIVE MODE (read-only, set ORIGIN, or LIVE=1): no stub and no `next dev`; ORIGIN=<real console> DOMAIN=<real test domain, with at least
@@ -136,9 +136,8 @@ const synth = (schema) => {
 const make = (name, over) => ({ ...synth({ $ref: `#/components/schemas/${name}` }), ...over })
 
 const HOST = "shop.example.test"
-const A = "203.0.113.10"
-const B = "203.0.113.11"
-const STRAY = "198.51.100.7"
+const VALUE = "domains.example.test"
+const WRONG_TARGET = "other.example.test"
 const rec = (name, type, value, purpose, record_status, observed_values) => ({
   name,
   type,
@@ -151,24 +150,15 @@ const rec = (name, type, value, purpose, record_status, observed_values) => ({
 const scenarios = {
   healthy: {
     health: "healthy",
-    records: [
-      rec(`*.${HOST}`, "A", A, "routing", "verified", [A, B]),
-      rec(`*.${HOST}`, "A", B, "routing", "verified", [A, B]),
-    ],
+    records: [rec(`*.${HOST}`, "CNAME", VALUE, "routing", "verified", [VALUE])],
   },
   wrong: {
     health: "wrong_address",
-    records: [
-      rec(`*.${HOST}`, "A", A, "routing", "wrong_address", [A, STRAY]),
-      rec(`*.${HOST}`, "A", B, "routing", "wrong_address", [A, STRAY]),
-    ],
+    records: [rec(`*.${HOST}`, "CNAME", VALUE, "routing", "wrong_address", [WRONG_TARGET])],
   },
   missing: {
     health: "missing",
-    records: [
-      rec(`*.${HOST}`, "A", A, "routing", "verified", [A]),
-      rec(`*.${HOST}`, "A", B, "routing", "missing", [A]),
-    ],
+    records: [rec(`*.${HOST}`, "CNAME", VALUE, "routing", "missing", [])],
   },
   notadded: { health: "healthy", records: [] },
 }
@@ -231,6 +221,7 @@ const answers = (path) =>
       name: "calm-otter-41",
       desired_state: "active",
       stable_endpoint: `https://${HOST}`,
+      target: { scheme: "http", address: "localhost:3000" },
       lease: make("TunnelLease", {
         state: "ready",
         endpoint_state: "ready",
@@ -249,6 +240,7 @@ await new Promise((resolve) => api.listen(0, "127.0.0.1", resolve))
 const apiPort = api.address().port
 const port = await freePort()
 const next = spawn("bunx", ["next", "dev", "-p", String(port)], {
+  detached: true,
   env: {
     ...process.env,
     PAPERBOAT_SERVER_URL: `http://127.0.0.1:${apiPort}`,
@@ -295,6 +287,7 @@ try {
       const listed = page.waitForResponse((response) => /\/api\/v1\/domains\b/.test(response.url()), {
         timeout: 120_000,
       })
+      listed.catch(() => {})
       await page.goto(`${origin}${path}`, { timeout: 120_000 })
       if (s === "healthy") {
         await page
@@ -368,7 +361,9 @@ try {
   }
 } finally {
   await browser?.close()
-  next.kill("SIGTERM")
+  try {
+    process.kill(-next.pid, "SIGTERM")
+  } catch {}
   api.close()
 }
 console.log(failed ? `${failed} failed` : "all passed")

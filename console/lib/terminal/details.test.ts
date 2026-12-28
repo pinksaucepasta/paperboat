@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { detailsOf, inUseFirst, readTerminalDetails, terminalLabel, type Told } from "@/lib/terminal/details"
+import { detailsOf, readTerminalDetails, terminalLabel, type Told } from "@/lib/terminal/details"
 
 const grant = (machine_id: string, session_ids: string[]) => ({
   machine_id,
@@ -66,17 +66,4 @@ test("a terminal is called what it shows, unless a person named it", () => {
     "zsh · /",
   )
   expect(terminalLabel({ name: "calm-amber-harbor" }, null)).toBe("calm-amber-harbor")
-})
-
-test("open terminals somebody is in come first, each group in the order it had", () => {
-  const shows = (people: number) => ({
-    title: "",
-    folder: "",
-    foreground_process: "",
-    participants: Array(people).fill({}),
-  })
-  // "a" has not been asked yet and "d" did not answer: neither counts as in use.
-  const told: Told = { b: shows(1), c: shows(0), d: null, e: shows(2) }
-  const rows = ["a", "b", "c", "d", "e"].map((id) => ({ id }))
-  expect(rows.sort(inUseFirst(told)).map((row) => row.id)).toEqual(["b", "e", "a", "c", "d"])
 })

@@ -23,9 +23,8 @@ func TestEveryDomainNamesTheMachines(t *testing.T) {
 	ws.mu.Unlock()
 	listed := call(t, c, "machines.list", "{}")
 	machine := listed["machines"].([]any)[0].(map[string]any)
-	service := machine["services"].([]any)[0].(map[string]any)
-	if listed["localDomain"] != "home.example.org" || machine["dnsName"] != "mac.home.example.org" || service["host"] != "8000.mac.home.example.org" {
-		t.Fatalf("shown names: %v %v %v", listed["localDomain"], machine["dnsName"], service["host"])
+	if listed["localDomain"] != "home.example.org" || machine["dnsName"] != "mac.home.example.org" {
+		t.Fatalf("shown names: %v %v", listed["localDomain"], machine["dnsName"])
 	}
 	for name, want := range map[string]string{"mac.home.example.org.": "100.127.1.7", "8000.mac.home.example.org.": "100.127.0.1", "mac.example.test.": "100.127.1.7", "mac.short.example.": "100.127.1.7"} {
 		if addr, code := resolveName(t, c, name); addr != want {
