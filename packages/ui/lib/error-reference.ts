@@ -2,7 +2,7 @@
  * The id a person quotes to support for any error they saw. The server's `support_reference` (and `request_id`)
  * arrive in the error body and the Support-Reference / Request-Id headers; an error with none that is reported (a bug in
  * the page, a render error) gets a support reference of its own, minted once for that error and logged to the browser
- * console. An error with no answer from Paperboat (offline, timeout) shows none (sentry-report.ts mintsFindableReference). Next's digest is not a reference: it goes to the tracker as its own tag (sentry-mask.ts).
+ * console. A refusal and an error with no answer from Paperboat show none (sentry-report.ts mintsFindableReference). Next's digest is not a reference: it goes to the tracker as its own tag (sentry-mask.ts).
  */
 export type ServerTrace = { reference?: string; requestId?: string }
 
@@ -55,5 +55,5 @@ export function errorReference(error: unknown): string {
 
 /** The sentence for any thrown value. */
 export function errorText(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : "Something went wrong."
+  return error instanceof Error && error.message ? error.message : "Paperboat couldn’t finish that. Try again."
 }

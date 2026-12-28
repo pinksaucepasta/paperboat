@@ -26,7 +26,9 @@ const terminals = {
       participants: [person("acc_0", "owner")],
     },
   },
-  m3: { term_2: { title: "", current_directory: "/var/log", foreground_process: "journalctl", participants: [] } },
+  "machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272": {
+    term_2: { title: "", current_directory: "/var/log", foreground_process: "journalctl", participants: [] },
+  },
 }
 const secrets = ["vim main.go", "/home/ana/src/api", "/var/log", "journalctl"]
 let failed = 0
@@ -124,6 +126,10 @@ for (const [name, options] of [
   check(
     `${name}: the rows are there before the machines answer`,
     !(await row("api server").innerText()).match(/in use|vim/i),
+  )
+  check(
+    `${name}: the server's in-use dot is there before the machine answers`,
+    (await row("api server").locator('[aria-label="In use"]').count()) > 0,
   )
   const before = await boxes()
   if (out) await page.screenshot({ path: `${out}/${name}-before.png` })

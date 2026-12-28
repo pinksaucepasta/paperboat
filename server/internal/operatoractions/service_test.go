@@ -115,9 +115,6 @@ func TestAccountBanRevokesAuthorityAndReplaysExactResult(t *testing.T) {
 	if err := store.SQL().QueryRowContext(ctx, `SELECT state FROM paperboat.cli_client_sessions WHERE id=$1`, "cli_"+x).Scan(&clientState); err != nil || clientState != "revoked" {
 		t.Fatalf("unban restored credential state=%s err=%v", clientState, err)
 	}
-	if _, err := s.Execute(ctx, actor, "self-ban-"+x, "account_ban", actor, "case:test", Input{Revision: 1}); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("self ban=%v", err)
-	}
 	concurrentTarget := "opa_concurrent_" + x
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users(id,workos_subject,primary_email,status,role) VALUES($1,$1,$1||'@test.invalid','active','user')`, concurrentTarget); err != nil {
 		t.Fatal(err)

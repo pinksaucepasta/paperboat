@@ -12,10 +12,11 @@ import { ServerRuns } from "@/components/selfhost/server-runs"
 import { StatusDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import { Button } from "@/components/button"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group"
 import { SheetHeader, SheetTitle } from "@/components/sheet"
+import { cleanInput } from "@/lib/lowercase"
 
 /** One server, opened from its row: what it runs, its ports, version, name and ID, and Remove. */
 export function ServerPanel({
@@ -48,7 +49,7 @@ export function ServerPanel({
         {actions && <div className="absolute top-4 right-14">{actions}</div>}
         {/* The margin keeps a long name out from under the buttons. */}
         <div className={`flex min-w-0 items-center gap-2 text-base ${actions ? "mr-18" : "mr-8"}`}>
-          <SheetTitle className="truncate text-base">{server.name}</SheetTitle>
+          <SheetTitle className="text-base">{server.name}</SheetTitle>
           <HoverTip
             label={status.label}
             content={<StatusDot online={status.ok} warn={status.warn} bad={status.bad} letters="mixed" />}
@@ -83,7 +84,7 @@ function Version({ source, server }: { source: Selfhost; server: Server }) {
           {!server.update_available && ", the newest"}
         </p>
         {source.manage && server.update_available && !updating(server) && (
-          <Button variant="secondary" size="lg" disabled={update.isPending} onClick={() => update.mutate()}>
+          <Button variant="outline" size="lg" disabled={update.isPending} onClick={() => update.mutate()}>
             Update to {server.update_available}
           </Button>
         )}
@@ -97,14 +98,12 @@ function Version({ source, server }: { source: Selfhost; server: Server }) {
   )
 }
 
-/** The server's name and ID. No address carries the ID, so both can change at any time. */
+/** The server's name can change at any time; its ID is fixed because it forms the node's address. */
 function Labels({ source, server }: { source: Selfhost; server: Server }) {
   const [name, setName] = useState(server.name)
-  const [id, setId] = useState(server.id)
-  const wrong = !validRegionId(id)
-  const changed = name.trim() !== server.name || id !== server.id
+  const changed = name.trim() !== server.name
   const save = useMutation({
-    mutationFn: () => source.change(server, { name: name.trim(), id }),
+    mutationFn: () => source.change(server, { name: name.trim() }),
     onSuccess: async () => {
       await source.refresh()
       toast.success("Saved")
@@ -116,28 +115,40 @@ function Labels({ source, server }: { source: Selfhost; server: Server }) {
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault()
-          if (changed && !wrong && name.trim() && !save.isPending) save.mutate()
+          if (changed && name.trim() && !save.isPending) save.mutate()
         }}
       >
-        <ServerLabelFields
-          name={name}
-          id={id}
-          onName={(value) => {
-            save.reset()
-            setName(value)
-          }}
-          onId={(value) => {
-            save.reset()
-            setId(value)
-          }}
-        />
+        <div className="grid grid-cols-2 gap-3">
+          <Field className="gap-1.5">
+            <FieldLabel htmlFor="server-name">Name</FieldLabel>
+            <Input
+              id="server-name"
+              placeholder="Frankfurt"
+              maxLength={80}
+              value={name}
+              onChange={(event) => {
+                save.reset()
+                setName(event.target.value)
+              }}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </Field>
+          <Field className="gap-1.5">
+            <FieldLabel>ID</FieldLabel>
+            <p className="flex h-9 items-center font-mono text-code text-muted-foreground">{server.id}</p>
+          </Field>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Fixed once the node exists (used at <span className="font-mono text-code">{server.address}</span>).
+        </p>
         {save.isError && (
           <p className="text-destructive">
             <ErrorMessage error={save.error} />
           </p>
         )}
         {changed && (
-          <Button type="submit" size="lg" className="self-end" disabled={wrong || !name.trim() || save.isPending}>
+          <Button type="submit" size="lg" className="self-end" disabled={!name.trim() || save.isPending}>
             {save.isPending ? "Saving…" : "Save"}
           </Button>
         )}
@@ -166,7 +177,7 @@ export function ServerLabelFields({
     className: "font-mono",
     maxLength: 40,
     value: id,
-    onChange: (event: React.ChangeEvent<HTMLInputElement>) => onId(event.target.value.toLowerCase()),
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => onId(cleanInput(event.target)),
     autoComplete: "off",
     autoCapitalize: "none",
     spellCheck: false,
@@ -200,11 +211,13 @@ export function ServerLabelFields({
         </Field>
       </div>
       {wrong && (
-        <p className="text-xs text-muted-foreground">
-          {prefix
-            ? "Lowercase letters, digits and dashes, at most 40 characters with the region."
-            : "Lowercase letters, digits and dashes. The ID starts with a letter."}
-        </p>
+        <FieldError>
+          {!prefix
+            ? "Lowercase letters, digits and dashes. It starts with a letter and doesn’t end with a dash."
+            : id === prefix || id.startsWith(`${prefix}-`)
+              ? `The address begins with “${prefix}-” already. Type only the node ID.`
+              : "Lowercase letters, digits and dashes, no dash at either end. At most 40 characters with the region."}
+        </FieldError>
       )}
     </div>
   )

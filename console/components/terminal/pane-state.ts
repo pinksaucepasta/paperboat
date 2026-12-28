@@ -4,12 +4,12 @@ import { idempotencyKey } from "@/lib/api"
 import {
   paneIds,
   parseLayout,
-  removePane,
   splitPane,
   storedLayout,
+  takePane,
   type Direction,
   type StoredLayout,
-  type Tree,
+  type Tab,
 } from "@/lib/terminal/panes"
 import type { StartedShell } from "@/lib/terminal/queries"
 
@@ -34,14 +34,7 @@ export type Pane = {
   error?: unknown
 }
 
-export type Tab = {
-  key: string
-  tree: Tree
-  /** The pane with the keyboard. */
-  pane: string
-  /** That pane is shown alone for now. */
-  zoomed?: boolean
-}
+export type { Tab }
 
 export type Open = { tabs: Tab[]; panes: Pane[]; active: string }
 
@@ -97,16 +90,10 @@ export function splitTab(open: Open, key: string, direction: Direction, added: P
   return { ...next, panes: [...next.panes, added], active: key }
 }
 
-/** Without that pane: its neighbour takes the room and the keyboard, and a tab's last pane takes the tab with it. */
+/** Without that pane, which is gone. */
 export function closePane(open: Open, pane: string): Open {
-  const tab = tabWith(open, pane)
-  if (!tab) return open
-  const panes = open.panes.filter((one) => one.key !== pane)
-  const tree = removePane(tab.tree, pane)
-  if (!tree) return { ...closeTabs(open, [tab.key]), panes }
-  const before = paneIds(tab.tree)
-  const next = paneIds(tree)[Math.max(0, before.indexOf(pane) - 1)]
-  return { ...updateTab(open, tab.key, { tree, pane: tab.pane === pane ? next : tab.pane, zoomed: false }), panes }
+  const next = takePane(open, pane)
+  return { ...next, panes: next.panes.filter((one) => one.key !== pane) }
 }
 
 export function closeTabs(open: Open, keys: string[]): Open {

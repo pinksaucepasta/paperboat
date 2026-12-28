@@ -13,7 +13,9 @@ import (
 
 type selectorFailure struct{ cause error }
 
-func (selectorFailure) Error() string   { return "interactive selection failed" }
+func (selectorFailure) Error() string {
+	return "could not show the menu; run this in an interactive terminal"
+}
 func (f selectorFailure) Unwrap() error { return f.cause }
 
 // Program cancellation markers are mechanisms, not independent failures. Only

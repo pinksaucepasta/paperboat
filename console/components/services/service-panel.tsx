@@ -8,12 +8,15 @@ import { toast } from "sonner"
 import { clientConfigQuery, meQuery, useApiQuery, useMachine, useWorkspace } from "@/lib/api"
 import { useAddresses, useShownService } from "@/lib/machine-domains"
 import { allowRuleHref } from "@/lib/policy-rule"
-import { connectLines, portEntries, portsText } from "@/lib/service-commands"
+import { connectLines, hasPort, portEntries, portsText } from "@/lib/service-commands"
 import {
+  addPortsProblem,
   addSubnetHost,
+  allServicesQuery,
   browserUrl,
   canonicalPorts,
   changePorts,
+  firstInRange,
   hostName,
   policyTarget,
   readableName,
@@ -26,6 +29,7 @@ import {
 import { sshName } from "@/lib/ssh-names"
 import { addressTips, computerTitle, phoneAddress, phoneTitle } from "@/lib/machine-addresses"
 import { useTimeFormat } from "@/lib/use-time-format"
+import { cn } from "@/lib/utils"
 import { CommandBlock } from "@/components/command-block"
 import { CopyRow, CopyText } from "@/components/copy-button"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
@@ -33,11 +37,13 @@ import { ListPager } from "@/components/list-pager"
 import { SearchField } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/status-dot"
+import { Time } from "@/components/time"
 import { PanelSection } from "@/components/panel-section"
 import type { PublishDraft } from "@/components/services/publish-dialog"
 import { typeLabels } from "@/components/services/service-types"
 import { ListSkeleton } from "@/components/skeletons"
 import { Badge } from "@/components/ui/badge"
+import { FieldError } from "@/components/ui/field"
 import { Button } from "@/components/button"
 import { Input } from "@/components/input"
 import { SheetHeader, SheetTitle } from "@/components/sheet"
@@ -64,31 +70,49 @@ export function useWake(service: Service, told = false) {
 export function ServicePanel({
   service: listed,
   onPublish,
+  back,
 }: {
   service: Service
   onPublish: (draft: PublishDraft) => void
+  /** The network this device was opened from. */
+  back?: { name: string; go: () => void }
 }) {
   const service = useShownService(listed)
   const [, ...others] = useAddresses(listed.fqdn)
   const machine = useMachine(service.machine_id).data
   const [host, setHost] = useState<SubnetHost | null>(null)
+  // A network's device that is a service of its own opens as that service.
+  const ws = useWorkspace()?.id ?? ""
+  const [published, setPublished] = useState("")
+  const siblings = useApiQuery({ ...allServicesQuery(ws, listed.machine_id, ""), enabled: Boolean(published) })
+  const opened = siblings.data?.items.find((item) => item.id === published)
   const alias = service.machine_alias
   const offline = machine?.online === false
   // Said first when nothing below would work yet.
   const denied = service.scope !== "all_machines" && !service.reachable_by_you
+  if (opened)
+    return (
+      <ServicePanel
+        key={opened.id}
+        service={opened}
+        onPublish={onPublish}
+        back={{ name: service.name, go: () => setPublished("") }}
+      />
+    )
+  const up = host ? { name: service.name, go: () => setHost(null) } : back
   return (
     <>
       <SheetHeader className="gap-1 border-b border-divider p-6 pr-14">
-        {host && (
+        {up && (
           <TextButton
-            onClick={() => setHost(null)}
+            onClick={up.go}
             className="-ml-1 flex w-fit items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
           >
             <CaretLeftIcon className="size-3.5" />
-            {service.name}
+            {up.name}
           </TextButton>
         )}
-        <SheetTitle className="truncate text-base">{host ? host.name || host.ip : service.name}</SheetTitle>
+        <SheetTitle className="text-base">{host ? host.name || host.ip : service.name}</SheetTitle>
         <p className="text-sm text-muted-foreground">
           {host ? `Device · ${host.ip} near ${alias}` : `${typeLabels[service.kind]} · ${describe(service)}`}
         </p>
@@ -120,7 +144,10 @@ export function ServicePanel({
             }
           />
         ) : service.kind === "subnet" ? (
-          <SubnetHosts service={service} onOpen={setHost} />
+          <SubnetHosts
+            service={service}
+            onOpen={(device) => (device.service_id ? setPublished(device.service_id) : setHost(device))}
+          />
         ) : service.kind === "host" ? (
           <>
             <Address address={service.address} url={browserUrl(service)} others={others} />
@@ -158,7 +185,7 @@ function describe(service: Service): string {
   return `${service.target} near ${service.machine_alias}`
 }
 
-/** The service by name, then its computer and phone IPs. */
+/** The service by name, then its computer and app IPs. */
 function Address({
   address,
   url,
@@ -194,7 +221,7 @@ function Address({
           </div>
         )}
         {address && <Ip name="Computer IP" tip={addressTips.computer} value={address} />}
-        {phone && <Ip name="Phone IP" tip={addressTips.phone} value={phone} />}
+        {phone && <Ip name="App IP" tip={addressTips.phone} value={phone} />}
       </dl>
     </PanelSection>
   )
@@ -231,6 +258,7 @@ function Connect({
   checking,
   machine,
   known,
+  without,
 }: {
   address?: string
   ports?: string
@@ -238,9 +266,11 @@ function Connect({
   machine?: string
   /** The port is the user's own: with no command for it, the address says it all. */
   known?: boolean
+  /** A port whose command another section shows. */
+  without?: number
 }) {
-  const lines = connectLines(address, ports)
-  if (known && !lines.length) return null
+  const lines = connectLines(address, ports).filter((line) => line.port !== without)
+  if (!lines.length && (known || (without && ports && !checking))) return null
   return (
     <PanelSection title="Connect">
       {lines.length > 0 && (
@@ -276,6 +306,8 @@ function Ports({ service }: { service: Service }) {
   const queryClient = useQueryClient()
   const [text, setText] = useState("")
   const added = canonicalPorts(text)
+  const problem = addPortsProblem(text, service.ports)
+  const ready = Boolean(added) && !problem
   const change = useMutation({
     mutationFn: (next: { add_ports: string[] } | { remove_ports: string[] }) => changePorts(ws, service.id, next),
     onSuccess: async (_, next) => {
@@ -286,7 +318,10 @@ function Ports({ service }: { service: Service }) {
   const entries = portEntries(service.ports)
   if (!service.can_manage && !entries.length) return null
   return (
-    <PanelSection title="Ports">
+    <PanelSection
+      title="Ports"
+      info="Open ports are found by themselves. Your computer reaches the ones listed here. Add one if it is missing."
+    >
       {entries.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {entries.map((entry) => (
@@ -311,12 +346,12 @@ function Ports({ service }: { service: Service }) {
           className="flex gap-2"
           onSubmit={(event) => {
             event.preventDefault()
-            if (added && !change.isPending) change.mutate({ add_ports: added.split(",") })
+            if (added && !problem && !change.isPending) change.mutate({ add_ports: added.split(",") })
           }}
         >
           <Input
             aria-label="Ports to add"
-            aria-invalid={Boolean(text) && !added}
+            aria-invalid={Boolean(problem)}
             placeholder="8096 or 53/udp"
             value={text}
             onChange={(event) => {
@@ -326,16 +361,12 @@ function Ports({ service }: { service: Service }) {
             autoComplete="off"
             className="h-8 max-w-52 font-mono"
           />
-          <Button type="submit" variant="outline" size="lg" disabled={!added || change.isPending}>
-            Add port
+          <Button type="submit" size="lg" disabled={!ready || change.isPending}>
+            {change.isPending ? "Adding…" : "Add port"}
           </Button>
         </form>
       )}
-      {change.isError && (
-        <p className="text-destructive">
-          <ErrorMessage error={change.error} />
-        </p>
-      )}
+      {(problem || change.isError) && <FieldError>{problem ?? <ErrorMessage error={change.error} />}</FieldError>}
     </PanelSection>
   )
 }
@@ -386,7 +417,11 @@ function WakeResult({ service }: { service: Service }) {
       {state === "not_sent" && (
         <>
           <p>{service.machine_alias} could not send the wake packet.</p>
-          {error && <p className="break-words text-muted-foreground">{error}</p>}
+          {error && (
+            <p className="break-words text-muted-foreground" data-sentence>
+              {error}
+            </p>
+          )}
         </>
       )}
       {state === "no_answer" && (
@@ -491,6 +526,9 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
   const addable =
     inRange(q, service.target) && hosts.isSuccess && !hosts.isPlaceholderData && !items.some((host) => host.ip === q)
   const none = hosts.data?.total === 0 && !q
+  // The example names a device that is there: the first listed, whatever is searched for now.
+  const first = useApiQuery(subnetHostsQuery(ws, service.id, "", 1, false)).data?.items[0]
+  const example = first?.ip ?? firstInRange(service.target)
   const loading = <ListSkeleton rows={Math.min(service.host_count || 3, 12)} detail="w-40" />
   return (
     <>
@@ -501,7 +539,7 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
             add.reset()
             setSearch(next)
           }}
-          placeholder="Search, or type an IP to add it"
+          placeholder="Search name or IP"
         />
         {hosts.isPending ? (
           loading
@@ -512,7 +550,13 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
             {(items.length > 0 || addable) && (
               <ul className="-mx-3 flex flex-col divide-y divide-divider border-y border-divider">
                 {items.map((host) => (
-                  <li key={host.ip} className="relative flex min-h-14 items-center gap-4 px-3 hover:bg-surface">
+                  <li
+                    key={host.service_id ?? host.ip}
+                    className={cn(
+                      "relative flex min-h-14 items-center gap-4 px-3 py-2 hover:bg-surface",
+                      host.last_seen && "text-muted-foreground",
+                    )}
+                  >
                     <div className="flex min-w-0 flex-1 flex-col items-start">
                       <CopyText
                         value={host.address}
@@ -534,11 +578,17 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
                         {host.name ? `${host.name} · ${host.ip}` : host.ip}
                       </button>
                     </div>
-                    <span
-                      className={`max-w-[45%] truncate ${host.ports ? "font-mono text-code" : "text-muted-foreground"}`}
-                    >
-                      {portsText(host.ports, host.ports_checking)}
-                    </span>
+                    {host.last_seen ? (
+                      <span className="relative shrink-0 whitespace-nowrap">
+                        Last seen <Time iso={host.last_seen} relative />
+                      </span>
+                    ) : (
+                      <span
+                        className={`max-w-[45%] truncate ${host.ports ? "font-mono text-code" : "text-muted-foreground"}`}
+                      >
+                        {portsText(host.ports, host.ports_checking)}
+                      </span>
+                    )}
                   </li>
                 ))}
                 {addable && (
@@ -580,8 +630,8 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
           </>
         )}
       </PanelSection>
-      <PanelSection title="Any device over ssh">
-        <CommandBlock command={`ssh user@${sshName(hostName(service), config)}`} />
+      <PanelSection title="SSH by a device’s own IP">
+        <CommandBlock command={`ssh user@${sshName(hostName(service, example), config)}`} />
       </PanelSection>
     </>
   )
@@ -601,6 +651,8 @@ function SubnetHostDetail({
   // Read again while its ports are being checked: the row that opened it is a picture of that moment.
   const live = useApiQuery({ ...subnetHostsQuery(ws, service.id, opened.ip, 1), enabled: opened.ports_checking })
   const host = live.data?.items.find((item) => item.ip === opened.ip) ?? opened
+  // The device's computer IP answers only on the ports Paperboat knows for it.
+  const sshByIp = host.address && hasPort(host.ports, 22) ? host.address : undefined
   return (
     <>
       <Address address={host.address} />
@@ -609,9 +661,11 @@ function SubnetHostDetail({
         ports={host.ports}
         checking={host.ports_checking}
         machine={service.machine_alias}
+        without={sshByIp ? 22 : undefined}
       />
-      <PanelSection title="By name, over ssh">
+      <PanelSection title="SSH">
         <CommandBlock command={`ssh user@${sshName(hostName(service, host.ip), config)}`} />
+        {sshByIp && <CommandBlock command={`ssh user@${sshByIp}`} />}
       </PanelSection>
       {onPublish && (
         <PanelSection title="Give it a name">

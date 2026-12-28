@@ -1,7 +1,7 @@
 package main
 
-const teamGenerationNote = `The change applies to the team as it is now. A script that must not act on a team it has not
-seen can pass --generation with the number from pb team get: any other generation is refused.`
+const teamGenerationNote = `Pass --generation with the number from pb team get to refuse the change if the team has
+changed since.`
 
 var teamHelpTexts = map[string]helpText{
 	"pb team": {Example: `
@@ -24,16 +24,19 @@ status.`,
 	"pb team create": {
 		Long: `Create a team. The command prints a Checkout link, opens it in a
 browser when it can, and then waits until payment completes and the team exists. The owner uses
-one of the seats.
+one of the seats. Use --name for the name people see, such as "Acme Inc" (default: the team ID).
 
 Paying needs your agreement to the no-refund terms: without --accept-terms the command prints
 them and stops. Add --accept-terms to agree and continue.
 
 Use --no-wait to print the link and return. Ctrl+C or --wait-timeout stops only the waiting; the
 team is still created once you pay, and pb team get shows it. Running the same command again
-reuses the same order instead of billing twice.`,
+reuses the same order instead of billing twice.
+
+On a server with its own accounts there is nothing to buy: the team is created at once, and
+--seats, --interval, --accept-terms, --no-wait and --wait-timeout are refused.`,
 		Example: `
-  pb team create acme --seats 5 --accept-terms
+  pb team create acme --name "Acme Inc" --seats 5 --accept-terms
   pb team create acme --seats 5 --interval year --no-wait --accept-terms
   pb team create acme --json`},
 	"pb team invite": {
@@ -42,6 +45,8 @@ that email address, then accept the invitation. The invitation is for the member
 expires; change the role afterwards with pb team role.
 
 The team needs a spare seat, otherwise the invitation is refused and you must add seats first.
+
+On a server without plans there are no seats, so an invitation is not refused for one.
 ` + teamGenerationNote,
 		Example: `
   pb team get acme

@@ -124,6 +124,7 @@ func (c *Core) StartVPN(fd int) error {
 	c.mu.Unlock()
 	c.succeeded("vpn")
 	c.emit("vpn", c.vpnState())
+	c.presenceChanged()
 	return nil
 }
 
@@ -140,6 +141,7 @@ func (c *Core) StopVPN() {
 	}
 	v.close()
 	c.emit("vpn", c.vpnState())
+	c.presenceChanged()
 }
 
 // restartVPN rebuilds the running VPN's stack on the same TUN for a newly selected workspace: every flow (reset), the
@@ -176,6 +178,7 @@ func (c *Core) restartVPN(s *session) {
 		_ = syscall.Close(v.fd)
 		c.report("vpn", err)
 		c.emit("vpn", c.vpnState())
+		c.presenceChanged()
 	}
 }
 
@@ -410,7 +413,7 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	if target != "" && port != 443 {
 		var err error
 		switch {
-		case service && port == 80 && host.web && host.name != "" && wire.DefaultWebPort(host.ports) != 80, !service && port == 80 && !serves() && c.inventory.pageHost(dst) != "":
+		case service && port == 80 && host.web && host.name != "" && !wire.HasPort(host.ports, 80), !service && port == 80 && !serves() && c.inventory.pageHost(dst) != "":
 			page = true
 		case serves():
 			if remote, err = v.guard.dial(v.ctx, dialTarget, target, port); err != nil {

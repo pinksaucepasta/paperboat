@@ -66,7 +66,7 @@ export default function TeamPage() {
               t
                 ? [
                     <>
-                      Owned by <Owner key="o" person={t.owner} />
+                      Owned by <Owner key="o" person={t.owner} withEmail />
                     </>,
                     sells && planName(t.plan),
                     <>

@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
@@ -96,9 +97,16 @@ func (s *WorkspaceService) handleTopupWebhook(ctx context.Context, event StripeW
 			if e != nil {
 				return e
 			}
-			_, e = tx.Exec(ctx, `INSERT INTO billing_workspace_topups(provider_session_id,operation_key,workspace_id,purchased_bytes,remaining_bytes,purchased_at,expires_at) VALUES($1,$2,$3,$4,$4,$5,$6) ON CONFLICT DO NOTHING`, state.ID, state.Operation, w.ID, request.UnitBytes*int64(request.Quantity), paidAt, expires)
+			bytes := request.UnitBytes * int64(request.Quantity)
+			added, e := tx.Exec(ctx, `INSERT INTO billing_workspace_topups(provider_session_id,operation_key,workspace_id,purchased_bytes,remaining_bytes,purchased_at,expires_at) VALUES($1,$2,$3,$4,$4,$5,$6) ON CONFLICT DO NOTHING`, state.ID, state.Operation, w.ID, bytes, paidAt, expires)
 			if e != nil {
 				return e
+			}
+			if added.RowsAffected() == 1 {
+				if e = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "plan.topup_added", ResourceType: "billing_workspace", ResourceID: w.ID,
+					Metadata: map[string]any{"bytes": bytes}}); e != nil {
+					return e
+				}
 			}
 		}
 		_, e = tx.Exec(ctx, `INSERT INTO billing_workspace_topup_events(event_id,provider_session_id,event_type) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, event.ID, state.ID, event.Type)

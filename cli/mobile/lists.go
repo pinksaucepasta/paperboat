@@ -4,7 +4,6 @@ package mobile
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"net/url"
 	"strings"
@@ -95,7 +94,11 @@ func (c *Core) terminalsList(a arguments) (any, error) {
 func terminalRows(sessions []api.SharedTerminalSession) []map[string]any {
 	rows := make([]map[string]any, 0, len(sessions))
 	for _, s := range sessions {
-		row := map[string]any{"id": s.ID, "name": s.Name, "named": s.Named, "machineId": s.Target.MachineID, "machine": s.Machine, "state": s.State,
+		state := s.State
+		if s.InUse && state == "running" {
+			state = "attached" // as after the machine's details
+		}
+		row := map[string]any{"id": s.ID, "name": s.Name, "named": s.Named, "machineId": s.Target.MachineID, "machine": s.Machine, "state": state,
 			"createdAt": s.CreatedAt.UTC().Format(time.RFC3339), "shared": !s.CanManage}
 		if s.LastActiveAt != nil {
 			row["lastActiveAt"] = s.LastActiveAt.UTC().Format(time.RFC3339)
@@ -193,11 +196,11 @@ func tunnelRow(t api.Tunnel, ended bool) map[string]any {
 	if strings.Contains(address, "://") {
 		address = publicURL(address)
 	}
-	port := false
+	port, files := false, false
 	if t.Target != nil {
 		target, port = t.Target.Address, t.Target.Scheme == "tcp" || t.Target.Scheme == "udp"
-		if shared := strings.Count(target, ",") + 1; t.Target.Scheme == "file" && shared > 1 {
-			target = fmt.Sprintf("%d shared from the Inbox", shared) // as the console says it: their ids say nothing
+		if t.Target.Scheme == "file" { // files of the machine: the app says so, their ids say nothing
+			files, target = true, ""
 		}
 	}
 	if t.Lease != nil {
@@ -205,6 +208,12 @@ func tunnelRow(t api.Tunnel, ended bool) map[string]any {
 	}
 	row := map[string]any{"id": t.ID, "name": name, "url": address, "target": target, "state": t.DesiredState, "status": status, "machineId": t.CreatedByHostID,
 		"access": whoOpens(t.AccessMode, t.EffectiveAccess, t.AllowedViewers, t.OpenToAccessRules, port)}
+	if files {
+		row["files"] = true
+	}
+	if t.PausedByPlan {
+		row["pausedByPlan"] = true
+	}
 	if ended {
 		row["state"], row["url"] = "ended", ""
 	}

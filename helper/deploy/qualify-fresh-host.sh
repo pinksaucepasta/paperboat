@@ -50,6 +50,7 @@ fi
 case "$arch" in x86_64) arch=amd64;; aarch64) arch=arm64;; *) fail "unexpected architecture $arch";; esac
 if [ -z "$published" ]; then
 step "build the $arch package and installer"
+export PAPERBOAT_SELFHOST_DOCS_URL=https://docs.example.test/
 export PAPERBOAT_SELFHOST_ADDRESS_URL=https://address.example.test/selfhost/address
 # Server mode is not qualified here; its images only need to be valid references for the build.
 unused=example.test/unused@sha256:$(printf '%064d' 0)

@@ -309,3 +309,98 @@ func TestReceivingLooksFinishedOnlyWhenEverythingArrived(t *testing.T) {
 		t.Fatalf("files in progress over time: %v; want 0 only at the end", active)
 	}
 }
+
+// A collector that failed may not look finished at once: Android stops a woken app as soon as nothing is in progress,
+// and the push that woke it is sent once.
+func TestReceivingStaysInProgressWhenATryFails(t *testing.T) {
+	c, p := sendCore(t)
+	var mu sync.Mutex
+	left := []api.AppDelivery{{ID: "d1", FileCount: 1, TotalBytes: 5}}
+	list := func(context.Context) ([]api.AppDelivery, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]api.AppDelivery(nil), left...), nil
+	}
+	tried := make(chan int, 2)
+	attempts := 0
+	collect := func(_ context.Context, d api.AppDelivery, progress *deliveryProgress) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if attempts++; attempts == 2 {
+			progress.receipts, left = d.FileCount, nil
+		}
+		tried <- attempts
+		return false
+	}
+	r := &receiver{look: make(chan chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		c.receiveLoop(ctx, r, list, collect)
+	}()
+	// Android stops the foreground service, and then the process, once nothing is in progress: it must stay so
+	// between a failed try and the next one.
+	inProgress := func() (active []float64) {
+		for len(p.events) > 0 {
+			if e := <-p.events; e["type"] == "transfers" {
+				active = append(active, e["active"].(float64))
+			}
+		}
+		return active
+	}
+	<-tried
+	time.Sleep(100 * time.Millisecond) // the failed collector is done with
+	if active := inProgress(); len(active) == 0 || slices.Contains(active, 0) {
+		t.Fatalf("in progress after a failed try: %v", active)
+	}
+	r.look <- make(chan struct{})
+	<-tried
+	time.Sleep(100 * time.Millisecond)
+	if active := inProgress(); len(active) == 0 || active[len(active)-1] != 0 {
+		t.Fatalf("in progress once saved: %v", active)
+	}
+	cancel()
+	<-stopped
+}
+
+// The app reads "receiving" from inbox.list: the event that makes it read again comes once no collector runs, or
+// "Receiving" stays on screen until a pull to refresh.
+func TestInboxIsReadAgainAfterACollectorEnds(t *testing.T) {
+	c, p := sendCore(t)
+	var mu sync.Mutex
+	left := []api.AppDelivery{{ID: "d1", FileCount: 1, TotalBytes: 5}}
+	list := func(context.Context) ([]api.AppDelivery, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]api.AppDelivery(nil), left...), nil
+	}
+	collect := func(_ context.Context, d api.AppDelivery, progress *deliveryProgress) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		progress.receipts, left = d.FileCount, nil
+		return false
+	}
+	r := &receiver{}
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		c.receiveLoop(ctx, r, list, collect)
+	}()
+	defer func() { cancel(); <-stopped }()
+	for timeout := time.After(5 * time.Second); ; {
+		select {
+		case e := <-p.events:
+			if e["type"] != "inbox" {
+				continue
+			}
+			if r.busy() {
+				t.Fatal("the app is told to read the Inbox while a collector still runs")
+			}
+			return
+		case <-timeout:
+			t.Fatal("nothing tells the app to read the Inbox again")
+		}
+	}
+}

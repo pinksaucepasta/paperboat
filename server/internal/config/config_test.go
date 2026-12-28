@@ -21,7 +21,6 @@ func TestLoadOverlaysEnvAndSecretFiles(t *testing.T) {
 		"PAPERBOAT_HTTP_ADDRESS":             "127.0.0.1:9090",
 		"PAPERBOAT_ENCRYPTION_KEY_FILE":      "/run/secrets/encryption",
 		"PAPERBOAT_SESSION_KEYS":             "one,two",
-		"PAPERBOAT_CONFIG_SYNC_MODE":         "read_only",
 	}
 	cfg, err := Load(context.Background(), LoadOptions{
 		LookupEnv: func(key string) (string, bool) {
@@ -52,9 +51,6 @@ func TestLoadOverlaysEnvAndSecretFiles(t *testing.T) {
 	}
 	if got := strings.Join(cfg.Secrets.SessionKeys, ","); got != "one,two" {
 		t.Fatalf("session keys = %q", got)
-	}
-	if cfg.ConfigSync.Mode != "read_only" {
-		t.Fatalf("config sync rollout was not loaded from env: %#v", cfg.ConfigSync)
 	}
 }
 
@@ -91,18 +87,6 @@ func TestValidationRejectsInvalidTerminalSessionAlertThreshold(t *testing.T) {
 	cfg.TerminalSessions.MaxAttemptsBeforeAlert = 0
 	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "terminal_sessions") {
 		t.Fatalf("validation error = %v", err)
-	}
-}
-
-func TestValidationAcceptsAllowlistFirstManifestConfiguration(t *testing.T) {
-	for _, mutate := range []func(*Config){
-		func(cfg *Config) { cfg.ConfigSync.Mode = "read_only" },
-	} {
-		cfg := Default()
-		mutate(&cfg)
-		if err := cfg.Validate(); err != nil {
-			t.Fatalf("manifest configuration rejected: %v", err)
-		}
 	}
 }
 
@@ -214,11 +198,6 @@ func TestProductionValidationRequiresManagedCertificates(t *testing.T) {
 func TestProductionValidationAllowsConnectedUserRepositoryAccessWithoutGitHubApp(t *testing.T) {
 	cfg := validProductionConfig()
 	cfg.GitHub.AppID = ""
-	cfg.ConfigSync.Mode = "disabled"
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("disabled config sync rejected classic OAuth: %v", err)
-	}
-	cfg.ConfigSync.Mode = "read_only"
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("enabled config sync rejected connected-user credentials: %v", err)
 	}

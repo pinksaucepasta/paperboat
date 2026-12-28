@@ -2,15 +2,22 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import { ActionDialog } from "@/components/action-dialog"
+import type { ActionDialogProps } from "@/components/action-dialog"
 import { AudienceField, audienceReady, type Audience } from "@/components/announcements/audience"
 import { ChoiceField, LongField, optionsOf, TextField } from "@/components/fields"
-import type { DialogControl } from "@/components/row-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useDebounced } from "@/hooks/use-debounced"
 import { operatorAction, type ApiError, type Schemas } from "@/lib/api"
 import { idempotencyKey } from "@/lib/request"
 import { count } from "@/lib/format"
+
+/** What the announcement dialog shows and does for one place. */
+export type Announcing = Pick<
+  ActionDialogProps<unknown>,
+  "target" | "submitLabel" | "pendingLabel" | "valid" | "run"
+> & {
+  fields: React.ReactNode
+}
 
 export type Mail = Schemas["OperatorNotice"]
 
@@ -73,7 +80,7 @@ const fields: Record<string, Field[]> = {
 }
 
 /** A mail to customers. The server writes it and counts who gets it on every pause in typing, so what is shown is what is sent. */
-export function MailDialog({ children, ...control }: { children: React.ReactNode } & DialogControl) {
+export function useMail(): Announcing {
   const [kind, setKind] = useState("price_increase")
   const [audience, setAudience] = useState<Audience>({ kind: "paid", value: "" })
   const [text, setText] = useState<Record<string, string>>({})
@@ -98,63 +105,61 @@ export function MailDialog({ children, ...control }: { children: React.ReactNode
       ),
   })
   const mail = complete && settled === input ? preview.data : undefined
-  return (
-    <ActionDialog
-      {...control}
-      wide
-      title="New announcement"
-      target="notices"
-      submitLabel={mail ? `Send to ${count(mail.recipients, "person", "people")}` : "Send"}
-      valid={mail !== undefined && mail.recipients > 0}
-      run={(h) => operatorAction("POST", "/v1/admin/notices", h, JSON.parse(input) as object)}
-    >
-      {children}
-      <ChoiceField label="About" value={kind} onChange={setKind} options={optionsOf(mailKinds)} />
-      <AudienceField audience={audience} onChange={setAudience} paid />
-      {fields[kind].map(({ key, long, ...field }) =>
-        long ? (
-          <LongField
-            key={key}
-            {...field}
-            value={text[key] ?? ""}
-            onChange={(value) => setText({ ...text, [key]: value })}
-            maxLength={1000}
-            rows={3}
-          />
-        ) : (
-          <TextField
-            key={key}
-            {...field}
-            value={text[key] ?? ""}
-            onChange={(value) => setText({ ...text, [key]: value })}
-          />
-        ),
-      )}
-      <div className="flex flex-col gap-1.5 text-sm" data-mail-preview>
-        <span className="font-medium">What they get</span>
-        {!complete ? (
-          <p className="text-muted-foreground">Fill in the fields to see the mail.</p>
-        ) : mail ? (
-          <>
-            <span>{mail.subject}</span>
-            <iframe title="The mail" sandbox="" srcDoc={mail.html} className="h-64 w-full rounded-lg bg-white" />
-            <span className="text-xs text-muted-foreground">
-              {mail.recipients === 0 ? "Nobody matches, so nothing would be sent." : "A mail can’t be taken back."}
-            </span>
-            {mail.late && (
-              <span className="text-xs text-destructive">
-                More than 48 hours have passed. Send it now; it is recorded as late.
-              </span>
-            )}
-          </>
-        ) : preview.isError ? (
-          <p role="alert" className="text-destructive">
-            {preview.error.message}
-          </p>
-        ) : (
-          <Skeleton className="h-64 w-full" />
+  return {
+    target: "notices",
+    submitLabel: mail ? `Send to ${count(mail.recipients, "person", "people")}` : "Send",
+    pendingLabel: "Sending…",
+    valid: mail !== undefined && mail.recipients > 0,
+    run: (h) => operatorAction("POST", "/v1/admin/notices", h, JSON.parse(input) as object),
+    fields: (
+      <>
+        <ChoiceField label="About" value={kind} onChange={setKind} options={optionsOf(mailKinds)} />
+        <AudienceField audience={audience} onChange={setAudience} paid />
+        {fields[kind].map(({ key, long, ...field }) =>
+          long ? (
+            <LongField
+              key={key}
+              {...field}
+              value={text[key] ?? ""}
+              onChange={(value) => setText({ ...text, [key]: value })}
+              maxLength={1000}
+              rows={3}
+            />
+          ) : (
+            <TextField
+              key={key}
+              {...field}
+              value={text[key] ?? ""}
+              onChange={(value) => setText({ ...text, [key]: value })}
+            />
+          ),
         )}
-      </div>
-    </ActionDialog>
-  )
+        <div className="flex flex-col gap-1.5 text-sm" data-mail-preview>
+          <span className="font-medium">What they get</span>
+          {!complete ? (
+            <p className="text-muted-foreground">Fill in the fields to see the mail.</p>
+          ) : mail ? (
+            <>
+              <span>{mail.subject}</span>
+              <iframe title="The mail" sandbox="" srcDoc={mail.html} className="h-64 w-full rounded-lg bg-white" />
+              <span className="text-xs text-muted-foreground">
+                {mail.recipients === 0 ? "Nobody matches, so nothing would be sent." : "A mail can’t be taken back."}
+              </span>
+              {mail.late && (
+                <span className="text-xs text-destructive">
+                  More than 48 hours have passed. Send it now; it is recorded as late.
+                </span>
+              )}
+            </>
+          ) : preview.isError ? (
+            <p role="alert" className="text-destructive">
+              {preview.error.message}
+            </p>
+          ) : (
+            <Skeleton className="h-64 w-full" />
+          )}
+        </div>
+      </>
+    ),
+  }
 }

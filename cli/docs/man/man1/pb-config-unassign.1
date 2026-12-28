@@ -10,46 +10,23 @@ pb-config-unassign - Remove a config repository assignment
 
 
 .SH DESCRIPTION
-Remove a config repository assignment
+Remove a repository assignment from the selected machine. The repository and its content remain; the confirmation names the local synchronization change. Check pb config status afterwards to confirm the assignment is gone.
 
 .PP
-Remove a repository assignment from the selected machine. The repository and its content remain; the confirmation names the local synchronization change.
-
-.PP
-Configuration commands distinguish local CLI settings from synchronized repository content. Inspect current state before changing it; synchronization reports conflicts instead of silently overwriting one side. The --json option provides structured output for scripts where supported.
-
-.PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for unassign
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
 
 .PP
-\fB--yes\fP[=false]
+\fB--yes\fP
 	do not ask for confirmation
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

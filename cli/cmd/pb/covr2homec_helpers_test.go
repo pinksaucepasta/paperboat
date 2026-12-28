@@ -21,6 +21,7 @@ type covR2HomeCAPI struct {
 	invitations []api.TeamInvitation
 	members     []api.TeamMember
 	failTeams   bool
+	keyed       []api.TeamRepository
 	paths       []string
 }
 
@@ -42,6 +43,8 @@ func (f *covR2HomeCAPI) client(t *testing.T) *api.Client {
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": teams})
 		case strings.HasSuffix(r.URL.Path, "/members"):
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"items": f.members, "total": len(f.members)}})
+		case strings.HasSuffix(r.URL.Path, "/config-repositories"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"items": f.keyed}})
 		case isInvitations:
 			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 			if limit <= 0 {

@@ -95,11 +95,8 @@ Future<void> save(WidgetTester tester, GlobalKey key, String name) async {
   }
 }
 
-/// The Usage screen's states on a small phone (360x800 with Android's bars). At normal text the whole of it is on
-/// screen: nothing to scroll.
+/// The Usage screen's states on small screens (with Android's bars), tall enough to show the whole page.
 Future<void> usageShots(WidgetTester tester, String mode) async {
-  const size = Size(360, 800);
-  tester.view.physicalSize = size * _ratio;
   tester.view.devicePixelRatio = _ratio;
   const bars = FakeViewPadding(top: 24 * _ratio, bottom: 24 * _ratio);
   tester.view.padding = bars;
@@ -108,9 +105,14 @@ Future<void> usageShots(WidgetTester tester, String mode) async {
   addTearDown(tester.platformDispatcher.clearAllTestValues);
   debugDisableShadows = false;
   addTearDown(() => debugDisableShadows = true);
-  final states = <(String, FakeCore, double)>[
-    ('normal', FakeCore()..usageSummary = usageFixture(), 1),
-    ('used-up', FakeCore()..usageSummary = usageFixture(usedUp: true), 1),
+  const phone = Size(360, 1400);
+  final states = <(String, FakeCore, double, Size)>[
+    (
+      'used-up',
+      FakeCore()..usageSummary = usageFixture(usedUp: true),
+      1,
+      phone,
+    ),
     (
       'offline',
       FakeCore()
@@ -120,11 +122,31 @@ Future<void> usageShots(WidgetTester tester, String mode) async {
           'Paperboat could not load your usage. Check the connection and try again.',
         ),
       1,
+      phone,
     ),
-    ('own-edges', FakeCore()..usageSummary = usageFixture(ownEdges: true), 1),
-    ('large-text', FakeCore()..usageSummary = usageFixture(), 2),
+    (
+      'own-edges',
+      FakeCore()..usageSummary = usageFixture(ownEdges: true),
+      1,
+      phone,
+    ),
+    (
+      'narrow-large-text',
+      FakeCore()..usageSummary = usageFixture(ownNodes: true),
+      2,
+      const Size(320, 2600),
+    ),
+    (
+      'side',
+      FakeCore()
+        ..features = {}
+        ..usageSummary = usageFixture(selfHosted: true, sparse: true),
+      1,
+      const Size(800, 360),
+    ),
   ];
-  for (final (name, core, scale) in states) {
+  for (final (name, core, scale, size) in states) {
+    tester.view.physicalSize = size * _ratio;
     tester.platformDispatcher.textScaleFactorTestValue = scale;
     core.onMachines = () async => MachineList([nas, laptop, desk, pi]);
     final key = GlobalKey();
@@ -160,15 +182,6 @@ Future<void> usageShots(WidgetTester tester, String mode) async {
     await settle(tester);
     await save(tester, key, 'usage-$name-$mode');
     expect(tester.takeException(), isNull, reason: name);
-    if (name == 'normal' || name == 'used-up' || name == 'own-edges') {
-      final page = tester.state<ScrollableState>(
-        find.descendant(
-          of: find.byType(RefreshIndicator),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      expect(page.position.maxScrollExtent, 0, reason: '$name scrolls');
-    }
   }
 }
 

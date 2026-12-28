@@ -755,8 +755,9 @@ func (s *Service) fetch(ctx context.Context, activeNode, activeEpoch string) (ou
 		request["edge_preference"] = s.preference
 	}
 	if len(s.latency) != 0 {
-		// The server shows these to the person; one report per probe is enough.
-		request["edge_latency"], s.latency = s.latency, nil
+		// The server shows these to the person; one report per probe is enough. A request that fails keeps them for the
+		// next one.
+		request["edge_latency"] = s.latency
 	}
 	if activeNode != "" {
 		request["active_edge_node_id"], request["active_edge_process_epoch"] = activeNode, activeEpoch
@@ -784,6 +785,9 @@ func (s *Service) fetch(ctx context.Context, activeNode, activeEpoch string) (ou
 			statusErr = &refusedAttachment{cause: statusErr}
 		}
 		return out, controlFailure(statusErr)
+	}
+	if _, sent := request["edge_latency"]; sent {
+		s.latency = nil
 	}
 	var envelope struct {
 		Data admission `json:"data"`

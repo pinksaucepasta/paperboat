@@ -2,14 +2,17 @@ import { expect, test } from "bun:test"
 import {
   actorName,
   changeLines,
+  detailLines,
   exportHref,
   flowParams,
+  logPoll,
   pathText,
   rangeWindow,
   readLogFilters,
   reasonText,
   switchView,
   targetHref,
+  targetLabel,
   writeLogFilters,
   type ActivityEvent,
 } from "@/lib/logs"
@@ -116,9 +119,17 @@ test("a change reads as before and after", () => {
 
 test("targets with a page link to it; others stay text", () => {
   expect(targetHref({ kind: "machine", id: "m/1" })).toBe("/machines/m%2F1")
+  expect(targetHref({ kind: "machine_ssh_target", id: "m/1" })).toBe("/machines/m%2F1")
   expect(targetHref({ kind: "recording", id: "r1" })).toBe("/recordings/r1")
   expect(targetHref({ kind: "policy", id: "p" })).toBe("/access")
+  expect(targetHref({ kind: "account", id: "u1" })).toBe("/team")
+  expect(targetHref({ kind: "billing_workspace", id: "personal:u1" })).toBe("/billing")
   expect(targetHref({ kind: "team", id: "t" })).toBeUndefined()
+  expect(targetLabel({ kind: "user", id: "u1", name: "a@example.test", display_name: "Ana" })).toBe("Ana")
+  expect(targetLabel({ kind: "user", id: "u1", name: "a@example.test", display_name: "Ana" }, true)).toBe(
+    "Ana (a@example.test)",
+  )
+  expect(targetLabel({ kind: "tunnel", id: "t1", name: "web" }, true)).toBe("web")
 })
 
 test("refusal codes read as words", () => {
@@ -128,8 +139,10 @@ test("refusal codes read as words", () => {
 })
 
 test("a relayed or edge path names its node; a direct one does not", () => {
-  expect(pathText({ mode: "relay", node_id: "eu-1" })).toBe("Relay via eu-1")
-  expect(pathText({ mode: "direct", node_id: "" })).toBe("Direct")
+  expect(pathText({ mode: "relay", node_id: "node_1", node_name: "Mumbai 1" })).toBe("Relay via Mumbai 1")
+  // Never the ID.
+  expect(pathText({ mode: "relay", node_id: "node_1", node_name: "" })).toBe("Relay")
+  expect(pathText({ mode: "direct", node_id: "", node_name: "" })).toBe("Direct")
 })
 
 test("the protocol list is the server's flow consumer set", () => {
@@ -139,4 +152,17 @@ test("the protocol list is the server's flow consumer set", () => {
       .filter((p) => p !== "all")
       .sort(),
   ).toEqual([...consumers].sort())
+})
+
+test("an agent's details leave out its ids and what the event already says", () => {
+  const details = { client_id: "client_1", client_name: "Codex", tool: "tunnel_list", source: "hosted" }
+  expect(detailLines({ action: "agent.tool_called", details })).toEqual([["Source", "hosted"]])
+  expect(detailLines({ action: "tunnel.created", details: { client_id: "x" } })).toEqual([["Client id", "x"]])
+})
+
+test("logs refresh only on the first page and pause while paging or reading a row", () => {
+  expect(logPoll(undefined)).toBe(15_000)
+  expect(logPoll(1)).toBe(15_000)
+  expect(logPoll(2)).toBe(false)
+  expect(logPoll(1, true)).toBe(false)
 })

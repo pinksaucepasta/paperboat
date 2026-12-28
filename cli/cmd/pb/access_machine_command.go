@@ -179,15 +179,15 @@ func runAccessMachine(command *cobra.Command, args []string) error {
 	}
 	proxy, err := privatetunnelproxy.Start(command.Context(), privatetunnelproxy.Config{
 		ListenAddress: listen, MaximumConnections: accessMachineMaximumConnections,
-		Failed: func(reference string) {
-			fmt.Fprintf(command.ErrOrStderr(), "pb: A forwarded connection failed. Support reference: %s.\n", reference)
+		Failed: func(string) {
+			fmt.Fprintf(command.ErrOrStderr(), "pb: A connection to port %d of %s failed. Check that something listens there; `pb ls` shows whether the machine is online.\n", port, args[0])
 		},
 		Dial: func(ctx context.Context) (io.ReadWriteCloser, error) {
 			return runtime.DialMachine(ctx, machineID, port)
 		},
 	})
 	if err != nil {
-		return errors.Join(&accessMachineStepError{step: fmt.Sprintf("opening authorized access to %s port %d", args[0], port), action: "Run `pb doctor` and retry; include the support reference if it continues.", cause: err}, runtime.Close())
+		return errors.Join(&accessMachineStepError{step: fmt.Sprintf("opening authorized access to %s port %d", args[0], port), action: "Run `pb doctor` and retry.", cause: err}, runtime.Close())
 	}
 	endpoint := strings.TrimPrefix(proxy.URL, "http://")
 	if parsed, parseErr := url.Parse(proxy.URL); parseErr == nil && parsed.Host != "" {

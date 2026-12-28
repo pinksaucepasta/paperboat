@@ -43,7 +43,8 @@ export function machineVersion(machine: Machine): string | undefined {
 /** The dot beside a machine name; hovering it says when the machine was last seen. */
 export function MachineDot({
   machine,
-  letters = "small",
+  // A computer's name is lower case; a phone's is as typed, and the dot sits by its capital.
+  letters = machine.app && !/^[a-z]/.test(machine.alias) ? undefined : "small",
   className,
 }: {
   machine: Machine
@@ -60,7 +61,7 @@ export function MachineDot({
       content={<StatusDot online={machine.online} letters={letters} />}
     >
       <span>{label}</span>
-      {!machine.online && machine.last_seen_at && (
+      {!machine.app && !machine.online && machine.last_seen_at && (
         <span className="opacity-70">{time.dateTime(machine.last_seen_at)}</span>
       )}
     </HoverTip>

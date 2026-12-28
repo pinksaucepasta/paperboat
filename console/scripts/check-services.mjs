@@ -111,7 +111,7 @@ try {
   await button(page, "New service").click()
   log((await dialog.getByLabel("Port", { exact: true }).count()) === 0, "nothing is asked before the machine")
   await chooseMachine("homelab")
-  const running = dialog.getByRole("group", { name: "Running on homelab" })
+  const running = dialog.getByRole("group", { name: "Running" })
   log(
     (await seen(running.getByRole("button", { name: /postgres/ }))) &&
       (await running.getByRole("button").count()) === 3,
@@ -136,15 +136,15 @@ try {
   await button(dialog, "Publish").click()
   log(await seen(panel.getByText("Port 8124 on every machine")), "a port is published on every machine and opens")
   await closePanel()
-  await menu("app", "Change port…")
+  await menu("app", "Change port")
   await dialog.getByLabel("Port").fill("8125")
   await button(dialog, "Save").click()
   log(await seen(row("app").getByText("8125", { exact: true })), "Change port changes it in place")
-  await menu("app", "Rename…")
+  await menu("app", "Rename")
   await dialog.getByLabel("Name").fill("app2")
   await button(dialog, "Rename").click()
   log(await seen(row("app2")), "Rename changes the name")
-  await menu("app2", "Unpublish…")
+  await menu("app2", "Unpublish")
   await page.getByRole("alertdialog").getByRole("button", { name: "Unpublish" }).click()
   log(await gone(row("app2")), "Unpublish removes it")
 
@@ -161,11 +161,11 @@ try {
     (await seen(panel.getByText("pb exit use homelab"))) && (await seen(panel.getByText("pb exit off"))),
     "it opens with how to use it",
   )
-  await button(panel, "Phone").click()
+  await button(panel, "App").click()
   const steps = (await panel.locator("dd").first().textContent()).replace(/\s+/g, " ")
   log(
     steps === "Paperboat app, then VPN on, then Exit node, then homelab",
-    "on a phone too, in words a screen reader says",
+    "on the app too, in words a screen reader says",
     steps,
   )
   log(!/[←-↓▸›]/.test(await panel.innerText()), "with icons between the steps, never text arrows")
@@ -185,10 +185,13 @@ try {
   // A subnet: its hosts, one that was not found yet, and ssh to any of them.
   await button(row("office"), "office").click()
   log(await seen(button(panel, "Copy 127.100.128.64")), "a subnet lists its hosts with their addresses")
-  log(await seen(panel.getByText("ssh user@<ip>.homelab.ssh.example.test")), "and says how ssh reaches any host")
-  await panel.getByPlaceholder("Search, or type an IP to add it").fill("192.168.2.9")
+  log(
+    await seen(panel.getByText("ssh user@192.168.1.20.homelab.ssh.example.test")),
+    "and shows ssh by a device’s own IP",
+  )
+  await panel.getByPlaceholder("Search name or IP").fill("192.168.2.9")
   log(await seen(panel.getByText("No devices match")), "an IP outside the range is not offered")
-  await panel.getByPlaceholder("Search, or type an IP to add it").fill("192.168.1.90")
+  await panel.getByPlaceholder("Search name or IP").fill("192.168.1.90")
   await button(panel, "Add device").click()
   log(await seen(button(panel, "Copy 127.100.128.90")), "a host in the range gets an address and opens")
   log(await seen(panel.getByText("ssh user@192.168.1.90.homelab.ssh.example.test")), "with its own ssh name")
@@ -211,7 +214,7 @@ try {
     "a click fills in its address and name",
   )
   await button(dialog, "Network").click()
-  await dialog.getByRole("group", { name: "Networks homelab is on" }).waitFor()
+  await dialog.getByRole("group", { name: "Networks" }).waitFor()
   log(await seen(dialog.getByText("192.168.1.0/24")), "the scan's networks are offered too")
   await button(dialog, "Device").click()
   await dialog.getByRole("button", { name: /^Office Printer/ }).click()
@@ -220,7 +223,7 @@ try {
   await closePanel()
   log(await seen(row("office-printer").getByText("631, checking…")), "its ports are being checked")
   log(await seen(row("office-printer").getByText("22, 80")), "and appear when the check ends")
-  await menu("office-printer", "Unpublish…")
+  await menu("office-printer", "Unpublish")
   await page.getByRole("alertdialog").getByRole("button", { name: "Unpublish" }).click()
   log(await gone(row("office-printer")), "the published device is unpublished again")
 

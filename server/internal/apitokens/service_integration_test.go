@@ -212,7 +212,8 @@ func TestAPITokenLifecycle(t *testing.T) {
 		t.Fatalf("name reusable after revoke: %v", err)
 	}
 	var events int
-	if err := f.store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('api_token.created','api_token.revoked')`, token.ID).Scan(&events); err != nil {
+	if err := f.store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('api_token.created','api_token.revoked')
+ AND activity_workspace_id='team:'||$2`, token.ID, f.team.TeamID).Scan(&events); err != nil {
 		t.Fatal(err)
 	}
 	if events != 2 {

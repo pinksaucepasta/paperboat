@@ -29,7 +29,6 @@ type relayNodeRow struct {
 	roles, transports, pin                               []byte
 	tcpPort, quicPort                                    int
 	observed, expires, capacityAt                        time.Time
-	capacityUsed                                         uint64
 	drain                                                sql.NullTime
 	ingressIPv4, ingressIPv6                             sql.NullString
 	selfHosted, relay                                    bool
@@ -59,11 +58,11 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account st
 		return e.rows, nil
 	}
 	seq, _ := s.cache.begin()
-	rows, err := conn.QueryContext(ctx, `SELECT id,node_generation,process_epoch,region,failure_domain,array_to_json(roles),array_to_json(transports),coalesce(endpoint_host,''),coalesce(endpoint_tcp_port,0),coalesce(endpoint_quic_port,0),state,last_heartbeat_at,registry_expires_at,capacity_used,capacity_observed_at,drain_deadline,tls_spki_sha256,
+	rows, err := conn.QueryContext(ctx, `SELECT id,node_generation,process_epoch,x.region,failure_domain,array_to_json(roles),array_to_json(transports),coalesce(endpoint_host,''),coalesce(endpoint_tcp_port,0),coalesce(endpoint_quic_port,0),state,last_heartbeat_at,registry_expires_at,capacity_observed_at,drain_deadline,tls_spki_sha256,
  EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=control_tunnel_nodes.id AND i.scope_kind IN ('account','team')),
  roles @> ARRAY['relay']::text[] AND transports @> ARRAY['derp_quic']::text[],
  CASE WHEN public_ingress_verified_at IS NOT NULL THEN host(public_ingress_ipv4) END,CASE WHEN public_ingress_verified_at IS NOT NULL THEN host(public_ingress_ipv6) END,`+selfhost.TunnelHostSQL("control_tunnel_nodes")+`
- FROM paperboat.control_tunnel_nodes WHERE region IS NOT NULL AND paperboat.node_pool_eligible(id,$1,'relay') AND state='ready' AND ready AND last_heartbeat_at>$2::timestamptz-interval '15 seconds' AND registry_expires_at>$2::timestamptz AND capacity_observed_at>$2::timestamptz-interval '15 seconds' AND drain_deadline IS NULL AND NOT EXISTS (SELECT 1 FROM paperboat.node_load_out l WHERE l.node_id=control_tunnel_nodes.id AND l.out_for_load) ORDER BY region,paperboat.node_load_percent(id) NULLS LAST,id LIMIT $3`,
+ FROM paperboat.control_tunnel_nodes CROSS JOIN LATERAL (SELECT paperboat.node_region_v1(id,'account',$1) AS region) x WHERE x.region IS NOT NULL AND paperboat.node_pool_eligible(id,$1,'relay') AND state='ready' AND ready AND last_heartbeat_at>$2::timestamptz-interval '15 seconds' AND registry_expires_at>$2::timestamptz AND capacity_observed_at>$2::timestamptz-interval '15 seconds' AND drain_deadline IS NULL AND NOT EXISTS (SELECT 1 FROM paperboat.node_load_out l WHERE l.node_id=control_tunnel_nodes.id AND l.out_for_load) ORDER BY x.region,paperboat.node_load_percent(id) NULLS LAST,id LIMIT $3`,
 		account, now, maximumRelayNodeRows)
 	if err != nil {
 		return nil, err
@@ -72,7 +71,7 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account st
 	out := make([]relayNodeRow, 0, 8)
 	for rows.Next() {
 		var n relayNodeRow
-		if err := rows.Scan(&n.id, &n.nodeGeneration, &n.processEpoch, &n.region, &n.failureDomain, &n.roles, &n.transports, &n.host, &n.tcpPort, &n.quicPort, &n.state, &n.observed, &n.expires, &n.capacityUsed, &n.capacityAt, &n.drain, &n.pin,
+		if err := rows.Scan(&n.id, &n.nodeGeneration, &n.processEpoch, &n.region, &n.failureDomain, &n.roles, &n.transports, &n.host, &n.tcpPort, &n.quicPort, &n.state, &n.observed, &n.expires, &n.capacityAt, &n.drain, &n.pin,
 			&n.selfHosted, &n.relay, &n.ingressIPv4, &n.ingressIPv6, &n.tunnelHost); err != nil {
 			return nil, err
 		}

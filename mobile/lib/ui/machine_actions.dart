@@ -8,27 +8,23 @@ import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
 import '../widgets/sheets.dart';
-import 'browser_sheet.dart';
 import 'files/choose_machine_sheet.dart';
 import 'files/pick_sheet.dart';
 import 'format.dart';
 import 'machine_detail_screen.dart';
-import 'machine_icon_sheet.dart';
 import 'machine_info.dart';
 import 'machine_picker.dart';
 import 'machine_row.dart';
 import 'open_url.dart';
-import 'rename_dialog.dart';
 import 'terminal/terminal_screen.dart';
 
-/// Opens [machine]'s terminals: [sessionId], a new one, or (neither) the ones open here, else its newest running session.
+/// Opens [machine]'s terminals: [sessionId], or else a new one.
 Future<void> openTerminal(
   BuildContext context,
   Machine machine, {
   String? sessionId,
   String name = '',
   bool named = false,
-  bool newSession = false,
 }) async {
   final lists = AppScope.of(context).lists;
   await Navigator.of(context).push(
@@ -38,7 +34,7 @@ Future<void> openTerminal(
         sessionId: sessionId,
         name: name,
         named: named,
-        newSession: newSession,
+        newSession: sessionId == null,
       ),
     ),
   );
@@ -52,13 +48,13 @@ Future<void> newTerminal(BuildContext context) async {
       .where((m) => m.terminalReady)
       .toList();
   if (ready.length == 1) {
-    return openTerminal(context, ready.single, newSession: true);
+    return openTerminal(context, ready.single);
   }
   await showMachinePicker(
     context,
     title: 'New terminal on',
     files: false,
-    onChosen: (m) => openTerminal(context, m, newSession: true),
+    onChosen: (m) => openTerminal(context, m),
   );
 }
 
@@ -164,6 +160,10 @@ Future<bool> sendFilesTo(BuildContext context, Machine machine) async {
     await showWhyBlocked(context, machine, files: true);
     return false;
   }
+  if (toPhone && !models.machines.canHold) {
+    await showReason(context, noMachineToHold(machine.alias));
+    return false;
+  }
   try {
     final files = await pickFiles(context);
     if (files.isEmpty || !context.mounted) return false;
@@ -256,22 +256,22 @@ Future<void> runMachineAction(
         await showWhyBlocked(context, machine, files: false);
       }
     case MachineAction.browser:
-      await showBrowserSheet(context, machine);
+      if (!machine.online) {
+        await showWhyBlocked(context, machine, files: false);
+      } else if (machine.dnsName != null) {
+        await openMachinePage(context, machine);
+      }
     case MachineAction.files:
       await sendFilesTo(context, machine);
     case MachineAction.share:
       await shareNew(context, machine: machine);
     case MachineAction.details:
       await showMachineDetails(context, machine);
-    case MachineAction.rename:
-      await showRenameMachine(context, machine);
-    case MachineAction.changeIcon:
-      await showMachineIconSheet(context, machine);
     case MachineAction.copyAddress:
       copyText(context, machine.dnsName!, 'address');
     case MachineAction.copyComputerIp:
       copyText(context, machine.localAddress!, 'computer IP');
     case MachineAction.copyPhoneIp:
-      copyText(context, machine.address!, 'phone IP');
+      copyText(context, machine.address!, 'app IP');
   }
 }

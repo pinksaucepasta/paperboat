@@ -10,8 +10,6 @@ import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
-import android.os.Handler
-import android.os.Looper
 import android.view.Gravity
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
@@ -25,7 +23,9 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import cloud.paperboat.app.R
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 
 // Adapted from T3 Code (MIT): apps/mobile/modules/t3-terminal/android/src/main/java/expo/modules/t3terminal/T3TerminalView.kt
 // Changes: a plain FrameLayout over a TerminalModel (no Expo props/events), hardware keyboard through
@@ -40,7 +40,6 @@ private const val MAX_ROWS = 200
 // The space changes on every frame while the keyboard slides, the phone turns or fingers pinch. The machine gets the
 // size it ends with, once: each one makes the shell redraw its prompt. The console waits as long.
 private const val SIZE_SETTLED_MS = 120L
-private const val ENTER_AFTER_MS = 60L
 
 internal class TerminalView(
   context: Context,
@@ -148,6 +147,13 @@ internal class TerminalView(
     super.onDetachedFromWindow()
   }
 
+  // Below Android 13 Back is a key: it ends a selection and nothing else.
+  override fun dispatchKeyEventPreIme(event: KeyEvent): Boolean {
+    if (event.keyCode != KeyEvent.KEYCODE_BACK || !canvas.hasActiveSelection()) return super.dispatchKeyEventPreIme(event)
+    if (event.action == KeyEvent.ACTION_UP) canvas.clearSelection()
+    return true
+  }
+
   fun setFontSize(size: Float) {
     val clamped = fontRange.clamp(size)
     canvas.fontSizeSp = clamped
@@ -178,12 +184,6 @@ internal class TerminalView(
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     val text = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)
     if (!text.isNullOrEmpty()) model.paste(text.toString())
-  }
-
-  /** The composer's text as one paste; Enter follows as its own write, so a program does not take it for pasted. */
-  fun submit(text: String, enter: Boolean) {
-    model.paste(text)
-    if (enter) Handler(Looper.getMainLooper()).postDelayed({ model.input("\r") }, ENTER_AFTER_MS)
   }
 
   fun selectAll() = canvas.selectAllFromOutside()
@@ -235,9 +235,9 @@ internal class TerminalView(
     hostedHint.visibility = if (hosted) View.VISIBLE else View.GONE
     canvas.setFrame(frame)
     this.frame = frame
-    placeCanvas()
-    // New output cleared the selection inside the model.
+    // The model ended the selection: its text is gone, or something was typed.
     if (canvas.hasActiveSelection() && !model.hasSelection()) canvas.resetSelectionState()
+    placeCanvas()
   }
 
   /** [px] of the view's lower part are under the keyboard; called on every frame while it moves. */
@@ -253,8 +253,15 @@ internal class TerminalView(
   private fun visibleRows(coveredPx: Int): Int =
     (canvas.usableHeight(coveredPx) / canvas.cellHeightPx).toInt().coerceIn(MIN_ROWS, MAX_ROWS)
 
+  private var lift = 0
+
   private fun placeCanvas() {
-    val lift = if (canvas.hosted) 0 else frame?.rowsToLift(visibleRows(covered)) ?: 0
+    lift = when {
+      canvas.hosted -> 0
+      // Output must not move the picture under a selection; only a keyboard that leaves takes its lift along.
+      canvas.hasActiveSelection() -> min(lift, ceil(covered / canvas.cellHeightPx).toInt())
+      else -> frame?.rowsToLift(visibleRows(covered)) ?: 0
+    }
     canvas.translationY = -lift * canvas.cellHeightPx
   }
 
@@ -354,10 +361,12 @@ internal class TerminalView(
   }
 
   private inner class SelectionDelegate : TerminalSelectionDelegate {
-    override fun selectWordAt(col: Int, row: Int): Boolean = model.selectWordAt(col, row).also { render() }
+    override fun selectAt(col: Int, row: Int): Boolean = model.selectAt(col, row).also { render() }
 
-    override fun extendSelection(anchorCol: Int, anchorRow: Int, col: Int, row: Int) {
-      model.extendSelection(anchorCol, anchorRow, col, row)
+    override fun anchorSelection(grabbed: Int) = model.anchorSelection(grabbed)
+
+    override fun extendSelection(col: Int, row: Int) {
+      model.extendSelection(col, row)
       render()
     }
 
@@ -369,5 +378,9 @@ internal class TerminalView(
     }
 
     override fun selectionText(): String? = model.selectionText()
+
+    override fun selectionEnds(): SelectionEnds? = SelectionEnds.of(model.selectionEnds())
+
+    override fun paste() = this@TerminalView.paste()
   }
 }

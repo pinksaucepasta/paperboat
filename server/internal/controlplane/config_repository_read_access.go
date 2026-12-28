@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/shared/configsync"
 )
 
 // ConfigRepositoryReadAccess authorizes reading repository configuration before
@@ -21,6 +22,9 @@ type ConfigRepositoryReadAccess struct {
 	Password     string    `json:"password"`
 	Capability   string    `json:"capability"`
 	ExpiresAt    time.Time `json:"expires_at"`
+	// SharedConfig replaces the credential of what was connected with an access token: this caller has shown no assignment
+	// and no consent, and GitHub cannot narrow that token.
+	SharedConfig *configsync.SharedFile `json:"shared_config,omitempty"`
 }
 
 func (s *ConfigRepositoryAccessService) IssueReadAccess(ctx context.Context, userID, repositoryID, endpoint string) (ConfigRepositoryReadAccess, error) {
@@ -71,9 +75,12 @@ func (s *ConfigRepositoryAccessService) IssueReadAccess(ctx context.Context, use
 			if !allowed {
 				return ConfigRepositoryReadAccess{}, ErrAssignmentRepositoryRefused
 			}
-			issued, issueErr = s.issueTeam(ctx, repository)
+			issued, result.SharedConfig, issueErr = s.issueTeam(ctx, repository, true)
 		} else {
-			issued, issueErr = s.issuer.IssueRepositoryAccess(ctx, userID, repository.ProviderAccountID.String, repository.ExternalRepositoryID.String, "read")
+			result.SharedConfig, issueErr = s.issuer.ReadSharedFile(ctx, userID, repository.ProviderAccountID.String, repository.ExternalRepositoryID.String, result.Branch)
+			if issueErr == nil && result.SharedConfig == nil {
+				issued, issueErr = s.issuer.IssueRepositoryAccess(ctx, userID, repository.ProviderAccountID.String, repository.ExternalRepositoryID.String, "read")
+			}
 		}
 		if issueErr != nil {
 			if errors.Is(issueErr, ErrConfigRepositoryUnreachable) {
@@ -81,12 +88,14 @@ func (s *ConfigRepositoryAccessService) IssueReadAccess(ctx context.Context, use
 			}
 			return ConfigRepositoryReadAccess{}, errors.Join(ErrConfigRepositoryAccessUncertain, issueErr)
 		}
-		if issued.Token == "" || len(issued.Token) > 4096 || !issued.ExpiresAt.After(now) || issued.ExpiresAt.After(now.Add(time.Hour+time.Minute)) {
-			return ConfigRepositoryReadAccess{}, ErrConfigRepositoryAccessUncertain
-		}
-		result.Username, result.Password = "x-access-token", issued.Token
-		if issued.ExpiresAt.Before(result.ExpiresAt) {
-			result.ExpiresAt = issued.ExpiresAt.UTC()
+		if result.SharedConfig == nil {
+			if issued.Token == "" || len(issued.Token) > 4096 || !issued.ExpiresAt.After(now) || issued.ExpiresAt.After(now.Add(time.Hour+time.Minute)) {
+				return ConfigRepositoryReadAccess{}, ErrConfigRepositoryAccessUncertain
+			}
+			result.Username, result.Password = "x-access-token", issued.Token
+			if issued.ExpiresAt.Before(result.ExpiresAt) {
+				result.ExpiresAt = issued.ExpiresAt.UTC()
+			}
 		}
 	}
 	current, err := s.store.Queries().GetOwnedControlConfigRepository(ctx, owned)

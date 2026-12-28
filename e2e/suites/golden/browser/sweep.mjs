@@ -30,7 +30,6 @@ export const REAUTH = ["/account/delete"]
 // console/app pages that are not swept, each with why
 export const NOT_SWEPT = {
   "/machines/[machineId]/[tab]": "its tabs are listed above",
-  "/settings/agents/approvals/[id]": "needs a call an agent asked approval for (console/scripts/check-agents.mjs)",
   "/environment/vaults/[name]": "needs a vault",
   "/network/regions/[region]": "needs a region of the account's own",
   "/tunnels/[id]": "needs a tunnel",
@@ -50,7 +49,6 @@ export const NOT_SWEPT = {
   "/recipes/[name]": "needs a recipe",
   "/recipes/[name]/edit": "needs a recipe",
   "/access-login": "sign-in of a tunnel's visitor (G-18)",
-  "/auth/phone": "only on a server with its own accounts; the hosted one answers 404",
   "/auth/deleted": "sign-in outcome page (G-01, G-22)",
   "/auth/failed": "sign-in outcome page (G-01, G-22)",
   "/cli/authorize": "needs a CLI approval code (G-03)",
@@ -90,7 +88,7 @@ export const POLLS = [
   poll("domains", 5, "lib/workspace-domains.ts", ["/network/domains", "/tunnels/[id]"]), // 60 s unless one is settling
   poll("config-sync/status", 15, "lib/config-sync.ts", ["/config", "/machines/<machine>/config"], 2), // machines that sync + conflicts
   poll("config-sync/status", 60, "components/config/config-sync.tsx", ["/config"]), // machines that don't sync
-  poll("services", 2, "lib/services.ts", []), // only while a published host's ports are checked, as the next one
+  poll("services", 2, "lib/services.ts", ["/", "/machines/<machine>/services"]), // 15 s idle, 2 s while checking/waking
   poll("services/:id/hosts", 2, "lib/services.ts", []),
   poll("machines/:id/discovered", 2, "lib/services.ts", []), // only while a scan runs
   poll("machines/:id/inbox", 30, "lib/files.ts", ["/files", "/machines/<machine>/files"]),
@@ -100,12 +98,18 @@ export const POLLS = [
   poll("terminal-sessions/:id/sharing", 60, "lib/terminal/queries.ts", ["/terminals/[id]"]),
   poll("terminal-sessions/:id/browser-session", 60, "components/terminal/terminal-join.tsx", ["/terminal/[id]"]),
   poll("machine-enrollments/:id", 2, "lib/enrollment.ts", []), // the Add machine dialog
+  poll("mcp-clients", 3, "components/access/agent-connect.tsx", []), // the dialog that connects an agent, until it is there
   poll("billing/workspaces/personal", 2, "components/billing/billing-page.tsx", []), // /billing?checkout=done, 60 s
   poll("workspaces", 2, "components/team/team-page.tsx", []), // /team?created=, 60 s
+  poll("activity", 15, "lib/logs.ts", ["/logs", "/machines/<machine>/logs"]),
+  poll("flows", 15, "lib/logs.ts", ["/logs", "/machines/<machine>/logs"]),
+  poll("teams/:id/audit-streams", 15, "lib/audit-streams.ts", ["/logs"]),
+  poll("teams/:id/recordings", 3, "lib/recordings.ts", ["/terminals", "/machines/<machine>/terminals", "/machines/<machine>/recordings"]), // 15 s idle, 3 s while recording
+  poll("announcements", 300, "lib/announcements.ts", "all"),
   poll("inspector/credentials/:id/renew", 15, "lib/inspector/channel.ts", ["/tunnels/[id]/inspect"]),
 ]
 // timers that make no HTTP request; request-files.tsx asks the sender's machine over the page's encrypted channel
-export const NOT_HTTP = ["lib/inspector/feed.ts", "components/files/request-files.tsx"]
+export const NOT_HTTP = ["lib/inspector/feed.ts", "components/files/request-files.tsx", "lib/envvault/crypto.ts"]
 // Requests the server holds until something changes (lib/presence-live.ts), at most `seconds`: one after the other, not a poll.
 export const HELD = { "/api/v1/machines/events": 25 }
 

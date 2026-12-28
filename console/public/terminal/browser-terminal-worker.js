@@ -101,7 +101,7 @@ self.onmessage = async ({ data }) => {
         flow.close()
         flows.delete(callbackID)
       }
-    } else if (["createIdentity", "inspectRoot", "discardIdentity", "sendInput", "resize", "activity", "probe", "ack", "cursor", "hashFile", "packFolder", "fileRequest", "uploadFile", "inspectorRequest", "recordingControl", "recordingRead", "history", "machineRequest", "machineRead"].includes(data.method)) {
+    } else if (["createIdentity", "inspectRoot", "discardIdentity", "sendInput", "resize", "activity", "resync", "probe", "ack", "cursor", "hashFile", "packFolder", "fileRequest", "uploadFile", "inspectorRequest", "recordingControl", "recordingRead", "history", "machineRequest", "machineRead"].includes(data.method)) {
       if (data.method === "uploadFile" && !(data.args[2] instanceof Blob)) data.args[2] = portFile(data.args[2])
       value = await api[data.method](...data.args)
     } else throw new Error("invalid method")

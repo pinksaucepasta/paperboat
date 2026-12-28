@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmentmanager"
 	irecording "github.com/pinksaucepasta/paperboat/cli/internal/recording"
@@ -232,5 +234,22 @@ func TestRecordingsListShowsKindsNamesAndCommands(t *testing.T) {
 	})
 	if out := listCLI(locked); !strings.Contains(out, "dep loy  exit 3  (locked)") || !strings.Contains(out, "terminal  rule  recording  (locked)") || strings.Contains(out, "deploy box") || strings.Contains(out, "/tmp/a b") {
 		t.Fatalf("locked table:\n%s", out)
+	}
+}
+
+// Deleted recordings are listed only when asked for: the flag asks the server for them.
+func TestRecordingsListAsksForDeletedOnes(t *testing.T) {
+	var asked atomic.Value
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Store(r.URL.Query().Get("deleted"))
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": recording.List{Recordings: []recording.Recording{}}})
+	}))
+	t.Cleanup(server.Close)
+	client := api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client())
+	for deleted, want := range map[bool]string{false: "", true: "true"} {
+		if _, err := client.ListRecordings(context.Background(), "acme", "", deleted, 50); err != nil || asked.Load() != want {
+			t.Fatalf("deleted %v asked %q, %v", deleted, asked.Load(), err)
+		}
 	}
 }

@@ -127,7 +127,7 @@ func TestListKeptPlansServeTheExtremesOnPostgres(t *testing.T) {
 			ids = append(ids, item.ID)
 		}
 		_, _, filter := inventoryFilter(list.ctx, list.account, opts)
-		page := append(slices.Clone(filter), time.Now(), nil, nil, opts.Limit+1, 0)
+		page := append(slices.Clone(filter), nil, nil, opts.Limit+1, 0)
 		for _, statement := range []struct {
 			name, like string
 			args       []any

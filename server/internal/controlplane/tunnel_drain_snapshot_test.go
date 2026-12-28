@@ -3,6 +3,8 @@ package controlplane
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -51,6 +53,15 @@ func TestTunnelSnapshotKeepsRoutesOfADrainingNodeUntilItsDeadline(t *testing.T) 
 	}
 	if got := snapshot(); got != 1 {
 		t.Fatalf("ready node snapshot = %d routes, want 1", got)
+	}
+	// An edge that asks for what changed since a moment, when nothing did, gets every route and not none.
+	body := fmt.Sprintf(`{"edge_node_id":%q,"process_epoch":%q,"since":%q}`, fixture.nodeID, fixture.epoch, now.Add(time.Hour).Format(time.RFC3339Nano))
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/v1/edge/routes/desired-state", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	service.handleRoutes(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"resource_id":"`+fixture.tunnelID+`"`) {
+		t.Fatalf("nothing changed: %d %s", response.Code, response.Body)
 	}
 	drainUntil := func(deadline time.Time) {
 		t.Helper()

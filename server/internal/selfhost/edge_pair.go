@@ -152,6 +152,9 @@ func (s *Service) readPair(ctx context.Context, actor string, ws edgeset.Scope, 
 	return pair, nil
 }
 
+// inRegionSQL is whether node n is in region $1 of the kind $7, a workspace's own being the one the workspace $5,$6 has it in.
+const inRegionSQL = `CASE WHEN $7::text='self_hosted' THEN paperboat.node_region_v1(n.id,$5,$6) ELSE n.region END=$1`
+
 // readRegion folds the status of the workspace's nodes in one region (the nodes the workspace may use under its
 // current mode: ready if any is, else draining if any is, else unavailable) and takes the best RTT measured to any
 // of them. Only the region id and the display name leave this function: never a node id, host or heartbeat.
@@ -164,8 +167,8 @@ func (s *Service) readRegion(ctx context.Context, actor string, ws edgeset.Scope
 		}
 	}
 	rows, err := s.database.SQL().QueryContext(ctx, `SELECT n.id,`+edgeset.NodeStatusSQL("$2")+` FROM paperboat.control_tunnel_nodes n
-WHERE n.region=$1 AND n.roles @> ARRAY['edge']::text[] AND n.state<>'retired' AND paperboat.node_workspace_edge_candidate(n.id,$3,$4)
-ORDER BY n.id LIMIT 100`, id, now, ws.Account, workspaceTeam(ws))
+WHERE `+inRegionSQL+` AND n.roles @> ARRAY['edge']::text[] AND n.state<>'retired' AND paperboat.node_workspace_edge_candidate(n.id,$3,$4)
+ORDER BY n.id LIMIT 100`, id, now, ws.Account, workspaceTeam(ws), ws.Kind, ws.ID, kind)
 	if err != nil {
 		return PairRegion{}, err
 	}
@@ -301,14 +304,14 @@ func (s *Service) requireRegionReady(ctx context.Context, tx *db.Tx, ws edgeset.
 	var name string
 	var known, ready bool
 	if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT display_name FROM paperboat.operator_regions WHERE id=$1),$1),
- CASE WHEN $6='self_hosted' THEN EXISTS(SELECT 1 FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
-  WHERE i.capability='tunnel' AND i.state='active' AND i.claim_complete AND i.scope_kind<>'global' AND n.region=$1
-   AND paperboat.selfhost_node_usable_v1(i.id,$7,$8))
+ CASE WHEN $7::text='self_hosted' THEN EXISTS(SELECT 1 FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
+  WHERE i.capability='tunnel' AND i.state='active' AND i.claim_complete AND i.scope_kind<>'global' AND `+inRegionSQL+`
+   AND paperboat.selfhost_node_usable_v1(i.id,$5,$6))
   ELSE EXISTS(SELECT 1 FROM paperboat.operator_regions WHERE id=$1 AND enabled) END,
- EXISTS(SELECT 1 FROM paperboat.control_tunnel_nodes n WHERE n.region=$1 AND n.roles @> ARRAY['edge']::text[]
-  AND paperboat.node_workspace_edge_candidate(n.id,$2,$3) AND n.last_heartbeat_at>$4::timestamptz-make_interval(secs=>$5::float8)
+ EXISTS(SELECT 1 FROM paperboat.control_tunnel_nodes n WHERE `+inRegionSQL+` AND n.roles @> ARRAY['edge']::text[]
+  AND paperboat.node_workspace_edge_candidate(n.id,$2,$3) AND n.last_heartbeat_at>$4::timestamptz-make_interval(secs=>$8::float8)
   AND n.ready AND n.state='ready' AND (n.drain_deadline IS NULL OR n.drain_deadline>$4::timestamptz) AND n.registry_expires_at>$4::timestamptz)`,
-		region, ws.Account, workspaceTeam(ws), now, edgeset.ReplaceAfter.Seconds(), kind, ws.Kind, ws.ID).Scan(&name, &known, &ready); err != nil {
+		region, ws.Account, workspaceTeam(ws), now, ws.Kind, ws.ID, kind, edgeset.ReplaceAfter.Seconds()).Scan(&name, &known, &ready); err != nil {
 		return err
 	}
 	if !known {

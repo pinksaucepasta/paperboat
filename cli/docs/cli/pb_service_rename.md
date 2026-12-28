@@ -8,7 +8,7 @@ Give a published service a new name. <service> is <name>.<machine> or its id. Th
 old address stops working at once and the new one takes its place; who may reach the
 service does not change.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb service rename <service> <new-name> [flags]
@@ -25,15 +25,6 @@ pb service rename <service> <new-name> [flags]
 ```
   -h, --help   help for rename
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

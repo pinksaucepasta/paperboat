@@ -56,7 +56,7 @@ var (
 	teamMachine     = api.UserMachine{ID: "m1", Ownership: "team", OwnerTeamID: "team_1"}
 )
 
-// A personal machine without a key: pb asks for a vault password once, makes the key for that vault and starts again
+// A personal machine without a key: pb asks for an environment password once, makes the key for that vault and starts again
 // until the machine has the key.
 func TestRecordingSetUpFromPbThenRecords(t *testing.T) {
 	fixture := newCommandVaultFixture(t)
@@ -74,7 +74,7 @@ func TestRecordingSetUpFromPbThenRecords(t *testing.T) {
 		return wire.KeyState{CanCreate: true, Viewers: []wire.Viewer{viewer}}, nil
 	}
 	password := []byte("recording password")
-	ctx := installPasswordVaultCommandDependencies(t, fixture.manager, map[string][][]byte{"Vault password": {password}, "Confirm vault password": {password}})
+	ctx := installPasswordVaultCommandDependencies(t, fixture.manager, map[string][][]byte{"Environment password": {password}, "Confirm environment password": {password}})
 	ctx = withEnvDependencies(ctx, func(d *envDependencies) { d.promptTerminal = func(*cobra.Command) bool { return true } })
 	command, stderr := recordingSetupCommand(ctx)
 	starts := 0
@@ -87,7 +87,7 @@ func TestRecordingSetUpFromPbThenRecords(t *testing.T) {
 	if err != nil || refusal != "" || starts != 2 {
 		t.Fatalf("refusal %q, %v after %d starts", refusal, err, starts)
 	}
-	if stderr.String() != "Recordings are end-to-end encrypted. Choose a vault password to open them.\n" {
+	if stderr.String() != "Recordings are end-to-end encrypted. Choose an environment password to open them.\n" {
 		t.Fatalf("stderr %q", stderr.String())
 	}
 	if len(keys.made) != 1 || len(keys.made[0].Grants) != 1 || !slices.Equal(keys.asked, []string{"personal", "personal"}) {

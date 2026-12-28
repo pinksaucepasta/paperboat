@@ -106,7 +106,7 @@ async function teamRows<T>(team: string, list: string, signal: AbortSignal): Pro
     if (!next.next_cursor) return rows
     cursor = next.next_cursor
   }
-  throw new Error(`The team's ${list} list is too long to load.`)
+  throw new Error(`The team’s ${list} list is too long to load.`)
 }
 
 export const teamQuery = (team: string) =>
@@ -142,11 +142,11 @@ export const myInvitationsQuery = queryOptions({
   staleTime: minute,
 })
 
-export function createTeam(teamId: string) {
+export function createTeam(teamId: string, name: string) {
   return api<TeamSummary>("teams", {
     method: "POST",
     headers: json,
-    body: JSON.stringify({ operation_id: idempotencyKey(), team_id: teamId }),
+    body: JSON.stringify({ operation_id: idempotencyKey(), team_id: teamId, name }),
   })
 }
 
@@ -156,6 +156,7 @@ export function createTeam(teamId: string) {
  */
 export async function createPaidTeam(
   teamId: string,
+  name: string,
   seats: number,
   interval: "month" | "year",
   key: string,
@@ -170,6 +171,7 @@ export async function createPaidTeam(
     body: JSON.stringify({
       operation_id: key,
       team_id: teamId,
+      name,
       seats,
       interval,
       success_url: `${back}?created=${encodeURIComponent(teamId)}`,
@@ -329,6 +331,13 @@ export async function grantMachine(
 
 /** The server's team ID rule: lowercase letters, digits and inner dashes, 1–63. */
 export const teamIdPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+/** Why the server refuses a team ID; undefined when it takes it. */
+export function teamIdProblem(id: string) {
+  if (id === "personal") return "“personal” is reserved."
+  if (teamIdPattern.test(id)) return
+  if (id.length > 63) return "Use at most 63 characters."
+  return "Start and end with a letter or number."
+}
 
 /**
  * Moves a machine between Personal and the team: `transfer_to_team` makes the team its owner (its

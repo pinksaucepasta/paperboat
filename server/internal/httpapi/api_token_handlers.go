@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -51,7 +52,7 @@ func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next h
 			return
 		}
 		if err != nil {
-			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "API token authentication is temporarily unavailable. Please retry.", err)
+			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Couldn’t check your API token right now. Try again in a moment.", err)
 			return
 		}
 		ctx := r.Context()
@@ -231,7 +232,7 @@ func writeAPITokenError(w http.ResponseWriter, r *http.Request, tokens *apitoken
 	case expectedHTTPErrorOnly(err, apitokens.ErrInvalidName):
 		writeError(w, r, http.StatusBadRequest, "validation_failed", "A token name is 1-63 lowercase letters, digits, dots, underscores or dashes, like a tag name.")
 	case expectedHTTPErrorOnly(err, apitokens.ErrInvalidLifetime):
-		writeErrorDetails(w, r, http.StatusBadRequest, "validation_failed", "expires_in_days must be from 1 to the maximum.", map[string]any{"max_expires_in_days": tokens.MaxLifetimeDays()})
+		writeErrorDetails(w, r, http.StatusBadRequest, "validation_failed", fmt.Sprintf("Choose an expiry between 1 and %d days.", tokens.MaxLifetimeDays()), map[string]any{"max_expires_in_days": tokens.MaxLifetimeDays()})
 	case expectedHTTPErrorOnly(err, apitokens.ErrNameTaken):
 		writeError(w, r, http.StatusConflict, "api_token_name_taken", "You already have a token with this name in this workspace. Choose another name or revoke it.")
 	case expectedHTTPErrorOnly(err, apitokens.ErrLimit):
@@ -247,7 +248,7 @@ func writeAPITokenError(w http.ResponseWriter, r *http.Request, tokens *apitoken
 	case expectedHTTPErrorOnly(err, workspace.ErrInvalid), expectedHTTPErrorOnly(err, workspace.ErrForbidden):
 		writeWorkspaceError(w, r, err)
 	default:
-		writeError(w, r, http.StatusInternalServerError, "internal_error", "API tokens are temporarily unavailable. Please retry.", err)
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Couldn’t load API tokens right now. Try again in a moment.", err)
 	}
 }
 
@@ -361,7 +362,7 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 	sees := func(kind, id string) (bool, bool) {
 		sees, err := reader.CredentialSees(r.Context(), account, kind, id)
 		if err != nil {
-			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "API token authentication is temporarily unavailable. Please retry.", err)
+			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Couldn’t check your API token right now. Try again in a moment.", err)
 		}
 		return sees, err == nil
 	}

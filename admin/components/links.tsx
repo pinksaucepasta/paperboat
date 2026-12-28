@@ -7,6 +7,8 @@ export const userHref = (id: string) => `/users/${encodeURIComponent(id)}`
 export const teamHref = (id: string) => `/teams/${encodeURIComponent(id)}`
 export const machineHref = (id: string) => `/machines/${encodeURIComponent(id)}`
 export const errorHref = (reference: string) => `/errors/${encodeURIComponent(reference)}`
+export const trackerHref = (project: string, issue: string) =>
+  `/errors/tracker/${encodeURIComponent(project)}/${encodeURIComponent(issue)}`
 export const regionHref = (id: string) => `/regions/${encodeURIComponent(id)}`
 
 /** Whose plan it is: `personal:<account>` or `team:<team>`. */
@@ -35,13 +37,33 @@ export const operatorName = (o: { name: string; email: string }) => o.name || o.
 export const personName = (person: Person) => person.name || person.email || "Deleted user"
 
 /** Whose something is: the team when it belongs to one, else the person. Plain text for a role that may not open customers. */
-export function Owner({ person, team }: { person: Person; team?: { id?: string; name?: string } }) {
+export function Owner({
+  person,
+  team,
+  withEmail,
+}: {
+  person: Person
+  team?: { id?: string; name?: string }
+  withEmail?: boolean
+}) {
   const people = useCan("people")
-  const name = team?.id ? team.name || "Unnamed team" : personName(person)
-  if (!people || (!team?.id && !person.id)) return name
-  return <RecordLink href={team?.id ? teamHref(team.id) : userHref(person.id)}>{name}</RecordLink>
+  const name = team?.id ? team.name || team.id : personName(person)
+  const email = !team?.id && withEmail && person.name && person.email ? person.email : ""
+  const title = !team?.id && person.name && person.email ? `${person.name} (${person.email})` : name
+  if (!people || (!team?.id && !person.id))
+    return (
+      <span className="truncate" title={title}>
+        {name}
+        {email && <span className="text-muted-foreground"> ({email})</span>}
+      </span>
+    )
+  return (
+    <span className="truncate" title={title}>
+      <RecordLink href={team?.id ? teamHref(team.id) : userHref(person.id)}>{name}</RecordLink>
+      {email && <span className="text-muted-foreground"> ({email})</span>}
+    </span>
+  )
 }
 
-/** A team without a name of its own is known by its owner. */
-export const teamName = (team: Pick<Schemas["OperatorTeam"], "name" | "owner">) =>
-  team.name || `Team of ${personName(team.owner)}`
+/** A team without a name of its own is called by its ID, as in the console. */
+export const teamName = (team: Pick<Schemas["OperatorTeam"], "name" | "id">) => team.name || team.id

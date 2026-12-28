@@ -6,11 +6,11 @@ import { AccountCard } from "@/components/accounts/parts"
 import { OneTimeLink } from "@/components/sign-in-links"
 
 // `first_admin` and `admin` links open on the admin panel.
-const headings: Record<string, { title: string; action: string }> = {
-  first_admin: { title: "Create the first admin", action: "Create account" },
-  reset: { title: "Choose a new password", action: "Set password" },
-  invitation: { title: "You are invited", action: "Join" },
-  confirm_email: { title: "Confirm your email", action: "Confirm" },
+const headings: Record<string, { title: string; action: string; pending: string }> = {
+  first_admin: { title: "Create the first admin", action: "Create account", pending: "Creating account…" },
+  reset: { title: "Choose a new password", action: "Set password", pending: "Setting password…" },
+  invitation: { title: "You are invited", action: "Join", pending: "Joining…" },
+  confirm_email: { title: "Confirm your email", action: "Confirm", pending: "Confirming…" },
 }
 
 export function AccountLink() {
@@ -22,8 +22,12 @@ export function AccountLink() {
       send={(path, body) => accountCall("POST", path, body)}
       onUsed={accept}
       says={({ kind, team_name }) => {
-        const { title, action } = headings[kind] ?? { title: "One-time link", action: "Continue" }
-        return { title: team_name ? `Join ${team_name}` : title, action }
+        const { title, action, pending } = headings[kind] ?? {
+          title: "One-time link",
+          action: "Continue",
+          pending: "Continuing…",
+        }
+        return { title: team_name ? `Join ${team_name}` : title, action, pending }
       }}
       nameField={{ maxLength: 64, autoFocus: true }}
     />

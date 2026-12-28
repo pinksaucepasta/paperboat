@@ -247,7 +247,7 @@ func TestTeamInviteOfAMemberHasItsOwnCode(t *testing.T) {
 		code   string
 		says   string
 	}{
-		{teams.ErrAlreadyMember, http.StatusConflict, "already_member", "Invite step: this person is already a member"},
+		{teams.ErrAlreadyMember, http.StatusConflict, "already_member", "This person is already in the team"},
 		{&teams.LimitError{Kind: "invitation", Used: 128, Limit: 128}, http.StatusConflict, "team_limit", "Team limit reached: 128 of 128"},
 		{teams.ErrSeatRequired, http.StatusConflict, "seat_required", ""},
 		{teams.ErrDomainNotVerified, http.StatusBadRequest, "invitation_domain_not_verified", ""},

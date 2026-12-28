@@ -109,6 +109,9 @@ func (s *Service) invitationInventory(ctx context.Context, account, team, id, q,
 	return items, total, nil
 }
 
+// ValidName reports whether name can be a team's name.
+func ValidName(name string) bool { return validTeamName(name) }
+
 func validTeamName(name string) bool {
 	if len(name) == 0 || len(name) > 128 || !utf8.ValidString(name) || strings.TrimSpace(name) != name {
 		return false

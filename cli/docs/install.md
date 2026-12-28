@@ -72,8 +72,8 @@ does not trigger it.
 A computer has one `pb`, one service, one enrollment and one update slot. The service starts at boot, so the
 machine stays reachable when nobody is logged in.
 
-The account that runs the install is the machine's **operator**. The Linux and macOS service runs as that
-account, so terminals and file access through Paperboat have its permissions. Other accounts on the same
+The account that runs the install is the machine's **operator**. The Linux and macOS service runs as root and
+starts terminals and file access as that account, so they have its permissions. Other accounts on the same
 computer do not get their own installation or enrollment.
 
 `pb status` and `pb wait` start the service if it is not running and wait up to 30 seconds. Details are in

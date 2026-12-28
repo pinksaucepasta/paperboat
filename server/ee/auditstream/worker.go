@@ -191,9 +191,10 @@ func (s *Service) alertTx(ctx context.Context, tx *db.Tx, team, kind, message st
 	if !s.mailEnabled {
 		return nil
 	}
-	rows, err := tx.Query(ctx, `SELECT u.id,u.primary_email,coalesce(t.display_name,t.team_id) FROM teams t JOIN team_members m ON m.team_id=t.team_id AND m.active
- JOIN users u ON u.id=m.account_id WHERE t.team_id=$1 AND team_role_allows(CASE WHEN t.owner_account=m.account_id THEN 'owner' ELSE m.role END,'audit.stream')
- AND u.status='active' AND u.email_verified AND u.primary_email<>'' ORDER BY u.id LIMIT 64`, team)
+	rows, err := tx.Query(ctx, `SELECT u.id,u.primary_email,coalesce(nullif(t.display_name,''),t.team_id)
+ FROM paperboat.team_member_ids_with_permission($1,'audit.stream') recipient(account_id)
+ JOIN paperboat.users u ON u.id=recipient.account_id JOIN paperboat.teams t ON t.team_id=$1
+ WHERE u.email_verified AND u.primary_email<>'' ORDER BY u.id LIMIT 64`, team)
 	if err != nil {
 		return err
 	}

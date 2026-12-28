@@ -11,7 +11,7 @@ account-wide, not per machine.
 Setting the policy also sets the receipt email to match --receipt-email: pass it to send
 receipt email, leave it out to turn receipt email off.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb inbox policy [manual|automatic] [flags]
@@ -31,15 +31,6 @@ pb inbox policy [manual|automatic] [flags]
   -h, --help            help for policy
       --json            print JSON
       --receipt-email   send receipt email (applies when setting acceptance; omitted turns it off)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

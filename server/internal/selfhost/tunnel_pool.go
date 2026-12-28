@@ -17,7 +17,7 @@ import (
 const syncTunnelPoolSQL = `UPDATE paperboat.selfhost_pool_policies p SET installation_ids=ARRAY(
  SELECT i.id FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
  WHERE i.capability='tunnel' AND i.state='active' AND i.claim_complete AND i.scope_kind<>'global'
-  AND n.region=ANY(s.regions) AND paperboat.selfhost_node_usable_v1(i.id,p.scope_kind,p.scope_id) ORDER BY i.id LIMIT 32)
+  AND paperboat.node_region_v1(n.id,p.scope_kind,p.scope_id)=ANY(s.regions) AND paperboat.selfhost_node_usable_v1(i.id,p.scope_kind,p.scope_id) ORDER BY i.id LIMIT 32)
 FROM paperboat.workspace_edge_sets s
 WHERE p.capability='tunnel' AND p.mode='self-hosted-only' AND p.scope_kind=$1 AND p.scope_id=$2 AND s.scope_kind=p.scope_kind AND s.scope_id=p.scope_id`
 

@@ -4,12 +4,14 @@ import { readFileSync } from "node:fs"
 import { withAllowRule } from "@/lib/policy-rule"
 import { connectLines, hasPort, portEntries, portsText, serviceClients, webServicePorts } from "@/lib/service-commands"
 import {
+  addPortsProblem,
   browserUrl,
   canonicalPorts,
   defaultAppName,
   defaultName,
   exitNodeChanged,
   foundSubnets,
+  firstInRange,
   hostName,
   listeningPorts,
   neighborName,
@@ -18,6 +20,9 @@ import {
   policyTarget,
   serviceAddress,
   serviceNamePattern,
+  servicesPoll,
+  shouldDropFreshService,
+  subnetHostsPoll,
   targetProblem,
   type Neighbor,
   type Service,
@@ -106,6 +111,19 @@ test("ports are written the way the server stores them", () => {
   const tooMany = Array.from({ length: 33 }, (_, i) => i * 2 + 1).join(",")
   expect(canonicalPorts(tooMany)).toBeUndefined()
   expect(canonicalPorts(tooMany.split(",").slice(0, 32).join(","))).toBeDefined()
+})
+
+test("ports typed to add say when they are out of range or already in the list", () => {
+  expect(addPortsProblem("", "22")).toBeUndefined()
+  expect(addPortsProblem("   ", "22")).toBeUndefined()
+  expect(addPortsProblem("8096", "22")).toBeUndefined()
+  expect(addPortsProblem("53", "53/udp")).toBeUndefined()
+  expect(addPortsProblem("8050/udp", "8000-8100")).toBeUndefined()
+  expect(addPortsProblem("8050-8150", "8000-8100")).toBeUndefined()
+  expect(addPortsProblem("22,80", "22")).toBeUndefined()
+  for (const dup of ["22", "8050", "8000-8050", "53/UDP", "22, 8050, 53/udp"])
+    expect(addPortsProblem(dup, "22,8000-8100,53/udp")).toBe("Already in the list.")
+  for (const bad of ["0", "65536", "90-80", "abc", "53/tcp"]) expect(addPortsProblem(bad, "22")).toContain("1 to 65535")
 })
 
 test("names are one lowercase label that is not a number", () => {
@@ -211,6 +229,8 @@ test("browser and ssh names", () => {
   expect(hostName(service())).toBe("nas.home.example.test")
   expect(hostName(office)).toBe("<ip>.home.example.test")
   expect(hostName(office, "192.168.1.50")).toBe("192.168.1.50.home.example.test")
+  expect(firstInRange("192.168.31.0/24")).toBe("192.168.31.1")
+  expect(firstInRange("fd00::/64")).toBe("fd00::1")
   expect(hostName(office, "fd00::50")).toBe("fd00-0000-0000-0000-0000-0000-0000-0050.home.example.test")
   expect(policyTarget(service())).toBe("service:home/nas")
   expect(policyTarget(service({ scope: "top_level" }))).toBeUndefined()
@@ -245,4 +265,27 @@ test("a team repository's config_sync rule is added by its id only, with or with
   expect(JSON.parse(add(JSON.stringify({ config_sync: [older], rules: [] })) ?? "").config_sync).toEqual([rule, older])
   // A link cannot bring a repository of its own.
   expect(add('{"rules": []}', "team-a:config_sync@https://evil.example.test/x.git")).toBeUndefined()
+})
+
+test("services and subnet host lists refresh while idle, during scans after the first host, and fastest while awaiting a machine", () => {
+  const idle = service()
+  const checking = service({ ports_checking: true })
+  const waking = service({ wake: { state: "waiting" } as Service["wake"] })
+  expect(servicesPoll(undefined)).toBe(15_000)
+  expect(servicesPoll([idle])).toBe(15_000)
+  expect(servicesPoll([idle, checking])).toBe(2_000)
+  expect(servicesPoll([waking])).toBe(2_000)
+
+  // Keeps polling every 3 s through the 2-minute scan even after the first host is found.
+  expect(subnetHostsPoll([], true)).toBe(3_000)
+  expect(subnetHostsPoll([idle], true)).toBe(3_000)
+  expect(subnetHostsPoll([checking], true)).toBe(2_000)
+  expect(subnetHostsPoll([idle], false)).toBe(15_000)
+})
+
+test("a just-published service snapshot is dropped once the list has it, answers without it, or the sheet closes", () => {
+  expect(shouldDropFreshService({ freshId: "s1", openId: "s1", foundInList: false, settled: false })).toBe(false)
+  expect(shouldDropFreshService({ freshId: "s1", openId: "s1", foundInList: true, settled: false })).toBe(true)
+  expect(shouldDropFreshService({ freshId: "s1", openId: "s1", foundInList: false, settled: true })).toBe(true)
+  expect(shouldDropFreshService({ freshId: "s1", openId: "", foundInList: false, settled: false })).toBe(true)
 })

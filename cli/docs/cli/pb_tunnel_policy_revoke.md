@@ -8,7 +8,7 @@ Revoke one on-demand port policy so later activations are denied. --generation i
 generation you expect; without it the command reads the current one first. Unrelated tunnel
 routes are not affected.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb tunnel policy revoke <policy> [flags]
@@ -27,15 +27,6 @@ pb tunnel policy revoke <policy> [flags]
       --generation int   expected policy generation; omitted reads current state first
   -h, --help             help for revoke
       --json             print canonical JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

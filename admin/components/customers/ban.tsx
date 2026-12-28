@@ -72,6 +72,7 @@ export function BanDialog({ customer: c, ...control }: { customer: Customer } & 
       mail={(reason) => mails.banned(user ? "your account" : c.name, reason)}
       confirmName={c.confirm ?? c.name}
       submitLabel="Ban"
+      pendingLabel="Banning…"
       valid={rangeOk}
       run={(h) =>
         operatorAction("POST", `/v1/admin/${c.kind}/${encodeURIComponent(c.id)}/ban`, h, {
@@ -108,6 +109,7 @@ export function UnbanDialog({ customer: c, ...control }: { customer: Customer } 
       description={`${c.kind === "accounts" ? "They can sign in again, and the teams stopped with them come back." : "It works again for its members."} Machines have to sign in again. Cancelled plans stay cancelled and blocked addresses stay blocked.`}
       target={c.id}
       submitLabel="Lift ban"
+      pendingLabel="Lifting ban…"
       run={(h) =>
         operatorAction("POST", `/v1/admin/${c.kind}/${encodeURIComponent(c.id)}/unban`, h, { revision: c.revision })
       }

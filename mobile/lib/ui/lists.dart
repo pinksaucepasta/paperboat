@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
 import '../state/app_models.dart';
+import '../state/list_refresh.dart';
 import '../widgets/copy.dart';
+import '../widgets/shown.dart';
 import 'format.dart';
 import 'machine_actions.dart';
 import 'open_url.dart';
@@ -62,10 +64,25 @@ String tunnelAccess(String access) => switch (access) {
   _ => '',
 };
 
+/// The server's events tell of the account's own machines only (cli/mobile/account_events.go): a list that may hold
+/// another account's or a team's is also read again while it is on screen.
+Widget _followed(
+  ListRefresh lists,
+  String kind,
+  Machine? machine,
+  Widget list,
+) => machine == null || machine.shared || machine.teamOwned
+    ? PollWhileShown(onTick: () => lists.refresh({kind}), child: list)
+    : list;
+
 String _bareUrl(String url) => url.replaceFirst(RegExp('^https?://'), '');
 
 String _machineName(BuildContext context, String id) =>
     AppScope.read(context).machines.byId(id)?.alias ?? '';
+
+/// The same for a file and a folder: the server knows neither names nor kinds of what a link shares.
+String _sharedFrom(String machine) =>
+    machine.isEmpty ? 'Files shared' : 'Files shared from $machine';
 
 class TerminalsList extends StatelessWidget {
   const TerminalsList({super.key, this.machine, this.onTotal});
@@ -92,61 +109,66 @@ class TerminalsList extends StatelessWidget {
   Widget build(BuildContext context) {
     final models = AppScope.read(context);
     final core = models.core;
-    return PagedList<TerminalRow>(
-      cacheKey: 'terminals:${machine?.id ?? ''}',
-      noun: 'terminals',
-      alwaysSearch: machine == null,
-      fab: true,
-      failedTitle: 'Couldn’t load terminals',
-      onTotal: onTotal,
-      filters: const [
-        (value: 'open', label: 'Open'),
-        (value: 'closed', label: 'Closed'),
-      ],
-      empty: (filter) =>
-          filter == 'closed' ? 'No closed terminals' : 'No open terminals',
-      kept: (filter) => core.keptTerminals(
-        machineId: machine?.id,
-        closed: filter == 'closed',
+    return _followed(
+      AppScope.read(context).lists,
+      'terminals',
+      machine,
+      PagedList<TerminalRow>(
+        cacheKey: 'terminals:${machine?.id ?? ''}',
+        noun: 'terminals',
+        alwaysSearch: machine == null,
+        fab: true,
+        failedTitle: 'Couldn’t load terminals',
+        onTotal: onTotal,
+        filters: const [
+          (value: 'open', label: 'Open'),
+          (value: 'closed', label: 'Closed'),
+        ],
+        empty: (filter) =>
+            filter == 'closed' ? 'No closed terminals' : 'No open terminals',
+        kept: (filter) => core.keptTerminals(
+          machineId: machine?.id,
+          closed: filter == 'closed',
+        ),
+        fetch: (q, filter, next) => core.terminalsList(
+          machineId: machine?.id,
+          closed: filter == 'closed',
+          q: q,
+          offset: int.tryParse(next ?? '') ?? 0,
+        ),
+        fill: (rows) => core.describeTerminals(rows, machineId: machine?.id),
+        toItem: (t) {
+          final seen = t.lastActiveAt;
+          final (state, tone) = terminalState(
+            t.state,
+            machine ?? models.machines.byId(t.machineId),
+          );
+          final note = [
+            ?t.activity,
+            if (t.shared) 'Shared',
+            if (seen != null) 'Used ${relativeTime(seen, DateTime.now())}',
+          ].join(' · ');
+          return ListItem(
+            title: t.label,
+            subtitle: [
+              if (machine == null) t.machine,
+              if (t.folder.isNotEmpty)
+                t.folder
+              else if (machine != null && t.state != 'closed')
+                ' ', // the line its machine is about to fill
+            ].join(' · '),
+            state: state,
+            tone: tone,
+            // As the folder: a line its machine may be about to fill keeps the row's height.
+            note: note.isEmpty && t.folder.isEmpty && t.state != 'closed'
+                ? ' '
+                : note,
+            onTap: t.state == 'closed' || t.shared
+                ? null
+                : () => _open(context, t),
+          );
+        },
       ),
-      fetch: (q, filter, next) => core.terminalsList(
-        machineId: machine?.id,
-        closed: filter == 'closed',
-        q: q,
-        offset: int.tryParse(next ?? '') ?? 0,
-      ),
-      fill: (rows) => core.describeTerminals(rows, machineId: machine?.id),
-      toItem: (t) {
-        final seen = t.lastActiveAt;
-        final (state, tone) = terminalState(
-          t.state,
-          machine ?? models.machines.byId(t.machineId),
-        );
-        final note = [
-          ?t.activity,
-          if (t.shared) 'Shared',
-          if (seen != null) 'Used ${relativeTime(seen, DateTime.now())}',
-        ].join(' · ');
-        return ListItem(
-          title: t.label,
-          subtitle: [
-            if (machine == null) t.machine,
-            if (t.folder.isNotEmpty)
-              t.folder
-            else if (machine != null && t.state != 'closed')
-              ' ', // the line its machine is about to fill
-          ].join(' · '),
-          state: state,
-          tone: tone,
-          // As the folder: a line its machine may be about to fill keeps the row's height.
-          note: note.isEmpty && t.folder.isEmpty && t.state != 'closed'
-              ? ' '
-              : note,
-          onTap: t.state == 'closed' || t.shared
-              ? null
-              : () => _open(context, t),
-        );
-      },
     );
   }
 }
@@ -160,64 +182,77 @@ class TunnelsList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final core = AppScope.read(context).core;
-    return PagedList<TunnelLink>(
-      cacheKey: 'tunnels:${machine?.id ?? ''}',
-      noun: 'tunnels',
-      alwaysSearch: machine == null,
-      failedTitle: 'Couldn’t load tunnels',
-      onTotal: onTotal,
-      filters: const [
-        (value: 'there', label: 'Open'),
-        (value: 'ended', label: 'Ended'),
-      ],
-      empty: (filter) => filter == 'ended'
-          ? 'No ended tunnels'
-          : machine == null
-          ? 'No tunnels yet. Create one from a computer or the console.'
-          : 'No tunnels yet',
-      kept: (filter) =>
-          core.keptTunnels(machineId: machine?.id, ended: filter == 'ended'),
-      fetch: (q, filter, next) => core.tunnelsList(
-        machineId: machine?.id,
-        ended: filter == 'ended',
-        q: q,
-        cursor: next,
+    return _followed(
+      AppScope.read(context).lists,
+      'tunnels',
+      machine,
+      PagedList<TunnelLink>(
+        cacheKey: 'tunnels:${machine?.id ?? ''}',
+        noun: 'tunnels',
+        alwaysSearch: machine == null,
+        failedTitle: 'Couldn’t load tunnels',
+        onTotal: onTotal,
+        filters: const [
+          (value: 'there', label: 'Open'),
+          (value: 'ended', label: 'Ended'),
+        ],
+        empty: (filter) => filter == 'ended'
+            ? 'No ended tunnels'
+            : machine == null
+            ? 'No tunnels yet. Create one from a computer or the console.'
+            : 'No tunnels yet',
+        kept: (filter) =>
+            core.keptTunnels(machineId: machine?.id, ended: filter == 'ended'),
+        fetch: (q, filter, next) => core.tunnelsList(
+          machineId: machine?.id,
+          ended: filter == 'ended',
+          q: q,
+          cursor: next,
+        ),
+        toItem: (t) {
+          final (state, tone) = t.pausedByPlan
+              ? ('Paused: over the Free plan’s limit', Tone.warn)
+              : tunnelState(t.state, t.status);
+          // A paused or deleted tunnel has nothing to open.
+          final url = t.state == 'active' ? t.url : '';
+          // Else the host:port of a TCP or UDP tunnel.
+          final opens = url.startsWith('https://');
+          final ends = t.endsAt;
+          final on = _machineName(context, t.machineId);
+          final target = t.files ? _sharedFrom(on) : t.target;
+          return ListItem(
+            title: t.name.isNotEmpty
+                ? t.name
+                : t.url.isEmpty
+                ? target
+                : _bareUrl(t.url),
+            subtitle: [
+              if (t.name.isNotEmpty) _bareUrl(t.url),
+              if (t.name.isNotEmpty || t.url.isNotEmpty) target,
+              if (machine == null && !t.files) on,
+            ].where((s) => s.isNotEmpty).join(' · '),
+            // A TCP or UDP address ends in its port, and an IPv6 one is long.
+            subtitleLines: t.url.isEmpty || t.url.startsWith('https://')
+                ? 1
+                : 2,
+            state: state,
+            tone: tone,
+            note: [
+              t.pausedByPlan
+                  ? 'Starts again when you upgrade'
+                  : tunnelAccess(t.access),
+              if (ends != null && t.state != 'ended')
+                'Ends ${untilText(ends, DateTime.now())}',
+            ].where((s) => s.isNotEmpty).join(' · '),
+            url: url,
+            onTap: url.isEmpty
+                ? null
+                : () => opens
+                      ? openUrl(context, url)
+                      : copyText(context, url, 'address'),
+          );
+        },
       ),
-      toItem: (t) {
-        final (state, tone) = tunnelState(t.state, t.status);
-        // A paused or deleted tunnel has nothing to open.
-        final url = t.state == 'active' ? t.url : '';
-        // Else the host:port of a TCP or UDP tunnel.
-        final opens = url.startsWith('https://');
-        final ends = t.endsAt;
-        return ListItem(
-          title: t.name.isNotEmpty
-              ? t.name
-              : t.url.isEmpty
-              ? t.target
-              : _bareUrl(t.url),
-          subtitle: [
-            if (t.name.isNotEmpty) _bareUrl(t.url),
-            if (t.name.isNotEmpty || t.url.isNotEmpty) t.target,
-            if (machine == null) _machineName(context, t.machineId),
-          ].where((s) => s.isNotEmpty).join(' · '),
-          // A TCP or UDP address ends in its port, and an IPv6 one is long.
-          subtitleLines: t.url.isEmpty || t.url.startsWith('https://') ? 1 : 2,
-          state: state,
-          tone: tone,
-          note: [
-            tunnelAccess(t.access),
-            if (ends != null && t.state != 'ended')
-              'Ends ${untilText(ends, DateTime.now())}',
-          ].where((s) => s.isNotEmpty).join(' · '),
-          url: url,
-          onTap: url.isEmpty
-              ? null
-              : () => opens
-                    ? openUrl(context, url)
-                    : copyText(context, url, 'address'),
-        );
-      },
     );
   }
 }

@@ -12,7 +12,6 @@ import '../widgets/row_skeletons.dart';
 import '../widgets/section_header.dart';
 import '../widgets/shown.dart';
 import '../widgets/states.dart';
-import 'exit_node.dart';
 import 'format.dart';
 import 'machine_actions.dart';
 import 'machine_row.dart';
@@ -120,7 +119,6 @@ class _MachinesScreenState extends State<MachinesScreen> {
           child: RefreshIndicator(
             onRefresh: () {
               models.lists.refresh({'terminals'});
-              unawaited(models.loadDeviceName());
               return machines.load();
             },
             child: CustomScrollView(
@@ -151,7 +149,6 @@ class _MachinesScreenState extends State<MachinesScreen> {
                                 ),
                         ),
                         const VpnCard(),
-                        const ExitNodeRow(),
                         OpenTerminals(onAll: widget.onAllTerminals),
                       ],
                     ),
@@ -259,7 +256,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
         itemBuilder: (context, row) => switch (row) {
           Machine() => MachineRow(
             machine: row,
-            openTerminals: models.terminals.tabsFor(row.id).length,
+            openTerminals: models.terminals.openOn(row.id),
             onTap: () => openMachine(context, row),
             onAction: (a) => runMachineAction(context, row, a),
           ),

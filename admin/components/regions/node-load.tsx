@@ -56,7 +56,7 @@ export function NodeLoad({ nodes }: { nodes: { id: string; roles: string[] }[] }
     const rows: [string, string, string | false, string[]][] = []
     if (load.cpu_sustained_percent !== undefined)
       rows.push([
-        "Processor",
+        "CPU",
         `${Math.round(load.cpu_sustained_percent)}%`,
         !relay && `warning at ${thresholds.edge_cpu_warn_percent}%`,
         ["edge_cpu_high"],

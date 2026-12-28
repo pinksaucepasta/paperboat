@@ -436,3 +436,19 @@ func TestMobileFailuresShareTheFloodLimit(t *testing.T) {
 		t.Fatalf("events=%d, want 3 tagged paperboat-mobile", len(transport.events))
 	}
 }
+
+// A failure that lasts is sent even when its cause is an expected one: every relay round of a computer with a dead DNS
+// server timed out for hours and no report reached the server.
+func TestCaptureLastingSendsAnExpectedCause(t *testing.T) {
+	transport := &recordingTransport{}
+	r := newSignalReporter("https://public@example.invalid/1", "test", transport, false, false, 0)
+	defer r.Flush(context.Background())
+	r.CaptureFailure(context.Background(), "paperboat-daemon", "relay_latency", "relay_probe", "relay_latency_failed", context.DeadlineExceeded)
+	if len(transport.events) != 0 {
+		t.Fatal("a single timeout was sent as an exception")
+	}
+	r.CaptureLasting(context.Background(), "paperboat-daemon", "relay_latency", "relay_probe", "relay_latency_failed", context.DeadlineExceeded)
+	if len(transport.events) != 1 {
+		t.Fatalf("events=%d, want the lasting failure once", len(transport.events))
+	}
+}

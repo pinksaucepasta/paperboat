@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/pinksaucepasta/paperboat/relay/nodetls"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=wss-fallback-carrier-client
 	"tailscale.com/derp"
@@ -263,8 +264,15 @@ func (c *WSSClient) dial(ctx context.Context) (*websocket.Conn, *http.Response, 
 		}
 	}
 	transport := &http.Transport{Proxy: proxy, TLSClientConfig: direct, ForceAttemptHTTP2: false}
-	if parseErr == nil && c.config.DialAddress != "" {
-		transport.DialContext = dialInstead(parsed.Host, c.config.DialAddress)
+	if host, _, err := net.SplitHostPort(c.config.DialAddress); parseErr == nil && err == nil {
+		asked := *parsed
+		asked.Scheme = "https"
+		if net.ParseIP(host) != nil {
+			transport.DialContext = dialInstead(parsed.Host, c.config.DialAddress)
+		} else if via, _ := proxy(&http.Request{Method: http.MethodGet, URL: &asked, Host: asked.Host, Header: http.Header{}}); via == nil {
+			// No verified address from the server: the one the name last verified at, as every other dial to it.
+			transport.DialTLSContext = httptransport.CachedDialTLS((&net.Dialer{}).DialContext, direct)
+		}
 	}
 	ws, response, err := websocket.Dial(directCtx, c.config.URL, &websocket.DialOptions{HTTPClient: &http.Client{Transport: transport}, Subprotocols: []string{WSSSubprotocol}, CompressionMode: websocket.CompressionDisabled})
 	transport.CloseIdleConnections()

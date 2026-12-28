@@ -285,6 +285,7 @@ func (connection *browserTerminal) connectAndServe() error {
 // emitAttached tells the page its terminal is attached at a coherent screen. A resync on the same connection sends
 // the same event again with a fresh screen; the page resets to it in one paint.
 func (connection *browserTerminal) emitAttached(attachState terminalAttachState, inputSequence uint64, checkpoint []byte, checkpointSequence uint64) {
+	columns, rows := screenSize(checkpoint, attachState)
 	connection.emit("attached", map[string]any{
 		"role":              connection.config.Role,
 		"stream_id":         attachState.StreamID,
@@ -293,8 +294,8 @@ func (connection *browserTerminal) emitAttached(attachState terminalAttachState,
 		"to_sequence":       strconv.FormatUint(attachState.ReplayTo, 10),
 		"earliest_sequence": strconv.FormatUint(attachState.EarliestSequence, 10),
 		"latest_sequence":   strconv.FormatUint(attachState.LatestSequence, 10),
-		"columns":           attachState.Columns,
-		"rows":              attachState.Rows,
+		"columns":           columns,
+		"rows":              rows,
 		"first_attachment":  attachState.FirstAttachment,
 		"terminal_state":    attachState.State,
 		"screen":            jsByteArray(checkpoint),

@@ -12,20 +12,20 @@ func TestProbeReportsTheFastestSuccessPerNodeAndSkipsSilentOnes(t *testing.T) {
 	var calls atomic.Int32
 	dial := func(ctx context.Context, address string) error {
 		switch address {
-		case "fast:1":
+		case "192.0.2.1:1":
 			time.Sleep(time.Duration(5+calls.Add(1)%3) * time.Millisecond)
 			return nil
-		case "slow:1":
+		case "192.0.2.2:1":
 			time.Sleep(30 * time.Millisecond)
 			return nil
-		case "down:1":
+		case "192.0.2.3:1":
 			return errors.New("refused")
 		default: // silent: only the attempt deadline ends it
 			<-ctx.Done()
 			return ctx.Err()
 		}
 	}
-	targets := []Target{{"node_slow", "slow:1"}, {"node_down", "down:1"}, {"node_fast", "fast:1"}}
+	targets := []Target{{"node_slow", "192.0.2.2:1"}, {"node_down", "192.0.2.3:1"}, {"node_fast", "192.0.2.1:1"}}
 	started := time.Now()
 	got := Probe(t.Context(), targets, dial)
 	if len(got) != 2 || got[0].NodeID != "node_fast" || got[1].NodeID != "node_slow" || got[0].RTTMillis < 1 || got[1].RTTMillis < 30 {
@@ -39,7 +39,7 @@ func TestProbeReportsTheFastestSuccessPerNodeAndSkipsSilentOnes(t *testing.T) {
 func TestProbeBoundsTargetsAndStopsWhenCanceled(t *testing.T) {
 	var targets []Target
 	for i := range MaxTargets + 20 {
-		targets = append(targets, Target{NodeID: string(rune('a'+i%26)) + string(rune('A'+i/26)), Address: "x:1"})
+		targets = append(targets, Target{NodeID: string(rune('a'+i%26)) + string(rune('A'+i/26)), Address: "192.0.2.1:1"})
 	}
 	var seen atomic.Int32
 	got := Probe(t.Context(), targets, func(context.Context, string) error { seen.Add(1); return nil })
@@ -53,106 +53,133 @@ func TestProbeBoundsTargetsAndStopsWhenCanceled(t *testing.T) {
 	}
 }
 
-func TestReporterReportsOnScheduleAndSurvivesFailures(t *testing.T) {
-	var rounds, reported atomic.Int32
-	failures := make(chan string, 8)
-	reports := make(chan []Measurement, 8)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	reporter := &Reporter{
-		Targets: func(context.Context) ([]Target, error) {
-			if rounds.Add(1) == 1 {
-				return nil, errors.New("inventory unavailable")
-			}
-			return []Target{{"node_a", "a:1"}}, nil
-		},
-		Report: func(_ context.Context, m []Measurement) error {
-			if reported.Add(1) == 1 {
-				return errors.New("server refused")
-			}
-			reports <- m
-			return nil
-		},
-		OnFailure: func(stage string, _ error) { failures <- stage },
-		Dial:      func(context.Context, string) error { return nil },
-		First:     5 * time.Millisecond, Every: 10 * time.Millisecond,
-	}
-	done := make(chan struct{})
-	go func() { reporter.Run(ctx); close(done) }()
-	select {
-	case m := <-reports:
-		if len(m) != 1 || m[0].NodeID != "node_a" {
-			t.Fatalf("report=%+v", m)
+// rounds drives a Reporter the way the watcher does, one round a minute, and records when it reported what.
+type rounds struct {
+	Reporter
+	at      time.Time
+	minute  int
+	refuse  func(minute int) bool
+	sent    []int // the minutes of the reports taken
+	tried   []int
+	last    []Measurement
+	lasting []string
+}
+
+func newRounds() *rounds {
+	r := &rounds{at: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)}
+	r.Report = func(_ context.Context, m []Measurement) error {
+		r.tried = append(r.tried, r.minute)
+		if r.refuse != nil && r.refuse(r.minute) {
+			return errors.New("unavailable")
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("no report after earlier failures")
+		r.sent, r.last = append(r.sent, r.minute), m
+		return nil
 	}
-	if first, second := <-failures, <-failures; first != "targets" || second != "report" {
-		t.Fatalf("failures were %q then %q", first, second)
+	r.OnFailure = func(stage string, _ error, lasting bool) {
+		if lasting {
+			r.lasting = append(r.lasting, stage)
+		}
 	}
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("reporter ignored cancellation")
+	return r
+}
+
+func (r *rounds) run(minutes int, woke bool, m ...Measurement) {
+	for range minutes {
+		r.Observe(context.Background(), r.at.Add(time.Duration(r.minute)*time.Minute), woke, m)
+		r.minute++
+		woke = false
 	}
 }
 
-// The reporter keeps reporting through refusals: each wait it asks for grows while the server refuses
-// and returns to the interval once a report is taken. The waits are recorded through the timer seam and
-// fired at once, so wall-clock gaps (macOS run 42015154092: 46 ms then 67 ms) cannot decide the result.
-func TestReporterBacksOffWhileTheServerRefusesAndRecovers(t *testing.T) {
-	const first, every = time.Minute, 10 * time.Minute
-	var waits []time.Duration
-	rounds := 0
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	reporter := &Reporter{
-		Targets: func(context.Context) ([]Target, error) { return []Target{{"node_a", "a:1"}}, nil },
-		Report: func(context.Context, []Measurement) error {
-			if rounds++; rounds < 4 {
-				return errors.New("not found")
-			}
-			return nil
-		},
-		Dial:  func(context.Context, string) error { return nil },
-		First: first, Every: every,
-		newTimer: func(d time.Duration) (<-chan time.Time, func() bool) {
-			waits = append(waits, d)
-			if len(waits) == 6 {
-				cancel() // the wait after the second success is the last one this test needs; it never fires
-				return nil, func() bool { return true }
-			}
-			fired := make(chan time.Time, 1)
-			fired <- time.Time{}
-			return fired, func() bool { return true }
-		},
+var near = Measurement{NodeID: "a", RTTMillis: 20}
+
+// The first round is reported at once, then about every Interval: never older than the server shows a value.
+func TestReporterReportsAtOnceThenEveryInterval(t *testing.T) {
+	r := newRounds()
+	r.run(120, false, near)
+	if len(r.sent) == 0 || r.sent[0] != 0 {
+		t.Fatalf("reports at minutes %v, want the first at 0", r.sent)
 	}
-	reporter.Run(ctx)
-	// The first round, three refusals doubling the wait (the third stops at MaxBackoff), then back to the
-	// interval after each success.
-	want := []time.Duration{first, 2 * every, 4 * every, min(8*every, MaxBackoff), every, every}
-	if len(waits) != len(want) {
-		t.Fatalf("waits %v, want one per round: %v", waits, want)
-	}
-	for i, w := range want {
-		if waits[i] < w-w/5 || waits[i] > w+w/5 {
-			t.Fatalf("wait %d = %v, want %v within its jitter (all: %v)", i, waits[i], w, waits)
+	for i := 1; i < len(r.sent); i++ {
+		if gap := r.sent[i] - r.sent[i-1]; gap < 12 || gap > 19 {
+			t.Fatalf("reports at minutes %v: a gap of %d, want about 15", r.sent, gap)
 		}
+	}
+}
+
+// A report refused at the start is sent again after about 1, 2, 4 minutes, and a long series of refusals never waits
+// longer than the interval; the streak is told once.
+func TestReporterRetriesSoonAndNeverWaitsAnHour(t *testing.T) {
+	r := newRounds()
+	r.refuse = func(minute int) bool { return minute < 90 }
+	r.run(120, false, near)
+	for i := 1; i < len(r.tried); i++ {
+		if gap := r.tried[i] - r.tried[i-1]; gap > 19 || i == 1 && gap > 2 {
+			t.Fatalf("tries at minutes %v: a gap of %d", r.tried, gap)
+		}
+	}
+	if len(r.sent) == 0 || r.sent[0] > 90+19 {
+		t.Fatalf("reports at minutes %v, want one soon after the server takes them again", r.sent)
+	}
+	if len(r.lasting) != 1 || r.lasting[0] != "report" {
+		t.Fatalf("lasting failures told: %v, want one", r.lasting)
+	}
+}
+
+// A network change is reported without waiting for the interval, also while an earlier report was being refused, and
+// a relay that appears or moves clearly is reported within ChangeGap.
+func TestReporterReportsChangesSooner(t *testing.T) {
+	r := newRounds()
+	r.run(7, false, near)
+	r.run(1, true, near) // the network changed at minute 7
+	if r.sent[len(r.sent)-1] != 7 {
+		t.Fatalf("reports at minutes %v, want one at the network change", r.sent)
+	}
+	r.run(6, false, near, Measurement{NodeID: "b", RTTMillis: 90})
+	if got := r.sent[len(r.sent)-1]; got != 12 {
+		t.Fatalf("reports at minutes %v, want the new relay ChangeGap after the last", r.sent)
+	}
+	r.refuse = func(minute int) bool { return minute < 60 }
+	r.run(30, false, near) // refused; the next try is up to 18 minutes off
+	r.refuse = nil
+	before := r.minute
+	r.run(1, true, near)
+	if r.sent[len(r.sent)-1] != before {
+		t.Fatalf("reports at minutes %v, want one at the network change at %d", r.sent, before)
+	}
+}
+
+// Relays that stop answering are reported as such after SilentRounds rounds, not on one bad round, and their return
+// at once.
+func TestReporterSaysWhenNoRelayAnswers(t *testing.T) {
+	r := newRounds()
+	r.run(2, false, near)
+	r.run(1, false) // one bad round
+	r.run(2, false, near)
+	if len(r.sent) != 1 {
+		t.Fatalf("one silent round was reported: %v", r.sent)
+	}
+	r.run(3, false)
+	if got := r.sent[len(r.sent)-1]; got != 7 || len(r.last) != 0 {
+		t.Fatalf("reports at minutes %v (last %v), want the silence at minute 7", r.sent, r.last)
+	}
+	r.run(1, false, near)
+	if got := r.sent[len(r.sent)-1]; got != 8 || len(r.last) != 1 {
+		t.Fatalf("reports at minutes %v (last %v), want the answer at minute 8", r.sent, r.last)
 	}
 }
 
 // One connect per node and round; the report keeps the node's fastest of its last rounds, so a single
 // slow handshake does not show, and a node that stops answering is dropped.
-func TestReporterSmoothsOverTheLastRounds(t *testing.T) {
-	var r Reporter
+func TestSmoothingOverTheLastRounds(t *testing.T) {
+	var recent map[string][]int64
 	round := func(ms map[string]int64) map[string]int64 {
 		var in []Measurement
 		for node, rtt := range ms {
 			in = append(in, Measurement{NodeID: node, RTTMillis: rtt})
 		}
 		out := map[string]int64{}
-		for _, m := range r.smooth(in) {
+		for _, m := range smoothWindow(&recent, in) {
 			out[m.NodeID] = m.RTTMillis
 		}
 		return out
@@ -173,14 +200,16 @@ func TestWatcherObservesEveryProbedRelay(t *testing.T) {
 	var probed []string
 	var got []Measurement
 	w := &Watcher{
-		Targets: func(context.Context) ([]Target, error) { return []Target{{"eu", "eu:1"}, {"us", "us:1"}}, nil },
+		Targets: func(context.Context) ([]Target, error) {
+			return []Target{{"eu", "192.0.2.1:1"}, {"us", "192.0.2.2:1"}}, nil
+		},
 		Dial: func(_ context.Context, address string) error {
-			if address == "us:1" {
+			if address == "192.0.2.2:1" {
 				return errors.New("timeout")
 			}
 			return nil
 		},
-		Observe: func(_ time.Time, p []string, m []Measurement) { probed, got = p, m },
+		Observe: func(_ context.Context, _ time.Time, _ bool, p []string, m []Measurement) { probed, got = p, m },
 	}
 	if !w.Once(t.Context()) {
 		t.Fatal("a relay answered, yet the round failed")
@@ -193,22 +222,27 @@ func TestWatcherObservesEveryProbedRelay(t *testing.T) {
 // A link change (Wi-Fi switch, roaming, wake from sleep) re-probes at once, not at the next periodic round.
 func TestWatcherReprobesAtOnceOnLinkChange(t *testing.T) {
 	wake := make(chan struct{}, 1)
-	rounds := make(chan struct{}, 4)
+	woken := make(chan bool, 4)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	w := &Watcher{
-		Targets: func(context.Context) ([]Target, error) { return []Target{{"eu", "eu:1"}}, nil },
+		Targets: func(context.Context) ([]Target, error) { return []Target{{"eu", "192.0.2.1:1"}}, nil },
 		Dial:    func(context.Context, string) error { return nil },
-		Observe: func(time.Time, []string, []Measurement) { rounds <- struct{}{} },
+		Observe: func(_ context.Context, _ time.Time, woke bool, _ []string, _ []Measurement) { woken <- woke },
 		Wake:    func() <-chan struct{} { return wake },
 		First:   time.Millisecond,
 		Every:   time.Hour, // the periodic round never comes in this test
 	}
 	go w.Run(ctx)
-	<-rounds
+	if <-woken {
+		t.Fatal("the first round is no network change")
+	}
 	wake <- struct{}{}
 	select {
-	case <-rounds:
+	case woke := <-woken:
+		if !woke {
+			t.Fatal("the round after a link change did not say so")
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no probe after a link change")
 	}

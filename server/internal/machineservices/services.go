@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
@@ -94,7 +95,7 @@ SELECT c.id,coalesce(c.machine_id,''),c.alias,c.name,c.kind,c.scope,coalesce(c.p
  coalesce(c.ports_check_requested_at>now()-$10::integer*interval '1 second',false),coalesce(host(c.address),''),coalesce(c.mac::text,''),c.created_by,coalesce(u.display_name,''),c.created_at,
  c.scope='top_level' AND EXISTS(SELECT 1 FROM ws other WHERE other.alias=c.name),
  c.scope='machine' AND paperboat.machine_management_allowed($1,c.machine_id),c.kind<>'port' AND paperboat.viewer_reaches_service($1,c.id),
- (SELECT count(*) FROM paperboat.machine_subnet_hosts h WHERE h.service_id=c.id),c.k,c.total,
+ CASE WHEN c.kind='subnet' THEN (SELECT count(*) FROM paperboat.subnet_devices(c.id,$1,$2<>'',$12,$13)) ELSE 0 END,c.k,c.total,
  CASE WHEN w.error<>'' THEN 'not_sent' WHEN w.answered THEN 'on' WHEN NOT w.answered THEN 'no_answer'
   WHEN NOT w.taken AND w.requested_at<now()-interval '30 seconds' THEN 'not_sent' WHEN w.requested_at>now()-interval '3 minutes' THEN 'waiting' ELSE '' END,
  w.requested_at,coalesce(w.error,'')
@@ -282,6 +283,10 @@ func (s *Service) publishAttempt(ctx context.Context, actor string, scope worksp
 		return out, e
 	}
 	defer captureServiceRollback(tx, &resultErr)
+	before, e := publishedState(ctx, tx, actor, scope, in)
+	if e != nil {
+		return out, e
+	}
 	var id string
 	switch in.Scope {
 	case wire.ScopeMachine:
@@ -299,6 +304,19 @@ func (s *Service) publishAttempt(ctx context.Context, actor string, scope worksp
 	}
 	if out, e = s.serviceTx(ctx, tx, actor, scope, id); e != nil {
 		return out, e
+	}
+	after, e := publishedState(ctx, tx, actor, scope, in)
+	if e != nil {
+		return out, e
+	}
+	if after != before { // publishing the same thing again changes nothing
+		event := "service.changed"
+		if before == "" {
+			event = "service.published"
+		}
+		if e = recordService(ctx, tx, actor, scope, event, publishedName{id, in.Scope, out.MachineID, out.Name, out.Kind}); e != nil {
+			return out, e
+		}
 	}
 	return out, tx.Commit()
 }
@@ -493,10 +511,12 @@ func (s *Service) ChangeService(ctx context.Context, actor string, scope workspa
 		if e = requireServiceManagerTx(ctx, tx, actor, scope, c); e != nil {
 			return e
 		}
+		name, newPorts := c.name, c.ports
 		if in.Name != "" && in.Name != c.name {
 			if e = renameServiceTx(ctx, tx, actor, scope, id, c, in.Name); e != nil {
 				return e
 			}
+			name = in.Name
 		}
 		if add != "" || remove != "" {
 			if c.kind == wire.KindPort {
@@ -510,6 +530,13 @@ func (s *Service) ChangeService(ctx context.Context, actor string, scope workspa
 				return e
 			}
 			if _, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET ports=nullif($2,'') WHERE id=$1`, id, ports); e != nil {
+				return e
+			}
+			newPorts = ports
+		}
+		if name != c.name || newPorts != c.ports {
+			if e = recordService(ctx, tx, actor, scope, "service.changed", publishedName{id, c.scope, c.machine, name, c.kind},
+				audit.Change{Field: "name", Before: c.name, After: name}, audit.Change{Field: "ports", Before: c.ports, After: newPorts}); e != nil {
 				return e
 			}
 		}
@@ -564,6 +591,9 @@ func (s *Service) UnpublishService(ctx context.Context, actor string, scope work
 		if _, e = tx.ExecContext(ctx, `DELETE FROM paperboat.machine_port_names WHERE id=$1`, id); e != nil {
 			return e
 		}
+		if e = recordService(ctx, tx, actor, scope, "service.unpublished", publishedName{id, c.scope, c.machine, c.name, c.kind}); e != nil {
+			return e
+		}
 		if e = publishPortNames(ctx, tx, actor, scope, c.scope, c.machine); e != nil {
 			return e
 		}
@@ -613,6 +643,9 @@ func (s *Service) WakeService(ctx context.Context, actor string, scope workspace
 		if _, e = tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'lan_requests')`, c.machine); e != nil {
 			return e
 		}
+		if e = recordService(ctx, tx, actor, scope, "service.device_woken", publishedName{id, c.scope, c.machine, c.name, c.kind}); e != nil {
+			return e
+		}
 		return tx.Commit()
 	})
 }
@@ -647,9 +680,20 @@ func (s *Service) SetFrontDesk(ctx context.Context, actor, machine string, desk 
 		if !allowed {
 			return ErrDenied
 		}
+		before := wire.DefaultFrontDesk
+		e = tx.QueryRowContext(ctx, `SELECT port,scheme FROM paperboat.machine_front_desks WHERE machine_id=$1`, machine).Scan(&before.Port, &before.Scheme)
+		if e != nil && !machineServiceRowMissing(e) {
+			return e
+		}
 		if _, e = tx.ExecContext(ctx, `INSERT INTO paperboat.machine_front_desks(machine_id,port,scheme,updated_by) VALUES ($1,$2,$3,$4)
  ON CONFLICT (machine_id) DO UPDATE SET port=EXCLUDED.port,scheme=EXCLUDED.scheme,updated_by=EXCLUDED.updated_by,updated_at=now()`, machine, desk.Port, desk.Scheme, actor); e != nil {
 			return e
+		}
+		if before != desk {
+			if e = recordMachine(ctx, tx, actor, "machine.front_desk_changed", machine,
+				audit.Change{Field: "port", Before: before.Port, After: desk.Port}, audit.Change{Field: "scheme", Before: before.Scheme, After: desk.Scheme}); e != nil {
+				return e
+			}
 		}
 		if e = publishPortNames(ctx, tx, actor, workspace.Scope{}, wire.ScopeMachine, machine); e != nil {
 			return e

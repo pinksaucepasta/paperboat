@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
@@ -143,8 +144,8 @@ type SubnetHostPage struct {
 const subnetHostSelect = `SELECT host(h.ip),host(h.address),coalesce(h.ports,''),h.name,coalesce(h.ports_check_requested_at>now()-$2::integer*interval '1 second',false),count(*) OVER ()
  FROM paperboat.machine_subnet_hosts h WHERE h.service_id=$1`
 
-// SubnetHosts lists the hosts of a subnet service that have an address, matching q in the address or name, to whom may
-// reach the service or manages its machine.
+// SubnetHosts lists the devices of a subnet service (subnet_devices), matching q in the address or name, to whom may
+// reach the service or manages its machine: the ones the last complete scan missed stand after the others.
 func (s *Service) SubnetHosts(ctx context.Context, actor string, scope workspace.Scope, id, q string, limit, offset int) (page SubnetHostPage, resultErr error) {
 	page.Items = []wire.SubnetHost{}
 	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
@@ -158,15 +159,21 @@ func (s *Service) SubnetHosts(ctx context.Context, actor string, scope workspace
 	if _, e = subnetForUseTx(ctx, tx, actor, scope, id); e != nil {
 		return page, e
 	}
-	rows, e := tx.QueryContext(ctx, subnetHostSelect+` AND ($3='' OR strpos(lower(host(h.ip)||' '||host(h.address)||' '||h.name),lower($3))>0) ORDER BY h.ip LIMIT $4 OFFSET $5`,
-		id, seconds(subnetProbeWait), strings.TrimSpace(q), limit, offset)
+	admin, e := workspaceAdmin(ctx, tx, actor, scope)
+	if e != nil {
+		return page, e
+	}
+	rows, e := tx.QueryContext(ctx, `SELECT host(d.ip),host(d.address),d.ports,d.name,coalesce(d.checked_at>now()-$2::integer*interval '1 second',false),
+ CASE WHEN NOT d.seen THEN d.last_seen END,d.service_id,count(*) OVER () FROM paperboat.subnet_devices($1,$6,$7,$8,$9) d
+ WHERE $3='' OR strpos(lower(host(d.ip)||' '||host(d.address)||' '||d.name),lower($3))>0 ORDER BY d.seen DESC,d.ip,d.service_id LIMIT $4 OFFSET $5`,
+		id, seconds(subnetProbeWait), strings.TrimSpace(q), limit, offset, actor, scope.TeamID != "", admin, auth.ScopedToken(ctx))
 	if e != nil {
 		return page, e
 	}
 	defer func() { resultErr = withServiceCleanupFailure(resultErr, rows.Close()) }()
 	for rows.Next() {
 		var h wire.SubnetHost
-		if e = rows.Scan(&h.IP, &h.Address, &h.Ports, &h.Name, &h.PortsChecking, &page.Total); e != nil {
+		if e = rows.Scan(&h.IP, &h.Address, &h.Ports, &h.Name, &h.PortsChecking, &h.LastSeen, &h.ServiceID, &page.Total); e != nil {
 			return page, e
 		}
 		page.Items = append(page.Items, h)
@@ -216,6 +223,11 @@ func (s *Service) AddSubnetHost(ctx context.Context, actor string, scope workspa
 			return hostServiceAtTx(ctx, tx, actor, c.machine, host.String(), &out)
 		} else if e != nil {
 			return e
+		}
+		if added {
+			if e = recordService(ctx, tx, actor, scope, "service.host_added", publishedName{id, c.scope, c.machine, c.name, c.kind}); e != nil {
+				return e
+			}
 		}
 		return tx.Commit()
 	})

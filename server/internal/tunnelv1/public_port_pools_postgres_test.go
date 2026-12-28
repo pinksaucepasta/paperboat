@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,7 +108,7 @@ func (p *portPools) add(tunnel string, port int) error {
 
 func (p *portPools) pools(tunnel string, port int) (pools string) {
 	p.t.Helper()
-	if err := p.database.SQL().QueryRowContext(context.Background(), `SELECT coalesce(string_agg(pool,',' ORDER BY pool),'') FROM paperboat.tunnel_public_ports WHERE tunnel_id=$1 AND port=$2 AND released_at IS NULL`, tunnel, port).Scan(&pools); err != nil {
+	if err := p.database.SQL().QueryRowContext(context.Background(), `SELECT coalesce(string_agg(pool,',' ORDER BY pool COLLATE "C"),'') FROM paperboat.tunnel_public_ports WHERE tunnel_id=$1 AND port=$2 AND released_at IS NULL`, tunnel, port).Scan(&pools); err != nil {
 		p.t.Fatal(err)
 	}
 	return pools
@@ -138,7 +139,7 @@ func TestPublicPortPoolsOnPostgres(t *testing.T) {
 	ok("a's number", p.add(p.ta, port))
 	ok("the same number on Paperboat's edges", p.add(p.tb, port))
 	ok("the same number on a team's own edges", errors.Join(p.edges("team", p.team, "self-hosted-only", p.teamServer), p.add(p.tteam, port)))
-	if a, b, team := p.pools(p.ta, port), p.pools(p.tb, port), p.pools(p.tteam, port); a != "account:"+p.a+":" || b != p.r1 || team != "team:"+p.team+":"+p.own {
+	if a, b, team := p.pools(p.ta, port), p.pools(p.tb, port), p.pools(p.tteam, port); a != "account:"+p.a+":" || b != p.r1 || team != "node:"+p.teamServer+",team:"+p.team+":"+p.own {
 		t.Fatalf("pools: a %q, b %q, team %q", a, b, team)
 	}
 
@@ -421,7 +422,7 @@ func TestTunnelMovesRegionWithAllItsPortsOnPostgres(t *testing.T) {
 	if err := p.add(p.ta, 28602); err != nil {
 		t.Fatal(err)
 	}
-	want := "account:" + p.a + ":" + second + ",team:" + p.team + ":" + second
+	want := "account:" + p.a + ":" + second + ",node:" + server
 	if one, two := p.pools(p.ta, 28601), p.pools(p.ta, 28602); one != want || two != want {
 		t.Fatalf("pools after the move: %q and %q, want %q", one, two, want)
 	}
@@ -440,7 +441,7 @@ func TestLeavingAndRejoiningATeamKeepsPortsClaimedOnPostgres(t *testing.T) {
 		t.Helper()
 		p.must(`UPDATE paperboat.team_members SET active=$3 WHERE team_id=$1 AND account_id=$2`, p.team, p.a, active)
 	}
-	want := "account:" + p.a + ":" + p.own + ",team:" + p.team + ":" + p.own
+	want := "account:" + p.a + ":" + p.own + ",node:" + p.teamServer
 	claimed := func(ports ...int) {
 		t.Helper()
 		for _, port := range ports {
@@ -476,5 +477,8 @@ func TestLeavingAndRejoiningATeamKeepsPortsClaimedOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	member(true)
+	nodes := []string{"node:" + p.teamServer, "node:" + server}
+	slices.Sort(nodes)
+	want = "account:" + p.a + ":" + p.own + "," + strings.Join(nodes, ",")
 	claimed(28611, 28612, 28613)
 }

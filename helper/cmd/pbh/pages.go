@@ -61,6 +61,9 @@ func pageSettings(file *settings.File) (map[string][]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		if value == "" && s.setting == installation.DocsURL {
+			value = defaultDocsURL
+		}
 		if value == "" {
 			continue
 		}

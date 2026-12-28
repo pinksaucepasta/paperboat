@@ -328,7 +328,7 @@ func writeRecipeError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, workspace.ErrInvalid), expectedHTTPErrorOnly(err, workspace.ErrForbidden):
 		writeWorkspaceError(w, r, err)
 	default:
-		writeError(w, r, http.StatusInternalServerError, "internal_error", "Recipes are temporarily unavailable. Please retry.", err)
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Recipes are unavailable right now. Try again in a moment.", err)
 	}
 }
 

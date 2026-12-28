@@ -113,7 +113,7 @@ func (g *gateway) currentProxy() (*splitdns.Proxy, error) {
 		// HTTPListenAddr is the address http://… pages are opened at (g.Addr); the proxy maps it, and each machine's
 		// address, to the bare domain's and the machine's page, as on a laptop.
 		p, err := splitdns.NewProxy(splitdns.ProxyConfig{Domain: domain, Domains: g.core.inventory.domains, Routes: routes, DialContext: g.dial, HTTPListenAddr: g.Addr().String(),
-			IssueCertificate: g.issueCertificate, AwaitRoute: g.awaitRoute})
+			IssueCertificate: g.issueCertificate, AwaitRoute: g.awaitRoute, Listing: g.core.inventory.listing, Phone: true})
 		if err != nil {
 			return nil, err
 		}
@@ -135,6 +135,12 @@ func (g *gateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		splitdns.WriteError(w, http.StatusServiceUnavailable, "Paperboat is loading", "Paperboat is still loading your machines. Try again in a moment.", true)
 		return
+	}
+	// http://<a device's address>/ is its name's site or page, as http://<a machine's address>/ is the machine's.
+	if addr, err := netip.ParseAddr(r.Host); err == nil && r.TLS == nil {
+		if host, ok := g.core.inventory.lanAt(addr); ok && host.web && host.name != "" {
+			r.Host = host.name
+		}
 	}
 	p.ServeHTTP(w, r)
 }

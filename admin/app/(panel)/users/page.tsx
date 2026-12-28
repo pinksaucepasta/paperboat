@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { InvitePerson } from "@/components/customers/accounts"
 import { Button } from "@/components/button"
-import { ProhibitIcon } from "@phosphor-icons/react"
+import { PlusIcon, ProhibitIcon } from "@phosphor-icons/react"
 import { BanDialog, UnbanDialog } from "@/components/customers/ban"
 import { CursorTable } from "@/components/cursor-table"
 import { Name } from "@/components/data-table"
@@ -27,6 +27,8 @@ const banAction = (a: Schemas["OperatorAccount"]): RowAction[] => {
     revision: a.version,
   } as const
   if (a.status === "deleted") return []
+  // Whoever can open this panel is shut out of it before a ban; the user's page says so.
+  if (a.operator) return []
   return a.status === "suspended"
     ? [{ key: "unban", label: "Lift ban", dialog: (c) => <UnbanDialog {...c} customer={customer} /> }]
     : [
@@ -48,7 +50,11 @@ export default function UsersPage() {
   const [typed, setQ, q] = useUrlSearch("q")
   const [plan, setPlan] = useUrlParam("plan")
   const [state, setState] = useUrlParam("state")
-  const list = useCursorList<Data<"/v1/admin/accounts">>("/v1/admin/accounts", { q, plan, state })
+  const list = useCursorList<Data<"/v1/admin/accounts">>(
+    "/v1/admin/accounts",
+    { q, plan, state },
+    { refetchMs: 60_000 },
+  )
   const filtered = Boolean(q || plan || state)
   return (
     <Page title="Users">
@@ -85,6 +91,7 @@ export default function UsersPage() {
         >
           {own && admin && (
             <Button size="lg" onClick={() => setInviting(true)}>
+              <PlusIcon data-icon="inline-start" />
               Invite person
             </Button>
           )}
@@ -107,12 +114,12 @@ export default function UsersPage() {
                 />
               ),
             },
-            { header: "Email", className: "hidden w-64 md:table-cell", cell: (a) => a.primary_email },
+            { header: "Email", className: "hidden w-56 md:table-cell xl:w-[24%]", cell: (a) => a.primary_email },
             ...(sells
               ? [
                   {
                     header: "Plan",
-                    className: "hidden w-36 sm:table-cell",
+                    className: "hidden w-32 sm:table-cell xl:w-[13%]",
                     cell: (a: Schemas["OperatorAccount"]) =>
                       paymentFailed(a.billing_state) ? (
                         <span className="text-destructive">Payment failed</span>
@@ -122,11 +129,15 @@ export default function UsersPage() {
                   },
                 ]
               : []),
-            { header: "Machines", className: "hidden w-28 md:table-cell", cell: (a) => a.machines },
-            { header: "Last seen", className: "w-36", cell: (a) => <Time iso={a.last_seen_at} relative /> },
+            { header: "Machines", className: "hidden w-24 md:table-cell xl:w-[9%]", cell: (a) => a.machines },
+            {
+              header: "Last seen",
+              className: "w-32 xl:w-[13%]",
+              cell: (a) => <Time iso={a.last_seen_at} relative />,
+            },
             {
               header: "Joined",
-              className: "hidden w-36 lg:table-cell",
+              className: "hidden w-32 lg:table-cell xl:w-[13%]",
               cell: (a) => <Time iso={a.created_at} relative />,
             },
           ]}

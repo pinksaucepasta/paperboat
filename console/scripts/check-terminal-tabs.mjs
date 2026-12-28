@@ -110,22 +110,23 @@ async function run(name, options) {
     await arrow.click()
     await machines.first().waitFor()
     const rows = await machines.evaluateAll((list) =>
-      list.map((row) => [row.textContent.match(/^[a-z-]+/)[0], row.ariaDisabled === "true"]),
+      list.map((row) => [row.querySelector("span[title]").title, row.ariaDisabled === "true"]),
     )
     await shot("machines")
     return (
-      JSON.stringify(rows) === '[["homelab",false],["macbook",false],["build-runner",false],["old-thinkpad",true]]' ||
+      JSON.stringify(rows) ===
+        '[["homelab",false],["macbook",false],["container-20261226t005315z",false],["old-thinkpad",true]]' ||
       JSON.stringify(rows)
     )
   })
   await step("choosing a machine opens a terminal on it in a new tab", async () => {
-    await machines.filter({ hasText: "build-runner" }).click()
+    await machines.filter({ hasText: "container-20261226t005315z" }).click()
     await page.waitForURL(/\/terminals\/term_new/)
-    await page.locator("header").getByText("build-runner").first().waitFor({ state: "attached" })
-    return (await tabs.count()) === 3 && starts.at(-1).machine === "m3"
+    await page.locator("header").getByText("container-20261226t005315z").first().waitFor({ state: "attached" })
+    return (await tabs.count()) === 3 && starts.at(-1).machine === "machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272"
   })
   await step("tabs on several machines say which one", async () =>
-    (await selected.innerText()).includes("build-runner"),
+    (await selected.innerText()).includes("container-20261226t005315z"),
   )
   await step("the shown tab is whole, with its close button", async () => {
     const strip = await page.getByRole("tablist").boundingBox()
@@ -217,7 +218,7 @@ async function run(name, options) {
     await page.getByText("Couldn’t start a shell on homelab").waitFor()
     await shot("refused")
     refuse = false
-    await page.getByRole("button", { name: "Try again" }).click()
+    await page.getByRole("button", { name: "Retry" }).click()
     await page.waitForURL(/\/terminals\/term_new/)
     return starts.at(-1).key !== starts.at(-2).key
   })

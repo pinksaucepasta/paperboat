@@ -3,14 +3,15 @@
 package supportreport
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/clientreport"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/redact"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/getsentry/sentry-go"
 	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 )
 
@@ -101,6 +103,7 @@ type Service struct {
 	failures         reporting.MinuteCounter // under mu
 	// rejections is its own budget, so frequent refusals never crowd out failure records.
 	rejections            reporting.MinuteCounter // under mu
+	clients               reporting.MinuteCounter // under mu; CaptureClient
 	signals               *signalState
 	logger                *slog.Logger
 	cleanupFailures       atomic.Uint64
@@ -198,7 +201,7 @@ func New(store Store, cfg Config) (*Service, error) {
 	}
 	release := cfg.Release
 	if release == "" {
-		release = "development"
+		release = cmp.Or(buildinfo.Version, "development")
 	}
 	if !tokenPattern.MatchString(release) {
 		return nil, ErrInvalid
@@ -516,6 +519,12 @@ func (s *Service) enqueue(ctx context.Context, fault Fault, stack *sentry.Stackt
 	s.mu.Unlock()
 	record := recordFromFault(fault, NewReference(), owner, request, s.release, now)
 	record.SourceFile, record.SourceFunction, record.SourceLine = sourceLocation(stack)
+	s.queueRecord(ctx, record, fault, stack, unexpected)
+	return fault
+}
+
+// queueRecord hands an admitted record to Run, which stores it and sends an unexpected one to the tracker.
+func (s *Service) queueRecord(ctx context.Context, record Record, fault Fault, stack *sentry.Stacktrace, unexpected bool) {
 	if s.client != nil && unexpected {
 		record.Reporting = "unconfirmed"
 		record.EventID = strings.ReplaceAll(uuid.NewString(), "-", "")
@@ -529,7 +538,7 @@ func (s *Service) enqueue(ctx context.Context, fault Fault, stack *sentry.Stackt
 	if !s.beginAdmission() {
 		s.dropped.Add(1)
 		s.sdkSubmissionsDropped.Add(1)
-		return fault
+		return
 	}
 	s.pending.Add(1)
 	select {
@@ -540,7 +549,6 @@ func (s *Service) enqueue(ctx context.Context, fault Fault, stack *sentry.Stackt
 		s.sdkSubmissionsDropped.Add(1)
 	}
 	s.endAdmission()
-	return fault
 }
 
 func recordFromFault(fault Fault, id, owner, request, release string, at time.Time) Record {
@@ -721,7 +729,7 @@ func (s *Service) process(ctx context.Context, value item) {
 		s.sdkSubmissionsDropped.Add(1)
 		return
 	}
-	e.EventID, e.Timestamp, e.Release = sentry.EventID(value.record.EventID), value.record.At, s.release
+	e.EventID, e.Timestamp, e.Release = sentry.EventID(value.record.EventID), value.record.At, value.record.Release
 	if value.trace != nil {
 		if e.Contexts == nil {
 			e.Contexts = make(map[string]sentry.Context)
@@ -851,11 +859,14 @@ func cleanStack(stack *sentry.Stacktrace) *sentry.Stacktrace {
 		if line < 1 || line > 1_000_000 {
 			line = 0
 		}
-		out.Frames = append(out.Frames, sentry.Frame{Function: reporting.SafeSourceFunction(f.Function), Module: reporting.SafeSourceFunction(f.Module), Filename: safeSourceFile(frameFilename(f)), Lineno: line, InApp: f.InApp})
+		out.Frames = append(out.Frames, sentry.Frame{Function: reporting.SafeSourceFunction(f.Function), Module: reporting.SafeSourceFunction(f.Module), Filename: frameFilename(f), Lineno: line, InApp: f.InApp})
 	}
 	return out
 }
 func sanitize(e *sentry.Event) *sentry.Event {
+	if clientreport.ValidComponent(e.Tags["component"]) {
+		return clientEvent(e)
+	}
 	// Rebuild instead of trying to blacklist an evolving SDK event schema.
 	if !ValidReference(e.Tags["support_reference"]) || e.Tags["component"] != "paperboat-server" || !validOperation(e.Tags["operation"]) || !knownFaultCode(e.Tags["code"]) || !knownStage(e.Tags["stage"]) || !knownCause(e.Tags["cause"]) || safeErrorTypeValue(e.Tags["error_type"]) == "" || !validFaultOutcome(e.Tags["outcome"]) || !validFaultSeverity(e.Tags["severity"]) {
 		return nil
@@ -863,7 +874,7 @@ func sanitize(e *sentry.Event) *sentry.Event {
 	if ref := e.Tags["correlation_id"]; ref != "" && serverdiagnostics.NormalizeRequestID(ref) == "" {
 		return nil
 	}
-	if file := e.Tags["source_file"]; file != "" && safeSourceFile(file) != file {
+	if file := e.Tags["source_file"]; file != "" && !reporting.ValidSourceFile(file) {
 		return nil
 	}
 	if function := e.Tags["source_function"]; function != "" && reporting.SafeSourceFunction(function) != function {
@@ -990,7 +1001,7 @@ func sourceLocation(stack *sentry.Stacktrace) (string, string, int) {
 		if sourceWrapper(function) {
 			continue
 		}
-		return safeSourceFile(frameFilename(f)), reporting.SafeSourceFunction(f.Function), safeSourceLine(f.Lineno)
+		return frameFilename(f), reporting.SafeSourceFunction(f.Function), safeSourceLine(f.Lineno)
 	}
 	return "", "", 0
 }
@@ -1013,14 +1024,10 @@ func safeSourceLine(line int) int {
 }
 
 func frameFilename(frame sentry.Frame) string {
-	path := frame.Filename
-	if path == "" {
-		path = frame.AbsPath
+	if frame.AbsPath != "" && (frame.Filename == "" || !strings.ContainsAny(frame.Filename, `/\`) && strings.ContainsAny(frame.AbsPath, `/\`)) {
+		return reporting.SafeSourceFile(frame.AbsPath)
 	}
-	if path == "" {
-		return ""
-	}
-	return filepath.Base(path)
+	return reporting.SafeSourceFile(frame.Filename)
 }
 
 func (s *Service) close(ctx context.Context) {

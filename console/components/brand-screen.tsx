@@ -46,7 +46,10 @@ export const brandSecondary = "bg-white/15 text-white hover:bg-white/25"
 export function Heading({ title, text }: { title: string; text: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <h1 className="font-heading text-[clamp(1.75rem,4vw,2.5rem)] leading-[1.1] font-semibold tracking-[-0.03em] text-balance">
+      <h1
+        title={title}
+        className="truncate font-heading text-[clamp(1.75rem,4vw,2.5rem)] leading-[1.1] font-semibold tracking-[-0.03em]"
+      >
         {title}
       </h1>
       <p className="text-base text-white/75">{text}</p>
@@ -67,7 +70,9 @@ export function Outcome({
   return (
     <div className="flex w-full flex-col items-center gap-3 text-center">
       {icon}
-      <h1 className="font-heading text-2xl font-semibold tracking-[-0.02em]">{title}</h1>
+      <h1 title={title} className="w-full truncate font-heading text-2xl font-semibold tracking-[-0.02em]">
+        {title}
+      </h1>
       {/* Full width, so an error's long reference is cut inside it instead of widening the page. */}
       <p className="w-full text-base text-white/75 [&>span]:justify-center [&>span]:text-white/75">{children}</p>
     </div>

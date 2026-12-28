@@ -15,7 +15,6 @@ void main() {
     expect(machineNamed('Pixel 9'), findsOneWidget);
     // Every phone has the same one, so it says nothing in a list.
     expect(machineNamed('100.127.0.1'), findsNothing);
-    expect(find.byTooltip('Open terminal on Pixel 9'), findsNothing);
     expect(find.text('Paperboat is starting'), findsNothing);
 
     await tester.ensureVisible(find.byTooltip('Actions for Pixel 9'));
@@ -25,12 +24,31 @@ void main() {
     for (final item in ['Open terminal', 'Open in browser', 'Send files']) {
       expect(find.text(item), findsNothing);
     }
+    expect(find.text('Rename'), findsNothing); // it is in the details
+    await tester.tap(find.text('Details'));
+    await settle(tester);
+    // Its icon is chosen as a computer's is.
+    await tester.tap(find.text('Change icon'));
+    await settle(tester);
+    expect(find.text('Automatic (Phone)'), findsOneWidget);
+    await tester.tap(find.text('Laptop'));
+    await settle(tester);
+    expect(core.calls, contains('machine.setDeviceType machine_own laptop'));
     await tester.tap(find.text('Rename'));
     await settle(tester);
     await tester.enterText(find.byType(TextField).last, 'Kitchen phone');
     await tester.tap(find.widgetWithText(TextButton, 'Save'));
     await settle(tester);
     expect(core.calls, contains('device.rename Kitchen phone'));
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('Kitchen phone'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tapAt(const Offset(5, 5));
+    await settle(tester);
     expect(machineNamed('Kitchen phone'), findsOneWidget);
 
     await tester.tap(machineNamed('Kitchen phone'));
@@ -71,9 +89,12 @@ void main() {
     await tester.tap(menu);
     await settle(tester);
     expect(find.text('Send files'), findsOneWidget);
-    for (final item in ['Open terminal', 'Open in browser', 'Change icon']) {
+    for (final item in ['Open terminal', 'Open in browser', 'Rename']) {
       expect(find.text(item), findsNothing);
     }
+    await tester.tap(find.text('Details'));
+    await settle(tester);
+    expect(find.text('Change icon'), findsOneWidget);
     await tester.tap(find.text('Rename'));
     await settle(tester);
     await tester.enterText(find.byType(TextField).last, 'Spare Phone');
@@ -83,9 +104,6 @@ void main() {
       core.calls,
       contains('machine.rename machine_p2 Spare Phone (phone)'),
     );
-
-    await tester.tap(machineNamed("Ada's Pixel 6"));
-    await settle(tester);
     expect(find.text('Android 15'), findsOneWidget);
     expect(copyRow('machine_p2'), findsOneWidget);
   });

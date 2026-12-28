@@ -15,7 +15,7 @@ instead and you sign in once in the browser: that works for agents that do not r
 tools to run commands or read files. --read-only, --toolsets, --tools and --tool-search limit what the agent gets
 (see pb mcp --help).
 
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 ```
 pb mcp install <agent...> [flags]
@@ -43,15 +43,6 @@ pb mcp install <agent...> [flags]
       --tool-search        list only a search tool; the agent looks the others up
       --tools strings      serve only these tools: names or patterns (comma-separated, e.g. exec,tunnel_*)
       --toolsets strings   serve only these areas (comma-separated, e.g. machines,exec,files,tunnels)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

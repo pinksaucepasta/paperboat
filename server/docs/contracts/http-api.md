@@ -206,8 +206,7 @@ assignment, approval, and runtime API bodies remain JSON.
 - `GET /v1/config-sync/status` requires an authenticated account (Personal workspace unless
   another is selected) and returns the authoritative policy plus bounded environment, assignment, consent, helper,
   repository, revision, conflict, and recovery state. Stale helper observations are `offline`;
-  unassigned environments are `disabled`. Policy reports the server rollout mode
-  (`disabled`, `read_only`, or `leased_writes`) for every machine.
+  unassigned environments are `disabled`.
 - `PUT /v1/machines/{machine_id}/config-assignment` accepts independent
   `pull_repository_id` and `push_repository_id` targets plus explicit `automatic_updates`,
   `path_rules` and `repository_bindings` as defined in [config-sync.md](config-sync.md).
@@ -278,7 +277,7 @@ assignment, approval, and runtime API bodies remain JSON.
   status and reported by stable code in the accepted response's `auxiliary_rejections` list; it
   never makes a live runtime appear offline.
 - `GET /v1/machines/{machine_id}/update-status` returns the latest durable update observation.
-- `GET /v1/machines/{machine_id}/network-latency` lists the fresh (under one hour) connect times the machine measured to the edges and relays it can use; `PUT` (machine manager, `machines:connect`) lets its signed-in daemon report relay times; one signed in with a scoped API token reports for the machine it signed in on and no other. Edge times travel on the runtime attachment (`edge_latency`) and count only for candidates the server issued. Display data only.
+- `GET /v1/machines/{machine_id}/network-latency` lists the fresh (under one hour) connect times the machine measured to the edges and relays it can use; `PUT` (machine manager, `machines:connect`) lets its signed-in daemon report relay times; one signed in with a scoped API token reports for the machine it signed in on and no other. A report with an empty list says that no relay answers the machine; `GET` then carries `relays_silent_since` and no relay times until a report has one. Edge times travel on the runtime attachment (`edge_latency`) and count only for candidates the server issued. Display data only.
 - `GET /v1/machines/update-summary` returns a fleet page for the selected `workspace` (Personal by default) and complete filtered state counts. It accepts `limit` (1–200, default 50), `offset`, literal case-insensitive `q`, and update `state` (including `not_reporting`); `pagination` supplies `total` and nullable `next_offset`. Team selection uses current membership and the same machine management/capability visibility as machine inventory; Personal excludes team-owned and foreign machines. Machines that have
   not reported update state are explicitly counted as `not_reporting`; they are never folded into
   healthy or idle results.
@@ -761,6 +760,12 @@ A workspace's own server is one machine with both roles, each an installation: `
 region is renamed. The command's token is stored as a hash, is for one server and one hour, and
 `GET /v1/selfhost/joins/{joinID}` follows it. pbh uses it at `POST /v1/selfhost/join`, where the right of whoever made it is
 checked again. All but the last need a browser session.
+
+One server can serve several accounts and teams. `POST /v1/selfhost/servers/{serverID}/share-code` makes a code that works once,
+`POST /v1/selfhost/share-codes/inspect` says whether a workspace can use it, and `POST /v1/selfhost/shared-servers` with `code`,
+`region`, `node_id` and `name` gives the workspace that server in `region`, one of its own regions. Name, region, ID,
+`created_at` (when the workspace added it), `tunnels`, `relay` and removing it are each workspace's own, and none learns the
+others'; address, ports, version, updates and whether it is online are the server's.
 
 The nodes for everyone work the same way for operators, under `/v1/admin/selfhost/servers`, `/joins` and `/ports`: reads need
 `operations`, changes `admin`, with `Operator-Target` (the region of a new node, otherwise the server ID). `node_ids` names

@@ -167,16 +167,14 @@ func (s *Service) RecordDiscovery(ctx context.Context, machine string, report wi
 			return e
 		}
 		defer captureServiceRollback(tx, &resultErr)
-		result, e := tx.ExecContext(ctx, `UPDATE paperboat.machine_lan_discoveries SET state=CASE WHEN $3='' THEN 'done' ELSE 'failed' END,error=$3,
- items=CASE WHEN $3='' THEN $2::jsonb ELSE '[]'::jsonb END,finished_at=now() WHERE machine_id=$1 AND state='pending' AND requested_at=$4`,
-			machine, items, report.Error, report.RequestedAt)
-		if e != nil {
-			return e
-		}
-		if n, e := result.RowsAffected(); e != nil {
-			return e
-		} else if n == 0 {
+		var warm bool
+		e = tx.QueryRowContext(ctx, `UPDATE paperboat.machine_lan_discoveries SET state=CASE WHEN $3='' THEN 'done' ELSE 'failed' END,error=$3,
+ items=CASE WHEN $3='' THEN $2::jsonb ELSE '[]'::jsonb END,finished_at=now() WHERE machine_id=$1 AND state='pending' AND requested_at=$4 RETURNING warm`,
+			machine, items, report.Error, report.RequestedAt).Scan(&warm)
+		if machineServiceRowMissing(e) {
 			return ErrNotRequested
+		} else if e != nil {
+			return e
 		}
 		if report.Error == "" {
 			if e = learnScannedMACs(ctx, tx, machine, items); e != nil {
@@ -195,6 +193,11 @@ func (s *Service) RecordDiscovery(ctx context.Context, machine string, report wi
 			}
 			added = added || more
 		}
+		if report.Error == "" && warm {
+			if e = markSeenTx(ctx, tx, machine, items); e != nil {
+				return e
+			}
+		}
 		if added {
 			if e = publishSubnetHostsTx(ctx, tx, machine); e != nil {
 				return e
@@ -202,6 +205,15 @@ func (s *Service) RecordDiscovery(ctx context.Context, machine string, report wi
 		}
 		return tx.Commit()
 	})
+}
+
+// markSeenTx records which subnet hosts a complete (warm) scan found. A subnet the scan found nothing in (one behind a
+// router) is not judged.
+func markSeenTx(ctx context.Context, tx *sql.Tx, machine string, items []byte) error {
+	_, e := tx.ExecContext(ctx, `UPDATE paperboat.machine_subnet_hosts h SET seen=EXISTS(SELECT 1 FROM jsonb_array_elements($2::jsonb) i WHERE (i->>'ip')::inet=h.ip)
+ FROM paperboat.machine_port_names s WHERE s.id=h.service_id AND s.machine_id=$1 AND s.kind='subnet'
+ AND EXISTS(SELECT 1 FROM jsonb_array_elements($2::jsonb) i WHERE (i->>'ip')::inet<<=s.target::inet)`, machine, items)
+	return e
 }
 
 // learnScannedMACs gives the machine's host services that have no MAC the one a scan saw at their address.
@@ -436,6 +448,13 @@ func (s *Service) SetExitNode(ctx context.Context, actor, machine string, offere
 				return e
 			}
 			return tx.Commit()
+		}
+		event := "machine.exit_node_withdrawn"
+		if offered {
+			event = "machine.exit_node_offered"
+		}
+		if e = recordMachine(ctx, tx, actor, event, machine); e != nil {
+			return e
 		}
 		if e = publishPortNames(ctx, tx, actor, workspace.Scope{}, wire.ScopeMachine, machine); e != nil {
 			return e

@@ -13,6 +13,7 @@ import (
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
@@ -21,6 +22,8 @@ import (
 type doctorDependencies struct {
 	// hostd checks the native host supervisor.
 	hostd func() []doctorpkg.Probe
+	// network checks this computer's DNS servers and home relay.
+	network func(*cobra.Command, localapi.Snapshot) []doctorpkg.Probe
 	// sshSources checks the host's managed SSH setup: the machine guard's loopback addresses (macOS), the managed
 	// sshd service (Windows).
 	sshSources func() []doctorpkg.Probe
@@ -47,6 +50,7 @@ type doctorDependencies struct {
 func defaultDoctorDependencies() doctorDependencies {
 	return doctorDependencies{
 		hostd:             doctorHostdProbes,
+		network:           doctorNetworkProbes,
 		sshSources:        doctorSSHSourceProbes,
 		privilegedRepair:  platformDoctorRepair,
 		ownerStopped:      daemoncmd.OwnerStopped,
