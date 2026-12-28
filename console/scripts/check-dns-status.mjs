@@ -344,22 +344,22 @@ try {
       check(`${name}/${s}: before the record exists, the root record says how to add it`, apexNote === ADD, apexNote)
       const labels = { healthy: "Verified", wrong: "Wrong address", missing: "Missing", checking: "Checking" }[s]
       check(`${name}/${s}: the pill says ${labels}`, new RegExp(labels).test(text))
+      const greenDot = await panel.$$eval(".bg-success.rounded-full", (dots) => dots.length)
+      check(
+        `${name}/${s}: the header dot is green only when DNS is healthy`,
+        (health === "healthy") === greenDot > 0,
+        `health=${health}, greenDot=${greenDot}`,
+      )
       if (s === "wrong") {
         check(
-          `${name}/${s}: it names the wrong target and says to remove it`,
-          notes.some(
-            (n) =>
-              n.includes(WRONG_TARGET) &&
-              /not one of your region machines/.test(n) &&
-              /remove it/.test(n) &&
-              !n.includes(VALUE),
-          ),
+          `${name}/${s}: it names the wrong value and tells the user to change the record`,
+          notes.some((n) => n === `DNS returns ${WRONG_TARGET} for this name. Change the record to ${VALUE}.`),
           notes.join(" | "),
         )
       } else if (s === "missing") {
         check(
-          `${name}/${s}: it says names still work, with one fewer address`,
-          notes.length === 1 && /still work/.test(notes[0]) && /one fewer address/.test(notes[0]),
+          `${name}/${s}: it says names under this domain work once it is in DNS`,
+          notes.length === 1 && notes[0] === "Not in DNS yet. Names under this domain work once it is.",
           notes.join(" | "),
         )
       } else {

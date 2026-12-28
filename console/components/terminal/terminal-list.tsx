@@ -465,8 +465,15 @@ function TerminalName({
 }) {
   const open = terminalCanAttach(session)
   const name = terminalLabel(session, details)
+  const ownName = name !== session.name ? session.name : undefined
+  const label = (muted?: boolean) => (
+    <>
+      <span className={cn("truncate-x min-w-0 font-medium trim-cap", muted && "text-muted-foreground")}>{name}</span>
+      {ownName && <span className="shrink-0 font-normal text-muted-foreground trim-cap">{ownName}</span>}
+    </>
+  )
   return (
-    <div className="flex min-w-0 items-center gap-2">
+    <div className="flex h-[1lh] min-w-0 items-center gap-2">
       <WithDot capitals dot={open && <TerminalDot session={session} details={details} now={now} machines={machines} />}>
         {open && !isAway(session) ? (
           // Terminals open in their own tab, like a meeting from a calendar.
@@ -474,13 +481,13 @@ function TerminalName({
             href={hrefOf(session)}
             target="_blank"
             rel="noopener"
-            className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
+            className="flex min-w-0 items-baseline gap-2 after:absolute after:inset-0"
           >
-            {name}
+            {label()}
           </a>
         ) : (
           // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
-          <span className="truncate-x min-w-0 font-medium text-muted-foreground">{name}</span>
+          <span className="flex min-w-0 items-baseline gap-2">{label(true)}</span>
         )}
       </WithDot>
       {/* Someone else's terminal; your own need no label. */}

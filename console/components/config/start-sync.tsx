@@ -15,13 +15,15 @@ import { CommandBlock } from "@/components/command-block"
 import { ConnectDialog } from "@/components/config/repositories"
 import { SyncTerms } from "@/components/config/sync-terms"
 import { LoadError } from "@/components/load-error"
-import { NativeSelect } from "@/components/native-select"
+import { SimpleSelect } from "@/components/select"
 import { SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Skeleton } from "@/components/ui/skeleton"
 
 const directions = ["bidirectional", "pull_only", "push_only"]
+// Select items use a non-empty value for the default ("policy rule" / "As the config files say") choice.
+const defaultChoice = "__default__"
 
 /** The command that applies config sync, run on the machine itself. */
 export function ApplyCommand({ machine, repository }: { machine: string; repository?: string }) {
@@ -112,36 +114,30 @@ export function StartSync({
     <div className="flex w-full flex-col gap-3 text-left">
       <div className={syncing ? undefined : "border-t border-divider"}>
         <SettingRow label="Repository" htmlFor="sync-repository">
-          <NativeSelect
+          <SimpleSelect
             id="sync-repository"
             className="w-48 sm:w-64"
-            value={selected?.id ?? ""}
+            value={selected?.id || defaultChoice}
             disabled={!machine.online}
-            onChange={(event) => setChosen(event.target.value)}
-          >
-            {matched && <option value="">{rule.data.repository} (policy rule)</option>}
-            {items.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.display_name || item.external_ref}
-              </option>
-            ))}
-          </NativeSelect>
+            onValueChange={(value) => setChosen(value === defaultChoice ? "" : value)}
+            options={[
+              ...(matched ? [{ value: defaultChoice, label: `${rule.data.repository} (policy rule)` }] : []),
+              ...items.map((item) => ({ value: item.id, label: item.display_name || item.external_ref })),
+            ]}
+          />
         </SettingRow>
         <SettingRow label="Direction" htmlFor="sync-direction">
-          <NativeSelect
+          <SimpleSelect
             id="sync-direction"
             className="w-48 sm:w-64"
-            value={readOnly ? "pull_only" : direction}
+            value={(readOnly ? "pull_only" : direction) || defaultChoice}
             disabled={!machine.online || readOnly}
-            onChange={(event) => setDirection(event.target.value)}
-          >
-            {(!syncing || !direction) && <option value="">As the config files say</option>}
-            {directions.map((mode) => (
-              <option key={mode} value={mode}>
-                {directionLabels[mode]}
-              </option>
-            ))}
-          </NativeSelect>
+            onValueChange={(value) => setDirection(value === defaultChoice ? "" : value)}
+            options={[
+              ...(!syncing || !direction ? [{ value: defaultChoice, label: "As the config files say" }] : []),
+              ...directions.map((mode) => ({ value: mode, label: directionLabels[mode] })),
+            ]}
+          />
         </SettingRow>
       </div>
       {problem && <p className="text-sm text-muted-foreground">{problem}</p>}
@@ -168,6 +164,10 @@ export function StartSync({
         <SyncTerms
           machineId={machine.id}
           alias={machine.alias}
+          repository={
+            selected ? selected.display_name || selected.external_ref : matched ? rule.data.repository : undefined
+          }
+          currentRepository={environment?.repository_name}
           action={syncing ? "Accept and change" : "Accept and start"}
           pending={syncing ? "Changing…" : "Starting…"}
           accept={(warningRevision) =>

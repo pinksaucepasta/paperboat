@@ -84,3 +84,14 @@ export function tunnelWords(tunnel: Tunnel, over: boolean, named?: boolean) {
     ? `The region ${tunnel.region.name} is down`
     : label
 }
+
+/** Status column text: never empty. Problem first, then end time, then one-word state from stateOf (the dot's source). */
+export function tunnelStatusCell(tunnel: Tunnel, now: number): string {
+  const over = isOver(tunnel, now)
+  const problem = tunnelWords(tunnel, over)
+  if (problem) return problem
+  const ends = endsLabel(tunnel, now)
+  if (ends) return ends
+  const state = stateOf(tunnel, over)
+  return state.healthy ? "Healthy" : state.label
+}

@@ -16215,12 +16215,19 @@ export interface components {
             users: string[];
             machines: string[];
             tunnels: string[];
+            services: string[];
             tags: string[];
             groups: string[];
             /** @description What each of users is called, by email; who has no name is left out. */
             user_names: {
                 [key: string]: string;
             };
+        };
+        PolicyActions: {
+            machine: string[];
+            tunnel: string[];
+            service: string[];
+            env: string[];
         };
         PolicyView: {
             workspace: string;
@@ -16235,6 +16242,7 @@ export interface components {
             /** @enum {string} */
             can_edit: "all" | "own_machines" | "none";
             names: components["schemas"]["PolicyNames"];
+            actions: components["schemas"]["PolicyActions"];
             updated_with_api_token?: string;
         };
         PolicyVersion: {
@@ -16396,18 +16404,7 @@ export interface components {
         };
         ConfigWarning: {
             revision: string;
-            machine_name: string;
-            repository_name: string;
-            canonical_scope: string;
-            mode: string;
-            manifest_scope: string;
-            repository_visibility: string;
-            history_retention: string;
-            conflict_behavior: string;
-            force_behavior: string;
-            disable_action: string;
-            offline_behavior: string;
-            access_consequence: string;
+            text: string;
         };
         ConfigRepositoryCandidate: {
             provider: string;

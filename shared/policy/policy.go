@@ -64,6 +64,30 @@ var ServiceActions = []string{ActionPrivateAccess}
 // ENVActions apply to the env:team target.
 var ENVActions = []string{ActionENVRead, ActionENVWrite}
 
+// PolicyActions lists every action the engine decides for each target kind, in display order.
+type PolicyActions struct {
+	Machine []string `json:"machine"`
+	Tunnel  []string `json:"tunnel"`
+	Service []string `json:"service"`
+	ENV     []string `json:"env"`
+}
+
+// ActionsByTarget returns the actions the engine decides for each target kind in a personal or team workspace.
+func ActionsByTarget(team bool) PolicyActions {
+	machine := slices.Concat(MachineActions, NetworkActions)
+	env := []string{}
+	if team {
+		machine = slices.Concat(MachineActions, RecordingActions, NetworkActions)
+		env = slices.Clone(ENVActions)
+	}
+	return PolicyActions{
+		Machine: machine,
+		Tunnel:  slices.Clone(ResourceActions),
+		Service: slices.Clone(ServiceActions),
+		ENV:     env,
+	}
+}
+
 // DefaultPrivatePorts are the ports private_access covers when a rule names no ports: the server's
 // automatic private access (80, 443 and 1024 and above; shared/machineservices.AutomaticPort). A rule on services
 // covers every port of the service's host or range when it names none.

@@ -163,6 +163,18 @@ test("an agent's details leave out its ids and what the event already says", () 
   expect(detailLines({ action: "tunnel.created", details: { client_id: "x" } })).toEqual([["Client id", "x"]])
 })
 
+test("a tunnel event shows its address in details and not in its sentence", () => {
+  const event = {
+    action: "tunnel.deleted",
+    phrase: "deleted the tunnel",
+    actor: { kind: "user", id: "me" },
+    target: { kind: "tunnel", id: "tun_1", name: "game" },
+    details: { hostname: "game.tunnels.example.test:24567" },
+  } as unknown as ActivityEvent
+  expect(eventSentence(event)).toBe("Deleted the tunnel game")
+  expect(detailLines(event)).toEqual([["Hostname", "game.tunnels.example.test:24567"]])
+})
+
 test("logs refresh only on the first page and pause while paging or reading a row", () => {
   expect(logPoll(undefined)).toBe(15_000)
   expect(logPoll(1)).toBe(15_000)

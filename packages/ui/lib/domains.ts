@@ -90,6 +90,9 @@ export function domainStatus(domain: Domain): { tone: Tone; label: string } {
   const names = domain.records.find((record) => record.purpose === "private_access")?.record_status
   if (names === "wrong_address") return { tone: "bad", label: "DNS record points elsewhere" }
   if (names && names !== "verified") return { tone: "wait", label: waiting }
+  if (domain.dns_health === "wrong_address") return { tone: "bad", label: "DNS record points elsewhere" }
+  if (domain.dns_health === "missing") return { tone: "bad", label: "DNS record missing" }
+  if (domain.dns_health === "checking") return { tone: "wait", label: waiting }
   const { state, failure, expires_at } = domain.certificate
   if (failure && stillValid(expires_at)) return { tone: "bad", label: "Renewal failed" }
   if (state === "failed" || (failure && expires_at)) return { tone: "bad", label: "Certificate failed" }

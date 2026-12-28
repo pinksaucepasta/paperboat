@@ -490,9 +490,17 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		if err := syncEngine(ctx, tx, tunnel); err != nil {
 			return err
 		}
+		hostname, err := tunnelstore.TunnelAddressTx(ctx, tx, tunnel.ID)
+		if err != nil {
+			return err
+		}
+		meta := map[string]any{"access_mode": input.AccessMode, "generation": tunnel.Generation}
+		if hostname != "" {
+			meta["hostname"] = hostname
+		}
 		if err := insertAudit(ctx, queries, input.AuditEventID, input.AccountID, auditActorID(input.ActorID, input.AuditActorID), input.ActorType,
 			"tunnel.created", "create", "changed", tunnel.ID, input.IdempotencyKey, input.RequestID,
-			input.CorrelationID, input.SourceMachineID, now, map[string]any{"access_mode": input.AccessMode, "generation": tunnel.Generation}); err != nil {
+			input.CorrelationID, input.SourceMachineID, now, meta); err != nil {
 			return err
 		}
 		operation, err = advanceOperation(ctx, queries, operation.ID, tunnel.ID, "connecting", 40, now)
@@ -785,6 +793,14 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 	if input.DesiredState != DesiredDeleted && current.DesiredState == DesiredDeleted {
 		return result, ErrTerminalState
 	}
+	// Read the address before releasing domains or deleting routes.
+	var hostname string
+	if input.DesiredState == DesiredDeleted {
+		hostname, err = tunnelstore.TunnelAddressTx(ctx, tx, current.ID)
+		if err != nil {
+			return result, err
+		}
+	}
 	previousState := current.DesiredState
 	// A person who pauses what the plan paused makes the pause their own.
 	changed := current.DesiredState != input.DesiredState || current.PausedByPlan && !input.ByPlan
@@ -842,13 +858,17 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 	eventType := "tunnel." + stateOperationName(input.DesiredState)
 	// An operator's change is recorded by operatoractions, with the reason and note.
 	if input.ActorType != string(audit.ActorAdmin) {
+		meta := map[string]any{
+			"previous_state": previousState,
+			"desired_state":  current.DesiredState,
+			"generation":     current.Generation,
+		}
+		if hostname != "" {
+			meta["hostname"] = hostname
+		}
 		if err := insertAudit(ctx, queries, input.AuditEventID, input.AccountID, auditActorID(input.ActorID, input.AuditActorID), input.ActorType,
 			eventType, stateOperationName(input.DesiredState), outcome, current.ID, input.IdempotencyKey, input.RequestID,
-			input.CorrelationID, input.SourceMachineID, now, map[string]any{
-				"previous_state": previousState,
-				"desired_state":  current.DesiredState,
-				"generation":     current.Generation,
-			}); err != nil {
+			input.CorrelationID, input.SourceMachineID, now, meta); err != nil {
 			return result, err
 		}
 	}
@@ -949,13 +969,21 @@ func (r *SQLRepository) ReconcileExpired(ctx context.Context, input ExpiryRecord
 			if err != nil {
 				return err
 			}
+			hostname, err := tunnelstore.TunnelAddressTx(ctx, tx, updated.ID)
+			if err != nil {
+				return err
+			}
+			meta := map[string]any{
+				"expires_at":    tunnel.ExpiresAt.Time.UTC().Format(time.RFC3339Nano),
+				"desired_state": updated.DesiredState,
+				"generation":    updated.Generation,
+			}
+			if hostname != "" {
+				meta["hostname"] = hostname
+			}
 			if err := insertAudit(ctx, tx.Queries(), auditID, updated.AccountID, input.ActorID, input.ActorType,
 				"tunnel.expired", "expire", expiryOutcome(tunnel, updated), updated.ID, operationKey, input.RequestID,
-				input.CorrelationID, "", now, map[string]any{
-					"expires_at":    tunnel.ExpiresAt.Time.UTC().Format(time.RFC3339Nano),
-					"desired_state": updated.DesiredState,
-					"generation":    updated.Generation,
-				}); err != nil {
+				input.CorrelationID, "", now, meta); err != nil {
 				return err
 			}
 			result = append(result, MutationRecord{Tunnel: updated, Operation: operation, Changed: expiryOutcome(tunnel, updated) == "changed"})

@@ -305,6 +305,21 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_tunnel_"+suffix, "tunnel-"+su
 	}); !errors.Is(err, ErrTunnelLeaseTerminal) {
 		t.Fatalf("owner-lost renewal: %v", err)
 	}
+	for _, tc := range []struct {
+		tunnel, event, want string
+	}{
+		{created.Lease.ID, "tunnel.stopped", strings.TrimPrefix(createInput.Endpoint, "https://")},
+		{expired.Lease.ID, "tunnel.expired", "expire-" + suffix + ".tunnel.example.test"},
+		{ownerLost.Lease.ID, "tunnel.owner_lost", "owner-" + suffix + ".tunnel.example.test"},
+	} {
+		var got string
+		if err := database.SQL().QueryRowContext(ctx, `SELECT coalesce(metadata->>'hostname','') FROM paperboat.audit_events WHERE resource_id=$1 AND event_type=$2`, tc.tunnel, tc.event).Scan(&got); err != nil {
+			t.Fatalf("%s %s: %v", tc.tunnel, tc.event, err)
+		}
+		if got != tc.want {
+			t.Fatalf("%s %s hostname = %q, want %q", tc.tunnel, tc.event, got, tc.want)
+		}
+	}
 
 }
 

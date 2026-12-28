@@ -564,7 +564,7 @@ try {
         )
         check(
           `${tag}: the status is a dot beside the name`,
-          (await page.locator("h1 ~ span[aria-label]").count()) === 1,
+          (await page.locator("h1 ~ span span[aria-label]").count()) === 1,
           "",
         )
         check(`${tag}: tags show once`, (await page.locator('a[href*="tag%3Aprod"]').count()) === 1, "")

@@ -264,7 +264,7 @@ try {
   )
   log(!/[←-↓▸›]/.test(await panel.innerText()), "with icons between the steps, never text arrows")
   await closePanel()
-  log(await seen(row("homelab").getByText("Exit node", { exact: true }).last()), "it is a row of the one table")
+  log(await seen(row("homelab").getByRole("img", { name: "Exit node" })), "it is a row of the one table")
   await button(page, "Filter").click()
   await page.getByRole("menuitemradio", { name: "Exit node" }).click()
   log((await gone(row("nas"))) && (await row("homelab").count()) === 1, "Type narrows the table to exit nodes")

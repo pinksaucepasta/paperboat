@@ -585,6 +585,10 @@ func (s *Store) StopTunnelLeaseV1(ctx context.Context, input StopTunnelLeaseV1In
 		if !current.LeaseDeadline.After(now) {
 			reason = "expired"
 		}
+		hostname, err := TunnelAddressTx(ctx, tx, input.TunnelID)
+		if err != nil {
+			return err
+		}
 		stopped, ended, err := endLeaseTx(ctx, tx, input.TunnelID, reason, now)
 		if err != nil {
 			return err
@@ -596,11 +600,15 @@ func (s *Store) StopTunnelLeaseV1(ctx context.Context, input StopTunnelLeaseV1In
 		if key == "" {
 			key = "tunnel.stop:" + input.TunnelID
 		}
+		meta := map[string]any{"endpoint_released": true}
+		if hostname != "" {
+			meta["hostname"] = hostname
+		}
 		if err := insertTunnelLeaseAudit(ctx, q, tunnelLeaseAuditInput{
 			ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
 			EventType: "tunnel.stopped", ChangeType: "stop", Outcome: "changed", ResourceID: input.TunnelID,
 			IdempotencyKey: key, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
-			SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"endpoint_released": true}, CreatedAt: now,
+			SourceMachineID: input.SourceMachineID, Metadata: meta, CreatedAt: now,
 		}); err != nil {
 			return err
 		}
@@ -671,6 +679,10 @@ func endReconciledLeasesTx(ctx context.Context, tx *db.Tx, input ReconcileTunnel
 	event, code := "tunnel."+reason, "tunnel_"+reason
 	records := make([]TunnelLeaseRecord, 0, len(ids))
 	for _, id := range ids {
+		hostname, err := TunnelAddressTx(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
 		lease, ended, err := endLeaseTx(ctx, tx, id, reason, now)
 		if err != nil {
 			return nil, err
@@ -680,6 +692,9 @@ func endReconciledLeasesTx(ctx context.Context, tx *db.Tx, input ReconcileTunnel
 		}
 		records = append(records, tunnelLeaseRecordFromRow(lease))
 		metadata := map[string]any{"endpoint_released": true}
+		if hostname != "" {
+			metadata["hostname"] = hostname
+		}
 		if reason == "owner_lost" {
 			metadata["owner_grace_seconds"] = int(input.OwnerGrace / time.Second)
 		}

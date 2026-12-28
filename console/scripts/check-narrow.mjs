@@ -251,7 +251,6 @@ const service = (id, name, over) => ({
   ports_checking: false,
   can_manage: true,
   reachable_by_you: true,
-  shadowed: false,
   created_by: { id: "acc_0", display_name: "Ana Kovač" },
   created_at: "2026-01-01T00:00:00Z",
   ...over,

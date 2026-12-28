@@ -18060,6 +18060,12 @@
               "type": "string"
             }
           },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -18084,9 +18090,46 @@
           "users",
           "machines",
           "tunnels",
+          "services",
           "tags",
           "groups",
           "user_names"
+        ]
+      },
+      "PolicyActions": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "machine": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tunnel": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "service": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "env": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "machine",
+          "tunnel",
+          "service",
+          "env"
         ]
       },
       "PolicyView": {
@@ -18129,6 +18172,9 @@
           "names": {
             "$ref": "#/components/schemas/PolicyNames"
           },
+          "actions": {
+            "$ref": "#/components/schemas/PolicyActions"
+          },
           "updated_with_api_token": {
             "type": "string"
           }
@@ -18141,7 +18187,8 @@
           "updated_at",
           "message",
           "can_edit",
-          "names"
+          "names",
+          "actions"
         ]
       },
       "PolicyVersion": {
@@ -18749,57 +18796,13 @@
           "revision": {
             "type": "string"
           },
-          "machine_name": {
-            "type": "string"
-          },
-          "repository_name": {
-            "type": "string"
-          },
-          "canonical_scope": {
-            "type": "string"
-          },
-          "mode": {
-            "type": "string"
-          },
-          "manifest_scope": {
-            "type": "string"
-          },
-          "repository_visibility": {
-            "type": "string"
-          },
-          "history_retention": {
-            "type": "string"
-          },
-          "conflict_behavior": {
-            "type": "string"
-          },
-          "force_behavior": {
-            "type": "string"
-          },
-          "disable_action": {
-            "type": "string"
-          },
-          "offline_behavior": {
-            "type": "string"
-          },
-          "access_consequence": {
+          "text": {
             "type": "string"
           }
         },
         "required": [
           "revision",
-          "machine_name",
-          "repository_name",
-          "canonical_scope",
-          "mode",
-          "manifest_scope",
-          "repository_visibility",
-          "history_retention",
-          "conflict_behavior",
-          "force_behavior",
-          "disable_action",
-          "offline_behavior",
-          "access_consequence"
+          "text"
         ]
       },
       "ConfigRepositoryCandidate": {

@@ -238,7 +238,6 @@ const sharedFile = temporary("file", "paper-crane-12", {
 const endedTemporaries = Array.from({ length: 6 }, (_, i) => {
   const at = ago((i + 1) * 9 * hour)
   return temporary(`e${i}`, `ended-reef-${i}`, {
-    stable_endpoint: "",
     expires_at: at,
     lease: { state: "stopped", endpoint_state: "ended", deadline: at, last_renewed_at: at },
   })
@@ -1003,6 +1002,26 @@ const policyView = (workspace, policy = defaultPolicy) =>
       groups: ["group:platform"],
       tags: ["tag:prod"],
       machines: machines.map((row) => row.alias),
+      tunnels: ["grafana"],
+      services: ["homelab/nas"],
+    },
+    actions: {
+      machine: [
+        "terminal",
+        "exec",
+        "managed_ssh",
+        "files",
+        "tunnel_manage",
+        "private_access",
+        "inspect",
+        "replay",
+        ...(workspace !== "personal" ? ["record", "recording_view"] : []),
+        "publish_service",
+        "exit_node",
+      ],
+      tunnel: ["inspect", "replay"],
+      service: ["private_access"],
+      env: workspace !== "personal" ? ["env_read", "env_write"] : [],
     },
   })
 
@@ -1548,15 +1567,7 @@ function answer(path, url, scenario, wrote, workspace = "personal") {
     return {
       ...answerFor(path),
       revision: "warning_1",
-      repository_visibility:
-        "Selected configuration content and history are ordinary plaintext in the connected Git repository. Repository visibility and storage access are controlled by its owner; custom repositories are not guaranteed private.",
-      history_retention:
-        "Git history can retain earlier and removed versions after files are changed, un-managed, or deleted.",
-      access_consequence:
-        "Anyone who gains repository, provider-account, Git server, or underlying filesystem/mount access may read selected configuration content and retained history.",
-      offline_behavior:
-        "Offline changes remain local; synchronization requires fresh server authorization after reconnecting.",
-      disable_action: "Remove consent or unassign the repository to stop synchronization immediately.",
+      text: "Anyone who can open this repository can read the synced files, old versions included.",
     }
   if ((m = path.match(/^machines\/([^/]+)\/config-rule$/)))
     return m[1] === longMachine

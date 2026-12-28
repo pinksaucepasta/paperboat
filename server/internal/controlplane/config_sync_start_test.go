@@ -77,7 +77,8 @@ func TestStartSyncSavesTheMachinesPlanForItsOwner(t *testing.T) {
 	if len(asked) != 0 {
 		t.Fatalf("the machine was asked: %+v", asked)
 	}
-	if facts, err := service.Warning(ctx, owner, machine); err != nil || facts.Revision != "warning-1" || facts.RepositoryVisibility == "" {
+	wantWarning := "Anyone who can open this repository can read the synced files, old versions included."
+	if facts, err := service.Warning(ctx, owner, machine); err != nil || facts.Revision != "warning-1" || facts.Text != wantWarning {
 		t.Fatalf("warning before the first start = %+v, %v", facts, err)
 	}
 

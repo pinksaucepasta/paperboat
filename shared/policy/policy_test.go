@@ -589,3 +589,27 @@ func TestRecordingShares(t *testing.T) {
 		}
 	}
 }
+
+func TestActionsByTargetMatchesAllActions(t *testing.T) {
+	team := ActionsByTarget(true)
+	seen := slices.Concat(team.Machine, team.Tunnel, team.Service, team.ENV)
+	want := []string{
+		ActionTerminal, ActionExec, ActionManagedSSH, ActionFiles, ActionTunnelManage, ActionPrivateAccess,
+		ActionInspect, ActionReplay, ActionRecord, ActionRecordingView, ActionPublishService, ActionExitNode,
+		ActionENVRead, ActionENVWrite,
+	}
+	for _, action := range want {
+		if !slices.Contains(seen, action) {
+			t.Errorf("ActionsByTarget(true) missing %q", action)
+		}
+	}
+	own := ActionsByTarget(false)
+	for _, action := range []string{ActionRecord, ActionRecordingView, ActionENVRead, ActionENVWrite} {
+		if slices.Contains(own.Machine, action) || slices.Contains(own.ENV, action) {
+			t.Errorf("ActionsByTarget(false) included team-only %q", action)
+		}
+	}
+	if !slices.Contains(own.Machine, ActionPublishService) || !slices.Contains(own.Machine, ActionExitNode) || !slices.Equal(own.Service, []string{ActionPrivateAccess}) {
+		t.Errorf("ActionsByTarget(false) = %+v", own)
+	}
+}
