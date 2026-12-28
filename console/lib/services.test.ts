@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs"
 import { withAllowRule } from "@/lib/policy-rule"
 import { connectLines, hasPort, portEntries, portsText, serviceClients, webServicePorts } from "@/lib/service-commands"
 import {
+  addPortsProblem,
   browserUrl,
   canonicalPorts,
   defaultAppName,
@@ -110,6 +111,20 @@ test("ports are written the way the server stores them", () => {
   const tooMany = Array.from({ length: 33 }, (_, i) => i * 2 + 1).join(",")
   expect(canonicalPorts(tooMany)).toBeUndefined()
   expect(canonicalPorts(tooMany.split(",").slice(0, 32).join(","))).toBeDefined()
+})
+
+test("ports typed to add say when they are out of range or already in the list", () => {
+  expect(addPortsProblem("", "22")).toBeUndefined()
+  expect(addPortsProblem("   ", "22")).toBeUndefined()
+  expect(addPortsProblem("8096", "22")).toBeUndefined()
+  expect(addPortsProblem("53", "53/udp")).toBeUndefined()
+  expect(addPortsProblem("8050/udp", "8000-8100")).toBeUndefined()
+  expect(addPortsProblem("8050-8150", "8000-8100")).toBeUndefined()
+  expect(addPortsProblem("22,80", "22")).toBeUndefined()
+  for (const dup of ["22", "8050", "8000-8050", "53/UDP", "22, 8050, 53/udp"])
+    expect(addPortsProblem(dup, "22,8000-8100,53/udp")).toBe("Already in the list.")
+  for (const bad of ["0", "65536", "90-80", "abc", "53/tcp"])
+    expect(addPortsProblem(bad, "22")).toContain("1 to 65535")
 })
 
 test("names are one lowercase label that is not a number", () => {
