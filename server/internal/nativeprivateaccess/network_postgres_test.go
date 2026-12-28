@@ -2,6 +2,7 @@ package nativeprivateaccess
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,10 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 // A published LAN service is reachable by its publisher on any port, by others only on the ports a service: rule of
@@ -71,7 +76,10 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	t.Cleanup(func() {
 		c, done := context.WithTimeout(context.Background(), 20*time.Second)
 		defer done()
-		for _, q := range []string{`DELETE FROM paperboat.user_machine_access_sessions WHERE user_machine_id=$1`, `DELETE FROM paperboat.team_resource_bindings WHERE resource_id=$1`,
+		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.bandwidth_events WHERE workspace_hash=hashtextextended($1,0)`, "team:"+team)
+		for _, q := range []string{`DELETE FROM paperboat.native_usage_reporting_status WHERE machine_id=$1`,
+			`DELETE FROM paperboat.native_usage_authorities WHERE machine_id=$1`, `DELETE FROM paperboat.user_machine_access_sessions WHERE user_machine_id=$1`, `DELETE FROM paperboat.team_resource_bindings WHERE resource_id=$1`,
+			`DELETE FROM paperboat.flow_events WHERE dst_machine_id=$1`, `DELETE FROM paperboat.flow_ingest_hours WHERE machine_id=$1`,
 			`DELETE FROM paperboat.machine_port_names WHERE machine_id=$1`, `DELETE FROM paperboat.machine_service_snapshots WHERE machine_id=$1`, `DELETE FROM paperboat.user_machines WHERE id=$1`} {
 			_, _ = store.SQL().ExecContext(c, q, machine)
 		}
@@ -83,6 +91,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	resolver.Flows = flowlog.New(store, config.Default().Business)
 	protocol := "tcp"
 	grant := func(actor, kind, service, address string) (Target, error) {
 		_, port, _ := net.SplitHostPort(address)
@@ -211,6 +220,18 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	if err := current(target); err != nil {
 		t.Fatalf("current: %v", err)
 	}
+	checkSessionPort := func(what, sessionID string, wantPort sql.NullInt64, wantName, wantRoute string) {
+		t.Helper()
+		var port sql.NullInt64
+		if err := store.SQL().QueryRowContext(ctx, `SELECT machine_service_port FROM paperboat.user_machine_access_sessions WHERE id=$1`, sessionID).Scan(&port); err != nil || port != wantPort {
+			t.Fatalf("%s session port = %+v, want %+v (%v)", what, port, wantPort, err)
+		}
+		var kind, name, route string
+		if err := store.SQL().QueryRowContext(ctx, `SELECT resource_kind,resource_name,resource_route_id FROM paperboat.native_usage_authorities WHERE access_session_id=$1`, sessionID).Scan(&kind, &name, &route); err != nil || kind != "machine_service" || name != wantName || route != wantRoute {
+			t.Fatalf("%s usage authority = (%q,%q,%q), want (machine_service,%q,%q) (%v)", what, kind, name, route, wantName, wantRoute, err)
+		}
+	}
+	checkSessionPort("lan service", target.AccessSessionID, sql.NullInt64{Int64: 22, Valid: true}, "gateway:22", "tcp:22")
 	protocol = "udp"
 	datagrams, err := grant(member, "machine_lan_service", host, "192.168.1.10:22")
 	protocol = "tcp"
@@ -275,6 +296,54 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	}
 	if err := current(memberExit); err != nil {
 		t.Fatalf("exit current: %v", err)
+	}
+	// Exit node sessions store no destination port, are reused across destinations, stay in peer_network_access_sessions,
+	// and report usage without a port.
+	checkSessionPort("exit node", memberExit.AccessSessionID, sql.NullInt64{}, "gateway", "")
+	secondExit, err := grant(member, "machine_exit", "", "93.184.216.35:8443")
+	if err != nil || secondExit.AccessSessionID != memberExit.AccessSessionID {
+		t.Fatalf("exit session not reused for second destination: first=%s second=%+v err=%v", memberExit.AccessSessionID, secondExit, err)
+	}
+	if err := current(secondExit); err != nil {
+		t.Fatalf("reused exit current: %v", err)
+	}
+	var listed bool
+	if err := store.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.peer_network_access_sessions($1,$2,now(),ARRAY[]::text[]) WHERE id=$3)`, member, member, memberExit.AccessSessionID).Scan(&listed); err != nil || !listed {
+		t.Fatalf("exit session missing from peer_network_access_sessions: %v %v", listed, err)
+	}
+	var admittedAt time.Time
+	if err := store.SQL().QueryRowContext(ctx, `SELECT admitted_at FROM paperboat.native_usage_authorities WHERE access_session_id=$1`, memberExit.AccessSessionID).Scan(&admittedAt); err != nil {
+		t.Fatal(err)
+	}
+	usageStart := admittedAt.UTC().Truncate(time.Minute)
+	usageEnd := usageStart.Add(time.Minute)
+	usage := resourceusage.New(store)
+	usage.Now = func() time.Time { return usageEnd.Add(time.Minute) }
+	receipt, err := usage.RecordNative(ctx, machine, 1, resourceusage.NativeBatch{Reports: []resourceusage.NativeReport{{
+		AccessSessionID: memberExit.AccessSessionID, StreamID: "exit-stream", Consumer: "private_tcp", Mode: "direct",
+		IntervalStart: usageStart, IntervalEnd: usageEnd, UploadBytes: 11, DownloadBytes: 13,
+	}}})
+	if err != nil || receipt.Accepted != 1 {
+		t.Fatalf("record exit usage: %+v %v", receipt, err)
+	}
+	gotUsage, err := usage.Get(ctx, publisher, workspace.Scope{ID: team, TeamID: team}, resourceusage.Query{Start: usageStart, End: usageEnd.Add(time.Minute), ResourceID: machine})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var foundExit bool
+	for _, res := range gotUsage.Resources {
+		if res.Kind != "machine_service" {
+			continue
+		}
+		if strings.Contains(res.Name, ":") || res.RouteID != "" {
+			t.Fatalf("exit usage named a port: %+v", res)
+		}
+		if res.ID == machine && res.Name == "gateway" && res.Upload == 11 && res.Download == 13 {
+			foundExit = true
+		}
+	}
+	if !foundExit {
+		t.Fatalf("exit usage missing portless machine_service row: %+v", gotUsage.Resources)
 	}
 	// With the team's SSO sign-in due, whom a rule lets in is told so. Nobody gets in, and whom no rule lets in reads the
 	// plain refusal.
@@ -405,6 +474,31 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	if !revoked(memberExit.AccessSessionID) {
 		t.Fatal("ending the offer kept the exit session active")
 	}
+
+	// A machine service session keeps its port in both the session and its usage authority.
+	exec(`UPDATE paperboat.machine_service_snapshots SET services='[{"port":8080,"address_family":"ipv4"}]'::jsonb WHERE machine_id=$1`, machine)
+	svcTarget, err := resolver.ResolveNativePrivate(ctx, Request{AccountID: publisher, UserID: publisher, CLIClientSessionID: publisher, OperationID: "svc-" + publisher, ResourceKind: "machine_service", ResourceID: machine, RouteID: "tcp:8080", Protocol: "tcp"})
+	if err != nil {
+		t.Fatalf("machine service grant: %v", err)
+	}
+	checkSessionPort("machine service", svcTarget.AccessSessionID, sql.NullInt64{Int64: 8080, Valid: true}, "gateway:8080", "tcp:8080")
+
+	// Every refusal above is in the network log with what was asked, an exit node's never with a destination.
+	resolver.Flows.Wait()
+	var refusals []string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT json_agg(DISTINCT concat_ws(' ',consumer,reason,coalesce(target,'-'))) FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server'`, machine).Scan(jsonInto{&refusals}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"private_tcp port_not_allowed nas:8080", "private_tcp private_access_off nas:22", "private_tcp team_sso_required nas2:22", "exit_node policy -", "exit_node team_sso_required -"} {
+		if !slices.Contains(refusals, want) {
+			t.Errorf("refusal %q not logged: %q", want, refusals)
+		}
+	}
+	for _, line := range refusals {
+		if strings.HasPrefix(line, "exit_node ") && !strings.HasSuffix(line, " -") {
+			t.Errorf("an exit node refusal names a destination: %q", line)
+		}
+	}
 	if err := current(memberExit); !errors.Is(err, ErrDenied) {
 		t.Fatalf("exit stayed current after the offer ended: %v", err)
 	}
@@ -461,6 +555,195 @@ func networkAddressGrants(t *testing.T, exec func(string, ...any), team, member,
 	}
 	if answer, err := current(neighbour); err != nil || !slices.Equal(answer.Denied, []string{"192.168.31.50"}) {
 		t.Fatalf("the machine is told %v, %v", answer.Denied, err)
+	}
+}
+
+// With a machine bound to two of the actor's teams and team A selected, team B's SSO due, private access off, or
+// LAN denial never lands in team A's log (it goes to the machine's own workspace). Token and recipe scope refusals
+// stay in the selected team, and a deny rule of a known team goes to that team.
+func TestMultiTeamRefusalsStayOutOfSelectedTeamLogPostgres(t *testing.T) {
+	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN")
+	}
+	if e := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); e != nil {
+		t.Fatal(e)
+	}
+	store, e := db.Open(config.Database{Driver: "postgres", DSN: dsn})
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { store.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if e := db.Migrate(context.Background(), store); e != nil {
+		t.Fatal(e)
+	}
+	s := fmt.Sprint(time.Now().UnixNano())
+	owner, member := "mt-own-"+s, "mt-mem-"+s
+	teamA, teamB := "mt-a-"+s, "mt-b-"+s
+	machine, envID := "mt-m-"+s, "mt-env-"+s
+	nas, cam, wide := "pn_mtnas"+s, "pn_mtcam"+s, "pn_mtwide"+s
+	tokID, tokCLI := "mt_tok_"+s, "mt_tok_cli_"+s
+	rcpID, rcpCLI := "mt_rcp_"+s, "mt_rcp_cli_"+s
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, e := store.SQL().ExecContext(ctx, q, args...); e != nil {
+			t.Fatal(e)
+		}
+	}
+	accounts := []string{owner, member}
+	teamsList := []string{teamA, teamB}
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) SELECT u,u,u||'@example.test','active' FROM unnest($1::text[]) u`, accounts)
+	exec(`INSERT INTO paperboat.billing_workspaces(id,user_id,state,product_code,quantity,period_start,period_end) VALUES('personal:'||$1,$1,'active','pro',1,now()-interval '1 hour',now()+interval '1 hour')`, owner)
+	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$1,$1,'mt','desktop','linux',ARRAY['machines:connect'],'active',now(),now())`, member)
+	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, envID, owner)
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,exit_node_offered) VALUES($1,$2,$3,'mtgw','linux','amd64','/w','online','occupied',true,1,true)`, machine, owner, envID)
+	exec(`INSERT INTO paperboat.machine_service_snapshots(machine_id,installation_generation,boot_id,started_at,generation,services,expires_at,updated_at) VALUES($1,1,'boot-012345678901',now(),1,'[]'::jsonb,now()+interval '1 hour',now())`, machine)
+	for _, tm := range teamsList {
+		exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, tm, owner)
+		exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES('team:'||$1,$1,'active','team-pro',3,now()-interval '1 hour',now()+interval '1 hour')`, tm)
+		exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, tm, owner, member)
+		exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, tm, machine, owner)
+		exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, tm)
+	}
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports,address) VALUES($1,'machine','nas',$4,$5,'host','192.168.50.10','445','127.100.128.21'),($2,'machine','cam',$4,$5,'host','192.168.50.11','445','127.100.128.22'),($3,'machine','wide',$4,$5,'subnet','192.168.50.0/24',NULL,NULL)`, nas, cam, wide, machine, owner)
+	exec(`INSERT INTO paperboat.api_tokens(id,account_id,team_id,name,secret_hash,scope,expires_at) VALUES($1,$2,$3,'mt-tok',sha256(convert_to($1,'UTF8')),'[]'::jsonb,now()+interval '1 day')`, tokID, member, teamA)
+	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,api_token_id,created_at,approved_at) VALUES($1,$2,$1,'mt-tok','desktop','linux',ARRAY['machines:connect'],'active',$3,now(),now())`, tokCLI, member, tokID)
+	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,team_id,name,source,canonical,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,$3,'mt-rcp','','{"expires":"90d"}',sha256(convert_to($1,'UTF8')),now()+interval '1 day')`, rcpID, member, teamA)
+	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,recipe_id,created_at,approved_at) VALUES($1,$2,$1,'mt-rcp','desktop','linux',ARRAY['machines:connect'],'active',$3,now(),now())`, rcpCLI, member, rcpID)
+	t.Cleanup(func() {
+		c, done := context.WithTimeout(context.Background(), 20*time.Second)
+		defer done()
+		for _, q := range []string{
+			`DELETE FROM paperboat.flow_events WHERE dst_machine_id=$1`,
+			`DELETE FROM paperboat.flow_ingest_hours WHERE machine_id=$1`,
+			`DELETE FROM paperboat.user_machine_access_sessions WHERE user_machine_id=$1`,
+			`DELETE FROM paperboat.team_resource_bindings WHERE resource_id=$1`,
+			`DELETE FROM paperboat.machine_port_names WHERE machine_id=$1`,
+			`DELETE FROM paperboat.machine_service_snapshots WHERE machine_id=$1`,
+			`DELETE FROM paperboat.user_machines WHERE id=$1`,
+		} {
+			_, _ = store.SQL().ExecContext(c, q, machine)
+		}
+		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.cli_client_sessions WHERE user_id=ANY($1)`, accounts)
+		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.api_tokens WHERE id=$1`, tokID)
+		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.recipes WHERE id=$1`, rcpID)
+		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.billing_workspaces WHERE team_id=ANY($1) OR user_id=$2`, teamsList, owner)
+		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.teams WHERE team_id=ANY($1)`, teamsList)
+		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.users WHERE id=ANY($1)`, accounts)
+	})
+	rule := func(tm string, deny bool, targetKind, targetID, action string, from, to int) {
+		t.Helper()
+		exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target,service_port)
+		 SELECT p.id,0,$2,'account',$3,$4,$5,$6,int4range($7,$8,'[]'),n.machine_id,n.kind,n.target,n.port FROM paperboat.workspace_policies p LEFT JOIN paperboat.machine_port_names n ON n.id=$5 WHERE p.team_id=$1`, tm, deny, member, targetKind, targetID, action, from, to)
+	}
+	clearRules := func() {
+		exec(`DELETE FROM paperboat.workspace_policy_rules WHERE policy_id IN (SELECT id FROM paperboat.workspace_policies WHERE team_id=ANY($1))`, teamsList)
+	}
+	resolver, e := NewSQLResolver(store)
+	if e != nil {
+		t.Fatal(e)
+	}
+	resolver.Flows = flowlog.New(store, config.Default().Business)
+	selectedA := workspace.WithContext(ctx, workspace.Scope{ID: teamA, TeamID: teamA})
+	logsIn := func(ws string) []string {
+		t.Helper()
+		resolver.Flows.Wait()
+		var out []string
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(json_agg(concat_ws(' ',consumer,reason,coalesce(target,'-')) ORDER BY id),'[]'::json) FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' AND workspace_id=$2`, machine, ws).Scan(jsonInto{&out}); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	resetLogs := func() { exec(`DELETE FROM paperboat.flow_events WHERE dst_machine_id=$1`, machine) }
+	ask := func(reqCtx context.Context, cli, kind, service, route, addr string) error {
+		proto, _, _ := strings.Cut(route, ":")
+		_, err := resolver.ResolveNativePrivate(reqCtx, Request{AccountID: member, UserID: member, CLIClientSessionID: cli, OperationID: "mt-" + s, ResourceKind: kind, ResourceID: machine, RouteID: route, Protocol: proto, ServiceID: service, TargetAddress: addr})
+		return err
+	}
+	ownWS, wsA, wsB := "personal:"+owner, "team:"+teamA, "team:"+teamB
+
+	// Team B private access off: nothing in team A's log, recorded in the machine's own workspace.
+	rule(teamB, false, "machine", machine, "private_access", 445, 445)
+	rule(teamB, false, "service", nas, "private_access", 445, 445)
+	exec(`UPDATE paperboat.workspace_policies SET allow_private_access=false WHERE team_id=$1`, teamB)
+	if err := ask(selectedA, member, "machine_service", "", "tcp:445", ""); !errors.Is(err, machineservices.ErrTeamPrivateAccessOff) {
+		t.Fatalf("team B private access off (machine): %v", err)
+	}
+	if err := ask(selectedA, member, "machine_lan_service", nas, "tcp:445", "192.168.50.10:445"); !errors.Is(err, machineservices.ErrTeamPrivateAccessOff) {
+		t.Fatalf("team B private access off (lan): %v", err)
+	}
+	if gotA, gotOwn := logsIn(wsA), logsIn(ownWS); len(gotA) != 0 || !slices.Contains(gotOwn, "private_tcp private_access_off 445") || !slices.Contains(gotOwn, "private_tcp private_access_off nas:445") {
+		t.Fatalf("private_access_off logs: teamA=%v own=%v", gotA, gotOwn)
+	}
+
+	// Team B SSO due: nothing in team A's log, recorded in the machine's own workspace.
+	resetLogs()
+	exec(`UPDATE paperboat.workspace_policies SET allow_private_access=true WHERE team_id=$1`, teamB)
+	exec(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, teamB)
+	rule(teamB, false, "machine", machine, "exit_node", 1, 65535)
+	for _, c := range []struct {
+		kind, service, route, addr string
+	}{
+		{"machine_service", "", "tcp:445", ""},
+		{"machine_lan_service", nas, "tcp:445", "192.168.50.10:445"},
+		{"machine_exit", "", "tcp:443", "example.test:443"},
+	} {
+		if err := ask(selectedA, member, c.kind, c.service, c.route, c.addr); !errors.Is(err, teams.ErrSSORequired) {
+			t.Fatalf("team B SSO due (%s): %v", c.kind, err)
+		}
+	}
+	if gotA, gotOwn := logsIn(wsA), logsIn(ownWS); len(gotA) != 0 || !slices.Contains(gotOwn, "private_tcp team_sso_required 445") || !slices.Contains(gotOwn, "private_tcp team_sso_required nas:445") || !slices.Contains(gotOwn, "exit_node team_sso_required -") {
+		t.Fatalf("team_sso_required logs: teamA=%v own=%v", gotA, gotOwn)
+	}
+
+	// Team B LAN denial (no authority allows it): nothing in team A's log, recorded in the machine's own workspace.
+	resetLogs()
+	exec(`UPDATE paperboat.teams SET sso_required=false WHERE team_id=$1`, teamB)
+	rule(teamB, true, "service", cam, "private_access", 445, 445)
+	if err := ask(selectedA, member, "machine_lan_service", cam, "tcp:445", "192.168.50.11:445"); !errors.Is(err, ErrDeniedByRule) {
+		t.Fatalf("team B LAN deny: %v", err)
+	}
+	if err := ask(selectedA, member, "machine_lan_service", nas, "tcp:8080", "192.168.50.10:8080"); !errors.Is(err, ErrPortNotAllowed) {
+		t.Fatalf("team B LAN port not allowed: %v", err)
+	}
+	if gotA, gotOwn := logsIn(wsA), logsIn(ownWS); len(gotA) != 0 || !slices.Contains(gotOwn, "private_tcp policy cam:445") || !slices.Contains(gotOwn, "private_tcp port_not_allowed nas:8080") {
+		t.Fatalf("LAN denial logs: teamA=%v own=%v", gotA, gotOwn)
+	}
+
+	// Deny rule of a known team (team B supplies authority for the subnet and denies the host): goes to team B's log, not team A's.
+	resetLogs()
+	clearRules()
+	rule(teamB, false, "all_services", "", "private_access", 1, 65535)
+	rule(teamB, true, "service", cam, "private_access", 445, 445)
+	if err := ask(selectedA, member, "machine_lan_service", wide, "tcp:445", "192.168.50.11:445"); !errors.Is(err, ErrDeniedByRule) {
+		t.Fatalf("team B known deny rule: %v", err)
+	}
+	if gotA, gotB, gotOwn := logsIn(wsA), logsIn(wsB), logsIn(ownWS); len(gotA) != 0 || len(gotOwn) != 0 || !slices.Equal(gotB, []string{"private_tcp policy 192.168.50.11:445"}) {
+		t.Fatalf("known team deny logs: teamA=%v teamB=%v own=%v", gotA, gotB, gotOwn)
+	}
+
+	// Token and recipe scope refusals stay in the selected team (team A).
+	resetLogs()
+	tokCtx := auth.WithAPIToken(selectedA, tokID)
+	rcpCtx := auth.WithRecipe(selectedA, rcpID, "other-machine")
+	for _, c := range []struct {
+		ctx                             context.Context
+		cli, kind, service, route, addr string
+	}{
+		{tokCtx, tokCLI, "machine_service", "", "tcp:445", ""},
+		{tokCtx, tokCLI, "machine_lan_service", nas, "tcp:445", "192.168.50.10:445"},
+		{rcpCtx, rcpCLI, "machine_service", "", "tcp:445", ""},
+		{rcpCtx, rcpCLI, "machine_lan_service", nas, "tcp:445", "192.168.50.10:445"},
+	} {
+		if err := ask(c.ctx, c.cli, c.kind, c.service, c.route, c.addr); !errors.Is(err, ErrDenied) {
+			t.Fatalf("scope refusal (%s %s): %v", c.cli, c.kind, err)
+		}
+	}
+	wantA := []string{"private_tcp outside_token_scope 445", "private_tcp outside_token_scope nas:445", "private_tcp outside_recipe_reach 445", "private_tcp outside_recipe_reach nas:445"}
+	if gotA, gotB, gotOwn := logsIn(wsA), logsIn(wsB), logsIn(ownWS); !slices.Equal(gotA, wantA) || len(gotB) != 0 || len(gotOwn) != 0 {
+		t.Fatalf("scope refusal logs: teamA=%v (want %v) teamB=%v own=%v", gotA, wantA, gotB, gotOwn)
 	}
 }
 

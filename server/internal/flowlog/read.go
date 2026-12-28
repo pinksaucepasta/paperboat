@@ -1,5 +1,5 @@
-// Package flowlog is the network flow log (L11 part B): one row per native stream a host admitted
-// or refused, plus the server's own policy refusals. read.go is the read API (DESIGN B5).
+// Package flowlog is the network flow log (L11 part B): the native streams hosts admitted
+// or refused and the server's own refusals. read.go is the read API (DESIGN B5).
 package flowlog
 
 import (
@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 )
 
@@ -30,10 +31,11 @@ var (
 const MaxLimit = 200
 
 // Consumers is the closed set of flow_events.consumer, for ingest and the read filter: every logged peer consumer
-// (peerconsumer.HealthProbe is not logged) and "unknown". Migration 556's CHECK holds the same set
+// (peerconsumer.HealthProbe and TerminalDetails are not logged), the flow log's own two and "unknown". Migration
+// 1190's CHECK holds the same set
 // (TestPostgresFlowsConsumersMatchCheck).
 var Consumers = []string{peerconsumer.Terminal, peerconsumer.Exec, peerconsumer.SSH, peerconsumer.FileTransfer, peerconsumer.PrivateTCP, peerconsumer.PrivateUDP,
-	peerconsumer.Inspector, peerconsumer.Recording, peerconsumer.ConfigCompare, "unknown"}
+	peerconsumer.Inspector, peerconsumer.Recording, peerconsumer.ConfigCompare, nativeflow.ExitNode, nativeflow.Files, "unknown"}
 
 // Query filters the flow log. Every filter is optional; Since/Until bound started_at.
 type Query struct {
@@ -113,7 +115,7 @@ const Columns = `id,started_at,last_seen,ended_at,coalesce(src_account_id,''),co
  dst_machine_id,dst_machine_name,coalesce(target,''),consumer,path_mode,coalesce(node_id,''),
  coalesce(paperboat.node_name_v1(node_id,CASE WHEN workspace_id LIKE 'team:%' THEN 'team' ELSE 'account' END,split_part(workspace_id,':',2)),
   (SELECT r.display_name FROM control_tunnel_nodes n JOIN operator_regions r ON r.id=n.region WHERE n.id=node_id),''),bytes_up,bytes_down,outcome,coalesce(reason,''),count,
- coalesce(access_session_id,''),final_sequence IS NULL`
+ coalesce(access_session_id,''),ended_at IS NULL AND final_sequence IS NULL`
 
 // ScanFlow reads one row selected with Columns.
 func ScanFlow(row interface{ Scan(...any) error }) (Flow, error) {

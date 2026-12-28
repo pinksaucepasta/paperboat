@@ -31,6 +31,11 @@ func networkSource(in Request) (kind, id string) {
 	return "exit", in.ResourceID
 }
 
+// sessionPort is the port an access session names: an exit node's names none, for the port is where the person went.
+func sessionPort(sourceKind string, port int) sql.NullInt64 {
+	return sql.NullInt64{Int64: int64(port), Valid: sourceKind != "exit"}
+}
+
 // serviceTargetHolds reports whether address (host:port, already shape-checked) is a target of a published service:
 // a host service's own host, or an address inside a subnet service's range. Any port: the service's port list only
 // decides local listeners and never limits a grant (policy decides the port). A host_port is its one TCP port (only) of that host.
@@ -89,7 +94,7 @@ func targetDenied(address string, denied []string) bool {
 // resolveNetwork authorizes a grant to a published LAN service or through an exit node, as resolveMachineService does
 // for a port of the machine itself: one grant per CLI session at a time, READ COMMITTED, deadlocks replayed, and the
 // authority re-read at every use (machine_service_session_allowed).
-func (r *SQLResolver) resolveNetwork(ctx context.Context, in Request) (Target, error) {
+func (r *SQLResolver) resolveNetwork(ctx context.Context, in Request, refused *refusal) (Target, error) {
 	release, err := r.sessions.enter(ctx, in.UserID+"\x00"+in.CLIClientSessionID)
 	if err != nil {
 		return Target{}, err
@@ -98,13 +103,14 @@ func (r *SQLResolver) resolveNetwork(ctx context.Context, in Request) (Target, e
 	var out Target
 	inserted := false // kept over a replay: what follows the commit is then still done
 	err = db.RetrySerializable(ctx, func() (e error) {
-		out, e = r.resolveNetworkAttempt(ctx, in, &inserted)
+		*refused = refusal{}
+		out, e = r.resolveNetworkAttempt(ctx, in, &inserted, refused)
 		return e
 	})
 	return out, err
 }
 
-func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, inserted *bool) (target Target, returnErr error) {
+func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, inserted *bool, refused *refusal) (target Target, returnErr error) {
 	protocol, port, e := wire.ParseRoute(in.RouteID)
 	_, targetPort, splitErr := net.SplitHostPort(in.TargetAddress)
 	if e != nil || splitErr != nil || targetPort != strconv.Itoa(port) || in.Protocol != protocol || !validRequest(in) {
@@ -136,6 +142,7 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 			return Target{}, e
 		}
 		if !serviceTargetHolds(kind, target, only, protocol, in.TargetAddress) {
+			refused.reason = "policy"
 			return Target{}, ErrDenied
 		}
 		if kind == wire.KindSubnet {
@@ -146,14 +153,19 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 			lanAddress = subnetHost.Unmap().String()
 		}
 		if e = authorizeSDKService(ctx, tx, in, port, lanAddress); e != nil {
+			if e == ErrDenied {
+				refused.reason = scopeReason(ctx)
+			}
 			return Target{}, e
 		}
 		rows, e = tx.QueryContext(ctx, `SELECT source_kind,source_id,source_generation,coalesce(team_id,'') FROM paperboat.machine_lan_service_authorities($1,$2,$3,$4,nullif($5,'')) ORDER BY team_id NULLS FIRST`, in.UserID, in.ResourceID, in.ServiceID, port, lanAddress)
 	} else {
 		if e = auth.AuthorizeAPITokenSession(ctx, tx, in.UserID, in.CLIClientSessionID, in.ResourceID, "exit_node", 0); e != nil {
+			refused.reason = refusalReason(e)
 			return Target{}, sdkScopeError(e)
 		}
 		if e = auth.AuthorizeRecipeSession(ctx, tx, in.UserID, in.CLIClientSessionID, in.ResourceID, "exit_node", 0); e != nil {
+			refused.reason = refusalReason(e)
 			return Target{}, sdkScopeError(e)
 		}
 		rows, e = tx.QueryContext(ctx, `SELECT source_kind,source_id,source_generation,coalesce(team_id,'') FROM paperboat.machine_exit_authorities($1,$2) ORDER BY team_id NULLS FIRST`, in.UserID, in.ResourceID)
@@ -168,16 +180,22 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 		e = machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", "", 0, ErrDenied)
 	}
 	if e != nil {
+		refused.reason = refusalReason(e)
 		return Target{}, e
 	}
 	if denied, e := deniedTargets(ctx, tx, in.UserID, authority.TeamID, in.ResourceID, port); e != nil {
 		return Target{}, e
 	} else if targetDenied(in.TargetAddress, denied) {
+		refused.reason = "policy"
+		if authority.TeamID != "" {
+			refused.workspace = "team:" + authority.TeamID
+		}
 		return Target{}, ErrDeniedByRule
 	}
 	if _, token := auth.SDKSessionFromContext(ctx); token {
 		scope, _ := workspace.FromContext(ctx)
 		if authority.TeamID != scope.TeamID {
+			refused.reason = "outside_token_scope"
 			return Target{}, ErrDenied
 		}
 	}
@@ -200,7 +218,7 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 	if _, token := auth.SDKSessionFromContext(ctx); token {
 		tokenOperation = in.OperationID
 	}
-	e = tx.QueryRowContext(ctx, `SELECT id FROM paperboat.user_machine_access_sessions WHERE user_id=$1 AND user_machine_id=$2 AND cli_client_session_id=$3 AND machine_service_port=$4 AND machine_service_source_kind=$5 AND machine_service_source_id=$6 AND machine_service_source_generation=$7 AND team_id IS NOT DISTINCT FROM nullif($8,'') AND state='active' AND revoked_at IS NULL AND expires_at>$9 AND ($10='' OR operation_id=$10) AND machine_service_team_fence=paperboat.machine_service_team_fence(user_id,user_machine_id,machine_service_source_kind,machine_service_source_id,team_id) ORDER BY created_at DESC LIMIT 1`, in.UserID, in.ResourceID, in.CLIClientSessionID, port, sourceKind, sourceID, authority.Generation, authority.TeamID, now, tokenOperation).Scan(&out.AccessSessionID)
+	e = tx.QueryRowContext(ctx, `SELECT id FROM paperboat.user_machine_access_sessions WHERE user_id=$1 AND user_machine_id=$2 AND cli_client_session_id=$3 AND machine_service_port IS NOT DISTINCT FROM $4 AND machine_service_source_kind=$5 AND machine_service_source_id=$6 AND machine_service_source_generation=$7 AND team_id IS NOT DISTINCT FROM nullif($8,'') AND state='active' AND revoked_at IS NULL AND expires_at>$9 AND ($10='' OR operation_id=$10) AND machine_service_team_fence=paperboat.machine_service_team_fence(user_id,user_machine_id,machine_service_source_kind,machine_service_source_id,team_id) ORDER BY created_at DESC LIMIT 1`, in.UserID, in.ResourceID, in.CLIClientSessionID, sessionPort(sourceKind, port), sourceKind, sourceID, authority.Generation, authority.TeamID, now, tokenOperation).Scan(&out.AccessSessionID)
 	if pureNativeRejection(e, sql.ErrNoRows) {
 		if token, ok := auth.SDKSessionFromContext(ctx); ok {
 			if err := planlimits.CheckSDKCount(ctx, func(ctx context.Context, q string, args ...any) planlimits.SDKRow {
@@ -211,7 +229,7 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 		}
 		*inserted = true
 		out.AccessSessionID = "session_" + uuid.NewString()
-		_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,expires_at,team_id,capabilities,operation_id,machine_service_port,machine_service_source_kind,machine_service_source_id,machine_service_source_generation,machine_service_team_fence) VALUES('control_plane_signed',$1,$2,$3,$4,$5,'',$6,nullif($7,''),ARRAY['private_access'],$8,$9,$10,$11,$12,paperboat.machine_service_team_fence($3,$2,$10,$11,nullif($7,'')))`, out.AccessSessionID, in.ResourceID, in.UserID, out.EnvironmentID, in.CLIClientSessionID, admission.Deadline(now, r.AdmissionLifetime), authority.TeamID, in.OperationID, port, sourceKind, sourceID, authority.Generation)
+		_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,expires_at,team_id,capabilities,operation_id,machine_service_port,machine_service_source_kind,machine_service_source_id,machine_service_source_generation,machine_service_team_fence) VALUES('control_plane_signed',$1,$2,$3,$4,$5,'',$6,nullif($7,''),ARRAY['private_access'],$8,$9,$10,$11,$12,paperboat.machine_service_team_fence($3,$2,$10,$11,nullif($7,'')))`, out.AccessSessionID, in.ResourceID, in.UserID, out.EnvironmentID, in.CLIClientSessionID, admission.Deadline(now, r.AdmissionLifetime), authority.TeamID, in.OperationID, sessionPort(sourceKind, port), sourceKind, sourceID, authority.Generation)
 	}
 	if e != nil {
 		return Target{}, e
@@ -320,6 +338,14 @@ func authorizeSDKService(ctx context.Context, tx *sql.Tx, in Request, port int, 
 	return nil
 }
 
+// scopeReason says which of the two limits a session without a person's full rights ran into.
+func scopeReason(ctx context.Context) string {
+	if _, ok := auth.APITokenFromContext(ctx); ok {
+		return "outside_token_scope"
+	}
+	return "outside_recipe_reach"
+}
+
 func sdkScopeError(e error) error {
 	if e == auth.ErrOutsideTokenScope || e == auth.ErrOutsideReach {
 		return ErrDenied
@@ -351,9 +377,9 @@ func (r *SQLResolver) networkCurrent(ctx context.Context, in Request, session st
 	e = r.database.QueryRowContext(ctx, `SELECT paperboat.machine_service_session_allowed(a.id) AND (coalesce(n.kind,'')<>'subnet' OR paperboat.service_reach_allowed(a.user_id,a.team_id,n.id,a.machine_service_port,nullif($12,''))),s.expires_at,m.online,coalesce(n.kind,''),coalesce(n.target,''),coalesce(n.port,0),coalesce(a.team_id,''),coalesce(n.device_id,n.network_id,n.id,''),coalesce(n.network,'')
 	 FROM paperboat.user_machine_access_sessions a JOIN paperboat.user_machines m ON m.id=a.user_machine_id JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id
 	 LEFT JOIN paperboat.machine_port_names n ON a.machine_service_source_kind='lan_service' AND n.id=a.machine_service_source_id AND n.machine_id=a.user_machine_id
-	 WHERE a.id=$1 AND a.user_id=$2 AND a.cli_client_session_id=$3 AND a.user_machine_id=$4 AND a.machine_service_port=$5 AND a.machine_service_source_kind=$6 AND a.machine_service_source_generation=$7
+	 WHERE a.id=$1 AND a.user_id=$2 AND a.cli_client_session_id=$3 AND a.user_machine_id=$4 AND a.machine_service_port IS NOT DISTINCT FROM $5 AND a.machine_service_source_kind=$6 AND a.machine_service_source_generation=$7
 	 AND m.environment_id=$8 AND m.installation_generation=$9 AND s.installation_generation=$9 AND s.boot_id=$10 AND s.generation>=$11`,
-		session, in.UserID, in.CLIClientSessionID, in.ResourceID, port, sourceKind, expected.PolicyGeneration, expected.EnvironmentID, expected.InstallationGeneration, expected.BootID, expected.AnnouncementGeneration, lanAddress).Scan(&current, &expiry, &online, &kind, &target, &only, &team, &published, &network)
+		session, in.UserID, in.CLIClientSessionID, in.ResourceID, sessionPort(sourceKind, port), sourceKind, expected.PolicyGeneration, expected.EnvironmentID, expected.InstallationGeneration, expected.BootID, expected.AnnouncementGeneration, lanAddress).Scan(&current, &expiry, &online, &kind, &target, &only, &team, &published, &network)
 	if pureNativeRejection(e, sql.ErrNoRows) {
 		return Current{}, ErrDenied
 	}

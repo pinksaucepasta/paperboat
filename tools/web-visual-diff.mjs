@@ -11,12 +11,18 @@ import { join, resolve } from "node:path";
 
 const self = new URL(import.meta.url).pathname;
 const looks = ["light-1280", "dark-1280", "light-360", "dark-360"];
+const extraNetworkLooks = ["light-1024", "dark-1024", "light-1440", "dark-1440", "light-390", "dark-390"];
 const takes = ["before", "again", "after"];
 
 async function compare(before, after, out) {
   mkdirSync(join(out, "pages"), { recursive: true });
   const now = String(Date.now());
-  const jobs = looks.flatMap((look) => takes.map((take) => ({ look, take })));
+  const only = process.env.ONLY ? new RegExp(process.env.ONLY) : undefined;
+  const activeLooks =
+    only && extraNetworkLooks.some((look) => only.test(`console-logs-network-${look}`))
+      ? [...looks, ...extraNetworkLooks]
+      : looks;
+  const jobs = activeLooks.flatMap((look) => takes.map((take) => ({ look, take })));
   const failed = [];
   // Two looks at a time: the three takes of a look run side by side, under the same load.
   const run = ({ look, take }, slot) =>
@@ -56,7 +62,7 @@ async function compare(before, after, out) {
       take,
       Object.assign(
         {},
-        ...looks.map((look) =>
+        ...activeLooks.map((look) =>
           JSON.parse(
             readFileSync(join(out, "raw", take, `${look}.json`), "utf8"),
           ),
@@ -301,7 +307,8 @@ async function shoot(tree, look, out, port) {
     await context.close();
   };
 
-  for (const [title, path, act, before, as] of adminPages) {
+  const onlyNetwork = width === 1024 || width === 1440 || width === 390;
+  for (const [title, path, act, before, as] of onlyNetwork ? [] : adminPages) {
     for (const [prefix, session] of Object.entries({
       "": as ?? "admin",
       "none-": "admin-none",
@@ -366,7 +373,7 @@ async function shoot(tree, look, out, port) {
     workspace,
     server,
     scenario = "rows",
-  ] of consolePages)
+  ] of onlyNetwork ? consolePages.filter(([t]) => t === "logs-network") : consolePages)
     await photograph(`console-${title}`, {
       origin: origins.console,
       path,
@@ -885,6 +892,20 @@ async function consoleStub() {
             bytes_down: 0,
           }),
           flow(9, "file_transfer", { count: 12 }),
+          // One row of each kind: a named device counted, the exit node, the console's files, a phone's refusal.
+          flow(10, "private_tcp", { count: 12345, bytes_up: 99_900_000, bytes_down: 99_900_000, destination: { machine_id: "m1", machine_name: "homelab", target: "nas:445" } }),
+          flow(11, "exit_node", { count: 48, bytes_up: 1_062_204_000, bytes_down: 1_062_204_000, path: { mode: "relay", node_id: "node_dd2ed3a5-85d9-4b02-bfa0-9c9d0bb0655c", node_name: "Mumbai" } }),
+          flow(12, "files", { source: { account_id: ana.id, email: ana.email, machine_id: "", machine_name: "Console" }, path: { mode: "edge", node_id: "" } }),
+          flow(13, "private_tcp", {
+            source: { account_id: ana.id, email: ana.email, machine_id: "", machine_name: "App" },
+            destination: { machine_id: "m1", machine_name: "homelab", target: "web:3000" },
+            path: { mode: "server", node_id: "" },
+            outcome: "denied",
+            reason: "port_not_allowed",
+            bytes_up: 0,
+            bytes_down: 0,
+            count: 5,
+          }),
         ],
         retention_days: 30,
         dropped: 0,
