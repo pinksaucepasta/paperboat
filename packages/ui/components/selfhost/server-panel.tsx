@@ -57,7 +57,7 @@ export function ServerPanel({
               />
             }
           >
-            <SheetTitle className="text-base">{server.name}</SheetTitle>
+            <SheetTitle className="pr-0 text-base">{server.name}</SheetTitle>
           </WithDot>
         </div>
         {!status.ok && <p className="text-sm text-muted-foreground">{status.detail ?? status.label}</p>}

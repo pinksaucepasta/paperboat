@@ -112,11 +112,11 @@ export function LogDrawer({
       >
         <SheetHeader>
           {/* The whole event, on as many lines as it takes. */}
-          <SheetTitle className="min-h-8 pr-6 text-base wrap-anywhere">{title}</SheetTitle>
+          <SheetTitle className="min-h-8 pr-6 text-base wrap-anywhere whitespace-normal!">{title}</SheetTitle>
         </SheetHeader>
         <dl className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] gap-x-4 px-6 sm:grid-cols-[minmax(0,8rem)_minmax(0,1fr)]">
           {fields
-            .filter(([, value]) => value !== undefined && value !== null && value !== "")
+            .filter(([, value]) => value !== undefined && value !== null && value !== "" && value !== false)
             .map(([label, value]) => (
               <div key={label} className="col-span-2 grid grid-cols-subgrid border-b border-divider py-2">
                 <dt className="text-muted-foreground">{label}</dt>

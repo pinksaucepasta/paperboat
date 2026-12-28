@@ -25,38 +25,31 @@ const answer = (context, pattern, path, data, method = "get") =>
       ? route.fulfill({ json: complete(schemaOf(path, method), { data }) })
       : route.fallback(),
   )
-/** Whether nothing up to its row or panel cuts what `locator` holds. */
+/** Whether all of what `locator` holds is drawn: neither cut by itself nor by a box around it. */
 const whole = (locator) =>
   locator.evaluate((element) => {
-    for (let at = element; at && !/^(TR|BODY)$/.test(at.tagName); at = at.parentElement)
-      if (at.scrollWidth > at.clientWidth + 1 && getComputedStyle(at).display !== "inline") return false
+    if (element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).display !== "inline") return false
+    const box = element.getBoundingClientRect()
+    for (let at = element.parentElement; at && at !== document.body; at = at.parentElement) {
+      if (getComputedStyle(at).overflowX === "visible") continue
+      const around = at.getBoundingClientRect()
+      if (box.left < around.left - 1 || box.right > around.right + 1) return false
+    }
     return true
   })
+/** Opens search: its key does nothing until the header has hydrated, which is when the key's name is drawn. */
+const openSearch = async (page) => {
+  await page.waitForFunction(
+    () =>
+      /Mac|iPhone|iPad/.test(navigator.platform) ||
+      [...document.querySelectorAll('button[aria-label="Search"] kbd')].some((key) => key.textContent === "Ctrl K"),
+  )
+  await page.keyboard.press("Control+k")
+}
 const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth)
 
 async function domains(context, page, view) {
-  const domain = (id, hostname, over) => ({
-    id,
-    hostname,
-    workspace: "personal",
-    purpose: "tunnels",
-    state: "pending_dns",
-    certificate: { state: "pending" },
-    dns_health: "missing",
-    records: [],
-    used_by: [],
-    used_by_others: 0,
-    ...over,
-  })
-  await answer(context, /\/api\/v1\/domains\?/, "domains", {
-    items: [
-      domain("d1", "waiting.example.test"),
-      domain("d2", "elsewhere.example.test", {
-        dns_health: "wrong_address",
-        dns_failure: { code: "wrong_record", message: "The record points elsewhere." },
-      }),
-    ],
-  })
+  await context.addCookies([{ name: "pb-dev-session", value: "waiting", url: origin }])
   await page.goto(`${origin}/network/domains`, { timeout: 90_000 })
   for (const words of ["Waiting for DNS", "DNS record points elsewhere"]) {
     const said = page.locator("#domains").getByText(words, { exact: true }).filter({ visible: true })
@@ -269,7 +262,7 @@ async function search(context, page, view) {
   await page.goto(origin + "/", { timeout: 90_000 })
   await page.getByText("homelab").filter({ visible: true }).first().waitFor()
   const options = page.getByRole("option")
-  await page.keyboard.press("Control+k")
+  await openSearch(page)
   await page.keyboard.type("copy an address")
   await page.getByRole("option", { name: /^Copy an address/ }).click()
   await options.filter({ hasText: "App IP 100.127.128.7" }).waitFor()
@@ -290,7 +283,7 @@ async function search(context, page, view) {
   await page.keyboard.press("Escape")
   await page.keyboard.press("Escape")
 
-  await page.keyboard.press("Control+k")
+  await openSearch(page)
   await page.keyboard.type("pix")
   const icon = (name) => options.filter({ hasText: name }).first().locator("svg").first().innerHTML()
   await options.filter({ hasText: "Pixel 9" }).waitFor()
@@ -311,7 +304,7 @@ async function scan(context, page, view) {
   })
   await page.goto(origin + "/", { timeout: 90_000 })
   await page.getByText("homelab").filter({ visible: true }).first().waitFor()
-  await page.keyboard.press("Control+k")
+  await openSearch(page)
   await page.keyboard.type("scan a")
   const action = page.getByRole("option", { name: /^Scan a machine/ })
   await action.waitFor()

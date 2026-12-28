@@ -1324,6 +1324,32 @@ function answer(path, url, scenario, wrote) {
     case "usage":
       return usageOf(url, { empty, rest: many })
     case "domains":
+      // pb-dev-session=waiting: two domains whose DNS is not right yet (check-narrow.mjs).
+      if (scenario === "waiting")
+        return {
+          items: [
+            ["waiting.example.test", { dns_health: "missing" }],
+            [
+              "elsewhere.example.test",
+              {
+                dns_health: "wrong_address",
+                dns_failure: { code: "wrong_record", message: "The record points elsewhere." },
+              },
+            ],
+          ].map(([hostname, dns], index) =>
+            named("WorkspaceDomain", {
+              id: `domain_w${index}`,
+              hostname,
+              workspace: "personal",
+              state: "pending_dns",
+              certificate: { state: "pending" },
+              records: [],
+              observed_records: [],
+              used_by: [],
+              ...dns,
+            }),
+          ),
+        }
       return {
         items: empty
           ? []
