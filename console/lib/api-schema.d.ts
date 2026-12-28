@@ -17428,6 +17428,8 @@ export interface components {
             can_manage: boolean;
             /** @description Whether policy lets you reach it; a new service is reachable only by its publisher until a rule allows others. */
             reachable_by_you: boolean;
+            /** @description host and subnet, and the apps on them: the machine is not in this service's network now, so nothing in it is reached until it is back; absent when it is there. */
+            elsewhere?: boolean;
             /** @description subnet: how many of its hosts have an address (GET /v1/services/{service_id}/hosts); absent when none. */
             host_count?: number;
         };
@@ -17480,6 +17482,8 @@ export interface components {
             name?: string;
             /** @description A host service's new IP address or DNS name, refused as at publishing. Its name, client address, rules and hand-added ports stay; the other ports are found again. */
             target?: string;
+            /** @description A host or subnet service: the network its machine is in now is this service's, though its router is another one. It counts for everything the machine publishes from that network. */
+            same_network?: boolean;
             /** @description Ports or ranges ("5498", "8000-8100") to add to a host or subnet service. */
             add_ports?: string[];
             /** @description Ports or ranges to remove. */

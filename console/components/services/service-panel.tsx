@@ -17,6 +17,7 @@ import {
   changePorts,
   changeTarget,
   checkDevicePorts,
+  confirmNetwork,
   firstInRange,
   hostName,
   policyTarget,
@@ -135,6 +136,7 @@ export function ServicePanel({
               : `${typeLabels[serviceType(service.kind)]} · ${describe(service)}`}
           </p>
         )}
+        {!offline && service.elsewhere && <Elsewhere service={service} />}
         {!host && !offline && service.last_seen && (
           <p className="mt-1 text-sm text-muted-foreground">
             Last seen <Time iso={service.last_seen} relative />
@@ -210,6 +212,38 @@ function describe(service: Service): string {
   if (service.kind === "port") return `Port ${service.port} on ${service.machine_alias}`
   if (service.kind === "host_port") return `Port ${service.port} on ${runsOn(service)} near ${service.machine_alias}`
   return `${service.target} near ${service.machine_alias}`
+}
+
+/** Its machine is in another network. Behind a replaced router it is still this one: whoever manages it says so. */
+function Elsewhere({ service }: { service: Service }) {
+  const ws = useWorkspace()?.id ?? ""
+  const queryClient = useQueryClient()
+  const confirm = useMutation({
+    mutationFn: () => confirmNetwork(ws, service.id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["services"] }),
+  })
+  return (
+    <div className="mt-1 flex flex-col items-start gap-1 text-sm">
+      <p>{service.machine_alias} is in another network now. This works again once it is back.</p>
+      {service.can_manage && service.kind !== "host_port" && (
+        <p className="text-muted-foreground">
+          Replaced the router?{" "}
+          <TextButton
+            onClick={() => confirm.mutate()}
+            disabled={confirm.isPending}
+            className="text-foreground underline underline-offset-4"
+          >
+            This is its network
+          </TextButton>
+        </p>
+      )}
+      {confirm.error && (
+        <p className="text-xs text-destructive">
+          <ErrorMessage error={confirm.error} />
+        </p>
+      )}
+    </div>
+  )
 }
 
 /** A device's IP line. Whoever manages it changes the address there: Enter saves, Escape cancels. */

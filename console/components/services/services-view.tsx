@@ -223,6 +223,8 @@ export function ServicesView({ machine }: { machine?: Machine }) {
             service &&
             (service.port ? (
               <span className="font-mono text-code">{service.port}</span>
+            ) : service.elsewhere ? (
+              <span className="text-muted-foreground">In another network</span>
             ) : service.last_seen ? (
               <span className="text-muted-foreground">
                 Last seen <Time iso={service.last_seen} relative />

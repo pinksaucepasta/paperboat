@@ -98,6 +98,9 @@ export const renameService = (workspace: string, id: string, name: string) => pa
 /** Moves a published device to another IP address or DNS name; its name and own address stay. */
 export const changeTarget = (workspace: string, id: string, target: string) => patchService(workspace, id, { target })
 
+/** Says that the network the machine is in now is this service's, though its router is another one. */
+export const confirmNetwork = (workspace: string, id: string) => patchService(workspace, id, { same_network: true })
+
 /** Asks for every port of a device (ip: one found in a network) to be checked; the server does it at most every 10 minutes. */
 export const checkDevicePorts = (workspace: string, id: string, ip?: string) =>
   apiAction(`services/${enc(id)}/check${at(workspace)}`, {

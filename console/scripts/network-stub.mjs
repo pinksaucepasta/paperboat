@@ -516,7 +516,9 @@ export async function startNetworkStub() {
     }
     const one = state.services.find((n) => path === `services/${n.id}`)
     if (method === "PATCH" && one) {
-      const { name, add_ports = [], remove_ports = [] } = await read(request)
+      const { name, same_network, elsewhere, add_ports = [], remove_ports = [] } = await read(request)
+      if (elsewhere) one.elsewhere = true // the check's own: the machine went to another network
+      if (same_network) one.elsewhere = false
       if (name) one.name = name
       const kept = (one.ports ?? "").split(",").filter((port) => port && !remove_ports.includes(port))
       if (one.kind !== "port")

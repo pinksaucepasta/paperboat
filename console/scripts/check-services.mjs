@@ -254,6 +254,22 @@ try {
   log(await seen(panel.getByText("ssh user@192.168.1.90.homelab.ssh.example.test")), "with its own ssh name")
   await closePanel()
 
+  // The laptop is in another network: said in the list and in the panel, until its manager says this is the one.
+  await page.evaluate(() =>
+    fetch("/api/v1/services/svc3?workspace=personal", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ elsewhere: true }),
+    }),
+  )
+  await goto("/?tab=services")
+  log(await seen(row("office").getByText("In another network")), "a network the machine is not in says so in the list")
+  await button(row("office"), "office").click()
+  log(await seen(panel.getByText(/^homelab is in another network now\./)), "and in its panel")
+  await button(panel, "This is its network").click()
+  log(await gone(panel.getByText(/^homelab is in another network now\./)), "a replaced router is confirmed there")
+  await closePanel()
+
   // The machine's tab: the same dialog without the machine; a scan, a device from it, its port check.
   await goto("/machines/m1/services")
   log((await row("grafana").count()) === 0 && (await seen(row("nas"))), "a machine's tab lists only its services")
