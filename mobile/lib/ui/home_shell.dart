@@ -328,9 +328,9 @@ class _HomeShellState extends State<HomeShell> {
       current: _page,
       pinned: pinned,
       onSelect: _select,
-      onWeb: (page) {
+      onConsole: () {
         _scaffold.currentState?.closeDrawer();
-        unawaited(openConsole(context, page.path));
+        unawaited(openConsole(context));
       },
       onSettings: () {
         _scaffold.currentState?.closeDrawer();
