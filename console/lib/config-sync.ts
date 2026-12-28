@@ -7,8 +7,8 @@ import { queryKeys } from "@/lib/query-keys"
 
 /*
  * Config sync keeps chosen files on each machine (dotfiles and the like) in a Git repository. The
- * machines report their state; the console only shows it. Conflicts are resolved on the machine
- * (`pb config conflict`), never here.
+ * machines report their state; the console shows it, and starts, changes and stops the sync. Conflicts are resolved on the
+ * machine (`pb config conflict`), never here.
  */
 
 /** One reported path: a conflict, a change waiting for approval, or a skipped file. */
@@ -231,6 +231,11 @@ export const approveConfigRevision = (environment: ConfigEnvironment) =>
     remote_revision: environment.remote_revision,
     expected_version: environment.assignment_version,
   })
+/** Starts syncing, or changes the repository or direction; without a repository, the policy rule's. The machine must be online. */
+export const startConfigSync = (
+  machineId: string,
+  body: { repository_id?: string; mode?: string; warning_revision: string; expected_version: number },
+) => post(`${machinePath(machineId)}/start?workspace=personal`, body)
 export const removeConfigConsent = (environment: ConfigEnvironment) =>
   apiAction(
     `${machinePath(environment.machine_id)}/consent?${new URLSearchParams({

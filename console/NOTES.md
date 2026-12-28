@@ -415,13 +415,17 @@ Full access only when it has neither `scope` (machine actions) nor `permissions`
 
 ## Config sync
 
-Read-only (`lib/config-sync.ts`, `components/config/`), from the existing
+Status (`lib/config-sync.ts`, `components/config/`) is from
 `GET /v1/config-sync/status`: per machine the repository, direction (`bidirectional`, `pull_only`,
 `push_only`), managed file count, state, and the `conflicts`, `review` and `skipped` paths with
 their reasons. By decision, conflicts are only reported; they're resolved on the machine
 (`pb config conflict`), and incoming changes are approved there (`pb config approve`). Path
 `reason` and `recovery_actions` values aren't enumerated in the OpenAPI document, so the console
 shows them humanized (`changed_both_sides` → "Changed both sides").
+
+Start, and a change of repository or direction, is one form (`start-sync.tsx`) and one request
+(`POST /v1/machines/{id}/config-assignment/start`): the machine works it out with its own config file, so an offline
+machine's form is disabled and says so; nothing is queued. The command stays as the second way, folded below.
 
 Layout: the GitHub block is only the account link; your repositories (any Git URL, GitHub ones pickable once
 linked) are their own list in Personal. A team's owners and admins see "Team repositories"

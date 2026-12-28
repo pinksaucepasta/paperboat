@@ -1182,6 +1182,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/machines/{machine_id}/config-assignment/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start config sync on one of your online machines, or change its repository or direction
+         * @description For the web console: what `pb config sync apply --repository` does on the machine. The server asks the named machine, which must be the caller's own, online and one they may open a terminal on, to work out its configuration with its own file (it writes a changed direction there), then saves the answer and the consent. Without `repository_id` it takes the repository the policy's config_sync rule names. Offline: 409 `machine_offline`, and nothing is queued. A configuration the person has to fix on the machine or in the repository is 409 `config_sync_refused`. Needs a browser session.
+         */
+        post: operations["post_v1_machines_machine_id_config_assignment_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/machines/{machine_id}/config-assignment/consent": {
         parameters: {
             query?: never;
@@ -20992,6 +21012,53 @@ export interface operations {
                 content?: never;
             };
             409: components["responses"]["Error"];
+        };
+    };
+    post_v1_machines_machine_id_config_assignment_start: {
+        parameters: {
+            query?: {
+                /** @description personal; the owner sets up their machine from Personal. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                machine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    repository_id?: string;
+                    /**
+                     * @description The direction to set on the machine; without it the config files decide.
+                     * @enum {string}
+                     */
+                    mode?: "bidirectional" | "pull_only" | "push_only";
+                    /** @description The warning the owner read (GET .../config-assignment/warning). */
+                    warning_revision: string;
+                    /**
+                     * Format: int64
+                     * @description The assignment's version, 0 for a machine that never synced.
+                     */
+                    expected_version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Config sync is on with this assignment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     post_v1_machines_machine_id_config_assignment_consent: {

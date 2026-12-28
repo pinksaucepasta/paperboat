@@ -418,7 +418,7 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
       {machine && !environment.repository_name && (
         <section className="flex flex-col gap-3">
           <SectionHeading title="Start syncing" />
-          <StartSync machine={machine} />
+          <StartSync machine={machine} environment={environment} />
         </section>
       )}
 
@@ -431,7 +431,7 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
         apply={environment.repository_name ? environment.alias : undefined}
       />
 
-      <SyncActions environment={environment} />
+      <SyncActions environment={environment} machine={machine} />
 
       {conflicts.length > 0 && (
         <PathList

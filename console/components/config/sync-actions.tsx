@@ -1,23 +1,23 @@
 "use client"
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import {
   acceptConfigConsent,
   approveConfigRevision,
-  configWarningQuery,
   forceConfig,
   forceWords,
   removeConfigConsent,
   type ConfigEnvironment,
   type ForceAction,
 } from "@/lib/config-sync"
+import { StartSync, useOwnMachine } from "@/components/config/start-sync"
+import { SyncTerms } from "@/components/config/sync-terms"
+import type { Machine } from "@/lib/api"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Section, SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
 import { DangerButton } from "@/components/danger-button"
-import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/dialog"
-import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
 
 /** Whether this page has the Approve button for the machine's waiting changes. */
@@ -32,10 +32,12 @@ export const canForce = (environment: ConfigEnvironment) =>
   environment.consent_state !== "pending"
 
 /** What can be done to a machine's sync from here; conflicts themselves are resolved in Git, on the machine. */
-export function SyncActions({ environment }: { environment: ConfigEnvironment }) {
+export function SyncActions({ environment, machine }: { environment: ConfigEnvironment; machine?: Machine }) {
   const queryClient = useQueryClient()
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["config-sync"] })
   const [dialog, setDialog] = useState<"terms" | "remove" | ForceAction | null>(null)
+  const [changing, setChanging] = useState(false)
+  const mine = useOwnMachine(machine)
   const fenced = environment.assignment_version !== undefined && environment.repository_name
   const approve = useMutation({ mutationFn: () => approveConfigRevision(environment), onSuccess: refresh })
   if (!fenced) return null
@@ -79,12 +81,34 @@ export function SyncActions({ environment }: { environment: ConfigEnvironment })
           </Button>
         </SettingRow>
       )}
+      {machine && mine && !changing && (
+        <SettingRow label="Repository and direction" description="Sync another repository, or the other way.">
+          <Button variant="outline" onClick={() => setChanging(true)}>
+            Change
+          </Button>
+        </SettingRow>
+      )}
+      {machine && mine && changing && (
+        <div className="border-b border-divider py-4">
+          <StartSync machine={machine} environment={environment} onDone={() => setChanging(false)} />
+        </div>
+      )}
       {!pending && (
         <SettingRow label="Stop syncing" description="The machine stops syncing at once.">
           <DangerButton onClick={() => setDialog("remove")}>Stop syncing</DangerButton>
         </SettingRow>
       )}
-      {dialog === "terms" && <Terms environment={environment} onClose={() => setDialog(null)} onDone={refresh} />}
+      {dialog === "terms" && (
+        <SyncTerms
+          machineId={environment.machine_id}
+          alias={environment.alias}
+          action="Accept"
+          pending="Accepting…"
+          accept={(warningRevision) => acceptConfigConsent(environment, warningRevision)}
+          onClose={() => setDialog(null)}
+          onDone={refresh}
+        />
+      )}
       {(dialog === "force_pull" || dialog === "force_push") && (
         <ConfirmAction
           open
@@ -115,65 +139,5 @@ export function SyncActions({ environment }: { environment: ConfigEnvironment })
         />
       )}
     </Section>
-  )
-}
-
-/** The server's own wording of what syncing means, then Accept. */
-function Terms({
-  environment,
-  onClose,
-  onDone,
-}: {
-  environment: ConfigEnvironment
-  onClose: () => void
-  onDone: () => void
-}) {
-  const warning = useQuery(configWarningQuery(environment.machine_id))
-  const accept = useMutation({
-    mutationFn: () => acceptConfigConsent(environment, warning.data!.revision),
-    onSuccess: () => {
-      onDone()
-      onClose()
-    },
-  })
-  const facts = warning.data
-    ? [
-        warning.data.repository_visibility,
-        warning.data.history_retention,
-        warning.data.access_consequence,
-        warning.data.offline_behavior,
-        warning.data.disable_action,
-      ]
-    : []
-  return (
-    <Dialog open onOpenChange={(open) => !open && !accept.isPending && onClose()}>
-      <DialogContent className="gap-4 sm:max-w-md">
-        <DialogTitle>Sync {environment.alias}’s config</DialogTitle>
-        <div className="flex flex-col gap-2 text-sm text-muted-foreground">
-          {warning.isError ? (
-            <p className="text-destructive">
-              <ErrorMessage error={warning.error} />
-            </p>
-          ) : !warning.data ? (
-            Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="my-0.5 h-4 w-full" />)
-          ) : (
-            facts.map((fact) => <p key={fact}>{fact}</p>)
-          )}
-        </div>
-        {accept.isError && (
-          <p className="text-sm text-destructive">
-            <ErrorMessage error={accept.error} />
-          </p>
-        )}
-        <DialogFooter>
-          <Button variant="outline" size="lg" onClick={onClose} disabled={accept.isPending}>
-            Cancel
-          </Button>
-          <Button size="lg" disabled={!warning.data || accept.isPending} onClick={() => accept.mutate()}>
-            {accept.isPending ? "Accepting…" : "Accept"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }
