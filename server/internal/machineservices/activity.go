@@ -68,13 +68,19 @@ func recordMachine(ctx context.Context, tx *sql.Tx, actor, event, machine string
 
 // publishedState is what publishing a name again can change, or "" when nothing holds the name.
 func publishedState(ctx context.Context, tx *sql.Tx, actor string, selected workspace.Scope, in wire.ServicePublish) (state string, e error) {
-	owner := actor
-	if selected.TeamID != "" {
-		owner = selected.TeamID
+	if in.Scope == wire.ScopeAllMachines {
+		owner := actor
+		if selected.TeamID != "" {
+			owner = selected.TeamID
+		}
+		e = tx.QueryRowContext(ctx, `SELECT concat_ws(' ',port,ports,machine_id,scope) FROM paperboat.machine_port_names
+ WHERE name=$1 AND scope='all_machines' AND coalesce(owner_team_id,owner_account_id)=$2`,
+			in.Name, owner).Scan(&state)
+	} else {
+		e = tx.QueryRowContext(ctx, `SELECT concat_ws(' ',port,ports,machine_id,scope) FROM paperboat.machine_port_names
+ WHERE name=$1 AND machine_id=$2 AND scope<>'all_machines' AND coalesce(device_id,network_id,'')=$3`,
+			in.Name, in.MachineID, in.On).Scan(&state)
 	}
-	e = tx.QueryRowContext(ctx, `SELECT concat_ws(' ',port,ports,machine_id) FROM paperboat.machine_port_names
- WHERE scope=$1 AND name=$2 AND CASE WHEN scope='machine' THEN machine_id=$3 ELSE coalesce(owner_team_id,owner_account_id)=$4 END`,
-		in.Scope, in.Name, in.MachineID, owner).Scan(&state)
 	if machineServiceRowMissing(e) {
 		return "", nil
 	}
