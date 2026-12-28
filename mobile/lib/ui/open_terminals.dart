@@ -21,9 +21,9 @@ const _most = 10;
 /// The Terminals page's own first page (paged_list.dart).
 const _key = 'terminals:|open|';
 
-/// The terminals that are running, those somebody is in first, as a row of cards at the top of Home: one tap is back in
-/// a session, from a cold start too. It shows the first page of the Terminals list, and nothing at all while there are
-/// none (or they cannot be read: that page says why).
+/// The terminals that are running, those somebody is in first (the server's order), as a row of cards at the top of
+/// Home: one tap is back in a session, from a cold start too. It shows the first page of the Terminals list, and nothing
+/// at all while there are none (or they cannot be read: that page says why).
 class OpenTerminals extends StatefulWidget {
   const OpenTerminals({super.key, required this.onAll});
 
@@ -122,7 +122,7 @@ class _OpenTerminalsState extends State<OpenTerminals> with Shown {
       listenable: _models.machines,
       builder: (context, _) {
         final open = [
-          for (final t in inUseFirst(_page?.items ?? const []))
+          for (final t in _page?.items ?? const <TerminalRow>[])
             if (!t.shared)
               if (_models.machines.byId(t.machineId) case final Machine m
                   when m.terminalReady)

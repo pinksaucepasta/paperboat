@@ -192,6 +192,7 @@ export const startingSession = (machine: { id: string; name: string }, shell?: S
   can_manage: true,
   role: "owner",
   browser_only: false,
+  in_use: false,
   target: {
     kind: "machine",
     id: machine.id,

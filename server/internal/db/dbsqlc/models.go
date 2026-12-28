@@ -2606,6 +2606,8 @@ type Phone struct {
 	CreatedAt          time.Time
 	PushAddress        sql.NullString
 	DeviceTypeOverride sql.NullString
+	PresenceServer     sql.NullString
+	SeenAt             sql.NullTime
 }
 
 type PhoneDelivery struct {
@@ -4234,6 +4236,7 @@ type UserMachineTerminalSession struct {
 	OwnerTeamID                  sql.NullString
 	ClosedReason                 sql.NullString
 	RuntimeGeneration            sql.NullInt64
+	InUse                        bool
 }
 
 type UserMachineTerminalSessionOperation struct {
