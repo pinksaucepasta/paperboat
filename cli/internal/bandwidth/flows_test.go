@@ -609,8 +609,13 @@ func TestFlowMarkDeniedAfterOfferedTurnsSameRowDenied(t *testing.T) {
 		t.Fatalf("flows %+v, want the offered row turned denied with no allowed row", flows)
 	}
 	f := flows[0]
-	if f.ID != offeredID || f.Outcome != "denied" || f.Reason != "unavailable" || f.Target != "5432" || f.Count != 1 || f.UploadBytes != 3 || f.EndedAt == nil || f.Growing {
-		t.Fatalf("turned denied flow %+v (want id %s)", f, offeredID)
+	if f.ID != offeredID || f.Outcome != "denied" || f.Reason != "unavailable" || f.Target != "5432" || f.Count != 1 || f.UploadBytes != 3 || f.EndedAt == nil || !f.Growing {
+		t.Fatalf("turned denied flow %+v (want id %s growing)", f, offeredID)
+	}
+	advance(deniedSpan)
+	flows, _, token = pending(t, r)
+	if len(flows) != 1 || flows[0].ID != offeredID || flows[0].Growing {
+		t.Fatalf("turned denied flow after deniedSpan %+v, want final", flows)
 	}
 	r.flowsAck(token, nil)
 
@@ -628,8 +633,13 @@ func TestFlowMarkDeniedAfterOfferedTurnsSameRowDenied(t *testing.T) {
 	}
 	_ = exit.Close()
 	flows, _, token = pending(t, r)
-	if len(flows) != 1 || flows[0].ID != exitID || flows[0].Outcome != "denied" || flows[0].Reason != "revoked" || flows[0].Consumer != nativeflow.ExitNode || flows[0].Target != "" || flows[0].PeerAccountID != "acct" || flows[0].EndedAt == nil || flows[0].Growing {
-		t.Fatalf("single exit refused flow %+v (want id %s)", flows, exitID)
+	if len(flows) != 1 || flows[0].ID != exitID || flows[0].Outcome != "denied" || flows[0].Reason != "revoked" || flows[0].Consumer != nativeflow.ExitNode || flows[0].Target != "" || flows[0].PeerAccountID != "acct" || flows[0].EndedAt == nil || !flows[0].Growing {
+		t.Fatalf("single exit refused flow %+v (want id %s growing)", flows, exitID)
+	}
+	advance(deniedSpan)
+	flows, _, token = pending(t, r)
+	if len(flows) != 1 || flows[0].ID != exitID || flows[0].Growing {
+		t.Fatalf("single exit refused flow after deniedSpan %+v, want final", flows)
 	}
 	r.flowsAck(token, nil)
 	next := r.Wrap(echoConn{}, Binding{AccessSessionID: "as_exit_one", StreamID: "s2", Consumer: "private_tcp", Target: "other.example.test:443", Exit: true, SessionAccountID: "acct", PeerEndpointID: "ep", Workspace: "personal"}, relay)
@@ -639,6 +649,146 @@ func TestFlowMarkDeniedAfterOfferedTurnsSameRowDenied(t *testing.T) {
 	if len(flows) != 1 || flows[0].ID == exitID || flows[0].Outcome != "allowed" || flows[0].Count != 1 {
 		t.Fatalf("exit stream after refused one = %+v", flows)
 	}
+}
+
+// A stream offered as allowed or older than shortFlow, turned denied via MarkDenied, still keeps maxDeniedTargets
+// and maxDeniedBuckets and leaves no allowed row; an offered stream keeps its own ID and does not take a denied place.
+func TestFlowMarkDeniedKeepsCapsForLongAndOfferedStreams(t *testing.T) {
+	noAllowed := func(t *testing.T, r *Recorder) {
+		t.Helper()
+		for e := range r.flows.entries {
+			if e.flow.Outcome == "allowed" {
+				t.Fatalf("unexpected allowed row left in table: %+v", e.flow)
+			}
+		}
+	}
+	t.Run("long unoffered stream keeps target and bucket caps", func(t *testing.T) {
+		advance := setFlowClock(t, minuteStart)
+		r := newTestRecorder(t, &testSink{})
+		for i := range maxDeniedTargets {
+			r.Denied("acct", "ep", "ssh", fmt.Sprintf("user%d", i), "login_not_allowed", directly)
+		}
+		long := r.Wrap(echoConn{}, Binding{AccessSessionID: "as_long", StreamID: "s", Consumer: "ssh", PeerAccountID: "acct", PeerEndpointID: "ep", Target: "user16"}, relay)
+		advance(2 * shortFlow)
+		if !MarkDenied(long, "login_not_allowed") {
+			t.Fatal("MarkDenied reported false")
+		}
+		_ = long.Close()
+		noAllowed(t, r)
+		if r.flows.allowed != 0 || r.flows.denied != maxDeniedTargets+1 {
+			t.Fatalf("counts allowed=%d denied=%d, want 0 and %d", r.flows.allowed, r.flows.denied, maxDeniedTargets+1)
+		}
+		if r.flows.buckets[flowBucket{outcome: "denied", account: "acct", endpoint: "ep", consumer: "ssh", target: "user16", reason: "login_not_allowed"}] != nil {
+			t.Fatal("long MarkDenied bypassed maxDeniedTargets")
+		}
+		unnamed := r.flows.buckets[flowBucket{outcome: "denied", account: "acct", endpoint: "ep", consumer: "ssh", target: "", reason: "login_not_allowed"}]
+		if unnamed == nil || unnamed.flow.Count != 1 {
+			t.Fatalf("unnamed refusal bucket = %+v, want count 1", unnamed)
+		}
+		for i := r.flows.denied; i < maxDeniedBuckets; i++ {
+			r.Denied("acct", fmt.Sprintf("cap_%d", i), "ssh", "", "scope", directly)
+		}
+		over := r.Wrap(echoConn{}, Binding{AccessSessionID: "as_over", StreamID: "s", Consumer: "ssh", PeerAccountID: "acct", PeerEndpointID: "ep_over", Target: "t"}, relay)
+		advance(2 * shortFlow)
+		if !MarkDenied(over, "login_not_allowed") {
+			t.Fatal("MarkDenied reported false")
+		}
+		_ = over.Close()
+		noAllowed(t, r)
+		if r.flows.allowed != 0 || r.flows.denied != maxDeniedBuckets || r.flows.dropped != 1 {
+			t.Fatalf("counts allowed=%d denied=%d dropped=%d, want 0, %d, 1", r.flows.allowed, r.flows.denied, r.flows.dropped, maxDeniedBuckets)
+		}
+	})
+
+	t.Run("offered stream turns denied under its own ID without using a denied place", func(t *testing.T) {
+		advance := setFlowClock(t, minuteStart)
+		r := newTestRecorder(t, &testSink{})
+		for i := range maxDeniedTargets {
+			r.Denied("acct", "ep", "ssh", fmt.Sprintf("user%d", i), "login_not_allowed", directly)
+		}
+		offered := r.Wrap(echoConn{}, Binding{AccessSessionID: "as_off1", StreamID: "s1", Consumer: "ssh", PeerAccountID: "acct", PeerEndpointID: "ep", Target: "user16"}, relay)
+		offeredID := offered.(*meteredConn).flow.flow.ID
+		advance(shortFlow)
+		_, _, token := pending(t, r)
+		r.flowsAck(token, nil)
+		for i := r.flows.denied; i < maxDeniedBuckets; i++ {
+			r.Denied("acct", fmt.Sprintf("cap_%d", i), "ssh", "", "scope", directly)
+		}
+		if !MarkDenied(offered, "login_not_allowed") {
+			t.Fatal("MarkDenied reported false")
+		}
+		_ = offered.Close()
+		noAllowed(t, r)
+		e1 := offered.(*meteredConn).flow
+		if e1.flow.ID != offeredID || e1.flow.Outcome != "denied" || e1.flow.Target != "" || !e1.held {
+			t.Fatalf("offered denied entry = %+v (held=%v), want id %s target \"\" held", e1.flow, e1.held, offeredID)
+		}
+		if r.flows.denied != maxDeniedBuckets || r.flows.allowed != 1 || r.flows.dropped != 0 {
+			t.Fatalf("after first offered denial allowed=%d denied=%d dropped=%d, want 1, %d, 0", r.flows.allowed, r.flows.denied, r.flows.dropped, maxDeniedBuckets)
+		}
+
+		// A second offered stream meeting the existing unnamed bucket keeps its own ID and does not merge into it.
+		offered2 := r.Wrap(echoConn{}, Binding{AccessSessionID: "as_off2", StreamID: "s2", Consumer: "ssh", PeerAccountID: "acct", PeerEndpointID: "ep", Target: "user17"}, relay)
+		offered2ID := offered2.(*meteredConn).flow.flow.ID
+		advance(shortFlow)
+		_, _, token = pending(t, r)
+		r.flowsAck(token, nil)
+		if !MarkDenied(offered2, "login_not_allowed") {
+			t.Fatal("MarkDenied reported false")
+		}
+		_ = offered2.Close()
+		noAllowed(t, r)
+		e2 := offered2.(*meteredConn).flow
+		if e2.flow.ID != offered2ID || e2.flow.ID == offeredID || e2.flow.Outcome != "denied" || e2.flow.Target != "" || !e2.held || e1.flow.Count != 1 {
+			t.Fatalf("second offered denied entry = %+v (e1 count %d), want own id %s target \"\" held", e2.flow, e1.flow.Count, offered2ID)
+		}
+		if r.flows.denied != maxDeniedBuckets || r.flows.allowed != 2 || r.flows.dropped != 0 {
+			t.Fatalf("after second offered denial allowed=%d denied=%d dropped=%d, want 2, %d, 0", r.flows.allowed, r.flows.denied, r.flows.dropped, maxDeniedBuckets)
+		}
+
+		// Once expired, acknowledging drains both without corrupting the allowed/denied counts.
+		advance(deniedSpan)
+		seen := map[string]nativeflow.Flow{}
+		for {
+			batch, _, tok := pending(t, r)
+			if len(batch) == 0 {
+				break
+			}
+			for _, f := range batch {
+				if f.Outcome == "allowed" || f.Growing {
+					t.Fatalf("unexpected pending flow after deniedSpan: %+v", f)
+				}
+				seen[f.ID] = f
+			}
+			r.flowsAck(tok, nil)
+		}
+		if seen[offeredID].Outcome != "denied" || seen[offeredID].Target != "" || seen[offered2ID].Outcome != "denied" || seen[offered2ID].Target != "" {
+			t.Fatalf("delivered offered denials = %+v / %+v", seen[offeredID], seen[offered2ID])
+		}
+		if r.flows.allowed != 0 || r.flows.denied != 0 {
+			t.Fatalf("counts after drain allowed=%d denied=%d, want 0 and 0", r.flows.allowed, r.flows.denied)
+		}
+	})
+
+	t.Run("long unoffered stream matching an existing bucket merges without dropping", func(t *testing.T) {
+		advance := setFlowClock(t, minuteStart)
+		r := newTestRecorder(t, &testSink{})
+		r.Denied("acct", "ep", "ssh", "user0", "login_not_allowed", directly)
+		for i := r.flows.denied; i < maxDeniedBuckets; i++ {
+			r.Denied("acct", fmt.Sprintf("cap_%d", i), "ssh", "", "scope", directly)
+		}
+		match := r.Wrap(echoConn{}, Binding{AccessSessionID: "as_match", StreamID: "s", Consumer: "ssh", PeerAccountID: "acct", PeerEndpointID: "ep", Target: "user0"}, relay)
+		advance(2 * shortFlow)
+		if !MarkDenied(match, "login_not_allowed") {
+			t.Fatal("MarkDenied reported false")
+		}
+		_ = match.Close()
+		noAllowed(t, r)
+		b := r.flows.buckets[flowBucket{outcome: "denied", account: "acct", endpoint: "ep", consumer: "ssh", target: "user0", reason: "login_not_allowed"}]
+		if b == nil || b.flow.Count != 2 || r.flows.allowed != 0 || r.flows.denied != maxDeniedBuckets || r.flows.dropped != 0 {
+			t.Fatalf("merged bucket=%+v allowed=%d denied=%d dropped=%d", b, r.flows.allowed, r.flows.denied, r.flows.dropped)
+		}
+	})
 }
 
 // A row handed out as final takes no new stream in even if the clock steps back before its receipt.
