@@ -8,7 +8,7 @@ test("only the named public settings leave the environment", () => {
     PAPERBOAT_POSTHOG_HOST: "https://analytics.example.test",
     PAPERBOAT_DOCS_URL: "https://docs.example.test/start",
     PAPERBOAT_SUPPORT_EMAIL: "help@example.test",
-    PAPERBOAT_SITE_URL: "https://www.example.test",
+    PAPERBOAT_STATUS_URL: "https://status.example.test",
   })
   expect(JSON.parse(JSON.stringify(config))).toEqual({
     posthogKey: "phc_test",
@@ -20,7 +20,8 @@ test("only the named public settings leave the environment", () => {
   const bad = configFromEnv({
     PAPERBOAT_DOCS_URL: "javascript:alert(1)",
     PAPERBOAT_SUPPORT_EMAIL: "a@example.test?bcc=x@y.test",
-    PAPERBOAT_SITE_URL: "nonsense",
+    PAPERBOAT_SITE_URL: "https://www.example.test",
+    PAPERBOAT_STATUS_URL: "http://status.example.test",
   })
   expect(JSON.parse(JSON.stringify(bad))).toEqual({})
   expect(configFromEnv({}).sentryDsn).toBeUndefined()
