@@ -306,9 +306,7 @@ function ChangeTunnelsDialog({
   const ready = !unchanged && (from === "paperboat" || options.length > 0)
   const selected = choice()
   const switchingKind = ready && selected.kind !== current?.kind
-  const [switched, setSwitched] = useState<
-    { stopped: LiveItem[] } & Pick<EdgePairChange, "new_addresses" | "not_served">
-  >()
+  const [switched, setSwitched] = useState<{ stopped: LiveItem[] } & Pick<EdgePairChange, "new_addresses">>()
   const preview = useQuery({
     queryKey: ["edges", "pair", "preview", workspace, selected.kind, selected.primaryRegion, selected.fallbackRegion],
     queryFn: ({ signal }) => previewEdgePair(workspace, selected, signal),
@@ -329,7 +327,7 @@ function ChangeTunnelsDialog({
     if (selected.kind === current?.kind) {
       toast.success("Regions changed")
       onClose()
-    } else setSwitched({ stopped, new_addresses: result.new_addresses ?? [], not_served: result.not_served ?? [] })
+    } else setSwitched({ stopped, new_addresses: result.new_addresses ?? [] })
   }
   const save = useMutation({
     mutationFn: () => saveEdgePair(workspace, choice()),
@@ -364,7 +362,6 @@ function ChangeTunnelsDialog({
             workspace={workspace}
             stopped={switched.stopped}
             newAddresses={switched.new_addresses}
-            notServed={switched.not_served}
             toOwnServers={selected.kind === "self_hosted"}
             onClose={onClose}
           />

@@ -591,6 +591,8 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "hostname_not_available", err.Error(), "unchanged", false, "use_region_address"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrRegionHostname):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "domain_conflict", err.Error(), "unchanged", false, "choose_different_hostname"
+	case expectedHTTPErrorOnly(err, tunnelstore.ErrMachineTeamLimit):
+		status, code, message, outcome, retryable, action = http.StatusConflict, "machine_team_limit", err.Error(), "unchanged", false, "delete_or_pause_tunnels"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrOwnDomainRequired):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "tunnel_domain_required", err.Error(), "unchanged", false, "configure_tunnel_domain_or_pool"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrRegionChoice):

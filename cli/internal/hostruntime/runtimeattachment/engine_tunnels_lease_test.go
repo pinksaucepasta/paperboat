@@ -162,7 +162,7 @@ func TestEngineTunnelsNeverServeAFetchedTemporaryTunnelBeforeItIsHeld(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		list = append(list, runtimewire.EngineTunnel{TunnelID: id, ConfigGeneration: 1, ConfigContentHash: snapshot.ContentHash, Snapshot: json.RawMessage(snapshot.Payload)})
+		list = append(list, runtimewire.EngineTunnel{TunnelID: id, EdgeNodeIDs: []string{"edge-test"}, ConfigGeneration: 1, ConfigContentHash: snapshot.ContentHash, Snapshot: json.RawMessage(snapshot.Payload)})
 	}
 	list[1].Lease = &runtimewire.TunnelLease{AccountID: "account-1", Generation: 1, OwnerSessionID: "owner-1", OwnerSessionKind: tunnellease.OwnerSessionLocalLease, LeaseDeadline: time.Now().Add(time.Minute)}
 	body, err := json.Marshal(map[string]any{"data": map[string]any{"tunnels": list}})

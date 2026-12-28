@@ -247,6 +247,7 @@ var publicAPIMessages = map[string]string{
 	"address_not_allowed":             "This server does not allow signing in from this network. Use an allowed network, or ask the server's admin.",
 	"authorization_pending":           "Authorization is pending. Complete sign-in in the browser.",
 	"account_deletion_console_only":   "Deleting an account is done in the Paperboat console. Run `pb account delete` for the link.",
+	"machine_team_limit":              "This machine already runs tunnels for as many teams as it can. Delete or pause the tunnels of one of them, or use another machine.",
 	"team_limit":                      "Team capacity reached. Remove an entry the team no longer uses, then retry.",
 	"machine_limit_reached":           "This workspace's plan machine limit is reached. Remove machines you no longer use (`pb machine revoke <machine>`) or upgrade under Billing in the Paperboat console.",
 	"browser_terminal_limit_reached":  "This workspace's plan limit for open browser terminals is reached. Close one you no longer need, or upgrade under Billing in the Paperboat console.",

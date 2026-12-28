@@ -1288,7 +1288,7 @@ export interface paths {
         get: operations["get_v1_edges_pair"];
         /**
          * Choose a workspace's primary and backup region
-         * @description Pass kind managed (Paperboat's regions) or self_hosted (regions of your own servers). Omitting primary_region and fallback_region is automatic: the server keeps the closest two regions of that kind, nearest first. Naming primary_region (and optionally fallback_region) chooses by hand. For self_hosted, every own tunnel server stays in the pool even when regions are picked by hand; servers outside the chosen pair keep their region's TCP and UDP ports reachable by forwarding. fallback_region without primary_region is refused. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again. Switching between Paperboat's regions and your own servers is refused with 409 tunnels_running (details.count, and details.items: the first 50 running things as {id, name, temporary}) while the workspace has running tunnels; a taken TCP or UDP port gets a free number instead of refusing the switch. The response includes new_addresses (TCP and UDP ports whose address changed), need_domain (web tunnels that need your own domain on own nodes) and not_served (a team's tunnels on machines of another workspace, which no node of the team's reaches). Without a ready own domain, switching to own nodes while TCP or UDP tunnels exist is refused with 409 tunnel_domain_required (repair_action configure_tunnel_domain_or_pool). A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.
+         * @description Pass kind managed (Paperboat's regions) or self_hosted (regions of your own servers). Omitting primary_region and fallback_region is automatic: the server keeps the closest two regions of that kind, nearest first. Naming primary_region (and optionally fallback_region) chooses by hand. For self_hosted, every own tunnel server stays in the pool even when regions are picked by hand; servers outside the chosen pair keep their region's TCP and UDP ports reachable by forwarding. fallback_region without primary_region is refused. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again. Switching between Paperboat's regions and your own servers is refused with 409 tunnels_running (details.count, and details.items: the first 50 running things as {id, name, temporary}) while the workspace has running tunnels; a taken TCP or UDP port gets a free number instead of refusing the switch. The response includes new_addresses (TCP and UDP ports whose address changed) and need_domain (web tunnels that need your own domain on own nodes). Without a ready own domain, switching to own nodes while TCP or UDP tunnels exist is refused with 409 tunnel_domain_required (repair_action configure_tunnel_domain_or_pool). A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.
          */
         put: operations["put_v1_edges_pair"];
         post?: never;
@@ -1309,7 +1309,7 @@ export interface paths {
         put?: never;
         /**
          * Preview what changing a workspace's region pair does to its tunnels
-         * @description Takes the same body as PUT /v1/edges/pair and changes nothing (also runs while tunnels are running). Returns new_addresses (TCP and UDP ports whose address changes; new_address is empty until the change is made), need_domain (web tunnels that stop being reachable on own nodes until a domain is added) and not_served (a team's tunnels on machines of another workspace, which no node of the team's reaches).
+         * @description Takes the same body as PUT /v1/edges/pair and changes nothing (also runs while tunnels are running). Returns new_addresses (TCP and UDP ports whose address changes; new_address is empty until the change is made) and need_domain (web tunnels that stop being reachable on own nodes until a domain is added).
          */
         post: operations["post_v1_edges_pair_preview"];
         delete?: never;
@@ -21404,12 +21404,6 @@ export interface operations {
                                 name: string;
                                 temporary?: boolean;
                             }[];
-                            /** @description A team's tunnels on machines of another workspace, which no node of the team's reaches. */
-                            not_served: {
-                                id: string;
-                                name: string;
-                                temporary?: boolean;
-                            }[];
                         };
                     };
                 };
@@ -21480,12 +21474,6 @@ export interface operations {
                             }[];
                             /** @description Web tunnels that need a domain of your own to be reachable on own nodes. */
                             need_domain: {
-                                id: string;
-                                name: string;
-                                temporary?: boolean;
-                            }[];
-                            /** @description A team's tunnels on machines of another workspace, which no node of the team's reaches. */
-                            not_served: {
                                 id: string;
                                 name: string;
                                 temporary?: boolean;

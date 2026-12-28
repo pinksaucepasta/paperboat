@@ -53,7 +53,6 @@ const state = {
     },
   ],
   needDomain: [{ id: "tn1", name: "api tunnel" }],
-  notServed: [{ id: "tn_out", name: "personal box" }],
   domainError: "",
   stopped: [],
   asked: 0,
@@ -121,7 +120,7 @@ await context.route("**/api/v1/**", async (route) => {
           },
         }),
       })
-    return ok(route, { new_addresses: state.newAddresses, need_domain: state.needDomain, not_served: state.notServed })
+    return ok(route, { new_addresses: state.newAddresses, need_domain: state.needDomain })
   }
   if (path === "edges/pair" && method === "PUT") {
     state.asked++
@@ -146,7 +145,6 @@ await context.route("**/api/v1/**", async (route) => {
         { ...state.newAddresses[1], new_address: "home.apps.example.test:5432" },
       ],
       need_domain: state.needDomain,
-      not_served: state.notServed,
     })
   }
   if (path === "workspaces")
@@ -252,11 +250,6 @@ try {
       .getByText("api tunnel")
       .isVisible(),
     "lists web tunnels that need their own domain",
-  )
-  log(
-    (await dialog.getByRole("list", { name: "Stop answering" }).getByText("personal box").isVisible()) &&
-      (await dialog.getByText("These tunnels run outside this workspace.").isVisible()),
-    "lists tunnels that stop answering because they run outside this workspace",
   )
   if (process.env.SHOT_PREVIEW) await page.screenshot({ path: process.env.SHOT_PREVIEW })
   // Refused when own nodes lack a ready domain: shows server message + link to Domains and disables Save.

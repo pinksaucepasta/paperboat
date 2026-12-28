@@ -45,8 +45,7 @@ export function SwitchPreview({
     )
   const addresses = preview?.new_addresses ?? []
   const needDomain = toOwnServers ? (preview?.need_domain ?? []) : []
-  const notServed = preview?.not_served ?? []
-  if (addresses.length === 0 && needDomain.length === 0 && notServed.length === 0) return null
+  if (addresses.length === 0 && needDomain.length === 0) return null
   return (
     <div className="flex flex-col gap-3 text-sm">
       {addresses.length > 0 && (
@@ -86,25 +85,6 @@ export function SwitchPreview({
           </p>
         </div>
       )}
-      <NotServed items={notServed} />
-    </div>
-  )
-}
-
-/** A team's tunnels that run outside the workspace: its own nodes don't reach them. */
-function NotServed({ items }: { items: LiveItem[] }) {
-  if (!items.length) return null
-  return (
-    <div className="flex flex-col gap-1.5 text-sm">
-      <p className="font-medium">Stop answering</p>
-      <ul className="flex flex-col gap-1" aria-label="Stop answering">
-        {items.map((item) => (
-          <li key={item.id} className="truncate font-medium">
-            {item.name}
-          </li>
-        ))}
-      </ul>
-      <p className="text-muted-foreground">These tunnels run outside this workspace.</p>
     </div>
   )
 }
@@ -183,14 +163,12 @@ export function SwitchedEdges({
   workspace,
   stopped,
   newAddresses,
-  notServed,
   toOwnServers,
   onClose,
 }: {
   workspace: string
   stopped: LiveItem[]
   newAddresses: NewAddress[]
-  notServed: LiveItem[]
   toOwnServers: boolean
   onClose: () => void
 }) {
@@ -230,7 +208,6 @@ export function SwitchedEdges({
           </ul>
         </div>
       )}
-      <NotServed items={notServed} />
       {rows.length > 0 && (
         <div className="flex flex-col gap-2">
           <p className="text-sm font-medium">Your domains on the new regions</p>

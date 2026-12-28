@@ -37,7 +37,12 @@ const MaximumRegionCarriers = 4
 const MaximumManagedTerminalCarriers = 2
 
 // MaximumCarriers adds the managed terminal edges a self-hosted-only workspace holds next to its own regions.
-const MaximumCarriers = MaximumRegionCarriers + MaximumManagedTerminalCarriers
+const MaximumCarriers = MaximumRegionCarriers + MaximumManagedTerminalCarriers + MaximumTunnelTeams*MaximumRegionCarriers
+
+// MaximumTunnelTeams is how many teams, besides the workspace it is in, one machine runs tunnels for: each adds up to
+// MaximumRegionCarriers carriers to the team's nodes. Six teams are 30 carriers at most, about 3 MB of memory and one keepalive a second.
+// The same number is in migration 1239 (machine_tunnel_teams_v1).
+const MaximumTunnelTeams = 6
 
 const HostPath = "/v1/runtime/carrier-attachment"
 const EdgePullPath = "/v1/edge/runtime/carrier-admissions"
@@ -92,6 +97,9 @@ type EngineTunnel struct {
 	Snapshot json.RawMessage `json:"snapshot"`
 	// ClosedRoutes are routes of the snapshot the machine must not serve now: their published service is gone, or closed to the owner.
 	ClosedRoutes []string `json:"closed_routes,omitempty"`
+	// EdgeNodeIDs are the edges the tunnel is assigned to: those of its own workspace. The machine serves it on no other carrier, so an edge
+	// of another workspace cannot open it.
+	EdgeNodeIDs []string `json:"edge_node_ids"`
 	// Lease is set while the tunnel is temporary: the machine serves it only as long as its owner runs here.
 	Lease *TunnelLease `json:"lease,omitempty"`
 }
@@ -201,7 +209,7 @@ type HostAdmission struct {
 	Backup         *Admission      `json:"backup,omitempty"`
 	// More are the carriers after the primary and the backup: up to MaximumRegionCarriers nodes of the workspace's
 	// regions in all, and for a self-hosted-only workspace up to MaximumManagedTerminalCarriers managed edges
-	// for terminals in front of its own servers.
+	// for terminals in front of its own servers. The last ones are those to the nodes of the teams it runs tunnels for (MaximumTunnelTeams).
 	More []Admission `json:"more,omitempty"`
 	// TerminalEdgeNodeIDs are the edges whose carriers may carry browser terminals (the runtime route's streams):
 	// Paperboat's managed edges, never a customer-run one. The machine serves terminals on no other carrier. Always present, empty when no managed edge is available.

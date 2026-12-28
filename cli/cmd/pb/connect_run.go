@@ -1047,6 +1047,8 @@ func friendlyAPIError(err error) string {
 	case "policy_version_conflict", "policy_changes_unconfirmed", "invalid_policy", "policy_refuses_change", "policy_edit_forbidden", "policy_read_forbidden", "policy_explain_forbidden", "api_token_name_taken", "invalid_api_token_scope", "api_token_invalid", "outside_token_scope", "outside_recipe_reach",
 		"team_sso_required", "directory_managed", "invitation_domain_not_verified":
 		return api.PublicMessage(apiErr.Code)
+	case "machine_team_limit": // the server's sentence has the number
+		return sentence(cmp.Or(apiErr.ServerMessage, apiErr.Message))
 	case "tunnel_domain_required": // the server's sentence says what is missing
 		return sentence(cmp.Or(apiErr.ServerMessage, apiErr.Message)) + " To add a domain and see its records, run `pb domain add <domain>`, then `pb domain show <domain>`."
 	case "edge_policy_transition_required":

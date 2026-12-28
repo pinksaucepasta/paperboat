@@ -75,6 +75,7 @@ func TestRestoredListenerReachesRelaysThatArriveAfterStart(t *testing.T) {
 		// As PrepareRegional starts an unbound listener: the sweep and the one-time rendezvous.
 		go r.run(ctx)
 		go r.prepareListener(ctx)
+		go r.keepRelays(ctx)
 		time.Sleep(10 * time.Second)
 
 		node := RegionalNode{NodeID: "relay_late", NodeGeneration: 1, ProcessEpoch: "epoch_late", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 3600, CapacityObservedAt: now}
@@ -160,6 +161,22 @@ func TestRestoredListenerReachesRelaysThatArriveAfterStart(t *testing.T) {
 		e.mu.Unlock()
 		if regions != 2 || e.prepares.Load() == quiet || r.repair.Load() {
 			t.Fatalf("relay added while idle: published %d regions, %d prepares, repair=%v", regions, e.prepares.Load()-quiet, r.repair.Load())
+		}
+
+		// A team's logins look for the machine at the added relay: it is asked again often enough that the connection, which ends after a
+		// minute without a packet, stays, and only that one.
+		added.Keep = true
+		candidates.Generation, candidates.Nodes = 3, []RegionalNode{node, added}
+		if err := a.ApplyRegionalCandidates(t.Context(), regionalToken(t, signer, candidates)); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		quiet = e.prepares.Load()
+		time.Sleep(5 * time.Minute)
+		synctest.Wait()
+		if got := e.prepares.Load() - quiet; got < 9 || got > 11 {
+			t.Fatalf("a relay to keep was asked %d times in 5 min, want every 30 s", got)
 		}
 	})
 }

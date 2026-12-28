@@ -63,6 +63,8 @@ type RegionalNode struct {
 	// Partial: the relay carries only some of the endpoint's connections, those to machines of the teams that have it, so it is never
 	// the endpoint's home relay, where every peer looks for it.
 	Partial bool `json:"partial,omitempty"`
+	// Keep: a team's logins look for the machine at this relay, so it stays connected to it beside its home.
+	Keep bool `json:"keep,omitempty"`
 }
 
 // DialHost is what the node is dialed at: its verified IPv4, else its IPv6, else its name.

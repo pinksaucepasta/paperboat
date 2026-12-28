@@ -79,7 +79,6 @@ test("switching stops what the server names, each its own way, and asks again un
               fallback: region("r2"),
               new_addresses: [],
               need_domain: [],
-              not_served: [],
             },
           })
     }
@@ -148,7 +147,7 @@ test("automatic edge pairs omit regions and relay pool changes send only the mod
   ])
 })
 
-test("previewEdgePair posts the same body and returns new_addresses, need_domain and not_served", async () => {
+test("previewEdgePair posts the same body and returns new_addresses and need_domain", async () => {
   const sent: string[] = []
   const expected = {
     new_addresses: [
@@ -162,7 +161,6 @@ test("previewEdgePair posts the same body and returns new_addresses, need_domain
       },
     ],
     need_domain: [{ id: "t2", name: "api tunnel" }],
-    not_served: [{ id: "t3", name: "personal box" }],
   }
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(

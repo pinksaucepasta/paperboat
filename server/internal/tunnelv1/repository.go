@@ -383,6 +383,9 @@ func authorizeHostTx(ctx context.Context, tx *db.Tx, account, host, access strin
 		if err := tunnelstore.RequireWorkspacePublisherEntitlementTx(ctx, tx, ws.TeamID); err != nil {
 			return err
 		}
+		if err := tunnelstore.RequireMachineTeamRoomTx(ctx, tx, ws.TeamID, host); err != nil {
+			return err
+		}
 	}
 	// Public publication always requires the personal target owner.
 	if access == AccessPublic {
@@ -811,6 +814,9 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 				return result, err
 			}
 			if err := planlimits.CheckTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID); err != nil {
+				return result, err
+			}
+			if err := tunnelstore.RequireMachineTeamRoomTx(ctx, tx, current.OwnerTeamID.String, current.CreatedByHostID); err != nil {
 				return result, err
 			}
 		}

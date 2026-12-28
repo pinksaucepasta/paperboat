@@ -13,7 +13,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,6 +25,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
@@ -51,7 +54,7 @@ func TestEngineTunnelRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 		fetchCount.Add(1)
 		list := []runtimewire.EngineTunnel{}
 		if listed.Load() {
-			list = append(list, runtimewire.EngineTunnel{TunnelID: tunnelID, ConfigGeneration: 1, ConfigContentHash: snapshot.ContentHash, Snapshot: json.RawMessage(snapshot.Payload)})
+			list = append(list, runtimewire.EngineTunnel{TunnelID: tunnelID, EdgeNodeIDs: []string{"edge-test"}, ConfigGeneration: 1, ConfigContentHash: snapshot.ContentHash, Snapshot: json.RawMessage(snapshot.Payload)})
 		}
 		body, _ := json.Marshal(map[string]any{"data": map[string]any{"tunnels": list}})
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
@@ -183,7 +186,7 @@ func TestEngineTunnelServesPublicTCPAndRefusesPlainStreamsOnPrivateTunnels(t *te
 		if err != nil {
 			t.Fatal(err)
 		}
-		return runtimewire.EngineTunnel{TunnelID: id, ConfigGeneration: 1, ConfigContentHash: snapshot.ContentHash, Snapshot: json.RawMessage(snapshot.Payload)}
+		return runtimewire.EngineTunnel{TunnelID: id, EdgeNodeIDs: []string{"edge-test"}, ConfigGeneration: 1, ConfigContentHash: snapshot.ContentHash, Snapshot: json.RawMessage(snapshot.Payload)}
 	}
 	list := []runtimewire.EngineTunnel{
 		tunnel("tunnel_tcp", "public", route("route_tcp", "tcp", "tcp", tcpOrigin.Addr().String())),
@@ -300,7 +303,7 @@ func TestEngineTunnelReportsAStoppedOriginAsUnreachable(t *testing.T) {
 	server := roundTripperFunc(func(request *http.Request) (*http.Response, error) {
 		switch request.URL.Path {
 		case runtimewire.HostTunnelsPath:
-			list := []runtimewire.EngineTunnel{{TunnelID: tunnelID, ConfigGeneration: 1, ConfigContentHash: snapshot.ContentHash, Snapshot: json.RawMessage(snapshot.Payload)}}
+			list := []runtimewire.EngineTunnel{{TunnelID: tunnelID, EdgeNodeIDs: []string{"edge-test"}, ConfigGeneration: 1, ConfigContentHash: snapshot.ContentHash, Snapshot: json.RawMessage(snapshot.Payload)}}
 			body, _ := json.Marshal(map[string]any{"data": map[string]any{"tunnels": list}})
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
 		case runtimewire.HostTunnelOriginHealthPath:
@@ -348,7 +351,7 @@ func TestEngineTunnelReportsAnOriginRedirectLoop(t *testing.T) {
 	server := roundTripperFunc(func(request *http.Request) (*http.Response, error) {
 		switch request.URL.Path {
 		case runtimewire.HostTunnelsPath:
-			list := []runtimewire.EngineTunnel{{TunnelID: tunnelID, ConfigGeneration: 1, ConfigContentHash: snapshot.ContentHash, Snapshot: json.RawMessage(snapshot.Payload)}}
+			list := []runtimewire.EngineTunnel{{TunnelID: tunnelID, EdgeNodeIDs: []string{"edge-test"}, ConfigGeneration: 1, ConfigContentHash: snapshot.ContentHash, Snapshot: json.RawMessage(snapshot.Payload)}}
 			body, _ := json.Marshal(map[string]any{"data": map[string]any{"tunnels": list}})
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
 		case runtimewire.HostTunnelOriginHealthPath:
@@ -512,5 +515,70 @@ func TestFetchEngineTunnelsAcceptsLargeList(t *testing.T) {
 	}
 	if len(got) != count || got[count-1].TunnelID != tunnels[count-1].TunnelID || !bytes.Equal(got[count-1].Snapshot, snapshot) {
 		t.Fatal("host did not receive the complete tunnel list")
+	}
+}
+
+// Each tunnel is served on the edges of its own workspace alone: a team's edge cannot open the machine's other tunnels, whatever id it
+// names. A connection to another edge has the list fetched again, and one the tunnel moves away from keeps what runs on it.
+func TestATunnelIsServedOnItsOwnEdgesOnly(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	list, fetches := []runtimewire.EngineTunnel{}, 0
+	assign := func(edges map[string][]string) {
+		mu.Lock()
+		defer mu.Unlock()
+		list = list[:0]
+		for id, nodes := range edges {
+			payload := fmt.Sprintf(`{"schema":"paperboat.tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":%q,"generation":1,"name":"engine","desired_state":"active","access_mode":"public","stable_endpoint":"https://%s.tunnel.example.test","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[{"id":%q,"name":"default","protocol":"http","match_type":"catch_all","path_prefix":null,"origin_scheme":"http","origin_address":"127.0.0.1:9","preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,"connect_timeout_ms":10000,"idle_timeout_ms":90000,"max_concurrent_streams":16,"desired_state":"active"}]}`, "tunnel_"+id, id, "route_"+id)
+			snapshot, err := hoststate.NewConfigSnapshot("tunnel_"+id, 1, []byte(payload))
+			if err != nil {
+				t.Fatal(err)
+			}
+			list = append(list, runtimewire.EngineTunnel{TunnelID: "tunnel_" + id, EdgeNodeIDs: nodes, ConfigGeneration: 1, ConfigContentHash: snapshot.ContentHash, Snapshot: json.RawMessage(snapshot.Payload)})
+		}
+	}
+	tunnels := roundTripperFunc(func(request *http.Request) (*http.Response, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if request.URL.Path == runtimewire.HostTunnelsPath {
+			fetches++
+		}
+		body, _ := json.Marshal(map[string]any{"data": map[string]any{"tunnels": list}})
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
+	})
+	h := startRuntimeCarrier(t, ctx, runtimeCarrierOptions{expiry: time.Now().Add(time.Hour), status: func() int { return http.StatusOK }, confirmActive: true, other: tunnels,
+		tweak: func(a *admission) { listNodes(a, "own", "team") }})
+	waitHeld(t, h.service, 10*time.Second, func(held map[string]bool) bool { return len(held) == 2 }, "not connected to both edges")
+	engine := &EngineTunnels{Service: h.service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}, Keeper: testKeeper(t, nil)}
+	defer engine.stopAll()
+	hubs, _ := h.service.Hubs()
+	var fetch engineFetch
+	served := func(hubs []*tunnellease.DataCarrierLeaseHub) string {
+		engine.pass(ctx, &fetch, true, hubs)
+		var on []string
+		for key := range engine.routes {
+			node, _ := key.hub.Edge()
+			on = append(on, node+" "+key.route)
+		}
+		slices.Sort(on)
+		return strings.Join(on, ", ")
+	}
+	own := slices.DeleteFunc(slices.Clone(hubs), func(hub *tunnellease.DataCarrierLeaseHub) bool { node, _ := hub.Edge(); return node != "own" })
+	assign(map[string][]string{"mine": {"own"}})
+	if got := served(own); got != "own route_mine" {
+		t.Fatalf("served %q", got)
+	}
+	assign(map[string][]string{"mine": {"own"}, "theirs": {"team"}})
+	if got := served(hubs); got != "own route_mine, team route_theirs" || fetches != 2 {
+		t.Fatalf("with the team's edge: served %q after %d fetches", got, fetches)
+	}
+	if served(hubs); fetches != 2 {
+		t.Fatalf("%d fetches although no edge is new", fetches)
+	}
+	assign(map[string][]string{"mine": {}, "theirs": {"team"}})
+	fetch.ask()
+	if got := served(hubs); got != "own route_mine, team route_theirs" {
+		t.Fatalf("a tunnel that moves away was cut: %q", got)
 	}
 }

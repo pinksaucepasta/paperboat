@@ -17,20 +17,30 @@ import (
 // own puts nodes in the account's pool of own edges, regions the pair. A node that is another account's already is shared with this one.
 func (f *agentFixture) own(t *testing.T, regions []string, nodes ...string) {
 	t.Helper()
+	f.ownOf(t, "account", f.account, regions, nodes...)
+}
+
+// ownOf is own for the workspace of this kind and id.
+func (f *agentFixture) ownOf(t *testing.T, kind, id string, regions []string, nodes ...string) {
+	t.Helper()
 	for _, n := range nodes {
 		f.exec(t, `UPDATE paperboat.control_tunnel_nodes SET tls_spki_sha256=sha256(convert_to(id,'UTF8')),public_ingress_ipv4='192.0.2.10',public_ingress_verified_at=now(),carrier_server_spki_sha256='sha256:'||encode(sha256(convert_to(id,'UTF8')),'hex') WHERE id=$1`, n)
-		f.exec(t, `INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) SELECT $1,'account',$2,'n','n',region,'192.0.2.10' FROM paperboat.control_tunnel_nodes WHERE id=$1 ON CONFLICT DO NOTHING`, n, f.account)
-		f.exec(t, `INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id,region,slug) SELECT server_id,'account',$2,region,'n' FROM paperboat.selfhost_servers WHERE server_id=$1 AND scope_id<>$2`, n, f.account)
+		f.exec(t, `INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) SELECT $1,$3,$2,'n','n',region,'192.0.2.10' FROM paperboat.control_tunnel_nodes WHERE id=$1 ON CONFLICT DO NOTHING`, n, id, kind)
+		f.exec(t, `INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id,region,slug) SELECT server_id,$3,$2,region,'n' FROM paperboat.selfhost_servers WHERE server_id=$1 AND scope_id<>$2`, n, id, kind)
 		f.exec(t, `INSERT INTO paperboat.selfhost_installations(id,node_id,server_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
- VALUES($1,$1,$1,decode(md5($1)||md5($1),'hex'),sha256(convert_to($1::text,'UTF8')),'encrypted','own fixture','tunnel','account',$2,$1,true) ON CONFLICT DO NOTHING`, n, f.account)
+ VALUES($1,$1,$1,decode(md5($1)||md5($1),'hex'),sha256(convert_to($1::text,'UTF8')),'encrypted','own fixture','tunnel',$3,$2,$1,true) ON CONFLICT DO NOTHING`, n, id, kind)
 	}
-	f.exec(t, `INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('account',$1,'tunnel','self-hosted-only',$2)`, f.account, nodes)
-	f.exec(t, `INSERT INTO paperboat.workspace_edge_sets(scope_kind,scope_id,mode,regions) VALUES('account',$1,'self-hosted-only',$2)`, f.account, regions)
+	f.exec(t, `INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES($3,$1,'tunnel','self-hosted-only',$2)`, id, nodes, kind)
+	f.exec(t, `INSERT INTO paperboat.workspace_edge_sets(scope_kind,scope_id,mode,regions) VALUES($3,$1,'self-hosted-only',$2)`, id, regions, kind)
 	t.Cleanup(func() {
 		for _, query := range []string{`DELETE FROM paperboat.endpoints WHERE account_id=$1`, `DELETE FROM paperboat.tunnel_routes WHERE tunnel_id IN (SELECT id FROM paperboat.tunnels WHERE account_id=$1)`,
-			`DELETE FROM paperboat.tunnels WHERE account_id=$1`, `DELETE FROM paperboat.tunnel_public_ports WHERE owner='account:'||$1`, `DELETE FROM paperboat.runtime_carrier_attachments WHERE account_id=$1`,
-			`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$1`, `DELETE FROM paperboat.workspace_edge_sets WHERE scope_id=$1`} {
+			`DELETE FROM paperboat.tunnels WHERE account_id=$1`, `DELETE FROM paperboat.tunnel_public_ports WHERE owner='account:'||$1`, `DELETE FROM paperboat.runtime_carrier_attachments WHERE account_id=$1`} {
 			if _, err := f.database.SQL().ExecContext(f.ctx, query, f.account); err != nil {
+				t.Error(err)
+			}
+		}
+		for _, query := range []string{`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$1`, `DELETE FROM paperboat.workspace_edge_sets WHERE scope_id=$1`} {
+			if _, err := f.database.SQL().ExecContext(f.ctx, query, id); err != nil {
 				t.Error(err)
 			}
 		}
