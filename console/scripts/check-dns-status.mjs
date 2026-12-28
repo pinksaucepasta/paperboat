@@ -124,19 +124,11 @@ const apex = [root("not_checked", ADD)]
 const scenarios = {
   healthy: {
     health: "healthy",
-    records: [
-      verification("verified"),
-      rec(`*.${HOST}`, "CNAME", VALUE, "routing", "verified", [VALUE]),
-      ...apex,
-    ],
+    records: [verification("verified"), rec(`*.${HOST}`, "CNAME", VALUE, "routing", "verified", [VALUE]), ...apex],
   },
   wrong: {
     health: "wrong_address",
-    records: [
-      verification("verified"),
-      rec(`*.${HOST}`, "CNAME", VALUE, "routing", "wrong_address", [STRAY]),
-      ...apex,
-    ],
+    records: [verification("verified"), rec(`*.${HOST}`, "CNAME", VALUE, "routing", "wrong_address", [STRAY]), ...apex],
   },
   missing: {
     health: "missing",
@@ -356,7 +348,9 @@ try {
         `${health} ${healthText}`,
       )
       if (scenarios[s].waiting) {
-        const shownNote = await panel.$eval("[data-dns-routing-note]", (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "")
+        const shownNote = await panel
+          .$eval("[data-dns-routing-note]", (e) => e.innerText.replace(/\s+/g, " "))
+          .catch(() => "")
         check(`${name}/${s}: shows the routing note`, shownNote === WAITING_NOTE, shownNote)
         check(
           `${name}/${s}: lists no routing or apex records`,
@@ -389,15 +383,29 @@ try {
       check(`${name}/${s}: each record has its own pill`, pills.join() === expectPills, pills.join())
       const apexNote = squash(await panel.$eval("[data-dns-apex-note]", (e) => e.innerText))
       check(`${name}/${s}: before the record exists, the root record says how to add it`, apexNote === ADD, apexNote)
-      const labels = { healthy: "Verified", wrong: "Wrong address", missing: "Missing", checking: "Checking", own: "Verified" }[s]
+      const labels = {
+        healthy: "Verified",
+        wrong: "Wrong address",
+        missing: "Missing",
+        checking: "Checking",
+        own: "Verified",
+      }[s]
       check(`${name}/${s}: the pill says ${labels}`, new RegExp(labels).test(text))
       if (s === "own") {
         const types = await panel.$$eval("[data-dns-record] dt + dd", (els) => els.map((e) => e.innerText.trim()))
         check(`${name}/${s}: has no A or AAAA record`, !types.includes("A") && !types.includes("AAAA"), types.join())
         const routingText = squash(await panel.$eval("[data-dns-record=routing]", (e) => e.innerText))
-        check(`${name}/${s}: points at the workspace's own name`, routingText.includes("CNAME") && routingText.includes(OWN_TARGET), routingText)
+        check(
+          `${name}/${s}: points at the workspace's own name`,
+          routingText.includes("CNAME") && routingText.includes(OWN_TARGET),
+          routingText,
+        )
         const regionText = squash(await panel.$eval("[data-dns-record=region_routing]", (e) => e.innerText))
-        check(`${name}/${s}: lists the region CNAME`, regionText.includes("CNAME") && regionText.includes(OWN_REGION), regionText)
+        check(
+          `${name}/${s}: lists the region CNAME`,
+          regionText.includes("CNAME") && regionText.includes(OWN_REGION),
+          regionText,
+        )
         check(`${name}/${s}: no problem notes`, notes.length === 0, notes.join(" | "))
       } else if (s === "wrong") {
         check(
