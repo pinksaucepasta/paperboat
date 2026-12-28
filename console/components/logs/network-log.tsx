@@ -118,7 +118,7 @@ export function NetworkLog({
             className: "hidden w-20 text-right 2xl:table-cell",
             cellClassName: "tabular-nums",
             bar: "w-10",
-            cell: (flow) => (flow.open ? "Open" : formatDuration(flow.duration_ms / 1000)),
+            cell: (flow) => (flow.open ? "Open" : duration(flow)),
           },
           {
             header: "Result",
@@ -146,6 +146,9 @@ function destination(flow: Flow, withMachine = true) {
   if (!withMachine) return target ?? ""
   return target ? `${flow.destination.machine_name} · ${target}` : flow.destination.machine_name
 }
+
+/** A row that counts several connections spans them, which is no duration. */
+const duration = (flow: Flow) => (flow.count > 1 ? "" : formatDuration(flow.duration_ms / 1000))
 
 function Result({ flow }: { flow: Flow }) {
   const times = flow.count > 1 && (
@@ -182,10 +185,17 @@ function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onC
       title={`${protocolText(flow.protocol)} to ${flow.destination.machine_name}`}
       json={flow}
       fields={[
-        ["Started", at(flow.started_at)],
-        ["Ended", flow.ended_at ? at(flow.ended_at) : "Still open"],
-        ["Last seen", at(flow.last_seen)],
-        ["Duration", formatDuration(flow.duration_ms / 1000)],
+        ...(flow.count > 1
+          ? ([
+              ["First", at(flow.started_at)],
+              ["Last", at(flow.last_seen)],
+            ] satisfies [string, React.ReactNode][])
+          : ([
+              ["Started", at(flow.started_at)],
+              ["Ended", flow.ended_at ? at(flow.ended_at) : "Still open"],
+              ["Last seen", at(flow.last_seen)],
+              ["Duration", duration(flow)],
+            ] satisfies [string, React.ReactNode][])),
         ["Source", source(flow, place)],
         ["Destination", destination(flow)],
         ["Protocol", protocolText(flow.protocol)],

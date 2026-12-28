@@ -7063,7 +7063,7 @@ export interface paths {
         };
         /**
          * Search the workspace network flow log
-         * @description Cookie session or account:read bearer scope. Readers are the audit log's: the owner of a personal workspace, or a team member whose role holds audit.read (owner, admin, auditor). One row per native stream a destination host admitted or refused, plus the server's policy refusals. Flows are kept per workspace plan (server config business.flow_retention_*: Free 0 = off, Pro 30, Team 90 days); a plan whose flow retention is 0 has no flow logs (409 plan_required). Newest first by started_at with an opaque cursor; authorization is rechecked for each page. dropped counts flows not logged (host and per-machine hourly caps) on the workspace's machines in the window.
+         * @description Cookie session or account:read bearer scope. Readers are the audit log's: the owner of a personal workspace, or a team member whose role holds audit.read (owner, admin, auditor). Rows are the native streams a destination host admitted or refused, identical short ones sharing one row (count), and the server's refusals. Exit node traffic is one row per person and exit node and never names a destination. Flows are kept per workspace plan (server config business.flow_retention_*: Free 0 = off, Pro 30, Team 90 days); a plan whose flow retention is 0 has no flow logs (409 plan_required). Newest first by started_at with an opaque cursor; authorization is rechecked for each page. dropped counts flows not logged (host and per-machine hourly caps) on the workspace's machines in the window.
          */
         get: operations["get_v1_flows"];
         put?: never;
@@ -17348,7 +17348,7 @@ export interface components {
                 target: string;
             };
             /** @enum {string} */
-            protocol: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "inspector" | "recording" | "config_compare" | "unknown";
+            protocol: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "inspector" | "recording" | "config_compare" | "exit_node" | "files" | "unknown";
             path: {
                 /** @enum {string} */
                 mode: "direct" | "relay" | "edge" | "server";
@@ -17360,7 +17360,7 @@ export interface components {
             bytes_down: number;
             /** @enum {string} */
             outcome: "allowed" | "denied";
-            /** @description Denied flows: header_invalid, deadline_passed, credential, scope, unavailable, login_not_allowed, revoked, policy, machine_not_in_workspace, team_sso_required; empty when allowed. */
+            /** @description Denied flows: header_invalid, deadline_passed, credential, scope, unavailable, login_not_allowed, revoked, policy, machine_not_in_workspace, team_sso_required, port_not_allowed, private_access_off, outside_token_scope, outside_recipe_reach; empty when allowed. */
             reason: string;
             count: number;
             access_session_id: string;
@@ -35549,7 +35549,7 @@ export interface operations {
                 workspace?: string;
                 machine_id?: string;
                 src_account_id?: string;
-                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "inspector" | "recording" | "config_compare" | "unknown";
+                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "inspector" | "recording" | "config_compare" | "exit_node" | "files" | "unknown";
                 outcome?: "allowed" | "denied";
                 since?: string;
                 until?: string;
@@ -35586,7 +35586,7 @@ export interface operations {
                 workspace?: string;
                 machine_id?: string;
                 src_account_id?: string;
-                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "inspector" | "recording" | "config_compare" | "unknown";
+                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "inspector" | "recording" | "config_compare" | "exit_node" | "files" | "unknown";
                 outcome?: "allowed" | "denied";
                 since?: string;
                 until?: string;

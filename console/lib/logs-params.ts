@@ -34,6 +34,8 @@ export const protocols = {
   inspector: "Inspector",
   recording: "Recording",
   config_compare: "Config sync",
+  exit_node: "Exit node",
+  files: "Files",
   unknown: "Other",
 } as const
 export type Protocol = keyof typeof protocols
