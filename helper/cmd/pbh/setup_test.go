@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
 	"github.com/pinksaucepasta/paperboat/shared/prompt"
 	"github.com/pinksaucepasta/paperboat/shared/selector"
 )
@@ -404,5 +405,39 @@ func TestSetupAsksRegionAndNodeIDOnlyOnServerWithNode(t *testing.T) {
 	}
 	if file.Get("PAPERBOAT_REGION_NAME") != "Mumbai" || file.Get("PAPERBOAT_REGION_ID") != "mumbai" || file.Get("PAPERBOAT_NODE_ID") != "mumbai-1" {
 		t.Fatalf("stored: %s", file.Text())
+	}
+}
+
+// Above a company's first key question stands what the key must be allowed to do, and nowhere again.
+func TestTheFirstKeyQuestionSaysWhatTheKeyMayDo(t *testing.T) {
+	file, err := settings.Parse("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shown []string
+	ask := asker{
+		secret: func(title, about, _ string) (string, error) { shown = append(shown, title+"\n"+about); return "x", nil },
+		text: func(title, about, _ string, _ func(string) error) (string, error) {
+			shown = append(shown, title+"\n"+about)
+			return "x", nil
+		},
+	}
+	const may = "It must be allowed to read and change the DNS records of example.com."
+	for name, want := range map[string][]string{
+		"cloudflare": {"Cloudflare API token (Zone / DNS / Edit and Zone / Zone / Read)\n" + may},
+		"hetzner":    {"Hetzner API token of the project in Hetzner Console\n" + may + " The token needs Read & Write."},
+		"cloudns": {"ClouDNS API user ID, unless you use a sub-user\n" + may + " Leave it empty if you have none.",
+			"ClouDNS API sub-user ID, when you use one\nLeave it empty if you have none.", "ClouDNS API password\nPaperboat creates its DNS records with it."},
+	} {
+		company, _ := companies.Lookup(name)
+		shown = nil
+		for _, field := range company.Fields {
+			if _, err := ask.dnsField(company, field, "example.com", file, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !slices.Equal(shown, want) {
+			t.Errorf("%s shows %q, want %q", name, shown, want)
+		}
 	}
 }

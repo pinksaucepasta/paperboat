@@ -34,10 +34,6 @@ export function terminalLabel(terminal: { name: string; named?: boolean }, shows
   return [shows.foreground_process, folder].filter(Boolean).join(" · ")
 }
 
-/** Open terminals somebody is in (the green dot) before the others; the sort keeps each group's order. */
-export const inUseFirst = (told: Told) => (a: { id: string }, b: { id: string }) =>
-  Number(!told[a.id]?.participants?.length) - Number(!told[b.id]?.participants?.length)
-
 /** Programs choose these texts: no control or text-direction characters, and a bounded length. */
 export const clean = (value: unknown, max: number) =>
   typeof value === "string" ? [...value.replace(/[\p{Cc}\p{Bidi_Control}]/gu, "")].slice(0, max).join("").trim() : ""

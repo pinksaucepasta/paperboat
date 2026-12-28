@@ -70,7 +70,8 @@ export type Selfhost = {
 }
 
 /** A node ID as it is typed, behind the region part of the address. */
-export const validNodeId = (prefix: string, id: string) => !id.startsWith("-") && validRegionId(`${prefix}-${id}`)
+export const validNodeId = (prefix: string, id: string) =>
+  !id.startsWith("-") && id !== prefix && !id.startsWith(`${prefix}-`) && validRegionId(`${prefix}-${id}`)
 export const validRegionId = (id: string) => /^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$/.test(id)
 
 /** An update the server is still running (it reports each step). */

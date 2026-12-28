@@ -94,7 +94,11 @@ func (c *Core) terminalsList(a arguments) (any, error) {
 func terminalRows(sessions []api.SharedTerminalSession) []map[string]any {
 	rows := make([]map[string]any, 0, len(sessions))
 	for _, s := range sessions {
-		row := map[string]any{"id": s.ID, "name": s.Name, "named": s.Named, "machineId": s.Target.MachineID, "machine": s.Machine, "state": s.State,
+		state := s.State
+		if s.InUse && state == "running" {
+			state = "attached" // as after the machine's details
+		}
+		row := map[string]any{"id": s.ID, "name": s.Name, "named": s.Named, "machineId": s.Target.MachineID, "machine": s.Machine, "state": state,
 			"createdAt": s.CreatedAt.UTC().Format(time.RFC3339), "shared": !s.CanManage}
 		if s.LastActiveAt != nil {
 			row["lastActiveAt"] = s.LastActiveAt.UTC().Format(time.RFC3339)

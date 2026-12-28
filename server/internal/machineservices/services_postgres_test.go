@@ -835,6 +835,9 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 		e = f.s.RecordDiscovery(f.ctx, f.machine, wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Items: []wire.Neighbor{
 			{IP: "10.0.0.30", Names: []string{}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now}}})
 	}
+	if e != nil {
+		t.Fatal(e)
+	}
 	if page, e = f.s.SubnetHosts(f.ctx, f.owner, f.personal, lab.ID, "", 10, 0); e != nil || page.Total != 4 {
 		t.Fatalf("list after the second scan %+v %v", page, e)
 	}
@@ -923,5 +926,62 @@ func TestConcurrentPublishesTakeDifferentAddressesOnPostgres(t *testing.T) {
 	service, e := <-published, <-failed
 	if e != nil || service.Address != "127.100.128.2" {
 		t.Fatalf("concurrent publish got %q (%v), want the next address", service.Address, e)
+	}
+}
+
+// Every change a person makes to what a machine serves is one line of the workspace's activity, and a repeat that
+// changes nothing is none.
+func TestServiceChangesAreActivityOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	app := f.mustPublish(wire.ServicePublish{Kind: wire.KindPort, Name: "app", Port: 8080, MachineID: f.machine})
+	f.mustPublish(wire.ServicePublish{Kind: wire.KindPort, Name: "app", Port: 8080, MachineID: f.machine})
+	f.mustPublish(wire.ServicePublish{Kind: wire.KindPort, Name: "app", Port: 3000, MachineID: f.machine})
+	_, e := f.s.ChangeService(f.ctx, f.owner, f.personal, app.ID, wire.ServiceChange{Name: "web"})
+	if e == nil {
+		e = f.s.UnpublishService(f.ctx, f.owner, f.personal, app.ID)
+	}
+	for range 2 {
+		if e == nil {
+			e = f.s.SetFrontDesk(f.ctx, f.owner, f.machine, wire.FrontDesk{Port: 443, Scheme: "https"})
+		}
+		if e == nil {
+			e = f.s.SetExitNode(f.ctx, f.owner, f.machine, true)
+		}
+	}
+	if e == nil {
+		e = f.s.SetExitNode(f.ctx, f.owner, f.machine, false)
+	}
+	var policy wire.Policy
+	if e == nil {
+		policy, e = f.s.GetPolicy(f.ctx, f.owner, f.machine)
+	}
+	if e == nil {
+		_, e = f.s.UpdatePolicy(f.ctx, f.owner, f.machine, wire.PolicyUpdate{ExpectedGeneration: policy.Generation})
+	}
+	if e != nil {
+		t.Fatal(e)
+	}
+	rows, e := f.store.SQL().QueryContext(f.ctx, `SELECT event_type||' '||coalesce(activity_target_name,'-')||' '||coalesce(activity_workspace_id,'-')
+ FROM paperboat.audit_events WHERE actor_user_id=$1 ORDER BY cursor_sequence`, f.owner)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var line string
+		if e = rows.Scan(&line); e != nil {
+			t.Fatal(e)
+		}
+		got = append(got, line)
+	}
+	want := []string{"service.published app on office", "service.changed app on office", "service.changed web on office",
+		"service.unpublished web on office", "machine.front_desk_changed office", "machine.exit_node_offered office",
+		"machine.exit_node_withdrawn office", "machine.private_access_changed office"}
+	for i := range want {
+		want[i] += " personal:" + f.owner
+	}
+	if rows.Err() != nil || !slices.Equal(got, want) {
+		t.Fatalf("activity:\n%q\nwant\n%q (%v)", got, want, rows.Err())
 	}
 }

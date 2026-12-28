@@ -367,7 +367,7 @@ const terminal = (id, name, over = {}) => {
   })
 }
 const openTerminals = [
-  terminal("1", "api server", {}),
+  terminal("1", "api server", { in_use: true }),
   terminal("2", "deploy logs", { machine_id: longMachine }),
   terminal("3", "pairing with Ben", { machine_id: "m2", role: "viewer", can_manage: false, owner_account: "acc_1" }),
   terminal("4", "backup job", {

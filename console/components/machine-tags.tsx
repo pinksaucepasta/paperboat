@@ -24,6 +24,8 @@ import { ErrorMessage } from "@/components/error-reference"
 import { Label } from "@/components/label"
 import { TextButton } from "@/components/text-button"
 import { useShellState } from "@/lib/use-shell-state"
+import { FieldError } from "@/components/ui/field"
+import { cleanInput } from "@/lib/lowercase"
 
 /** "tag:prod" → "prod": the prefix belongs to the policy file, not to what people read. */
 export const tagLabel = (tag: string) => tag.replace(/^tag:/, "")
@@ -95,7 +97,7 @@ function EditTags({ machine, onClose }: { machine: Machine; onClose: () => void 
   const [review, setReview] = useState<{ changes: AccessChange[]; confirm: string } | null>(null)
   const policy = useApiQuery({ ...policyQuery(workspace.id), enabled: Boolean(review) })
   const names = [...new Set([...(all.data?.tags.map((tag) => tag.name) ?? []), ...chosen])].sort()
-  const candidate = `tag:${typed.trim().toLowerCase().replace(/^tag:/, "")}`
+  const candidate = `tag:${typed.trim().replace(/^tag:/, "")}`
   const typedValid = typed.trim() !== "" && tagNamePattern.test(candidate)
   const save = useMutation({
     mutationFn: (confirm?: string) =>
@@ -150,7 +152,9 @@ function EditTags({ machine, onClose }: { machine: Machine; onClose: () => void 
                 aria-label="New tag"
                 placeholder="New tag, e.g. prod"
                 value={typed}
-                onChange={(event) => setTyped(event.target.value)}
+                onChange={(event) => setTyped(cleanInput(event.target))}
+                aria-invalid={Boolean(typed.trim()) && !typedValid}
+                autoCapitalize="none"
                 spellCheck={false}
                 autoComplete="off"
               />
@@ -160,9 +164,9 @@ function EditTags({ machine, onClose }: { machine: Machine; onClose: () => void 
               </Button>
             </form>
             {typed.trim() && !typedValid && (
-              <p className="text-xs text-muted-foreground">
+              <FieldError>
                 Lowercase letters, digits, dots, dashes and underscores; start with a letter or digit.
-              </p>
+              </FieldError>
             )}
           </>
         )}

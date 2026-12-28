@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/dropdown-menu"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group"
+import { cleanInput } from "@/lib/lowercase"
 
 /** A name under a domain; `domain` is "" for the one Paperboat gives. */
 export type Address = { name: string; domain: string }
@@ -87,7 +88,7 @@ export function AddressInput({
         placeholder={placeholder}
         value={locked ? fixed : value.name}
         disabled={locked || Boolean(list.data && !domain && !ours)}
-        onChange={(event) => onChange({ name: event.target.value.trim().toLowerCase(), domain })}
+        onChange={(event) => onChange({ name: cleanInput(event.target, (text) => text.trim().toLowerCase()), domain })}
         aria-invalid={invalid}
         aria-describedby={describedBy}
         className="font-mono"

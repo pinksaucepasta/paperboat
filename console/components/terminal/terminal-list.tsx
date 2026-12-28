@@ -14,7 +14,7 @@ import {
   terminalPageSize,
   terminalsPageQuery,
 } from "@/lib/terminal/queries"
-import { inUseFirst, terminalLabel, useTerminalDetails, type TerminalDetails } from "@/lib/terminal/details"
+import { terminalLabel, useTerminalDetails, type TerminalDetails } from "@/lib/terminal/details"
 import { usePageParam } from "@/lib/use-page-param"
 import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
@@ -126,14 +126,11 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const shown = (query.data?.items ?? []).map((session) => ({ session, time: lastUsed(session, now) }))
   const told = useTerminalDetails(query.data?.items ?? [], ws)
 
-  // Open terminals are current: live ones first (those somebody is in before the rest), then those whose machine isn't
-  // reporting them (shown as last reported). Closed ones group by when they were used.
+  // Open terminals are current: live ones first (the server lists those somebody is in before the rest), then those
+  // whose machine isn't reporting them (shown as last reported). Closed ones group by when they were used.
   const groups: { key: string; label?: string; rows: typeof shown }[] = []
   if (view === "open") {
-    const byUse = inUseFirst(told)
-    const live = shown
-      .filter(({ session }) => session.state !== "unavailable")
-      .sort((a, b) => byUse(a.session, b.session))
+    const live = shown.filter(({ session }) => session.state !== "unavailable")
     const away = shown.filter(({ session }) => session.state === "unavailable")
     if (live.length) groups.push({ key: "open", rows: live })
     if (away.length) groups.push({ key: "away", label: "Offline machines", rows: away })
@@ -372,7 +369,8 @@ type Machines = ReturnType<typeof useMachines>
 
 /**
  * The dot behind an open terminal's name. Green: a tab or a `pb` client is in it; grey: it runs with nobody in it, or its
- * machine is offline; amber: the machine is online but doesn’t answer for it. Nothing until the machine says.
+ * machine is offline; amber: the machine is online but doesn’t answer for it. Until the machine says, the server's
+ * in-use value stands.
  */
 function TerminalDot({
   session,
@@ -392,7 +390,7 @@ function TerminalDot({
       {more}
     </HoverTip>
   )
-  if (details?.participants?.length) return dot("In use", { online: true })
+  if (details?.participants ? details.participants.length : session.in_use) return dot("In use", { online: true })
   if (session.state === "unavailable") {
     if (session.target.status !== "offline") return dot("Machine not answering", { online: false, warn: true })
     const seen = machines.data?.find((machine) => machine.id === session.target.machine_id)?.last_seen_at
@@ -405,7 +403,6 @@ function TerminalDot({
       </span>,
     )
   }
-  if (details === undefined) return null
   return dot(details?.participants ? "Idle" : "Running", { online: false })
 }
 

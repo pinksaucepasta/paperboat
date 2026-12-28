@@ -331,6 +331,13 @@ export async function grantMachine(
 
 /** The server's team ID rule: lowercase letters, digits and inner dashes, 1–63. */
 export const teamIdPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+/** Why the server refuses a team ID; undefined when it takes it. */
+export function teamIdProblem(id: string) {
+  if (id === "personal") return "“personal” is reserved."
+  if (teamIdPattern.test(id)) return
+  if (id.length > 63) return "Use at most 63 characters."
+  return "Start and end with a letter or number."
+}
 
 /**
  * Moves a machine between Personal and the team: `transfer_to_team` makes the team its owner (its
