@@ -14595,7 +14595,7 @@ export interface components {
              * @description Where the action is filed (server/internal/audit/catalog.go); other for a type the catalog does not name.
              * @enum {string}
              */
-            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other" | "operators";
+            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "recipes" | "team" | "agents" | "billing" | "support" | "other" | "operators";
             /** @description What happened, as the middle of a sentence: <actor> <phrase> <target>. */
             phrase: string;
             actor: {
@@ -15719,7 +15719,7 @@ export interface components {
              * @description Where the action is filed (server/internal/audit/catalog.go); other for a type the catalog does not name.
              * @enum {string}
              */
-            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other";
+            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "recipes" | "team" | "agents" | "billing" | "support" | "other";
             /** @description What happened, as the middle of a sentence: <actor> <phrase> <target>. */
             phrase: string;
             actor: {
@@ -35390,7 +35390,7 @@ export interface operations {
             query?: {
                 workspace?: string;
                 machine_id?: string;
-                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other";
+                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "recipes" | "team" | "agents" | "billing" | "support" | "other";
                 q?: string;
                 cursor?: string;
                 limit?: number;
@@ -35429,7 +35429,7 @@ export interface operations {
             query: {
                 workspace?: string;
                 machine_id?: string;
-                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other";
+                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "recipes" | "team" | "agents" | "billing" | "support" | "other";
                 q?: string;
                 actor?: string;
                 action?: string;

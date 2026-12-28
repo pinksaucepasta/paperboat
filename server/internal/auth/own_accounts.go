@@ -144,8 +144,11 @@ func (s *Service) SignIns(ctx context.Context, userID, current string) ([]SignIn
 // EndSignInTx ends one of the person's sign-ins; false: there is no such one.
 func (s *DeviceService) EndSignInTx(ctx context.Context, tx *db.Tx, userID, id string) (bool, error) {
 	tag, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at=now(),updated_at=now(),version=version+1 WHERE id=$2 AND user_id=$1 AND revoked_at IS NULL`, userID, id)
-	if err != nil || tag.RowsAffected() == 1 {
-		return err == nil, err
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 1 { // a browser; the other sign-ins write their own event when revoked
+		return true, s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user.signed_out", ResourceType: "user", ResourceID: userID})
 	}
 	var mine bool
 	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cli_client_sessions WHERE id=$2 AND user_id=$1 AND state='active' AND user_machine_id IS NULL AND api_token_id IS NULL AND recipe_id IS NULL)`, userID, id).Scan(&mine); err != nil || !mine {

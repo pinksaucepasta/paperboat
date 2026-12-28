@@ -13,6 +13,7 @@ export const activityAreas = {
   network: "Network",
   files: "Files",
   environment: "Environment",
+  recipes: "Recipes",
   team: "Team",
   agents: "AI agents",
   billing: "Billing",
