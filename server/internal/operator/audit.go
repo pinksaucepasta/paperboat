@@ -340,8 +340,8 @@ func readAudit(ctx context.Context, tx *db.Tx, target, after string, limit int) 
 	if err != nil {
 		return page, ErrInvalid
 	}
-	if f["action"] == "" { // the list only; an export has every event
-		read.LeaveOutBackground(append(audit.TypesSaying(f["about"]), f["about"]))
+	if f["action"] == "" && f["about"] == "" { // the unfiltered list only; searches and exports have every event
+		read.LeaveOutBackground(nil)
 	}
 	if after != "" {
 		if read.Below, err = strconv.ParseInt(after, 10, 64); err != nil || read.Below < 1 {
