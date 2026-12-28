@@ -242,7 +242,12 @@ function EventDrawer({
           event.result === "denied" ? `Denied${event.reason ? `: ${reasonText(event.reason)}` : ""}` : "Allowed",
         ],
         ["Reason", event.result !== "denied" && event.reason],
-        ...changeLines(event),
+        ...changeLines(event).map(([label, value]): [string, React.ReactNode] => [
+          label,
+          <span key={label} data-sentence className="whitespace-normal wrap-anywhere">
+            {value}
+          </span>,
+        ]),
         ["Target", targetLabel(event.target) && <TargetLink key="target" target={event.target} />],
         [
           "Also about",
