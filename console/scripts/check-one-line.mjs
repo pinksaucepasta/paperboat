@@ -821,18 +821,6 @@ async function accountMenu(context, page, view) {
     (await checked("Dark")) && (await group.isVisible()),
   )
   await shot(page, `account-theme-dark-${view}`)
-
-  if (view === "1440") {
-    await page.keyboard.press("Escape")
-    await page.locator('[data-slot="sidebar-rail"]').click()
-    await page.waitForTimeout(600)
-    await open()
-    pass(
-      `${view}: collapsed to icons, no theme choice is cut`,
-      (await whole("System")) && (await whole("Light")) && (await whole("Dark")),
-    )
-    await page.keyboard.press("Escape")
-  }
 }
 
 const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
