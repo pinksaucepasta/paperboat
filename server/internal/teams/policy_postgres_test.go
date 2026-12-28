@@ -2,13 +2,16 @@ package teams
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
@@ -205,6 +208,40 @@ func TestPolicySaveReviewAndRights(t *testing.T) {
 	saved, err := f.service.SavePolicy(f.ctx, f.owner, f.team, PolicySaveRequest{Policy: gain, ExpectedVersion: 1, Confirm: unconfirmed.Confirm, Message: "exec for all"})
 	if err != nil || saved.Version != 2 || !f.sqlAllowed(f.other, f.db1, "exec", 0) {
 		t.Fatalf("%+v %v", saved, err)
+	}
+	polRows, err := f.store.SQL().QueryContext(f.ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(activity_target_name,''),coalesce(metadata::text,'{}'),coalesce(changes::text,'[]'),coalesce(targets::text,'[]')
+ FROM paperboat.audit_events WHERE event_type='policy.updated' AND resource_id=$1`, f.team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer polRows.Close()
+	polCount := 0
+	for polRows.Next() {
+		var actorType, actorID, result, resourceType, targetName, rawMeta, rawChanges, rawTargets string
+		if err := polRows.Scan(&actorType, &actorID, &result, &resourceType, &targetName, &rawMeta, &rawChanges, &rawTargets); err != nil {
+			t.Fatal(err)
+		}
+		var meta map[string]any
+		if err := json.Unmarshal([]byte(rawMeta), &meta); err != nil {
+			t.Fatal(err)
+		}
+		var changes []audit.Change
+		if err := json.Unmarshal([]byte(rawChanges), &changes); err != nil {
+			t.Fatal(err)
+		}
+		wantRule := audit.Change{Field: "rule", Before: "", After: "allow role:member on machine:db1: exec"}
+		if actorType != "user" || actorID != f.owner || result != "success" || resourceType != "team" || meta["message"] != "exec for all" || meta["version"] != float64(2) || meta["gained"] != float64(4) || meta["lost"] != float64(0) || !slices.Contains(changes, wantRule) {
+			t.Fatalf("policy.updated = actor_type=%q actor_user_id=%q result=%q resource_type=%q meta=%v changes=%+v", actorType, actorID, result, resourceType, meta, changes)
+		}
+		for _, field := range []string{targetName, rawMeta, rawChanges, rawTargets} {
+			if strings.Contains(field, "@") {
+				t.Fatalf("policy.updated stored an email address: %s", field)
+			}
+		}
+		polCount++
+	}
+	if polRows.Err() != nil || polCount != 1 {
+		t.Fatalf("policy.updated count = %d, want 1 (%v)", polCount, polRows.Err())
 	}
 	if _, err = f.service.SavePolicy(f.ctx, f.owner, f.team, PolicySaveRequest{Policy: `{"rules": []}`, ExpectedVersion: 1}); !errors.Is(err, ErrPolicyConflict) {
 		t.Fatalf("stale save: %v", err)
