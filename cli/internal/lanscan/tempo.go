@@ -81,7 +81,7 @@ func (t *Tempo) decide(dropping bool) {
 	late := !t.Patient && t.answers >= sweepLate && t.late*10 >= t.answers
 	switch {
 	case dropping:
-		if t.PerSecond == 0 {
+		if t.PerSecond == 0 || t.PerSecond > sweepHurried {
 			t.PerSecond = sweepHurried
 		} else {
 			t.PerSecond = max(t.PerSecond/4, min(sweepSlowest, t.PerSecond))

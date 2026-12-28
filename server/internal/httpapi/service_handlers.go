@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -21,7 +22,11 @@ import (
 func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 	var taken *machineservices.NameTakenError
 	var held *machineservices.TargetTakenError
+	var limited *machineservices.CheckLimitError
 	switch {
+	case errors.As(e, &limited):
+		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(limited.Wait.Seconds()+1))))
+		writeError(w, r, 429, "rate_limited", "Too many port checks were asked for. Wait a moment and open the device again.")
 	case errors.As(e, &held):
 		writeError(w, r, 409, "target_taken", fmt.Sprintf("%s is already published at %s. Change or unpublish that service first.", held.Name, held.Target))
 	case errors.As(e, &taken):
@@ -353,11 +358,11 @@ func runtimeLANRequests(identities machineRequestVerifier, s *machineservices.Se
 // runtimeDiscoveries serves POST /v1/runtime-discoveries from the machine itself: a discovery's neighbours (or why
 // it failed), with probe set a host service's common-port check result, with learned set a host service's MAC,
 // with woke set what became of a wake request, or with seen set what its own scan sees (answered: what moved).
-func runtimeDiscoveries(identities machineRequestVerifier, s *machineservices.Service) http.HandlerFunc {
+func runtimeDiscoveries(identities machineRequestVerifier, s *machineservices.Service, limiter *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
 		machine, body, ok := verifyRuntimeMachine(w, r, identities, wire.MaxDiscoveryBody)
-		if !ok {
+		if !ok || machineLimited(w, r, limiter, machine, "This machine reports too often. Retry after the delay.") {
 			return
 		}
 		var in wire.DiscoveryReport

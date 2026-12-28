@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net/netip"
 	"strconv"
 	"time"
 
@@ -201,11 +202,23 @@ func nextCheckTx(ctx context.Context, tx *sql.Tx, machine string) (*wire.ProbeRe
 	return &out, nil
 }
 
+// CheckLimitError refuses one more port check of a person or of a publishing machine for now.
+type CheckLimitError struct{ Wait time.Duration }
+
+func (e *CheckLimitError) Error() string { return "too many port checks were asked for" }
+
 // RequestPortCheck puts a device somebody opened first in its machine's queue, unless it was checked a short while ago:
 // a host service, or with ip the found device of a subnet. For whom may reach the service or manages its machine.
 func (s *Service) RequestPortCheck(ctx context.Context, actor string, scope workspace.Scope, id, ip string) error {
 	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
 		return e
+	}
+	if ip != "" {
+		addr, e := netip.ParseAddr(ip)
+		if e != nil || addr.Zone() != "" {
+			return wire.ErrInvalid
+		}
+		ip = addr.String()
 	}
 	return db.RetrySerializable(ctx, func() (resultErr error) {
 		tx, e := db.BeginSerializable(ctx, s.DB)
@@ -235,9 +248,26 @@ func (s *Service) RequestPortCheck(ctx context.Context, actor string, scope work
 		if e != nil {
 			return e
 		}
-		if n, e := result.RowsAffected(); e != nil {
+		n, e := result.RowsAffected()
+		if e != nil {
 			return e
-		} else if n > 0 {
+		}
+		if n == 0 && c.kind == wire.KindSubnet {
+			var known bool
+			if e = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.machine_subnet_hosts WHERE service_id=$1 AND host(ip)=$2)`, id, ip).Scan(&known); e != nil {
+				return e
+			} else if !known {
+				return ErrServiceNotFound
+			}
+		}
+		if n > 0 {
+			// Only a check that would start counts: opening a device checked a moment ago costs nothing.
+			if ok, wait := s.PortChecksByPerson.Allow(actor); !ok {
+				return &CheckLimitError{wait}
+			}
+			if ok, wait := s.PortChecksByMachine.Allow(c.machine); !ok {
+				return &CheckLimitError{wait}
+			}
 			if _, e = tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'lan_requests')`, c.machine); e != nil {
 				return e
 			}
