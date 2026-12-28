@@ -273,7 +273,7 @@ export interface paths {
         };
         /**
          * Read the selected account or team traffic pool
-         * @description The tunnel capability supports account- or team-scoped policies; the relay capability remains account-scoped. Team tunnel policies govern that team's browser publications. Selected-only mode fails visibly without managed fallback.
+         * @description The tunnel capability supports account- or team-scoped policies; the relay capability remains account-scoped and lists every usable own relay in installation_ids (up to 32). Team tunnel policies govern that team's browser publications. Selected-only mode fails visibly without managed fallback.
          */
         get: operations["get_v1_selfhost_pools_capability"];
         /**
@@ -1268,7 +1268,7 @@ export interface paths {
         get: operations["get_v1_edges_pair"];
         /**
          * Choose a workspace's primary and backup region
-         * @description Pass kind managed with region ids from GET /v1/edges, or kind self_hosted with regions of your own servers. One region is enough; fallback_region is an optional second one, and both serve. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again; every own server of these regions joins the pool. Switching between Paperboat's regions and your own servers is refused with 409 tunnels_running (details.count, and details.items: the first 50 running things as {id, name, temporary}) while the workspace has running tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.
+         * @description Pass kind managed (Paperboat's regions) or self_hosted (regions of your own servers). Omitting primary_region and fallback_region is automatic: the server keeps the closest two regions of that kind, nearest first (for self_hosted, every own server joins the pool). Naming primary_region (and optionally fallback_region) chooses by hand (for self_hosted, only own servers of those regions are in the pool). fallback_region without primary_region is refused. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again. Switching between Paperboat's regions and your own servers is refused with 409 tunnels_running (details.count, and details.items: the first 50 running things as {id, name, temporary}) while the workspace has running tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.
          */
         put: operations["put_v1_edges_pair"];
         post?: never;
@@ -1307,7 +1307,7 @@ export interface paths {
         };
         /**
          * List the relay regions an account's machines can use
-         * @description Returns a bounded, cursor-paged list (ordered by region id) of the regions of the relay nodes this account's pool policy lets its machines use: Paperboat's and the account's own self-hosted ones (a self-hosted-only policy lists only the chosen ones). Status comes from the nodes' heartbeats and does not guarantee a particular connection will be relayed.
+         * @description Returns a bounded, cursor-paged list (ordered by region id) of the regions of the relay nodes this account's pool policy lets its machines use: Paperboat's and the account's own self-hosted ones (a self-hosted-only policy lists only the account's own relays; a managed-only policy lists only Paperboat's). Status comes from the nodes' heartbeats and does not guarantee a particular connection will be relayed.
          */
         get: operations["get_v1_relays"];
         put?: never;
@@ -11778,7 +11778,7 @@ export interface components {
         };
         SelfhostPolicy: {
             /**
-             * @description Allowed values depend on capability: relay accepts mixed or self-hosted-only; tunnel accepts managed-only or self-hosted-only. managed-only requires no installation IDs; self-hosted-only requires 1 to 32 enrolled installation IDs.
+             * @description Allowed values depend on capability: relay accepts mixed, self-hosted-only, or managed-only; tunnel accepts managed-only or self-hosted-only. On GET, relay lists all usable own relays (up to 32) in installation_ids; tunnel lists its pool's servers.
              * @enum {string}
              */
             mode: "managed-only" | "mixed" | "self-hosted-only";
@@ -11789,7 +11789,7 @@ export interface components {
                 name: string;
                 endpoint_host: string;
             }[];
-        } & (unknown & unknown);
+        } & unknown;
         SelfhostPolicyEnvelope: {
             data: components["schemas"]["SelfhostPolicy"];
         };
@@ -19537,12 +19537,12 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description Allowed values depend on capability: relay accepts mixed or self-hosted-only; tunnel accepts managed-only or self-hosted-only. managed-only requires an empty installation_ids array; self-hosted-only requires at least one ID.
+                     * @description Allowed values depend on capability: relay accepts mixed, self-hosted-only, or managed-only and refuses installation_ids (empty or absent only; self-hosted-only requires at least one usable own relay); tunnel accepts managed-only (empty or absent installation_ids) or self-hosted-only (1 to 32 installation IDs).
                      * @enum {string}
                      */
                     mode: "managed-only" | "mixed" | "self-hosted-only";
-                    installation_ids: string[];
-                } & (unknown & unknown);
+                    installation_ids?: string[];
+                } & unknown;
             };
         };
         responses: {
@@ -21129,6 +21129,8 @@ export interface operations {
                              * @enum {string}
                              */
                             kind: "managed" | "self_hosted";
+                            /** @description True when the server keeps the closest regions of this kind; false when a person chose them. */
+                            automatic: boolean;
                             primary: {
                                 /** @description The region id (as listed by GET /v1/edges for Paperboat's regions; the region the owner named when enrolling a self-hosted server). */
                                 id: string;
@@ -21200,8 +21202,9 @@ export interface operations {
                 "application/json": {
                     /** @enum {string} */
                     kind: "managed" | "self_hosted";
-                    primary_region: string;
-                    /** @description The backup region. Without one the workspace is served from primary_region alone; Paperboat adds a second of its own regions by itself while kind is managed. */
+                    /** @description Primary region id. Omit with fallback_region for automatic (closest). */
+                    primary_region?: string;
+                    /** @description Optional backup region id; requires primary_region. Without one the workspace is served from primary_region alone; Paperboat adds a second of its own regions by itself while kind is managed. */
                     fallback_region?: string;
                 };
             };
@@ -21220,6 +21223,8 @@ export interface operations {
                              * @enum {string}
                              */
                             kind: "managed" | "self_hosted";
+                            /** @description True when the server keeps the closest regions of this kind; false when a person chose them. */
+                            automatic: boolean;
                             primary: {
                                 /** @description The region id (as listed by GET /v1/edges for Paperboat's regions; the region the owner named when enrolling a self-hosted server). */
                                 id: string;

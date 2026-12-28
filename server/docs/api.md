@@ -344,15 +344,20 @@ Adding, removing, or renaming public error codes requires contract approval.
 Relay and tunnel pool policies are independent. Direct peer connectivity is
 unchanged. Browser edge pools use `managed-only` or `self-hosted-only`, for either
 Personal or a Team workspace. The default is `managed-only`. Browser publications
-never mix the two kinds or fall back across modes. Personal relay pools retain
-their separate mixed policy.
+never mix the two kinds or fall back across modes. Personal relay pools choose
+between `mixed` (default: global and own), `self-hosted-only` (only own; requires
+at least one usable own relay), and `managed-only` (only global).
 
-A self-hosted pool explicitly selects enrolled installations. More than two may
-be enrolled and selected (up to 32 selected); each durable browser publication
-uses at most two eligible nodes and each temporary tunnel uses one. Selection does not
-transfer installation administration. Changing browser modes requires stopping
-active publications first. Team owners and admins manage the Team pool; members
-may read it.
+For relays, every usable own relay is in the pool, including ones added later:
+`PUT /v1/selfhost/pools/relay` takes only `mode` (`installation_ids` must be
+absent or empty) and `GET /v1/selfhost/pools/relay` lists the usable own relays
+in `installation_ids`. For tunnels, `PUT /v1/edges/pair` without `primary_region`
+or `fallback_region` is automatic (the server keeps the closest two regions of
+that kind, nearest first, and includes every own tunnel server in the pool);
+naming `primary_region` (and optional `fallback_region`) chooses by hand and
+narrows the pool to those regions. `GET` and `PUT /v1/edges/pair` return
+`automatic`. Changing browser modes requires stopping active publications first.
+Team owners and admins manage the Team pool; members may read it.
 
 Paperboat-managed hostnames cannot be served by a
 self-hosted edge. Self-hosted browser publications require a customer domain,
