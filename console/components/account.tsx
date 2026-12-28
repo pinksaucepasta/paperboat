@@ -19,7 +19,7 @@ import { TerminalThemeSection } from "@/components/terminal/terminal-theme-setti
 import { DangerRow, DangerZone, Section, SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
 import { Input } from "@/components/input"
-import { NativeSelect } from "@/components/native-select"
+import { SimpleSelect } from "@/components/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
 
@@ -82,17 +82,19 @@ export function Account() {
           htmlFor="lock-after"
           description="Asks for your environment password again before showing variables and recordings in this browser."
         >
-          <NativeSelect
+          <SimpleSelect
             id="lock-after"
+            name="lock_after"
             className="w-48"
-            value={lockAfter}
-            onChange={(event) => setVaultLockAfter(Number(event.target.value))}
-          >
-            <option value={0}>Never</option>
-            <option value={15}>After 15 minutes unused</option>
-            <option value={60}>After 1 hour unused</option>
-            <option value={480}>After 8 hours unused</option>
-          </NativeSelect>
+            value={String(lockAfter)}
+            onValueChange={(next) => setVaultLockAfter(Number(next))}
+            options={[
+              { value: "0", label: "Never" },
+              { value: "15", label: "After 15 minutes unused" },
+              { value: "60", label: "After 1 hour unused" },
+              { value: "480", label: "After 8 hours unused" },
+            ]}
+          />
         </SettingRow>
         {statistics && (
           <SettingRow

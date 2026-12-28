@@ -86,7 +86,7 @@ function problem(record: DomainRecord): string | undefined {
   if (record.record_status !== "wrong_address") return undefined
   const stray = record.observed_values.filter((value) => value !== record.value)
   const values = stray.length ? stray : record.observed_values
-  return `DNS returns ${values.join(", ")} for this name. It needs ${record.value} and nothing else: change it at your DNS provider.`
+  return `DNS returns ${values.join(", ")} for this name. Change the record to ${record.value}.`
 }
 
 /** What to copy into the DNS provider, inside a `dl` of two columns. */

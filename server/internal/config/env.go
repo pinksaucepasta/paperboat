@@ -155,16 +155,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setString("PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET", &c.Diagnostics.ObjectBucket)
 	setString("PAPERBOAT_DIAGNOSTICS_OBJECT_INTERNAL_ADDRESS", &c.Diagnostics.ObjectInternalAddress)
 	setString("PAPERBOAT_RELEASE_DIRECTORY", &c.ReleaseDirectory)
-	if v, ok := lookup("PAPERBOAT_RELEASE_AUTHORITY_PUBLIC_KEYS"); ok {
-		c.ReleaseAuthority.PublicKeys = splitCSV(v)
-	}
-	if v, ok := lookup("PAPERBOAT_RELEASE_AUTHORITY_THRESHOLD"); ok {
-		parsed, err := strconv.Atoi(v)
-		if err != nil {
-			return fmt.Errorf("parse PAPERBOAT_RELEASE_AUTHORITY_THRESHOLD: %w", err)
-		}
-		c.ReleaseAuthority.Threshold = parsed
-	}
 	setString("PAPERBOAT_CERTIFICATES_DIRECTORY_URL", &c.Certificates.DirectoryURL)
 	setString("PAPERBOAT_CERTIFICATES_ACCOUNT_KID", &c.Certificates.AccountKID)
 	setString("PAPERBOAT_CERTIFICATES_ACCOUNT_EMAIL", &c.Certificates.AccountEmail)

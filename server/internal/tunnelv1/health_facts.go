@@ -28,6 +28,10 @@ type HealthFacts struct {
 	PendingCertificates []string
 	// OriginReason is why the local app is unreachable (refused, timeout, unreachable, tls), or "".
 	OriginReason string
+	// OriginIsService reports that the unreachable route opens a published app or device, whose address nobody typed here.
+	OriginIsService bool
+	// UntrustedCertificate is the certificate behind reason tls, when the machine saw one nobody vouches for.
+	UntrustedCertificate *UntrustedCertificate
 	// UDPOverTCP reports a UDP route its machine serves over TCP, because UDP is blocked on that network.
 	UDPOverTCP bool
 	// BandwidthThrottled reports that the workspace used its fair-use bandwidth: its edge traffic is slowed, not stopped.
@@ -82,6 +86,18 @@ func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID str
 		return HealthFacts{}, translate(err)
 	}
 	facts.EdgeRefusedSince = edgeRefusedSince(now)
+	if facts.OriginReason != "" {
+		var route, pin string
+		err := r.db.Pool().QueryRow(ctx, `SELECT r.id,r.service_id IS NOT NULL,coalesce(oh.certificate_pin,'') FROM tunnel_route_origin_health oh
+ JOIN tunnel_routes r ON r.id=oh.route_id AND r.desired_state='active' AND r.deleted_at IS NULL
+ WHERE oh.tunnel_id=$1 AND oh.state='unreachable' AND oh.code=$2 ORDER BY oh.observed_at DESC LIMIT 1`, tunnelID, facts.OriginReason).Scan(&route, &facts.OriginIsService, &pin)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return HealthFacts{}, translate(err)
+		}
+		if pin != "" {
+			facts.UntrustedCertificate = &UntrustedCertificate{RouteID: route, Pin: pin}
+		}
+	}
 	if err := r.db.Pool().QueryRow(ctx, `SELECT CASE WHEN NOT e.online THEN e.name ELSE '' END,
  EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL)
   AND paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='self-hosted-only'
@@ -138,7 +154,7 @@ func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID str
 // explanations with the specific cause and what to do about it.
 func explainHealth(view HealthView, facts HealthFacts) HealthView {
 	switch view.OverallCode {
-	case "tunnel_expired", "tunnel_deleted", "tunnel_paused", "custom_domain_required":
+	case "tunnel_expired", "tunnel_deleted", "tunnel_paused", "custom_domain_required", serviceUnavailable:
 		return view
 	}
 	set := func(code, summary, action string, retrying bool) HealthView {
@@ -180,7 +196,15 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 	switch view.OverallCode {
 	case "origin_unreachable":
 		view.Dimensions.Origin = HealthDimension{Status: "down", Code: originCode(facts.OriginReason)}
-		return set("origin_unreachable", originSummary(facts.OriginReason), originAction(facts.OriginReason), true)
+		if facts.OriginReason == wire.OriginBlocked && facts.OriginIsService {
+			return set("origin_unreachable", "The address of this app or device now leads to one that tunnels never open, such as the machine itself.",
+				"Give the device its own address in Services in the console, or publish it by its IP address.", false)
+		}
+		if view.UntrustedCertificate = facts.UntrustedCertificate; facts.UntrustedCertificate != nil {
+			return set("origin_unreachable", "The app's certificate can't be verified, as with most devices, which make their own. Nobody can open the tunnel until you trust it.",
+				"Trust exactly this certificate in the console, or with `pb tunnel route update <tunnel> "+facts.UntrustedCertificate.RouteID+" --tls-verification pinned` on the machine that runs the tunnel.", true)
+		}
+		return set("origin_unreachable", originSummary(facts.OriginReason), originAction(facts.OriginReason), facts.OriginReason != wire.OriginBlocked)
 	case "route_unavailable":
 		view.Dimensions.Route = HealthDimension{Status: "down", Code: "route_rejected"}
 		return set("route_unavailable", "The edge could not forward a tunnel route; its configuration was rejected or the origin address cannot be reached from the host.",
@@ -212,7 +236,7 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 
 func originCode(reason string) string {
 	switch reason {
-	case "refused", "timeout", "unreachable", "tls", "redirect_loop", "certificate_changed":
+	case "refused", "timeout", "unreachable", "tls", "redirect_loop", "certificate_changed", wire.OriginBlocked:
 		return "origin_" + reason
 	}
 	return "origin_unreachable"
@@ -232,6 +256,8 @@ func originSummary(reason string) string {
 		return "The tunnel is connected, but the app redirects visitors to HTTPS on the address they already use, so browsers loop."
 	case "certificate_changed":
 		return "The tunnel is connected, but the app presents a different certificate from the one pinned for its route, so Paperboat refuses it."
+	case wire.OriginBlocked:
+		return "The route points at an address this tunnel does not open: it serves an app on its own machine, and never Paperboat's own port."
 	}
 	return "The tunnel is connected but its local app is not reachable."
 }
@@ -241,13 +267,15 @@ func originAction(reason string) string {
 	case "refused":
 		return "Start the app on the route's port (or fix the port with `pb tunnel route update`); the tunnel recovers within seconds."
 	case "timeout":
-		return "The app is running but not responding: check that it is healthy and not blocked by a firewall."
+		return "Check that the app is healthy and not blocked by a firewall, and that the device it runs on is on."
 	case "unreachable":
-		return "Check the route's origin address with `pb tunnel route list <tunnel>`; it must be reachable from the host."
+		return "If the app is on another device, check that the device is on. Otherwise check the route's origin address with `pb tunnel route list <tunnel>`; it must be reachable from the host."
 	case "tls":
 		return "Trust the app's certificate (route TLS settings: custom CA) or use an http origin for this route."
 	case "certificate_changed":
 		return "If you replaced the app's certificate, re-pin it: `pb tunnel route update <tunnel> <route> --tls-verification pinned` shows the new one. If you did not, something is intercepting the connection."
+	case wire.OriginBlocked:
+		return "Point the route at your app's own address: `pb tunnel route update <tunnel> <route> --to http://localhost:3000`."
 	case "redirect_loop":
 		return "Point the route at the app's HTTPS port (`pb tunnel route update <tunnel> <route> --to https://localhost:443`) or turn off the app's own HTTP-to-HTTPS redirect."
 	}

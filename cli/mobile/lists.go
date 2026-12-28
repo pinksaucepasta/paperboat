@@ -215,7 +215,7 @@ func tunnelRow(t api.Tunnel, ended bool) map[string]any {
 		row["pausedByPlan"] = true
 	}
 	if ended {
-		row["state"], row["url"] = "ended", ""
+		row["state"] = "ended"
 	}
 	if t.ExpiresAt != nil {
 		row["endsAt"] = t.ExpiresAt.UTC().Format(time.RFC3339)

@@ -6,7 +6,7 @@ import { errorToastOf } from "@/components/error-reference"
 import { OneLine } from "@/components/one-line"
 import { NeedsAttention, Panel } from "@/components/page"
 import { ActionMenu } from "@/components/row-menu"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
@@ -53,8 +53,9 @@ export function InstallationProblems() {
               ))}
               {data?.open.length === 0 && (
                 <li className={row}>
-                  <StatusDot online />
-                  <span className="text-muted-foreground">Nothing is wrong right now.</span>
+                  <WithDot capitals before dot={<StatusDot online />}>
+                    <span className="text-muted-foreground">Nothing is wrong right now.</span>
+                  </WithDot>
                 </li>
               )}
             </ul>

@@ -134,6 +134,10 @@ const scenarios = {
     health: "missing",
     records: [verification("verified"), rec(`*.${HOST}`, "CNAME", VALUE, "routing", "missing", []), ...apex],
   },
+  missing: {
+    health: "missing",
+    records: [verification("verified"), rec(`*.${HOST}`, "CNAME", VALUE, "routing", "missing", []), ...apex],
+  },
   checking: {
     health: "checking",
     records: [verification("pending"), rec(`*.${HOST}`, "CNAME", VALUE, "routing", "pending", []), ...apex],
@@ -235,6 +239,7 @@ await new Promise((resolve) => api.listen(0, "127.0.0.1", resolve))
 const apiPort = api.address().port
 const port = await freePort()
 const next = spawn("bunx", ["next", "dev", "-p", String(port)], {
+  detached: true,
   env: {
     ...process.env,
     PAPERBOAT_SERVER_URL: `http://127.0.0.1:${apiPort}`,
@@ -391,6 +396,12 @@ try {
         own: "Verified",
       }[s]
       check(`${name}/${s}: the pill says ${labels}`, new RegExp(labels).test(text))
+      const greenDot = await panel.$$eval(".bg-success.rounded-full", (dots) => dots.length)
+      check(
+        `${name}/${s}: the header dot is green only when DNS is healthy`,
+        (health === "healthy") === greenDot > 0,
+        `health=${health}, greenDot=${greenDot}`,
+      )
       if (s === "own") {
         const types = await panel.$$eval("[data-dns-record] dt + dd", (els) => els.map((e) => e.innerText.trim()))
         check(`${name}/${s}: has no A or AAAA record`, !types.includes("A") && !types.includes("AAAA"), types.join())
@@ -410,7 +421,7 @@ try {
       } else if (s === "wrong") {
         check(
           `${name}/${s}: it names the stray value and says to change it`,
-          notes.some((n) => n.includes(STRAY) && n.includes(VALUE) && /change it at your DNS provider/.test(n)),
+          notes.some((n) => n === `DNS returns ${STRAY} for this name. Change the record to ${VALUE}.`),
           notes.join(" | "),
         )
       } else if (s === "missing") {
@@ -440,7 +451,9 @@ try {
   }
 } finally {
   await browser?.close()
-  next.kill("SIGTERM")
+  try {
+    process.kill(-next.pid, "SIGTERM")
+  } catch {}
   api.close()
 }
 console.log(failed ? `${failed} failed` : "all passed")

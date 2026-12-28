@@ -59,7 +59,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
-	"github.com/pinksaucepasta/paperboat/server/internal/releaseauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/signin"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
@@ -141,6 +140,7 @@ type Options struct {
 	Machines                 *usermachines.Service
 	Inbox                    InboxAPI
 	MachineTunnels           MachineTunnelCreator
+	MachineConfig            MachineConfigPlanner
 	Workspaces               *workspace.Service
 	BrowserTerminal          *browserterminal.Gateway
 	MintKeys                 *mint.Provider
@@ -177,7 +177,6 @@ type Options struct {
 	DiagnosticUploads        *diagnosticuploads.Service
 	OverrideHandler          http.Handler
 	ReleaseFiles             http.Handler
-	ReleaseAuthority         *releaseauthority.Service
 	TunnelAPI                TunnelAPI
 	TunnelLeases             TunnelLeaseAPI
 	LazyPolicies             LazyPolicyAPI
@@ -492,20 +491,6 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("POST /v1/helper-runtime-policies/resolve", helperRuntimePolicyResolve(opts.Enrollment, opts.Machines))
 			}
 		}
-		if opts.ReleaseAuthority != nil {
-			mux.Handle("GET /v1/admin/release-authority/bundles", operatorRoute(opts, releaseAuthorityBundles(opts.ReleaseAuthority)))
-			mux.Handle("POST /v1/admin/release-authority/bundles", operatorRoute(opts, releaseAuthorityBundleImport(opts.ReleaseAuthority)))
-			mux.Handle("GET /v1/admin/release-authority/requests", operatorRoute(opts, releaseAuthorityRequests(opts.ReleaseAuthority)))
-			mux.Handle("POST /v1/admin/release-authority/requests", operatorRoute(opts, releaseAuthorityRequestCreate(opts.ReleaseAuthority)))
-		} else {
-			// Unregistered, these fell through to the edge handler and answered a misleading 401.
-			notConfigured := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				writeError(w, r, 503, "release_authority_not_configured", "Release authority has not been configured on this server.")
-			})
-			for _, route := range []string{"GET /v1/admin/release-authority/bundles", "POST /v1/admin/release-authority/bundles", "GET /v1/admin/release-authority/requests", "POST /v1/admin/release-authority/requests"} {
-				mux.Handle(route, operatorRoute(opts, notConfigured))
-			}
-		}
 		if opts.ConfigCredentials != nil {
 			mux.HandleFunc("POST /v1/config/credentials", configCredentialIssue(opts.ConfigCredentials))
 		}
@@ -605,6 +590,10 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("DELETE /v1/config-repositories/{repository_id}", configAuth("machines:connect", requireCSRF(opts.Auth, configRepositoryDisconnect(opts.ConfigAssignments))))
 				mux.Handle("GET /v1/machines/{machine_id}/config-assignment", configAuth("machines:read", configAssignmentGet(opts.ConfigAssignments)))
 				mux.Handle("PUT /v1/machines/{machine_id}/config-assignment", configAuth("machines:connect", requireCSRF(opts.Auth, configAssignmentSet(opts.ConfigAssignments))))
+				if opts.MachineConfig != nil && opts.ConfigRepositoryAccess != nil {
+					// It changes a file on the machine, so only the person does it, in the console: no token, CLI login or agent.
+					mux.Handle("POST /v1/machines/{machine_id}/config-assignment/start", requireBrowserSession(opts.Auth, mcpBrowserOnly(requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, configSyncStart(opts.ConfigAssignments, opts.ConfigRepositoryAccess, opts.MachineConfig))))))
+				}
 				mux.Handle("GET /v1/machines/{machine_id}/config-rule", configAuth("machines:read", configMachineRule(opts.ConfigAssignments)))
 				mux.Handle("GET /v1/machines/{machine_id}/config-assignment/warning", configAuth("machines:read", configWarning(opts.ConfigAssignments)))
 				mux.Handle("POST /v1/machines/{machine_id}/config-assignment/consent", configAuth("machines:connect", requireCSRF(opts.Auth, configConsent(opts.ConfigAssignments))))
@@ -724,13 +713,15 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("GET /v1/services/{service_id}/hosts", userMachineAuth("machines:read", serviceHosts(opts.MachineServices)))
 				mux.Handle("POST /v1/services/{service_id}/hosts", userMachineAuth("machines:connect", requireCSRF(opts.Auth, serviceHosts(opts.MachineServices))))
 				mux.Handle("POST /v1/services/{service_id}/wake", userMachineAuth("machines:connect", requireCSRF(opts.Auth, serviceWake(opts.MachineServices))))
+				mux.Handle("POST /v1/services/{service_id}/check", userMachineAuth("machines:connect", requireCSRF(opts.Auth, servicePortCheck(opts.MachineServices))))
 				mux.Handle("POST /v1/machines/{machine_id}/discover", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineDiscover(opts.MachineServices))))
 				mux.Handle("GET /v1/machines/{machine_id}/discovered", userMachineAuth("machines:read", machineDiscovered(opts.MachineServices)))
 				mux.Handle("GET /v1/machines/{machine_id}/exit-node", userMachineAuth("machines:read", machineExitNode(opts.MachineServices)))
 				mux.Handle("PUT /v1/machines/{machine_id}/exit-node", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineExitNode(opts.MachineServices))))
 				if opts.RuntimeIdentity != nil {
 					mux.HandleFunc("GET /v1/runtime-lan-requests", runtimeLANRequests(opts.RuntimeIdentity, opts.MachineServices))
-					mux.HandleFunc("POST /v1/runtime-discoveries", runtimeDiscoveries(opts.RuntimeIdentity, opts.MachineServices))
+					mux.HandleFunc("POST /v1/runtime-discoveries", runtimeDiscoveries(opts.RuntimeIdentity, opts.MachineServices,
+						ratelimit.New(opts.Config.RateLimits.MachineDiscoveryReportPerMinute, opts.Config.RateLimits.MachineDiscoveryReportBurst, opts.Config.RateLimits.MaxClients)))
 				}
 				mux.Handle("GET /v1/machines/{machine_id}/front-desk", userMachineAuth("machines:read", machineFrontDesk(opts.MachineServices)))
 				mux.Handle("PUT /v1/machines/{machine_id}/front-desk", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineFrontDesk(opts.MachineServices))))
@@ -742,6 +733,7 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("GET /v1/machines/{machine_id}/update-status", userMachineAuth("machines:read", userMachineUpdateStatus(opts.Machines)))
 			if opts.MachineLatency != nil {
 				mux.Handle("GET /v1/machines/{machine_id}/network-latency", userMachineAuth("machines:read", machineLatencyList(opts.Machines, opts.MachineLatency)))
+				mux.Handle("PUT /v1/machines/{machine_id}/network-latency", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineLatencyReport(opts.Machines, opts.MachineLatency))))
 			}
 			if opts.Inbox != nil {
 				if opts.TunnelLeases != nil {

@@ -244,6 +244,7 @@ const answers = (path) =>
       name: "calm-otter-41",
       desired_state: "active",
       stable_endpoint: `https://${HOST}`,
+      target: { scheme: "http", address: "localhost:3000" },
       lease: make("TunnelLease", {
         state: "ready",
         endpoint_state: "ready",
@@ -262,6 +263,7 @@ await new Promise((resolve) => api.listen(0, "127.0.0.1", resolve))
 const apiPort = api.address().port
 const port = await freePort()
 const next = spawn("bunx", ["next", "dev", "-p", String(port)], {
+  detached: true,
   env: {
     ...process.env,
     PAPERBOAT_SERVER_URL: `http://127.0.0.1:${apiPort}`,
@@ -310,6 +312,7 @@ try {
       const listed = page.waitForResponse((response) => /\/api\/v1\/domains\b/.test(response.url()), {
         timeout: 120_000,
       })
+      listed.catch(() => {})
       await page.goto(`${origin}${path}`, { timeout: 120_000 })
       if (s === "healthy" || s === "own" || s === "ownwaiting") {
         await page
@@ -399,7 +402,9 @@ try {
   }
 } finally {
   await browser?.close()
-  next.kill("SIGTERM")
+  try {
+    process.kill(-next.pid, "SIGTERM")
+  } catch {}
   api.close()
 }
 console.log(failed ? `${failed} failed` : "all passed")

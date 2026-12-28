@@ -2,25 +2,24 @@
 // can use. They feed two things: the console and CLI show them, and the edgeset package ranks the
 // edges for a workspace's default pair by the best fresh edge RTT across its machines. They never
 // pick a path per connection, never override a pair chosen in the console, and never confer access. A machine's edge numbers arrive on its runtime attachment (the server
-// accepts them only for candidates it issued), its relay numbers in the same report.
+// accepts them only for candidates it issued); its relay numbers arrive from its signed-in daemon.
 package machinelatency
 
 import (
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
-// MaxItems bounds one listing.
+// MaxItems bounds one report and one listing.
 const MaxItems = 64
 
-// Fresh is how long a measurement is shown; an older one is stale and hidden. A machine whose carriers are healthy reports about once an hour.
-const Fresh = 2 * time.Hour
+// Fresh is how long a measurement is shown; an older one is stale and hidden.
+const Fresh = time.Hour
 
 // Refresh is how old a stored sample may get before a similar one (within 5 ms or 20 %) replaces it.
 const Refresh = 10 * time.Minute
@@ -40,6 +39,12 @@ type Item struct {
 	Placement string `json:"placement,omitempty"`
 }
 
+// RelaySample is one relay measurement reported by a machine's daemon.
+type RelaySample struct {
+	NodeID    string `json:"node_id"`
+	RTTMillis int64  `json:"rtt_ms"`
+}
+
 func validRTT(value int64) bool { return value >= 0 && value <= runtimewire.MaximumLatencyMilliseconds }
 
 // SaveEdgesTx records the edge measurements of one runtime attachment. Only a candidate the server
@@ -56,42 +61,63 @@ func SaveEdgesTx(ctx context.Context, tx *db.Tx, machineID string, samples []run
 		if !issued[sample.NodeID+"\x00"+sample.ProcessEpoch] || !validRTT(sample.RTTMilliseconds) {
 			continue
 		}
+		// Every attachment repeats its samples; a similar one is kept until it is Refresh old.
 		if _, err := tx.Exec(ctx, `INSERT INTO machine_node_latency(machine_id,node_id,role,rtt_ms,measured_at) VALUES($1,$2,'edge',$3,$4)
 ON CONFLICT(machine_id,node_id) DO UPDATE SET role='edge',rtt_ms=EXCLUDED.rtt_ms,measured_at=EXCLUDED.measured_at
-WHERE `+changed("$5"), machineID, sample.NodeID, sample.RTTMilliseconds, now, now.Add(-Refresh)); err != nil {
+WHERE machine_node_latency.role<>'edge' OR machine_node_latency.measured_at<$5
+ OR (abs(machine_node_latency.rtt_ms-EXCLUDED.rtt_ms)>=5 AND abs(machine_node_latency.rtt_ms-EXCLUDED.rtt_ms)*5>=greatest(machine_node_latency.rtt_ms,1))`, machineID, sample.NodeID, sample.RTTMilliseconds, now, now.Add(-Refresh)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// SaveRelaysTx records the relay times of the same report. Only a relay the account may use counts; anything else is ignored. An edge's
-// time is SaveEdgesTx's.
-func SaveRelaysTx(ctx context.Context, tx *db.Tx, accountID, machineID string, samples []runtimewire.RelayLatency, now time.Time) error {
-	if len(samples) > runtimewire.MaximumRelayLatencies {
+// SaveRelays records a daemon's relay measurements. Each node must be a relay the account may use. An empty list (not
+// a missing one) says that no relay answers the machine: its relay times go, and RelaysSilentSince says since when.
+func SaveRelays(ctx context.Context, database *sql.DB, accountID, machineID string, samples []RelaySample, now time.Time) error {
+	if samples == nil || len(samples) > MaxItems {
 		return ErrInvalid
 	}
-	ids, rtts := make([]string, 0, len(samples)), make([]int64, 0, len(samples))
+	seen := make(map[string]bool, len(samples))
 	for _, sample := range samples {
-		if validRTT(sample.RTTMilliseconds) && !slices.Contains(ids, sample.NodeID) {
-			ids, rtts = append(ids, sample.NodeID), append(rtts, sample.RTTMilliseconds)
+		if sample.NodeID == "" || len(sample.NodeID) > 128 || seen[sample.NodeID] || !validRTT(sample.RTTMillis) {
+			return ErrInvalid
+		}
+		seen[sample.NodeID] = true
+	}
+	tx, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if len(samples) == 0 {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM machine_node_latency WHERE machine_id=$1 AND role='relay'`, machineID); err != nil {
+			return err
+		}
+		// A silence last reported longer than Fresh ago is over (the machine was off): this one starts now.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO machine_relay_silence(machine_id,since,reported_at) VALUES($1,$2,$2)
+ON CONFLICT(machine_id) DO UPDATE SET reported_at=EXCLUDED.reported_at,
+ since=CASE WHEN machine_relay_silence.reported_at>$3 THEN machine_relay_silence.since ELSE EXCLUDED.since END`, machineID, now, now.Add(-Fresh)); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM machine_relay_silence WHERE machine_id=$1`, machineID); err != nil {
+		return err
+	}
+	for _, sample := range samples {
+		result, err := tx.ExecContext(ctx, `INSERT INTO machine_node_latency(machine_id,node_id,role,rtt_ms,measured_at)
+SELECT $1,n.id,'relay',$4,$5 FROM control_tunnel_nodes n
+WHERE n.id=$2 AND n.roles @> ARRAY['relay']::text[] AND (n.allowed_account_ids IS NULL OR $3=ANY(n.allowed_account_ids))
+ON CONFLICT(machine_id,node_id) DO UPDATE SET role='relay',rtt_ms=EXCLUDED.rtt_ms,measured_at=EXCLUDED.measured_at`, machineID, sample.NodeID, accountID, sample.RTTMillis, now)
+		if err != nil {
+			return err
+		}
+		if rows, _ := result.RowsAffected(); rows == 0 {
+			return ErrInvalid
 		}
 	}
-	if len(ids) == 0 {
-		return nil
-	}
-	_, err := tx.Exec(ctx, `INSERT INTO machine_node_latency(machine_id,node_id,role,rtt_ms,measured_at)
-SELECT $1,n.id,'relay',s.rtt,$5 FROM unnest($3::text[],$4::bigint[]) s(id,rtt) JOIN control_tunnel_nodes n ON n.id=s.id
-WHERE n.roles @> ARRAY['relay']::text[] AND NOT n.roles @> ARRAY['edge']::text[] AND (n.allowed_account_ids IS NULL OR $2=ANY(n.allowed_account_ids))
-ON CONFLICT(machine_id,node_id) DO UPDATE SET role='relay',rtt_ms=EXCLUDED.rtt_ms,measured_at=EXCLUDED.measured_at
-WHERE `+changed("$6"), machineID, accountID, ids, rtts, now, now.Add(-Refresh))
-	return err
-}
-
-// changed is whether a stored sample is replaced: every attachment repeats its samples, and a similar one is kept until it is older than before.
-func changed(before string) string {
-	return `machine_node_latency.role<>EXCLUDED.role OR machine_node_latency.measured_at<` + before + `
- OR (abs(machine_node_latency.rtt_ms-EXCLUDED.rtt_ms)>=5 AND abs(machine_node_latency.rtt_ms-EXCLUDED.rtt_ms)*5>=greatest(machine_node_latency.rtt_ms,1))`
+	return tx.Commit()
 }
 
 // List returns a machine's fresh measurements as the best RTT per (region, role), edges first, fastest first inside
@@ -129,6 +155,16 @@ GROUP BY x.region,l.role,w.kind,w.id ORDER BY l.role,min(l.rtt_ms),x.region LIMI
 	return items, nil
 }
 
+// RelaysSilentSince is since when no relay has answered the machine, as it reported within Fresh; zero: it did not.
+func RelaysSilentSince(ctx context.Context, database *sql.DB, machineID string, now time.Time) (time.Time, error) {
+	var since time.Time
+	err := database.QueryRowContext(ctx, `SELECT since FROM machine_relay_silence WHERE machine_id=$1 AND reported_at>$2`, machineID, now.Add(-Fresh)).Scan(&since)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	return since.UTC(), err
+}
+
 // Service is the HTTP-facing owner of machine latency.
 type Service struct {
 	DB  *sql.DB
@@ -140,6 +176,11 @@ func (s *Service) now() time.Time {
 		return s.Now().UTC()
 	}
 	return time.Now().UTC()
+}
+
+// SaveRelays records relay measurements for a machine the caller has already been authorized for.
+func (s *Service) SaveRelays(ctx context.Context, accountID, machineID string, samples []RelaySample) error {
+	return SaveRelays(ctx, s.DB, accountID, machineID, samples, s.now())
 }
 
 // List returns the machine's fresh measurements.
@@ -179,4 +220,9 @@ ORDER BY l.node_id,l.rtt_ms,l.measured_at DESC`, accountID, nodeIDs, now, Fresh.
 		out[id] = best
 	}
 	return out, rows.Err()
+}
+
+// RelaysSilentSince returns since when no relay has answered the machine.
+func (s *Service) RelaysSilentSince(ctx context.Context, machineID string) (time.Time, error) {
+	return RelaysSilentSince(ctx, s.DB, machineID, s.now())
 }

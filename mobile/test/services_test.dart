@@ -4,6 +4,8 @@ import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/ui/exit_node.dart';
 import 'package:paperboat/ui/format.dart';
+import 'package:paperboat/ui/service_sheet.dart';
+import 'package:paperboat/ui/services_list.dart';
 import 'package:paperboat/widgets/copy.dart';
 
 import 'fake_core.dart';
@@ -68,6 +70,25 @@ PublishedService _device({
 );
 
 void main() {
+  test('an app on another device is an app that opens by its name', () {
+    const app = PublishedService(
+      id: 'c1',
+      name: 'coolify',
+      kind: 'host_port',
+      target: '192.168.1.20',
+      ports: '8000',
+      host: 'coolify.example.test',
+    );
+    expect(app.type, 'App');
+    expect(app.opensInBrowser, isTrue);
+    expect(serviceSummary(app), startsWith('coolify.example.test\nApp'));
+    expect(serviceTypeIcon('port'), Icons.web_asset_outlined);
+    expect(serviceTypeIcon('host_port'), Icons.web_asset_outlined);
+    expect(serviceTypeIcon('host'), Icons.desktop_windows_outlined);
+    expect(serviceTypeIcon('subnet'), Icons.lan_outlined);
+    expect(serviceTypeIcon('exit'), Icons.alt_route);
+  });
+
   Future<FakeCore> openServices(
     WidgetTester tester,
     List<PublishedService> services, {
@@ -158,6 +179,25 @@ void main() {
     expect(
       core.calls,
       contains('browser.open http://printer.nas.example.test'),
+    );
+  });
+
+  testWidgets('Create tunnel opens the console\'s form for the service', (
+    tester,
+  ) async {
+    final core = await openList(tester);
+    await open(tester, 'printer');
+    await inSheet(tester, find.text('Create tunnel'));
+    await tester.tap(find.text('Create tunnel'));
+    await settle(tester);
+    expect(
+      core.calls.where(
+        (call) =>
+            call.startsWith('browser.open ') &&
+            call.contains('/services?') &&
+            call.endsWith('service=s1&tunnel=1'),
+      ),
+      hasLength(1),
     );
   });
 

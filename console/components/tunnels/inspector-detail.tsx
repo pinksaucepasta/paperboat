@@ -61,6 +61,7 @@ const failures: Record<string, string> = {
   origin_timeout: "The service didn’t accept the connection in time.",
   origin_tls: "The service’s certificate wasn’t accepted.",
   origin_certificate_changed: "The service’s certificate changed.",
+  origin_blocked: "Tunnels never open this address.",
   origin_unreachable: "The service can’t be reached.",
 }
 

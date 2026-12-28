@@ -122,6 +122,8 @@ func (v *Verifier) VerifyHelperAccess(ctx context.Context, token string) (admiss
 		wantScopes = []string{"file:transfer"}
 	case "tunnel_create":
 		wantScopes = []string{"tunnel:create"}
+	case "config_plan":
+		wantScopes = []string{"config:plan"}
 	case "inbox_size":
 		wantScopes = []string{"inbox:size"}
 	case "inbox_hold":
@@ -146,9 +148,9 @@ func (v *Verifier) VerifyHelperAccess(ctx context.Context, token string) (admiss
 	} else if parsed.DeliveryClientID != "" || parsed.TransferMode != "" || parsed.MaxBytes != 0 {
 		return admission.Claims{}, invalid()
 	}
-	// The inbox and tunnel_create credentials are control-plane-to-host credentials: they bind the authenticated user but,
+	// The inbox, tunnel_create and config_plan credentials are control-plane-to-host credentials: they bind the authenticated user but,
 	// coming from a console request, no CLI client session. Interactive terminal and transfer credentials bind one.
-	requiresClientSession := parsed.CredentialClass != "tunnel_create" && parsed.CredentialClass != "browser_terminal_operation" && !strings.HasPrefix(parsed.CredentialClass, "inbox_")
+	requiresClientSession := parsed.CredentialClass != "tunnel_create" && parsed.CredentialClass != "config_plan" && parsed.CredentialClass != "browser_terminal_operation" && !strings.HasPrefix(parsed.CredentialClass, "inbox_")
 	if parsed.CredentialClass == "browser_terminal_operation" {
 		digest, e := base64url.Decode(parsed.BrowserPublicKeySHA256)
 		if e != nil || len(digest) != 32 || parsed.BrowserAttachmentID == "" || parsed.SessionID == "" || parsed.ExpectedGeneration < 1 || parsed.PolicyGeneration < 1 || parsed.CLIClientSessionID != "" || parsed.SourceMachineID != "" || parsed.AccountID != parsed.UserID || parsed.Subject != parsed.UserID {

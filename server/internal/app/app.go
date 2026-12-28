@@ -80,7 +80,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/problems"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
-	"github.com/pinksaucepasta/paperboat/server/internal/releaseauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/retention"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
@@ -373,19 +372,6 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 
-	var releaseAuthorityService *releaseauthority.Service
-	if len(opts.Config.ReleaseAuthority.PublicKeys) > 0 {
-		authorityKeys, authorityErr := releaseauthority.ParseKeys(opts.Config.ReleaseAuthority.PublicKeys)
-		if authorityErr != nil {
-			_ = store.Close()
-			return nil, fmt.Errorf("configure release authority keys: %w", authorityErr)
-		}
-		releaseAuthorityService, authorityErr = releaseauthority.New(store, auditWriter, releaseauthority.Config{Keys: authorityKeys, Threshold: opts.Config.ReleaseAuthority.Threshold})
-		if authorityErr != nil {
-			_ = store.Close()
-			return nil, fmt.Errorf("configure release authority: %w", authorityErr)
-		}
-	}
 	var releaseFileHandler http.Handler
 	if strings.TrimSpace(opts.Config.ReleaseDirectory) != "" {
 		releaseFileHandler, err = httpapi.NewReleaseFiles(opts.Config.ReleaseDirectory)
@@ -496,6 +482,16 @@ func New(opts Options) (*App, error) {
 				}
 				return &configsync.SharedFile{Revision: file.Commit, Content: file.Content}, nil
 			},
+			ReadSharedWithToken: func(ctx context.Context, token, repositoryID, branch string) (*configsync.SharedFile, error) {
+				file, readErr := githubService.ReadRepositoryFileWithToken(ctx, token, repositoryID, branch, configsync.SharedFilePath)
+				if errors.Is(readErr, pbgithub.ErrRepositoryUnreachable) {
+					readErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, readErr)
+				}
+				if readErr != nil {
+					return nil, readErr
+				}
+				return &configsync.SharedFile{Revision: file.Commit, Content: file.Content}, nil
+			},
 			IssueTeamToken: func(ctx context.Context, sealedToken []byte, repositoryID string) (controlplane.ScopedRepositoryCredential, error) {
 				issued, issueErr := githubService.IssueTeamTokenAccess(ctx, sealedToken, repositoryID)
 				if errors.Is(issueErr, pbgithub.ErrRepositoryUnreachable) {
@@ -547,6 +543,7 @@ func New(opts Options) (*App, error) {
 		return nil, fmt.Errorf("configure native private target resolver: %w", err)
 	}
 	nativePrivateResolver.AdmissionLifetime = opts.Config.CLIAuth.MintProofLifetime
+	nativePrivateResolver.Flows = flowLog
 	nativePrivateService := &nativeprivateaccess.Service{Audit: auditWriter, Resolver: nativePrivateResolver, Signer: mintKeys, Issuer: config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL)}
 	managedSSHRepository, err := managedssh.NewSQLRepository(store, auditWriter)
 	if err != nil {
@@ -839,6 +836,11 @@ func New(opts Options) (*App, error) {
 			}
 			return resourceUsageService.RecordBrowserChannel(ctx, attachment, machine, node, actor, expires)
 		},
+		RecordChannelFlow: func(ctx context.Context, attachment, machine, node, actor string, expires time.Time) {
+			flowLog.Later(ctx, "http_terminal", func(ctx context.Context) error {
+				return resourceUsageService.RecordBrowserFlow(ctx, attachment, machine, node, actor, expires)
+			})
+		},
 		RecordUsageResumed: func(ctx context.Context, attachment, terminal, node string, since, until time.Time) error {
 			err := resourceUsageService.ResumeBrowserAttached(ctx, attachment, terminal, node, since, until)
 			if errors.Is(err, resourceusage.ErrDenied) {
@@ -985,6 +987,7 @@ func New(opts Options) (*App, error) {
 		Machines:                 userMachineService,
 		Inbox:                    inboxDispatcher,
 		MachineTunnels:           tunnelDispatcher,
+		MachineConfig:            tunnelDispatcher,
 		Workspaces:               workspace.New(store, opts.Config.LocalAccessBaseDomain),
 		BrowserTerminal:          browserTerminalGateway,
 		MintKeys:                 mintKeys,
@@ -1027,7 +1030,6 @@ func New(opts Options) (*App, error) {
 		ManagedSSH:               managedSSHService,
 		DiagnosticUploads:        diagnosticUploadService,
 		ReleaseFiles:             releaseFileHandler,
-		ReleaseAuthority:         releaseAuthorityService,
 		TunnelAPI:                tunnelAPI,
 		LazyPolicies:             lazyPolicyService,
 		LazyActivation:           lazyActivator,
@@ -1294,6 +1296,7 @@ func New(opts Options) (*App, error) {
 		cfg:                  opts.Config,
 		logger:               opts.Logger,
 		db:                   store,
+		flowLog:              flowLog,
 		server:               newHTTPServer(opts.Config.HTTP, router),
 		worker:               workers.NewLeaderSupervisor(workerLeader(store, telemetryMetrics, opts.Logger), serverWorkers...),
 		listeners:            processListeners,

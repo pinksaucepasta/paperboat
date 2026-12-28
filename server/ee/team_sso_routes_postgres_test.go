@@ -98,7 +98,7 @@ var ssoElsewhere = map[string]string{
 	"/v1/machine-control-": ssoMachines, "/v1/machine-events/": ssoMachines, "/v1/machine-installation-failures": ssoMachines, "/v1/machine-peer-": ssoMachines, "/v1/machine-recipe": ssoMachines,
 	"/v1/recipe-machine": ssoMachines, "/v1/usage/native": ssoMachines, "/v1/private-access/routes": ssoMachines, "/v1/inspector/a": ssoMachines, "/v1/machines/{id}/": ssoMachines,
 	"/v1/environment/hosts/": ssoMachines, "GET /v1/environment/layers/{machine_id}/records": ssoMachines, "POST /v1/machines/{machine_id}/ssh-user-cas": ssoMachines,
-	"PUT /v1/machines/{machine_id}/ssh-host-keys": ssoMachines, "POST /v1/tunnels": ssoMachines, "POST /v1/tunnel-lease-renewals": ssoMachines,
+	"PUT /v1/machines/{machine_id}/ssh-host-keys": ssoMachines, "PUT /v1/machines/{machine_id}/network-latency": ssoMachines, "POST /v1/tunnels": ssoMachines, "POST /v1/tunnel-lease-renewals": ssoMachines,
 	"POST /v1/machines/{machine_id}/control-credentials": ssoMachines, "/v1/machines/pairings": ssoMachines, "/v1/selfhost/installation/": ssoMachines, "POST /v1/selfhost/join": ssoMachines, "/v1/selfhost/port-": ssoMachines,
 	"/v1/selfhost/runtime-readiness": ssoMachines, "/v1/selfhost/update/": ssoMachines,
 }

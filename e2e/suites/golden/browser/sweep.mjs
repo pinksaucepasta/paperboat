@@ -80,6 +80,7 @@ export const POLLS = [
   poll("tunnels/:id", 1, "components/tunnels/new-tunnel.tsx", []), // the create dialog, until it is connected
   poll("tunnels/:id", 1, "components/tunnels/starting.tsx", []), // the create dialog of a temporary tunnel, until routing
   poll("tunnels/:id", 1, "components/tunnels/new-tunnel.tsx", []), // the same for a tunnel
+  poll("tunnels/:id/status", 2, "components/tunnels/trust-certificate.tsx", []), // the create dialog of a device over HTTPS
   poll("selfhost/installations", 10, "lib/network.ts", ["/network/regions"]), // pool servers, once there is a region
   poll("selfhost/servers", 3, "lib/network.ts", ["/network/regions/[region]"]),
   poll("selfhost/joins", 3, "lib/network.ts", []),

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { errorDetail, machinesStop, teamReconnect, teamReconnectPath } from "@/lib/config-sync"
+import { errorDetail, machinesStop, teamReconnect, teamReconnectPath, warningText } from "@/lib/config-sync"
 
 test("removing a team repository says how many machines stop syncing it", () => {
   expect(machinesStop(1)).toBe("1 machine stops syncing this repository. Files already on them stay.")
@@ -21,4 +21,15 @@ test("coming back from GitHub goes on only with the repository and for the perso
   expect(teamReconnect(path)).toBeUndefined()
   expect(teamReconnect("/config", "usr_1")).toBeUndefined()
   expect(teamReconnect(undefined, "usr_1")).toBeUndefined()
+})
+
+test("warning text names the chosen repository on start or change and keeps server wording otherwise", () => {
+  const none = "Anyone who can open this repository can read the synced files, old versions included."
+  const current = "Anyone who can open ana/dotfiles can read the synced files, old versions included."
+  expect(warningText(none)).toBe(none)
+  expect(warningText(none, "ana/dotfiles")).toBe(current)
+  expect(warningText(current, "work/$cfg", "ana/dotfiles")).toBe(
+    "Anyone who can open work/$cfg can read the synced files, old versions included.",
+  )
+  expect(warningText("Custom server text.", "ana/dotfiles")).toBe("Custom server text.")
 })

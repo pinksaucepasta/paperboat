@@ -290,6 +290,15 @@ func (a *App) Run(ctx context.Context) error {
 	flushLogs, cancelLogFlush := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	logging.Flush(flushLogs)
 	cancelLogFlush()
+	// The network log's writes run beside their answers; each has its own bound, and this one holds all of them.
+	if a.flowLog != nil {
+		written := make(chan struct{})
+		go func() { defer safego.Report(); defer close(written); a.flowLog.Wait() }()
+		select {
+		case <-written:
+		case <-time.After(a.cfg.HTTP.ShutdownTimeout):
+		}
+	}
 	stopReportingAfterTelemetryDrain(telemetryEvents, stopReporting)
 	databaseCloseErr := a.db.Close()
 	if runtimeCloseErr != nil {

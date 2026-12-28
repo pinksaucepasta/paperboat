@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"net"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -60,15 +61,15 @@ type Resource struct {
 	Owner     string
 }
 
-// Service is a published service: a name on a machine for one of its ports (kind port) or for a LAN host or range
-// reached through it (kind host or subnet). It is the target of service: rules.
+// Service is a published service: a name on a machine for one of its ports (kind port), for a LAN host or range
+// reached through it (kind host or subnet) or for one port of such a host (kind host_port, named <name>.<host> under a published one). It is the target of service: rules.
 type Service struct {
 	ID        string
 	Name      string
 	MachineID string
-	Kind      string // port, host or subnet
-	Port      int    // kind port: the machine's port it names
-	Target    string // kind host or subnet: the address, DNS name or range
+	Kind      string // port, host, subnet or host_port
+	Port      int    // kind port: the machine's port it names; host_port: the host's
+	Target    string // all others: the address, DNS name or range
 	// Gone: unpublished, but a stored deny names it. The deny goes on holding for its port or target, which is its name in
 	// the file from then on (service:<machine>/192.168.1.5), so that publishing it again is no way around the deny.
 	Gone bool
@@ -78,19 +79,22 @@ type Service struct {
 
 // goneName is what a rule calls a service that is no longer published. No service can have this name.
 func (s Service) goneName() string {
-	if s.Kind == "port" {
+	switch s.Kind {
+	case "port":
 		return strconv.Itoa(s.Port)
+	case "host_port":
+		return net.JoinHostPort(s.Target, strconv.Itoa(s.Port))
 	}
 	return s.Target
 }
 
 // closes reports whether a deny on s closes o too: the same port or target under another name, or a host or
-// range in s's range.
+// range in s's range. One on a host_port closes that port alone (sameTargetDenies).
 func (s Service) closes(o Service) bool {
 	if s.Kind == "port" || o.Kind == "port" {
 		return s.Kind == o.Kind && s.Port == o.Port
 	}
-	if s.Kind == "host" && o.Kind == "subnet" {
+	if s.Kind != "subnet" && o.Kind == "subnet" {
 		return false // the rest of the range stays open; the host itself is refused where it is reached
 	}
 	if strings.EqualFold(s.Target, o.Target) {
@@ -102,6 +106,47 @@ func (s Service) closes(o Service) bool {
 	}
 	ip, err := netip.ParseAddr(o.Target)
 	return err == nil && lanaddr.Covers(s.Target, ip)
+}
+
+// within is what an address or range (Target.Range) of the network s is, to compare with other services; "" is s itself.
+func (s Service) within(r string) Service {
+	if r != "" {
+		s.Kind, s.Target = "host", r
+		if strings.Contains(r, "/") {
+			s.Kind = "subnet"
+		}
+	}
+	return s
+}
+
+// rangeHolds reports whether every address of inner is in outer; both are Target.Range, and an inner "" is the whole network.
+func rangeHolds(outer, inner string) bool {
+	return inner != "" && Service{}.within(outer).closes(Service{}.within(inner))
+}
+
+// rangeProblem says why a rule cannot name r inside s, "" when it can.
+func (s Service) rangeProblem(r string) string {
+	if s.Kind != "subnet" {
+		return "only a Network has addresses to name; name this " + map[string]string{"host": "Device", "port": "App", "host_port": "App"}[s.Kind] + " alone"
+	}
+	inner, err := netip.ParsePrefix(r)
+	want := inner.Masked().String()
+	if ip, ipErr := netip.ParseAddr(r); ipErr == nil {
+		ip = ip.Unmap()
+		inner, want, err = netip.PrefixFrom(ip, ip.BitLen()), ip.WithZone("").String(), nil
+	} else if inner.IsSingleIP() {
+		want = inner.Addr().String()
+	}
+	network, networkErr := netip.ParsePrefix(s.Target)
+	switch {
+	case err != nil:
+		return strconv.Quote(r) + " is not an IP address or a range like 10.0.0.0/28"
+	case networkErr != nil || inner.Bits() < network.Bits() || !network.Contains(inner.Addr()):
+		return r + " is not inside the Network's range " + s.Target
+	case r != want:
+		return "write " + r + " as " + want
+	}
+	return ""
 }
 
 // Token is an API token with a scope. A token acts as the member who created it; its scope
@@ -124,7 +169,7 @@ type Recipe struct {
 // ScopeEntry is one part of an API token's scope or one [[reach]] entry of a recipe, in the policy file's names:
 // {"dst": ["tag:ci"], "allow": ["exec"]}. Ports narrow private_access as in a rule.
 type ScopeEntry struct {
-	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"The targets the entry covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team." examples:"[[\"tag:ci\"], [\"machine:*\"]]"`
+	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"The targets the entry covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range>, service:<machine>/*, service:* or env:team." examples:"[[\"tag:ci\"], [\"machine:*\"]]"`
 	Allow []string    `json:"allow" required:"true" ref:"scopeAction" minItems:"1" doc:"The actions allowed on those targets; * means every machine action." examples:"[[\"exec\", \"files\"], [\"*\"]]"`
 	Ports []PortRange `json:"ports,omitempty" minItems:"1" doc:"The ports the entry covers, only when allow is exactly [\"private_access\"]." examples:"[[5432, \"8000-8100\"]]"`
 }
@@ -150,6 +195,9 @@ func ValidName(s string) bool { return nameExpression.MatchString(s) }
 type Target struct {
 	Kind string `json:"kind"` // machine, tunnel, service or env
 	ID   string `json:"id"`
+	// Range narrows a service target to one address or range of a network ("192.168.1.50", "192.168.1.0/28"): the rule is
+	// about those addresses, whichever device holds them.
+	Range string `json:"range,omitempty"`
 }
 
 // index is the inventory keyed by the names a policy file uses.
@@ -227,6 +275,9 @@ func (x *index) targetLabel(t Target) string {
 			if s.Gone {
 				name = s.goneName()
 			}
+			if t.Range != "" {
+				name += "/" + t.Range
+			}
 			return "service:" + x.machineName(x.byMachineID[s.MachineID]) + "/" + name
 		}
 	case "env":
@@ -256,15 +307,42 @@ func (x *index) target(s string) (Target, bool) {
 		r, ok := x.resources[s]
 		return Target{Kind: kind, ID: r.ID}, ok
 	case "service":
-		ss, machine, code := x.services(name)
-		if code != "" || len(ss) != 1 || name == "*" || strings.HasSuffix(name, "/*") || machine == "" {
+		ss, within, machine, code := x.serviceTarget(name)
+		if code != "" || len(ss) != 1 || name == "*" || strings.HasSuffix(name, "/*") || machine == "" || within != "" && ss[0].rangeProblem(within) != "" {
 			return Target{}, false
 		}
-		return Target{Kind: "service", ID: ss[0].ID}, true
+		return Target{Kind: "service", ID: ss[0].ID, Range: within}, true
 	case "env":
 		return Target{Kind: "env", ID: x.inv.TeamID}, name == "team" && x.inv.Team
 	}
 	return Target{}, false
+}
+
+// serviceTarget is services for a target that may go on, after one service's name, with what is named inside it: an IP
+// ("db1/lan/10.0.0.5") or a range ("db1/lan/10.0.0.0/28"). within is that part, not checked yet (Service.rangeProblem).
+func (x *index) serviceTarget(name string) (out []Service, within, machine, code string) {
+	out, machine, code = x.services(name)
+	if code != "unknown_machine" {
+		return out, "", machine, code
+	}
+	cut := len(name)
+	for range 2 { // a range holds one '/' itself
+		if cut = strings.LastIndexByte(name[:cut], '/'); cut <= 0 {
+			break
+		}
+		head, tail := name[:cut], name[cut+1:]
+		_, ipErr := netip.ParseAddr(tail)
+		_, rangeErr := netip.ParsePrefix(tail)
+		in, m, c := x.services(head)
+		if c != "" && (c == "invalid_target" || ipErr != nil && rangeErr != nil) {
+			continue
+		}
+		if head == "*" || strings.HasSuffix(head, "/*") {
+			return nil, "", m, "invalid_target"
+		}
+		return in, tail, m, c
+	}
+	return out, "", machine, code
 }
 
 // services resolves a service target after "service:": "*" (every service), "<machine>/*" (the machine's services)

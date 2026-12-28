@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
@@ -358,7 +359,7 @@ type edgeDial struct {
 // status() and whose admission expires at expiry. Every carrier dial reaches a new edge carrier.
 func startRuntimeCarrier(t *testing.T, ctx context.Context, options runtimeCarrierOptions) *runtimeCarrierHarness {
 	t.Helper()
-	h := &runtimeCarrierHarness{edges: make(chan edgeDial, 16), actives: make(chan string, 64)}
+	h := &runtimeCarrierHarness{edges: make(chan edgeDial, 2*runtimewire.MaximumCarriers), actives: make(chan string, 64)}
 	var mu sync.Mutex
 	var document admission
 	transport := roundTripperFunc(func(request *http.Request) (*http.Response, error) {

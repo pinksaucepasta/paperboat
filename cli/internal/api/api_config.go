@@ -59,19 +59,8 @@ type ConfigMachineRule struct {
 }
 
 type ConfigWarningFacts struct {
-	Revision             string `json:"revision"`
-	MachineName          string `json:"machine_name"`
-	RepositoryName       string `json:"repository_name"`
-	CanonicalScope       string `json:"canonical_scope"`
-	Mode                 string `json:"mode"`
-	ManifestScope        string `json:"manifest_scope"`
-	RepositoryVisibility string `json:"repository_visibility"`
-	HistoryRetention     string `json:"history_retention"`
-	ConflictBehavior     string `json:"conflict_behavior"`
-	ForceBehavior        string `json:"force_behavior"`
-	DisableAction        string `json:"disable_action"`
-	OfflineBehavior      string `json:"offline_behavior"`
-	AccessConsequence    string `json:"access_consequence"`
+	Revision string `json:"revision"`
+	Text     string `json:"text"`
 }
 
 type Favorite struct {

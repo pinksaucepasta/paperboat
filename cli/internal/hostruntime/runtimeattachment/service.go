@@ -75,8 +75,7 @@ type Service struct {
 	selector     edgeplacement.Selector
 	preference   *edgeplacement.Preference
 	lastProbe    time.Time
-	latency      []edgeLatency                       // times to send with the next control request
-	relayLatency []runtimewire.RelayLatency          // the same round's times of relays
+	latency      []edgeLatency                       // edge times to send with the next control request
 	probeDial    func(context.Context, string) error // tests only; nil dials TCP
 	attached     func() int                          // tests only; nil counts the broadcaster's browsers
 	endTerminals func()                              // closes the browser terminals this worker holds (OnTerminalHandover)
@@ -763,12 +762,10 @@ func (s *Service) fetch(ctx context.Context, activeNode, activeEpoch string) (ou
 	if s.preference != nil {
 		request["edge_preference"] = s.preference
 	}
-	// The server shows these to the person; one report per round is enough.
 	if len(s.latency) != 0 {
-		request["edge_latency"], s.latency = s.latency, nil
-	}
-	if len(s.relayLatency) != 0 {
-		request["relay_latency"], s.relayLatency = s.relayLatency, nil
+		// The server shows these to the person; one report per probe is enough. A request that fails keeps them for the
+		// next one.
+		request["edge_latency"] = s.latency
 	}
 	if activeNode != "" {
 		request["active_edge_node_id"], request["active_edge_process_epoch"] = activeNode, activeEpoch
@@ -796,6 +793,9 @@ func (s *Service) fetch(ctx context.Context, activeNode, activeEpoch string) (ou
 			statusErr = &refusedAttachment{cause: statusErr}
 		}
 		return out, controlFailure(statusErr)
+	}
+	if _, sent := request["edge_latency"]; sent {
+		s.latency = nil
 	}
 	var envelope struct {
 		Data admission `json:"data"`
@@ -1095,18 +1095,18 @@ func randomID(noun string) (string, error) {
 	return noun + "_" + id.String(), nil
 }
 
-// measure returns the machine's time to every candidate that answered and keeps the round's times for the next control request. An edge
+// measure returns the machine's time to every candidate that answered and keeps the edges' for the next control request. An edge
 // with a relay on its machine is measured at the relay, under the relay's id.
 func (s *Service) measure(ctx context.Context, candidates []edgeplacement.Candidate) ([]edgeplacement.Measurement, error) {
 	if len(candidates) > edgeplacement.MaximumCandidates {
 		return nil, edgeplacement.ErrInvalid
 	}
-	nodes, edges := make([]netlatency.Target, len(candidates)), make(map[string]bool, len(candidates))
+	nodes := make([]netlatency.Target, len(candidates))
 	for i, c := range candidates {
 		if _, _, err := net.SplitHostPort(c.ProbeAddress); err != nil || c.NodeID == "" || c.ProcessEpoch == "" {
 			return nil, edgeplacement.ErrInvalid
 		}
-		nodes[i], edges[c.NodeID] = netlatency.Target{NodeID: cmp.Or(c.RelayNodeID, c.NodeID), Address: c.ProbeAddress}, true
+		nodes[i] = netlatency.Target{NodeID: cmp.Or(c.RelayNodeID, c.NodeID), Address: c.ProbeAddress}
 	}
 	var times []netlatency.Measurement
 	err := errors.ErrUnsupported
@@ -1120,12 +1120,8 @@ func (s *Service) measure(ctx context.Context, candidates []edgeplacement.Candid
 		return nil, err
 	}
 	byNode := make(map[string]int64, len(times))
-	s.relayLatency = nil
 	for _, t := range times {
 		byNode[t.NodeID] = t.RTTMillis
-		if !edges[t.NodeID] && len(s.relayLatency) < runtimewire.MaximumRelayLatencies {
-			s.relayLatency = append(s.relayLatency, runtimewire.RelayLatency{NodeID: t.NodeID, RTTMilliseconds: t.RTTMillis})
-		}
 	}
 	measurements := make([]edgeplacement.Measurement, 0, len(candidates))
 	for i, c := range candidates {

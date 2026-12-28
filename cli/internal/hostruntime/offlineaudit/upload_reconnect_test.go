@@ -39,6 +39,14 @@ func shortenUnreachable(t *testing.T, first, max time.Duration) {
 	t.Cleanup(func() { unreachableRetry, unreachableMax = previousFirst, previousMax })
 }
 
+// runUploader runs it until the test ends and waits for it to return: it writes the queue, in a directory the test's
+// cleanup removes.
+func runUploader(t *testing.T, uploader *Uploader) {
+	done := make(chan struct{})
+	go func() { defer close(done); uploader.Run(t.Context()) }()
+	t.Cleanup(func() { <-done })
+}
+
 func reconnectUploader(t *testing.T, unreachable int32, status int) (*Uploader, *Queue, *scriptedTransport) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +75,7 @@ func reconnectUploader(t *testing.T, unreachable int32, status int) (*Uploader, 
 func TestUploaderFlushesSoonAfterTheServerBecomesReachable(t *testing.T) {
 	shortenUnreachable(t, 20*time.Millisecond, 20*time.Millisecond)
 	uploader, queue, transport := reconnectUploader(t, 3, http.StatusOK)
-	go uploader.Run(t.Context())
+	runUploader(t, uploader)
 	deadline := time.Now().Add(3 * time.Second)
 	for queue.Len() != 0 {
 		if time.Now().After(deadline) {
@@ -84,7 +92,7 @@ func TestUploaderFlushesSoonAfterTheServerBecomesReachable(t *testing.T) {
 func TestUploaderStillBacksOffWhenTheServerAnswersWithAFailure(t *testing.T) {
 	shortenUnreachable(t, 20*time.Millisecond, 20*time.Millisecond)
 	uploader, queue, transport := reconnectUploader(t, 0, http.StatusServiceUnavailable)
-	go uploader.Run(t.Context())
+	runUploader(t, uploader)
 	time.Sleep(700 * time.Millisecond)
 	if got := transport.calls.Load(); got != 1 || queue.Len() != 1 {
 		t.Fatalf("attempts = %d, queued = %d, want one attempt and the event kept (the retry waits at least firstRetry)", got, queue.Len())
@@ -118,7 +126,7 @@ func TestUploaderSettlesAtTheCapDuringALongOutage(t *testing.T) {
 	}
 	t.Cleanup(func() { retryTimer = previous })
 	uploader, _, _ := reconnectUploader(t, 1<<30, http.StatusOK)
-	go uploader.Run(t.Context())
+	runUploader(t, uploader)
 	select {
 	case <-enough:
 	case <-time.After(5 * time.Second):
@@ -143,7 +151,7 @@ func TestUploaderWakesWhenTheControlPlaneIsReachableAgain(t *testing.T) {
 	uploader, queue, transport := reconnectUploader(t, 2, http.StatusOK)
 	wake := make(chan struct{}, 1)
 	uploader.Wake = wake
-	go uploader.Run(t.Context())
+	runUploader(t, uploader)
 	deadline := time.Now().Add(2 * time.Second)
 	for transport.calls.Load() < 1 && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
@@ -177,7 +185,7 @@ func TestUploaderSendsARecordingChangeWithoutTheSpacing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			uploader, queue, transport := reconnectUploader(t, 0, test.status)
-			go uploader.Run(t.Context())
+			runUploader(t, uploader)
 			within := func(calls int, limit time.Duration) bool {
 				for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 					if int(transport.calls.Load()) >= calls {

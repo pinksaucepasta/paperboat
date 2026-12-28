@@ -3,10 +3,12 @@ package selfhost
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
@@ -328,6 +330,10 @@ func (s *Service) storePair(ctx context.Context, tx *db.Tx, actor string, ws edg
 			return err
 		}
 	}
+	was, err := readStoredPair(ctx, tx, ws)
+	if err != nil && !errors.Is(err, ErrEdgePairUnassigned) {
+		return err
+	}
 	// The pool is the pair: the policy decides which servers may serve the workspace (every own server of the pair's
 	// regions, filled in below), the stored pair which regions do.
 	if _, err := tx.Exec(ctx, `INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES($1,$2,'tunnel',$3,'{}')
@@ -357,6 +363,17 @@ ON CONFLICT(scope_kind,scope_id,capability) DO UPDATE SET mode=excluded.mode,ins
 		if err := requireAddressableEdges(ctx, tx, ws.Account, team); err != nil {
 			return err
 		}
+	}
+	is, err := readStoredPair(ctx, tx, ws)
+	if err != nil {
+		return err
+	}
+	choice := map[bool]string{false: "automatic", true: "by hand"}
+	if err := recordRouting(ctx, tx, actor, "server.edges_changed", Scope{Kind: ws.Kind, ID: ws.ID},
+		audit.Change{Field: "kind", Before: edgeKind(was.mode), After: kind},
+		audit.Change{Field: "choice", Before: choice[was.chosen], After: choice[is.chosen]},
+		audit.Change{Field: "regions", Before: strings.Join(was.regions, ", "), After: strings.Join(is.regions, ", ")}); err != nil {
+		return err
 	}
 	// Eligibility is judged under the new mode, and a region nobody has heard from lately would be replaced by the
 	// next reconcile, silently undoing the choice.

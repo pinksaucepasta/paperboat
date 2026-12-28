@@ -117,6 +117,59 @@ func TestAPITokenLifecycle(t *testing.T) {
 		t.Fatal("last_used_at moved within a minute")
 	}
 
+	const refusalReason, otherReason = "outside_token_scope", "workspace_forbidden"
+	for range 2 {
+		if err := s.Refused(ctx, p, refusalReason); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refusalRows := func(reason string) []int64 {
+		t.Helper()
+		rows, err := f.store.SQL().QueryContext(ctx, `SELECT actor_type,coalesce(actor_user_id,''),coalesce(actor_token_id,''),result,resource_type,coalesce(metadata->>'count','0')
+ FROM paperboat.audit_events WHERE event_type='api_token.refused' AND resource_id=$1 AND reason=$2 ORDER BY cursor_sequence`, token.ID, reason)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var counts []int64
+		for rows.Next() {
+			var actorType, actorID, tokenID, result, resourceType, rawCount string
+			if err := rows.Scan(&actorType, &actorID, &tokenID, &result, &resourceType, &rawCount); err != nil {
+				t.Fatal(err)
+			}
+			var n int64
+			if err := json.Unmarshal([]byte(rawCount), &n); err != nil {
+				t.Fatal(err)
+			}
+			if actorType != "user" || actorID != f.member || tokenID != token.ID || result != "denied" || resourceType != "api_token" {
+				t.Fatalf("api_token.refused row = actor_type=%q actor_user_id=%q actor_token_id=%q result=%q resource_type=%q", actorType, actorID, tokenID, result, resourceType)
+			}
+			counts = append(counts, n)
+		}
+		if rows.Err() != nil {
+			t.Fatal(rows.Err())
+		}
+		return counts
+	}
+	if got := refusalRows(refusalReason); fmt.Sprint(got) != "[1]" {
+		t.Fatalf("refusal counts after 2 calls = %v, want [1]", got)
+	}
+	if _, err := f.store.SQL().ExecContext(ctx, `UPDATE paperboat.api_token_refusals SET said_at=said_at-interval '2 hours' WHERE token_id=$1 AND reason=$2`, token.ID, refusalReason); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Refused(ctx, p, refusalReason); err != nil {
+		t.Fatal(err)
+	}
+	if got := refusalRows(refusalReason); fmt.Sprint(got) != "[1 2]" {
+		t.Fatalf("refusal counts after 2 hours = %v, want [1 2]", got)
+	}
+	if err := s.Refused(ctx, p, otherReason); err != nil {
+		t.Fatal(err)
+	}
+	if got := refusalRows(otherReason); fmt.Sprint(got) != "[1]" {
+		t.Fatalf("refusal counts for other reason = %v, want [1]", got)
+	}
+
 	if _, _, err := s.Create(ctx, f.member, f.team, CreateInput{Name: "ci"}, ""); !errors.Is(err, ErrNameTaken) {
 		t.Fatalf("duplicate name: %v", err)
 	}

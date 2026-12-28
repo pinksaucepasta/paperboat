@@ -1,32 +1,45 @@
 // Package netlatency measures how long this machine takes to reach the nodes it can use, relays and tunnel edges alike: a node is
-// measured once whatever it serves, and the home relay and the regions of the workspace are chosen from the same time.
+// measured once whatever it serves, and the home relay and the regions of the workspace are chosen from the same time. The relays'
+// times are reported to the control plane, which shows them.
 package netlatency
 
 import (
 	"context"
+	"errors"
 	"math/rand/v2"
-	"net"
 	"slices"
 	"sort"
 	"sync"
-	"syscall"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/dnscap"
 )
 
 const (
-	// ProbeTimeout bounds one connection attempt; a slower node is left out of the round.
+	// Interval is the usual time between reports; each wait varies by up to 20% so machines spread out.
+	// The numbers are only displayed. The server shows a value for an hour.
+	Interval = 15 * time.Minute
+	// ChangeGap is the least time between two reports that a change brings forward.
+	ChangeGap = 5 * time.Minute
+	// ProbeTimeout bounds one connection attempt; a slower node is left out of the report.
 	ProbeTimeout = 3 * time.Second
-	// MeasureTimeout bounds the nodes a tunnel round waits for: a new machine waits no longer than that before it connects.
+	// MeasureTimeout bounds each connection a tunnel round waits for: a new machine connects only after it.
 	MeasureTimeout = time.Second
-	// Attempts per node and round. One connect per round, and the result carries the fastest of the
+	// Attempts per node and round. One connect per round, and the report carries the fastest of the
 	// node's last SmoothingRounds rounds: as steady as the best of three, at a third of the connects.
 	Attempts = 1
-	// SmoothingRounds is how many rounds a node's time is the minimum over.
+	// SmoothingRounds is how many rounds a node's reported time is the minimum over.
 	SmoothingRounds = 3
-	// MaxTargets bounds one round.
+	// SilentRounds in a row without any relay answering are reported as such.
+	SilentRounds = 3
+	// EpisodeFailures in a row make a failing streak worth an error report.
+	EpisodeFailures = 3
+	// MaxTargets bounds one report, matching the server.
 	MaxTargets = 64
 	// MaxLatency is the server's upper bound for one measurement.
 	MaxLatency = 10 * time.Second
+
+	reportTimeout = 10 * time.Second
 )
 
 // Target is one node and the host:port to time a connection to.
@@ -41,35 +54,21 @@ type Measurement struct {
 	RTTMillis int64  `json:"rtt_ms"`
 }
 
-// Dial opens a connection to address; the default is a plain TCP connect.
+// Dial opens a connection to address; nil is the shared probe's TCP connect (dnscap.ConnectTime).
 type Dial func(ctx context.Context, address string) error
-
-// connect opens and closes a TCP connection and returns when its setup began: after the name was looked up, which takes as long as the
-// resolver does and says nothing about the node.
-func connect(ctx context.Context, address string) (start time.Time, err error) {
-	var once sync.Once
-	dialer := &net.Dialer{Control: func(string, string, syscall.RawConn) error {
-		once.Do(func() { start = time.Now() })
-		return nil
-	}}
-	connection, err := dialer.DialContext(ctx, "tcp", address)
-	if err != nil {
-		return time.Time{}, err
-	}
-	_ = connection.Close()
-	return start, nil
-}
-
-// Measure is one Probe within MeasureTimeout.
-func Measure(ctx context.Context, targets []Target, dial Dial) []Measurement {
-	ctx, cancel := context.WithTimeout(ctx, MeasureTimeout)
-	defer cancel()
-	return Probe(ctx, targets, dial)
-}
 
 // Probe times Attempts connections to every target, all at the same time, and returns the fastest success per node,
 // fastest first. Nodes that never answered within ProbeTimeout are absent.
 func Probe(ctx context.Context, targets []Target, dial Dial) []Measurement {
+	return probe(ctx, targets, ProbeTimeout, dial)
+}
+
+// Measure is Probe within MeasureTimeout.
+func Measure(ctx context.Context, targets []Target, dial Dial) []Measurement {
+	return probe(ctx, targets, MeasureTimeout, dial)
+}
+
+func probe(ctx context.Context, targets []Target, timeout time.Duration, dial Dial) []Measurement {
 	if len(targets) > MaxTargets {
 		targets = targets[:MaxTargets]
 	}
@@ -86,16 +85,7 @@ func Probe(ctx context.Context, targets []Target, dial Dial) []Measurement {
 			// 16 ms), so success is tracked apart from the duration.
 			best, measured := time.Duration(0), false
 			for range Attempts {
-				attempt, cancel := context.WithTimeout(ctx, ProbeTimeout)
-				started := time.Now()
-				var err error
-				if dial != nil {
-					err = dial(attempt, target.Address)
-				} else {
-					started, err = connect(attempt, target.Address)
-				}
-				elapsed := time.Since(started)
-				cancel()
+				elapsed, err := dnscap.ConnectTime(ctx, target.Address, timeout, dial)
 				if err == nil && elapsed <= MaxLatency && (!measured || elapsed < best) {
 					best, measured = elapsed, true
 				}
@@ -121,8 +111,95 @@ func Probe(ctx context.Context, targets []Target, dial Dial) []Measurement {
 	return results
 }
 
-// smoothWindow replaces each measurement with the fastest of the node's last SmoothingRounds rounds and forgets nodes that
-// did not answer this round.
+// Reporter sends a Watcher's rounds to the control plane for display: the first at once, then about every Interval,
+// sooner (not within ChangeGap of the last) on a clear change or a network change, and a refused one again after 1, 2,
+// 4… minutes, never longer than Interval. It is used by the watcher's goroutine only.
+type Reporter struct {
+	// Report sends the relays that answered; empty: none has for SilentRounds rounds.
+	Report func(context.Context, []Measurement) error
+	// OnFailure hears every failed round and report; lasting is true once per streak of EpisodeFailures.
+	OnFailure func(stage string, err error, lasting bool)
+
+	sent        map[string]int64 // the last report taken, per node
+	sentAt, due time.Time        // wall clock: a computer that slept is due at once
+	silent      int              // rounds in a row in which no relay answered
+	refused     int              // reports in a row the server did not take
+	streak      int
+}
+
+var errNoRelayAnswered = errors.New("no relay answered")
+
+// Failed records a round that could not be run.
+func (r *Reporter) Failed(stage string, err error) {
+	r.streak++
+	if r.OnFailure != nil {
+		r.OnFailure(stage, err, r.streak == EpisodeFailures)
+	}
+}
+
+// Observe takes one round; woke is true for the round a network or link change started.
+func (r *Reporter) Observe(ctx context.Context, now time.Time, woke bool, measurements []Measurement) {
+	now = now.Round(0)
+	silent := len(measurements) == 0
+	if silent {
+		r.silent++
+		r.Failed("probe", errNoRelayAnswered)
+		if r.silent < SilentRounds {
+			return
+		}
+	} else {
+		r.silent = 0
+		if r.refused == 0 {
+			r.streak = 0
+		}
+	}
+	if woke {
+		r.refused, r.due = 0, r.sentAt.Add(ChangeGap)
+	}
+	if r.refused == 0 && !r.sentAt.IsZero() {
+		switch {
+		case silent != (len(r.sent) == 0): // relays stopped or started answering: say so now
+			r.due = now
+		case changed(r.sent, measurements) && r.sentAt.Add(ChangeGap).Before(r.due):
+			r.due = r.sentAt.Add(ChangeGap)
+		}
+	}
+	// A due time further off than any wait means the clock was set back.
+	if now.Before(r.due) && r.due.Sub(now) <= 2*Interval {
+		return
+	}
+	bounded, cancel := context.WithTimeout(ctx, reportTimeout)
+	defer cancel()
+	if err := r.Report(bounded, measurements); err != nil {
+		if ctx.Err() == nil {
+			r.refused++
+			r.due = now.Add(jittered(min(time.Minute<<min(r.refused-1, 8), Interval)))
+			r.Failed("report", err)
+		}
+		return
+	}
+	r.refused, r.sentAt, r.due = 0, now, now.Add(jittered(Interval))
+	r.sent = make(map[string]int64, len(measurements))
+	for _, m := range measurements {
+		r.sent[m.NodeID] = m.RTTMillis
+	}
+}
+
+// changed: a relay appeared or stopped answering, or a time moved by at least 20 ms and by half.
+func changed(sent map[string]int64, measurements []Measurement) bool {
+	if len(sent) != len(measurements) {
+		return true
+	}
+	for _, m := range measurements {
+		was, ok := sent[m.NodeID]
+		moved := max(m.RTTMillis-was, was-m.RTTMillis)
+		if !ok || moved >= 20 && 2*moved >= was {
+			return true
+		}
+	}
+	return false
+}
+
 func smoothWindow(recent *map[string][]int64, measurements []Measurement) []Measurement {
 	next := make(map[string][]int64, len(measurements))
 	out := make([]Measurement, 0, len(measurements))
@@ -152,11 +229,11 @@ func jittered(d time.Duration) time.Duration {
 // that this machine's home relay follows the network and an idle machine always has a fresh latency per relay.
 const WatchInterval = time.Minute
 
-// Watcher probes the relays on a schedule for this machine's own use (its home relay, pb relay list) and hands each
-// round to Observe: every relay probed and the smoothed time of each that answered. Nothing is sent anywhere.
+// Watcher probes the relays on a schedule (this machine's home relay, pb relay list, the console's Network section) and
+// hands each round to Observe: every relay probed and the smoothed time of each that answered.
 type Watcher struct {
 	Targets func(context.Context) ([]Target, error)
-	Observe func(at time.Time, probed []string, measurements []Measurement)
+	Observe func(ctx context.Context, at time.Time, woke bool, probed []string, measurements []Measurement)
 	Dial    Dial
 	First   time.Duration // zero means 5 s
 	Every   time.Duration // zero means WatchInterval
@@ -178,6 +255,7 @@ func (w *Watcher) Run(ctx context.Context) {
 			wake = w.Wake()
 		}
 		timer := time.NewTimer(jittered(wait))
+		woke := false
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -185,14 +263,17 @@ func (w *Watcher) Run(ctx context.Context) {
 		case <-timer.C:
 		case <-wake:
 			timer.Stop()
+			woke = true
 		}
-		w.Once(ctx)
+		w.round(ctx, woke)
 		wait = cmpOr(w.Every, WatchInterval)
 	}
 }
 
 // Once runs one round now (also on demand, when a fresh number is asked for) and reports whether any relay answered.
-func (w *Watcher) Once(ctx context.Context) bool {
+func (w *Watcher) Once(ctx context.Context) bool { return w.round(ctx, false) }
+
+func (w *Watcher) round(ctx context.Context, woke bool) bool {
 	targets, err := w.Targets(ctx)
 	if err != nil || len(targets) == 0 {
 		return false
@@ -212,7 +293,7 @@ func (w *Watcher) Once(ctx context.Context) bool {
 	smoothed := smoothWindow(&w.recent, measurements)
 	w.mu.Unlock()
 	if w.Observe != nil {
-		w.Observe(time.Now(), probed, smoothed)
+		w.Observe(ctx, time.Now(), woke, probed, smoothed)
 	}
 	return len(smoothed) > 0
 }

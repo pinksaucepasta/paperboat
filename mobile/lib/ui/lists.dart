@@ -41,6 +41,10 @@ StateText tunnelState(String state, String status) => switch (state) {
     'pending' || 'connecting' => ('Connecting', Tone.idle),
     'route_unavailable' ||
     'origin_unreachable' => ('Can’t reach the service', Tone.warn),
+    'service_unavailable' => (
+      'Closed: no access to its app or device',
+      Tone.warn,
+    ),
     'region_down' => ('Region is down', Tone.warn),
     'owner_disconnected' => ('Machine disconnected', Tone.warn),
     // A temporary tunnel's own states.
@@ -137,23 +141,23 @@ class TerminalsList extends StatelessWidget {
         ),
         fill: (rows) => core.describeTerminals(rows, machineId: machine?.id),
         toItem: (t) {
-          final seen = t.lastActiveAt;
           final (state, tone) = terminalState(
             t.state,
             machine ?? models.machines.byId(t.machineId),
           );
-          final note = [
-            ?t.activity,
-            if (t.shared) 'Shared',
-            if (seen != null) 'Used ${relativeTime(seen, DateTime.now())}',
-          ].join(' · ');
+          final label = t.label;
+          final ownName = label != t.name ? t.name : null;
+          final note = [?t.activity, if (t.shared) 'Shared'].join(' · ');
           return ListItem(
-            title: t.label,
+            title: label,
             subtitle: [
+              ?ownName,
               if (machine == null) t.machine,
               if (t.folder.isNotEmpty)
                 t.folder
-              else if (machine != null && t.state != 'closed')
+              else if (ownName == null &&
+                  machine != null &&
+                  t.state != 'closed')
                 ' ', // the line its machine is about to fill
             ].join(' · '),
             state: state,
@@ -237,9 +241,10 @@ class TunnelsList extends StatelessWidget {
             state: state,
             tone: tone,
             note: [
-              t.pausedByPlan
-                  ? 'Starts again when you upgrade'
-                  : tunnelAccess(t.access),
+              if (t.state != 'ended')
+                t.pausedByPlan
+                    ? 'Starts again when you upgrade'
+                    : tunnelAccess(t.access),
               if (ends != null && t.state != 'ended')
                 'Ends ${untilText(ends, DateTime.now())}',
             ].where((s) => s.isNotEmpty).join(' · '),

@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
@@ -214,7 +215,7 @@ func TestTeamMachineTransferToPersonalRefusalsHaveTheirOwnCodes(t *testing.T) {
 		{teams.ErrMachineTeamResources, "machine_team_resources_active"},
 		{teams.ErrMachineOtherTeam, "machine_team_resources_active"},
 		{teams.ErrMachineOwnerLeft, "machine_owner_not_member"},
-		{teams.ErrMachineAliasConflict, "machine_name_conflict"},
+		{&machinealias.TakenError{Name: "nas", By: machinealias.Service, Conflict: teams.ErrMachineAliasConflict}, "machine_name_conflict"},
 	} {
 		mux := http.NewServeMux()
 		pass := func(h http.Handler) http.Handler { return h }

@@ -109,6 +109,7 @@ func (s *Service) Attach(ctx context.Context, proof carrierauth.MachineProof, re
 			return out, err
 		}
 	}
+	s.ensureTeamEdgeSets(ctx, proof)
 	diagnostics.Stage(ctx, "attach_edge_set")
 	// READ COMMITTED with explicit row locks (NetBird's model, management/server/store): every read the attach decides on
 	// is either locked (the machine and route FOR UPDATE, its account and environment FOR SHARE, its own carrier rows FOR
@@ -219,9 +220,6 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 		if err := machinelatency.SaveEdgesTx(ctx, tx, proof.MachineID, request.EdgeLatency, candidates, time.Now().UTC()); err != nil && !errors.Is(err, machinelatency.ErrInvalid) {
 			return err
 		}
-		if err := machinelatency.SaveRelaysTx(ctx, tx, proof.UserID, proof.MachineID, request.RelayLatency, time.Now().UTC()); err != nil && !errors.Is(err, machinelatency.ErrInvalid) {
-			return err
-		}
 		type edgeRow struct {
 			node, epoch, region, endpoint, browserHost, pin, chain string
 			// tunnelHost is the node's published carrier-tunnel name, empty when it has none (selfhost.TunnelHostSQL).
@@ -230,6 +228,7 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 			address    string // verified, of a workspace's own edge
 			// terminal: browser terminals may use this carrier, which only Paperboat's managed edges allow.
 			terminal bool
+			ofTeam   bool // only for the tunnels of a team the machine is not in
 		}
 		// pick reads up to limit live edges, the machine's preferred first, then the workspace's primary region before
 		// its backup, that satisfy eligible. A visitor who lands on another node is passed on to one of these (edge/internal/forward).
@@ -289,14 +288,12 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 			return err
 		}
 		for _, team := range teams {
-			if err := edgeset.EnsureTx(ctx, tx, edgeset.Scope{Kind: "team", ID: team, Account: proof.UserID}, time.Now().UTC()); err != nil {
-				return err
-			}
 			edges, err := pick(ofWorkspace, sql.NullString{String: team, Valid: true}, runtimewire.MaximumRegionCarriers, false)
 			if err != nil {
 				return err
 			}
 			for _, edge := range edges {
+				edge.ofTeam = true
 				if !slices.ContainsFunc(selected, func(have edgeRow) bool { return have.node == edge.node }) {
 					selected = append(selected, edge)
 				}
@@ -495,10 +492,11 @@ previous_until=CASE WHEN runtime_carrier_attachments.session_id<>EXCLUDED.sessio
 			return err
 		}
 		out.ActiveEdgeNodeID, out.ActiveEdgeProcessEpoch = activeNode, activeEpoch
-		// Endpoints (temporary tunnels, tunnels) ride the workspace's own edges, not the managed one that only carries terminals.
+		// Endpoints (temporary tunnels, tunnels) ride the workspace's own edges, not the managed one that only carries terminals. Another
+		// team's edges have no say in whether this machine's own tunnels are served.
 		nodes, epochs := []string{}, []string{}
 		for _, edge := range selected {
-			if mode == "managed-only" || !edge.terminal {
+			if !edge.ofTeam && (mode == "managed-only" || !edge.terminal) {
 				nodes, epochs = append(nodes, edge.node), append(epochs, edge.epoch)
 			}
 		}
@@ -888,6 +886,9 @@ func (s *Service) Tunnels(ctx context.Context, proof carrierauth.MachineProof, r
 	}
 	rows, err := s.DB.Pool().Query(ctx, `SELECT g.tunnel_id,g.generation,'sha256:'||encode(g.content_hash,'hex'),convert_from(g.snapshot,'UTF8'),
  COALESCE((SELECT jsonb_object_agg(r.id,r.generation) FROM tunnel_routes r WHERE r.tunnel_id=t.id AND r.desired_state='active' AND r.deleted_at IS NULL),'{}'::jsonb)::text,
+ ARRAY(SELECT r.id FROM tunnel_routes r WHERE r.tunnel_id=t.id AND r.service_id IS NOT NULL AND r.deleted_at IS NULL
+  AND NOT paperboat.tunnel_service_stands(r.service_id,t.account_id,t.owner_team_id,t.created_by_host_id,r.origin_address) ORDER BY r.id),
+ ARRAY(SELECT DISTINCT x.edge_node_id FROM endpoint_edge_assignments x WHERE x.endpoint_id=e.id AND x.desired='active' ORDER BY x.edge_node_id),
  CASE WHEN l.tunnel_id IS NOT NULL THEN jsonb_build_object('account_id',t.account_id,'generation',t.generation,'owner_session_id',l.owner_session_id,'owner_session_kind',l.owner_session_kind,
  'lease_deadline',l.lease_deadline,'user_deadline',t.expires_at,'lazy',CASE WHEN a.policy_id IS NOT NULL THEN jsonb_build_object('policy_id',a.policy_id,
  'policy_generation',a.policy_generation,'installation_generation',p.installation_generation,'boot_id',a.boot_id) END)::text END
@@ -908,7 +909,7 @@ ORDER BY g.tunnel_id`, proof.MachineID)
 		var generation int64
 		var snapshot, routeGenerations string
 		var lease *string
-		if err := rows.Scan(&tunnel.TunnelID, &generation, &tunnel.ConfigContentHash, &snapshot, &routeGenerations, &lease); err != nil {
+		if err := rows.Scan(&tunnel.TunnelID, &generation, &tunnel.ConfigContentHash, &snapshot, &routeGenerations, &tunnel.ClosedRoutes, &tunnel.EdgeNodeIDs, &lease); err != nil {
 			return nil, err
 		}
 		if lease != nil {
@@ -972,7 +973,10 @@ FROM user_machines m WHERE m.id=$1 AND m.user_id=$2`, proof.MachineID, proof.Use
 	if err != nil || exists {
 		return err
 	}
-	scope := machineScope(proof, team)
+	return s.buildEdgeSet(ctx, machineScope(proof, team))
+}
+
+func (s *Service) buildEdgeSet(ctx context.Context, scope edgeset.Scope) error {
 	unlock, err := edgeSetBuilders.Lock(ctx, scope.Kind+":"+scope.ID)
 	if err != nil {
 		return err
@@ -981,6 +985,23 @@ FROM user_machines m WHERE m.id=$1 AND m.user_id=$2`, proof.MachineID, proof.Use
 	return s.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		return edgeset.EnsureTx(ctx, tx, scope, time.Now().UTC())
 	})
+}
+
+// ensureTeamEdgeSets does the same for the teams the machine runs tunnels for. A team whose set cannot be built costs the machine only that
+// team's tunnels, until its next attach.
+func (s *Service) ensureTeamEdgeSets(ctx context.Context, proof carrierauth.MachineProof) {
+	rows, err := s.DB.Pool().Query(ctx, `SELECT t.team_id FROM paperboat.machine_tunnel_teams_v1($1) t
+ WHERE NOT EXISTS(SELECT 1 FROM workspace_edge_sets w WHERE w.scope_kind='team' AND w.scope_id=t.team_id)`, proof.MachineID)
+	var teams []string
+	if err == nil {
+		teams, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	}
+	for _, team := range teams {
+		err = errors.Join(err, s.buildEdgeSet(ctx, edgeset.Scope{Kind: "team", ID: team, Account: proof.UserID}))
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "machine_tunnel_team_regions", "machine_id", proof.MachineID, "error", err)
+	}
 }
 
 // placeByFirstReport chooses the workspace's pair by the first times one of its machines measured. A machine measures every region it may

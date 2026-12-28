@@ -82,6 +82,7 @@ type PolicyAccess struct {
 	Ports   string   `json:"ports,omitempty"`
 	Reason  string   `json:"reason"`
 	Rules   []string `json:"rules,omitempty"`
+	Except  []string `json:"except,omitempty"` // what denies close inside a published network
 }
 
 type PolicyExplanation struct {

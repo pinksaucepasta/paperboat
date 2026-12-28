@@ -159,10 +159,11 @@ func (s *DeviceService) EndSignInTx(ctx context.Context, tx *db.Tx, userID, id s
 
 // EndSignInsTx ends every sign-in of the person but the browser keep: other browsers with the links they opened, pb, the
 // phone app, and what could still become a sign-in: unfinished ones, open links, trips to a provider. Joined computers, API tokens and agents stay; they are
-// listed and ended on their own pages.
-func (s *DeviceService) EndSignInsTx(ctx context.Context, tx *db.Tx, userID, keep string) error {
-	if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at=now(),updated_at=now(),version=version+1 WHERE user_id=$1 AND id<>$2 AND revoked_at IS NULL`, userID, keep); err != nil {
-		return err
+// listed and ended on their own pages. It returns how many browsers and apps were signed in.
+func (s *DeviceService) EndSignInsTx(ctx context.Context, tx *db.Tx, userID, keep string) (int, error) {
+	browsers, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at=now(),updated_at=now(),version=version+1 WHERE user_id=$1 AND id<>$2 AND revoked_at IS NULL AND expires_at>now()`, userID, keep)
+	if err != nil {
+		return 0, err
 	}
 	for _, query := range []string{
 		`DELETE FROM pending_sign_ins WHERE user_id=$1`,
@@ -171,19 +172,19 @@ func (s *DeviceService) EndSignInsTx(ctx context.Context, tx *db.Tx, userID, kee
 		`UPDATE device_grants SET state='denied',denied_at=now(),version=version+1 WHERE user_id=$1 AND state='approved'`,
 	} {
 		if _, err := tx.Exec(ctx, query, userID); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	ids, err := tx.Queries().ListOtherSignedInClientSessions(ctx, dbsqlc.ListOtherSignedInClientSessionsParams{UserID: userID})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, id := range ids {
 		if err = s.revokeTx(ctx, tx, id, "user_revoked_others"); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return nil
+	return int(browsers.RowsAffected()) + len(ids), nil
 }
 
 // UseOwnAccounts keeps pb and the phone app signed in as long as the sign-in rules say, counted from their sign-in.

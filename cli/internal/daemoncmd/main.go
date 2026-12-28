@@ -373,6 +373,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	}
 	if managedConfig != nil {
 		managedConfig.MachineDomains = coordinator.MachineDomains
+		managedConfig.ShortHosts = lan.Short
 	}
 	if err = coordinator.Start(ctx); err != nil {
 		return err
@@ -387,7 +388,13 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	return runWithCoordinatorFailure(ctx, coordinator.Errors(), func(ctx context.Context) error {
 		latency := &nodeLatency{machineID: source.SourceMachineID, relays: peerTunnel.NativeRelayCandidates, inUse: peerTunnel.NativeRelaysInUse,
 			observe: peerTunnel.ObserveRelayLatencies, latest: peerTunnel.NativeRelayLatencies, wake: peerTunnel.NativeRelayProbeWake}
-		relayWatch := latency.watcher()
+		var report *netlatency.Reporter
+		if source.SourceMachineID != "" { // a computer that is no machine has nothing to report for
+			report = newRelayLatencyReporter(cfg.ServerURL, source.SourceMachineID, controlTransport, func(ctx context.Context) (config.Credential, error) {
+				return authSource.WithContext(ctx).Credential()
+			})
+		}
+		relayWatch := latency.watcher(report)
 		go func() {
 			defer safego.Report()
 			relayWatch.Run(ctx)
@@ -509,7 +516,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 				if time.Since(probedAt) > probeMaxAge {
 					// No fresh probe (the watcher has not run yet): measure now rather than show a reachable relay as unavailable.
 					probe, cancel := context.WithTimeout(ctx, netlatency.ProbeTimeout+time.Second)
-					relayWatch.Once(probe)
+					latency.watcher(nil).Once(probe)
 					cancel()
 					rtts, probedAt = peerTunnel.NativeRelayLatencies()
 				}

@@ -331,13 +331,13 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 			return err
 		}
 	}
-	// Services published on those machines, for service: rules (a name list per machine: scope machine only).
+	// Services published on those machines, for service: rules (a name list per machine: names under it, and its LAN hosts with a workspace name).
 	if w.TeamID != "" {
-		rows, err = tx.Query(ctx, `SELECT n.id,n.name,n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id
-		 JOIN machine_port_names n ON n.machine_id=m.id AND n.scope='machine' WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY n.id`, w.TeamID)
+		rows, err = tx.Query(ctx, `SELECT n.id,n.name||coalesce((SELECT '.'||d.name FROM machine_port_names d WHERE d.id=n.device_id),''),n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id
+		 JOIN machine_port_names n ON n.machine_id=m.id AND (n.scope='machine' OR n.kind<>'port') WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY n.id`, w.TeamID)
 	} else {
-		rows, err = tx.Query(ctx, `SELECT n.id,n.name,n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM live_user_machines m
-		 JOIN machine_port_names n ON n.machine_id=m.id AND n.scope='machine' WHERE m.user_id=$1 AND m.owner_team_id IS NULL ORDER BY n.id`, w.Owner)
+		rows, err = tx.Query(ctx, `SELECT n.id,n.name||coalesce((SELECT '.'||d.name FROM machine_port_names d WHERE d.id=n.device_id),''),n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM live_user_machines m
+		 JOIN machine_port_names n ON n.machine_id=m.id AND (n.scope='machine' OR n.kind<>'port') WHERE m.user_id=$1 AND m.owner_team_id IS NULL ORDER BY n.id`, w.Owner)
 	}
 	if err != nil {
 		return err
@@ -427,9 +427,9 @@ func storeRowsTx(ctx context.Context, tx *db.Tx, id int64, s policy.Stored, inv 
 			named = services[r.TargetID]
 		}
 		for _, p := range r.Ports {
-			if _, err := tx.Exec(ctx, `INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target,service_port)
-			 VALUES($1,$2,$3,$4,$5,$6,$7,$8,int4range($9,$10,'[]'),nullif($11,''),nullif($12,''),nullif($13,''),nullif($14::int,0))`,
-				id, r.Rule, r.Deny, r.SubjectKind, r.SubjectID, r.TargetKind, r.TargetID, r.Action, p.From, p.To, named.MachineID, named.Kind, named.Target, named.Port); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target,service_port,service_range)
+			 VALUES($1,$2,$3,$4,$5,$6,$7,$8,int4range($9,$10,'[]'),nullif($11,''),nullif($12,''),nullif($13,''),nullif($14::int,0),nullif($15,''))`,
+				id, r.Rule, r.Deny, r.SubjectKind, r.SubjectID, r.TargetKind, r.TargetID, r.Action, p.From, p.To, named.MachineID, named.Kind, named.Target, named.Port, r.TargetRange); err != nil {
 				return err
 			}
 		}
@@ -625,8 +625,16 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
 	}
 	event := "policy." + map[string]string{"saved": "updated", "restored": "restored", "rewritten": "rewritten"}[in.kind]
 	metadata := map[string]any{"version": next0.version, "gained": gained, "lost": lost, "recipe": in.recipe}
+	if message := []rune(strings.Join(strings.Fields(in.message), " ")); len(message) > 0 {
+		metadata["message"] = string(message[:min(len(message), 120)])
+	}
+	edits := policyEdits(external(cur.source, inv), external(next0.source, inv))
+	about := hidePeople(edits, inv.Members)
+	line := audit.Event{ActorUserID: in.actor, ActorType: audit.ActorUser, EventType: event, ResourceType: "team", ResourceID: w.TeamID,
+		IdempotencyKey: in.actor + ":policy:" + w.TeamID + ":" + fmt.Sprint(next0.version), Metadata: metadata, Targets: about, Changes: edits}
 	if w.TeamID == "" {
-		err = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: in.actor, ActorType: audit.ActorUser, EventType: event, ResourceType: "workspace_policy", ResourceID: w.Owner, IdempotencyKey: "policy:" + w.Owner + ":" + fmt.Sprint(next0.version), Metadata: metadata})
+		line.ResourceType, line.ResourceID, line.IdempotencyKey = "workspace_policy", w.Owner, "policy:"+w.Owner+":"+fmt.Sprint(next0.version)
+		err = audit.NewWriter(nil).WriteTx(ctx, tx, line)
 		return next0, changes, err
 	}
 	if err = advance(ctx, tx, w.TeamID); err != nil {
@@ -642,7 +650,7 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
 	if _, err = tx.Exec(ctx, `DELETE FROM recording_key_grants WHERE team_id=$1 AND account_id NOT IN (SELECT paperboat.recording_viewers($1))`, w.TeamID); err != nil {
 		return cur, nil, err
 	}
-	err = AuditTx(ctx, tx, in.actor, w.TeamID, event, "policy:"+w.TeamID+":"+fmt.Sprint(next0.version), metadata)
+	err = audit.NewWriter(nil).WriteTx(ctx, tx, line)
 	return next0, changes, err
 }
 

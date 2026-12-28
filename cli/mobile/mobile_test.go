@@ -752,10 +752,10 @@ func TestGatewayPageShowsPublishedServices(t *testing.T) {
 			Services: []api.MachineServicePort{{Port: 8000}}, PortNames: []api.PortName{{Name: "photos", Port: 8000}},
 			TopLevelNames: []api.PortName{{Name: "coolify", Port: 8000}}, BlockedServices: []string{"secretbox"},
 			LANServices: []api.LANService{
-				{ID: "svc_nas", Name: "nas", Kind: "host", Target: "192.168.1.20", Ports: "22,8000-8001", Address: "127.100.128.5"},
-				{ID: "svc_web", Name: "web", Kind: "host", Target: "192.168.1.21", Ports: "80", Address: "127.100.128.6"},
+				{ID: "svc_nas", Name: "nas", Names: []string{"nas.homelab"}, Kind: "host", Target: "192.168.1.20", Ports: "22,8000-8001", Address: "127.100.128.5"},
+				{ID: "svc_web", Name: "web", Names: []string{"web", "web.homelab"}, Kind: "host", Target: "192.168.1.21", Ports: "80", Address: "127.100.128.6"},
 				{ID: "svc_net", Name: "office", Kind: "subnet", Target: "192.168.1.0/24"},
-				{ID: "svc_app", Name: "wiki", Kind: "port", Target: "192.168.1.20", Ports: "8000"},
+				{ID: "svc_app", Name: "wiki", Names: []string{"wiki.nas.homelab"}, Kind: "host_port", Target: "192.168.1.20", Port: 8000},
 			}}}, "example.test")
 	has := func(page, body string, want ...string) {
 		t.Helper()
@@ -767,9 +767,9 @@ func TestGatewayPageShowsPublishedServices(t *testing.T) {
 	}
 	secure := serveGateway(g, "homelab.example.test", "homelab.example.test").Body.String()
 	has("the machine page", secure, `aria-current="page">Published services`, `href="https://photos.homelab.example.test/"`, "App, port 8000",
-		`href="https://8000.homelab.example.test/"`, "coolify", // a phone has no route for a top-level name: the port's address
+		`href="https://coolify.example.test/"`, `href="https://web.example.test/"`, `href="https://wiki.nas.homelab.example.test/"`,
 		`href="https://nas.homelab.example.test/"`, "Device, 192.168.1.20", "Network", "192.168.1.0/24", "App on 192.168.1.20", "Exit node")
-	for _, never := range []string{"secretbox", "pb exit use", "coolify.example.test"} {
+	for _, never := range []string{"secretbox", "pb exit use", "coolify.homelab", "web.homelab"} {
 		if strings.Contains(secure, never) {
 			t.Errorf("the phone's page has %q", never)
 		}
@@ -848,7 +848,7 @@ func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
 		m := api.UserMachine{ID: "mch_1", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}
 		s := api.MachineServicesMachine{MachineID: "mch_1", Services: []api.MachineServicePort{{Port: 8000}}, ExpiresAt: time.Now().Add(time.Hour)}
 		edit(&m, &s)
-		if routes := browserRoutes(map[string]api.UserMachine{"homelab": m}, []api.MachineServicesMachine{s}, "example.test"); len(routes) != 0 {
+		if routes := browserRoutes(map[string]api.UserMachine{"homelab": m}, []api.MachineServicesMachine{s}, nil, nil, "example.test"); len(routes) != 0 {
 			t.Errorf("%s: routed %v", name, routes)
 		}
 	}

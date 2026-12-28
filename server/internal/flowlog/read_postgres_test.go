@@ -391,7 +391,7 @@ func TestPostgresFlowsExport(t *testing.T) {
 	}
 }
 
-// Consumers is the Go side of migration 556's CHECK on flow_events.consumer: the two sets never drift.
+// Consumers is the Go side of migration 1190's CHECK on flow_events.consumer: the two sets never drift.
 func TestPostgresFlowsConsumersMatchCheck(t *testing.T) {
 	f := openFixture(t)
 	var definition string

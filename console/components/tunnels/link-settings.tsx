@@ -2,10 +2,13 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { clientConfigQuery, meQuery, useApiQuery, useMachines, useWorkspace, type Machine } from "@/lib/api"
+import { onlyPort } from "@/lib/service-commands"
+import type { Service as PublishedService } from "@/lib/services"
 import { newSubdomainQuery, wellFormedSubdomain } from "@/lib/tunnels"
 import { useDebounced } from "@/hooks/use-debounced"
 import { usableDomains, workspaceDomainsQuery, type WorkspaceDomain } from "@/lib/workspace-domains"
 import { Choice } from "@/components/choice"
+import { FixedField } from "@/components/crumb-picker"
 import { AddressInput, hostnameOf, type Address } from "@/components/domains/hostname-input"
 import {
   AudienceChoice,
@@ -25,6 +28,7 @@ import {
   useRegion,
   type Service,
 } from "@/components/tunnels/port-service"
+import { serviceType, typeLabels } from "@/components/services/service-types"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { useShellState } from "@/lib/use-shell-state"
 import { cn } from "@/lib/utils"
@@ -33,6 +37,7 @@ import { cn } from "@/lib/utils"
  * What New tunnel asks: what to share, from where, who can open it, at which address, and for how long. Only the port
  * has to be typed. What is typed as the address names the tunnel too; without it, its machine and port do. On your own machines it becomes a tunnel resource, with an expiry when it has a time limit; a
  * machine somebody shares with you cannot sign one, so a web app on it gets a temporary tunnel.
+ * Opened on a published app or device, that is what it shares: only a device still has its port to choose.
  */
 
 /** How long it lasts, in hours; "0" is no limit. */
@@ -54,15 +59,16 @@ export const madeUpName = (machine: string, port: number, hostname?: string) => 
   return hostname ? word.slice(0, 60) : `${word.slice(0, 50).replace(/[.-]+$/, "") || "tunnel"}-${port}`
 }
 
-export function useLinkSettings(machine?: Machine) {
+export function useLinkSettings(machine?: Machine, published?: PublishedService) {
   const workspace = useWorkspace()
   const machines = useMachines(true)
   const me = useApiQuery(meQuery).data
   const [chosen, setMachine] = useShellState<Machine | undefined>("tunnels/new-tunnel.tsx:chosen", machine)
-  const port = usePort()
+  const port = usePort(String(published?.port ?? onlyPort(published?.ports) ?? ""))
   const [web, setWeb] = useShellState("tunnels/new-tunnel.tsx:web", true)
   const [protocol, setProtocol] = useShellState<Service | undefined>("tunnels/new-tunnel.tsx:protocol", undefined)
-  const service = web ? "web" : (protocol ?? likelyProtocol(port.value))
+  // An app on a device is one TCP port.
+  const service = web ? "web" : published?.kind === "host_port" ? "tcp" : (protocol ?? likelyProtocol(port.value))
   const [wantedHours, setHours] = useShellState("tunnels/new-tunnel.tsx:hours", 0)
   const [chosenAccess, setAccess] = useShellState<Audience | undefined>("tunnels/new-tunnel.tsx:access", undefined)
   const [address, setAddress] = useShellState<Address>("tunnels/new-tunnel.tsx:address", { name: "", domain: "" })
@@ -76,7 +82,7 @@ export function useLinkSettings(machine?: Machine) {
   const temporary = Boolean(target && me && !mine(target))
   const defaultAccess = workspace?.default_access.tunnels ?? "private"
   const gated = useBrowserGated()
-  const audience = chosenAccess ?? audienceOf(defaultAccess, gated)
+  const audience = chosenAccess ?? audienceOf(published ? "private" : defaultAccess, gated)
   // Nobody signs in to a TCP or UDP address. Private use needs no tunnel.
   const access = service === "web" ? modeFor[audience] : "public"
   const ours = useOurDomain()
@@ -87,6 +93,7 @@ export function useLinkSettings(machine?: Machine) {
   const portProblem = port.value ? undefined : port.text ? "Use 1 to 65535" : "Enter a port"
   const full = useFullPlan(service) !== undefined
   return {
+    published,
     temporary,
     mine,
     usable,
@@ -207,7 +214,7 @@ function machineProblem(
 }
 
 export function LinkSettings({ settings }: { settings: ReturnType<typeof useLinkSettings> }) {
-  const { temporary, port, portProblem, service } = settings
+  const { published, temporary, port, portProblem, service } = settings
   // Always a line, so nothing below it moves while a name is typed.
   const note = settings.addressProblem ?? settings.addressNote ?? "Leave it empty for a random name."
   return (
@@ -217,22 +224,34 @@ export function LinkSettings({ settings }: { settings: ReturnType<typeof useLink
         <div
           className={cn(
             "grid gap-3",
-            service === "web" ? "grid-cols-[minmax(0,1fr)_6rem]" : "grid-cols-[minmax(0,1fr)_5rem_6rem]",
+            service === "web" || published?.kind === "host_port"
+              ? "grid-cols-[minmax(0,1fr)_6rem]"
+              : "grid-cols-[minmax(0,1fr)_5rem_6rem]",
           )}
         >
           <Field className="min-w-0 gap-1.5">
-            <FieldLabel>Machine</FieldLabel>
-            <MachineChoice
-              value={settings.target}
-              onChange={settings.setMachine}
-              usable={settings.usable}
-              why={(machine) => (settings.mine(machine) || service === "web" ? undefined : "Not yours")}
-            />
+            <FieldLabel>{published ? typeLabels[serviceType(published.kind)] : "Machine"}</FieldLabel>
+            {published ? (
+              <FixedField>{published.name}</FixedField>
+            ) : (
+              <MachineChoice
+                value={settings.target}
+                onChange={settings.setMachine}
+                usable={settings.usable}
+                why={(machine) => (settings.mine(machine) || service === "web" ? undefined : "Not yours")}
+              />
+            )}
           </Field>
-          {service !== "web" && <ProtocolChoice value={service} onChange={settings.setProtocol} />}
+          {service !== "web" && published?.kind !== "host_port" && (
+            <ProtocolChoice value={service} onChange={settings.setProtocol} />
+          )}
           <Field className="gap-1.5" data-invalid={Boolean(portProblem)}>
             <FieldLabel htmlFor="tunnel-port">Port</FieldLabel>
-            <PortInput port={port} placeholder={examplePorts[service]} invalid={Boolean(portProblem)} />
+            {published?.port ? (
+              <FixedField>{published.port}</FixedField>
+            ) : (
+              <PortInput port={port} placeholder={examplePorts[service]} invalid={Boolean(portProblem)} />
+            )}
             {portProblem && <FieldError>{portProblem}</FieldError>}
           </Field>
         </div>

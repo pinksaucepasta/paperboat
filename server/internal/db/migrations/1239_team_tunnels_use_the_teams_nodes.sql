@@ -3,6 +3,7 @@
 -- carriers to the team's nodes. Which tunnels ride on such a carrier is decided per tunnel, by the tunnel's own workspace
 -- (node_route_eligible, endpoints.reconcileTx).
 SET LOCAL lock_timeout = '5s';
+SELECT pg_advisory_xact_lock(1885686843);
 
 -- The teams wanted_machine runs a tunnel for now, apart from the team it belongs to: those whose first such tunnel is oldest, and at most
 -- shared/runtimeattachment MaximumTunnelTeams. It is empty at once when the machine, its owner or the team loses the right to the tunnel.
@@ -186,9 +187,26 @@ END
 $$;
 -- +goose StatementEnd
 
--- A machine taken out of a team ends its carriers to the team's nodes at the edge's next pull (migration 785).
+-- What machine_tunnel_teams_v1 reads is notified too (migration 785): a machine taken out of a team, or whose last tunnel of the team ends,
+-- loses its carriers to the team's nodes at the edge's next pull.
 CREATE TRIGGER team_resource_bindings_notify_carriers AFTER UPDATE ON paperboat.team_resource_bindings FOR EACH ROW
  WHEN (OLD.resource_kind='machine' AND OLD.active IS DISTINCT FROM NEW.active) EXECUTE FUNCTION paperboat.notify_all_carriers();
+CREATE TRIGGER team_resource_bindings_notify_carriers_delete AFTER DELETE ON paperboat.team_resource_bindings FOR EACH ROW
+ WHEN (OLD.resource_kind='machine') EXECUTE FUNCTION paperboat.notify_all_carriers();
+-- +goose StatementBegin
+CREATE FUNCTION paperboat.notify_team_tunnel_carriers() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_notify('machine_events', 'carrier:' || a.route_id) FROM paperboat.tunnels t JOIN paperboat.runtime_carrier_attachments a ON a.machine_id = t.created_by_host_id
+   WHERE t.id = CASE WHEN TG_TABLE_NAME = 'tunnels' THEN to_jsonb(NEW)->>'id' ELSE to_jsonb(NEW)->>'tunnel_id' END AND t.owner_team_id IS NOT NULL;
+  RETURN NULL;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER tunnels_notify_carriers AFTER UPDATE OF deleted_at, desired_state ON paperboat.tunnels FOR EACH ROW
+ WHEN (NEW.owner_team_id IS NOT NULL AND (OLD.deleted_at, OLD.desired_state) IS DISTINCT FROM (NEW.deleted_at, NEW.desired_state)) EXECUTE FUNCTION paperboat.notify_team_tunnel_carriers();
+CREATE TRIGGER tunnel_leases_notify_carriers AFTER UPDATE OF end_reason ON paperboat.tunnel_leases FOR EACH ROW
+ WHEN (OLD.end_reason IS DISTINCT FROM NEW.end_reason) EXECUTE FUNCTION paperboat.notify_team_tunnel_carriers();
+CREATE TRIGGER billing_workspaces_notify_carriers AFTER UPDATE OF state, period_start, period_end ON paperboat.billing_workspaces FOR EACH ROW
+ WHEN (NEW.team_id IS NOT NULL AND (OLD.state, OLD.period_start, OLD.period_end) IS DISTINCT FROM (NEW.state, NEW.period_start, NEW.period_end)) EXECUTE FUNCTION paperboat.notify_all_carriers();
 
 -- +goose Down
 -- Forward only (zero users).

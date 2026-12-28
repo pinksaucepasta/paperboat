@@ -42,9 +42,8 @@ func RequireMachineTeamRoomTx(ctx context.Context, tx *db.Tx, team, machine stri
 		return nil
 	}
 	var others int
-	if err := tx.QueryRow(ctx, `SELECT count(DISTINCT t.owner_team_id) FROM paperboat.user_machines m JOIN paperboat.tunnels t ON t.created_by_host_id=m.id
- WHERE m.id=$2 AND m.owner_team_id IS DISTINCT FROM $1 AND t.owner_team_id<>$1 AND t.owner_team_id IS DISTINCT FROM m.owner_team_id
-  AND t.deleted_at IS NULL AND t.desired_state='active'`, team, machine).Scan(&others); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM paperboat.user_machines m CROSS JOIN LATERAL paperboat.machine_tunnel_teams_v1(m.id) t
+ WHERE m.id=$2 AND m.owner_team_id IS DISTINCT FROM $1 AND t.team_id<>$1`, team, machine).Scan(&others); err != nil {
 		return err
 	}
 	if others >= runtimewire.MaximumTunnelTeams {

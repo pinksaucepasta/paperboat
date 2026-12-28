@@ -73,7 +73,7 @@ func connectSSH(command *cobra.Command, args []string, dash int) error {
 		return names
 	}
 	if host, user, ok := lanSSHOperand(args[0], lookupNames); ok {
-		return actionLANSSH(command, ctx, host, user, args[1:], dash == 1)
+		return actionLANSSH(command, ctx, host, user, false, args[1:], dash == 1)
 	}
 	targetName, targetUser, err := parseSSHMachineOperand(args[0], lookupNames)
 	if err != nil {
@@ -86,6 +86,9 @@ func connectSSH(command *cobra.Command, args []string, dash int) error {
 	}
 	client, machine, target, err := resolveSSHCommandTargetWarm(&connect, targetName)
 	if err != nil {
+		if host, ok := shortLANHost(command.Context(), targetName, lookupNames); ok {
+			return actionLANSSH(command, ctx, host, targetUser, true, args[1:], dash == 1)
+		}
 		return friendlyCommandError(err)
 	}
 	names, err := configuredManagedSSHNames(&connect)
@@ -309,6 +312,9 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	// stalled step fails with pb's name for it instead of OpenSSH's "timed out during banner exchange".
 	setupCtx, cancelSetup := context.WithDeadline(command.Context(), sshConnectDeadline(time.Now()))
 	defer cancelSetup()
+	if service, _ := command.Flags().GetBool("service"); service {
+		return proxyShortLANSSH(command, actionContext(command, nil), host, portText)
+	}
 	step := "resolve target"
 	named := func(err error) error { return sshSetupStepError(setupCtx, command.Context(), host, step, err) }
 	ctx := actionContext(command, nil)
@@ -667,6 +673,12 @@ func actionSSHKnownHosts(command *cobra.Command, _ []string) error {
 	names, err := configuredManagedSSHNames(ctx)
 	if err != nil {
 		return err
+	}
+	if service, _ := command.Flags().GetBool("service"); service {
+		if name, err := managedssh.ParseShortServiceHost(host, names); err == nil {
+			printLANKnownHosts(command, names, name, host, portText)
+		}
+		return nil
 	}
 	alias, err := managedssh.ParseAliasHost(host, names)
 	if service, lanMachine, serviceErr := managedssh.ParseServiceHost(host, names); err != nil && serviceErr == nil {

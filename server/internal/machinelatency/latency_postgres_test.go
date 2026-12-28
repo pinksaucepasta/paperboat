@@ -67,32 +67,33 @@ VALUES($1,'p','v1','epoch_1','india','fd-1',$2,ARRAY['http2'],0,now(),now()+inte
 	now := time.Now().UTC()
 	service := &machinelatency.Service{DB: store.SQL(), Now: func() time.Time { return now }}
 
-	saveRelays := func(account, machine string, samples ...runtimewire.RelayLatency) error {
-		return store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-			return machinelatency.SaveRelaysTx(ctx, tx, account, machine, samples, now)
-		})
-	}
-
-	// Relay reports: only relays this account may use, in range; the rest of a report still counts.
-	if err := saveRelays(owner, machine, runtimewire.RelayLatency{NodeID: edgeNode, RTTMilliseconds: 5}, runtimewire.RelayLatency{NodeID: plainNode, RTTMilliseconds: 5},
-		runtimewire.RelayLatency{NodeID: privateRelay, RTTMilliseconds: 5}, runtimewire.RelayLatency{NodeID: "lat-missing-" + suffix, RTTMilliseconds: 5},
-		runtimewire.RelayLatency{NodeID: relayNode, RTTMilliseconds: 10001}, runtimewire.RelayLatency{NodeID: relayNode, RTTMilliseconds: -1}); err != nil {
-		t.Fatal(err)
-	}
-	if err := saveRelays(owner, machine, make([]runtimewire.RelayLatency, runtimewire.MaximumRelayLatencies+1)...); !errors.Is(err, machinelatency.ErrInvalid) {
-		t.Fatalf("a report over the bound: %v", err)
+	// Relay reports: only relays this account may use, in range, without duplicates.
+	for name, samples := range map[string][]machinelatency.RelaySample{
+		"an edge node":              {{NodeID: edgeNode, RTTMillis: 5}},
+		"a node with no role":       {{NodeID: plainNode, RTTMillis: 5}},
+		"another account's relay":   {{NodeID: privateRelay, RTTMillis: 5}},
+		"an unknown node":           {{NodeID: "lat-missing-" + suffix, RTTMillis: 5}},
+		"an out-of-range time":      {{NodeID: relayNode, RTTMillis: 10001}},
+		"a negative time":           {{NodeID: relayNode, RTTMillis: -1}},
+		"a duplicated node":         {{NodeID: relayNode, RTTMillis: 5}, {NodeID: relayNode, RTTMillis: 6}},
+		"no list":                   nil,
+		"a good and a rejected one": {{NodeID: relayNode, RTTMillis: 5}, {NodeID: edgeNode, RTTMillis: 5}},
+	} {
+		if err := service.SaveRelays(ctx, owner, machine, samples); !errors.Is(err, machinelatency.ErrInvalid) {
+			t.Fatalf("%s was accepted: %v", name, err)
+		}
 	}
 	if items, err := service.List(ctx, machine); err != nil || len(items) != 0 {
 		t.Fatalf("a rejected report left rows: %v %v", items, err)
 	}
-	if err := saveRelays(owner, machine, runtimewire.RelayLatency{NodeID: relayNode, RTTMilliseconds: 42}, runtimewire.RelayLatency{NodeID: relayNode, RTTMilliseconds: 43}); err != nil {
+	if err := service.SaveRelays(ctx, owner, machine, []machinelatency.RelaySample{{NodeID: relayNode, RTTMillis: 42}}); err != nil {
 		t.Fatal(err)
 	}
 	// The account a relay is reserved for can report it, for its own machine.
 	otherEnvironment, otherMachine := "lat-env2-"+suffix, "lat-machine2-"+suffix
 	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, otherEnvironment, other)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,'laptop','linux','amd64','/workspace','online','occupied',true,1)`, otherMachine, other, otherEnvironment)
-	if err := saveRelays(other, otherMachine, runtimewire.RelayLatency{NodeID: privateRelay, RTTMilliseconds: 7}); err != nil {
+	if err := service.SaveRelays(ctx, other, otherMachine, []machinelatency.RelaySample{{NodeID: privateRelay, RTTMillis: 7}}); err != nil {
 		t.Fatalf("the account a relay is reserved for must be able to report it: %v", err)
 	}
 	if items, err := service.List(ctx, machine); err != nil || len(items) != 1 {
@@ -126,14 +127,8 @@ VALUES($1,'p','v1','epoch_1','india','fd-1',$2,ARRAY['http2'],0,now(),now()+inte
 		t.Fatalf("listing wrong or unordered: %+v", items)
 	}
 
-	// A similar time is not written again; a clearly different one replaces the older number, and a stale one is hidden.
-	if err := saveRelays(owner, machine, runtimewire.RelayLatency{NodeID: relayNode, RTTMilliseconds: 44}); err != nil {
-		t.Fatal(err)
-	}
-	if items, _ = service.List(ctx, machine); items[1].RTTMillis != 42 {
-		t.Fatalf("a similar time was written again: %+v", items)
-	}
-	if err := saveRelays(owner, machine, runtimewire.RelayLatency{NodeID: relayNode, RTTMilliseconds: 17}); err != nil {
+	// A newer report replaces the older number; a stale measurement is hidden.
+	if err := service.SaveRelays(ctx, owner, machine, []machinelatency.RelaySample{{NodeID: relayNode, RTTMillis: 17}}); err != nil {
 		t.Fatal(err)
 	}
 	if items, _ = service.List(ctx, machine); items[1].RTTMillis != 17 {
@@ -142,6 +137,38 @@ VALUES($1,'p','v1','epoch_1','india','fd-1',$2,ARRAY['http2'],0,now(),now()+inte
 	later := &machinelatency.Service{DB: store.SQL(), Now: func() time.Time { return now.Add(machinelatency.Fresh + time.Minute) }}
 	if items, err = later.List(ctx, machine); err != nil || len(items) != 0 {
 		t.Fatalf("stale measurements are still listed: %v %v", items, err)
+	}
+	// No relay answers: the relay times go, and the first such report of the streak says since when. The next answer ends it.
+	clock := now
+	silent := &machinelatency.Service{DB: store.SQL(), Now: func() time.Time { return clock }}
+	for _, at := range []time.Duration{0, 15 * time.Minute} {
+		clock = now.Add(at)
+		if err := silent.SaveRelays(ctx, owner, machine, []machinelatency.RelaySample{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since, err := silent.RelaysSilentSince(ctx, machine)
+	if err != nil || since.Sub(now).Abs() > time.Millisecond {
+		t.Fatalf("silent since %v (%v), want %v", since, err, now)
+	}
+	if items, err = silent.List(ctx, machine); err != nil || len(items) != 1 || items[0].Role != "edge" {
+		t.Fatalf("relay times outlived the silence: %+v %v", items, err)
+	}
+	if since, err = later.RelaysSilentSince(ctx, otherMachine); err != nil || !since.IsZero() {
+		t.Fatalf("a machine that said nothing is silent since %v (%v)", since, err)
+	}
+	clock = now.Add(3 * time.Hour) // off for hours: a new streak
+	if err := silent.SaveRelays(ctx, owner, machine, []machinelatency.RelaySample{}); err != nil {
+		t.Fatal(err)
+	}
+	if since, err = silent.RelaysSilentSince(ctx, machine); err != nil || since.Sub(clock).Abs() > time.Millisecond {
+		t.Fatalf("silent since %v (%v), want %v", since, err, clock)
+	}
+	if err := silent.SaveRelays(ctx, owner, machine, []machinelatency.RelaySample{{NodeID: relayNode, RTTMillis: 17}}); err != nil {
+		t.Fatal(err)
+	}
+	if since, err = silent.RelaysSilentSince(ctx, machine); err != nil || !since.IsZero() {
+		t.Fatalf("still silent after an answer: %v %v", since, err)
 	}
 	// Deleting the machine removes its measurements.
 	exec(`DELETE FROM paperboat.user_machines WHERE id=ANY($1)`, []string{machine, otherMachine})

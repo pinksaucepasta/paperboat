@@ -227,6 +227,9 @@ func writeErrorDetails(w http.ResponseWriter, r *http.Request, status int, code,
 			break
 		}
 	}
+	if status == http.StatusForbidden {
+		noteRefusal(r, code)
+	}
 	if refusal := phoneRefusal(r, status, code); refusal != "" {
 		status, code, message = http.StatusConflict, "machine_is_an_app", refusal
 	}

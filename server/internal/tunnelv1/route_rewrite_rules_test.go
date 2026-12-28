@@ -80,7 +80,7 @@ func TestSameRewriteRulesComparesByMeaning(t *testing.T) {
 	if sameRewriteRules([]byte(`{"redirects":[{"from":"/old","code":308,"to":"/new"}]}`), []byte(`{"redirects":[{"from":"/old","code":301,"to":"/new"}]}`)) {
 		t.Fatal("different rules are the same")
 	}
-	candidate := dbsqlc.TunnelRoute{Protocol: "tcp", RewriteRules: []byte(`{"redirects":[{"from":"/a","code":301,"to":"/b"}]}`)}
+	candidate := dbsqlc.TunnelRoute{Protocol: "tcp", OriginAddress: "127.0.0.1:5432", RewriteRules: []byte(`{"redirects":[{"from":"/a","code":301,"to":"/b"}]}`)}
 	if err := validateEffectiveRouteCandidate(dbsqlc.Tunnel{}, candidate); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("a tcp route with rules: %v", err)
 	}

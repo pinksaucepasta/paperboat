@@ -668,7 +668,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 	case "tunnel_pac":
 		return nil, g.setLeasePAC(conn, in.PAC)
 	case "names":
-		if len(in.Names) > MaxRoutedMachines+MaxRoutedServices {
+		if len(in.Names) > MaxRoutedMachines+2*MaxRoutedServices { // a service can have a short name too
 			return nil, errors.New("too many machine names")
 		}
 		domain, err := localBrowserDomain(g.cfg.StateDir)
@@ -680,7 +680,8 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		served := g.servedNames(conn)
 	names:
 		for name, ip := range in.Names {
-			if !validLeaseName(name, ip, domain, g.cfg.LoopbackCIDR) && (!validSubdomainName(name, domain) || !validAddressInCIDR(ip, g.cfg.LoopbackCIDR)) {
+			short := validName(name, domain) && validServiceAddressText(ip) // served decides whether it is a LAN host's
+			if !short && !validLeaseName(name, ip, domain, g.cfg.LoopbackCIDR) && (!validSubdomainName(name, domain) || !validAddressInCIDR(ip, g.cfg.LoopbackCIDR)) {
 				return nil, errors.New("invalid machine name")
 			}
 			if !served[[2]string{name, ip}] {
@@ -789,6 +790,7 @@ func (g *guardServer) servedNames(conn controlConn) map[[2]string]bool {
 	for _, lease := range g.leases {
 		if lease.owner == conn {
 			served[[2]string{lease.hostname, lease.ip}] = true
+			served[[2]string{shortServiceName(lease.hostname, lease.ip), lease.ip}] = true
 		}
 	}
 	return served

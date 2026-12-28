@@ -96,6 +96,7 @@ type TunnelRepository interface {
 	CheckAddress(ctx context.Context, accountID, tunnelID, label string) (AddressCheck, error)
 	CheckNewAddress(ctx context.Context, accountID, host string) (AddressCheck, error)
 	SettleAddressMoves(ctx context.Context, input AddressSettleRecord) error
+	FollowServices(ctx context.Context, actorID string) error
 	// ViewFacts returns, per tunnel id of the accounts, the address change, whether the Free plan's browser gate applies, the teams it is attached to and where it leads.
 	ViewFacts(ctx context.Context, accountIDs, tunnelIDs []string) (ViewFacts, error)
 	// AccessChoices is what the account may change who can open the tunnel to (tunnelstore.AccessChoices).
@@ -116,6 +117,7 @@ type CreateRecord struct {
 	AccessMode          string
 	Origin              OriginRequest
 	UDPOrigin           *OriginRequest // a second route, next to a public TCP one
+	Service             *ServiceTarget // the published service both open
 	Region              string
 	ChosenAddress       bool // StableEndpoint is the label its creator typed, not a random one
 	ExpiresAt           sql.NullTime
@@ -436,6 +438,9 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Publications); err != nil {
 			return err
 		}
+		if err := serviceOriginsTx(ctx, tx, &input, ws.TeamID); err != nil {
+			return err
+		}
 		for _, origin := range input.origins() {
 			if err := checkAbusedService(origin.Scheme, origin.Address, origin.AcknowledgeAbuseRisk); err != nil {
 				return err
@@ -488,9 +493,17 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		if err := syncEngine(ctx, tx, tunnel); err != nil {
 			return err
 		}
+		hostname, err := tunnelstore.TunnelAddressTx(ctx, tx, tunnel.ID)
+		if err != nil {
+			return err
+		}
+		meta := map[string]any{"access_mode": input.AccessMode, "generation": tunnel.Generation}
+		if hostname != "" {
+			meta["hostname"] = hostname
+		}
 		if err := insertAudit(ctx, queries, input.AuditEventID, input.AccountID, auditActorID(input.ActorID, input.AuditActorID), input.ActorType,
 			"tunnel.created", "create", "changed", tunnel.ID, input.IdempotencyKey, input.RequestID,
-			input.CorrelationID, input.SourceMachineID, now, map[string]any{"access_mode": input.AccessMode, "generation": tunnel.Generation}); err != nil {
+			input.CorrelationID, input.SourceMachineID, now, meta); err != nil {
 			return err
 		}
 		operation, err = advanceOperation(ctx, queries, operation.ID, tunnel.ID, "connecting", 40, now)
@@ -783,11 +796,22 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 	if input.DesiredState != DesiredDeleted && current.DesiredState == DesiredDeleted {
 		return result, ErrTerminalState
 	}
+	// Read the address before releasing domains or deleting routes.
+	var hostname string
+	if input.DesiredState == DesiredDeleted {
+		hostname, err = tunnelstore.TunnelAddressTx(ctx, tx, current.ID)
+		if err != nil {
+			return result, err
+		}
+	}
 	previousState := current.DesiredState
 	// A person who pauses what the plan paused makes the pause their own.
 	changed := current.DesiredState != input.DesiredState || current.PausedByPlan && !input.ByPlan
 	if changed {
 		if input.DesiredState == DesiredActive && !input.ByPlan {
+			if err := servicesStandTx(ctx, tx, current.ID, ""); err != nil {
+				return result, err
+			}
 			if err := planlimits.CheckTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID); err != nil {
 				return result, err
 			}
@@ -840,13 +864,17 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 	eventType := "tunnel." + stateOperationName(input.DesiredState)
 	// An operator's change is recorded by operatoractions, with the reason and note.
 	if input.ActorType != string(audit.ActorAdmin) {
+		meta := map[string]any{
+			"previous_state": previousState,
+			"desired_state":  current.DesiredState,
+			"generation":     current.Generation,
+		}
+		if hostname != "" {
+			meta["hostname"] = hostname
+		}
 		if err := insertAudit(ctx, queries, input.AuditEventID, input.AccountID, auditActorID(input.ActorID, input.AuditActorID), input.ActorType,
 			eventType, stateOperationName(input.DesiredState), outcome, current.ID, input.IdempotencyKey, input.RequestID,
-			input.CorrelationID, input.SourceMachineID, now, map[string]any{
-				"previous_state": previousState,
-				"desired_state":  current.DesiredState,
-				"generation":     current.Generation,
-			}); err != nil {
+			input.CorrelationID, input.SourceMachineID, now, meta); err != nil {
 			return result, err
 		}
 	}
@@ -947,13 +975,21 @@ func (r *SQLRepository) ReconcileExpired(ctx context.Context, input ExpiryRecord
 			if err != nil {
 				return err
 			}
+			hostname, err := tunnelstore.TunnelAddressTx(ctx, tx, updated.ID)
+			if err != nil {
+				return err
+			}
+			meta := map[string]any{
+				"expires_at":    tunnel.ExpiresAt.Time.UTC().Format(time.RFC3339Nano),
+				"desired_state": updated.DesiredState,
+				"generation":    updated.Generation,
+			}
+			if hostname != "" {
+				meta["hostname"] = hostname
+			}
 			if err := insertAudit(ctx, tx.Queries(), auditID, updated.AccountID, input.ActorID, input.ActorType,
 				"tunnel.expired", "expire", expiryOutcome(tunnel, updated), updated.ID, operationKey, input.RequestID,
-				input.CorrelationID, "", now, map[string]any{
-					"expires_at":    tunnel.ExpiresAt.Time.UTC().Format(time.RFC3339Nano),
-					"desired_state": updated.DesiredState,
-					"generation":    updated.Generation,
-				}); err != nil {
+				input.CorrelationID, "", now, meta); err != nil {
 				return err
 			}
 			result = append(result, MutationRecord{Tunnel: updated, Operation: operation, Changed: expiryOutcome(tunnel, updated) == "changed"})
@@ -1042,6 +1078,9 @@ func createInitialRoute(ctx context.Context, queries *dbsqlc.Queries, input Crea
 	tlsVerification := "not_applicable"
 	if input.Origin.Scheme == "https" {
 		tlsVerification = "system"
+		if input.Origin.TLSPin != "" {
+			tlsVerification = "pinned"
+		}
 	}
 	idleTimeout := int32(90_000)
 	if input.Origin.Scheme == "udp" {
@@ -1068,10 +1107,11 @@ func createInitialRoute(ctx context.Context, queries *dbsqlc.Queries, input Crea
 		ID: newRouteID(tunnel.ID), TunnelID: tunnel.ID, Name: "default", Protocol: protocol,
 		MatchType: matchType, MatchHostname: matchHostname,
 		Priority: 100, OriginScheme: input.Origin.Scheme, OriginAddress: input.Origin.Address,
-		PreserveHost: preserveHost, HostOverride: hostOverride, TlsVerification: tlsVerification,
+		PreserveHost: preserveHost, HostOverride: hostOverride, TlsVerification: tlsVerification, TlsPin: nullableString(input.Origin.TLSPin),
 		ConnectTimeoutMs: 10000, IdleTimeoutMs: idleTimeout,
 		DesiredState: DesiredActive, CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: now,
 		PublicTcpListenerID: nullableString(input.PublicTCPListenerID), PublicTcpPortMin: input.PublicTCPPortMin, PublicTcpPortMax: input.PublicTCPPortMax,
+		ServiceID: input.serviceID(),
 	})
 }
 
@@ -1081,10 +1121,12 @@ func createSecondRoute(ctx context.Context, queries *dbsqlc.Queries, input Creat
 	if err != nil {
 		return dbsqlc.TunnelRoute{}, err
 	}
-	route, err := queries.CreateTunnelRouteV1(ctx, createRouteParams(RouteRecord{RouteID: "rte_" + tunnel.ID + "_udp", TunnelID: tunnel.ID, Name: "udp", Protocol: "udp",
+	params := createRouteParams(RouteRecord{RouteID: "rte_" + tunnel.ID + "_udp", TunnelID: tunnel.ID, Name: "udp", Protocol: "udp",
 		MatchType: "managed", Hostname: nullableString(strings.TrimPrefix(tunnel.StableEndpoint, "https://")), Priority: 100,
 		Origin: RouteOriginRequest{Scheme: "udp", Address: input.UDPOrigin.Address}, ConnectTimeoutMS: 10000, IdleTimeoutMS: udpIdleTimeoutMS,
-		ActorID: input.ActorID, Now: now, PublicTCPListenerID: listener, PublicTCPPortMin: input.PublicTCPPortMin, PublicTCPPortMax: input.PublicTCPPortMax}))
+		ActorID: input.ActorID, Now: now, PublicTCPListenerID: listener, PublicTCPPortMin: input.PublicTCPPortMin, PublicTCPPortMax: input.PublicTCPPortMax})
+	params.ServiceID = input.serviceID()
+	route, err := queries.CreateTunnelRouteV1(ctx, params)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return route, ErrPublicListenerCapacity
 	}

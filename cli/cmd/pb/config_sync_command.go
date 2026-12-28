@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -142,7 +143,8 @@ type configSyncProjection struct {
 	Source string `json:"source"`
 	// Warnings are advice about the source files, not part of the approved
 	// configuration, so they are left out of the confirmation scope.
-	Warnings []string `json:"warnings,omitempty"`
+	Warnings       []string `json:"warnings,omitempty"`
+	repositoryName string
 }
 
 // configSyncMachineNames carries this machine's Paperboat name, which selects
@@ -388,6 +390,7 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 			targets[direction] = primary
 		}
 	}
+	var repositoryNames []string
 	for direction, target := range targets {
 		if direction == 0 && effective.Mode == configsync.ModePushOnly || direction == 1 && effective.Mode == configsync.ModePullOnly {
 			continue
@@ -398,6 +401,13 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 		repository, _, err := resolve(target)
 		if err != nil {
 			return configSyncProjection{}, err
+		}
+		name := strings.TrimSpace(repository.DisplayName)
+		if name == "" {
+			name = strings.TrimSpace(repository.ExternalRef)
+		}
+		if name != "" && !slices.Contains(repositoryNames, name) {
+			repositoryNames = append(repositoryNames, name)
 		}
 		if direction == 0 {
 			projection.PullRepositoryID = repository.ID
@@ -419,6 +429,7 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 			}
 		}
 	}
+	projection.repositoryName = strings.Join(repositoryNames, " and ")
 	return projection, nil
 }
 
@@ -487,8 +498,12 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 		c := actionContext(cmd, args)
 		c.Context = context.WithValue(c.Context, confirmationCommandKey{}, cmd)
 		scope := configSyncProjectionConfirmationScope(registration.MachineID, current.Version, projection)
-		impact := fmt.Sprintf("Apply configuration revision %s to this machine (%s), %s, %d explicit mapped paths? Synced files are ordinary plaintext in the Git repository. Repository collaborators may access synced content, and Git history retains prior content after removal. Disabled sync removes this machine's assignment and keeps repository content.", projection.Revision, registration.MachineID, projection.Mode, len(projection.PathRules))
-		if err := confirmContextMutation(c, scope, impact); err != nil {
+		repository := projection.repositoryName
+		if repository == "" {
+			repository = "this repository"
+		}
+		impact := fmt.Sprintf("Anyone who can open %s can read the synced files, old versions included. Apply configuration revision %s to this machine (%s), %s, %d explicit mapped paths?", repository, projection.Revision, registration.MachineID, projection.Mode, len(projection.PathRules))
+		if err := confirmContextMutationMessage(c, scope, impact, impact+" Run it again with --yes."); err != nil {
 			return err
 		}
 		if !projection.Enabled {
@@ -510,7 +525,7 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 				if err != nil {
 					return friendlyCommandError(err)
 				}
-				if warning.Revision == "" || warning.RepositoryVisibility == "" || warning.HistoryRetention == "" || warning.AccessConsequence == "" {
+				if warning.Revision == "" || warning.Text == "" {
 					return errors.New("server returned an incomplete configuration consent warning")
 				}
 				if _, err := client.AcceptConfigConsent(cmd.Context(), registration.MachineID, warning.Revision, assignment.Version); err != nil {

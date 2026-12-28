@@ -69,7 +69,7 @@ MISSING = {
     'recordings play': [NOPE], 'recordings export': [NOPE], 'api-token revoke': [NOPE],
     'config conflict show': [NOPE], 'config repository credentials remove': [NOPE],
     'switch': [NOPE], 'service unpublish': [NOPE],
-    'service publish': [NOPE, '192.0.2.1'], 'service rename': [NOPE, 'pbsweep-new'], 'service hosts': [NOPE],
+    'service publish': [NOPE, '192.0.2.1'], 'service rename': [NOPE, 'pbsweep-new'], 'service target': [NOPE, '192.0.2.1'], 'service hosts': [NOPE],
     'service ports add': [NOPE, '80'], 'service ports remove': [NOPE, '80'], 'discover': [NOPE], 'wake': [NOPE],
     'exit use': [NOPE], 'exit offer': [NOPE], 'exit stop': [NOPE],
 }

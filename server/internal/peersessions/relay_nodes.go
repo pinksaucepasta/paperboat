@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -52,6 +53,7 @@ func (n relayNodeRow) carries(teams []string) bool {
 // meetOnTeamRelays settles where a personal machine and the logins of a team it is shared with meet. The machine is reached at its home
 // relay, which can be one the team does not have, as the owner's own is. Then both sides take the same relay of the team (teamRelay): the
 // machine stays connected to it beside its home (keep), and for the login it is the machine's home. doc is shared and stays as it is.
+// Both sides choose from all relays, and only then are they cut to those an answer names (answerRelays).
 func meetOnTeamRelays(nodes []relayNodeRow, doc *policyDoc) ([]relayNodeRow, []networkPeer) {
 	if doc.self.Role != peernetwork.RoleMachine {
 		peers := slices.Clone(doc.peers)
@@ -60,7 +62,7 @@ func meetOnTeamRelays(nodes []relayNodeRow, doc *policyDoc) ([]relayNodeRow, []n
 				peers[i].Identity.HomeRelay = sharedHome(nodes, p)
 			}
 		}
-		return nodes, peers
+		return answerRelays(nodes, doc.self.HomeRelay, peers), peers
 	}
 	nodes = slices.Clone(nodes)
 	seen := map[string]bool{}
@@ -77,7 +79,40 @@ func meetOnTeamRelays(nodes []relayNodeRow, doc *policyDoc) ([]relayNodeRow, []n
 			}
 		}
 	}
-	return nodes, doc.peers
+	return answerRelays(nodes, doc.self.HomeRelay, doc.peers), doc.peers
+}
+
+// answerRelays keeps the MaxRegionalCandidates relays an answer names, in their order. Half of them are for the endpoint's own workspace
+// first, so that no team pushes its relays out. Then come those it needs to meet its peers: the ones to stay connected to, its home and
+// its peers' homes. The rest is its workspace's, then the teams', of every region first.
+func answerRelays(nodes []relayNodeRow, home string, peers []networkPeer) []relayNodeRow {
+	const limit = peernetwork.MaxRegionalCandidates
+	if len(nodes) <= limit {
+		return nodes
+	}
+	needed := map[string]bool{home: true}
+	for _, p := range peers {
+		needed[p.Identity.HomeRelay] = true
+	}
+	var own, meet, teams []relayNodeRow
+	for _, n := range regionOrder(nodes) {
+		if n.keep || needed[n.id] {
+			meet = append(meet, n)
+		}
+		if n.onlyTeams {
+			teams = append(teams, n)
+		} else {
+			own = append(own, n)
+		}
+	}
+	first := min(len(own), limit/2)
+	kept := make(map[string]bool, limit)
+	for _, n := range slices.Concat(own[:first], meet, own[first:], teams) {
+		if len(kept) < limit {
+			kept[n.id] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(nodes), func(n relayNodeRow) bool { return !kept[n.id] })
 }
 
 // sharedHome is where a login finds the machine p: at its home if one of the teams has that relay, else at the first team's teamRelay.
@@ -95,10 +130,9 @@ func sharedHome(nodes []relayNodeRow, p networkPeer) string {
 
 // teamRelay is the relay of the team at which its logins find the machine: the machine's home if the team has it, else one of the team's
 // own servers, else one of Paperboat's, the same for everybody who asks. "" when the team has none.
-// shortcut: both sides look at the relays an answer names (MaxRegionalCandidates); a list longer than that could differ between them.
 func teamRelay(nodes []relayNodeRow, machine, home, team string) string {
 	best, own, lowest := "", false, [sha256.Size]byte{}
-	for _, n := range nodes[:min(len(nodes), peernetwork.MaxRegionalCandidates)] {
+	for _, n := range nodes {
 		if !n.relay || !slices.Contains(n.teams, team) {
 			continue
 		}
@@ -141,7 +175,7 @@ func (s *NetworkService) endpointRelays(ctx context.Context, conn dbConn, doc *p
 // relay is first (paperboat.node_load_percent, unknown load last), and the client, which picks the region by round trip,
 // uses the first relay the server lists in it. A managed relay the load rule holds out (paperboat.node_load_out,
 // decided by the worker leader: at or above the load-out percent, back below the load-in percent, never the last of a
-// region) is left out of the list. At most maximumRelayNodeRows; the cache TTL bounds how fast the list reacts.
+// region) is left out of the list. At most maximumRelayNodeRows, the workspace's own first (answerRelays cuts them for an answer); the cache TTL bounds how fast the list reacts.
 func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account, team string, now time.Time) ([]relayNodeRow, error) {
 	cached := account + "\x00" + team
 	s.nodes.mu.Lock()
@@ -158,7 +192,7 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account, t
  x.only_teams,array_to_json(CASE WHEN $4='' THEN ARRAY(SELECT m.team_id FROM paperboat.team_members m JOIN paperboat.teams t ON t.team_id=m.team_id AND t.deleted_at IS NULL AND NOT t.suspended
   WHERE m.account_id=$1 AND m.active AND paperboat.relay_workspace_eligible_v1(id,$1,m.team_id) ORDER BY m.team_id) ELSE '{}' END)
  FROM paperboat.control_tunnel_nodes CROSS JOIN LATERAL (SELECT paperboat.node_region_v1(id,CASE WHEN $4='' THEN 'account' ELSE 'team' END,CASE WHEN $4='' THEN $1 ELSE $4 END) AS region,
-  NOT paperboat.relay_workspace_eligible_v1(id,$1,nullif($4,'')) AS only_teams) x WHERE x.region IS NOT NULL AND (NOT x.only_teams OR $4='' AND paperboat.node_pool_eligible(id,$1,'relay')) AND state='ready' AND ready AND last_heartbeat_at>$2::timestamptz-interval '15 seconds' AND registry_expires_at>$2::timestamptz AND capacity_observed_at>$2::timestamptz-interval '15 seconds' AND drain_deadline IS NULL AND NOT EXISTS (SELECT 1 FROM paperboat.node_load_out l WHERE l.node_id=control_tunnel_nodes.id AND l.out_for_load) ORDER BY x.region,x.only_teams,paperboat.node_load_percent(id) NULLS LAST,id LIMIT $3`,
+  NOT paperboat.relay_workspace_eligible_v1(id,$1,nullif($4,'')) AS only_teams) x WHERE x.region IS NOT NULL AND (NOT x.only_teams OR $4='' AND paperboat.node_pool_eligible(id,$1,'relay')) AND state='ready' AND ready AND last_heartbeat_at>$2::timestamptz-interval '15 seconds' AND registry_expires_at>$2::timestamptz AND capacity_observed_at>$2::timestamptz-interval '15 seconds' AND drain_deadline IS NULL AND NOT EXISTS (SELECT 1 FROM paperboat.node_load_out l WHERE l.node_id=control_tunnel_nodes.id AND l.out_for_load) ORDER BY x.only_teams,x.region,paperboat.node_load_percent(id) NULLS LAST,id LIMIT $3`,
 		account, now, maximumRelayNodeRows, team)
 	if err != nil {
 		return nil, err
@@ -185,7 +219,7 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account, t
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out = everyRegion(out, peernetwork.MaxRegionalCandidates)
+	slices.SortStableFunc(out, func(a, b relayNodeRow) int { return strings.Compare(a.region, b.region) })
 	s.nodes.mu.Lock()
 	if s.nodes.entries == nil || len(s.nodes.entries) >= maxRelayNodeAccounts {
 		s.nodes.entries = freshRelayNodes(s.nodes.entries, now)
@@ -195,25 +229,20 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account, t
 	return out, nil
 }
 
-// everyRegion keeps at most limit rows, in their order: the first relay of every region by id, then the second of every region, and so on.
-// By id and not by load, so that both ends of a connection keep the same ones.
-func everyRegion(rows []relayNodeRow, limit int) []relayNodeRow {
-	if len(rows) <= limit {
-		return rows
-	}
+// regionOrder is the first relay of every region by id, then the second of every region, and so on. By id and not by load, so that both
+// ends of a connection keep the same ones.
+func regionOrder(rows []relayNodeRow) []relayNodeRow {
 	byID := slices.Clone(rows)
 	slices.SortFunc(byID, func(a, b relayNodeRow) int { return strings.Compare(a.id, b.id) })
 	place, seen := make(map[string]int, len(rows)), map[string]int{}
 	for _, n := range byID {
-		place[n.id] = seen[n.region]
-		seen[n.region]++
+		// A workspace's own relays are counted apart: a team's do not take their place in a region.
+		of := fmt.Sprint(n.onlyTeams, n.region)
+		place[n.id] = seen[of]
+		seen[of]++
 	}
 	slices.SortStableFunc(byID, func(a, b relayNodeRow) int { return cmp.Compare(place[a.id], place[b.id]) })
-	kept := make(map[string]bool, limit)
-	for _, n := range byID[:limit] {
-		kept[n.id] = true
-	}
-	return slices.DeleteFunc(rows, func(n relayNodeRow) bool { return !kept[n.id] })
+	return byID
 }
 
 // freshRelayNodes keeps the unexpired entries (a fresh map when every entry is still fresh and the bound is reached).

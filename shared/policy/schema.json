@@ -227,7 +227,7 @@
           "type": "array"
         },
         "dst": {
-          "description": "What the rule covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team; one rule names only machines and tags, only tunnels, only services, or only env:team.",
+          "description": "What the rule covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range>, service:<machine>/*, service:* or env:team; one rule names only machines and tags, only tunnels, only services, or only env:team.",
           "examples": [
             [
               "tag:ci"
@@ -328,13 +328,14 @@
       "type": "string"
     },
     "target": {
-      "description": "What a rule covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team.",
+      "description": "What a rule covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range>, service:<machine>/*, service:* or env:team.",
       "examples": [
         "machine:web",
         "machine:*",
         "tag:ci",
         "tunnel:db",
         "service:gateway/nas",
+        "service:gateway/office/192.168.1.50",
         "service:*",
         "env:team"
       ],
@@ -392,7 +393,7 @@
           "type": "array"
         },
         "dst": {
-          "description": "The one target to test: machine:<alias>, tunnel:<name>, service:<machine>/<name> or env:team.",
+          "description": "The one target to test: machine:<alias>, tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range> or env:team.",
           "examples": [
             "machine:ci-1"
           ],

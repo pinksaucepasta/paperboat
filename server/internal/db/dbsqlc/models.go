@@ -190,13 +190,21 @@ type ApiTokenCreateRequest struct {
 	CreatedAt        time.Time
 }
 
+type ApiTokenRefusal struct {
+	TokenID string
+	Reason  string
+	SaidAt  time.Time
+	Waiting int64
+}
+
 type ApiTokenScopeRule struct {
-	TokenID    string
-	Entry      int32
-	TargetKind string
-	TargetID   string
-	Action     string
-	Ports      pgtype.Range[pgtype.Int4]
+	TokenID      string
+	Entry        int32
+	TargetKind   string
+	TargetID     string
+	Action       string
+	Ports        pgtype.Range[pgtype.Int4]
+	ServiceRange sql.NullString
 }
 
 type AppDelivery struct {
@@ -388,12 +396,11 @@ type BillingOperatorOperation struct {
 }
 
 type BillingOperatorPolicy struct {
-	Singleton              bool
-	PersonalAllowanceBytes sql.NullInt64
-	TeamAllowanceBytes     sql.NullInt64
-	Revision               int64
-	UpdatedAt              time.Time
-	RenewalGraceSeconds    int32
+	Singleton           bool
+	TeamAllowanceBytes  sql.NullInt64
+	Revision            int64
+	UpdatedAt           time.Time
+	RenewalGraceSeconds int32
 }
 
 type BillingPlanLimit struct {
@@ -1184,7 +1191,6 @@ type ControlTunnelNode struct {
 	EndpointsEpoch                   sql.NullString
 	TunnelEndpointsEpoch             sql.NullString
 	TunnelSnapshotAt                 sql.NullTime
-	Site                             sql.NullString
 	PublicHttpsPort                  sql.NullInt32
 	OperatorRevision                 int64
 	CapabilityVersion                sql.NullInt32
@@ -1660,21 +1666,6 @@ type GithubNativeLink struct {
 	CreatedAt       time.Time
 }
 
-type GithubOauthToken struct {
-	UserID                 string
-	TokenCiphertext        []byte
-	Scopes                 []string
-	ExpiresAt              sql.NullTime
-	RefreshExpiresAt       sql.NullTime
-	RevokedAt              sql.NullTime
-	LastValidatedAt        sql.NullTime
-	Version                int64
-	CreatedAt              time.Time
-	UpdatedAt              time.Time
-	RefreshTokenCiphertext []byte
-	ProviderAccountLogin   string
-}
-
 type GithubRepoProvisioningAttempt struct {
 	UserID         string
 	IdempotencyKey string
@@ -1696,12 +1687,6 @@ type HelperIdentityRenewal struct {
 	IdentityCiphertext []byte
 	ExpiresAt          time.Time
 	CreatedAt          time.Time
-}
-
-type HostHealthReport struct {
-	Source     string
-	Payload    []byte
-	ReportedAt time.Time
 }
 
 type InspectorCredential struct {
@@ -2098,6 +2083,23 @@ type MachinePortName struct {
 	Address               *netip.Addr
 	Mac                   net.HardwareAddr
 	PortsCheckRequestedAt sql.NullTime
+	DeviceID              sql.NullString
+	NetworkID             sql.NullString
+	GoneAt                sql.NullTime
+	PortsKept             sql.NullString
+	PortsRemoved          sql.NullString
+	PortsMissed           []byte
+	PortsMore             bool
+	PortsFullAt           sql.NullTime
+	PortsFullRequestedAt  sql.NullTime
+	Network               sql.NullString
+	Elsewhere             bool
+}
+
+type MachineRelaySilence struct {
+	MachineID  string
+	Since      time.Time
+	ReportedAt time.Time
 }
 
 type MachineServiceDiscoveryPolicy struct {
@@ -2105,6 +2107,15 @@ type MachineServiceDiscoveryPolicy struct {
 	Generation                int64
 	AutomaticDiscoveryEnabled bool
 	ExplicitPorts             []byte
+}
+
+type MachineServiceFormerTarget struct {
+	ServiceID string
+	MachineID string
+	Kind      string
+	Target    string
+	Port      sql.NullInt32
+	Mac       net.HardwareAddr
 }
 
 type MachineServiceSnapshot struct {
@@ -2178,7 +2189,14 @@ type MachineSubnetHost struct {
 	PortsCheckRequestedAt sql.NullTime
 	Name                  string
 	LastSeen              time.Time
-	Seen                  bool
+	Mac                   net.HardwareAddr
+	GoneAt                sql.NullTime
+	FirstSeen             time.Time
+	PortsMissed           []byte
+	PortsMore             bool
+	PortsFullAt           sql.NullTime
+	PortsFullRequestedAt  sql.NullTime
+	Label                 string
 }
 
 type MachineTopicGeneration struct {
@@ -2312,6 +2330,7 @@ type NativeUsageAuthority struct {
 	RetainUntil            time.Time
 	ActorAccountID         sql.NullString
 	AttachedUntil          sql.NullTime
+	GuestLabel             sql.NullString
 }
 
 type NativeUsageReportingStatus struct {
@@ -2751,12 +2770,13 @@ type RecipeMachineKey struct {
 }
 
 type RecipeReachRule struct {
-	RecipeID   string
-	Entry      int32
-	TargetKind string
-	TargetID   string
-	Action     string
-	Ports      pgtype.Range[pgtype.Int4]
+	RecipeID     string
+	Entry        int32
+	TargetKind   string
+	TargetID     string
+	Action       string
+	Ports        pgtype.Range[pgtype.Int4]
+	ServiceRange sql.NullString
 }
 
 type RecipeVaultWrap struct {
@@ -2827,50 +2847,6 @@ type RelaySubjectSet struct {
 	Digest         string
 	Subjects       []byte
 	StoredAt       time.Time
-}
-
-type ReleaseAuthorityBundle struct {
-	ID                 string
-	ReleaseID          string
-	Version            string
-	Platform           string
-	Architecture       string
-	Action             string
-	PolicyRevision     int64
-	Payload            []byte
-	PayloadHash        []byte
-	Signatures         []byte
-	IssuedAt           time.Time
-	ExpiresAt          time.Time
-	AuthorityRequestID string
-	ImportedByUserID   string
-	ImportedAt         time.Time
-}
-
-type ReleaseAuthorityImportOperation struct {
-	ActorUserID    string
-	IdempotencyKey string
-	RequestHash    []byte
-	BundleID       string
-	CreatedAt      time.Time
-}
-
-type ReleaseAuthorityRequest struct {
-	ID                string
-	Action            string
-	ReleaseID         string
-	Version           string
-	Platform          string
-	Architecture      string
-	PolicyRevision    int64
-	RolloutPercentage int32
-	Status            string
-	RequestedByUserID string
-	IdempotencyKey    string
-	RequestHash       []byte
-	FulfilledBundleID sql.NullString
-	CreatedAt         time.Time
-	FulfilledAt       sql.NullTime
 }
 
 type ReleaseTargetHash struct {
@@ -3298,25 +3274,6 @@ type TeamBucket struct {
 	Secret      []byte
 	CheckedAt   time.Time
 	UpdatedAt   time.Time
-}
-
-type TeamConfigDefault struct {
-	TeamID               string
-	Provider             string
-	ExternalRepositoryID string
-	DisplayName          string
-	Branch               string
-	Version              int64
-	UpdatedBy            string
-	UpdatedAt            time.Time
-}
-
-type TeamConfigDefaultAdoption struct {
-	TeamID         string
-	AccountID      string
-	DefaultVersion int64
-	RepositoryID   string
-	AdoptedAt      time.Time
 }
 
 type TeamConfigRepository struct {
@@ -3907,16 +3864,19 @@ type TunnelRoute struct {
 	RewriteRules            []byte
 	ProxyProtocol           string
 	SealedRules             []byte
+	ServiceID               sql.NullString
+	ServiceClosed           bool
 }
 
 type TunnelRouteOriginHealth struct {
-	RouteID    string
-	MachineID  string
-	TunnelID   string
-	State      string
-	Code       sql.NullString
-	ObservedAt time.Time
-	ReportedAt time.Time
+	RouteID        string
+	MachineID      string
+	TunnelID       string
+	State          string
+	Code           sql.NullString
+	ObservedAt     time.Time
+	ReportedAt     time.Time
+	CertificatePin sql.NullString
 }
 
 type TunnelRouteReadyEdgesV1 struct {
@@ -4365,6 +4325,13 @@ type WorkspaceEdgeWake struct {
 	QueuedAt  time.Time
 }
 
+type WorkspaceName struct {
+	Workspace string
+	Name      string
+	MachineID sql.NullString
+	ServiceID sql.NullString
+}
+
 type WorkspacePolicy struct {
 	ID                  int64
 	TeamID              sql.NullString
@@ -4400,6 +4367,7 @@ type WorkspacePolicyRule struct {
 	ServiceKind    sql.NullString
 	ServiceTarget  sql.NullString
 	ServicePort    sql.NullInt32
+	ServiceRange   sql.NullString
 }
 
 type WorkspacePolicyTag struct {

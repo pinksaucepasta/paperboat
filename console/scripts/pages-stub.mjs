@@ -238,7 +238,6 @@ const sharedFile = temporary("file", "paper-crane-12", {
 const endedTemporaries = Array.from({ length: 6 }, (_, i) => {
   const at = ago((i + 1) * 9 * hour)
   return temporary(`e${i}`, `ended-reef-${i}`, {
-    stable_endpoint: "",
     expires_at: at,
     lease: { state: "stopped", endpoint_state: "ended", deadline: at, last_renewed_at: at },
   })
@@ -1003,6 +1002,26 @@ const policyView = (workspace, policy = defaultPolicy) =>
       groups: ["group:platform"],
       tags: ["tag:prod"],
       machines: machines.map((row) => row.alias),
+      tunnels: ["grafana"],
+      services: ["homelab/nas"],
+    },
+    actions: {
+      machine: [
+        "terminal",
+        "exec",
+        "managed_ssh",
+        "files",
+        "tunnel_manage",
+        "private_access",
+        "inspect",
+        "replay",
+        ...(workspace !== "personal" ? ["record", "recording_view"] : []),
+        "publish_service",
+        "exit_node",
+      ],
+      tunnel: ["inspect", "replay"],
+      service: ["private_access"],
+      env: workspace !== "personal" ? ["env_read", "env_write"] : [],
     },
   })
 
@@ -1041,7 +1060,7 @@ function asRole(role, path, data) {
   return data
 }
 
-function answer(path, url, scenario, wrote) {
+function answer(path, url, scenario, wrote, workspace = "personal") {
   const empty = scenario === "empty"
   const many = scenario === "many"
   const q = (url.searchParams.get("q") ?? "").toLowerCase()
@@ -1232,24 +1251,26 @@ function answer(path, url, scenario, wrote) {
     }
     case "terminal-sessions": {
       const closed = url.searchParams.get("closed") === "true"
-      return paged(
+      const ownOnly = (url.searchParams.get("workspace") ?? workspace) === "personal"
+      const rows = (
         closed
           ? pick(closedTerminals, closedTerminals, (row) => row.target.machine_id)
-          : pick(openTerminals, big?.terminals ?? manyTerminals, (row) => row.target.machine_id),
-        url,
-        "sessions",
-      )
+          : pick(openTerminals, big?.terminals ?? manyTerminals, (row) => row.target.machine_id)
+      ).filter((row) => !ownOnly || row.owner_account === me.id)
+      return paged(rows, url, "sessions")
     }
     case "config-sync/status": {
       const wanted = url.searchParams.get("state")
       const rows =
-        wanted === "disabled"
-          ? [idleSync]
-          : wanted === "conflict"
-            ? syncs.filter((row) => row.state === "conflict")
-            : at
-              ? [...syncs, idleSync]
-              : syncs
+        scenario === "unsynced"
+          ? [{ ...idleSync, machine_id: "m1", environment_id: "env_m1", alias: "homelab" }]
+          : wanted === "disabled"
+            ? [idleSync]
+            : wanted === "conflict"
+              ? syncs.filter((row) => row.state === "conflict")
+              : at
+                ? [...syncs, idleSync]
+                : syncs
       const page = paged(
         pick(rows, rows, (row) => row.machine_id),
         url,
@@ -1324,6 +1345,32 @@ function answer(path, url, scenario, wrote) {
     case "usage":
       return usageOf(url, { empty, rest: many })
     case "domains":
+      // pb-dev-session=waiting: two domains whose DNS is not right yet (check-narrow.mjs).
+      if (scenario === "waiting")
+        return {
+          items: [
+            ["waiting.example.test", { dns_health: "missing" }],
+            [
+              "elsewhere.example.test",
+              {
+                dns_health: "wrong_address",
+                dns_failure: { code: "wrong_record", message: "The record points elsewhere." },
+              },
+            ],
+          ].map(([hostname, dns], index) =>
+            named("WorkspaceDomain", {
+              id: `domain_w${index}`,
+              hostname,
+              workspace: "personal",
+              state: "pending_dns",
+              certificate: { state: "pending" },
+              records: [],
+              observed_records: [],
+              used_by: [],
+              ...dns,
+            }),
+          ),
+        }
       return {
         items: empty
           ? []
@@ -1516,6 +1563,12 @@ function answer(path, url, scenario, wrote) {
     )
   }
   if ((m = path.match(/^machines\/([^/]+)\/browser-ticket$/))) return machineTicket(m[1])
+  if (path.match(/^machines\/[^/]+\/config-assignment\/warning$/))
+    return {
+      ...answerFor(path),
+      revision: "warning_1",
+      text: "Anyone who can open this repository can read the synced files, old versions included.",
+    }
   if ((m = path.match(/^machines\/([^/]+)\/config-rule$/)))
     return m[1] === longMachine
       ? {
@@ -2058,9 +2111,10 @@ export const server = createServer((request, response) => {
       if (changed) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: changed }))
     }
     if (path === "stub/last-temporary") return send(200, { data: state.lastTemporary ?? null })
-    const plain = answer(path, url, scenario, wrote)
+    const workspace = request.headers.cookie?.match(/pb-workspace=([^;]+)/)?.[1] ?? "personal"
+    const plain = answer(path, url, scenario, wrote, workspace)
     const data =
-      plain && !wrote && teamRoles.includes(scenario) && !/pb-workspace=personal/.test(request.headers.cookie ?? "")
+      plain && !wrote && teamRoles.includes(scenario) && workspace !== "personal"
         ? asRole(scenario, path, plain)
         : plain
     if (data?.refused)

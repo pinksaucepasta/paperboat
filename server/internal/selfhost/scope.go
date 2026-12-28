@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
@@ -286,8 +287,24 @@ func (s *Service) SetPoolScoped(ctx context.Context, actor, capability string, p
 	}
 	flipped := false
 	err = s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		flipped, err = s.storePool(ctx, tx, actor, capability, p, scope)
-		return err
+		var oldMode string
+		var old []string
+		if err := tx.QueryRow(ctx, `SELECT mode,installation_ids FROM paperboat.selfhost_pool_policies WHERE scope_kind=$1 AND scope_id=$2 AND capability=$3`, scope.Kind, scope.ID, capability).Scan(&oldMode, &old); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if flipped, err = s.storePool(ctx, tx, actor, capability, p, scope); err != nil {
+			return err
+		}
+		was, err := serverNames(ctx, tx, old)
+		if err != nil {
+			return err
+		}
+		is, err := serverNames(ctx, tx, p.InstallationIDs)
+		if err != nil {
+			return err
+		}
+		return recordRouting(ctx, tx, actor, "server.pool_changed", scope,
+			audit.Change{Field: capability + "_mode", Before: oldMode, After: p.Mode}, audit.Change{Field: capability + "_servers", Before: was, After: is})
 	})
 	if err != nil {
 		return p, portTaken(err) // refused at the commit

@@ -209,7 +209,7 @@ func requireAuth(service *auth.Service, next http.Handler) http.Handler {
 			service.SetSessionCookies(w, session)
 		}
 		bindSupportOwner(r.Context(), user.ID)
-		ctx := context.WithValue(r.Context(), authContextKey{}, principal{User: user, Session: session})
+		ctx := context.WithValue(auth.WithRequestSource(r.Context(), ""), authContextKey{}, principal{User: user, Session: session})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -391,5 +391,5 @@ func clientContext(ctx context.Context, client auth.ClientPrincipal) context.Con
 		ctx = auth.WithRecipe(audit.WithRecipe(ctx, client.RecipeID), client.RecipeID, client.MachineID)
 		ctx = workspace.WithPin(ctx, teamOrPersonal(client.RecipeTeamID))
 	}
-	return context.WithValue(ctx, authContextKey{}, principal{User: client.User, Client: &client})
+	return context.WithValue(auth.WithRequestSource(ctx, client.SessionID), authContextKey{}, principal{User: client.User, Client: &client})
 }

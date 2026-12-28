@@ -159,9 +159,7 @@ func TestSSHEventsKeepTheirIDsAndUploadAtMostOncePerInterval(t *testing.T) {
 		t.Fatal(err)
 	}
 	uploader := &Uploader{Queue: q, ServerURL: server.URL, MachineID: "machine_1", Client: server.Client(), Tokens: fixedTokens{}, Proofs: &recordingProofs{}, OperationID: func() (string, error) { return "operation_test", nil }, MinInterval: 300 * time.Millisecond}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	go uploader.Run(ctx)
+	runUploader(t, uploader)
 
 	record := func(e Event) {
 		t.Helper()

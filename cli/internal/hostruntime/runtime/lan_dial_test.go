@@ -10,6 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -19,6 +22,7 @@ import (
 )
 
 type lanAuthorityAnswer struct {
+	id, network  string
 	kind, target string // empty kind: no service in the answer (exit)
 	denied       []string
 	err          error
@@ -34,9 +38,11 @@ func lanTestDialer(answer *lanAuthorityAnswer, dns map[string][]string, dialed *
 		authority := nativePrivateAuthority{ExpiresAt: time.Now().Add(30 * time.Second), Denied: answer.denied}
 		if answer.kind != "" {
 			authority.Service = &struct {
-				Kind   string `json:"kind"`
-				Target string `json:"target"`
-			}{answer.kind, answer.target}
+				ID      string `json:"id"`
+				Kind    string `json:"kind"`
+				Target  string `json:"target"`
+				Network string `json:"network"`
+			}{answer.id, answer.kind, answer.target, answer.network}
 		}
 		return authority, nil
 	}, "machine_a", "boot_a", 7)
@@ -295,6 +301,44 @@ func TestAuthorizeNativePrivateReturnsTheService(t *testing.T) {
 	}
 }
 
+// A rule that denies an IP or a range of a published subnet is about the address dialed now: a followed device that moves
+// onto it is closed, off it open again, and a running flow ends when the rule comes.
+func TestLANDialRefusesDeniedAddressesOfASubnet(t *testing.T) {
+	var dialed []string
+	answer := &lanAuthorityAnswer{kind: "subnet", target: "192.168.1.0/24", denied: []string{"192.168.1.50", "192.168.1.64/28"}}
+	d := lanTestDialer(answer, map[string][]string{"cam.example.test": {"192.168.1.50"}}, &dialed)
+	device := netip.MustParseAddr("192.168.1.20")
+	d.follows = func(ip netip.Addr) bool { return ip == device }
+	d.movedFrom = func(_ context.Context, ip netip.Addr) bool { return ip != device }
+	at := func(ip string) nativeprivate.Binding {
+		device = netip.MustParseAddr(ip)
+		return lanDialBinding(nativeprivate.KindLANService, ip+":22")
+	}
+	for _, step := range []struct {
+		ip   string
+		want bool
+	}{{"192.168.1.20", true}, {"192.168.1.50", false}, {"192.168.1.70", false}, {"192.168.1.51", true}, {"192.168.1.80", true}} {
+		dialed = nil
+		err := admitAndDial(d, at(step.ip))
+		if step.want && (err != nil || len(dialed) != 1 || dialed[0] != step.ip+":22") || !step.want && (!errors.Is(err, server.ErrPrivateTargetDenied) || len(dialed) != 0) {
+			t.Errorf("the device at %s: %v, dialed %v, want open %v", step.ip, err, dialed, step.want)
+		}
+	}
+	running := at("192.168.1.51")
+	if err := d.validate(t.Context(), running); err != nil {
+		t.Fatalf("renewal: %v", err)
+	}
+	answer.denied = []string{"192.168.1.51"}
+	if err := d.validate(t.Context(), running); !errors.Is(err, admission.ErrRevoked) {
+		t.Fatalf("a deny added later kept the flow: %v", err)
+	}
+	// A Device published by name, whose name leads to a denied address of the network.
+	answer.kind, answer.target, answer.denied, dialed = "host", "cam.example.test", []string{"192.168.1.48/28"}, nil
+	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindLANService, "cam.example.test:22")); !errors.Is(err, server.ErrPrivateTargetDenied) || len(dialed) != 0 {
+		t.Fatalf("a name of a denied address: %v, dialed %v", err, dialed)
+	}
+}
+
 // A host an access rule denies stays closed when a name or a wider route leads to it, and a rule added later ends the flow.
 func TestLANDialRefusesDeniedTargets(t *testing.T) {
 	var dialed []string
@@ -324,19 +368,109 @@ func TestLANDialRefusesDeniedTargets(t *testing.T) {
 	if err := d.validate(t.Context(), free); !errors.Is(err, admission.ErrRevoked) {
 		t.Fatalf("a deny added later kept the flow: %v", err)
 	}
-	// A denied name known before stays closed while DNS fails, and does not cost the other hosts.
+	// A denied name known before stays closed while DNS fails. Its last answer opens the other hosts only while it is fresh:
+	// the name may lead to any of them by now.
 	answer.denied = []string{"db.example.test"}
-	d.deniedNames["db.example.test"] = deniedName{addrs: d.deniedNames["db.example.test"].addrs}
 	delete(dns, "db.example.test")
+	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "93.184.216.71:443")); err != nil {
+		t.Fatalf("another host while the last answer is fresh: %v", err)
+	}
+	d.deniedNames["db.example.test"] = deniedName{addrs: d.deniedNames["db.example.test"].addrs}
 	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "93.184.216.50:443")); !errors.Is(err, server.ErrPrivateTargetDenied) {
 		t.Fatalf("denied name while DNS fails: %v", err)
 	}
-	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "93.184.216.71:443")); err != nil {
-		t.Fatalf("another host while DNS fails: %v", err)
+	for range 2 { // a failed lookup makes the old answer no newer
+		if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "93.184.216.72:443")); err == nil {
+			t.Fatal("dialed another host on an answer that is too old")
+		}
 	}
 	// What cannot be looked up now refuses instead of guessing.
 	answer.denied = []string{"unknown.example.test"}
 	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "93.184.216.70:443")); err == nil {
 		t.Fatal("dialed while a denied name could not be resolved")
 	}
+}
+
+// The server away for longer than an admission lasts does not make the machine forget what a running flow is connected to:
+// a deny that comes after it, by name, still ends the flow. When the flow ends, so does the record.
+func TestLANDialRemembersARunningFlowThroughAnOutage(t *testing.T) {
+	var dialed []string
+	answer := &lanAuthorityAnswer{kind: "host", target: "nas.example.test"}
+	d := lanTestDialer(answer, map[string][]string{"nas.example.test": {"192.168.1.50"}, "db.example.test": {"192.168.1.50"}}, &dialed)
+	binding := lanDialBinding(nativeprivate.KindLANService, "nas.example.test:22")
+	key := lanScopeKey{binding.AccessSessionID, binding.ResourceKind, binding.TargetAddress}
+	if err := d.validate(t.Context(), binding); err != nil {
+		t.Fatal(err)
+	}
+	flow, end := context.WithCancel(t.Context())
+	defer end()
+	if _, err := d.Dial(flow, binding); err != nil {
+		t.Fatal(err)
+	}
+	expire := func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		scope := d.scopes[key]
+		scope.until = time.Now().Add(-time.Minute)
+		d.scopes[key] = scope
+	}
+	other := lanDialBinding(nativeprivate.KindLANService, "nas.example.test:80") // its admission sweeps what expired
+	expire()
+	if err := d.validate(t.Context(), other); err != nil {
+		t.Fatal(err)
+	}
+	answer.denied = []string{"db.example.test"}
+	if err := d.validate(t.Context(), binding); !errors.Is(err, admission.ErrRevoked) {
+		t.Fatalf("a deny by name after an outage kept the flow: %v", err)
+	}
+	end()
+	answer.denied = nil
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		expire()
+		if err := d.validate(t.Context(), other); err != nil {
+			t.Fatal(err)
+		}
+		d.mu.Lock()
+		scope, kept := d.scopes[key]
+		d.mu.Unlock()
+		if !kept {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("still kept after the flow ended: %+v", scope)
+		}
+	}
+}
+
+// The machine's log and diagnostics carry a failure's text: neither a dial nor a lookup failure names what was asked
+// for, and the client still learns a refusal from a timeout.
+func TestLANDialFailuresNameNoTarget(t *testing.T) {
+	var dialed []string
+	d := lanTestDialer(&lanAuthorityAnswer{kind: "host", target: "nas.example.test"}, map[string][]string{"nas.example.test": {"192.168.1.20"}}, &dialed)
+	binding := lanDialBinding(nativeprivate.KindLANService, "nas.example.test:445")
+	address := net.TCPAddrFromAddrPort(netip.MustParseAddrPort("192.168.1.20:445"))
+	silent := func(err error) {
+		t.Helper()
+		for _, part := range []string{"nas", "192.168", "445"} {
+			if strings.Contains(err.Error(), part) {
+				t.Errorf("the failure names its target: %v", err)
+			}
+		}
+	}
+	d.dial = func(context.Context, string, string) (net.Conn, error) {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Addr: address, Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+	}
+	err := admitAndDial(d, binding)
+	if !errors.Is(err, syscall.ECONNREFUSED) {
+		t.Errorf("a refusal is lost: %v", err)
+	}
+	silent(err)
+	d.lookup = func(context.Context, string) ([]netip.Addr, error) {
+		return nil, &net.DNSError{Err: "read udp 192.168.1.1:53: i/o timeout", Name: "nas.example.test", IsTimeout: true}
+	}
+	err = admitAndDial(d, binding)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a timeout is lost: %v", err)
+	}
+	silent(err)
 }

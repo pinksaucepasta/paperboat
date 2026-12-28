@@ -437,13 +437,15 @@ func (f originFailure) page() (int, string) {
 	case connectorprotocol.OriginRefused:
 		return http.StatusBadGateway, "Nothing is listening on this app’s port on its machine. Its owner can start the app or fix the route’s port."
 	case connectorprotocol.OriginTimeout:
-		return http.StatusGatewayTimeout, "The app’s machine could not connect to it in time. Its owner can check that the app is healthy."
+		return http.StatusGatewayTimeout, "The app’s machine could not connect to it in time. The app or the device it runs on may be off."
 	case connectorprotocol.OriginTLS:
 		return http.StatusBadGateway, "This app’s TLS certificate wasn’t accepted. Its owner can pin the certificate, add its CA, or use an http:// address for the app."
 	case connectorprotocol.OriginCertificateChanged:
 		return http.StatusBadGateway, "The app presented a different certificate from the one pinned for it, so Paperboat refused the connection. If its owner replaced it, they can re-pin the route."
+	case connectorprotocol.OriginBlocked:
+		return http.StatusBadGateway, "This tunnel points at an address Paperboat never opens. Its owner can point it at the app’s own address."
 	}
-	return http.StatusBadGateway, "The app’s machine cannot reach the app’s address. Its owner can check the route’s origin."
+	return http.StatusBadGateway, "The app’s machine cannot reach the app’s address. The device it runs on may be off."
 }
 
 // errOriginRedirectLoop: the origin sent the visitor back to the URL it asked for (IsSelfRedirect).
@@ -995,7 +997,7 @@ func (p *Policy) cancelWhenAccessRevoked(ctx context.Context, cancel context.Can
 }
 
 func helperAccessPath(path string) bool {
-	return path == "/v1/runtime" || path == "/v1/browser-terminal" || path == "/v1/tunnel-creates" || path == "/v1/file-transfers" || strings.HasPrefix(path, "/v1/file-transfers/") ||
+	return path == "/v1/runtime" || path == "/v1/browser-terminal" || path == "/v1/tunnel-creates" || path == "/v1/config-plans" || path == "/v1/file-transfers" || strings.HasPrefix(path, "/v1/file-transfers/") ||
 		strings.HasPrefix(path, "/v1/inbox-files/")
 }
 
@@ -1011,6 +1013,8 @@ func credentialAllowsHelperPath(class, method, path string) bool {
 		return class == "browser_terminal_operation"
 	case path == "/v1/tunnel-creates":
 		return class == "tunnel_create" && method == http.MethodPost
+	case path == "/v1/config-plans":
+		return class == "config_plan" && method == http.MethodPost
 	case path == "/v1/file-transfers" || strings.HasPrefix(path, "/v1/file-transfers/"):
 		return class == "file_transfer"
 	default:

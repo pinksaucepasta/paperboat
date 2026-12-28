@@ -197,6 +197,23 @@ func (s *Service) ReadRepositoryFile(ctx context.Context, userID, providerAccoun
 	return file, true, err
 }
 
+// ReadRepositoryFileWithToken reads one file with a token already issued for the repository, for a caller that must not get
+// the token itself.
+func (s *Service) ReadRepositoryFileWithToken(ctx context.Context, token, repositoryID, branch, path string) (RepositoryFile, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return RepositoryFile{}, err
+	}
+	repository, err := s.repositoryByID(ctx, token, repositoryID)
+	if errors.Is(err, ErrRepoNotFound) {
+		err = errors.Join(ErrRepositoryUnreachable, err)
+	}
+	if err != nil {
+		return RepositoryFile{}, err
+	}
+	return s.readFile(ctx, repository, token, branch, path)
+}
+
 func (s *Service) readFile(ctx context.Context, repository Repo, token, branch, path string) (RepositoryFile, error) {
 	reader, ok := s.client.(repositoryFileReader)
 	if !ok {

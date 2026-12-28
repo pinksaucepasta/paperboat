@@ -201,6 +201,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb service ports remove](pb_service_ports_remove.md) | Stop a published service opening these ports |
 | [pb service publish](pb_service_publish.md) | Publish a port, a host or a subnet through a machine |
 | [pb service rename](pb_service_rename.md) | Rename a published service |
+| [pb service target](pb_service_target.md) | Change the address of a published host |
 | [pb service unpublish](pb_service_unpublish.md) | Remove a published service |
 | [pb session](pb_session.md) | List, reopen, share and close terminal sessions |
 | [pb session attach](pb_session_attach.md) | Choose and attach to a durable terminal session |

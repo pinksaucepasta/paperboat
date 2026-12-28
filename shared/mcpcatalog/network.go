@@ -167,11 +167,11 @@ func discover(ctx context.Context, c *Caller, in struct {
 		devices := rows(found, "items")
 		if want := strings.ToLower(in.Search); want != "" {
 			devices = slices.DeleteFunc(devices, func(d row) bool {
-				return !strings.Contains(strings.ToLower(fmt.Sprint(d["ip"], " ", d["vendor"], " ", d["names"])), want)
+				return !strings.Contains(strings.ToLower(fmt.Sprint(d["ip"], " ", d["name"], " ", d["vendor"], " ", d["names"])), want)
 			})
 		}
 		for i := range devices {
-			devices[i] = pick(devices[i], "ip", "mac", "vendor", "names", "mdns_services", "published_service_id")
+			devices[i] = pick(devices[i], "ip", "name", "mac", "vendor", "model", "names", "mdns_services", "published_service_id")
 		}
 		return Page{Items: devices}, nil
 	}

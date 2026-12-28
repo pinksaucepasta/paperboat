@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
@@ -134,6 +135,15 @@ func TestATeamsTunnelUsesTheTeamsNodes(t *testing.T) {
 	if want := sorted(append(append(slices.Clone(personal), reds...), blueNode)); len(inNear) != 2 || !slices.Equal(got, want) {
 		t.Fatalf("connected to %v, want the personal two, two of %v, %s and %s", got, redNear, redFar, blueNode)
 	}
+	told, err := f.service.Tunnels(f.ctx, f.proof, runtimewire.TunnelsRequest{OperationID: f.proof.OperationID})
+	if err != nil || len(told) != 3 {
+		t.Fatalf("the machine is told of %d tunnels, %v", len(told), err)
+	}
+	for _, tunnel := range told {
+		if want := f.serving(t, tunnel.TunnelID); len(want) == 0 || !slices.Equal(tunnel.EdgeNodeIDs, want) {
+			t.Errorf("the machine serves %s on %v, want %v", tunnel.TunnelID, tunnel.EdgeNodeIDs, want)
+		}
+	}
 	for tunnel, want := range map[string][]string{mine: personal, redTunnel: reds, blueTunnel: {blueNode}} {
 		if on := f.serving(t, tunnel); !slices.Equal(on, want) {
 			t.Errorf("%s is on %v, want %v", tunnel, on, want)
@@ -182,6 +192,34 @@ func TestOwnNodesOnBothSidesHoldTheMachine(t *testing.T) {
 	}
 }
 
+// carrierNotice listens until the function it returns is called, which waits for the notice that makes edges ask about the machine's
+// carriers again.
+func (f *regionFixture) carrierNotice(t *testing.T) func() {
+	t.Helper()
+	conn, err := f.database.Pool().Acquire(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(f.ctx, `LISTEN machine_events; SELECT 1`); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		defer func() { _ = conn.Hijack().Close(context.Background()) }()
+		ctx, cancel := context.WithTimeout(f.ctx, 10*time.Second)
+		defer cancel()
+		for {
+			notice, err := conn.Conn().WaitForNotification(ctx)
+			if err != nil {
+				t.Fatalf("no notice: %v", err)
+			}
+			if notice.Payload == "carrier:" || notice.Payload == "carrier:"+f.route {
+				return
+			}
+		}
+	}
+}
+
 // Whoever loses the team loses its nodes in the same moment, before the machine or anybody else asks for anything.
 func TestATeamsNodesAreLeftAtOnce(t *testing.T) {
 	for name, change := range map[string]string{
@@ -200,7 +238,9 @@ func TestATeamsNodesAreLeftAtOnce(t *testing.T) {
 			if got := f.placed(t); !slices.Contains(got, node) || !f.allowed(t, node) {
 				t.Fatalf("connected to %v, want %s among them", got, node)
 			}
+			noticed := f.carrierNotice(t)
 			f.exec(t, change, team, f.account)
+			noticed()
 			if f.allowed(t, node) || !f.allowed(t, f.node) {
 				t.Fatalf("the team's node may hold the connection: %v, the personal one: %v", f.allowed(t, node), f.allowed(t, f.node))
 			}
