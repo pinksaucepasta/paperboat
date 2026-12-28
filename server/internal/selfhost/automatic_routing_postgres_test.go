@@ -82,11 +82,11 @@ func TestRelayPoolIsEveryOwnRelay(t *testing.T) {
 		t.Fatalf("only my relays without one: %v", err)
 	}
 	first := relay("r1", f.owner)
-	for _, mode := range []string{"self-hosted-only", "mixed", "self-hosted-only"} {
+	for _, mode := range []string{"self-hosted-only", "managed-only", "mixed", "self-hosted-only"} {
 		if err := set(mode); err != nil {
 			t.Fatal(err)
 		}
-		eligible(map[string]bool{first: true, foreign: false, f.ma1: mode == "mixed"})
+		eligible(map[string]bool{first: mode != "managed-only", foreign: false, f.ma1: mode != "self-hosted-only"})
 	}
 	later := relay("r2", f.owner)
 	eligible(map[string]bool{first: true, later: true, foreign: false, f.ma1: false})

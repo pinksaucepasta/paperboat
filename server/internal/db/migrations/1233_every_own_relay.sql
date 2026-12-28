@@ -1,6 +1,6 @@
 -- +goose Up
--- Every relay an account may use of its own is in its relay pool, also one added later: the policy only says whether Paperboat's are
--- used too. A pool that listed relays left out new ones, and all of them after "only mine" was turned on and off.
+-- Every relay an account may use of its own is in its relay pool, also one added later: the policy only says whether Paperboat's,
+-- the own ones or both are used. A pool that listed relays left out new ones, and all of them after "only mine" was turned on and off.
 SET LOCAL lock_timeout = '5s';
 
 -- +goose StatementBegin
@@ -19,8 +19,8 @@ BEGIN
  LEFT JOIN paperboat.operator_regions r ON r.id=m.region_id
  LEFT JOIN paperboat.selfhost_pool_policies p ON p.scope_kind='account' AND p.scope_id=wanted_account AND p.capability='relay'
  WHERE n.id=wanted_node AND (
- ((i.id IS NULL OR(i.scope_kind='global' AND i.state='active' AND i.claim_complete AND octet_length(n.tls_spki_sha256)=32)) AND(m.node_id IS NULL OR(m.retired_at IS NULL AND r.enabled)) AND coalesce(p.mode,'mixed')='mixed' AND(n.allowed_account_ids IS NULL OR wanted_account=ANY(n.allowed_account_ids))) OR
- (i.scope_kind<>'global' AND i.state='active' AND i.claim_complete AND octet_length(n.tls_spki_sha256)=32 AND i.capability='relay' AND paperboat.selfhost_node_usable_v1(i.id,'account',wanted_account)))) ELSE false END);
+ ((i.id IS NULL OR(i.scope_kind='global' AND i.state='active' AND i.claim_complete AND octet_length(n.tls_spki_sha256)=32)) AND(m.node_id IS NULL OR(m.retired_at IS NULL AND r.enabled)) AND coalesce(p.mode,'mixed')<>'self-hosted-only' AND(n.allowed_account_ids IS NULL OR wanted_account=ANY(n.allowed_account_ids))) OR
+ (i.scope_kind<>'global' AND i.state='active' AND i.claim_complete AND octet_length(n.tls_spki_sha256)=32 AND i.capability='relay' AND coalesce(p.mode,'mixed')<>'managed-only' AND paperboat.selfhost_node_usable_v1(i.id,'account',wanted_account)))) ELSE false END);
 END
 $function$;
 -- +goose StatementEnd

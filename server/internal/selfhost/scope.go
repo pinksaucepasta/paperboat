@@ -268,7 +268,7 @@ func (s *Service) SetPoolScoped(ctx context.Context, actor, capability string, p
 	if scope.Kind != "account" && (scope.Kind != "team" || capability != "tunnel") {
 		return p, fmt.Errorf("%w: relay pools belong to Personal; browser edge pools belong to Personal or a Team", ErrInvalid)
 	}
-	validMode := capability == "relay" && (p.Mode == "mixed" || p.Mode == "self-hosted-only") || capability == "tunnel" && (p.Mode == "managed-only" || p.Mode == "self-hosted-only")
+	validMode := p.Mode == "managed-only" || p.Mode == "self-hosted-only" || capability == "relay" && p.Mode == "mixed"
 	// A relay pool is not told its relays: it is every one the account may use, also one added later.
 	named := capability == "tunnel" && p.Mode == "self-hosted-only"
 	if !validMode || len(p.InstallationIDs) > 32 || named != (len(p.InstallationIDs) > 0) {
