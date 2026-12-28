@@ -106,7 +106,7 @@ func TestPostgresAutomaticEventsListAndExport(t *testing.T) {
 	}
 	exec(`INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, owner)
 	exec(`INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Automatic team')`, team, owner)
-	exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'owner',true)`, team, owner)
+	exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, owner)
 	auto := audit.TypesIn(audit.Automatic)
 	if len(auto) == 0 {
 		t.Fatal("audit.TypesIn(audit.Automatic) is empty")
