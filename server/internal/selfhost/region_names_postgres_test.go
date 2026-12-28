@@ -83,7 +83,10 @@ VALUES($1,$2,1,'test',now(),1,$3::jsonb,$4::jsonb,'verified',now(),now()) ON CON
 			f.exec(`DELETE FROM paperboat.selfhost_installations WHERE node_id LIKE 'rn_managed_%'||$1`, f.stamp)
 			f.exec(`DELETE FROM paperboat.operator_regions WHERE id=$1`, region)
 		}},
-		{"own", ownHost, "account", owner, own, func(ids ...string) { policy("self-hosted-only", ids...) }, func() { policy("managed-only") }},
+		{"own", ownHost, "account", owner, own, func(ids ...string) { policy("self-hosted-only", ids...) }, func() {
+			policy("managed-only")
+			f.exec(`UPDATE paperboat.selfhost_installations SET state='removed' WHERE node_id LIKE 'rn_own_%'||$1`, f.stamp)
+		}},
 	} {
 		first, second := "rn_"+c.name+"_1_"+f.stamp, "rn_"+c.name+"_2_"+f.stamp
 		sync(c.name+": a region without an edge", c.host, nil)

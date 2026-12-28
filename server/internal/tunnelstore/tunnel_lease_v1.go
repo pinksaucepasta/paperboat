@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"path"
 	"strconv"
@@ -28,6 +29,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
 var (
@@ -59,6 +61,7 @@ type CreateTunnelLeaseV1Input struct {
 	OwnerSessionKind string
 	TargetScheme     string
 	TargetAddress    string
+	ServiceID        string // the published service it opens, whose address replaces TargetAddress
 	HostHeader       sql.NullString
 	AccessMode       string
 	Endpoint         string
@@ -339,6 +342,11 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1885686843)`); err != nil {
 			return err
 		}
+		if input.ServiceID != "" {
+			if input.TargetAddress, err = leaseServiceAddressTx(ctx, tx, input, ws.TeamID); err != nil {
+				return err
+			}
+		}
 		if err := createLeasedTunnelTx(ctx, tx, input, ws.TeamID, now); err != nil {
 			return err
 		}
@@ -419,7 +427,7 @@ func createLeasedTunnelTx(ctx context.Context, tx *db.Tx, input CreateTunnelLeas
 		ID: tunnelv1.DefaultRouteID(input.LeaseID), TunnelID: input.LeaseID, Name: "default", Protocol: "http", MatchType: "managed", MatchHostname: nullableText(hostname),
 		Priority: 100, OriginScheme: input.TargetScheme, OriginAddress: input.TargetAddress, PreserveHost: !input.HostHeader.Valid, HostOverride: input.HostHeader,
 		TlsVerification: "not_applicable", ConnectTimeoutMs: 10000, IdleTimeoutMs: 90000, DesiredState: "active",
-		CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: now,
+		CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: now, ServiceID: nullableText(input.ServiceID),
 	}
 	switch input.TargetScheme {
 	case "https":
@@ -577,6 +585,10 @@ func (s *Store) StopTunnelLeaseV1(ctx context.Context, input StopTunnelLeaseV1In
 		if !current.LeaseDeadline.After(now) {
 			reason = "expired"
 		}
+		hostname, err := TunnelAddressTx(ctx, tx, input.TunnelID)
+		if err != nil {
+			return err
+		}
 		stopped, ended, err := endLeaseTx(ctx, tx, input.TunnelID, reason, now)
 		if err != nil {
 			return err
@@ -588,11 +600,15 @@ func (s *Store) StopTunnelLeaseV1(ctx context.Context, input StopTunnelLeaseV1In
 		if key == "" {
 			key = "tunnel.stop:" + input.TunnelID
 		}
+		meta := map[string]any{"endpoint_released": true}
+		if hostname != "" {
+			meta["hostname"] = hostname
+		}
 		if err := insertTunnelLeaseAudit(ctx, q, tunnelLeaseAuditInput{
 			ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
 			EventType: "tunnel.stopped", ChangeType: "stop", Outcome: "changed", ResourceID: input.TunnelID,
 			IdempotencyKey: key, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
-			SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"endpoint_released": true}, CreatedAt: now,
+			SourceMachineID: input.SourceMachineID, Metadata: meta, CreatedAt: now,
 		}); err != nil {
 			return err
 		}
@@ -663,6 +679,10 @@ func endReconciledLeasesTx(ctx context.Context, tx *db.Tx, input ReconcileTunnel
 	event, code := "tunnel."+reason, "tunnel_"+reason
 	records := make([]TunnelLeaseRecord, 0, len(ids))
 	for _, id := range ids {
+		hostname, err := TunnelAddressTx(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
 		lease, ended, err := endLeaseTx(ctx, tx, id, reason, now)
 		if err != nil {
 			return nil, err
@@ -672,6 +692,9 @@ func endReconciledLeasesTx(ctx context.Context, tx *db.Tx, input ReconcileTunnel
 		}
 		records = append(records, tunnelLeaseRecordFromRow(lease))
 		metadata := map[string]any{"endpoint_released": true}
+		if hostname != "" {
+			metadata["hostname"] = hostname
+		}
 		if reason == "owner_lost" {
 			metadata["owner_grace_seconds"] = int(input.OwnerGrace / time.Second)
 		}
@@ -885,7 +908,12 @@ func validLeaseHostPort(raw string, allowPrivate bool) bool {
 	if ip == nil || ip.IsUnspecified() {
 		return false
 	}
-	return ip.IsLoopback() || allowPrivate && ip.IsPrivate()
+	return ip.IsLoopback() || allowPrivate && ip.IsPrivate() && !blockedTarget(host)
+}
+
+func blockedTarget(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	return err != nil || lanaddr.TunnelBlocked(ip)
 }
 
 func validLeaseUnixPath(raw string) bool {

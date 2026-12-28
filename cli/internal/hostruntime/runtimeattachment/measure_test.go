@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/netlatency"
 )
 
-// The daemon's one time of a machine that is a relay and an edge counts for both, and its other relays are reported with it. When no
+// The daemon's one time of a machine that is a relay and an edge counts for both. When no
 // daemon answers, the service measures itself.
 func TestTheDaemonMeasuresTheEdges(t *testing.T) {
 	service := newRuntimeAttachmentTestService(t, nil)
@@ -31,11 +31,11 @@ func TestTheDaemonMeasuresTheEdges(t *testing.T) {
 	if len(asked) != 2 || asked[0] != (netlatency.Target{NodeID: "relay-both", Address: "192.0.2.1:443"}) || asked[1].NodeID != "edge-alone" {
 		t.Fatalf("asked for %+v", asked)
 	}
-	if len(service.latency) != 2 || service.latency[0].NodeID != "edge-both" || len(service.relayLatency) != 2 || service.relayLatency[0].NodeID != "relay-both" || service.relayLatency[1].NodeID != "relay-far" {
-		t.Fatalf("report: edges %+v, relays %+v", service.latency, service.relayLatency)
+	if len(service.latency) != 2 || service.latency[0].NodeID != "edge-both" {
+		t.Fatalf("report: edges %+v", service.latency)
 	}
 	failure = errors.New("no daemon")
-	if measured, err = service.measure(t.Context(), candidates); err != nil || len(measured) != 2 || len(service.relayLatency) != 1 || service.relayLatency[0].NodeID != "relay-both" {
-		t.Fatalf("without a daemon: %+v, relays %+v, %v", measured, service.relayLatency, err)
+	if measured, err = service.measure(t.Context(), candidates); err != nil || len(measured) != 2 {
+		t.Fatalf("without a daemon: %+v, %v", measured, err)
 	}
 }

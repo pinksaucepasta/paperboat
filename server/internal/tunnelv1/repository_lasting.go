@@ -139,6 +139,9 @@ func makeLastingTx(ctx context.Context, tx *db.Tx, input LastingRecord, now time
 	if err := current.canLast(input.Account); err != nil {
 		return MutationRecord{}, err
 	}
+	if err := servicesStandTx(ctx, tx, input.TunnelID, ""); err != nil {
+		return MutationRecord{}, err
+	}
 	// Nothing else about the tunnel changes: its route and edges go on serving, and open streams stay.
 	if _, err := tx.Exec(ctx, `DELETE FROM tunnel_leases WHERE tunnel_id=$1`, input.TunnelID); err != nil {
 		return MutationRecord{}, translate(err)

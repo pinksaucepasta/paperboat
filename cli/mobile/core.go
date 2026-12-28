@@ -33,6 +33,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/controlbackoff"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatedomain"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/capver"
@@ -91,9 +92,10 @@ type Core struct {
 	downloading int64
 	vpn         *vpnStack
 	inventory   inventory
-	names       *sshnames.Checker // which machines have a name under the other domains, on this network (domains.go)
-	ca          *splitdns.CA      // this device's root, once it was needed (localCA)
-	dns         []string          // the underlying network's DNS servers, for forwarding
+	names       *sshnames.Checker               // which machines have a name under the other domains, on this network (domains.go)
+	proofs      map[string]*privatedomain.Proof // server and domain: what public DNS says of the other domains (domains.go)
+	ca          *splitdns.CA                    // this device's root, once it was needed (localCA)
+	dns         []string                        // the underlying network's DNS servers, for forwarding
 	// privateDNS is the hostname Android's Private DNS is set to on the underlying network (strict mode), or "": Android
 	// then sends every query to it over TLS and none to the VPN, so machine names cannot resolve (AOSP
 	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so, on or off.
@@ -167,6 +169,7 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: rootsWith(androidUserCAs())}
 	c := &Core{
 		names:   new(sshnames.Checker),
+		proofs:  map[string]*privatedomain.Proof{},
 		dataDir: dataDir, slot: slot, issuer: issuer, buildIssuer: build, customServer: issuer != build, deviceName: strings.TrimSpace(deviceName),
 		platform: platform, store: slotStore(dataDir, platform, slot),
 		tls:        tlsConfig,

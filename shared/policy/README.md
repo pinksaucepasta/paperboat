@@ -33,6 +33,7 @@ to the file. Design: PLAN.md F18.
     {"src": ["user:bo@example.test"], "dst": ["tunnel:p1"], "allow": ["inspect"]},
     {"src": ["group:oncall"], "dst": ["env:team"], "allow": ["env_read"]},
     {"src": ["group:oncall"], "dst": ["service:db1/nas"], "allow": ["private_access"]},
+    {"src": ["group:oncall"], "dst": ["service:web1/lan/10.1.0.50"], "allow": ["private_access"], "ports": [22]},
     {"src": ["role:member"], "dst": ["tag:ci"], "deny": ["publish_service"]},
     {"src": ["group:oncall"], "dst": ["machine:runner"], "allow": ["exit_node"]},
   ],
@@ -86,7 +87,7 @@ its creator may do at that moment. No reach: it reaches nothing.
 | `tags` | `tag:<name>` → list of `machine:<alias>`. A machine may carry many tags. In a personal workspace an app (the phone app) is tagged like a machine, by its name, or by its ID when a machine or another app has that name. An app hosts nothing: a rule on the tag gives nothing on it, and no rule may name it. |
 | `rules[]` | `src`, `dst`, exactly one of `allow` / `deny`, optional `ports`, optional `note`. |
 | `config_sync[]` | `dst` (`machine:*` or tags), `repository` (Git URL or absolute path), optional `branch` (default `main`), optional `allow_other_repository` (default true; teams only: false refuses a machine owner's own choice), optional `note`. Picks the config sync repository for those machines; the first matching rule wins, team policies before the personal one. A machine's own choice (`pb config sync apply --repository`, its configuration file, a recipe) comes first, and the owner still applies it (`pb config sync apply`), which connects the repository for the owner if needed. A repository the team connected on Config sync is read through the team's GitHub connection: members need no GitHub, and it is read only. |
-| `tests[]` | `src` (one `user:<email>`), `dst` (one machine, tunnel, `service:<machine>/<name>` or `env:team`), `allow` and/or `deny` lists of actions; `private_access:<port>` checks one port. A failing test stops the save. |
+| `tests[]` | `src` (one `user:<email>`), `dst` (one machine, tunnel, `service:<machine>/<name>`, `service:<machine>/<network>/<IP or range>` or `env:team`), `allow` and/or `deny` lists of actions; `private_access:<port>` checks one port. A failing test stops the save. |
 
 Names after `group:` and `tag:` use lowercase letters, digits, `.`, `_` and `-` (up to 63).
 
@@ -102,6 +103,15 @@ shared into a team have the same alias), `machine:*` (every machine of the works
 rule on a port service means that port of the machine. A `private_access` rule on a machine does
 not reach the LAN hosts and ranges it publishes: only `service:` rules do. One rule's targets are
 all machines/tags, all tunnels, all services, or `env:team`.
+
+**Addresses of a Network:** publish a Device on its own to give access to it: its rule follows it when its IP changes. A
+rule can also name one IP or a range inside a published Network: `service:<machine>/<network>/<ip>` and
+`service:<machine>/<network>/<cidr>`, as in `service:web1/lan/10.1.0.50` and `service:web1/lan/10.1.0.0/28`, with `ports`
+as for every service. It is about that address, whichever device has it now. An allow opens those addresses and nothing else
+of the Network: its people see the Network with only the devices they reach. A deny closes them for everybody it names, also
+through a Device published at that address, a name that resolves to it and another Network that holds it. The address must
+lie in the Network's range and be written the usual short way (`10.1.0.50`, not `10.1.0.50/32`; `10.1.0.0/28`, not
+`10.1.0.5/28`). A question about a whole Network or a range (`tests`, explain) is allowed when any address in it is.
 
 **Actions:**
 
@@ -141,6 +151,7 @@ are sorted by path, so the same file always gives the same list.
 | `invalid_name` | a group or tag name is not `group:<name>` / `tag:<name>` |
 | `invalid_subject` | not a valid `src` entry (or a group entry that is not `user:`) |
 | `invalid_target` | not a valid `dst` entry |
+| `invalid_address` | the IP or range after a Network's name is not one, is outside the Network's range or is not written the usual way, or the service is not a Network |
 | `invalid_port` | a port outside 1-65535 or a bad range |
 | `unknown_user` | the email is not a member of this workspace |
 | `unknown_group` | the group is not defined in `groups` |

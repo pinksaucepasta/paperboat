@@ -113,6 +113,8 @@ func searchSources(opts Options) []searchSource {
 				item.Detail, item.Address = v.Target, v.Address
 			case v.Kind == wire.KindSubnet:
 				item.Detail = "Subnet " + v.Target
+			case v.Kind == wire.KindHostPort:
+				item.Detail, item.Address = "Port "+strconv.Itoa(v.Port)+" of "+v.Target, v.FQDN
 			case v.Scope != wire.ScopeAllMachines && opts.Config.LocalAccessBaseDomain != "": // a name of every machine has an address per machine
 				item.Address = v.FQDN
 			}

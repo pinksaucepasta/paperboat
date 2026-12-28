@@ -301,7 +301,17 @@ func TestOwnServersAndOverridesKeepTunnelsRunningPostgres(t *testing.T) {
 	t.Run("own servers", func(t *testing.T) {
 		w := newProWorkspace(t, 4, 2)
 		w.freeRuns(2)
-		w.exec(`INSERT INTO paperboat.selfhost_pool_policies(capability,mode,scope_kind,scope_id,installation_ids) VALUES('tunnel','self-hosted-only','account',$1,'{}')`, w.user)
+		node := "fit_sh_" + w.x
+		w.exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,public_ingress_ipv4,public_ingress_verified_at)
+ VALUES($1,'default','1.0','epoch','ready',true,now()+interval '10 minutes','home',$1,ARRAY['edge'],ARRAY['http2'],0,now(),now()+interval '1 hour','192.0.2.1',now())`, node)
+		w.exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
+ VALUES($1,$1,decode(repeat(md5($1),2),'hex'),decode(repeat(md5($1||'h'),2),'hex'),'\x00',$1,'tunnel','account',$2,$1,true)`, node, w.user)
+		t.Cleanup(func() {
+			_, _ = w.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_installations WHERE id=$1`, node)
+			_, _ = w.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, node)
+		})
+		testutil.OwnRegionDomain(t, w.store.SQL(), w.user, "", "home")
+		w.exec(`INSERT INTO paperboat.selfhost_pool_policies(capability,mode,scope_kind,scope_id,installation_ids) VALUES('tunnel','self-hosted-only','account',$1,ARRAY[$2])`, w.user, node)
 		w.endPro()
 		w.fit()
 		w.want("own servers", joined(w.web, w.tcp), 0, 0)

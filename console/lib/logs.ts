@@ -167,20 +167,114 @@ function settingValue(value: unknown) {
   return typeof value === "object" ? JSON.stringify(value) : String(value)
 }
 
-/** What an event changed: "Role", "member to admin". */
-export const changeLines = (event: ActivityEvent) =>
-  (event.changes ?? []).map((change): [string, string] => {
+/** What an event changed: "Role", "member to admin". Repeated fields are numbered ("Rule 1", "Rule 2"). */
+export const changeLines = (event: ActivityEvent) => {
+  const changes = event.changes ?? []
+  const totals = new Map<string, number>()
+  for (const change of changes) totals.set(change.field, (totals.get(change.field) ?? 0) + 1)
+  const seen = new Map<string, number>()
+  return changes.map((change): [string, string] => {
     const field = change.field.replaceAll("_", " ")
-    return [
-      field.charAt(0).toUpperCase() + field.slice(1),
-      `${settingValue(change.before)} to ${settingValue(change.after)}`,
-    ]
+    const label = field.charAt(0).toUpperCase() + field.slice(1)
+    const value = `${settingValue(change.before)} to ${settingValue(change.after)}`
+    if ((totals.get(change.field) ?? 0) === 1) return [label, value]
+    const n = (seen.get(change.field) ?? 0) + 1
+    seen.set(change.field, n)
+    return [`${label} ${n}`, value]
   })
+}
 
 /** The event's own words, starting with a capital. */
 export const eventPhrase = (event: ActivityEvent) => {
   const phrase = mcpPhrase(event) ?? event.phrase
   return phrase.charAt(0).toUpperCase() + phrase.slice(1)
+}
+
+/*
+ * An event as one sentence. The server's phrase is its middle ("<actor> <phrase> <target>"); here it is ended with
+ * what it happened to, also when that has no name (any more).
+ */
+
+/** A phrase that is no sentence without an object: "changed join-code access to", not "signed in". */
+const waits = (phrase: string) =>
+  /\b(to|on|of|for|from|in|with|into|by|installing|removing|update|disconnected|revoked)$|:$/i.test(phrase) &&
+  !/\bsign(ed)? (in|out)$/i.test(phrase)
+
+const machineKinds = [
+  "machine",
+  "user_machine",
+  "environment",
+  "machine_access",
+  "machine_ssh_target",
+  "machine_ssh_host_key_set",
+  "config_environment",
+]
+const teamKinds = ["team", "billing_workspace"]
+
+/** What stands for a target that has no name. */
+const unnamed: Record<string, string> = {
+  terminal_session: "a terminal",
+  tunnel: "a tunnel",
+  recording: "a recording",
+  recipe: "a recipe",
+  team: "the team",
+  billing_workspace: "the workspace",
+  user: "a deleted user",
+  account: "a deleted account",
+  domain_binding: "a domain",
+  workspace_domain: "a domain",
+  config_repository: "a repository",
+  selfhost_installation: "a node",
+  personal_recording: "your account",
+  personal_inbox: "your account",
+  personal_bucket: "your account",
+}
+
+/** An event's words and what they are about: `lead` joins the two ("in Acme"), `named` says it is the target's name. */
+export function eventParts(event: ActivityEvent) {
+  const agent = mcpPhrase(event) !== undefined // an agent's phrase is whole already
+  const words = eventPhrase(event)
+  const open = !agent && waits(words)
+  const { target, actor, machine, action } = event
+  const kind = target?.kind ?? ""
+  const name = targetLabel(target)
+  // What someone did to their own account needs no name: it is theirs, unless the sentence waits for it.
+  if (name && (open || target.id !== actor.id)) {
+    const lead = open
+      ? ""
+      : teamKinds.includes(kind) && !/\bteam$/.test(words)
+        ? "in"
+        : machineKinds.includes(kind) && !/\bmachine$/.test(words)
+          ? "on"
+          : ""
+    return { phrase: words, object: { lead, name, named: true } }
+  }
+  // "Added the domain" with no name left is "Added a domain".
+  if (!open || words.endsWith(":"))
+    return {
+      phrase: words
+        .replace(/:$/, "")
+        .replace(/\bthe (?=(domain|tunnel|machine|recipe|node|self-hosted server|config repository)$)/, "a "),
+    }
+  const recorded = action.startsWith("recording.") && /\b(from|on)$/.test(words)
+  const stand =
+    (machine && (machineKinds.includes(kind) || recorded) && machine.name) ||
+    (recorded || machineKinds.includes(kind) ? "a machine" : (unnamed[kind] ?? "something"))
+  return { phrase: words, object: { lead: "", name: stand, named: false } }
+}
+
+/** "Changed join-code access to build on homelab". */
+export function eventSentence(event: ActivityEvent) {
+  const { phrase, object } = eventParts(event)
+  const machine = event.machine?.name
+  const on = object && machine && machine !== object.name && !machineKinds.includes(event.target?.kind ?? "")
+  return [phrase, object?.lead, object?.name, on && `on ${machine}`].filter(Boolean).join(" ")
+}
+
+/** A connection as a title: "SSH to homelab", "Private TCP to 5432 on homelab". */
+export function flowTitle({ protocol, destination: { machine_name, target } }: Flow) {
+  const machine = machine_name || "a removed machine"
+  return `${protocolText(protocol)} to ${target ? `${target} on ${machine}` : machine}`
 }
 
 /** How a target reads: the person's name when known, with their email in parentheses in details. */
@@ -241,6 +335,10 @@ const reasons: Record<string, string> = {
   unavailable: "Machine unavailable",
   login_not_allowed: "Login not allowed",
   revoked: "Access revoked",
+  port_not_allowed: "Port not allowed by the access policy",
+  private_access_off: "Private access is off for the team",
+  outside_token_scope: "Outside the API token's scope",
+  outside_recipe_reach: "Outside the recipe's reach",
   toolset_not_granted: "Not in its permissions",
   toolset_not_hosted: "Only with pb on your computer",
   too_many_calls: "Too many calls at once",

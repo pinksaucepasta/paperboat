@@ -30,10 +30,10 @@ export function portRows(routes: TunnelRoute[]): PortRow[] {
     .map((route) => ({ route, udp: ports.find((udp) => twin(route, udp)) }))
 }
 
-/** Where a port is reached, an IPv6 address in brackets; nothing for a private one, or while its region has no checked address. */
+/** Where a port is reached; nothing for a private one. */
 export function portAddress(route: TunnelRoute) {
   const [host, port] = [route.host_match.hostname, publicPort(route)]
-  return host && port ? `${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}` : ""
+  return host && port ? `${host}:${port}` : ""
 }
 
 /** What a port leads to on the machine. */

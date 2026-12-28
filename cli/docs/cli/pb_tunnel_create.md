@@ -47,6 +47,7 @@ pb tunnel create [name] [port|url] [flags]
   pb tunnel create shop 3000 --subdomain my-shop
   pb tunnel create minecraft --tcp 25565 --udp 25565
   pb tunnel create db --tcp 5432 --private
+  pb tunnel create nas --service nas:8443
 ```
 
 ### Options
@@ -64,6 +65,8 @@ pb tunnel create [name] [port|url] [flags]
       --udp int              local UDP port to serve, such as a game server's; with --tcp, both at one address and port
       --region string        one of the two own regions picked by hand (id or exact name) for a public TCP or UDP tunnel (default: the first one)
       --from string          origin URL: http, https, h2c, tcp, udp or unix (instead of --port)
+      --tls-pin string       with --service over https: trust exactly this certificate of the device (sha256:<hex>), instead of being asked
+      --service string       an app or device this machine publishes, instead of a local port: name, name:port, or tcp://name:port; private unless you say otherwise
       --subdomain string     web apps: the name the address starts with, instead of a random one
       --yes                  do not ask for confirmation
       --wait                 wait for the operation to reach a terminal state

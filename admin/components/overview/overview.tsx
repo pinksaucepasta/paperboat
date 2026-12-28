@@ -5,7 +5,7 @@ import { ErrorBlock } from "@/components/error-block"
 import { RecordLink, regionHref } from "@/components/links"
 import { Panel } from "@/components/page"
 import { HoverTip } from "@/components/hover-tip"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { count, formatBytes, formatCount } from "@/lib/format"
@@ -62,17 +62,19 @@ function PartRow({ part: p, alwaysState }: { part: Part; alwaysState?: boolean }
   return (
     <li className={row}>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="flex min-w-0 items-center gap-2">
+        <WithDot
+          capitals
+          dot={
+            <HoverTip
+              label={p.state}
+              content={<StatusDot online={p.tone === "ok"} warn={p.tone === "today"} bad={p.tone === "now"} />}
+            />
+          }
+        >
           <Link href={p.href} className={wholeLine} title={p.name}>
             {p.name}
           </Link>
-          <HoverTip
-            label={p.state}
-            content={
-              <StatusDot online={p.tone === "ok"} warn={p.tone === "today"} bad={p.tone === "now"} letters="mixed" />
-            }
-          />
-        </span>
+        </WithDot>
         {p.note && (
           <span className="truncate text-xs text-muted-foreground" title={p.note}>
             {p.note}

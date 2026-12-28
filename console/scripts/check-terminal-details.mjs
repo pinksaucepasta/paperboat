@@ -45,7 +45,7 @@ for (const [name, options] of [
   const context = await browser.newContext(options)
   context.setDefaultTimeout(15_000)
   await context.addCookies(
-    Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([key, value]) => ({
+    Object.entries({ "pb-dev-session": "rows", "pb-workspace": "acme" }).map(([key, value]) => ({
       name: key,
       value,
       url: origin,
@@ -137,9 +137,10 @@ for (const [name, options] of [
   await row("deploy logs").locator('[aria-label="Idle"]').filter({ visible: true }).first().waitFor()
   if (name === "desktop") {
     check(
-      "desktop: title and folder come from the machine",
+      "desktop: title and folder come from the machine, with own name muted beside the title",
       /vim main\.go/.test(await row("api server").innerText()) &&
-        /\/home\/ana\/src\/api/.test(await row("api server").innerText()),
+        /\/home\/ana\/src\/api/.test(await row("api server").innerText()) &&
+        (await row("api server").locator("a span").nth(1).innerText()) === "api server",
     )
     await row("pairing with Ben").locator('[aria-label="Running"]').filter({ visible: true }).first().waitFor() // m2 answers nothing about it
   }
@@ -148,6 +149,12 @@ for (const [name, options] of [
   if (out) await page.screenshot({ path: `${out}/${name}-after.png` })
   const heard = secrets.filter((secret) => traffic.some((one) => one.includes(secret)))
   check(`${name}: the server neither got nor sent any of it`, heard.length === 0, heard.join(", "))
+  if (name === "desktop") {
+    await context.addCookies([{ name: "pb-workspace", value: "personal", url: origin }])
+    await page.goto(`${origin}/terminals`)
+    await row("api server").waitFor()
+    check("desktop: another account's terminal is hidden on Personal", (await row("pairing with Ben").count()) === 0)
+  }
 
   // A teammate's send: the server has the number of files and their size, the receiving machine names them.
   traffic.length = 0

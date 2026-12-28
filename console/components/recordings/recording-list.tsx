@@ -1,6 +1,6 @@
 "use client"
 
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import {
   PencilSimpleIcon,
@@ -258,24 +258,31 @@ function RecordingTitle({ recording, keys }: NamedRecording) {
   return (
     <div className="flex min-w-0 items-center gap-3" data-recording-kind={recording.kind}>
       <KindIcon className="size-4 shrink-0 text-muted-foreground" />
-      <span
-        className={cn(
-          "min-w-0 truncate font-medium",
-          code && "font-mono text-code",
-          deleted && "text-muted-foreground",
-        )}
-        title={ran ?? title}
-        data-recording-title={names ? "open" : "sealed"}
+      <WithDot
+        capitals
+        dot={
+          recording.state === "recording" && <HoverTip label="Recording" content={<StatusDot online={false} bad />} />
+        }
+        className={cn(code && "font-mono text-code")}
       >
-        {deleted ? (
-          title
-        ) : (
-          <Link href={`/recordings/${encodeURIComponent(recording.id)}`} className="after:absolute after:inset-0">
-            {title}
-          </Link>
-        )}
-      </span>
-      {recording.state === "recording" && <HoverTip label="Recording" content={<StatusDot online={false} bad />} />}
+        <span
+          className={cn(
+            "min-w-0 truncate font-medium",
+            code && "font-mono text-code",
+            deleted && "text-muted-foreground",
+          )}
+          title={ran ?? title}
+          data-recording-title={names ? "open" : "sealed"}
+        >
+          {deleted ? (
+            title
+          ) : (
+            <Link href={`/recordings/${encodeURIComponent(recording.id)}`} className="after:absolute after:inset-0">
+              {title}
+            </Link>
+          )}
+        </span>
+      </WithDot>
       {recording.share && (
         <span className="flex shrink-0 text-muted-foreground" data-recording-shared={recording.share.audience}>
           <HoverTip

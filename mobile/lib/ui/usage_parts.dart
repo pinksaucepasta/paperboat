@@ -588,7 +588,7 @@ class _TableState extends State<_Table> {
     final machine = perMachine
         ? AppScope.read(context).machines.byId(row.id)
         : null;
-    final name = row.name.isEmpty ? 'Not on a machine' : row.name;
+    final name = row.name.isEmpty ? 'Removed machine' : row.name;
     final paths = _paths(row.paths, cs);
     return TapRow(
       onTap: perMachine && row.id.isNotEmpty

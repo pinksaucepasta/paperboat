@@ -303,15 +303,19 @@ export const actionLabels: Record<string, string> = {
   replay: "Replay requests",
   env_read: "Read team ENV",
   env_write: "Change team ENV",
-  record: "Terminal sessions recorded",
-  recording_view: "Replay recordings",
+  record: "Record sessions",
+  recording_view: "Watch recordings",
+  publish_service: "Publish a service",
+  exit_node: "Use as exit node",
 }
 
 export const reasonLabels: Record<string, string> = {
   owner: "The machine’s owner always has access",
+  manager: "Managers can publish services unless denied",
   rule: "Allowed by a rule",
   denied_by_rule: "Denied by a rule",
   no_rule: "No rule allows it",
+  unknown_subject: "Not a member of this workspace",
   port_not_allowed: "The rule does not cover this port",
   private_access_off: "Private access is off for this team",
   outside_token_scope: "Outside the API token’s scope",
@@ -320,6 +324,7 @@ export const reasonLabels: Record<string, string> = {
 
 export const guardrailLabels: Record<string, string> = {
   team_suspended: "The team is suspended",
+  team_sso_required: "Must sign in with team SSO first",
   membership_inactive: "The member is not active in this workspace",
   machine_not_in_workspace: "The machine is not in this workspace",
   team_not_entitled: "The team’s plan does not include this",

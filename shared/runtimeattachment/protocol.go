@@ -59,13 +59,15 @@ const HostTunnelOriginHealthPath = HostTunnelsPath + "/origin-health"
 const MaximumOriginHealthRoutes = 256
 
 // OriginHealthRoute is one route's origin state. State is "reachable" or "unreachable"; Code names
-// why an unreachable origin is down: refused, timeout, unreachable, tls, redirect_loop or certificate_changed;
+// why an unreachable origin is down: refused, timeout, unreachable, tls, redirect_loop, certificate_changed or blocked;
 // a reachable one has none, or udp_over_tcp.
 type OriginHealthRoute struct {
 	TunnelID string `json:"tunnel_id"`
 	RouteID  string `json:"route_id"`
 	State    string `json:"state"`
 	Code     string `json:"code,omitempty"`
+	// CertificatePin ("sha256:<hex>") is the certificate behind code tls, when the app showed one nobody vouches for.
+	CertificatePin string `json:"certificate_pin,omitempty"`
 }
 
 type OriginHealthRequest struct {
@@ -88,6 +90,8 @@ type EngineTunnel struct {
 	// Snapshot is the tunnel's active config snapshot (paperboat.tunnel/v1), as a
 	// connector would receive it.
 	Snapshot json.RawMessage `json:"snapshot"`
+	// ClosedRoutes are routes of the snapshot the machine must not serve now: their published service is gone, or closed to the owner.
+	ClosedRoutes []string `json:"closed_routes,omitempty"`
 	// Lease is set while the tunnel is temporary: the machine serves it only as long as its owner runs here.
 	Lease *TunnelLease `json:"lease,omitempty"`
 }
@@ -140,15 +144,6 @@ type EdgeLatency struct {
 	RTTMilliseconds int64  `json:"rtt_ms"`
 }
 
-// MaximumRelayLatencies bounds the relays of one report; the server ignores a longer one.
-const MaximumRelayLatencies = 64
-
-// RelayLatency is the machine's measured connect time to one relay, for display. The server accepts it only for a relay the account may use.
-type RelayLatency struct {
-	NodeID          string `json:"node_id"`
-	RTTMilliseconds int64  `json:"rtt_ms"`
-}
-
 // MaximumLatencyMilliseconds bounds an accepted measurement; slower paths are reported as failed probes.
 const MaximumLatencyMilliseconds = 10000
 
@@ -162,7 +157,6 @@ type Request struct {
 	ActiveEdgeNodeID       string          `json:"active_edge_node_id,omitempty"`
 	ActiveEdgeProcessEpoch string          `json:"active_edge_process_epoch,omitempty"`
 	EdgeLatency            []EdgeLatency   `json:"edge_latency,omitempty"`
-	RelayLatency           []RelayLatency  `json:"relay_latency,omitempty"`
 	Capabilities           []string        `json:"capabilities,omitempty"`
 }
 type Binding struct {

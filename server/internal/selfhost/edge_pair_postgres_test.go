@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
@@ -203,10 +205,49 @@ func TestSetEdgePairManagedRegions(t *testing.T) {
 		t.Fatalf("the stale sample of rb must be ignored: %+v", pair.Fallback)
 	}
 	f.exec(`DELETE FROM paperboat.machine_topic_generations WHERE machine_id IN ($1,$2)`, f.first, f.second)
+	edgeEvents := func() [][]audit.Change {
+		t.Helper()
+		rows, err := f.store.SQL().QueryContext(f.ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(changes::text,'[]')
+ FROM paperboat.audit_events WHERE event_type='server.edges_changed' AND resource_id=$1 ORDER BY cursor_sequence`, f.owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out [][]audit.Change
+		for rows.Next() {
+			var actorType, actorID, result, resourceType, rawChanges string
+			if err := rows.Scan(&actorType, &actorID, &result, &resourceType, &rawChanges); err != nil {
+				t.Fatal(err)
+			}
+			var changes []audit.Change
+			if err := json.Unmarshal([]byte(rawChanges), &changes); err != nil {
+				t.Fatal(err)
+			}
+			if actorType != "user" || actorID != f.owner || result != "success" || resourceType != "user" {
+				t.Fatalf("server.edges_changed = actor_type=%q actor_user_id=%q result=%q resource_type=%q", actorType, actorID, result, resourceType)
+			}
+			out = append(out, changes)
+		}
+		if rows.Err() != nil {
+			t.Fatal(rows.Err())
+		}
+		return out
+	}
+	edgesBefore := len(edgeEvents())
 	pair = f.set(f.owner, f.personal, "managed", f.rc, f.ra)
+	edgesAfter := edgeEvents()
+	wantEdge := []audit.Change{{Field: "regions", Before: f.ra + ", " + f.rb, After: f.rc + ", " + f.ra}}
+	if len(edgesAfter) != edgesBefore+1 || fmt.Sprintf("%+v", edgesAfter[len(edgesAfter)-1]) != fmt.Sprintf("%+v", wantEdge) {
+		t.Fatalf("server.edges_changed after change = %+v (was %d), want +1 %+v", edgesAfter, edgesBefore, wantEdge)
+	}
 	mode, regions, next := f.stored(f.personal)
 	if mode != "managed-only" || next != generation+1 || !slices.Equal(regions, []string{f.rc, f.ra}) || pair.Primary.ID != f.rc || regionID(pair.Fallback) != f.ra {
 		t.Fatalf("stored pair mode=%s regions=%v generation=%d (was %d) answer=%+v", mode, regions, next, generation, pair)
+	}
+	// Setting the same pair again writes no second event.
+	f.set(f.owner, f.personal, "managed", f.rc, f.ra)
+	if got := len(edgeEvents()); got != len(edgesAfter) {
+		t.Fatalf("server.edges_changed after repeat = %d, want %d", got, len(edgesAfter))
 	}
 	for _, topic := range []string{"tunnels"} {
 		var woken int
@@ -465,7 +506,7 @@ func TestNewNodeInPairRegionJoinsPool(t *testing.T) {
 	}
 	// A new server in a region of the pair, and one in a region outside it.
 	inPair, outside := f.own("s3", "account", f.owner, f.node("n3", f.own1, 0)), f.own("s4", "account", f.owner, f.node("n4", "elsewhere_"+strings.ToLower(f.stamp[:8]), 0))
-	if _, err := f.store.SQL().ExecContext(f.ctx, syncTunnelPoolSQL, "account", f.owner); err != nil {
+	if _, err := f.store.SQL().ExecContext(f.ctx, syncTunnelPoolSQL, "account", f.owner, sharesPerScope); err != nil {
 		t.Fatal(err)
 	}
 	if policy := f.pool(f.personal); !slices.Equal(sorted(policy.InstallationIDs...), sorted(f.s1, f.s1b, f.s2, inPair)) || slices.Contains(policy.InstallationIDs, outside) {
@@ -551,9 +592,8 @@ func workspaceModeOf(t *testing.T, store *db.DB, kind, id string) string {
 	return mode
 }
 
-// Only Paperboat's managed edges are limited to the first four of a region (edgeset.ServingOnly): a workspace's own
-// servers are not, and attach holds carriers to every one of them, so publication must keep all of them. Six own
-// servers in one region and one in another: publication_edge_nodes names all seven (its LIMIT 8 is the carrier cap).
+// Every live own server of the pair may serve a publication, whatever the number of connections a machine holds: six own
+// servers in one region and one in another are all named.
 func TestPublicationNodesKeepEveryOwnServerOfARegion(t *testing.T) {
 	f := newPairFixture(t)
 	nodes := []string{f.n1, f.n1b, f.n2}

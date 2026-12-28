@@ -9,7 +9,7 @@ import { madeBy } from "@/lib/policy"
 import { failedSections, recipeQuery, type RecipeMachine } from "@/lib/recipes"
 import { sections } from "@/lib/sections"
 import { LoadError } from "@/components/load-error"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { RevokeRecipe, RotateRecipe } from "@/components/recipes/recipe-actions"
 import { DangerRow, DangerZone, Row, Section, SectionHeading } from "@/components/section"
 import { ListSkeleton, SectionSkeleton } from "@/components/skeletons"
@@ -125,15 +125,15 @@ function MachineLine({ machine, revision }: { machine: RecipeMachine; revision: 
       data-machine={machine.name}
     >
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
+        <WithDot
+          dot={
+            <HoverTip label={machine.online ? "Online" : "Offline"} content={<StatusDot online={machine.online} />} />
+          }
+        >
           <Link href={`/machines/${machine.id}`} className="font-medium hover:underline">
             {machine.name}
           </Link>
-          <HoverTip
-            label={machine.online ? "Online" : "Offline"}
-            content={<StatusDot online={machine.online} letters="small" />}
-          />
-        </span>
+        </WithDot>
         <span className="block truncate text-muted-foreground">
           {machine.applied_revision === 0
             ? "Not applied yet"

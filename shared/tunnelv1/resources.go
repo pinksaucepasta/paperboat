@@ -151,6 +151,14 @@ type Health struct {
 	// FloodProtection is set when Paperboat's own edge limits refused some of this tunnel's traffic
 	// recently, so the owner learns why visitors saw "busy" (edge abuse plan 6.4).
 	FloodProtection *FloodProtection `json:"flood_protection,omitempty"`
+	// UntrustedCertificate is set while an app is closed to visitors because nobody vouches for its certificate.
+	UntrustedCertificate *UntrustedCertificate `json:"untrusted_certificate,omitempty"`
+}
+
+// UntrustedCertificate is what the owner can pin on the route to trust exactly this certificate.
+type UntrustedCertificate struct {
+	RouteID string `json:"route_id"`
+	Pin     string `json:"pin"`
 }
 
 // FloodProtection counts what the edges refused for flood protection: client addresses over their

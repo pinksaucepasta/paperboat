@@ -61,7 +61,7 @@ func (m *Mesh) Forward(ctx context.Context, conn net.Conn, key string) error {
 			if failure != nil && !sent && m.replacedLink(src, used) {
 				// The stream never opened on a losing duplicate closed under it: once more on the kept link. Nothing
 				// reached the holder, so the visitor cannot arrive twice.
-				stream, used, _, failure = m.openStream(ctx, h, key, visitor, hello)
+				stream, _, _, failure = m.openStream(ctx, h, key, visitor, hello)
 			}
 			if failure != nil {
 				last = failure

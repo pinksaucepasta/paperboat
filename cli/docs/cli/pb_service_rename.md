@@ -4,7 +4,7 @@ Rename a published service
 
 ### Synopsis
 
-Give a published service a new name. <service> is <name>.<machine> or its id. The
+Give a published service a new name. <service> is its name in pb service ls, or its id. The
 old address stops working at once and the new one takes its place; who may reach the
 service does not change.
 

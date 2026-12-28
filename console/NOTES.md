@@ -314,8 +314,8 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   `domain` of `GET …/subdomain-availability`, which also says whether the name is free; the console builds no address itself.
 - **TCP / UDP**: "Both" is one tunnel with `udp_origin` beside its TCP `origin`, on one public port. Its address is
   the region's name and the port, given by the server when it is created, so many tunnels share the host name
-  (`default_hostname` of `GET /v1/regions/own`). On own nodes, a tunnel uses `<region>.<own domain>:<port>` when that
-  domain is set up, else the node's IP address and port. The Region field shows only when `GET /v1/regions/own` returns
+  (`default_hostname` of `GET /v1/regions/own`, empty while no domain is ready). On own nodes a tunnel is always at
+  `<region>.<own domain>:<port>`; without that domain it is refused (409 `tunnel_domain_required`) with a link to Domains. The Region field shows only when `GET /v1/regions/own` returns
   regions (a hand-picked own pair, at most two). Address is asked only where the workspace has a domain that can stand in front. Anyone with the address can connect: private use needs no tunnel. Where the plan has no public
   ports, the tab shows the machine's private address (`assigned_ip`, and the same x.y as 100.127.x.y on an app machine) instead of a form.
 - **"Only me"** covers a private link and a Free workspace's public one, which is closed to everyone else too (`linkAudience`).
@@ -417,13 +417,17 @@ Full access only when it has neither `scope` (machine actions) nor `permissions`
 
 ## Config sync
 
-Read-only (`lib/config-sync.ts`, `components/config/`), from the existing
+Status (`lib/config-sync.ts`, `components/config/`) is from
 `GET /v1/config-sync/status`: per machine the repository, direction (`bidirectional`, `pull_only`,
 `push_only`), managed file count, state, and the `conflicts`, `review` and `skipped` paths with
 their reasons. By decision, conflicts are only reported; they're resolved on the machine
 (`pb config conflict`), and incoming changes are approved there (`pb config approve`). Path
 `reason` and `recovery_actions` values aren't enumerated in the OpenAPI document, so the console
 shows them humanized (`changed_both_sides` → "Changed both sides").
+
+Start, and a change of repository or direction, is one form (`start-sync.tsx`) and one request
+(`POST /v1/machines/{id}/config-assignment/start`): the machine works it out with its own config file, so an offline
+machine's form is disabled and says so; nothing is queued. The command stays as the second way, folded below.
 
 Layout: the GitHub block is only the account link; your repositories (any Git URL, GitHub ones pickable once
 linked) are their own list in Personal. A team's owners and admins see "Team repositories"

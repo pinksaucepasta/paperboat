@@ -183,8 +183,8 @@ func TestMachinesSpreadOverTheNodesOfARegion(t *testing.T) {
 // A node a machine holds a carrier to dies: the next attach has another node of the region in its place, and the other carrier stays.
 func TestAttachReplacesADeadNode(t *testing.T) {
 	f := newRegionFixture(t)
-	f.addNode(t, "a", f.ra)
-	f.addNode(t, "b", f.ra)
+	f.addNode(t, "a2", f.ra)
+	f.addNode(t, "a3", f.ra)
 	before, _ := f.attach(t)
 	dead := before[0]
 	f.exec(t, `UPDATE control_tunnel_nodes SET last_heartbeat_at=now()-interval '16 seconds' WHERE id=$1`, dead)
@@ -354,7 +354,7 @@ func TestFirstReportPlacesTheWorkspace(t *testing.T) {
 	f := newRegionFixture(t)
 	f.exec(t, `DELETE FROM workspace_edge_sets WHERE scope_id=$1`, f.account)
 	regions := map[string]string{f.node: f.ra, f.backupNode: f.rb}
-	for _, name := range []string{"c", "d"} {
+	for _, name := range []string{"third", "fourth"} {
 		regions[f.addNode(t, name, "r"+name+"_"+f.prefix)] = "r" + name + "_" + f.prefix
 	}
 	for node := range regions {

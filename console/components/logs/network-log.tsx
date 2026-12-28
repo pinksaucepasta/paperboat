@@ -6,7 +6,7 @@ import { useState } from "react"
 import { ApiError } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import { formatDuration } from "@/lib/recordings"
-import { pathText, protocolText, reasonText, type Flow, type FlowPage } from "@/lib/logs"
+import { flowTitle, pathText, protocolText, reasonText, type Flow, type FlowPage } from "@/lib/logs"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { Time } from "@/components/time"
 import { LogsInfo, type LogPlace } from "@/components/logs/logs-page"
@@ -14,6 +14,7 @@ import { LogDrawer, LogTable, type LogQuery } from "@/components/logs/log-table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Way } from "@/components/way"
 
 const minute = 60_000
 
@@ -62,7 +63,7 @@ export function NetworkLog({
         columns={[
           {
             header: "Time",
-            className: "w-32 xl:w-[12%]",
+            className: "w-32 sm:w-36",
             cellClassName: "whitespace-nowrap text-muted-foreground tabular-nums",
             bar: "w-24",
             info,
@@ -95,34 +96,14 @@ export function NetworkLog({
           },
           {
             header: "Protocol",
-            className: "hidden w-24 md:table-cell xl:w-[10%]",
+            className: "hidden w-32 md:table-cell",
             cellClassName: "text-foreground",
-            bar: "w-16",
+            bar: "w-20",
             cell: (flow) => protocolText(flow.protocol),
           },
           {
-            header: "Path",
-            className: "hidden w-36 lg:table-cell xl:w-[15%]",
-            bar: "w-12",
-            cell: (flow) => pathText(flow.path),
-          },
-          {
-            header: "Bytes",
-            className: "hidden w-40 text-right lg:table-cell xl:w-[15%]",
-            cellClassName: "whitespace-nowrap tabular-nums",
-            bar: "w-20",
-            cell: (flow) => `${formatBytes(flow.bytes_up)} up, ${formatBytes(flow.bytes_down)} down`,
-          },
-          {
-            header: "Duration",
-            className: "hidden w-20 text-right 2xl:table-cell",
-            cellClassName: "tabular-nums",
-            bar: "w-10",
-            cell: (flow) => (flow.open ? "Open" : formatDuration(flow.duration_ms / 1000)),
-          },
-          {
             header: "Result",
-            className: "w-[32%] md:w-28 xl:w-[10%]",
+            className: "w-[32%] md:w-40",
             cellClassName: "text-foreground",
             bar: "w-16",
             cell: (flow) => <Result flow={flow} />,
@@ -134,8 +115,21 @@ export function NetworkLog({
   )
 }
 
+const bytes = (flow: Flow) => (
+  <span className="inline-flex gap-3">
+    {[true, false].map((up) => (
+      <span key={String(up)} className="inline-flex items-center gap-1">
+        <Way up={up} label={up ? "Up" : "Down"} />
+        {formatBytes(up ? flow.bytes_up : flow.bytes_down)}
+      </span>
+    ))}
+  </span>
+)
+
 function source(flow: Flow, place: LogPlace) {
-  if (place.personal && flow.source.machine_name) return flow.source.machine_name
+  // Your own workspace names your computers alone; anyone else (a guest, who has no account) is named too.
+  if (place.personal && flow.source.machine_name && place.memberNames.has(flow.source.account_id ?? ""))
+    return flow.source.machine_name
   const who =
     (flow.source.account_id && place.memberNames.get(flow.source.account_id)) || flow.source.email || "Unknown user"
   return flow.source.machine_name ? `${who} · ${flow.source.machine_name}` : who
@@ -146,6 +140,9 @@ function destination(flow: Flow, withMachine = true) {
   if (!withMachine) return target ?? ""
   return target ? `${flow.destination.machine_name} · ${target}` : flow.destination.machine_name
 }
+
+/** A row that counts several connections spans them, which is no duration. */
+const duration = (flow: Flow) => (flow.count > 1 ? "" : formatDuration(flow.duration_ms / 1000))
 
 function Result({ flow }: { flow: Flow }) {
   const times = flow.count > 1 && (
@@ -158,16 +155,14 @@ function Result({ flow }: { flow: Flow }) {
         {times}
       </span>
     )
+  // The reason is a sentence no column holds: it is in the row's details.
   return (
-    <>
+    <span title={reasonText(flow.reason)}>
       <Badge variant="destructive" className="font-normal">
         Denied
       </Badge>
-      <span className="ml-2 text-muted-foreground max-sm:hidden" title={reasonText(flow.reason)}>
-        {reasonText(flow.reason)}
-      </span>
       {times}
-    </>
+    </span>
   )
 }
 
@@ -179,19 +174,25 @@ function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onC
       open
       onOpenChange={(open) => !open && onClose()}
       rowId={flow.id}
-      title={`${protocolText(flow.protocol)} to ${flow.destination.machine_name}`}
+      title={flowTitle(flow)}
       json={flow}
       fields={[
-        ["Started", at(flow.started_at)],
-        ["Ended", flow.ended_at ? at(flow.ended_at) : "Still open"],
-        ["Last seen", at(flow.last_seen)],
-        ["Duration", formatDuration(flow.duration_ms / 1000)],
+        ...(flow.count > 1
+          ? ([
+              ["First", at(flow.started_at)],
+              ["Last", at(flow.last_seen)],
+            ] satisfies [string, React.ReactNode][])
+          : ([
+              ["Started", at(flow.started_at)],
+              ["Ended", flow.ended_at ? at(flow.ended_at) : "Still open"],
+              ["Last seen", at(flow.last_seen)],
+            ] satisfies [string, React.ReactNode][])),
+        ["Duration", flow.open ? "Open" : duration(flow)],
         ["Source", source(flow, place)],
         ["Destination", destination(flow)],
         ["Protocol", protocolText(flow.protocol)],
         ["Path", pathText(flow.path)],
-        ["Uploaded", formatBytes(flow.bytes_up)],
-        ["Downloaded", formatBytes(flow.bytes_down)],
+        ["Bytes", bytes(flow)],
         ["Result", flow.outcome === "denied" ? `Denied: ${reasonText(flow.reason)}` : "Allowed"],
         ["Times", flow.count > 1 ? String(flow.count) : ""],
       ]}

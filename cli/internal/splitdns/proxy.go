@@ -206,7 +206,7 @@ func browserRouteTable(explicit map[string]BrowserRoute, deniedHosts map[string]
 		_, base, _ := strings.Cut(host, ".")
 		if route.ServiceID == "" {
 			machines[base] = append(machines[base], host)
-		} else if _, ok := machines[base]; !ok {
+		} else if _, ok := machines[base]; !ok && !route.OnePort { // what an app is named under can be a device
 			machines[base] = nil // a LAN service is no port of its machine, and still gives it a page
 		}
 	}

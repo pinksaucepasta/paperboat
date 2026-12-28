@@ -82,16 +82,27 @@ func (r *Read) OfRequest(id string) {
 	r.where = append(r.where, `coalesce(metadata->>'request_id',request_id)=`+r.arg(id))
 }
 
-// perConnection events are written for every connection. Lists leave them out unless they are asked for; they stay
-// recorded, exported and filterable.
-var perConnection = []string{"machine.access_started", "machine.access_ended"}
+// background are the connections and what runs by itself, and the second record of an action that has a row already.
+// Lists leave them out unless they are asked for; they stay recorded, exported and filterable (area Automatic). A
+// refused one stays in the list.
+var background = []string{
+	"agent.tool_called", "cli.approved", "device_sign_in.completed",
+	"config.lease_acquired", "config.lease_busy", "config.lease_lost", "config.lease_released", "config.lease_renewed",
+	"machine.access_ended", "machine.access_started", "machine.installation_prepared", "machine.installation_resumed",
+	"machine.installation_retried", "machine.setup_resumed",
+	"network_certificate.registered", "network_certificate.renewed", "network_certificate.revoked",
+	"network_identity.renewed", "network_identity.requested", "network_keys.registered", "network_keys.rotated",
+	"private_access.granted", "private_access.used", "sdk.authorized", "sdk.operation_ended",
+	"ssh.host_keys_seen", "ssh.registered", "ssh.registered_again", "ssh.user_key_rotated",
+	"terminal.deleted", "terminal.ended", "terminal.join_authorized", "terminal.started",
+}
 
-// LeaveOutConnections limits r to the other events, unless what was asked for names one of them.
-func (r *Read) LeaveOutConnections(asked []string) {
-	named := func(eventType string) bool { return slices.Contains(perConnection, eventType) }
-	if !slices.ContainsFunc(asked, named) {
-		r.Filter(`event_type<>ALL(?::text[])`, perConnection, func(e *Head) bool { return !named(e.EventType) })
-	}
+// LeaveOutBackground limits r to the other events, the refused ones and those of shown.
+func (r *Read) LeaveOutBackground(shown []string) {
+	left := slices.DeleteFunc(slices.Clone(background), func(t string) bool { return slices.Contains(shown, t) })
+	r.Filter(`(event_type<>ALL(?::text[]) OR result='denied')`, left, func(e *Head) bool {
+		return e.Result == ResultDenied || !slices.Contains(left, e.EventType)
+	})
 }
 
 // requestOf is the request that wrote the event, as the log shows it.

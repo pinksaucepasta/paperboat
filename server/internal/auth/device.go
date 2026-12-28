@@ -803,6 +803,10 @@ func (s *DeviceService) revokeTx(ctx context.Context, tx *db.Tx, sid, reason str
 	if _, err = q.ExpireAuthenticatedMachineInstallationPairingsForCLISession(ctx, dbsqlc.ExpireAuthenticatedMachineInstallationPairingsForCLISessionParams{Now: now, CLIClientSessionID: sql.NullString{String: sid, Valid: true}}); err != nil {
 		return err
 	}
+	// One action is one line: signing out everywhere else writes one for all, a new sign-in of an installation has its own.
+	if reason == "user_revoked_others" || reason == "replaced" {
+		return nil
+	}
 	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: identity.UserID, ActorType: audit.ActorUser, EventType: "cli.signed_out", ResourceType: "client_session", ResourceID: sid, IdempotencyKey: "cli.signed_out:" + sid, Metadata: map[string]any{"client_id": identity.ClientID, "reason": reason}})
 }
 
@@ -836,7 +840,11 @@ func (s *DeviceService) RevokeOtherClients(ctx context.Context, userID, keep str
 			}
 			revoked++
 		}
-		return nil
+		if revoked == 0 {
+			return nil
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user.signed_out_elsewhere",
+			ResourceType: "user", ResourceID: userID, Metadata: map[string]any{"count": revoked}})
 	})
 	return revoked, err
 }

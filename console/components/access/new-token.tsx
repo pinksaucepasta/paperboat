@@ -32,7 +32,7 @@ import { useNow } from "@/lib/use-now"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { TokenMachines } from "@/components/access/token-machines"
 import { CommandBlock } from "@/components/command-block"
-import { NativeSelect } from "@/components/native-select"
+import { SimpleSelect } from "@/components/select"
 import { OneTimeSecret } from "@/components/one-time-secret"
 import { InfoTip } from "@/components/info-tip"
 import { Section, SectionHeading, SettingRow } from "@/components/section"
@@ -155,18 +155,14 @@ export function NewToken() {
           }
         >
           <div className="flex gap-2 sm:w-80" data-problem={tried && expiryProblem ? "" : undefined}>
-            <NativeSelect
+            <SimpleSelect
               id="token-expiry"
+              name="expiry"
               className="min-w-32 flex-1"
               value={form.expiry}
-              onChange={(event) => change({ expiry: event.target.value })}
-            >
-              {expiryChoices.map((choice) => (
-                <option key={choice.id} value={choice.id}>
-                  {choice.label}
-                </option>
-              ))}
-            </NativeSelect>
+              onValueChange={(next) => change({ expiry: next })}
+              options={expiryChoices.map((choice) => ({ value: choice.id, label: choice.label }))}
+            />
             {form.expiry === "custom" && (
               <Input
                 type="date"

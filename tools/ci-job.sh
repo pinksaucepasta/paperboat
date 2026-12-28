@@ -329,7 +329,8 @@ bun_module() { # console and admin
   step "formatted (prettier)"; in_dir "$job" bun run format:check; in_dir packages/ui bun run format:check
   [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
   step "$job in a browser" && install_chromium
-  if [ "$job" = admin ]; then in_dir admin node scripts/check-admin.mjs; else console_browser; fi
+  mkdir -p /tmp/ci-output/shots
+  if [ "$job" = admin ]; then SHOTS=/tmp/ci-output/shots in_dir admin node scripts/check-admin.mjs; else console_browser; fi
 }
 
 install_chromium() { # what the scripted browser checks read: PW_MODULE and PW_CHROMIUM
@@ -341,9 +342,12 @@ install_chromium() { # what the scripted browser checks read: PW_MODULE and PW_C
 
 console_browser() { # against stub servers, no real one
   in_dir console bun run terminal:wasm; in_dir console bun run vault:wasm
-  in_dir console node scripts/run-network-checks.mjs
+  mkdir -p /tmp/ci-output/shots; SHOTS=/tmp/ci-output/shots in_dir console node scripts/run-network-checks.mjs
   in_dir console timeout 600 node scripts/check-regions.mjs # its own stub and console
   in_dir console timeout 600 node scripts/check-private-domain.mjs # likewise
+  mkdir -p /tmp/ci-output/shots/dns /tmp/ci-output/shots/dns-badges
+  SHOTS=/tmp/ci-output/shots/dns in_dir console timeout 600 node scripts/check-dns-status.mjs # likewise
+  SHOTS=/tmp/ci-output/shots/dns-badges in_dir console timeout 600 node scripts/check-dns-binding-badges.mjs # likewise
   (cd console && exec node scripts/pages-stub.mjs) >/tmp/ci-output/pages-stub.log 2>&1 &
   (cd console && PAPERBOAT_POSTHOG_KEY=phc_check PAPERBOAT_POSTHOG_HOST=https://stats.example.test PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 \
     WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback exec bunx next dev -p 3171) >/tmp/ci-output/console-dev.log 2>&1 &
@@ -351,12 +355,14 @@ console_browser() { # against stub servers, no real one
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-selfhost-words.mjs
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 300 node scripts/check-arrivals.mjs
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-folder-drop.mjs
-  mkdir -p /tmp/ci-output/shots; ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-inbox-folders.mjs
+  ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-inbox-folders.mjs
   local terminal
   for terminal in size panes tabs details; do # against the same stub and console
     OUT=/tmp/ci-output/shots/terminal ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node "scripts/check-terminal-$terminal.mjs"
   done
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/one-line in_dir console timeout 900 node scripts/check-one-line.mjs
+  ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/narrow in_dir console timeout 900 node scripts/check-narrow.mjs
+  ORIGIN=http://127.0.0.1:3171 OUT=/tmp/ci-output/shots/dots in_dir console timeout 900 node scripts/check-status-dots.mjs
   SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-shared-page.mjs # the page is made by cli's Go code
 }
 

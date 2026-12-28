@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -242,6 +243,39 @@ func TestEngineTunnelServesPublicTCPAndRefusesPlainStreamsOnPrivateTunnels(t *te
 	}
 	if httpHits.Load() != 0 {
 		t.Fatal("a plain stream on a private engine tunnel reached the origin")
+	}
+}
+
+type proberFunc func(context.Context, hoststate.TunnelConfigRoute) error
+
+func (f proberFunc) ProbeOrigin(ctx context.Context, route hoststate.TunnelConfigRoute) error {
+	return f(ctx, route)
+}
+
+// A probe never dials another device for a tunnel that cannot serve one.
+func TestEngineTunnelProbesAnotherDeviceOnlyForAServiceOrPrivateTCP(t *testing.T) {
+	dialed := false
+	engine := &EngineTunnels{Prober: proberFunc(func(context.Context, hoststate.TunnelConfigRoute) error { dialed = true; return nil })}
+	for _, c := range []struct {
+		protocol, scheme, address string
+		want                      bool
+	}{
+		{"http", "http", "192.168.31.20:8000", false}, {"http", "https", "nas.example.test:443", false}, {"tcp", "tcp", "192.168.31.20:22", false},
+		{"tls", "tcp", "192.168.31.20:443", false}, {"tcp_private", "tcp", "192.168.31.20:22", true}, {"http", "http", "localhost:3000", true},
+		{"http", "unix", "/run/app.sock", true}, {"http", "file", "0123456789abcdef", true},
+	} {
+		dialed = false
+		err := engine.ProbeOrigin(t.Context(), hoststate.TunnelConfigRoute{ID: "route_1", Protocol: c.protocol, OriginScheme: c.scheme, OriginAddress: c.address})
+		if dialed != c.want || errors.Is(err, tunnelmanager.ErrOriginBlocked) == c.want {
+			t.Errorf("%s %s://%s: dialed=%v err=%v", c.protocol, c.scheme, c.address, dialed, err)
+		}
+	}
+	for address, want := range map[string]bool{"192.168.31.20:8000": true, "nas.example.test:443": true, "169.254.169.254:80": false} {
+		dialed = false
+		_ = engine.ProbeOrigin(t.Context(), hoststate.TunnelConfigRoute{ID: "route_1", Protocol: "http", OriginScheme: "http", OriginAddress: address, ServiceID: "pn_nas"})
+		if dialed != want {
+			t.Errorf("a service at %s: dialed=%v", address, dialed)
+		}
 	}
 }
 

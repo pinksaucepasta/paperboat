@@ -1188,6 +1188,70 @@ void main() {
       expect(core.calls, contains('tunnels.list m1 ended "" '));
     });
 
+    testWidgets('an ended tunnel shows its address without access or menu', (
+      tester,
+    ) async {
+      final core = FakeCore()
+        ..tunnels = const [
+          TunnelLink(
+            id: 't_end',
+            name: 'old-app',
+            url: 'https://old-app.tunnel.example.test',
+            target: 'localhost:3000',
+            state: 'ended',
+            status: 'stopped',
+            machineId: 'm1',
+            access: 'people',
+          ),
+        ];
+      await openDetails(tester, core);
+      await tab(tester, 'Tunnels');
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Ended'));
+      await settle(tester);
+      expect(find.text('old-app'), findsOneWidget);
+      expect(
+        find.text('old-app.tunnel.example.test · localhost:3000'),
+        findsOneWidget,
+      );
+      expect(find.text('People I choose'), findsNothing);
+      expect(find.byTooltip('Actions for old-app'), findsNothing);
+    });
+
+    testWidgets(
+      'a terminal with a shell title shows its own name on line two',
+      (tester) async {
+        final core = FakeCore()
+          ..terminals = const [
+            TerminalRow(
+              id: 'term_1',
+              name: 'clean-desert-boat',
+              machineId: 'm1',
+              machine: 'nas',
+              state: 'attached',
+              title: 'anvit@hp: ~',
+              folder: '/home/anvit',
+            ),
+            TerminalRow(
+              id: 'term_2',
+              name: 'deploy',
+              named: true,
+              machineId: 'm1',
+              machine: 'nas',
+              state: 'detached',
+              title: 'vim main.go',
+              folder: '/srv',
+            ),
+          ];
+        await openDetails(tester, core);
+        await tab(tester, 'Terminals');
+        await settle(tester);
+        expect(find.text('anvit@hp: ~'), findsOneWidget);
+        expect(find.text('clean-desert-boat · /home/anvit'), findsOneWidget);
+        expect(find.text('deploy'), findsOneWidget);
+        expect(find.text('/srv'), findsOneWidget);
+      },
+    );
+
     testWidgets('a long list is searched and paged by the server', (
       tester,
     ) async {

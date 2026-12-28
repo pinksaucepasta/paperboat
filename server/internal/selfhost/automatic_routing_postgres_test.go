@@ -72,7 +72,7 @@ func TestRelayPoolIsEveryOwnRelay(t *testing.T) {
 		t.Helper()
 		for node, expected := range want {
 			var ok bool
-			if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.node_pool_eligible($1,$2,'relay')`, node, f.owner).Scan(&ok); err != nil || ok != expected {
+			if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.relay_workspace_eligible_v1($1,$2,NULL)`, node, f.owner).Scan(&ok); err != nil || ok != expected {
 				t.Errorf("eligible(%s)=%v err=%v, want %v", node, ok, err, expected)
 			}
 		}

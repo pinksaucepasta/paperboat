@@ -219,9 +219,6 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 		if err := machinelatency.SaveEdgesTx(ctx, tx, proof.MachineID, request.EdgeLatency, candidates, time.Now().UTC()); err != nil && !errors.Is(err, machinelatency.ErrInvalid) {
 			return err
 		}
-		if err := machinelatency.SaveRelaysTx(ctx, tx, proof.UserID, proof.MachineID, request.RelayLatency, time.Now().UTC()); err != nil && !errors.Is(err, machinelatency.ErrInvalid) {
-			return err
-		}
 		type edgeRow struct {
 			node, epoch, region, endpoint, browserHost, pin, chain string
 			// tunnelHost is the node's published carrier-tunnel name, empty when it has none (selfhost.TunnelHostSQL).
@@ -846,6 +843,8 @@ func (s *Service) Tunnels(ctx context.Context, proof carrierauth.MachineProof, r
 	}
 	rows, err := s.DB.Pool().Query(ctx, `SELECT g.tunnel_id,g.generation,'sha256:'||encode(g.content_hash,'hex'),convert_from(g.snapshot,'UTF8'),
  COALESCE((SELECT jsonb_object_agg(r.id,r.generation) FROM tunnel_routes r WHERE r.tunnel_id=t.id AND r.desired_state='active' AND r.deleted_at IS NULL),'{}'::jsonb)::text,
+ ARRAY(SELECT r.id FROM tunnel_routes r WHERE r.tunnel_id=t.id AND r.service_id IS NOT NULL AND r.deleted_at IS NULL
+  AND NOT paperboat.tunnel_service_stands(r.service_id,t.account_id,t.owner_team_id,t.created_by_host_id,r.origin_address) ORDER BY r.id),
  CASE WHEN l.tunnel_id IS NOT NULL THEN jsonb_build_object('account_id',t.account_id,'generation',t.generation,'owner_session_id',l.owner_session_id,'owner_session_kind',l.owner_session_kind,
  'lease_deadline',l.lease_deadline,'user_deadline',t.expires_at,'lazy',CASE WHEN a.policy_id IS NOT NULL THEN jsonb_build_object('policy_id',a.policy_id,
  'policy_generation',a.policy_generation,'installation_generation',p.installation_generation,'boot_id',a.boot_id) END)::text END
@@ -866,7 +865,7 @@ ORDER BY g.tunnel_id`, proof.MachineID)
 		var generation int64
 		var snapshot, routeGenerations string
 		var lease *string
-		if err := rows.Scan(&tunnel.TunnelID, &generation, &tunnel.ConfigContentHash, &snapshot, &routeGenerations, &lease); err != nil {
+		if err := rows.Scan(&tunnel.TunnelID, &generation, &tunnel.ConfigContentHash, &snapshot, &routeGenerations, &tunnel.ClosedRoutes, &lease); err != nil {
 			return nil, err
 		}
 		if lease != nil {

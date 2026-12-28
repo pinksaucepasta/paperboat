@@ -317,10 +317,10 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
  UNION SELECT b.resource_id FROM rules r JOIN workspace_policy_tags tg ON tg.policy_id=r.policy_id AND tg.tag=r.target_id
   JOIN team_resource_bindings b ON b.team_id=r.team_id AND b.resource_kind='machine' AND b.active AND b.resource_id=tg.machine_id WHERE r.target_kind='tag'
  UNION SELECT b.resource_id FROM rules r JOIN team_resource_bindings b ON b.team_id=r.team_id AND b.resource_kind='machine' AND b.active WHERE r.target_kind='all_machines'
- UNION SELECT b.resource_id FROM rules r JOIN machine_port_names n ON n.id=r.target_id AND n.scope='machine'
+ UNION SELECT b.resource_id FROM rules r JOIN machine_port_names n ON n.id=r.target_id AND (n.scope='machine' OR n.kind<>'port')
   JOIN team_resource_bindings b ON b.team_id=r.team_id AND b.resource_kind='machine' AND b.active AND b.resource_id=n.machine_id WHERE r.target_kind='service'
  UNION SELECT b.resource_id FROM rules r JOIN team_resource_bindings b ON b.team_id=r.team_id AND b.resource_kind='machine' AND b.active
-  WHERE r.target_kind='all_services' AND EXISTS(SELECT 1 FROM machine_port_names n WHERE n.machine_id=b.resource_id AND n.scope='machine')
+  WHERE r.target_kind='all_services' AND EXISTS(SELECT 1 FROM machine_port_names n WHERE n.machine_id=b.resource_id AND (n.scope='machine' OR n.kind<>'port'))
 ) `
 	// The team branch is team_machine_capability_allowed's body: the binding once per machine, then the policy per
 	// capability (the private_access switch does not apply to these six). Nested in SQL functions, every call planned

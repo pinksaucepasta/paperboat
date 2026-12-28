@@ -198,7 +198,7 @@ func (o *ownServer) send(report ownReport) error {
 	return nil
 }
 
-var ownServerTransport http.RoundTripper = &http.Transport{Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource()), ForceAttemptHTTP2: true, IdleConnTimeout: 30 * time.Second}
+var ownServerTransport http.RoundTripper = httptransport.Default()
 
 // takesReports asks the server, without a sign-in, whether reports are among its features.
 func takesReports(client *http.Client, server string) error {

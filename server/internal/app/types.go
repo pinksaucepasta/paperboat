@@ -5,6 +5,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/clientupdate"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
@@ -60,6 +61,7 @@ type App struct {
 	cfg                  config.Config
 	logger               *slog.Logger
 	db                   *db.DB
+	flowLog              *flowlog.Service // its writes run beside their answers
 	server               *http.Server
 	worker               *workers.Supervisor
 	listeners            *workers.Supervisor // per process, outlives a drain

@@ -330,10 +330,12 @@ func TestMachinePageTabsAndDevicePage(t *testing.T) {
 		return BrowserRoute{Address: ServiceDialKey(id), Port: port, MachineID: "mch_1", ServiceID: id}
 	}
 	listing := api.MachineServicesMachine{MachineID: "mch_1", Alias: "Laptop", ExitNode: true, BlockedServices: []string{"secretbox"},
-		PortNames: []api.PortName{{Name: "jellyfin", Port: 8080}, {Name: "dns", Port: 53}}, TopLevelNames: []api.PortName{{Name: "coolify", Port: 8080}},
+		PortNames: []api.PortName{{Name: "jellyfin", Port: 8080}, {Name: "dns", Port: 53}, {Name: "coolify", Port: 8080}}, TopLevelNames: []api.PortName{{Name: "coolify", Port: 8080}},
 		LANServices: []api.LANService{
-			{ID: "svc_test", Name: "test", Kind: "host", Target: "192.168.1.20", Ports: "22,53/udp"},
-			{ID: "svc_web", Name: "web", Kind: "host", Target: "192.168.1.21", Ports: "443"},
+			{ID: "svc_test", Name: "test", Names: []string{"test.laptop"}, Kind: "host", Target: "192.168.1.20", Ports: "22,53/udp"},
+			{ID: "svc_nas", Name: "nas", Names: []string{"nas", "nas.laptop"}, Kind: "host", Target: "192.168.1.22", Ports: "22"},
+			{ID: "svc_photos", Name: "photos", Names: []string{"photos.nas", "photos.nas.laptop"}, Kind: "host_port", Target: "192.168.1.22", Port: 2283},
+			{ID: "svc_web", Name: "web", Names: []string{"web.laptop"}, Kind: "host", Target: "192.168.1.21", Ports: "443"},
 			{ID: "svc_net", Name: "office", Kind: "subnet", Target: "192.168.1.0/24"},
 		}}
 	dialed := 0
@@ -341,6 +343,7 @@ func TestMachinePageTabsAndDevicePage(t *testing.T) {
 		Routes: map[string]BrowserRoute{
 			"8080.laptop." + domain: {Address: address, Port: 8080, MachineID: "mch_1"}, "jellyfin.laptop." + domain: {Address: address, Port: 8080, MachineID: "mch_1"},
 			"coolify." + domain: {Address: address, Port: 8080, MachineID: "mch_1"}, "test.laptop." + domain: device("svc_test", 80), "web.laptop." + domain: device("svc_web", 443),
+			"nas." + domain: device("svc_nas", 80), "nas.laptop." + domain: device("svc_nas", 80), "photos.nas." + domain: {Address: ServiceDialKey("svc_photos"), Port: 2283, MachineID: "mch_1", ServiceID: "svc_photos", OnePort: true},
 		},
 		Listing: func(alias, machineID string) (api.MachineServicesMachine, bool) {
 			return listing, alias == "laptop" || machineID == "mch_1"
@@ -381,7 +384,13 @@ func TestMachinePageTabsAndDevicePage(t *testing.T) {
 	check("the machine page", services, []string{`href="?tab=services" aria-current="page"`, `href="?tab=ports">All ports`,
 		`href="https://jellyfin.laptop.` + domain + `/"`, "App, port 8080", `href="https://coolify.` + domain + `/"`,
 		`title="dns.laptop.` + domain + `:53"`, `href="https://test.laptop.` + domain + `/"`, "Device, 192.168.1.20",
-		"Network", "192.168.1.0/24", "Exit node", "pb exit use laptop"}, "secretbox", "This machine")
+		"Network", "192.168.1.0/24", "Exit node", "pb exit use laptop",
+		`href="https://nas.` + domain + `/"`, "App on 192.168.1.22", `href="https://photos.nas.` + domain + `/"`},
+		"secretbox", "This machine", "coolify.laptop", "nas.laptop")
+	// A device opened by its longer name shows its short one, and the app on it.
+	for _, name := range []string{"nas", "nas.laptop"} {
+		check("the device as "+name, get("http://"+name+"."+domain+"/?tab=services"), []string{"<h1>nas</h1>", `href="https://photos.nas.` + domain + `/"`}, "nas.laptop")
+	}
 	check("the ports tab", get("http://laptop."+domain+"/?tab=ports"), []string{`href="?tab=ports" aria-current="page"`, "This machine", "Port 8080"}, "Exit node")
 
 	// Only the ports tab has something to show for the device: no App stands on it.
@@ -391,10 +400,16 @@ func TestMachinePageTabsAndDevicePage(t *testing.T) {
 	if dialed != 1 { // the machine page's one reachability check
 		t.Errorf("pages dialed %d times", dialed)
 	}
-	// A device that lists 443 keeps opening its site.
+	// A port of a device is proxied, under its short name too.
 	recorder := httptest.NewRecorder()
-	proxy.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://web.laptop."+domain+"/", nil))
+	proxy.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://22.nas."+domain+"/", nil))
 	if recorder.Code != http.StatusBadGateway || dialed != 2 {
+		t.Errorf("a port of a device: status %d after %d dials, want it proxied", recorder.Code, dialed)
+	}
+	// A device that lists 443 keeps opening its site.
+	recorder = httptest.NewRecorder()
+	proxy.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://web.laptop."+domain+"/", nil))
+	if recorder.Code != http.StatusBadGateway || dialed != 3 {
 		t.Errorf("a device with a website: status %d after %d dials, want it proxied", recorder.Code, dialed)
 	}
 	for _, query := range []string{"tab=other", "tab=ports&x=1", "x=1"} {

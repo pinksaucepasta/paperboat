@@ -11,7 +11,7 @@ import (
 // PostgreSQL attachment test cannot run in every gate; this one fails whenever the calls are gone.
 func TestLatencyIsWiredIntoTheAttachmentAndTheApplication(t *testing.T) {
 	for file, needle := range map[string]string{
-		"../runtimeattachment/service.go": "machinelatency.SaveRelaysTx(",
+		"../runtimeattachment/service.go": "machinelatency.SaveEdgesTx(",
 		"../httpapi/router.go":            "network-latency",
 		"../app/app.go":                   "MachineLatency:",
 	} {

@@ -104,17 +104,17 @@ func TestMDNSAnswersJoinServicesAndNames(t *testing.T) {
 	printer := mdnsResponse(t, func(b *dnsmessage.Builder) {
 		_ = b.SRVResource(header("Office._ipp._tcp.local.", dnsmessage.TypeSRV), dnsmessage.SRVResource{Target: name("printer.local."), Port: 631})
 	})
-	answers := &mdnsAnswers{hosts: map[string][]netip.Addr{}, srv: map[string]mdnsSRV{}}
+	answers := newMDNSAnswers()
 	answers.add(netip.MustParseAddr("192.168.1.20"), nas)
 	answers.add(netip.MustParseAddr("192.168.1.30"), printer)
 	answers.add(netip.MustParseAddr("192.168.1.40"), []byte{1, 2, 3}) // malformed: ignored
 	hints := answers.hints()
 	got := hints[netip.MustParseAddr("192.168.1.20")]
-	if got == nil || !slices.Equal(got.names, []string{"nas"}) || len(got.services) != 2 ||
+	if got == nil || !slices.Equal(ranked(got.names), []string{"My NAS", "nas"}) || !slices.Equal(ranked(got.models), []string{"x"}) || len(got.services) != 2 ||
 		!slices.Contains(got.services, wire.MDNSService{Type: "_ssh._tcp", Port: 22}) || !slices.Contains(got.services, wire.MDNSService{Type: "_smb._tcp", Port: 445}) {
 		t.Fatalf("nas hint = %+v", got)
 	}
-	if p := hints[netip.MustParseAddr("192.168.1.30")]; p == nil || !slices.Equal(p.names, []string{"printer"}) || !slices.Equal(p.services, []wire.MDNSService{{Type: "_ipp._tcp", Port: 631}}) {
+	if p := hints[netip.MustParseAddr("192.168.1.30")]; p == nil || !slices.Equal(ranked(p.names), []string{"Office", "printer"}) || p.kind != wire.KindPrinter || !slices.Equal(p.services, []wire.MDNSService{{Type: "_ipp._tcp", Port: 631}}) {
 		t.Fatalf("printer hint = %+v", p)
 	}
 	if len(hints) != 2 {
@@ -123,35 +123,30 @@ func TestMDNSAnswersJoinServicesAndNames(t *testing.T) {
 }
 
 func TestMDNSQueryAsksEveryTypeWithUnicastResponse(t *testing.T) {
-	packet, err := mdnsQuery()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var parser dnsmessage.Parser
-	if _, err := parser.Start(packet); err != nil {
-		t.Fatal(err)
-	}
-	questions, err := parser.AllQuestions()
-	if err != nil || len(questions) != len(mdnsTypes) || questions[0].Type != dnsmessage.TypePTR || questions[0].Class != dnsmessage.ClassINET|1<<15 || questions[0].Name.String() != "_ssh._tcp.local." {
-		t.Fatalf("questions = %v err = %v", questions, err)
+	for _, types := range [][]string{mdnsTypes, mdnsNameTypes} {
+		packet, err := mdnsQuery(types)
+		if err != nil || len(packet) > 512 {
+			t.Fatalf("%d bytes, %v", len(packet), err)
+		}
+		var parser dnsmessage.Parser
+		if _, err := parser.Start(packet); err != nil {
+			t.Fatal(err)
+		}
+		questions, err := parser.AllQuestions()
+		if err != nil || len(questions) != len(types) || questions[0].Type != dnsmessage.TypePTR || questions[0].Class != dnsmessage.ClassINET|1<<15 || questions[0].Name.String() != types[0]+".local." {
+			t.Fatalf("questions = %v err = %v", questions, err)
+		}
 	}
 }
 
 func TestServiceTypeAndHostLabel(t *testing.T) {
-	for instance, want := range map[string]string{"my nas._ssh._tcp.local.": "_ssh._tcp", "a.b._http._tcp.local.": "_http._tcp", "_ssh._tcp.local.": "", "x._ssh._udp.local.": "", "x.ssh._tcp.local.": ""} {
+	for instance, want := range map[string]string{"my nas._ssh._tcp.local.": "_ssh._tcp", "a.b._http._tcp.local.": "_http._tcp", "_ssh._tcp.local.": "", "x._hap._udp.local.": "_hap._udp", "x.ssh._tcp.local.": ""} {
 		if got, _ := serviceType(instance); got != want {
 			t.Errorf("serviceType(%q) = %q, want %q", instance, got, want)
 		}
 	}
 	if hostLabel("nas.local.") != "nas" || hostLabel("nas.example.test.") != "nas.example.test" {
 		t.Fatal("hostLabel")
-	}
-	h := &mdnsHint{}
-	for _, name := range []string{"ok", "bad\x00name", "", strings.Repeat("a", 254), "ok"} {
-		addName(h, name)
-	}
-	if !slices.Equal(h.names, []string{"ok"}) {
-		t.Fatalf("names = %q", h.names)
 	}
 }
 
@@ -160,12 +155,12 @@ func TestMergeFiltersAndBounds(t *testing.T) {
 	mac, _ := net.ParseMAC("aa:bb:cc:dd:ee:01")
 	table := []neighbor{{netip.MustParseAddr("192.168.1.20"), mac}, {netip.MustParseAddr("192.168.1.10"), mac}, {netip.MustParseAddr("192.168.1.255"), mac},
 		{netip.MustParseAddr("169.254.169.254"), mac}, {netip.MustParseAddr("fe80::1"), mac}, {netip.MustParseAddr("127.0.0.1"), mac}}
-	hints := map[netip.Addr]*mdnsHint{netip.MustParseAddr("192.168.1.20"): {names: []string{"nas"}, services: []wire.MDNSService{{Type: "_ssh._tcp", Port: 22}}}, netip.MustParseAddr("192.168.1.5"): {names: []string{"tv"}},
-		netip.MustParseAddr("203.0.113.7"): {names: []string{"spoofed"}}} // off this machine's subnets: dropped
+	hints := map[netip.Addr]*mdnsHint{netip.MustParseAddr("192.168.1.20"): {services: []wire.MDNSService{{Type: "_ssh._tcp", Port: 22}}}, netip.MustParseAddr("192.168.1.5"): {},
+		netip.MustParseAddr("203.0.113.7"): {}} // off this machine's subnets: dropped
 	now := time.Now().UTC()
 	got := merge(table, hints, own, now)
 	if len(got) != 2 || got[0].IP != "192.168.1.5" || got[1].IP != "192.168.1.20" || got[1].MAC != "aa:bb:cc:dd:ee:01" ||
-		!slices.Equal(got[1].Sources, []string{"arp", "mdns"}) || !slices.Equal(got[1].Names, []string{"nas"}) || got[0].MAC != "" || !got[0].LastSeen.Equal(now) {
+		!slices.Equal(got[1].Sources, []string{"arp", "mdns"}) || got[0].MAC != "" || !got[0].LastSeen.Equal(now) {
 		t.Fatalf("merged = %+v", got)
 	}
 	var many []neighbor
@@ -176,15 +171,13 @@ func TestMergeFiltersAndBounds(t *testing.T) {
 		t.Fatalf("merge kept %d items, want %d", len(got), MaxItems)
 	}
 	// Hostile long names cannot push the report past the server's body limit.
-	wide := map[netip.Addr]*mdnsHint{}
-	for addr := netip.MustParseAddr("10.0.0.1"); len(wide) < MaxItems; addr = addr.Next() {
-		var names []string
+	wide := merge(many, nil, own, now)
+	for i := range wide {
 		for index := range MaxNames {
-			names = append(names, strings.Repeat(string(rune('a'+index)), 250))
+			wide[i].Names = append(wide[i].Names, strings.Repeat(string(rune('a'+index)), 250))
 		}
-		wide[addr] = &mdnsHint{names: names}
 	}
-	got = merge(nil, wide, []netip.Prefix{netip.MustParsePrefix("10.0.0.254/16")}, now)
+	got = bounded(wide)
 	encoded, _ := json.Marshal(got)
 	if len(got) == 0 || len(got) == MaxItems || len(encoded) > MaxReport+len(got)+2 {
 		t.Fatalf("report of %d items is %d bytes", len(got), len(encoded))
@@ -283,10 +276,10 @@ func TestMergeDropsOnlyTheHintsTheServerRefuses(t *testing.T) {
 		services = append(services, wire.MDNSService{Type: "_http._tcp", Port: port})
 	}
 	host := netip.MustParseAddr("192.168.1.20")
-	hints := map[netip.Addr]*mdnsHint{host: {names: []string{"living\u00a0room", "tv"}, services: services}, netip.AddrFrom16(host.As16()): {names: []string{"tv"}}}
+	hints := map[netip.Addr]*mdnsHint{host: {services: services}, netip.AddrFrom16(host.As16()): {}}
 	now := time.Now().UTC()
 	got := merge(nil, hints, []netip.Prefix{netip.MustParsePrefix("192.168.1.10/24")}, now)
-	if len(got) != 1 || len(got[0].Names) != 1 || got[0].Names[0] != "tv" || len(got[0].MDNSServices) != wire.MaxMDNSServices || got[0].MDNSServices[0].Port != 22 {
+	if len(got) != 1 || len(got[0].MDNSServices) != wire.MaxMDNSServices || got[0].MDNSServices[0].Port != 22 {
 		t.Fatalf("merged %+v", got)
 	}
 	if _, err := wire.ValidateDiscoveryReport(wire.DiscoveryReport{RequestedAt: now, Items: got}); err != nil {
@@ -324,13 +317,14 @@ func TestScanLooksHarderByItselfWhenTheTableIsEmpty(t *testing.T) {
 		greets := 0
 		found, err := scan(context.Background(), tc.warm, own, sources{
 			greet: func(context.Context) error { greets++; return nil },
-			mdns:  func(context.Context) (map[netip.Addr]*mdnsHint, error) { return nil, nil },
+			mdns:  func(context.Context, bool) (map[netip.Addr]*mdnsHint, error) { return nil, nil },
 			table: func() ([]neighbor, error) {
 				if greets == 0 {
 					return tc.before, nil
 				}
 				return tc.after, nil
 			},
+			names: quietNamer(),
 		})
 		if err != nil || len(found) != tc.found || greets != tc.greets {
 			t.Errorf("%s: %d hosts after %d greetings (%v), want %d after %d", name, len(found), greets, err, tc.found, tc.greets)
@@ -342,8 +336,9 @@ func TestScanLooksHarderByItselfWhenTheTableIsEmpty(t *testing.T) {
 func TestScanSaysWhenMacOSBlocksTheNetwork(t *testing.T) {
 	mac, _ := net.ParseMAC("aa:bb:cc:dd:ee:01")
 	found, err := scan(context.Background(), false, []netip.Prefix{netip.MustParsePrefix("192.168.1.10/24")}, sources{
-		mdns:  func(context.Context) (map[netip.Addr]*mdnsHint, error) { return nil, ErrLocalNetworkBlocked },
+		mdns:  func(context.Context, bool) (map[netip.Addr]*mdnsHint, error) { return nil, ErrLocalNetworkBlocked },
 		table: func() ([]neighbor, error) { return []neighbor{{netip.MustParseAddr("192.168.1.20"), mac}}, nil },
+		names: quietNamer(),
 	})
 	if found != nil || !errors.Is(err, ErrLocalNetworkBlocked) {
 		t.Fatalf("found %v, err %v", found, err)
@@ -362,7 +357,7 @@ func TestMDNSIgnoresWhatIsNotAnAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	answers := &mdnsAnswers{hosts: map[string][]netip.Addr{}, srv: map[string]mdnsSRV{}}
+	answers := newMDNSAnswers()
 	answers.add(netip.MustParseAddr("192.168.1.20"), packet)
 	if len(answers.hints()) != 0 {
 		t.Fatalf("hints = %v", answers.hints())
@@ -372,7 +367,7 @@ func TestMDNSIgnoresWhatIsNotAnAnswer(t *testing.T) {
 // paperboatd reads these packets as root on a Mac: whatever a device sends, the scan ends within its bounds with a report the
 // server takes.
 func FuzzMDNSAnswers(f *testing.F) {
-	query, err := mdnsQuery()
+	query, err := mdnsQuery(mdnsNameTypes)
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -381,14 +376,16 @@ func FuzzMDNSAnswers(f *testing.F) {
 	f.Add([]byte{0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 0, 0, 4, 1, 2, 3, 4}, []byte{}) // a name that points at itself
 	own := []netip.Prefix{netip.MustParsePrefix("192.168.1.10/24")}
 	f.Fuzz(func(t *testing.T, first, second []byte) {
-		answers := &mdnsAnswers{hosts: map[string][]netip.Addr{}, srv: map[string]mdnsSRV{}}
+		answers := newMDNSAnswers()
 		answers.add(netip.MustParseAddr("192.168.1.20"), first)
 		answers.add(netip.MustParseAddr("192.168.1.30"), second)
 		if answers.pairs > maxRecords {
 			t.Fatalf("kept %d records", answers.pairs)
 		}
 		now := time.Now().UTC()
-		items := merge(nil, answers.hints(), own, now)
+		hints := answers.hints()
+		items := merge(nil, hints, own, now)
+		quietNamer().name(t.Context(), items, own, hints, nil, true, now)
 		if _, err := wire.ValidateDiscoveryReport(wire.DiscoveryReport{RequestedAt: now, Items: items}); err != nil {
 			t.Fatalf("the server refuses the report: %v", err)
 		}

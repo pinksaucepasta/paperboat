@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
@@ -20,8 +21,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanscan"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 )
@@ -32,6 +35,7 @@ const (
 	lanScopeLimit     = 4096            // LAN admissions waiting for their dial
 	lanScopesPerGrant = 64              // per access session, so one viewer cannot fill the machine's table
 	lanDialAddresses  = 4               // resolved addresses tried per flow
+	lanFollowedDial   = 4 * time.Second // of lanDialTimeout for a followed device, leaving the rest to look for it
 )
 
 // errLANTargetRefused is a LAN or exit target the remote machine will not dial (reply byte "blocked").
@@ -51,6 +55,13 @@ type lanDialer struct {
 	lookup                 func(ctx context.Context, host string) ([]netip.Addr, error)
 	interfaces             func() ([]netip.Prefix, error) // this machine's own addresses with their subnets
 	dial                   func(ctx context.Context, network, address string) (net.Conn, error)
+	// follows and movedFrom find a published device that no longer answers where it was (lanRequestService); nil: none.
+	follows   func(ip netip.Addr) bool
+	movedFrom func(ctx context.Context, ip netip.Addr) bool
+	// away is why this machine is not in the network of a published service now (lanRequestService); nil: not asked.
+	away func(ctx context.Context, service wire.WatchedService) error
+	// reached hears which port of a published or found device a connection just opened; nil: nobody does.
+	reached func(target string, port int)
 
 	mu     sync.Mutex
 	scopes map[lanScopeKey]lanScope
@@ -75,9 +86,11 @@ type lanScope struct {
 	host   string // host: the published IP or DNS name
 	subnet netip.Prefix
 	until  time.Time
-	dialed bool         // a flow used it: it is renewed for as long as the flow runs and no longer counts as an admission
-	denied []string     // targets a deny rule closes to this grant
-	to     []netip.Addr // what its flows were connected to: a name's addresses, checked again at every renewal
+	dialed bool                // a flow used it: it is renewed for as long as the flow runs and no longer counts as an admission
+	at     wire.WatchedService // host and subnet: the service, for its network
+	denied []string            // targets a deny rule closes to this grant
+	to     []netip.Addr        // what its flows were connected to: a name's addresses, checked again at every renewal
+	flows  int                 // running now: the scope and to stay until they end, also while the server cannot renew them
 }
 
 func newLANDialer(authorize func(context.Context, nativeprivate.Binding) (nativePrivateAuthority, error), machineID, bootID string, installationGeneration int64) *lanDialer {
@@ -114,6 +127,11 @@ func (d *lanDialer) validate(ctx context.Context, binding nativeprivate.Binding)
 	} else if closed {
 		return errors.Join(admission.ErrRevoked, server.ErrPrivateTargetDenied)
 	}
+	if len(running) > 0 {
+		if err := d.inNetwork(ctx, scope, running); err != nil {
+			return errors.Join(admission.ErrRevoked, err)
+		}
+	}
 	now := serverclock.Now().UTC()
 	scope.until = now.Add(lanDialTimeout) // dial follows at once; the lease re-validates the running flow
 	if binding.ExpiresAt.Before(scope.until) {
@@ -125,7 +143,7 @@ func (d *lanDialer) validate(ctx context.Context, binding nativeprivate.Binding)
 		d.scopes = map[lanScopeKey]lanScope{}
 	}
 	for key, known := range d.scopes {
-		if !known.until.After(now) {
+		if known.flows == 0 && !known.until.After(now) {
 			delete(d.scopes, key)
 		}
 	}
@@ -134,7 +152,7 @@ func (d *lanDialer) validate(ctx context.Context, binding nativeprivate.Binding)
 		if known.until.After(scope.until) {
 			scope.until = known.until
 		}
-		scope.dialed, scope.to = known.dialed, known.to
+		scope.dialed, scope.to, scope.flows = known.dialed, known.to, known.flows
 	} else {
 		waiting, sameGrant := 0, 0
 		for other, known := range d.scopes {
@@ -170,52 +188,86 @@ func lanScopeFor(binding nativeprivate.Binding, authority nativePrivateAuthority
 	if authority.Service == nil {
 		return lanScope{}, errors.New("LAN service authority names no service")
 	}
+	at := wire.WatchedService{ID: authority.Service.ID, Target: authority.Service.Target, Network: authority.Service.Network}
 	switch target := authority.Service.Target; authority.Service.Kind {
 	case "host":
 		if published, err := netip.ParseAddr(target); err == nil {
 			if literalErr != nil || literal.Unmap() != published.Unmap() {
-				return lanScope{}, fmt.Errorf("target %s is not the published host %s", host, target)
+				return lanScope{}, errors.New("the target is not the published host")
 			}
 		} else if !nativeprivate.HostName(target) || !strings.EqualFold(host, target) {
-			return lanScope{}, fmt.Errorf("target %s is not the published host %s", host, target)
+			return lanScope{}, errors.New("the target is not the published host")
 		}
-		return lanScope{kind: "host", host: target}, nil
+		return lanScope{kind: "host", host: target, at: at}, nil
 	case "subnet":
 		subnet, err := netip.ParsePrefix(target)
 		if err != nil || subnet != subnet.Masked() || literalErr != nil || !subnet.Contains(literal.Unmap()) {
-			return lanScope{}, fmt.Errorf("target %s is not inside the published subnet %s", host, target)
+			return lanScope{}, errors.New("the target is not inside the published subnet")
 		}
-		return lanScope{kind: "subnet", subnet: subnet}, nil
+		return lanScope{kind: "subnet", subnet: subnet, at: at}, nil
 	}
 	return lanScope{}, fmt.Errorf("unknown LAN service kind %q", authority.Service.Kind)
 }
 
+// withoutAddress is a dial or lookup failure with no host, address or port in it: this machine's log and diagnostics
+// must not say what was reached through an exit node or a Network. errors.Is and Timeout answer as they did before.
+func withoutAddress(err error) error {
+	var lookup *net.DNSError
+	var errno syscall.Errno
+	var timeout interface{ Timeout() bool }
+	switch {
+	case errors.Is(err, context.Canceled):
+		return context.Canceled
+	case errors.As(err, &lookup) && lookup.IsNotFound:
+		return errors.New("name not found")
+	case errors.As(err, &errno):
+		return errno
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
+		return context.DeadlineExceeded
+	}
+	return errors.New("no connection")
+}
+
 // Dial connects a validated binding to its target. ServeNativePrivateTCP and the dispatch handler call it only
-// after the validators admitted the binding.
+// after the validators admitted the binding, with a context that ends with the flow.
 func (d *lanDialer) Dial(ctx context.Context, binding nativeprivate.Binding) (net.Conn, error) {
 	if !nativeprivate.LAN(binding.ResourceKind) {
 		// ValidateShape holds every other kind to its loopback literal.
 		return d.dial(ctx, "tcp", binding.TargetAddress)
 	}
-	ctx, cancel := context.WithTimeout(ctx, lanDialTimeout)
+	flow := ctx
+	ctx, cancel := context.WithTimeout(flow, lanDialTimeout)
 	defer cancel()
-	addrs, port, err := d.checkedTargets(ctx, binding)
+	addrs, port, err := d.checkedTargets(ctx, flow, binding)
 	if err != nil {
 		return nil, err
 	}
+	followed := len(addrs) == 1 && d.follows != nil && d.follows(addrs[0])
 	var failures error
 	for index, addr := range addrs {
 		// Each address gets an even share of the time left, as net.Dialer splits its deadline.
 		deadline, _ := ctx.Deadline()
-		dialCtx, cancel := context.WithTimeout(ctx, time.Until(deadline)/time.Duration(len(addrs)-index))
+		share := time.Until(deadline) / time.Duration(len(addrs)-index)
+		if followed {
+			share = min(share, lanFollowedDial)
+		}
+		dialCtx, cancel := context.WithTimeout(ctx, share)
 		conn, err := d.dial(dialCtx, "tcp", netip.AddrPortFrom(addr, port).String())
 		cancel()
 		if err == nil {
+			if d.reached != nil && binding.ResourceKind == nativeprivate.KindLANService {
+				host, _, _ := net.SplitHostPort(binding.TargetAddress)
+				d.reached(host, int(port))
+			}
 			return conn, nil
 		}
-		failures = errors.Join(failures, err)
+		failures = errors.Join(failures, withoutAddress(err))
 	}
-	return nil, fmt.Errorf("connect to the LAN target %s: %w", binding.TargetAddress, failures)
+	// Nothing there at all: the device may have another address now. The client then asks for that one.
+	if followed && !neterr.Refused(failures) && d.movedFrom(ctx, addrs[0]) {
+		failures = errors.Join(server.ErrPrivateTargetMoved, failures)
+	}
+	return nil, fmt.Errorf("connect to the LAN target: %w", failures)
 }
 
 // UDPTarget is Dial for a UDP port: it returns the address the binding's packets go to, checked as Dial checks it. A
@@ -224,9 +276,10 @@ func (d *lanDialer) UDPTarget(ctx context.Context, binding nativeprivate.Binding
 	if !nativeprivate.LAN(binding.ResourceKind) {
 		return netip.ParseAddrPort(binding.TargetAddress)
 	}
-	ctx, cancel := context.WithTimeout(ctx, lanDialTimeout)
+	flow := ctx
+	ctx, cancel := context.WithTimeout(flow, lanDialTimeout)
 	defer cancel()
-	addrs, port, err := d.checkedTargets(ctx, binding)
+	addrs, port, err := d.checkedTargets(ctx, flow, binding)
 	if err != nil {
 		return netip.AddrPort{}, err
 	}
@@ -237,9 +290,9 @@ func (d *lanDialer) UDPTarget(ctx context.Context, binding nativeprivate.Binding
 		if err == nil {
 			return target, conn.Close()
 		}
-		failures = errors.Join(failures, err)
+		failures = errors.Join(failures, withoutAddress(err))
 	}
-	return netip.AddrPort{}, fmt.Errorf("connect to the LAN target %s: %w", binding.TargetAddress, failures)
+	return netip.AddrPort{}, fmt.Errorf("connect to the LAN target: %w", failures)
 }
 
 // openUDP carries one admitted private UDP stream on sockets of origins (server.NativePrivateUDPOpen).
@@ -264,8 +317,9 @@ func (d *lanDialer) openUDP(origins *tunnelmanager.UDPOrigins) server.NativePriv
 	}
 }
 
-// checkedTargets resolves the binding's host on this machine and returns its addresses only when every one passes.
-func (d *lanDialer) checkedTargets(ctx context.Context, binding nativeprivate.Binding) ([]netip.Addr, uint16, error) {
+// checkedTargets resolves the binding's host on this machine and returns its addresses only when every one passes. They
+// are remembered until flow ends.
+func (d *lanDialer) checkedTargets(ctx, flow context.Context, binding nativeprivate.Binding) ([]netip.Addr, uint16, error) {
 	key := lanScopeKey{binding.AccessSessionID, binding.ResourceKind, binding.TargetAddress}
 	d.mu.Lock()
 	scope, ok := d.scopes[key]
@@ -292,7 +346,10 @@ func (d *lanDialer) checkedTargets(ctx context.Context, binding nativeprivate.Bi
 		addrs, err = d.lookup(resolveCtx, host)
 		cancel()
 		if err != nil || len(addrs) == 0 {
-			return nil, 0, fmt.Errorf("resolve the LAN target %s on this machine: %w", host, cmp.Or(err, errors.New("no addresses")))
+			if err != nil {
+				err = withoutAddress(err)
+			}
+			return nil, 0, fmt.Errorf("resolve the LAN target on this machine: %w", cmp.Or(err, errors.New("no addresses")))
 		}
 	}
 	own, err := d.interfaces()
@@ -302,7 +359,7 @@ func (d *lanDialer) checkedTargets(ctx context.Context, binding nativeprivate.Bi
 	for index, addr := range addrs {
 		addr = addr.Unmap()
 		if reason := refusedLANTarget(addr, scope, own); reason != "" {
-			return nil, 0, errors.Join(server.ErrNativePrivateBinding, fmt.Errorf("%w: %s resolves to %s (%s)", errLANTargetRefused, host, addr, reason))
+			return nil, 0, errors.Join(server.ErrNativePrivateBinding, fmt.Errorf("%w: %s", errLANTargetRefused, reason))
 		}
 		addrs[index] = addr
 	}
@@ -311,6 +368,9 @@ func (d *lanDialer) checkedTargets(ctx context.Context, binding nativeprivate.Bi
 		return nil, 0, err
 	} else if closed {
 		return nil, 0, errors.Join(server.ErrNativePrivateBinding, server.ErrPrivateTargetDenied)
+	}
+	if err := d.inNetwork(ctx, scope, addrs); err != nil {
+		return nil, 0, err
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -323,12 +383,40 @@ func (d *lanDialer) checkedTargets(ctx context.Context, binding nativeprivate.Bi
 		if len(scope.to) > lanScopesPerGrant {
 			return nil, 0, errors.New("the LAN target's name changes its address too often")
 		}
+		scope.flows++
 		d.scopes[key] = scope
+		context.AfterFunc(flow, func() {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			scope := d.scopes[key]
+			scope.flows--
+			d.scopes[key] = scope
+		})
 	}
 	return addrs, uint16(port), nil
 }
 
-// deniedAddresses looks up a denied name, at most every deniedNameFresh. While the lookup fails its last answer holds.
+// inNetwork refuses a service whose network this machine is not in: its addresses are other devices here. A name is
+// judged by what it leads to.
+func (d *lanDialer) inNetwork(ctx context.Context, scope lanScope, addrs []netip.Addr) error {
+	if d.away == nil || scope.at.Network == "" {
+		return nil
+	}
+	if !nativeprivate.HostName(scope.at.Target) {
+		return d.away(ctx, scope.at)
+	}
+	for _, addr := range addrs {
+		service := scope.at
+		service.Target = addr.String()
+		if err := d.away(ctx, service); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// deniedAddresses looks up a denied name, at most every deniedNameFresh. When the lookup fails, its last answer comes with
+// the error: it still closes what it names, and opens nothing.
 func (d *lanDialer) deniedAddresses(ctx context.Context, name string) ([]netip.Addr, error) {
 	now := time.Now()
 	d.mu.Lock()
@@ -340,10 +428,7 @@ func (d *lanDialer) deniedAddresses(ctx context.Context, name string) ([]netip.A
 	found, err := d.lookup(ctx, name)
 	var missing *net.DNSError
 	if err != nil && !(errors.As(err, &missing) && missing.IsNotFound) {
-		if !ok {
-			return nil, err
-		}
-		found = known.addrs
+		return known.addrs, err
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -362,16 +447,17 @@ func (d *lanDialer) closed(ctx context.Context, addrs []netip.Addr, denied []str
 	}
 	ctx, cancel := context.WithTimeout(ctx, lanResolveTimeout)
 	defer cancel()
+	var unknown error
 	for _, target := range denied {
 		if nativeprivate.HostName(target) {
 			found, err := d.deniedAddresses(ctx, target)
-			if err != nil {
-				return false, fmt.Errorf("resolve the denied LAN host %s on this machine: %w", target, err)
-			}
 			for _, addr := range found {
 				if slices.ContainsFunc(addrs, func(to netip.Addr) bool { return lanaddr.Covers(addr.String(), to) }) {
 					return true, nil
 				}
+			}
+			if err != nil {
+				unknown = errors.Join(unknown, fmt.Errorf("resolve a denied LAN host on this machine: %w", withoutAddress(err)))
 			}
 			continue
 		}
@@ -379,7 +465,7 @@ func (d *lanDialer) closed(ctx context.Context, addrs []netip.Addr, denied []str
 			return true, nil
 		}
 	}
-	return false, nil
+	return false, unknown
 }
 
 // refusedLANTarget names why addr may not be dialed for scope, or returns "".
@@ -388,7 +474,7 @@ func refusedLANTarget(addr netip.Addr, scope lanScope, own []netip.Prefix) strin
 	case lanscan.Refused(addr, own) != "":
 		return lanscan.Refused(addr, own)
 	case scope.kind == "subnet" && !scope.subnet.Contains(addr):
-		return "outside the published subnet " + scope.subnet.String()
+		return "outside the published subnet"
 	}
 	if _, refused := lanaddr.PublicOnly(addr); scope.kind == "exit" && refused {
 		return "a private address, which an exit node never reaches"

@@ -69,15 +69,21 @@ export function RegionPage({ id }: { id?: string }) {
         {(region || loading) && (
           <div className="flex min-w-0 flex-col gap-1" data-region={id}>
             <div className="flex min-w-0 items-center gap-1">
-              <PageTitle>{region ? region.name : <Skeleton className="my-1 h-6 w-40" />}</PageTitle>
-              {state && (
-                <span data-region-status={regionStateLabel[state]}>
-                  <HoverTip
-                    label={regionStateLabel[state]}
-                    content={<StatusDot online={state === "ready"} warn={state === "degraded"} />}
-                  />
-                </span>
-              )}
+              <PageTitle
+                capitals
+                dot={
+                  state && (
+                    <span data-region-status={regionStateLabel[state]}>
+                      <HoverTip
+                        label={regionStateLabel[state]}
+                        content={<StatusDot online={state === "ready"} warn={state === "degraded"} />}
+                      />
+                    </span>
+                  )
+                }
+              >
+                {region ? region.name : <Skeleton className="my-1 h-6 w-40" />}
+              </PageTitle>
               {region && manage && (
                 <Button
                   variant="ghost"

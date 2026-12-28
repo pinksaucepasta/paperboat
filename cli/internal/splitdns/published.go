@@ -1,6 +1,7 @@
 package splitdns
 
 import (
+	"cmp"
 	"html/template"
 	"net"
 	"net/http"
@@ -22,8 +23,8 @@ type pageService struct {
 type pageLink func(host string) pageAddr
 
 // publishedRows are the services of one machine that this viewer may use. listing is the server's, already filtered
-// for the viewer; BlockedServices is deliberately not read, so nothing hints at the others. An App opens at its name,
-// or at its numeric address where this gateway has no route for the name (a phone has none for top-level names).
+// for the viewer; BlockedServices is deliberately not read, so nothing hints at the others. Each is one row with the one
+// address the server put first: the short name when there is one. Where that name does not lead here, the next one does.
 func publishedRows(listing api.MachineServicesMachine, domain string, routes map[string]BrowserRoute, phone bool, link pageLink) []pageService {
 	alias := strings.ToLower(listing.Alias)
 	base := alias + "." + domain
@@ -35,32 +36,32 @@ func publishedRows(listing api.MachineServicesMachine, domain string, routes map
 		}
 		rows = append(rows, pageService{Name: name, Kind: kind, Text: addr.Text, URL: addr.URL})
 	}
-	app := func(name, host string, port int) {
+	app := func(name string, port int, hosts ...string) {
 		kind := "App, port " + strconv.Itoa(port)
-		for _, at := range []string{host, strconv.Itoa(port) + "." + base} {
+		for _, at := range append(hosts, strconv.Itoa(port)+"."+base) {
 			if route, ok := routes[at]; ok && route.MachineID == listing.MachineID && route.Port == port && route.ServiceID == "" {
 				add(name, kind, at, true)
 				return
 			}
 		}
-		rows = append(rows, pageService{Name: name, Kind: kind, Text: net.JoinHostPort(link(host).Text, strconv.Itoa(port))}) // a UDP port
+		rows = append(rows, pageService{Name: name, Kind: kind, Text: net.JoinHostPort(link(hosts[0]).Text, strconv.Itoa(port))}) // a UDP port
 	}
 	for _, named := range listing.PortNames {
-		app(named.Name, named.Name+"."+base, named.Port)
+		if !slices.Contains(listing.TopLevelNames, named) { // a short name is listed under the machine too
+			app(named.Name, named.Port, named.Name+"."+base)
+		}
 	}
 	for _, named := range listing.TopLevelNames {
-		app(named.Name, named.Name+"."+domain, named.Port)
+		app(named.Name, named.Port, named.Name+"."+domain, named.Name+"."+base)
 	}
 	for _, service := range listing.LANServices {
-		host := strings.ToLower(service.Name) + "." + base
-		route, routed := routes[host]
-		open := routed && route.ServiceID == service.ID
+		host, open := shownHost(service, domain, routes)
 		switch service.Kind {
 		case wire.KindSubnet:
 			rows = append(rows, pageService{Name: service.Name, Kind: "Network", Text: service.Target})
 		case wire.KindHost:
 			add(service.Name, "Device, "+service.Target, host, open)
-		case wire.KindPort: // an App on a device of this machine's network
+		case wire.KindHostPort: // an App on a device of this machine's network
 			add(service.Name, "App on "+service.Target, host, open)
 		}
 	}
@@ -74,13 +75,26 @@ func publishedRows(listing api.MachineServicesMachine, domain string, routes map
 	return rows
 }
 
+// shownHost is the address to show for a service: the first of its names that leads to it here, or else the first one.
+func shownHost(service api.LANService, domain string, routes map[string]BrowserRoute) (host string, routed bool) {
+	for _, name := range service.Names {
+		at := strings.ToLower(name) + "." + domain
+		if routes[at].ServiceID == service.ID {
+			return at, true
+		}
+		host = cmp.Or(host, at)
+	}
+	return host, false
+}
+
 // devicePageData is the page of a published device that serves no website at its name: the Apps published on it (the
 // listing's Apps with its target) and the ports it lists, each at <port>.<device name>.
-func devicePageData(host, domain string, device api.LANService, listing api.MachineServicesMachine, routes map[string]BrowserRoute, phone bool, link pageLink) pageData {
+func devicePageData(domain string, device api.LANService, listing api.MachineServicesMachine, routes map[string]BrowserRoute, phone bool, link pageLink) pageData {
+	host, _ := shownHost(device, domain, routes)
 	data := pageData{Title: strings.TrimSuffix(host, "."+domain), Machine: true, Device: true}
 	listing.PortNames, listing.TopLevelNames, listing.ExitNode = nil, nil, false
 	listing.LANServices = slices.DeleteFunc(slices.Clone(listing.LANServices), func(s api.LANService) bool {
-		return s.Kind != wire.KindPort || s.Target != device.Target
+		return s.Kind != wire.KindHostPort || s.Target != device.Target
 	})
 	data.Services = publishedRows(listing, domain, routes, phone, link)
 	for _, port := range wire.FirstTCPPorts(device.Ports, wire.MaxServicePorts) {
@@ -133,8 +147,8 @@ func (p *Proxy) serveDevicePage(w http.ResponseWriter, r *http.Request, host, en
 	if route.ServiceID == "" || p.listing == nil {
 		return false
 	}
-	if _, _, onPort := ParseServicePortHostname(host, p.domain); onPort {
-		return false
+	if port, _, _ := strings.Cut(host, "."); NumericBrowserLabel(port) {
+		return false // <port>.<device>, also under a short name
 	}
 	alias, _, err := ParseBrowserHostname(host, p.domain)
 	if err != nil {
@@ -149,7 +163,7 @@ func (p *Proxy) serveDevicePage(w http.ResponseWriter, r *http.Request, host, en
 		return true
 	}
 	p.certCacheMu.RLock()
-	data := devicePageData(host, p.domain, listing.LANServices[at], listing, p.routes, p.phone, p.pageLink(r, ending))
+	data := devicePageData(p.domain, listing.LANServices[at], listing, p.routes, p.phone, p.pageLink(r, ending))
 	p.certCacheMu.RUnlock()
 	tab, _, _ := pageQuery(r.URL.RawQuery)
 	data.show(tab)

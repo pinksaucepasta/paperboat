@@ -352,7 +352,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 	if c.cfg.IssueCertificate != nil || localCertificates {
 		c.addServiceBrowserRoutesLocked(servicePeers, machineNames, browserRoutes, &aliasSet)
 	}
-	// <name>.<domain> opens the named port unless a machine has that name: the machine wins.
+	// <name>.<domain> opens the named port, unless a machine somebody shares has that name.
 	for _, named := range topLevel {
 		host := named[0] + "." + c.localDomain()
 		if _, exists := browserRoutes[host]; exists || c.machineAliases[named[0]] > 0 || named[0] == "gateway" {

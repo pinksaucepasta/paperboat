@@ -148,6 +148,10 @@ the end off and keeps the address, access, keys and domains. `GET /v1/tunnels` l
 A create without `access_mode` takes the workspace's default: its policy file's `default_access`,
 or public. `GET /v1/workspaces` names it.
 
+`POST /v1/machines/{machine_id}/config-assignment/start` starts config sync from the web console (a browser session
+only), or changes its repository or direction. The machine must be the caller's own, online, and one they may open a
+terminal on; it works out the configuration with its own file, and nothing is queued for an offline machine.
+
 `POST /v1/machines/{machine_id}/tunnels` creates a tunnel from the web console (a browser session
 with CSRF protection; no API tokens). `POST /v1/tunnels` still takes only a machine's own signed
 request, so the server asks the machine to send one: the machine must be the caller's own enrolment,

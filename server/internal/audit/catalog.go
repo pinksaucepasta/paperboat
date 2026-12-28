@@ -13,7 +13,10 @@ type Kind struct {
 }
 
 // Areas is the closed set of activity areas a customer can choose. "other" holds every event type the catalog does not name.
-var Areas = []string{"account", "machines", "sessions", "network", "files", "environment", "recipes", "team", "agents", "billing", "support", "other"}
+var Areas = []string{"account", "machines", "sessions", "network", "files", "environment", "recipes", "team", "agents", "billing", "support", "other", Automatic}
+
+// Automatic is the area that lists what the other lists leave out (read.go); an event's own area stays the one it is filed under.
+const Automatic = "automatic"
 
 // Operators is the area of what only Paperboat's own staff and servers do. No customer's log offers it.
 const Operators = "operators"
@@ -48,6 +51,7 @@ func init() {
 			"device_sign_in.denied":        "denied a machine sign-in",
 			"api_token.created":            "created an API token",
 			"api_token.revoked":            "revoked an API token",
+			"api_token.refused":            "was refused with the API token",
 			"user.encryption_keys_created": "set up end-to-end encryption keys",
 			"github.connected":             "connected GitHub",
 			"github.disconnected":          "disconnected GitHub",
@@ -64,6 +68,9 @@ func init() {
 			"agent.disconnected":        "disconnected an AI agent",
 			"agent.permissions_changed": "changed what an AI agent may do",
 			"agent.tool_called":         "an AI agent called a tool",
+			"agent.refused":             "refused to connect an AI agent",
+			"agent.signed_out":          "an AI agent signed itself out",
+			"agent.token_reused":        "an AI agent was signed out because a used token came back",
 		},
 		"machines": {
 			"machine.set_up":                 "set up the machine",
@@ -124,6 +131,9 @@ func init() {
 			"terminal.shared":                 "shared a terminal with the team",
 			"terminal.share_ended":            "ended a terminal shared with the team",
 			"terminal.renamed":                "renamed the terminal",
+			"terminal.started":                "started the terminal",
+			"terminal.ended":                  "ended the terminal",
+			"terminal.deleted":                "deleted the terminal",
 			"terminal.join_authorized":        "joined a terminal shared with the team",
 			"terminal.joined":                 "joined a terminal shared with the team",
 			"recording.key_created":           "set up the recording key of",
@@ -142,6 +152,7 @@ func init() {
 			"tunnel.started":                 "started the tunnel",
 			"tunnel.stopped":                 "stopped the tunnel",
 			"tunnel.access_changed":          "changed who can open the tunnel",
+			"inspector.opened":               "opened the inspector of",
 			"access_key.created":             "created an access key for",
 			"access_key.deleted":             "deleted an access key of",
 			"tunnel.expired":                 "let the tunnel expire:",
@@ -178,6 +189,8 @@ func init() {
 			"team.private_access_changed":    "changed whether members may use private access",
 			"service.published":              "published the service",
 			"service.changed":                "changed the service",
+			"service.address_changed":        "changed the address of",
+			"service.followed":               "followed",
 			"service.unpublished":            "unpublished the service",
 			"service.host_added":             "gave a device its own address on",
 			"service.device_woken":           "sent a wake-up to",
@@ -188,6 +201,8 @@ func init() {
 			"machine.browser_access_changed": "changed browser access to a port on",
 			"machine.browser_access_removed": "removed browser access to a port on",
 			"server.region_added":            "added the server region",
+			"server.edges_changed":           "changed the edge servers of",
+			"server.pool_changed":            "changed which servers are used by",
 			"server.region_renamed":          "renamed the server region to",
 			"server.region_removed":          "removed the server region",
 			"server.share_code_created":      "made a code that shares the server",
@@ -306,12 +321,11 @@ func init() {
 			"diagnostics.uploaded":        "uploaded diagnostics from",
 		},
 		Operators: {
+			"account.deleted":                  "deleted their account",
 			"plan_settings.changed":            "changed the plan",
 			"abuse_report.answered":            "answered an abuse report about",
 			"oldest_version.changed":           "changed the oldest version that still works",
 			"job.retried":                      "ran a job again",
-			"release.signature_requested":      "asked for a release signature",
-			"release.signature_added":          "added a release signature",
 			"signing_key.revoked":              "revoked the signing key",
 			"node.went_silent":                 "stopped hearing from the server",
 			"node.drained":                     "finished emptying the server",
@@ -446,6 +460,9 @@ func TypesSaying(word string) []string {
 // TypesIn lists the event types filed under area, sorted; for "other", every type the catalog names (the reader
 // excludes them).
 func TypesIn(area string) []string {
+	if area == Automatic {
+		return slices.Clone(background)
+	}
 	var out []string
 	for eventType, kind := range catalog {
 		if area == "other" || kind.Area == area {

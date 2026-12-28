@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"os"
@@ -32,6 +33,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	hostserver "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatedomain"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
@@ -132,7 +134,45 @@ func workspaceCore(t *testing.T) (*Core, *apiPlatform, *workspaceServer) {
 		t.Fatal(err)
 	}
 	networkDNS(t, c)
+	publicDNS(t, "home.example.org", "short.example")
 	return c, p, ws
+}
+
+// publicDNS answers for the two public resolvers: private domains have their records, every other name is another site's.
+func publicDNS(t *testing.T, private ...string) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var m dnsmessage.Message
+		if err := m.Unpack(body); err != nil || len(m.Questions) != 1 {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		m.Response = true
+		q := m.Questions[0]
+		label, domain, _ := strings.Cut(strings.TrimSuffix(q.Name.String(), "."), ".")
+		answer := func(kind dnsmessage.Type, body dnsmessage.ResourceBody) {
+			m.Answers = append(m.Answers, dnsmessage.Resource{Header: dnsmessage.ResourceHeader{Name: q.Name, Type: kind, Class: q.Class}, Body: body})
+		}
+		switch ours := slices.Contains(private, domain); {
+		case q.Type == dnsmessage.TypeA && ours:
+			answer(q.Type, &dnsmessage.AResource{A: netip.MustParseAddr(splitdns.BrowserGatewayIP).As4()})
+		case q.Type == dnsmessage.TypeA:
+			answer(q.Type, &dnsmessage.AResource{A: [4]byte{192, 0, 2, 7}})
+		case q.Type == dnsmessage.TypeCNAME && ours && label == "_paperboat":
+			answer(q.Type, &dnsmessage.CNAMEResource{CNAME: dnsmessage.MustNewName("owner.example.test.")})
+		}
+		packed, err := m.Pack()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/dns-message")
+		_, _ = w.Write(packed)
+	}))
+	previous := privatedomain.Resolvers
+	privatedomain.Resolvers = []string{server.URL, server.URL}
+	t.Cleanup(func() { privatedomain.Resolvers = previous; server.Close() })
 }
 
 // networkDNS is the DNS server of the network the device is on: every name leads to the device itself, as the domains' public

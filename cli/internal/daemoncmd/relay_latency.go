@@ -5,14 +5,43 @@ import (
 	"context"
 	"crypto/sha256"
 	"net"
+	"net/http"
 	"slices"
 	"strconv"
 	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/netlatency"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 )
+
+// newRelayLatencyReporter sends the watcher's rounds to the server for the console's Network section. A failed report
+// never affects local access; a failure that lasts is sent as one error report per streak.
+func newRelayLatencyReporter(serverURL, machineID string, transport http.RoundTripper, credential func(context.Context) (config.Credential, error)) *netlatency.Reporter {
+	return &netlatency.Reporter{
+		Report: func(ctx context.Context, measurements []netlatency.Measurement) error {
+			token, err := credential(ctx)
+			if err != nil {
+				return err
+			}
+			report := make([]api.RelayLatency, len(measurements)) // empty, not null: "no relay answers"
+			for i, measurement := range measurements {
+				report[i] = api.RelayLatency{NodeID: measurement.NodeID, RTTMillis: measurement.RTTMillis}
+			}
+			return api.New(serverURL, token, &http.Client{Transport: transport}).ReportRelayLatency(ctx, machineID, report)
+		},
+		OnFailure: func(stage string, err error, lasting bool) {
+			observe := errorreport.Current().ObserveFailure
+			if lasting {
+				observe = errorreport.Current().CaptureLasting
+			}
+			observe(context.Background(), "paperboat-daemon", "relay_latency", "relay_"+stage, "relay_latency_failed", err)
+		},
+	}
+}
 
 // nodeLatency measures this machine's connect time to its nodes: the relays about every minute, which chooses the home relay
 // (tailnet.Authority.SetRelayLatencies), and a workspace's tunnel edges when the worker asks (localapi.Client.Measure). A relay on the
@@ -61,24 +90,31 @@ func (n *nodeLatency) targets(nodes []tailnet.RegionalNode) []netlatency.Target 
 	return targets
 }
 
-// watcher measures the relays about every minute, at once on a network change, and keeps a fresh latency for pb relay list.
-func (n *nodeLatency) watcher() *netlatency.Watcher {
+// watcher measures the relays about every minute, at once on a network change, and hands each round to observe and then to report, if
+// there is one.
+func (n *nodeLatency) watcher(report *netlatency.Reporter) *netlatency.Watcher {
 	return &netlatency.Watcher{
 		Wake: n.wake,
 		Dial: n.dial,
 		Targets: func(ctx context.Context) ([]netlatency.Target, error) {
 			nodes, err := n.relays(ctx)
 			if err != nil {
+				if report != nil && ctx.Err() == nil {
+					report.Failed("targets", err)
+				}
 				return nil, err
 			}
 			return n.targets(nodes), nil
 		},
-		Observe: func(at time.Time, probed []string, measurements []netlatency.Measurement) {
+		Observe: func(ctx context.Context, at time.Time, woke bool, probed []string, measurements []netlatency.Measurement) {
 			rtts := make(map[string]time.Duration, len(measurements))
 			for _, m := range measurements {
 				rtts[m.NodeID] = time.Duration(m.RTTMillis) * time.Millisecond
 			}
 			n.observe(at, probed, rtts)
+			if report != nil {
+				report.Observe(ctx, at, woke, measurements)
+			}
 		},
 	}
 }

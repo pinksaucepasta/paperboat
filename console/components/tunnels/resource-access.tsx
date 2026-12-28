@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useApiQuery } from "@/lib/api"
 import { grantPermissions, memberNames, setResourceGrant, teamQuery, type Team } from "@/lib/teams"
-import { NativeSelect } from "@/components/native-select"
+import { SimpleSelect } from "@/components/select"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { ErrorMessage } from "@/components/error-reference"
 import { Button } from "@/components/button"
@@ -113,20 +113,19 @@ function GiveAccess({
         >
           <Field className="gap-1.5">
             <FieldLabel htmlFor="resource-access-member">Member</FieldLabel>
-            <NativeSelect
+            <SimpleSelect
               id="resource-access-member"
-              value={account}
-              onChange={(event) => setAccount(event.target.value)}
-            >
-              <option value="">Choose a member</option>
-              {team.members
+              name="member"
+              value={account || null}
+              placeholder="Choose a member"
+              onValueChange={setAccount}
+              options={team.members
                 .filter((member) => member.active)
-                .map((member) => (
-                  <option key={member.account_id} value={member.account_id}>
-                    {names.get(member.account_id)}
-                  </option>
-                ))}
-            </NativeSelect>
+                .map((member) => ({
+                  value: member.account_id,
+                  label: names.get(member.account_id) ?? member.account_id,
+                }))}
+            />
           </Field>
           <ul className="flex flex-col gap-2.5">
             {grantPermissions.tunnel.map((entry) => (

@@ -336,9 +336,6 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 			t.Fatalf("connected operator evidence %s: %d %s", path, response.Code, response.Body.String())
 		}
 	}
-	if response := request("GET", "/v1/admin/release-authority/requests", "", false); response.Code != 503 || !strings.Contains(response.Body.String(), "release_authority_not_configured") {
-		t.Fatalf("release authority disabled state %d %s", response.Code, response.Body.String())
-	}
 
 	regionID := "r" + strings.ReplaceAll(user.ID, "_", "-")
 	nodeID := "node_" + strings.ReplaceAll(user.ID, "-", "_")

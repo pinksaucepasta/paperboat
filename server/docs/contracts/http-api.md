@@ -258,8 +258,7 @@ assignment, approval, and runtime API bodies remain JSON.
 ### Signed Updates and Maintenance
 
 - The native installation and signed-release matrix is exactly macOS (`darwin`) ARM64 and
-  Linux AMD64 and ARM64. Darwin AMD64 and Windows descriptors, release indexes, and
-  release-authority requests are rejected.
+  Linux AMD64 and ARM64. Darwin AMD64 and Windows descriptors and release indexes are rejected.
 - First installation and update decisions use a TUF-verified
   `paperboat.release-index/v1` target. The signed index carries the artifact digest and length,
   platform and architecture, worker/supervisor compatibility bounds, minimum version, revocation,
@@ -277,7 +276,7 @@ assignment, approval, and runtime API bodies remain JSON.
   status and reported by stable code in the accepted response's `auxiliary_rejections` list; it
   never makes a live runtime appear offline.
 - `GET /v1/machines/{machine_id}/update-status` returns the latest durable update observation.
-- `GET /v1/machines/{machine_id}/network-latency` lists the fresh (under two hours) connect times the machine measured to the edges and relays it can use. It reports both on its runtime attachment: `edge_latency` counts only for candidates the server issued, `relay_latency` only for relays the account may use. Display data only.
+- `GET /v1/machines/{machine_id}/network-latency` lists the fresh (under one hour) connect times the machine measured to the edges and relays it can use; `PUT` (machine manager, `machines:connect`) lets its signed-in daemon report relay times; one signed in with a scoped API token reports for the machine it signed in on and no other. A report with an empty list says that no relay answers the machine; `GET` then carries `relays_silent_since` and no relay times until a report has one. Edge times travel on the runtime attachment (`edge_latency`) and count only for candidates the server issued. Display data only.
 - `GET /v1/machines/update-summary` returns a fleet page for the selected `workspace` (Personal by default) and complete filtered state counts. It accepts `limit` (1–200, default 50), `offset`, literal case-insensitive `q`, and update `state` (including `not_reporting`); `pagination` supplies `total` and nullable `next_offset`. Team selection uses current membership and the same machine management/capability visibility as machine inventory; Personal excludes team-owned and foreign machines. Machines that have
   not reported update state are explicitly counted as `not_reporting`; they are never folded into
   healthy or idle results.
@@ -697,8 +696,7 @@ filters before limiting the page, and use a stable ID tie-break. Offset collecti
 Machines and per-machine terminal sessions return `items`; the global terminal catalog
 retains `sessions`, Team Inbox retains `requests`, config repositories retain `items`,
 and config sync status retains `environments`. Config sync summary state covers the full
-filtered inventory. Operator release-authority collections retain `requests` or `bundles`
-and now include the same pagination object. Admission-bounded teams, workspaces, favorites,
+filtered inventory. Admission-bounded teams, workspaces, favorites,
 and environment scope documents remain complete snapshots.
 
 Text `q`, one domain `state`, and `owner=mine|shared|<account_id>` select within current
