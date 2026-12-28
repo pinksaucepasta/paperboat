@@ -209,6 +209,8 @@ export type NewAddress = {
 export type TunnelChanges = {
   new_addresses: NewAddress[]
   need_domain: LiveItem[]
+  /** A team's tunnels on machines of another workspace: no node of the team's own reaches them. */
+  not_served: LiveItem[]
 }
 export type EdgePairChange = EdgePair & TunnelChanges
 

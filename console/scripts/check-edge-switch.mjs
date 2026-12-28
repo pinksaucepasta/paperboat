@@ -53,6 +53,8 @@ const state = {
     },
   ],
   needDomain: [{ id: "tn1", name: "api tunnel" }],
+  notServed: [{ id: "tn_out", name: "personal box" }],
+  domainError: "",
   stopped: [],
   asked: 0,
   previewed: 0,
@@ -107,7 +109,19 @@ await context.route("**/api/v1/**", async (route) => {
     )
   if (path === "edges/pair/preview" && method === "POST") {
     state.previewed++
-    return ok(route, { new_addresses: state.newAddresses, need_domain: state.needDomain })
+    if (state.domainError)
+      return route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: {
+            code: "tunnel_domain_required",
+            message: state.domainError,
+            repair_action: "configure_tunnel_domain_or_pool",
+          },
+        }),
+      })
+    return ok(route, { new_addresses: state.newAddresses, need_domain: state.needDomain, not_served: state.notServed })
   }
   if (path === "edges/pair" && method === "PUT") {
     state.asked++
@@ -129,9 +143,10 @@ await context.route("**/api/v1/**", async (route) => {
       ...ownPair(),
       new_addresses: [
         { ...state.newAddresses[0], new_address: "home.apps.example.test:25565" },
-        { ...state.newAddresses[1], new_address: "" },
+        { ...state.newAddresses[1], new_address: "home.apps.example.test:5432" },
       ],
       need_domain: state.needDomain,
+      not_served: state.notServed,
     })
   }
   if (path === "workspaces")
@@ -226,12 +241,10 @@ try {
   await dialog.getByRole("list", { name: "Tunnels that get a new address" }).waitFor()
   log(state.previewed > 0, "preview is called when switching between global and own nodes")
   log(
-    await dialog.getByText(/On your own nodes, a TCP or UDP tunnel uses/).isVisible(),
-    "explains own-node TCP/UDP address format",
-  )
-  log(
-    await dialog.getByText("The new address is only known after you switch.").isVisible(),
-    "says new address is only known after switching",
+    await dialog
+      .getByText("TCP and UDP tunnels get a new address, and a new port when the number is taken.")
+      .isVisible(),
+    "says TCP and UDP tunnels get a new address, and a new port when taken",
   )
   log(
     await dialog
@@ -240,7 +253,27 @@ try {
       .isVisible(),
     "lists web tunnels that need their own domain",
   )
+  log(
+    (await dialog.getByRole("list", { name: "Stop answering" }).getByText("personal box").isVisible()) &&
+      (await dialog.getByText("These tunnels run outside this workspace.").isVisible()),
+    "lists tunnels that stop answering because they run outside this workspace",
+  )
   if (process.env.SHOT_PREVIEW) await page.screenshot({ path: process.env.SHOT_PREVIEW })
+  // Refused when own nodes lack a ready domain: shows server message + link to Domains and disables Save.
+  state.domainError =
+    "TCP and UDP tunnels on your own nodes need the DNS record of home.apps.example.test. " +
+    "Set it as the Domains page shows, then try again."
+  await pick(/^Backup region, optional:/, /No backup/)
+  await dialog.getByText(state.domainError).waitFor()
+  log(
+    (await dialog.getByRole("link", { name: "Open Domains" }).getAttribute("href")) === "/network/domains#domains" &&
+      (await save.isDisabled()),
+    "missing domain refusal shows server message, Open Domains link, and disables Save",
+  )
+  if (process.env.SHOT_DOMAIN_REFUSAL) await page.screenshot({ path: process.env.SHOT_DOMAIN_REFUSAL })
+  state.domainError = ""
+  await pick(/^Backup region, optional:/, /Backup site/)
+  await dialog.getByRole("list", { name: "Tunnels that get a new address" }).waitFor()
   await dialog.getByRole("button", { name: "Save" }).click()
 
   await dialog.getByText("have to stop before you switch").waitFor()
@@ -287,9 +320,8 @@ try {
   await newAddrs.waitFor()
   const newAddrsText = await newAddrs.innerText()
   log(
-    newAddrsText.includes("home.apps.example.test:25565") &&
-      newAddrsText.includes("The address appears once the node's address is checked."),
-    "shows new addresses and explains when one is still empty",
+    newAddrsText.includes("home.apps.example.test:25565") && newAddrsText.includes("home.apps.example.test:5432"),
+    "shows new addresses after the switch",
     newAddrsText.replace(/\s+/g, " "),
   )
   log(await dialog.getByText(/tunnels need your own domain/).isVisible(), "tells that own servers need your own domain")

@@ -1268,7 +1268,7 @@ export interface paths {
         get: operations["get_v1_edges_pair"];
         /**
          * Choose a workspace's primary and backup region
-         * @description Pass kind managed (Paperboat's regions) or self_hosted (regions of your own servers). Omitting primary_region and fallback_region is automatic: the server keeps the closest two regions of that kind, nearest first. Naming primary_region (and optionally fallback_region) chooses by hand. For self_hosted, every own tunnel server stays in the pool even when regions are picked by hand; servers outside the chosen pair keep their region's TCP and UDP ports reachable by forwarding. fallback_region without primary_region is refused. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again. Switching between Paperboat's regions and your own servers is refused with 409 tunnels_running (details.count, and details.items: the first 50 running things as {id, name, temporary}) while the workspace has running tunnels; a taken TCP or UDP port gets a free number instead of refusing the switch. The response includes new_addresses (TCP and UDP ports whose address changed) and need_domain (web tunnels that need your own domain on own nodes). A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.
+         * @description Pass kind managed (Paperboat's regions) or self_hosted (regions of your own servers). Omitting primary_region and fallback_region is automatic: the server keeps the closest two regions of that kind, nearest first. Naming primary_region (and optionally fallback_region) chooses by hand. For self_hosted, every own tunnel server stays in the pool even when regions are picked by hand; servers outside the chosen pair keep their region's TCP and UDP ports reachable by forwarding. fallback_region without primary_region is refused. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again. Switching between Paperboat's regions and your own servers is refused with 409 tunnels_running (details.count, and details.items: the first 50 running things as {id, name, temporary}) while the workspace has running tunnels; a taken TCP or UDP port gets a free number instead of refusing the switch. The response includes new_addresses (TCP and UDP ports whose address changed), need_domain (web tunnels that need your own domain on own nodes) and not_served (a team's tunnels on machines of another workspace, which no node of the team's reaches). Without a ready own domain, switching to own nodes while TCP or UDP tunnels exist is refused with 409 tunnel_domain_required (repair_action configure_tunnel_domain_or_pool). A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.
          */
         put: operations["put_v1_edges_pair"];
         post?: never;
@@ -1289,7 +1289,7 @@ export interface paths {
         put?: never;
         /**
          * Preview what changing a workspace's region pair does to its tunnels
-         * @description Takes the same body as PUT /v1/edges/pair and changes nothing (also runs while tunnels are running). Returns new_addresses (TCP and UDP ports whose address changes; new_address is empty until the change is made) and need_domain (web tunnels that stop being reachable on own nodes until a domain is added).
+         * @description Takes the same body as PUT /v1/edges/pair and changes nothing (also runs while tunnels are running). Returns new_addresses (TCP and UDP ports whose address changes; new_address is empty until the change is made), need_domain (web tunnels that stop being reachable on own nodes until a domain is added) and not_served (a team's tunnels on machines of another workspace, which no node of the team's reaches).
          */
         post: operations["post_v1_edges_pair_preview"];
         delete?: never;
@@ -12585,7 +12585,7 @@ export interface components {
             etag: string;
             /** @description Empty for a temporary tunnel. */
             stable_endpoint_id: string;
-            /** @description The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports. The host is <region>.<base>; in a region of the workspace's own edges it is <region>.<domain> while DNS has that region's record (region_routing on GET /v1/domains), else the IP address of an edge there, and empty with summary_code address_pending while none has a checked address. The port never changes. */
+            /** @description The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports. The host is <region>.<base>; in a region of the workspace's own nodes it is <region>.<domain> under a verified domain whose DNS has that region's record (region_routing on GET /v1/domains), never an IP address. Region, address and port stay the same until the workspace switches between Paperboat's nodes and its own. */
             stable_endpoint: string;
             created_by_host_id: string;
             created_by_actor_id: string;
@@ -16049,7 +16049,7 @@ export interface components {
                 type: string;
                 value: string;
                 /**
-                 * @description private_access: a private domain's names, answered by each computer itself. region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is the IP address of an edge there, and dns_health does not count it. Left out while a web tunnel has the name.
+                 * @description private_access: a private domain's names, answered by each computer itself. region_routing: one region of the workspace's own nodes (listed also while the workspace still uses Paperboat's nodes), for its TCP and UDP tunnels' address <region>.<domain>. Required before creating such a tunnel or switching to own nodes with one. Left out while a web tunnel has the name.
                  * @enum {string}
                  */
                 purpose: "verification" | "routing" | "region_routing" | "apex_routing" | "private_access";
@@ -16101,6 +16101,7 @@ export interface components {
                 id: string;
                 name: string;
                 hostname: string;
+                /** @description Empty for a TCP or UDP tunnel using the domain at a region's name. */
                 domain_binding_id: string;
                 certificate_state: string;
             }[];
@@ -21298,6 +21299,12 @@ export interface operations {
                                 name: string;
                                 temporary?: boolean;
                             }[];
+                            /** @description A team's tunnels on machines of another workspace, which no node of the team's reaches. */
+                            not_served: {
+                                id: string;
+                                name: string;
+                                temporary?: boolean;
+                            }[];
                         };
                     };
                 };
@@ -21313,7 +21320,7 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
-            /** @description tunnels_running: the switch would strand running tunnels; details.count says how many and details.items names them. */
+            /** @description tunnels_running: the switch would strand running tunnels; details.count says how many and details.items names them. tunnel_domain_required: TCP or UDP tunnels on own nodes need a ready own domain and its region DNS record. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -21372,6 +21379,12 @@ export interface operations {
                                 name: string;
                                 temporary?: boolean;
                             }[];
+                            /** @description A team's tunnels on machines of another workspace, which no node of the team's reaches. */
+                            not_served: {
+                                id: string;
+                                name: string;
+                                temporary?: boolean;
+                            }[];
                         };
                     };
                 };
@@ -21379,6 +21392,7 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };
@@ -21412,7 +21426,7 @@ export interface operations {
                                 /** @description The host of the region's tunnel addresses, hostname:port, formed as default_hostname. */
                                 hostname: string;
                             }[];
-                            /** @description The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too: a name, or on the workspace's own edges an IP address while DNS has no record for the region (region_routing on GET /v1/domains). Empty when the workspace has no region, or none with a checked address. */
+                            /** @description The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too: <region>.<base> on Paperboat's nodes, or <region>.<own domain> on the workspace's own nodes while DNS has that region's record (region_routing on GET /v1/domains). Empty when the workspace has no region or no ready domain. */
                             default_hostname: string;
                         };
                     };

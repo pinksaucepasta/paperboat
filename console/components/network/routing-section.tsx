@@ -18,7 +18,6 @@ import {
   type EdgePair,
   type EdgePairChange,
   type LiveItem,
-  type NewAddress,
   type PairRegion,
   type Pool,
   type Region,
@@ -28,6 +27,7 @@ import { useShellState } from "@/lib/use-shell-state"
 import { Choice } from "@/components/choice"
 import { Section, SettingRow } from "@/components/section"
 import { StopAndSwitch, SwitchPreview, SwitchedEdges } from "@/components/network/switch-edges"
+import { DomainsLink, needsDomain } from "@/components/domains/domains-link"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -191,6 +191,7 @@ function RoutingDialog<T extends string>({
         {error ? (
           <p className="text-sm text-destructive">
             <ErrorMessage error={error} />
+            <DomainsLink error={error} onClick={onClose} />
           </p>
         ) : null}
         {extra}
@@ -305,7 +306,9 @@ function ChangeTunnelsDialog({
   const ready = !unchanged && (from === "paperboat" || options.length > 0)
   const selected = choice()
   const switchingKind = ready && selected.kind !== current?.kind
-  const [switched, setSwitched] = useState<{ stopped: LiveItem[]; newAddresses: NewAddress[] }>()
+  const [switched, setSwitched] = useState<
+    { stopped: LiveItem[] } & Pick<EdgePairChange, "new_addresses" | "not_served">
+  >()
   const preview = useQuery({
     queryKey: ["edges", "pair", "preview", workspace, selected.kind, selected.primaryRegion, selected.fallbackRegion],
     queryFn: ({ signal }) => previewEdgePair(workspace, selected, signal),
@@ -326,7 +329,7 @@ function ChangeTunnelsDialog({
     if (selected.kind === current?.kind) {
       toast.success("Regions changed")
       onClose()
-    } else setSwitched({ stopped, newAddresses: result.new_addresses ?? [] })
+    } else setSwitched({ stopped, new_addresses: result.new_addresses ?? [], not_served: result.not_served ?? [] })
   }
   const save = useMutation({
     mutationFn: () => saveEdgePair(workspace, choice()),
@@ -338,6 +341,8 @@ function ChangeTunnelsDialog({
   })
   // The latest refusal names what is still running; any other error is shown as it is.
   const live = liveOf(stopAndSwitch.error) ?? liveOf(save.error)
+  // The preview of a change that would be refused says so before anything is pressed; the save says it once.
+  const refused = switchingKind && needsDomain(preview.error)
   const failed = stopAndSwitch.error ?? save.error
   const busy = save.isPending || stopAndSwitch.isPending
   const reset = () => {
@@ -358,7 +363,8 @@ function ChangeTunnelsDialog({
           <SwitchedEdges
             workspace={workspace}
             stopped={switched.stopped}
-            newAddresses={switched.newAddresses}
+            newAddresses={switched.new_addresses}
+            notServed={switched.not_served}
             toOwnServers={selected.kind === "self_hosted"}
             onClose={onClose}
           />
@@ -379,7 +385,7 @@ function ChangeTunnelsDialog({
       }}
       busy={busy}
       saving={save.isPending}
-      saveDisabled={!ready || Boolean(live?.items.length) || (switchingKind && preview.isPending)}
+      saveDisabled={!ready || refused || Boolean(live?.items.length) || (switchingKind && preview.isPending)}
       error={failed && !liveOf(failed) ? failed : undefined}
       extra={
         live && live.items.length > 0 ? (
@@ -437,6 +443,7 @@ function ChangeTunnelsDialog({
           loading={preview.isPending}
           error={preview.error}
           toOwnServers={selected.kind === "self_hosted"}
+          onClose={onClose}
         />
       )}
     </RoutingDialog>

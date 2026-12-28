@@ -6,6 +6,7 @@ import { type LiveItem, type NewAddress, type TunnelChanges } from "@/lib/networ
 import { domainsQuery, tunnelsPageQuery } from "@/lib/tunnels"
 import { State } from "@/components/domains/domain-list"
 import { domainStates } from "@/components/tunnels/tunnel-hostnames"
+import { DomainsLink } from "@/components/domains/domains-link"
 import { Button } from "@/components/button"
 import { ErrorMessage } from "@/components/error-reference"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -26,30 +27,28 @@ export function SwitchPreview({
   loading,
   error,
   toOwnServers,
+  onClose,
 }: {
   preview: TunnelChanges | undefined
   loading: boolean
   error: unknown
   toOwnServers: boolean
+  onClose: () => void
 }) {
   if (loading) return <Skeleton className="h-12 w-full" />
   if (error)
     return (
       <p className="text-sm text-destructive">
         <ErrorMessage error={error} />
+        <DomainsLink error={error} onClick={onClose} />
       </p>
     )
   const addresses = preview?.new_addresses ?? []
   const needDomain = toOwnServers ? (preview?.need_domain ?? []) : []
-  if (!toOwnServers && addresses.length === 0) return null
+  const notServed = preview?.not_served ?? []
+  if (addresses.length === 0 && needDomain.length === 0 && notServed.length === 0) return null
   return (
     <div className="flex flex-col gap-3 text-sm">
-      {toOwnServers && (
-        <p className="text-muted-foreground">
-          On your own nodes, a TCP or UDP tunnel uses &lt;region&gt;.&lt;own domain&gt;:&lt;port&gt; when that domain is
-          set up, else the node&apos;s IP address and port.
-        </p>
-      )}
       {addresses.length > 0 && (
         <div className="flex flex-col gap-1.5">
           <p className="font-medium">TCP and UDP tunnels that get a new address</p>
@@ -67,7 +66,9 @@ export function SwitchPreview({
               </li>
             ))}
           </ul>
-          <p className="text-muted-foreground">The new address is only known after you switch.</p>
+          <p className="text-muted-foreground">
+            TCP and UDP tunnels get a new address, and a new port when the number is taken.
+          </p>
         </div>
       )}
       {needDomain.length > 0 && (
@@ -85,6 +86,25 @@ export function SwitchPreview({
           </p>
         </div>
       )}
+      <NotServed items={notServed} />
+    </div>
+  )
+}
+
+/** A team's tunnels that run outside the workspace: its own nodes don't reach them. */
+function NotServed({ items }: { items: LiveItem[] }) {
+  if (!items.length) return null
+  return (
+    <div className="flex flex-col gap-1.5 text-sm">
+      <p className="font-medium">Stop answering</p>
+      <ul className="flex flex-col gap-1" aria-label="Stop answering">
+        {items.map((item) => (
+          <li key={item.id} className="truncate font-medium">
+            {item.name}
+          </li>
+        ))}
+      </ul>
+      <p className="text-muted-foreground">These tunnels run outside this workspace.</p>
     </div>
   )
 }
@@ -163,12 +183,14 @@ export function SwitchedEdges({
   workspace,
   stopped,
   newAddresses,
+  notServed,
   toOwnServers,
   onClose,
 }: {
   workspace: string
   stopped: LiveItem[]
   newAddresses: NewAddress[]
+  notServed: LiveItem[]
   toOwnServers: boolean
   onClose: () => void
 }) {
@@ -200,11 +222,7 @@ export function SwitchedEdges({
                   <span className="ml-auto shrink-0 text-xs text-muted-foreground uppercase">{item.protocol}</span>
                 </div>
                 <p className="text-xs break-all text-muted-foreground">
-                  {item.new_address ? (
-                    <span className="font-mono text-foreground">{item.new_address}</span>
-                  ) : (
-                    "The address appears once the node's address is checked."
-                  )}
+                  <span className="font-mono text-foreground">{item.new_address}</span>
                   {` (from ${item.old_region} to ${item.new_region})`}
                 </p>
               </li>
@@ -212,6 +230,7 @@ export function SwitchedEdges({
           </ul>
         </div>
       )}
+      <NotServed items={notServed} />
       {rows.length > 0 && (
         <div className="flex flex-col gap-2">
           <p className="text-sm font-medium">Your domains on the new regions</p>
