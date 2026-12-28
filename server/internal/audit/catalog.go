@@ -189,6 +189,7 @@ func init() {
 			"service.published":              "published the service",
 			"service.changed":                "changed the service",
 			"service.address_changed":        "changed the address of",
+			"service.followed":               "followed",
 			"service.unpublished":            "unpublished the service",
 			"service.host_added":             "gave a device its own address on",
 			"service.device_woken":           "sent a wake-up to",
