@@ -1,5 +1,3 @@
-import { statusUrl } from "@/lib/status-url"
-
 /**
  * The installation's public settings. The server reads them from its environment at run time and hands the browser exactly
  * these (app/runtime-config.js), so one build serves every installation. A value that is not valid is left out.
@@ -38,12 +36,6 @@ function rate(raw: string | undefined): number | undefined {
 export function configFromEnv(env: Record<string, string | undefined>): PublicConfig {
   const key = env.PAPERBOAT_POSTHOG_KEY
   const email = env.PAPERBOAT_SUPPORT_EMAIL
-  let status: string | undefined
-  try {
-    status = httpsUrl(statusUrl(env.PAPERBOAT_SITE_URL, env.PAPERBOAT_STATUS_URL))
-  } catch {
-    // A site address that is no URL names no status page.
-  }
   return {
     sentryDsn: httpsUrl(env.PAPERBOAT_SENTRY_DSN, true),
     sentryTracesSampleRate: rate(env.PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE),
@@ -51,7 +43,7 @@ export function configFromEnv(env: Record<string, string | undefined>): PublicCo
     posthogHost: httpsUrl(env.PAPERBOAT_POSTHOG_HOST),
     docsUrl: httpsUrl(env.PAPERBOAT_DOCS_URL),
     supportEmail: email && /^[^\s@<>"?#]+@[^\s@<>"?#]+\.[^\s@<>"?#]+$/.test(email) ? email : undefined,
-    statusUrl: status,
+    statusUrl: httpsUrl(env.PAPERBOAT_STATUS_URL),
     stripeDashboardUrl: httpsUrl(env.PAPERBOAT_STRIPE_DASHBOARD_URL),
     selfHosted: env.PAPERBOAT_SELF_HOSTED === "true" || undefined,
   }

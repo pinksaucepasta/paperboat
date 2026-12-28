@@ -93,6 +93,7 @@ type Service struct {
 	audit       *audit.Writer
 	mail        config.TransactionalMail
 	mailEnabled bool
+	ownAccounts bool
 	// changed ends the sign-ins of an account and tells its person; set on a server with its own accounts.
 	changed func(ctx context.Context, tx *db.Tx, userID string) error
 }
@@ -100,6 +101,7 @@ type Service struct {
 // UseOwnAccounts says whoever joins the admin panel is an account of this server already. changed ends an account's sign-ins after
 // its second factor was reset.
 func (s *Service) UseOwnAccounts(changed func(ctx context.Context, tx *db.Tx, userID string) error) {
+	s.ownAccounts = true
 	s.changed = changed
 }
 

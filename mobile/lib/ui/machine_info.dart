@@ -46,6 +46,7 @@ Future<void> showDetailsSheet(
     listenable: listenable,
     builder: (sheet, _) => ListView(
       controller: controller,
+      shrinkWrap: true,
       padding: Space.list(sheet),
       children: details(sheet),
     ),

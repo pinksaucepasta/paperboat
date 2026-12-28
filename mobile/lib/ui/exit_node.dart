@@ -174,10 +174,18 @@ class _ChoicesState extends State<_Choices> {
       }
       final nodes = snapshot.data;
       if (nodes == null) {
-        return const Center(child: CircularProgressIndicator());
+        return Center(
+          heightFactor: 1,
+          child: Padding(
+            padding: Space.list(context),
+            child: const CircularProgressIndicator(),
+          ),
+        );
       }
       return ListView(
         controller: widget.controller,
+        shrinkWrap: true,
+        padding: Space.list(context),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x2),

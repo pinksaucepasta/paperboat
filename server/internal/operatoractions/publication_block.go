@@ -133,7 +133,7 @@ WHERE u.status='active' AND u.email_verified AND u.primary_email<>'' ORDER BY u.
 		return err
 	}
 	for _, r := range list {
-		message := blockedMessage(s.mail, r.address, host, reason, reference, team != "")
+		message := blockedMessage(s.mail, r.address, host, reason, reference, team != "", s.ownAccounts)
 		key := boundedMailID(fmt.Sprintf("publication-blocked:%s:%d:%s", host, version, r.account))
 		if _, err := transactionalmail.EnqueueOnceTx(ctx, tx, key, message); err != nil {
 			return err
@@ -142,7 +142,7 @@ WHERE u.status='active' AND u.email_verified AND u.primary_email<>'' ORDER BY u.
 	return nil
 }
 
-func blockedMessage(policy config.TransactionalMail, address, host, reason, reference string, team bool) transactionalmail.Message {
+func blockedMessage(policy config.TransactionalMail, address, host, reason, reference string, team, ownAccounts bool) transactionalmail.Message {
 	contact := "reply to this email"
 	if policy.SupportEmail != "" {
 		contact = "write to " + policy.SupportEmail
@@ -151,10 +151,14 @@ func blockedMessage(policy config.TransactionalMail, address, host, reason, refe
 	if team {
 		why = "You got this because you created this address or you are an owner or admin of the team that owns it."
 	}
+	lead := "This address was disabled because it broke the acceptable use policy."
+	if ownAccounts {
+		lead = "This address was disabled."
+	}
 	return transactionalmail.Compose(policy, address, "Paperboat: "+host+" was disabled", transactionalmail.Content{
 		Heading: host + " was disabled",
 		Paragraphs: []string{
-			"This address was disabled because it broke the acceptable use policy. Visitors now see a notice instead of your app.",
+			lead + " Visitors now see a notice instead of your app.",
 			"Reason: " + reason,
 			fmt.Sprintf("Reference: %s. If you think this is a mistake, %s with that reference.", reference, contact),
 		},

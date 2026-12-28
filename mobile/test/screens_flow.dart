@@ -960,7 +960,7 @@ Future<List<String>> screensFlow(
     await tap(find.text('Theme'));
     await tap(find.text('Paperboat Dark'));
     await shot('32d-terminal-theme-this-phone');
-    await tester.tapAt(const Offset(200, 150)); // beside the sheet
+    Navigator.of(tester.element(find.byType(BottomSheet))).pop();
     await settle();
     await tap(find.byTooltip('More'));
     await tap(find.text('Terminal settings'));

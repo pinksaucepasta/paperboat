@@ -6,7 +6,7 @@ import { ChoiceField, optionsOf, TextField } from "@/components/fields"
 import type { DialogControl } from "@/components/row-menu"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/label"
-import { operatorAction, useApiQuery, type Data } from "@/lib/api"
+import { operatorAction, useApiQuery, useFeature, type Data } from "@/lib/api"
 import { mails } from "@/lib/customers"
 import { count } from "@/lib/format"
 
@@ -55,6 +55,7 @@ export function BanDialog({ customer: c, ...control }: { customer: Customer } & 
   const [range, setRange] = useState("")
   const rangeOk = range.length <= 64 && /^[0-9a-fA-F:.]*(\/\d{1,3})?$/.test(range)
   const user = c.kind === "accounts"
+  const own = useFeature("own_accounts")
   const blocked = [...ips, ...(range ? [range] : [])]
   return (
     <ActionDialog
@@ -69,7 +70,7 @@ export function BanDialog({ customer: c, ...control }: { customer: Customer } & 
       target={c.id}
       destructive
       reason="sent"
-      mail={(reason) => mails.banned(user ? "your account" : c.name, reason)}
+      mail={(reason) => mails.banned(user ? "your account" : c.name, reason, own)}
       confirmName={c.confirm ?? c.name}
       submitLabel="Ban"
       pendingLabel="Banning…"

@@ -51,7 +51,6 @@ Future<void> showSendPicker(
 }) => showListSheet<void>(
   context,
   title: title,
-  initialSize: 0.9,
   builder: (sheet, controller) => _Picker(
     controller: controller,
     files: true,
@@ -259,6 +258,7 @@ class _PickerState extends State<_Picker> {
           ];
     final device = needle.isEmpty ? widget.onThisDevice : null;
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (others.length + phones.length > _searchAbove)
@@ -266,10 +266,13 @@ class _PickerState extends State<_Picker> {
             hint: 'Search machines',
             onChanged: (v) => setState(() => _q = v.trim()),
           ),
-        Expanded(
+        Flexible(
           child: ListView(
             controller: widget.controller,
-            padding: Space.list(context),
+            shrinkWrap: true,
+            padding: widget.onSend == null
+                ? Space.list(context)
+                : EdgeInsets.zero,
             children: [
               if (tags.isNotEmpty)
                 // One line however many there are: the machines stay in sight.
@@ -386,10 +389,7 @@ class _PickerState extends State<_Picker> {
     return Padding(
       padding: EdgeInsets.only(
         top: Space.x2,
-        bottom:
-            Space.x4 +
-            MediaQuery.paddingOf(context).bottom +
-            MediaQuery.viewInsetsOf(context).bottom,
+        bottom: Space.x4 + MediaQuery.paddingOf(context).bottom,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

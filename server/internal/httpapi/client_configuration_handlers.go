@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
@@ -27,7 +26,7 @@ type clientConfigurationResponse struct {
 	MachinesURL        string   `json:"machines_url"`
 	// SupportEmail is the one address people write to; the site and the panels show it.
 	SupportEmail string `json:"support_email,omitempty"`
-	// PrivacyURL is the privacy policy page of the marketing site (mail.site_url); the mobile app's About page links it.
+	// PrivacyURL is the privacy policy page (mail.privacy_url); the mobile app's About page links it.
 	PrivacyURL string `json:"privacy_url,omitempty"`
 	// Features are the optional things this server has (shared/serverfeature). A client ignores a name it does not know.
 	Features []string `json:"features"`
@@ -57,14 +56,6 @@ func ownUsageStatistics(features []string, a config.Analytics) *usageStatistics 
 type PurchaseConsent struct {
 	Version string `json:"version"`
 	Text    string `json:"text"`
-}
-
-// privacyURL is the policy's page on the marketing site (marketing/src/pages/legal/privacy.astro), "" without a site.
-func privacyURL(siteURL string) string {
-	if siteURL == "" {
-		return ""
-	}
-	return strings.TrimRight(siteURL, "/") + "/legal/privacy/"
 }
 
 // features are what this server has now: an admin can make or remove its GitHub App while it runs.
@@ -100,7 +91,7 @@ func clientConfiguration(opts Options) http.HandlerFunc {
 		CLIVerificationURL:    cfg.CLIAuth.VerificationURL,
 		MachinesURL:           cfg.CLIAuth.MachinesURL,
 		SupportEmail:          cfg.Mail.SupportEmail,
-		PrivacyURL:            privacyURL(cfg.Mail.SiteURL),
+		PrivacyURL:            cfg.Mail.PrivacyURL,
 		Features:              opts.Features,
 		SharedFileMaxBytes:    cfg.Tunnel.SharedFileMaxBytes,
 		PushPublicKey:         opts.PushPublicKey,

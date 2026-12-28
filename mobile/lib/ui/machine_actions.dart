@@ -235,7 +235,7 @@ Future<void> showWhyBlocked(
 Future<void> showReason(BuildContext context, Widget card) => showSheet<void>(
   context,
   builder: (sheet) => SafeArea(
-    child: Padding(
+    child: SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x6),
       child: card,
     ),

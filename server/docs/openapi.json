@@ -3202,7 +3202,7 @@
           "privacy_url": {
             "type": "string",
             "format": "uri",
-            "description": "The privacy policy page on the server's marketing site; absent when the server has no marketing site address."
+            "description": "The privacy policy page (PAPERBOAT_PRIVACY_URL); absent when the server sets none."
           },
           "usage_statistics": {
             "type": "object",

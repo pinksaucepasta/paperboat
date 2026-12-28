@@ -12236,7 +12236,7 @@ export interface components {
             support_email?: string;
             /**
              * Format: uri
-             * @description The privacy policy page on the server's marketing site; absent when the server has no marketing site address.
+             * @description The privacy policy page (PAPERBOAT_PRIVACY_URL); absent when the server sets none.
              */
             privacy_url?: string;
             /** @description The operator's own PostHog project, published only by a server with its own accounts that connected one; the console sends usage statistics there and nowhere else. */

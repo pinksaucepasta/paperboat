@@ -6,7 +6,7 @@ import { futureTime, TextField, UntilField } from "@/components/fields"
 import type { DialogControl } from "@/components/row-menu"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/label"
-import { operatorAction, useApiQuery, type Data } from "@/lib/api"
+import { operatorAction, useApiQuery, useFeature, type Data } from "@/lib/api"
 import { mails } from "@/lib/customers"
 import { useNow } from "@/lib/use-now"
 
@@ -20,6 +20,7 @@ export function BlockAddressDialog({
   ...control
 }: { address: string; report?: string } & DialogControl) {
   const [legal, setLegal] = useState(false)
+  const own = useFeature("own_accounts")
   // An address blocked before keeps its row: the block continues from there.
   const before = useApiQuery<Data<"/v1/admin/blocks">>(
     ["blocks-of", address],
@@ -35,7 +36,7 @@ export function BlockAddressDialog({
       target={address}
       destructive
       reason="sent"
-      mail={(reason) => mails.blocked(address, reason)}
+      mail={(reason) => mails.blocked(address, reason, own)}
       confirmName={address}
       submitLabel="Block"
       pendingLabel="Blocking…"

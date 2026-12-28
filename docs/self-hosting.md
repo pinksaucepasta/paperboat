@@ -261,6 +261,8 @@ PAPERBOAT_SUPPORT_EMAIL=contact@mail.example.com
 
 Add the settings to the file, then run `pbh apply`.
 
+Set `PAPERBOAT_PRIVACY_URL=https://example.com/privacy` to link a privacy policy from the mobile app's About page.
+
 ### GitHub
 
 Config sync needs none of this. It works with any Git URL, and people connect their GitHub account with an access token
