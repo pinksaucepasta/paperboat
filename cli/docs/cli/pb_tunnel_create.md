@@ -23,7 +23,7 @@ Free plan a public tunnel is open only to you and the people you add, who sign i
 pb tunnel extend moves the end later.
 --subdomain chooses the name a web address starts with; without it the address is random. --domain
 serves a web app at a name under your own verified domain too. A TCP or UDP tunnel has one address: its
-region and a port, or on your own edges your domain's name for the region, else the server's IP address.
+region and a port; on your own nodes the region's name is under your own domain, which must be set up first.
 --host-header sends a different Host to the app, for servers that allow-list one (a bare name without a
 port). Plan limits apply only on a server with plans.
 

@@ -171,7 +171,6 @@ name the failing step and what to do about it; `--json` carries the code in
 | `connector_offline` | The host that runs the tunnel is off or its service is stopped | Make sure the machine is on (`pb ls`) and run `pb doctor` on it; the tunnel reconnects by itself |
 | `edge_unavailable` | The host is connected but no edge is ready | Nothing to change; if it lasts several minutes run `pb tunnel doctor` and send the support reference |
 | `region_down` | No edge serves in the region a TCP or UDP tunnel comes in on, or your own edge there does not answer from the internet | The tunnel comes back by itself, with the same port, when the region does. If the edge is your own, check that it is on and its ports are open (`pbh doctor`). If its last own edge was removed, add an edge in that region or make the tunnel again in another one |
-| `address_pending` | The public address of your server in a TCP or UDP tunnel's region is being checked | It appears by itself; if not, run `pbh doctor` on the server |
 | `dns_pending` | The hostname's domain is not verified yet | Add the records from `pb domain show <domain>`, then `pb domain verify <domain>` |
 | `certificate_pending` | The certificate is still being issued | Wait; issuance starts after DNS is verified (`pb tunnel domain list`) |
 | `origin_refused` | The app is not listening on the route's port | Start it, or fix the port with `pb tunnel route update`; the tunnel recovers within seconds |
@@ -231,10 +230,13 @@ Exact hosts beat one-label wildcards. Within one host, the longest path prefix
 then route priority wins. A public `tcp` route reserves a stable managed-hostname
 port and carries opaque bytes; the application supplies its own authentication and
 optional TLS. Public `tcp` and `udp` routes come in on one region, named in the address
-(`<region>.<domain>:<port>`): your workspace's primary region, for the tunnel's whole life. The
-port is the one your service listens on when the region has it free (10000-59999), else another. With your own edges picked by hand, `--region <id or name>` picks one of those two regions when the first such route is made, and the address is
-`<region>.<your domain>:<port>` while your domain has the region's DNS record (`pb domain show` lists it), else your server's
-IP address and the port, which keeps working. `--domain` is for websites. It has no HTTP path and does not use Paperboat's private-access helper.
+(`<region>.<domain>:<port>`): your workspace's primary region. The
+port is the one your service listens on when the region has it free (10000-59999), else another. The tunnel keeps its
+region, address and port; only switching the workspace between Paperboat's nodes and its own gives it a new address,
+and a new port when the number is taken there. On your own nodes the address is always
+`<region>.<your domain>:<port>` and leads to every node of the region: set your domain up first, with the region's
+DNS record (`pb domain show` lists it), or the tunnel is refused. With your own nodes picked by hand,
+`--region <id or name>` picks one of those two regions when the first such route is made. `--domain` is for websites. It has no HTTP path and does not use Paperboat's private-access helper.
 Public `tcp` and `udp` routes need Pro (Pro 10 of each, Team 10 of each per paid seat; a self-hosted tunnel
 edge is not limited). On Free, use a `tcp_private` route and `pb access tunnel` (see Private TCP).
 A `tls` route is TLS pass-through: the edge reads only the TLS ClientHello, picks the route by

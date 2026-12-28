@@ -59,7 +59,7 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 	}
 	switch {
 	case result.Tunnel.StableEndpoint == "" && port != "":
-		fmt.Fprintf(&output, "Public address: %s\n", missingPortAddress(result.Tunnel))
+		fmt.Fprintf(&output, "Public address: %s\n", tunnelAddress(result.Tunnel))
 	case result.Tunnel.StableEndpoint == "":
 		fmt.Fprintln(&output, "Public address: waiting for a hostname under a verified domain (pb domain list)")
 		if len(result.Domains) == 0 {
