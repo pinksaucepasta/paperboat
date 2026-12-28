@@ -203,7 +203,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	told("a new session once the last expired", 1, regrant)
 	current := func(target Target) error {
 		answer, err := resolver.MachineServiceCurrent(ctx, Request{AccountID: target.UserID, UserID: target.UserID, CLIClientSessionID: target.UserID, ResourceKind: target.ResourceKind, ResourceID: machine, RouteID: target.RouteID, Protocol: "tcp"}, target.AccessSessionID, target)
-		if raw, _ := json.Marshal(answer); err == nil && strings.Contains(string(raw), `"service":{"kind":"host","target":"192.168.1.10"}`) != (target.ResourceKind == "machine_lan_service") {
+		if raw, _ := json.Marshal(answer); err == nil && strings.Contains(string(raw), `"service":{"id":"`+host+`","kind":"host","target":"192.168.1.10","network":""}`) != (target.ResourceKind == "machine_lan_service") {
 			t.Fatalf("the publishing machine is told %s for a %s grant", raw, target.ResourceKind)
 		}
 		return err
