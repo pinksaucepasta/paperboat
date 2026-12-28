@@ -625,8 +625,16 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
 	}
 	event := "policy." + map[string]string{"saved": "updated", "restored": "restored", "rewritten": "rewritten"}[in.kind]
 	metadata := map[string]any{"version": next0.version, "gained": gained, "lost": lost, "recipe": in.recipe}
+	if message := []rune(strings.Join(strings.Fields(in.message), " ")); len(message) > 0 {
+		metadata["message"] = string(message[:min(len(message), 120)])
+	}
+	edits := policyEdits(external(cur.source, inv), external(next0.source, inv))
+	about := hidePeople(edits, inv.Members)
+	line := audit.Event{ActorUserID: in.actor, ActorType: audit.ActorUser, EventType: event, ResourceType: "team", ResourceID: w.TeamID,
+		IdempotencyKey: in.actor + ":policy:" + w.TeamID + ":" + fmt.Sprint(next0.version), Metadata: metadata, Targets: about, Changes: edits}
 	if w.TeamID == "" {
-		err = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: in.actor, ActorType: audit.ActorUser, EventType: event, ResourceType: "workspace_policy", ResourceID: w.Owner, IdempotencyKey: "policy:" + w.Owner + ":" + fmt.Sprint(next0.version), Metadata: metadata})
+		line.ResourceType, line.ResourceID, line.IdempotencyKey = "workspace_policy", w.Owner, "policy:"+w.Owner+":"+fmt.Sprint(next0.version)
+		err = audit.NewWriter(nil).WriteTx(ctx, tx, line)
 		return next0, changes, err
 	}
 	if err = advance(ctx, tx, w.TeamID); err != nil {
@@ -642,7 +650,7 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
 	if _, err = tx.Exec(ctx, `DELETE FROM recording_key_grants WHERE team_id=$1 AND account_id NOT IN (SELECT paperboat.recording_viewers($1))`, w.TeamID); err != nil {
 		return cur, nil, err
 	}
-	err = AuditTx(ctx, tx, in.actor, w.TeamID, event, "policy:"+w.TeamID+":"+fmt.Sprint(next0.version), metadata)
+	err = audit.NewWriter(nil).WriteTx(ctx, tx, line)
 	return next0, changes, err
 }
 
