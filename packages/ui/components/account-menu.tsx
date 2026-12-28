@@ -58,10 +58,10 @@ export function AccountMenu({
           <DropdownMenuContent side="top" align="start" className="w-(--anchor-width) min-w-56">
             {items}
             <DropdownMenuSeparator />
-            {/* Three choices side by side, looking like tabs; menu items, so that the arrow keys reach them. */}
+            {/* Three choices side by side; menu items, so that the arrow keys reach them. */}
             <DropdownMenuRadioGroup
               aria-label="Theme"
-              className="flex rounded-lg bg-muted p-0.75"
+              className="flex"
               value={theme ?? "system"}
               onValueChange={(next) => setTheme(String(next))}
             >
@@ -70,7 +70,7 @@ export function AccountMenu({
                   key={value}
                   value={value}
                   closeOnClick={false}
-                  className="h-6.5 min-h-0 flex-1 justify-center gap-1.5 border border-transparent px-1.5 py-0 text-muted-foreground data-checked:bg-background data-checked:text-foreground dark:data-checked:border-input dark:data-checked:bg-input/30 [&>[data-slot=dropdown-menu-radio-item-indicator]]:hidden"
+                  className="h-8 min-h-0 flex-1 justify-center gap-1.5 border border-transparent px-1.5 py-0 text-muted-foreground data-checked:bg-muted data-checked:text-foreground dark:data-checked:border-input dark:data-checked:bg-input/30 [&>[data-slot=dropdown-menu-radio-item-indicator]]:hidden"
                 >
                   <ItemIcon /> {label}
                 </DropdownMenuRadioItem>
