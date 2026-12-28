@@ -197,7 +197,7 @@ CREATE TRIGGER team_resource_bindings_notify_carriers AFTER UPDATE ON paperboat.
 CREATE FUNCTION paperboat.notify_deleted_binding_carriers() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF EXISTS(SELECT 1 FROM deleted WHERE resource_kind='machine') THEN
-  PERFORM pg_notify('machine_events', 'carrier:*');
+  PERFORM pg_notify('machine_events', 'carrier:');
  END IF;
  RETURN NULL;
 END $$;
