@@ -34,7 +34,7 @@ const engineTunnelPoll = machineevents.DefaultFallbackInterval
 const engineTunnelRetry = time.Minute
 
 // TunnelEndpointsServed reports whether every edge of the latest attachment serves this agent's
-// tunnels as endpoint routes, and a channel closed when that changes.
+// tunnels as endpoint routes, and a channel closed when that, or which edges the tunnels are on, changes.
 func (s *Service) TunnelEndpointsServed() (bool, <-chan struct{}) {
 	s.hubsMu.Lock()
 	defer s.hubsMu.Unlock()
@@ -121,10 +121,8 @@ type EngineTunnels struct {
 	listed, tunnels map[string]engineTunnel
 	// checked holds the on-demand tunnels whose app was asked before they are served, true once it was (appChecked).
 	checked map[string]bool
-	// fetchedFor are the edges that were connected when the list was fetched: another one may have tunnels the list does not say.
-	fetchedFor map[string]bool
-	wake       chan struct{}
-	routes     map[engineRouteKey]*engineRoute
+	wake    chan struct{}
+	routes  map[engineRouteKey]*engineRoute
 	// origins probes each engine tunnel's route origins once (not per hub) and reports changes.
 	origins map[string]engineOrigins
 	// udp holds the local sockets of the public UDP routes' clients, above the carriers they arrive on.
@@ -318,20 +316,8 @@ func (e *EngineTunnels) run(ctx context.Context) {
 func (e *EngineTunnels) pass(ctx context.Context, fetch *engineFetch, served bool, hubs []*tunnellease.DataCarrierLeaseHub) {
 	e.labelFailures()
 	e.passFailed.Store(false)
-	e.mu.Lock()
-	listed := len(e.listed) != 0
-	e.mu.Unlock()
-	connected := make(map[string]bool, len(hubs))
-	for _, hub := range hubs {
-		node, _ := hub.Edge()
-		connected[node] = true
-		if listed && !e.fetchedFor[node] {
-			fetch.ask()
-		}
-	}
 	if fetch.due(served) && e.refresh(ctx, served) {
 		fetch.done(served)
-		e.fetchedFor = connected
 	}
 	if served {
 		e.hold(ctx)
@@ -504,8 +490,8 @@ func decodeEngineTunnel(item runtimewire.EngineTunnel) (engineTunnel, error) {
 }
 
 // reconcile serves every active route of every engine tunnel on the live hubs of the tunnel's edges, and stops what is
-// no longer wanted. A route whose own configuration changed is restarted. One that runs stays on an edge the tunnel is moving
-// away from: the edge ends it.
+// no longer wanted. A route whose own configuration changed is restarted.
+// An edge the tunnel moves away from stays one of its edges until that edge's drain ends.
 func (e *EngineTunnels) reconcile(ctx context.Context, hubs []*tunnellease.DataCarrierLeaseHub) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -514,6 +500,9 @@ func (e *EngineTunnels) reconcile(ctx context.Context, hubs []*tunnellease.DataC
 		node, _ := hub.Edge()
 		for tunnelID, tunnel := range e.tunnels {
 			for _, route := range tunnel.routes {
+				if !slices.Contains(tunnel.edges, node) {
+					continue
+				}
 				key := engineRouteKey{hub: hub, route: route.ID}
 				wanted[key] = struct{}{}
 				if current := e.routes[key]; current != nil {
@@ -522,9 +511,6 @@ func (e *EngineTunnels) reconcile(ctx context.Context, hubs []*tunnellease.DataC
 					}
 					stopEngineRoute(current)
 					delete(e.routes, key)
-				}
-				if !slices.Contains(tunnel.edges, node) {
-					continue
 				}
 				served, err := e.serve(ctx, hub, tunnelID, tunnel, route)
 				if err != nil {

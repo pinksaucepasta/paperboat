@@ -505,7 +505,11 @@ previous_until=CASE WHEN runtime_carrier_attachments.session_id<>EXCLUDED.sessio
 				return err
 			}
 		}
-		return endpoints.SyncAgentTunnelsTx(ctx, tx, proof.MachineID)
+		if err := endpoints.SyncAgentTunnelsTx(ctx, tx, proof.MachineID); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT coalesce(md5(string_agg(DISTINCT coalesce(e.owner_team_id,'')||' '||x.edge_node_id,',')),'') FROM endpoints e
+ JOIN endpoint_edge_assignments x ON x.endpoint_id=e.id AND x.desired='active' WHERE e.agent_machine_id=$1 AND e.desired_state='active'`, proof.MachineID).Scan(&out.TunnelEdges)
 	})
 	diagnostics.Stage(ctx, "attach_tx")
 	return out, err
@@ -990,14 +994,17 @@ func (s *Service) buildEdgeSet(ctx context.Context, scope edgeset.Scope) error {
 // ensureTeamEdgeSets does the same for the teams the machine runs tunnels for. A team whose set cannot be built costs the machine only that
 // team's tunnels, until its next attach.
 func (s *Service) ensureTeamEdgeSets(ctx context.Context, proof carrierauth.MachineProof) {
-	rows, err := s.DB.Pool().Query(ctx, `SELECT t.team_id FROM paperboat.machine_tunnel_teams_v1($1) t
+	rows, err := s.DB.Pool().Query(ctx, `SELECT t.team_id,team.owner_account FROM paperboat.machine_tunnel_teams_v1($1) t JOIN teams team ON team.team_id=t.team_id
  WHERE NOT EXISTS(SELECT 1 FROM workspace_edge_sets w WHERE w.scope_kind='team' AND w.scope_id=t.team_id)`, proof.MachineID)
-	var teams []string
+	var teams []edgeset.Scope
 	if err == nil {
-		teams, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		teams, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (edgeset.Scope, error) {
+			team := edgeset.Scope{Kind: "team"}
+			return team, row.Scan(&team.ID, &team.Account)
+		})
 	}
 	for _, team := range teams {
-		err = errors.Join(err, s.buildEdgeSet(ctx, edgeset.Scope{Kind: "team", ID: team, Account: proof.UserID}))
+		err = errors.Join(err, s.buildEdgeSet(ctx, team))
 	}
 	if err != nil {
 		slog.WarnContext(ctx, "machine_tunnel_team_regions", "machine_id", proof.MachineID, "error", err)

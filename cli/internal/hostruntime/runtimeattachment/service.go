@@ -93,8 +93,9 @@ type Service struct {
 	edgeSessions map[string]attachedSession
 	hubsChanged  chan struct{}
 	// tunnelsServed: every edge of the attachment serves this agent's tunnels as endpoint routes
-	// (PLAN 3a step 4); tunnelsChanged is closed and replaced when it changes.
+	// (PLAN 3a step 4); tunnelsChanged is closed and replaced when it or tunnelEdges (HostAdmission.TunnelEdges) changes.
 	tunnelsServed  bool
+	tunnelEdges    string
 	tunnelsChanged chan struct{}
 	// leaving is set by the handover: no attachment round runs while the edges move to the next
 	// worker, so this one cannot take its carriers back. handover runs it once (drain or Shutdown).
@@ -182,6 +183,7 @@ type admission struct {
 	ActiveEdgeNodeID       string             `json:"active_edge_node_id,omitempty"`
 	ActiveEdgeProcessEpoch string             `json:"active_edge_process_epoch,omitempty"`
 	TunnelEndpointsServed  bool               `json:"tunnel_endpoints_served,omitempty"`
+	TunnelEdges            string             `json:"tunnel_edges,omitempty"`
 }
 
 type admissionBinding struct {
@@ -492,8 +494,8 @@ func (s *Service) run(ctx context.Context) {
 		var retryAt time.Time // when the first carrier that did not connect may be dialed again
 		if answered {
 			s.hubsMu.Lock()
-			if s.tunnelsServed != response.TunnelEndpointsServed {
-				s.tunnelsServed = response.TunnelEndpointsServed
+			if s.tunnelsServed != response.TunnelEndpointsServed || s.tunnelEdges != response.TunnelEdges {
+				s.tunnelsServed, s.tunnelEdges = response.TunnelEndpointsServed, response.TunnelEdges
 				close(s.tunnelsChanged)
 				s.tunnelsChanged = make(chan struct{})
 			}
