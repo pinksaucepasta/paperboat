@@ -10,6 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -339,4 +342,37 @@ func TestLANDialRefusesDeniedTargets(t *testing.T) {
 	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "93.184.216.70:443")); err == nil {
 		t.Fatal("dialed while a denied name could not be resolved")
 	}
+}
+
+// The machine's log and diagnostics carry a failure's text: neither a dial nor a lookup failure names what was asked
+// for, and the client still learns a refusal from a timeout.
+func TestLANDialFailuresNameNoTarget(t *testing.T) {
+	var dialed []string
+	d := lanTestDialer(&lanAuthorityAnswer{kind: "host", target: "nas.example.test"}, map[string][]string{"nas.example.test": {"192.168.1.20"}}, &dialed)
+	binding := lanDialBinding(nativeprivate.KindLANService, "nas.example.test:445")
+	address := net.TCPAddrFromAddrPort(netip.MustParseAddrPort("192.168.1.20:445"))
+	silent := func(err error) {
+		t.Helper()
+		for _, part := range []string{"nas", "192.168", "445"} {
+			if strings.Contains(err.Error(), part) {
+				t.Errorf("the failure names its target: %v", err)
+			}
+		}
+	}
+	d.dial = func(context.Context, string, string) (net.Conn, error) {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Addr: address, Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+	}
+	err := admitAndDial(d, binding)
+	if !errors.Is(err, syscall.ECONNREFUSED) {
+		t.Errorf("a refusal is lost: %v", err)
+	}
+	silent(err)
+	d.lookup = func(context.Context, string) ([]netip.Addr, error) {
+		return nil, &net.DNSError{Err: "read udp 192.168.1.1:53: i/o timeout", Name: "nas.example.test", IsTimeout: true}
+	}
+	err = admitAndDial(d, binding)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a timeout is lost: %v", err)
+	}
+	silent(err)
 }
