@@ -222,6 +222,16 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 		fmt.Fprintf(&b, "  %s\n", d.DNSFailure.Message)
 	}
 	b.WriteString("DNS records:\n")
+	hasVerification := false
+	for _, r := range d.Records {
+		if r.Purpose == "verification" {
+			hasVerification = true
+			break
+		}
+	}
+	if d.RoutingNote != "" && !hasVerification {
+		fmt.Fprintf(&b, "  %s\n", d.RoutingNote)
+	}
 	for _, r := range d.Records {
 		need := "required"
 		switch r.Purpose {
@@ -239,6 +249,9 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 		fmt.Fprintf(&b, "  %s\t%s\t%s\t(%s)\n", r.Name, r.Type, r.Value, need)
 		if r.ApexNote != "" {
 			fmt.Fprintf(&b, "    %s\n", r.ApexNote)
+		}
+		if d.RoutingNote != "" && r.Purpose == "verification" {
+			fmt.Fprintf(&b, "  %s\n", d.RoutingNote)
 		}
 	}
 	if d.Purpose == api.DomainForPrivate {

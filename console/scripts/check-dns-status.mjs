@@ -1,7 +1,9 @@
 // Browser check of the per-record DNS status on a custom domain's panel (Network page > Domains). It runs the console from this
-// checkout against a small stub control plane (no real server, nothing is sent or changed) and walks four domain states:
-//   healthy (every record verified), wrong (DNS has an address that is not a region machine), missing (one region machine is not
-//   in DNS), checking (nothing looked up yet). The optional root-domain record is `not_checked` in all of them: it shows as optional.
+// checkout against a small stub control plane (no real server, nothing is sent or changed) and walks the domain states:
+//   healthy (every record verified), wrong (DNS answers something other than the target), missing (routing CNAME missing),
+//   checking (nothing looked up yet), own (workspace with own edges: CNAME/ALIAS to own-<hex>.<base> plus a region CNAME, no A/AAAA),
+//   and own-waiting (own edges not reachable yet: routing_note, no routing records). The optional root-domain record is
+//   `not_checked` in the first four and `own`: it shows as optional.
 // usage: node scripts/check-dns-status.mjs          PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
 // It starts `next dev` on a free port with PAPERBOAT_SERVER_URL pointing at the stub. Exits 1 when a step fails.
 // LIVE MODE (read-only, set ORIGIN, or LIVE=1): no stub and no `next dev`; ORIGIN=<real console> DOMAIN=<real test domain>
@@ -88,7 +90,6 @@ if (live.liveMode()) {
 
 const HOST = "shop.example.test"
 const A = "203.0.113.10"
-const B = "203.0.113.11"
 const STRAY = "198.51.100.7"
 const rec = (name, type, value, purpose, record_status, observed_values, required = purpose !== "apex_routing") => ({
   name,
@@ -109,10 +110,14 @@ const verification = (status) =>
     status === "pending" ? [] : ["token.challenge.example.test"],
   )
 const VALUE = "domains.example.test"
+const OWN_TARGET = "own-0123456789abcdef0123456789abcdef.example.test"
+const OWN_REGION = "own-eu-1a2b3c4d.example.test"
+const WAITING_NOTE =
+  "None of your own nodes can be reached from the internet yet, so the records that send visitors to them are not listed. A new node is checked within a minute; its page under Network shows which ports are closed."
 const ADD = `Add it as ALIAS, ANAME or flattened CNAME. If your DNS provider refuses this for @, use www.${HOST} and forward ${HOST} to it, or move the domain's DNS to a provider that allows it.`
 // The root record with the line the server wrote for its state.
-const root = (status, apex_note, observed = [], required = false) => ({
-  ...rec(HOST, "ANAME", VALUE, "apex_routing", status, observed, required),
+const root = (status, apex_note, observed = [], required = false, value = VALUE) => ({
+  ...rec(HOST, "ANAME", value, "apex_routing", status, observed, required),
   apex_note,
 })
 const apex = [root("not_checked", ADD)]
@@ -121,8 +126,7 @@ const scenarios = {
     health: "healthy",
     records: [
       verification("verified"),
-      rec(`*.${HOST}`, "A", A, "routing", "verified", [A, B]),
-      rec(`*.${HOST}`, "A", B, "routing", "verified", [A, B]),
+      rec(`*.${HOST}`, "CNAME", VALUE, "routing", "verified", [VALUE]),
       ...apex,
     ],
   },
@@ -130,28 +134,33 @@ const scenarios = {
     health: "wrong_address",
     records: [
       verification("verified"),
-      rec(`*.${HOST}`, "A", A, "routing", "wrong_address", [A, STRAY]),
-      rec(`*.${HOST}`, "A", B, "routing", "wrong_address", [A, STRAY]),
-      ...apex,
-    ],
-  }, // the server marks every record of a name wrong_address
-  missing: {
-    health: "missing",
-    records: [
-      verification("verified"),
-      rec(`*.${HOST}`, "A", A, "routing", "verified", [A]),
-      rec(`*.${HOST}`, "A", B, "routing", "missing", [A]),
+      rec(`*.${HOST}`, "CNAME", VALUE, "routing", "wrong_address", [STRAY]),
       ...apex,
     ],
   },
+  missing: {
+    health: "missing",
+    records: [verification("verified"), rec(`*.${HOST}`, "CNAME", VALUE, "routing", "missing", []), ...apex],
+  },
   checking: {
     health: "checking",
+    records: [verification("pending"), rec(`*.${HOST}`, "CNAME", VALUE, "routing", "pending", []), ...apex],
+  },
+  own: {
+    health: "healthy",
+    own: true,
     records: [
-      verification("pending"),
-      rec(`*.${HOST}`, "A", A, "routing", "pending", []),
-      rec(`*.${HOST}`, "A", B, "routing", "pending", []),
-      ...apex,
+      verification("verified"),
+      rec(`*.${HOST}`, "CNAME", OWN_TARGET, "routing", "verified", [OWN_TARGET]),
+      rec(`eu.${HOST}`, "CNAME", OWN_REGION, "region_routing", "verified", [OWN_REGION], false),
+      root("not_checked", ADD, [], false, OWN_TARGET),
     ],
+  },
+  "own-waiting": {
+    health: "healthy",
+    waiting: true,
+    routing_note: WAITING_NOTE,
+    records: [verification("verified")],
   },
 }
 // A root name a tunnel uses, in each of its states: [status, domain health, pill, the server's line, what DNS answers].
@@ -185,7 +194,7 @@ for (const [status, health, label, note, observed] of [
     root: { label, note },
     records: [
       verification("verified"),
-      rec(`*.${HOST}`, "A", A, "routing", "verified", [A]),
+      rec(`*.${HOST}`, "CNAME", VALUE, "routing", "verified", [VALUE]),
       root(status, note, observed, true),
     ],
   }
@@ -205,6 +214,7 @@ const domain = () => ({
   created_at: new Date().toISOString(),
   records: scenarios[state].records,
   dns_health: scenarios[state].health,
+  ...(scenarios[state].routing_note ? { routing_note: scenarios[state].routing_note } : {}),
 })
 const api = createServer((request, response) => {
   const path = new URL(request.url, "http://x").pathname.replace(/^\/v1\//, "")
@@ -337,52 +347,80 @@ try {
         wrong: ["wrong_address", "Wrong address"],
         missing: ["missing", "Missing"],
         checking: ["checking", "Checking"],
+        own: ["healthy", "Healthy"],
+        "own-waiting": ["healthy", "Healthy"],
       }[s]
       check(
         `${name}/${s}: the header pill says ${expectHealth[1]}`,
         health === expectHealth[0] && healthText === expectHealth[1],
         `${health} ${healthText}`,
       )
+      if (scenarios[s].waiting) {
+        const shownNote = await panel.$eval("[data-dns-routing-note]", (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "")
+        check(`${name}/${s}: shows the routing note`, shownNote === WAITING_NOTE, shownNote)
+        check(
+          `${name}/${s}: lists no routing or apex records`,
+          (await panel.$$("[data-dns-record=routing], [data-dns-record=apex_routing]")).length === 0,
+        )
+        const types = await panel.$$eval("[data-dns-record] dt + dd", (els) => els.map((e) => e.innerText.trim()))
+        check(`${name}/${s}: has no A or AAAA record`, !types.includes("A") && !types.includes("AAAA"), types.join())
+        const copies = await panel.$$eval("button[aria-label^='Copy']", (b) => b.length)
+        check(`${name}/${s}: every name and value has a copy button`, copies === 2, `${copies}`)
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        )
+        check(`${name}/${s}: no horizontal overflow`, overflow <= 0, `${overflow}px`)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/dns-${name}-${s}.png` })
+        await context.close()
+        continue
+      }
       check(
         `${name}/${s}: the root-domain record is shown as optional`,
         (await panel.$$("[data-dns-record=apex_routing]")).length === 1 &&
           text.includes(`Optional: only to use ${HOST} itself`),
       )
       const expectPills = {
-        healthy: "verified,verified,verified",
-        wrong: "verified,wrong_address,wrong_address",
-        missing: "verified,verified,missing",
-        checking: "pending,pending,pending",
+        healthy: "verified,verified",
+        wrong: "verified,wrong_address",
+        missing: "verified,missing",
+        checking: "pending,pending",
+        own: "verified,verified,verified",
       }[s]
       check(`${name}/${s}: each record has its own pill`, pills.join() === expectPills, pills.join())
       const apexNote = squash(await panel.$eval("[data-dns-apex-note]", (e) => e.innerText))
       check(`${name}/${s}: before the record exists, the root record says how to add it`, apexNote === ADD, apexNote)
-      const labels = { healthy: "Verified", wrong: "Wrong address", missing: "Missing", checking: "Checking" }[s]
+      const labels = { healthy: "Verified", wrong: "Wrong address", missing: "Missing", checking: "Checking", own: "Verified" }[s]
       check(`${name}/${s}: the pill says ${labels}`, new RegExp(labels).test(text))
-      if (s === "wrong") {
+      if (s === "own") {
+        const types = await panel.$$eval("[data-dns-record] dt + dd", (els) => els.map((e) => e.innerText.trim()))
+        check(`${name}/${s}: has no A or AAAA record`, !types.includes("A") && !types.includes("AAAA"), types.join())
+        const routingText = squash(await panel.$eval("[data-dns-record=routing]", (e) => e.innerText))
+        check(`${name}/${s}: points at the workspace's own name`, routingText.includes("CNAME") && routingText.includes(OWN_TARGET), routingText)
+        const regionText = squash(await panel.$eval("[data-dns-record=region_routing]", (e) => e.innerText))
+        check(`${name}/${s}: lists the region CNAME`, regionText.includes("CNAME") && regionText.includes(OWN_REGION), regionText)
+        check(`${name}/${s}: no problem notes`, notes.length === 0, notes.join(" | "))
+      } else if (s === "wrong") {
         check(
-          `${name}/${s}: it names the stray IP and says to remove it`,
-          notes.some(
-            (n) =>
-              n.includes(STRAY) && /not one of your region machines/.test(n) && /remove it/.test(n) && !n.includes(A),
-          ),
+          `${name}/${s}: it names the stray value and says to change it`,
+          notes.some((n) => n.includes(STRAY) && n.includes(VALUE) && /change it at your DNS provider/.test(n)),
           notes.join(" | "),
         )
       } else if (s === "missing") {
         check(
-          `${name}/${s}: it says names still work, with one fewer address`,
-          notes.length === 1 && /still work/.test(notes[0]) && /one fewer address/.test(notes[0]),
+          `${name}/${s}: it says names work once the record is in DNS`,
+          notes.length === 1 && /work once it is/.test(notes[0]),
           notes.join(" | "),
         )
       } else {
         check(`${name}/${s}: no problem notes`, notes.length === 0, notes.join(" | "))
       }
+      const wantCopies = s === "own" ? 8 : 6
       const copies = await panel.$$eval("button[aria-label^='Copy']", (b) => b.length)
-      check(`${name}/${s}: every name and value has a copy button`, copies === 8, `${copies}`)
+      check(`${name}/${s}: every name and value has a copy button`, copies === wantCopies, `${copies}`)
       if (s === "healthy" && name === "desktop") {
         await (await panel.$$("button[aria-label='Copy value']"))[1].click()
         const copied = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "")
-        check(`${name}/${s}: the copy button copies the value`, copied === A, copied)
+        check(`${name}/${s}: the copy button copies the value`, copied === VALUE, copied)
       }
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

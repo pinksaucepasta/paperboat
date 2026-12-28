@@ -65,6 +65,22 @@ func TestWorkspaceDomainOutputListsRecordsStatusAndUses(t *testing.T) {
 	if err := workspaceDomainInUse(d); err == nil || !strings.Contains(err.Error(), "app.dev.example.com (tunnel web)") {
 		t.Fatalf("in-use error = %v", err)
 	}
+	const waitingNote = "None of your own nodes can be reached from the internet yet, so the records that send visitors to them are not listed."
+	waiting := api.WorkspaceDomain{ID: "wsd_0123456789ab", Hostname: "own.example.test", State: "verified", RoutingNote: waitingNote,
+		Records: []api.WorkspaceDomainRecord{
+			{Name: "_acme-challenge.own.example.test", Type: "CNAME", Value: "own.example.test.0123456789abcdef0123.challenges.example.test", Purpose: "verification", Required: true},
+			{Name: "eu.own.example.test", Type: "CNAME", Value: "own-eu-1a2b3c4d.tunnels.example.test", Purpose: "region_routing"},
+		}}
+	waiting.Certificate.State = "ready"
+	out.Reset()
+	if err := writeWorkspaceDomain(command, waiting, ""); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	verifIdx, noteIdx, regionIdx := strings.Index(text, "_acme-challenge.own.example.test"), strings.Index(text, waitingNote), strings.Index(text, "eu.own.example.test")
+	if verifIdx < 0 || noteIdx <= verifIdx || regionIdx <= noteIdx {
+		t.Fatalf("routing note not printed between verification and region records:\n%s", text)
+	}
 }
 
 func TestDomainCommandTree(t *testing.T) {

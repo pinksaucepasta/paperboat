@@ -57,17 +57,15 @@ func (m *Mesh) serveForward(ctx context.Context, l *link, st *yamux.Stream) {
 		refuse(nodemesh.RefusalNotHolder)
 		return
 	}
+	// The workspace comes before anything that tells whether this node knows the name.
+	release, refusal := m.admitShared(ctx, l, open.Name, st)
+	if refusal != "" {
+		refuse(refusal)
+		return
+	}
 	if err := m.admitName(open); err != nil {
+		release()
 		refuse(refusalFor(err))
-		return
-	}
-	if !m.mayForward(ctx, l.peer.NodeID, open.Name) {
-		refuse(nodemesh.RefusalNotHolder)
-		return
-	}
-	release, ok := m.admitInbound(l)
-	if !ok {
-		refuse(nodemesh.RefusalBusy)
 		return
 	}
 	gate := make(chan struct{})
@@ -85,6 +83,22 @@ func (m *Mesh) serveForward(ctx context.Context, l *link, st *yamux.Stream) {
 	_ = st.SetWriteDeadline(time.Time{})
 	m.accepted.Add(1)
 	close(gate)
+}
+
+// admitShared takes a slot for a forward of key from l's peer (admitInbound), and refuses one of a workspace the two nodes do not both
+// serve (mayForward). The stream ends when that changes.
+func (m *Mesh) admitShared(ctx context.Context, l *link, key string, st *yamux.Stream) (release func(), refusal string) {
+	slot, ok := m.admitInbound(l)
+	if !ok {
+		return nil, nodemesh.RefusalBusy
+	}
+	if m.mayForward(ctx, l.peer.NodeID, key) {
+		if unshare, ok := m.share(l.peer.NodeID, key, func() { _ = st.Reset() }); ok {
+			return func() { unshare(); slot() }, ""
+		}
+	}
+	slot()
+	return nil, nodemesh.RefusalNotHolder
 }
 
 // admitInbound takes one of the MaxStreamsPerPeer slots of l's peer node and returns the func that gives it back, or

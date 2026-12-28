@@ -66,7 +66,7 @@ func (m *Mesh) ForwardUDP(ctx context.Context, port nodemesh.EntryPort, trusted 
 	var last error
 	for round := range 2 {
 		if round == 1 {
-			m.refreshSeed(ctx, true)
+			m.again(ctx)
 		}
 		for _, h := range m.dir.Holders(key) {
 			src := Source{Node: h.NodeID, Instance: h.Instance}
@@ -105,6 +105,12 @@ func (m *Mesh) openUDP(ctx context.Context, l *link, mux *udpflow.Mux, h Holder,
 	if err != nil {
 		return nil, err
 	}
+	unshare, ok := m.share(h.NodeID, nodemesh.UDPKey(port), func() { _ = st.Reset() })
+	if !ok {
+		_ = st.Reset()
+		return nil, ErrNoHolder
+	}
+	stream := &releasedStream{Stream: st, release: unshare}
 	_ = st.SetDeadline(time.Now().Add(m.cfg.OpenTimeout))
 	id := rand.Text()
 	if len(trusted) > nodemesh.MaxTrustedClients {
@@ -127,9 +133,10 @@ func (m *Mesh) openUDP(ctx context.Context, l *link, mux *udpflow.Mux, h Holder,
 	}
 	if err != nil {
 		_ = st.Reset()
+		_ = stream.Close()
 		return nil, err
 	}
-	channel, err := udpflow.Open(st, mux, udpflow.IDOf(id), handler, func(n int) { m.bytesOut.Add(uint64(n)) })
+	channel, err := udpflow.Open(stream, mux, udpflow.IDOf(id), handler, func(n int) { m.bytesOut.Add(uint64(n)) })
 	if err != nil {
 		return nil, err
 	}
@@ -153,14 +160,21 @@ func (m *Mesh) serveUDP(ctx context.Context, l *link, st *yamux.Stream) {
 	case err != nil || open.Validate() != nil || open.From != l.peer.NodeID:
 		refuse(nodemesh.RefusalBadRequest)
 		return
-	case !m.PeerCurrent(l.peer) || m.cfg.UDPInjector == nil || !m.holds(nodemesh.UDPKey(port)) || !m.mayForward(ctx, l.peer.NodeID, nodemesh.UDPKey(port)):
+	case !m.PeerCurrent(l.peer) || m.cfg.UDPInjector == nil:
 		refuse(nodemesh.RefusalNotHolder)
 		return
 	}
-	release, ok := m.admitInbound(l)
-	if !ok {
-		refuse(nodemesh.RefusalBusy)
+	release, refusal := m.admitShared(ctx, l, nodemesh.UDPKey(port), st)
+	if refusal == "" && !m.holds(nodemesh.UDPKey(port)) {
+		release()
+		refusal = nodemesh.RefusalNotHolder
+	}
+	if refusal != "" {
+		refuse(refusal)
 		return
+	}
+	if m.cfg.ByWorkspace { // another customer's node: every client proves its address here
+		open.Trusted = nil
 	}
 	var mux *udpflow.Mux
 	if open.Datagrams {

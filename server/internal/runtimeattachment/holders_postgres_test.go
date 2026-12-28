@@ -132,10 +132,10 @@ func TestHoldersOnlyManagedNodesAndValidCarriers(t *testing.T) {
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("holders = %v, want %v: the unmanaged node never holds, a route its edge has not observed ready is not held", got, want)
 	}
-	// A caller that is not a managed node (a self-hosted edge) is told nothing, and so is an unknown one.
+	// A customer edge without a workspace (and an unknown caller) gets nothing.
 	for _, caller := range []string{f.backupNode, "no_such_node_" + f.prefix} {
 		if got, _ := allHolders(t, f, caller, 0); len(got) != 0 {
-			t.Fatalf("non-managed caller %s got %v", caller, got)
+			t.Fatalf("caller without a workspace %s got %v", caller, got)
 		}
 	}
 	// A machine that was revoked no longer has a valid carrier: its names go with it.

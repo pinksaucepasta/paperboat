@@ -12,7 +12,7 @@ SKIP (exit 0, receipt {"ok": true, "skipped": true, "reason": ...}): a region wi
 the temporary tunnel down, so fewer than two --node arguments, or a node the operator does not list or does not report ready, skips with the reason.
 Steps (each asserted; a failing step stops the run, and the node is resumed on the way out):
   serve-all  every node serves the temporary tunnel when the request is pinned to its address (curl --resolve): the machine holds a
-             carrier to every node of the region
+             carrier to at most 2 nodes of the region
   dns-all    (--check-dns, needs PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS) the temporary tunnel host resolves to every node address
   drain      Drain node A: it shows `draining`; a connection opened to A before keeps working (existing ones finish); the
              other node keeps serving; with --check-dns A's address leaves DNS; unpinned requests never fail

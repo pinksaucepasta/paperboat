@@ -48,3 +48,51 @@ func TestForcedSeedPageCap(t *testing.T) {
 		t.Fatalf("periodic refresh read %d pages, want the full %d", n, maxSeedPages)
 	}
 }
+
+// However many visitors of unknown names ask at once, the server is asked once for all of them, and a refresh already being read does not
+// count for them: the name may be newer.
+func TestRefreshIsSharedByItsCallers(t *testing.T) {
+	holders := &stubHolders{block: make(chan struct{})}
+	m := internalMesh(t, holders, nil)
+	m.cfg.ByWorkspace = true
+	setPeers(t, m, testPeer("b", 1, ""))
+	reading := make(chan struct{})
+	go func() { m.Refresh(m.ctx); close(reading) }()
+	waitFor(t, "the first refresh to be reading", func() bool { return holders.calls.Load() == 1 })
+	var callers sync.WaitGroup
+	for range 50 {
+		callers.Go(func() {
+			if m.Refresh(m.ctx) {
+				t.Error("a refresh that did not reach the end of the snapshot counts as up to date")
+			}
+		})
+	}
+	time.Sleep(200 * time.Millisecond) // all have asked
+	close(holders.block)
+	<-reading
+	callers.Wait()
+	if n := holders.calls.Load(); n != 2*maxSeedPages {
+		t.Fatalf("%d pages read, want two refreshes of %d", n, maxSeedPages)
+	}
+}
+
+// A peer names its own process, so it could hold a link for each name it makes up: only the newest few stay.
+func TestLinksOfOneNodeAreBounded(t *testing.T) {
+	m := internalMesh(t, &stubHolders{}, nil)
+	p := testPeer("b", 1, "")
+	setPeers(t, m, p)
+	var links []*link
+	for i := range maxNodeLinks + 2 {
+		l, _ := testLink(t, m, p)
+		l.instance, l.dialer, l.started = string(rune('a'+i)), "b", time.Now().Add(time.Duration(i)*time.Millisecond)
+		if _, ok := m.install(l); !ok {
+			t.Fatalf("link %d was not installed", i)
+		}
+		links = append(links, l)
+	}
+	for i, l := range links {
+		if want := i < 2; l.sess.IsClosed() != want {
+			t.Errorf("link %d closed=%v, want %v", i, l.sess.IsClosed(), want)
+		}
+	}
+}

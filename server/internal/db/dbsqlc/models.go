@@ -2994,19 +2994,6 @@ type SelfhostNodeScope struct {
 	CreatedAt      time.Time
 }
 
-type SelfhostPlacement struct {
-	ResourceKind   string
-	ResourceID     string
-	InstallationID string
-}
-
-type SelfhostPlacementHandoff struct {
-	ResourceKind string
-	ResourceID   string
-	FromNodeID   string
-	Until        time.Time
-}
-
 type SelfhostPoolPolicy struct {
 	ScopeKind       string
 	ScopeID         string

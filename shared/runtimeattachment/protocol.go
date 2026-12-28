@@ -118,6 +118,9 @@ type EdgeCandidate struct {
 	Region        string `json:"region"`
 	FailureDomain string `json:"failure_domain"`
 	ProbeAddress  string `json:"probe_address"`
+	// MeasureOnly: an edge of a region outside the workspace's pair. The machine reports its connect time, which may bring the region
+	// into the pair, and never prefers it.
+	MeasureOnly bool `json:"measure_only,omitempty"`
 }
 
 type EdgePreference struct {

@@ -391,11 +391,6 @@ func settleRole(ctx context.Context, tx *db.Tx, server, capability string, scope
 	case on:
 		return "", startUsing(ctx, tx, node, capability, scope)
 	case wanted:
-		if capability == "tunnel" {
-			if err = repinPlacements(ctx, tx, node, &scope); err != nil {
-				return "", err
-			}
-		}
 		err = leaveRole(ctx, tx, server, capability, scope)
 	}
 	return "", err

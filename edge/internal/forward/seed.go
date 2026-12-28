@@ -61,7 +61,17 @@ func (m *Mesh) refreshSeed(ctx context.Context, forced bool) {
 	if forced && time.Since(m.seededAt) < forceSeedGap {
 		return
 	}
-	page, err, complete := "", error(nil), false
+	complete, err := m.readSeed(ctx, pages)
+	// A full refresh that read every page it may without an error is as loaded as the node gets; a forced one
+	// counts only when it reached the end.
+	if complete || !forced && err == nil {
+		m.markSeeded()
+	}
+}
+
+// readSeed reads up to pages pages of the snapshot into the holder map; complete when that was all of it. Caller holds m.seedMu.
+func (m *Mesh) readSeed(ctx context.Context, pages int) (complete bool, err error) {
+	page := ""
 	var all []nodemesh.Holder
 	for range pages {
 		var resp nodemesh.HoldersResponse
@@ -91,33 +101,60 @@ func (m *Mesh) refreshSeed(ctx context.Context, forced bool) {
 		m.dir.ReplaceSeed(all)
 	}
 	m.seededAt = time.Now()
-	// A full refresh that read every page it may without an error is as loaded as the node gets; a forced one
-	// counts only when it reached the end.
-	if complete || !forced && err == nil {
-		m.markSeeded()
-	}
 	m.report(StageLookup, "holder seed", err)
+	return complete, err
 }
 
-// Refresh, on a node only the server tells who holds what (Config.ByWorkspace), brings the holder map up to date with this moment and
-// reports whether it did: a name that is new has not been told yet. The callers of one moment share a refresh, at most one per forceSeedGap.
+// seedRefresh is one refresh that everyone who asked before it began reading waits for.
+type seedRefresh struct {
+	done chan struct{}
+	ok   bool // set before done closes
+}
+
+// Refresh brings the holder map up to date with this moment on a node that only the server tells who holds what (Config.ByWorkspace),
+// and reports whether it did: a name that is new has not been told yet. All callers of one moment share a refresh, and one begins at
+// most every forceSeedGap, however many ask.
 func (m *Mesh) Refresh(ctx context.Context) bool {
 	if !m.cfg.ByWorkspace || m.peerSet().Len() == 0 {
 		return false
 	}
-	asked := time.Now()
-	for {
-		m.seedMu.Lock()
-		last := m.seededAt
-		m.seedMu.Unlock()
-		if last.After(asked) {
-			return true
-		}
-		if !sleep(ctx, max(0, forceSeedGap-time.Since(last))) {
+	m.mu.Lock()
+	r := m.nextSeed
+	if r == nil {
+		life := m.ctx
+		if life == nil || life.Err() != nil {
+			m.mu.Unlock()
 			return false
 		}
-		m.refreshSeed(ctx, true)
+		r = &seedRefresh{done: make(chan struct{})}
+		m.nextSeed = r
+		m.wg.Go(func() {
+			defer close(r.done)
+			m.seedMu.Lock()
+			defer m.seedMu.Unlock()
+			sleep(life, max(0, forceSeedGap-time.Since(m.seededAt)))
+			m.mu.Lock()
+			m.nextSeed = nil // whoever asks from now on needs the next one
+			m.mu.Unlock()
+			r.ok, _ = m.readSeed(life, maxSeedPages)
+		})
 	}
+	m.mu.Unlock()
+	select {
+	case <-r.done:
+		return r.ok
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// again reads the holders once more after none took a visitor.
+func (m *Mesh) again(ctx context.Context) {
+	if m.cfg.ByWorkspace {
+		m.Refresh(ctx)
+		return
+	}
+	m.refreshSeed(ctx, true)
 }
 
 // startupWait (measured from New) bounds how long a fresh node treats unheld names as "not loaded yet" rather than unknown, when the

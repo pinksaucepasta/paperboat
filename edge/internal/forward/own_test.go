@@ -2,7 +2,9 @@ package forward_test
 
 import (
 	"context"
+	"net"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -148,7 +150,13 @@ func TestOwnEdgesTellEachOtherNoNames(t *testing.T) {
 	claims.src.setPeers(own.shares("w1"))
 	own.start()
 	claims.start()
-	eventually(t, "the two to have linked", func() bool { return own.mesh.Stats().Links > 0 || claims.mesh.Stats().Links > 0 })
+	for _, n := range []*node{own, claims} { // each has tried its link: what comes over it ends it again
+		select {
+		case <-n.mesh.Linked():
+		case <-time.After(10 * time.Second):
+			t.Fatal("no link was tried")
+		}
+	}
 	for range 20 {
 		if got := holdersOf(own, appName) + holdersOf(claims, "app2.example.test"); got != "" {
 			t.Fatalf("a name was learned over the link from %s", got)
@@ -157,5 +165,74 @@ func TestOwnEdgesTellEachOtherNoNames(t *testing.T) {
 	}
 	if _, _, _, err := visit(t, own, appName, c.holder.pool); err == nil {
 		t.Fatal("a visitor was sent to an edge that only claims the name")
+	}
+}
+
+// A wildcard of one workspace covers a name of another on an edge both use. Until the server has told the edge whose the exact name is,
+// the wildcard's mark does not stand for it.
+func TestOwnEdgeTakesNoWildcardMarkForANameItHolds(t *testing.T) {
+	c := newTrio(t)
+	const other, wildcard = "app2.example.test", "*.example.test"
+	holder, peer := c.ownNode(t, "own-a", nil), c.ownNode(t, "own-b", nil)
+	holder.held.put(other, wildcard)
+	holder.src.setPeers(peer.shares("w1"))
+	peer.src.setPeers(holder.shares("w1"))
+	for _, n := range []*node{holder, peer} {
+		n.src.setOwned("w1", wildcard, holder.id)
+	}
+	holder.start()
+	peer.start()
+	linked(t, holder, peer)
+	eventually(t, "the peer to be told the wildcard", func() bool { return holdersOf(peer, other) == "own-a" })
+	if _, body, _, err := visit(t, peer, other, c.holder.pool); err == nil && strings.Contains(body, "holder=own-a") {
+		t.Fatal("a visitor for another workspace's name came in under the wildcard's workspace")
+	}
+	if n := holder.mesh.Stats().Accepted; n != 0 {
+		t.Fatalf("accepted %d", n)
+	}
+	holder.src.setOwned("w1", other, holder.id) // control: the server says it is the same workspace's
+	eventually(t, "the name to be served once the server says whose it is", func() bool {
+		_, body, _, err := visit(t, peer, other, c.holder.pool)
+		return err == nil && strings.Contains(body, "holder=own-a")
+	})
+}
+
+// An open forward ends when the two edges no longer both serve its workspace, though they stay linked for another.
+func TestOpenForwardEndsWithTheSharedWorkspace(t *testing.T) {
+	c := newTrio(t)
+	echo := &echoTCP{ports: make(chan nodemesh.EntryPort, 4)}
+	holder, peer := c.ownNode(t, "own-a", echo), c.ownNode(t, "own-b", nil)
+	kept, left := nodemesh.EntryPort{Entry: "own-0123", Port: 24571}, nodemesh.EntryPort{Entry: "own-4567", Port: 24572}
+	holder.held.put(nodemesh.TCPKey(kept), nodemesh.TCPKey(left))
+	holder.src.setPeers(peer.shares("w1", "w2"))
+	peer.src.setPeers(holder.shares("w1", "w2"))
+	for _, n := range []*node{holder, peer} {
+		n.src.setOwned("w1", nodemesh.TCPKey(kept), holder.id)
+		n.src.setOwned("w2", nodemesh.TCPKey(left), holder.id)
+	}
+	holder.start()
+	peer.start()
+	linked(t, holder, peer)
+	eventually(t, "the peer to be told the ports", func() bool { return len(peer.mesh.TCPPorts()) == 2 })
+	open := func(port nodemesh.EntryPort) net.Conn {
+		server, client := tcpPair(t)
+		t.Cleanup(func() { _ = client.Close() })
+		go func() {
+			_ = peer.mesh.Forward(context.Background(), server, nodemesh.TCPKey(port))
+			_ = server.Close()
+		}()
+		if err := echoOnce(client, "ping"); err != nil {
+			t.Fatal(err)
+		}
+		return client
+	}
+	stays, ends := open(kept), open(left)
+	holder.src.setPeers(peer.shares("w1"))
+	_ = ends.SetReadDeadline(time.Now().Add(10 * time.Second))
+	if _, err := ends.Read(make([]byte, 1)); err == nil || os.IsTimeout(err) {
+		t.Fatalf("the forward of the workspace the peer left is still open: %v", err)
+	}
+	if err := echoOnce(stays, "ping"); err != nil {
+		t.Fatalf("the other workspace's forward ended too: %v", err)
 	}
 }

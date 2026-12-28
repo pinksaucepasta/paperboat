@@ -1,5 +1,6 @@
 "use client"
 
+import { Fragment } from "react"
 import { CheckCircleIcon, CircleNotchIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react"
 import { CommandBlock } from "@/components/command-block"
 import { recordName, type Domain, type DomainRecord, type Domains } from "@/lib/domains"
@@ -75,22 +76,17 @@ export function DnsHealth({ health }: { health: Domain["dns_health"] }) {
 }
 
 /** What the user must do about a record, in a sentence. Nothing for a verified or pending one. */
-function problem(record: DomainRecord, all: DomainRecord[]): string | undefined {
+function problem(record: DomainRecord): string | undefined {
   if (record.purpose === "verification") return undefined // the domain's dns_failure message already says it
   if (record.record_status === "missing" && record.purpose === "private_access")
     return "Not in DNS yet. Names under this domain open once it is."
   if (record.record_status === "missing" && record.purpose === "region_routing")
     return "Not in DNS yet. Until it is, TCP and UDP tunnels in this region are at your node’s IP address."
-  if (record.record_status === "missing")
-    return "Not in DNS yet. Names still work through your other records, with one fewer address to reach them at."
+  if (record.record_status === "missing") return "Not in DNS yet. Names under this domain work once it is."
   if (record.record_status !== "wrong_address") return undefined
-  // Offending values are those DNS returns that none of the expected records for this name has.
-  const expected = new Set(all.filter((other) => other.name === record.name).map((other) => other.value))
-  const stray = record.observed_values.filter((value) => !expected.has(value))
+  const stray = record.observed_values.filter((value) => value !== record.value)
   const values = stray.length ? stray : record.observed_values
-  if (record.purpose === "private_access")
-    return `DNS returns ${values.join(", ")} for this name. It needs ${record.value} and nothing else: change it at your DNS provider.`
-  return `DNS returns ${values.join(", ")} for this name, which ${values.length === 1 ? "is not one of your region machines" : "are not your region machines"}. Visitors sent there fail: remove ${values.length === 1 ? "it" : "them"} at your DNS provider.`
+  return `DNS returns ${values.join(", ")} for this name. It needs ${record.value} and nothing else: change it at your DNS provider.`
 }
 
 /** What to copy into the DNS provider, inside a `dl` of two columns. */
@@ -111,9 +107,9 @@ function NameAndValue({ record, useZone }: { record: DomainRecord } & Pick<Domai
 }
 
 /** One expected DNS record with its status. Name and value stay whole on one line and copy on click. */
-function Record({ record, all, useZone }: { record: DomainRecord; all: DomainRecord[] } & Pick<Domains, "useZone">) {
+function Record({ record, useZone }: { record: DomainRecord } & Pick<Domains, "useZone">) {
   // The root record's line is the server's, the same as pb prints.
-  const note = record.apex_note ?? problem(record, all)
+  const note = record.apex_note ?? problem(record)
   return (
     <div className="flex flex-col gap-1.5" data-dns-record={record.purpose}>
       <div className="flex min-h-5 items-center justify-between gap-3">
@@ -150,12 +146,21 @@ function Record({ record, all, useZone }: { record: DomainRecord; all: DomainRec
 
 /** The expected records. The root-domain record is optional, and checked only once something uses the root domain. */
 export function DnsRecords({ domain, useZone }: { domain: Domain } & Pick<Domains, "useZone">) {
-  return domain.records.map((record) => (
-    <Record
-      key={`${record.name}-${record.type}-${record.value}`}
-      record={record}
-      all={domain.records}
-      useZone={useZone}
-    />
-  ))
+  const note = domain.routing_note && (
+    <p data-dns-routing-note className="text-sm text-muted-foreground">
+      {domain.routing_note}
+    </p>
+  )
+  const afterVerification = domain.records.findIndex((record) => record.purpose === "verification")
+  return (
+    <>
+      {note && afterVerification < 0 && note}
+      {domain.records.map((record, index) => (
+        <Fragment key={`${record.name}-${record.type}-${record.value}`}>
+          <Record record={record} useZone={useZone} />
+          {note && index === afterVerification && note}
+        </Fragment>
+      ))}
+    </>
+  )
 }

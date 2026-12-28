@@ -24,6 +24,7 @@ export type Domain = {
   default?: boolean
   records: DomainRecord[]
   dns_health: "healthy" | "wrong_address" | "missing" | "checking"
+  routing_note?: string
   dns_failure?: { code: string; message: string }
   last_checked_at?: string
   certificate: { state: string; expires_at?: string; failure?: { code: string; message: string } }

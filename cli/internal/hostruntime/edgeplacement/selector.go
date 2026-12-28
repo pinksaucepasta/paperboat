@@ -21,6 +21,7 @@ type Candidate struct {
 	Region        string `json:"region"`
 	FailureDomain string `json:"failure_domain"`
 	ProbeAddress  string `json:"probe_address"`
+	MeasureOnly   bool   `json:"measure_only,omitempty"` // of a region outside the pair: its time is reported, it is never preferred
 }
 
 type Preference struct {

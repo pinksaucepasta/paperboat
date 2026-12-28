@@ -270,8 +270,33 @@ func (m *Mesh) install(l *link) (*link, bool) {
 	if old != nil {
 		m.wg.Go(func() { m.drainLink(ctx, old) })
 	}
+	surplus := m.surplusLink(l.peer.NodeID)
 	m.mu.Unlock()
+	if surplus != nil {
+		_ = surplus.sess.Close()
+	}
 	return l, true
+}
+
+// maxNodeLinks is how many processes of one node may be linked: the two of an edge swap, and room for ones that died and are not
+// noticed yet. The peer names its process itself, so without a bound it could hold any number of links.
+const maxNodeLinks = 4
+
+// surplusLink is node's oldest link when it has more than maxNodeLinks. Caller holds m.mu.
+func (m *Mesh) surplusLink(node string) *link {
+	var oldest *link
+	n := 0
+	for src, l := range m.links {
+		if src.Node == node {
+			if n++; oldest == nil || l.started.Before(oldest.started) {
+				oldest = l
+			}
+		}
+	}
+	if n <= maxNodeLinks {
+		return nil
+	}
+	return oldest
 }
 
 // duplicateDrain bounds how long the losing one of two links to the same process (dialled from both sides at once)

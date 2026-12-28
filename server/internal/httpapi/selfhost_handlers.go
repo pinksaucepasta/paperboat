@@ -242,23 +242,6 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		}
 	case r.Method == "GET" && r.PathValue("installationID") != "":
 		out, e = h.Service.GetInstallation(r.Context(), actor, r.PathValue("installationID"), operator)
-	case r.PathValue("tunnelID") != "":
-		tunnel := r.PathValue("tunnelID")
-		if r.Method == "GET" {
-			out, e = h.Service.Placement(r.Context(), actor, tunnel)
-		} else {
-			var b []byte
-			b, e = selfhostRead(w, r)
-			var in struct {
-				InstallationID *string `json:"installation_id"`
-			}
-			if e == nil {
-				e = selfhostDecode(b, &in)
-			}
-			if e == nil {
-				out, e = h.Service.SetPlacement(r.Context(), actor, tunnel, in.InstallationID)
-			}
-		}
 	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/update"):
 		// The target is the newest self-host release published for every architecture (the floor's ceiling).
 		e = selfhost.ErrUpdateUnavailable

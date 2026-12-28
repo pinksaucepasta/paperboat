@@ -303,11 +303,12 @@ func (d *Directory) ReplaceSeed(all []nodemesh.Holder) {
 	d.mu.Unlock()
 }
 
-// Workspace is the mark of the workspace whose key is key, by the exact key or the one-label wildcard covering it; "" when unknown.
-func (d *Directory) Workspace(key string) string {
+// Workspace is the mark of the workspace whose key is key, by the exact key or, unless exact, the one-label wildcard covering it; ""
+// when unknown.
+func (d *Directory) Workspace(key string, exact bool) string {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	if mark, ok := d.marks[key]; ok {
+	if mark, ok := d.marks[key]; ok || exact {
 		return mark
 	}
 	if wild, ok := nodemesh.WildcardMatch(key); ok {

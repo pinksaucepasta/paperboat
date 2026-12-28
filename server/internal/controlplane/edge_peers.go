@@ -56,8 +56,10 @@ FROM control_tunnel_nodes n WHERE n.id=$1 AND n.roles @> ARRAY['edge']::text[]`,
 	if own {
 		population, out.Region = ownPeers, ownRegion
 	}
+	// An own edge no visitor has reached yet has no address here, so it is no peer.
 	rows, err := s.store.Pool().Query(ctx, `SELECT n.id, p.region, n.process_epoch, n.carrier_server_spki_sha256, n.state='draining',
- coalesce(CASE WHEN n.public_ingress_verified_at IS NOT NULL THEN coalesce(host(n.public_ingress_ipv4),host(n.public_ingress_ipv6)) END, n.carrier_endpoint_host),
+ coalesce(CASE WHEN n.public_ingress_verified_at IS NOT NULL THEN coalesce(host(n.public_ingress_ipv4),host(n.public_ingress_ipv6)) END,
+  CASE WHEN p.workspaces IS NULL THEN n.carrier_endpoint_host END),
  coalesce(n.public_https_port,443), p.workspaces
 FROM (`+population+`) p JOIN control_tunnel_nodes n ON n.id=p.node
 WHERE n.roles @> ARRAY['edge']::text[] AND n.state IN ('ready','draining') AND n.id<>$1

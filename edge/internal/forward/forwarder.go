@@ -49,7 +49,7 @@ func (m *Mesh) Forward(ctx context.Context, conn net.Conn, key string) error {
 	var last *Failure
 	for round := range 2 {
 		if round == 1 {
-			m.refreshSeed(ctx, true)
+			m.again(ctx)
 		}
 		for _, h := range m.dir.Holders(key) {
 			src := Source{Node: h.NodeID, Instance: h.Instance}
@@ -74,8 +74,7 @@ func (m *Mesh) Forward(ctx context.Context, conn net.Conn, key string) error {
 			m.forwarded.Add(1)
 			m.outcome(OutcomeForwarded)
 			pipe(life, conn, stream, &m.bytesOut, &m.bytesIn)
-			_ = stream.Close()
-			used.outbound.Add(-1)
+			_ = stream.Close() // gives back its place in the link's outbound
 			return nil
 		}
 	}
@@ -106,7 +105,13 @@ func (m *Mesh) openStream(ctx context.Context, h Holder, key, visitor string, he
 		m.outcome(OutcomeUnreachable)
 		return nil, l, false, &Failure{Stage: StageOpen, Err: err}
 	}
+	unshare, ok := m.share(h.NodeID, key, func() { _ = st.Reset() })
+	if !ok {
+		_ = st.Reset()
+		return nil, l, false, &Failure{Stage: StageLookup, Err: ErrNoHolder}
+	}
 	l.outbound.Add(1)
+	left := func() { unshare(); l.outbound.Add(-1) }
 	deadline := time.Now().Add(m.cfg.OpenTimeout)
 	_ = st.SetDeadline(deadline)
 	var ack nodemesh.OpenAck
@@ -119,17 +124,17 @@ func (m *Mesh) openStream(ctx context.Context, h Holder, key, visitor string, he
 	}
 	if err != nil {
 		_ = st.Reset()
-		l.outbound.Add(-1)
+		left()
 		m.unreachable.Add(1)
 		m.outcome(OutcomeUnreachable)
 		return nil, l, true, &Failure{Stage: StageOpen, Err: err}
 	}
 	_ = st.SetDeadline(time.Time{})
 	if ack.OK {
-		return newStreamConn(st, nil, l.remote, nil, func() { l.outbound.Add(-1) }), l, true, nil
+		return newStreamConn(st, nil, l.remote, nil, left), l, true, nil
 	}
 	_ = st.Close()
-	l.outbound.Add(-1)
+	left()
 	switch ack.Refusal {
 	case nodemesh.RefusalNotHolder:
 		m.holderMiss.Add(1)

@@ -473,8 +473,6 @@ func NewRouter(opts Options) http.Handler {
 			mux.HandleFunc("POST /v1/selfhost/update/report", opts.Selfhost.UpdateReport)
 			mux.Handle("GET /v1/selfhost/pools/{capability}", read)
 			mux.Handle("PUT /v1/selfhost/pools/{capability}", write)
-			mux.Handle("GET /v1/selfhost/placements/tunnel/{tunnelID}", read)
-			mux.Handle("PUT /v1/selfhost/placements/tunnel/{tunnelID}", write)
 			customer := http.HandlerFunc(opts.Selfhost.Customer)
 			mux.Handle("GET /v1/admin/accounts/{account_id}/servers", operatorRoute(opts, customer))
 			mux.Handle("GET /v1/admin/teams/{team_id}/servers", operatorRoute(opts, customer))

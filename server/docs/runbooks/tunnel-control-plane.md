@@ -31,8 +31,7 @@ hostnames.
 
 Managed tunnel and runtime hostnames are covered by DNS-only wildcards (`*.pprbt.app`, `*.runtime.pprbt.dev`)
 that list every managed edge; the server publishes no per-hostname records for them, and a custom domain's CNAME
-points at the resource's own managed name. Edges do not forward, and a machine holds a carrier to every ready node of
-its workspace's two regions, so a visitor may land on any edge. A route is reported ready once any live edge serves it;
+points at the resource's own managed name (or, for a workspace on its own edges, at `own-<32 hex>.<tunnel base>`, which lists all its live edges with no A or AAAA record on the customer's domain). Edges forward to each other, and a machine holds a carrier to at most 2 ready nodes of each of its workspace's two regions (plus up to 2 managed edges for browser terminals in a workspace with own edges, in one region when there is only one). A route is reported ready once any live edge serves it;
 an edge that lags answers its share of visitors wrongly until it converges (an address move still waits for every live
 edge to serve the new name).
 
@@ -130,7 +129,7 @@ machines that use it are told at once.
 Nothing of this is set up by hand. The server's leader loop (every 10 s) writes `<region>.<tunnel base domain>` when a region's
 first edge serves, adds each further edge's addresses, takes out a down, draining or removed edge, keeps the last one listed
 while none serves (`*.<tunnel base domain>` would answer with other regions' edges, where the number can be another tunnel's),
-and deletes the record with the region. A workspace's own region is `own-<region>-<8 characters>` there; no tunnel can have a
+and deletes the record with the region. A workspace's own region is `own-<region>-<8 characters>` there, and all of a workspace's own edges also share `own-<32 hex>.<tunnel base>` (where its custom domains point); no tunnel can have a
 region's name and no new region a tunnel's. A down edge leaves DNS in about 25 s plus the record's TTL (60 s).
 Deleting a region in the admin is refused while tunnels come in on it and lists them.
 
@@ -169,10 +168,11 @@ node (DNS stays round-robin over every ready, non-draining managed node of every
   each node registered). The holder terminates TLS and applies every policy, so a forwarding node never decrypts and never
   meters the visitor. A forwarded stream is never forwarded again (hop limit 1). Raw TCP tunnels are held under
   `tcp:<region>:<port>` and forwarded the same way; UDP under `udp:<region>:<port>`. HTTP/3 is not forwarded.
-- **Where the data comes from.** `POST /v1/edge/forward/peers` lists the other managed edge nodes (ready or draining,
+- **Where the data comes from.** `POST /v1/edge/forward/peers` lists the other edge nodes a caller may link to (ready or draining,
   heartbeating, carrier certificate registered) with their pins; `POST /v1/edge/forward/holders` pages which nodes hold
-  which names. Both answer only managed nodes, and a self-hosted node gets an empty answer and is never listed: the two
-  populations are never mixed. Nodes also tell each other what they hold over the link; the server answer is the seed and
+  which names. Managed edges see managed edges, and a customer's own edges see only other edges serving a workspace they
+  also serve (with those workspaces' marks; a customer edge without a workspace gets an empty answer): the two populations
+  are never mixed. Nodes also tell each other what they hold over the link; the server answer is the seed and
   the repair for a link that is not up.
 - **A draining node** keeps its links and the streams already forwarded through it until they end or the drain deadline.
   It is no longer a new holder: it refuses new forwards (`draining`) and the forwarding node tries the next holder; peers

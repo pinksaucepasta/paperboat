@@ -468,8 +468,15 @@ func TestReconcileKeepsRegionWithAnotherReadyNode(t *testing.T) {
 
 // An assigned pair is blind (the first attach has nothing measured) and was never revisited, so a farther region kept a
 // place forever: production had {india 38 ms, us 286 ms} while europe (175 ms) was nearer. The machine measures every
-// region's relay, so the full sweep re-ranks an assigned pair from those and leaves a pair a person chose.
+// region, so the full sweep re-ranks an assigned pair from those and leaves a pair a person chose: Paperboat's regions and a
+// workspace's own alike.
 func TestAssignedPairIsRerankedFromMeasurementsOnPostgres(t *testing.T) {
+	for mode, role := range map[string]string{"managed-only": "relay", "self-hosted-only": "edge"} {
+		t.Run(mode, func(t *testing.T) { testRerank(t, mode, role) })
+	}
+}
+
+func testRerank(t *testing.T, mode, role string) {
 	database := openIsolated(t)
 	ctx := context.Background()
 	stamp := fmt.Sprint(time.Now().UnixNano())
@@ -491,8 +498,16 @@ func TestAssignedPairIsRerankedFromMeasurementsOnPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$2,'active')`, account, account+"@example.test")
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,enrolled_at,last_seen_at,alias,installation_generation,worker_generation,connector_state,configured_capabilities,observed_capabilities,host_service_version)
 VALUES($1,$2,$3,'linux','amd64','/home/t','online','occupied',true,now(),now(),'edgerank',1,1,'ready',ARRAY['terminal_host'],ARRAY['terminal_host'],'2026.11.19.1')`, machine, account, "edgerank_env_"+stamp)
+	if mode == "self-hosted-only" {
+		for _, id := range nodes {
+			exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete) VALUES($1,$1,decode(md5($1||'k')||md5($1||'kk'),'hex'),decode(md5($1||'h')||md5($1||'hh'),'hex'),'fixture',$1,'tunnel','account',$2,$1,true)`, id, account)
+		}
+		exec(`INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) SELECT 'account',$1::text,'tunnel','self-hosted-only',array_agg(id) FROM paperboat.selfhost_installations WHERE scope_id=$1`, account)
+	}
 	t.Cleanup(func() {
 		for _, q := range []string{
+			`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$2`,
+			`DELETE FROM paperboat.selfhost_installations WHERE scope_id=$2`,
 			`DELETE FROM paperboat.machine_node_latency WHERE machine_id=$1`,
 			`DELETE FROM paperboat.workspace_edge_sets WHERE scope_id=$2`,
 			`DELETE FROM paperboat.workspace_edge_wakes WHERE scope_id=$2`,
@@ -500,13 +515,17 @@ VALUES($1,$2,$3,'linux','amd64','/home/t','online','occupied',true,now(),now(),'
 			`DELETE FROM paperboat.control_tunnel_nodes WHERE id LIKE 'edgerank_%'||$3`,
 			`DELETE FROM paperboat.users WHERE id=$2`,
 		} {
-			_, _ = database.SQL().ExecContext(ctx, q, machine, account, stamp)
+			_, _ = database.SQL().ExecContext(ctx, strings.NewReplacer("$1", "'"+machine+"'", "$2", "'"+account+"'", "$3", "'"+stamp+"'").Replace(q))
 		}
 	})
-	// The machine's relay times (it measures every region's relay; the pair's own edges also have an edge time).
+	// The machine's times: of each region's relay, or of a node of each own region, which may have no relay.
 	rtt := map[string]int{"near": 38, "middle": 175, "far": 286}
 	for name, ms := range rtt {
-		exec(`INSERT INTO paperboat.machine_node_latency(machine_id,node_id,role,rtt_ms,measured_at) VALUES($1,$2,'relay',$3,now()+interval '1 second')`, machine, "edgerank_"+name+"_"+stamp, ms)
+		exec(`INSERT INTO paperboat.machine_node_latency(machine_id,node_id,role,rtt_ms,measured_at) VALUES($1,$2,$4,$3,now()+interval '1 second')`, machine, "edgerank_"+name+"_"+stamp, ms, role)
+	}
+	if mode == "self-hosted-only" { // a relay of Paperboat's close by, in a region with the name of the farthest own one: not the own region's time
+		exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,region,roles) VALUES($1,'default','1.0','epoch',$2,ARRAY['relay'])`, "edgerank_cloud_"+stamp, "edgerank_far_"+stamp)
+		exec(`INSERT INTO paperboat.machine_node_latency(machine_id,node_id,role,rtt_ms,measured_at) VALUES($1,$2,'relay',1,now()+interval '1 second')`, machine, "edgerank_cloud_"+stamp)
 	}
 	region := func(name string) string { return "edgerank_" + name + "_" + stamp }
 	scope := Scope{Kind: "account", ID: account, Account: account}
@@ -514,7 +533,7 @@ VALUES($1,$2,$3,'linux','amd64','/home/t','online','occupied',true,now(),now(),'
 		t.Helper()
 		exec(`DELETE FROM paperboat.workspace_edge_sets WHERE scope_id=$1`, account)
 		if err := database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-			if err := Store(ctx, tx, scope, "managed-only", []string{region("near"), region("far")}, time.Now().Add(-time.Minute)); err != nil {
+			if err := Store(ctx, tx, scope, mode, []string{region("near"), region("far")}, time.Now().Add(-time.Minute)); err != nil {
 				return err
 			}
 			if chosen {

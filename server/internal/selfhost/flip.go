@@ -70,14 +70,10 @@ const workspaceResourcesSQL = `SELECT t.id,t.stable_endpoint FROM paperboat.tunn
 // ErrNewEdgesNotAddressable means a workspace's domains cannot point at the new edges yet.
 var ErrNewEdgesNotAddressable = fmt.Errorf("%w: your domains cannot point at the new servers yet because none has a verified public address; wait until a server shows as ready, then try again", ErrInvalid)
 
-// repointWorkspaceDomains runs after a workspace's edge mode flips, in the flipping transaction: it drops the
-// workspace's placements on servers of the old mode and points every domain of its tunnels at the
-// new edges (bumping the domain generation, so observations of the old target are ignored). Without it the
+// repointWorkspaceDomains runs after a workspace's edge mode flips, in the flipping transaction: it points every
+// domain of its tunnels at the new edges (bumping the domain generation, so observations of the old target are ignored). Without it the
 // resources would resume with records for edges that no longer serve them.
 func repointWorkspaceDomains(ctx context.Context, tx *db.Tx, account string, team any) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM paperboat.selfhost_placements WHERE resource_kind='tunnel' AND resource_id IN (SELECT t.id FROM paperboat.tunnels t WHERE ($2::text IS NOT NULL OR t.account_id=$1) AND paperboat.publication_workspace_team('tunnel',t.id) IS NOT DISTINCT FROM $2::text)`, account, team); err != nil {
-		return err
-	}
 	type resource struct{ id, endpoint string }
 	rows, err := tx.Query(ctx, workspaceResourcesSQL, account, team)
 	if err != nil {

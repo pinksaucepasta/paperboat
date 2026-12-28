@@ -442,8 +442,8 @@ records are in `packages/ui`, which the admin panel uses for the private access 
 (`purpose`, at most one private per workspace). Record names are shown relative to the DNS zone they go in, which
 `/api/dns-zone` finds by the nearest SOA record. A domain is added once; a tunnels domain's panel
 shows the DNS records (the `_acme-challenge` CNAME that proves control, the `*.domain` record that
-routes names to Paperboat through the one `domains.<tunnel base>` target, an optional apex ALIAS/ANAME
-record with an A/AAAA fallback note), live verification (polled every 5 s while DNS or
+routes names through the one `domains.<tunnel base>` target (or `own-<32 hex>.<tunnel base>` for own edges, with no A/AAAA records on the customer's domain), an optional apex ALIAS/ANAME
+record with a setup/status note, live verification (polled every 5 s while DNS or
 the certificate is pending), the one wildcard certificate, and the tunnel hostnames that
 use it. Removing is refused while anything uses it. Tunnels ("Add a public hostname") and new
 tunnels pick a name under a verified domain (`HostnameInput`); there is no DNS step per hostname.

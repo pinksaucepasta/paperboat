@@ -1263,7 +1263,7 @@ export interface paths {
         };
         /**
          * Read a workspace's primary and backup region
-         * @description Returns the two regions that serve the workspace's tunnels: both Paperboat's or both its own servers. The pair is the workspace's stored pair, assigned when a machine first attaches or the periodic reconcile runs. Which machines of a region serve the workspace is the server's choice; a machine holds a carrier to every ready node of both regions.
+         * @description Returns the two regions that serve the workspace's tunnels: both Paperboat's or both its own servers. The pair is the workspace's stored pair, assigned when a machine first attaches or the periodic reconcile runs. Which machines of a region serve the workspace is the server's choice; a machine holds a carrier to at most two ready nodes of each region.
          */
         get: operations["get_v1_edges_pair"];
         /**
@@ -16078,6 +16078,8 @@ export interface components {
              * @enum {string}
              */
             dns_health: "healthy" | "wrong_address" | "missing" | "checking";
+            /** @description One line explaining why routing records are not listed yet (for example, while none of the workspace's own nodes can be reached from the internet). */
+            routing_note?: string;
             /** Format: date-time */
             last_checked_at?: string;
             /** Format: date-time */

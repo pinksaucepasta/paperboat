@@ -5,8 +5,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
@@ -165,59 +167,46 @@ func TestOwnEdgesHearOnlyOfTheirWorkspaces(t *testing.T) {
 	}
 }
 
-// Three tunnels of one machine, each pinned to another node of a region of five: the machine holds two of them, chosen as without pins, and
-// every tunnel may be served there; each pinned node is told who holds its tunnel, so it passes the visitors on.
-func TestPinnedTunnelsWorkOnNodesTheMachineIsNotOn(t *testing.T) {
-	f := newRegionFixture(t)
+// A workspace has three own regions, the nearest outside its pair and none with a relay. The machine is asked to measure one node there,
+// which it may not prefer, and the sweep then brings the region in. No node of another workspace or of Paperboat is ever named.
+func TestOwnRegionOutsideThePairIsMeasured(t *testing.T) {
+	f, other := newRegionFixture(t), newAgentFixture(t, "ownother")
 	f.exec(t, `DELETE FROM workspace_edge_sets WHERE scope_id=$1`, f.account)
-	nodes := []string{f.node}
-	for _, name := range []string{"a", "b", "c", "d"} {
-		nodes = append(nodes, f.addNode(t, name, f.ra))
-	}
-	f.own(t, []string{f.ra}, nodes...)
-	f.exec(t, `UPDATE control_tunnel_nodes SET ready=false WHERE id=$1`, f.backupNode)
-	f.request.Capabilities = []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints}
-	on, _ := f.attach(t)
-	if len(on) != 2 {
-		t.Fatalf("carriers %v, want 2", on)
-	}
-	var pinned []string // three nodes the machine is not on
-	for _, n := range nodes {
-		if !slices.Contains(on, n) {
-			pinned = append(pinned, n)
+	near := f.addNode(t, "near", "near_"+f.prefix)
+	f.own(t, []string{f.ra, f.rb}, f.node, f.backupNode, near)
+	other.own(t, []string{"other-region"}, other.node)
+	f.addNode(t, "managed", f.ra) // Paperboat's, in a region of the same name
+	measured := func() map[string]runtimewire.EdgeCandidate {
+		t.Helper()
+		_, out := f.attach(t)
+		got := map[string]runtimewire.EdgeCandidate{}
+		for _, c := range out.EdgeCandidates {
+			got[c.NodeID] = c
 		}
+		return got
 	}
-	keys := map[string]string{}
-	for i, node := range pinned {
-		id := fmt.Sprintf("%s_pin%d", f.prefix, i)
-		f.exec(t, `INSERT INTO tunnels(id,account_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$1,'public','endpoint_'||overlay(overlay(gen_random_uuid()::text PLACING '4' FROM 15) PLACING '8' FROM 20),'https://'||replace($1,'_','-')||'.tunnel.example.test',$3,$2)`, id, f.account, f.machine)
-		f.exec(t, `INSERT INTO tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id,public_tcp_listener_id,public_tcp_port)
- VALUES('rte_'||$1,$1,'default','tcp','managed',replace($1,'_','-')||'.tunnel.example.test','tcp','127.0.0.1:1',false,$2,$2,'listener_'||$1,$3)`, id, f.account, 24741+i)
-		f.exec(t, `INSERT INTO endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id) VALUES($1,'tunnel',$2,$3,'public','persistent',$1)`, id, f.account, f.machine)
-		f.exec(t, `INSERT INTO endpoint_routes(id,endpoint_id,hostname,protocol,tunnel_route_id) VALUES($1,$1,replace($1,'_','-')||'.tunnel.example.test','tcp','rte_'||$1)`, id)
-		f.exec(t, `INSERT INTO selfhost_placements(resource_kind,resource_id,installation_id) VALUES('tunnel',$1,$2)`, id, node)
-		t.Cleanup(func() { f.exec(t, `DELETE FROM selfhost_placements WHERE resource_id=$1`, id) })
-		for _, holder := range on {
-			if f.text(t, `SELECT paperboat.node_route_eligible($1,$2,'rte_'||$3)::text`, holder, f.account, id) != "true" {
-				t.Errorf("%s may not serve the tunnel pinned to %s", holder, node)
-			}
-		}
-		keys[node] = nodemesh.TCPKey(nodemesh.EntryPort{Entry: f.text(t, `SELECT paperboat.edge_entry_v1($1,$2,NULL,entry_region) FROM tunnels WHERE id=$3`, node, f.account, id), Port: uint16(24741 + i)})
+	got := measured()
+	if len(got) != 3 || got[f.node].MeasureOnly || got[f.backupNode].MeasureOnly || !got[near].MeasureOnly {
+		t.Fatalf("candidates %+v, want the two held nodes and %s to measure only", got, near)
 	}
-	again, _ := f.attach(t)
-	if !slices.Equal(sorted(again), sorted(on)) {
-		t.Fatalf("the pins changed the machine's nodes from %v to %v", on, again)
+	f.exec(t, `UPDATE workspace_edge_sets SET assigned_at=now()-interval '1 minute' WHERE scope_id=$1`, f.account)
+	f.request.EdgePreference = &runtimewire.EdgePreference{PrimaryNodeID: near, PrimaryProcessEpoch: got[near].ProcessEpoch}
+	for node, ms := range map[string]int64{f.node: 20, f.backupNode: 200, near: 5} {
+		f.request.EdgeLatency = append(f.request.EdgeLatency, runtimewire.EdgeLatency{NodeID: node, ProcessEpoch: got[node].ProcessEpoch, RTTMilliseconds: ms})
 	}
-	f.exec(t, `UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE endpoint_id LIKE $1`, f.prefix+"_pin%")
-	for node, key := range keys {
-		holders, _, err := f.service.Holders(f.ctx, node, "", 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		i := slices.IndexFunc(holders, func(h nodemesh.Holder) bool { return h.Name == key })
-		if i < 0 || !slices.Equal(holders[i].NodeIDs, sorted(on)) {
-			t.Errorf("%s is told %v, want %s held by %v", node, holders, key, sorted(on))
-		}
+	measured()
+	if n := f.text(t, `SELECT count(*)::text FROM machine_edge_placements WHERE machine_id=$1`, f.machine); n != "0" {
+		t.Fatal("a node to measure only was taken as the preferred one")
+	}
+	if _, err := edgeset.Sweep(f.ctx, f.database, time.Now(), true); err != nil {
+		t.Fatal(err)
+	}
+	if regions := f.text(t, `SELECT array_to_string(regions,',') FROM workspace_edge_sets WHERE scope_id=$1`, f.account); regions != f.ra+",near_"+f.prefix {
+		t.Fatalf("pair %s, want %s and the nearer third region", regions, f.ra)
+	}
+	f.request.EdgePreference, f.request.EdgeLatency = nil, nil
+	if got = measured(); !got[f.backupNode].MeasureOnly || got[near].MeasureOnly {
+		t.Fatalf("candidates after the move %+v", got)
 	}
 }
 

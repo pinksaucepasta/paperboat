@@ -13,7 +13,7 @@ import (
 )
 
 // listNodes makes the answer list exactly these edge nodes: the first is the primary carrier and the
-// active edge, the rest follow in `more` (the server lists every ready node of the pair's two regions).
+// active edge, the rest follow in `more` (the server lists up to 2 ready nodes of each of the pair's two regions).
 func listNodes(a *admission, ids ...string) {
 	epoch := func(id string) string { return fmt.Sprintf("epoch-%s-%s", id, strings.Repeat("0", 30)) }
 	a.Backup, a.More = nil, nil
@@ -54,7 +54,7 @@ func waitHeld(t *testing.T, service *Service, within time.Duration, ok func(map[
 	t.Fatalf("%s: holding %v", what, heldNodes(service))
 }
 
-// Every ready node of the pair's two regions is listed; the machine holds one carrier to each, up to the cap.
+// Up to 2 ready nodes of each of the pair's two regions are listed; the machine holds one carrier to each, up to the cap.
 func TestHoldsEveryCarrierOfTheAnswer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()

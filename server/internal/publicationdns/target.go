@@ -30,14 +30,10 @@ func TargetTx(ctx context.Context, tx *db.Tx, tunnel, endpoint string) (string, 
 // ResolveTargetTx is TargetTx for a tunnel that is about to get or move a hostname: on own edges at least one must be able to
 // serve it. The resource lock fences this against mode changes.
 func ResolveTargetTx(ctx context.Context, tx *db.Tx, tunnel, endpoint string) (string, error) {
-	var own, forced, served bool
+	var own, served bool
 	if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode(account_id,paperboat.publication_workspace_team('tunnel',id))<>'managed-only',
- EXISTS(SELECT 1 FROM paperboat.selfhost_placements WHERE resource_kind='tunnel' AND resource_id=$1),
- EXISTS(SELECT 1 FROM paperboat.publication_edge_nodes('tunnel',$1)) FROM paperboat.tunnels WHERE id=$1`, tunnel).Scan(&own, &forced, &served); err != nil {
+ EXISTS(SELECT 1 FROM paperboat.publication_edge_nodes('tunnel',$1)) FROM paperboat.tunnels WHERE id=$1`, tunnel).Scan(&own, &served); err != nil {
 		return "", err
-	}
-	if !own && forced {
-		return "", ErrPlacementModeMismatch
 	}
 	if own && !served {
 		return "", ErrSelfhostPlacementRequired
@@ -58,7 +54,6 @@ func Records(target, hostname, provider string) []Record {
 }
 
 var ErrSelfhostPlacementRequired = errors.New("self-hosted DNS target is unavailable; select eligible servers with verified public ingress before configuring the domain")
-var ErrPlacementModeMismatch = errors.New("publication placement does not match workspace edge mode; update its placement")
 
 type targetParseError struct{ cause error }
 

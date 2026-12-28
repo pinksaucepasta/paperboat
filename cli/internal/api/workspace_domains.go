@@ -25,6 +25,7 @@ type WorkspaceDomain struct {
 	State       string                  `json:"state"`   // pending_dns, verified, failed
 	Records     []WorkspaceDomainRecord `json:"records"`
 	Observed    []string                `json:"observed_records"`
+	RoutingNote string                  `json:"routing_note,omitempty"`
 	CheckedAt   string                  `json:"last_checked_at,omitempty"`
 	NextCheckAt string                  `json:"next_check_at"`
 	VerifiedAt  string                  `json:"verified_at,omitempty"`

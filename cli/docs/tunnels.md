@@ -377,7 +377,7 @@ DNS to a provider that allows it. The check asks your domain's own name servers
 and says what it found, including a plain CNAME at the root, which opens but
 breaks the domain's e-mail and other records. An AAAA record left from an
 earlier host sends visitors with IPv6 there: remove it.
-A workspace on its own edges gets their addresses instead. After that, any
+A workspace on its own edges gets one name under the tunnel base domain that lists them (no A or AAAA records for your domain). After that, any
 tunnel can use a name under the domain with no DNS step of its own:
 
 ```console
