@@ -65,7 +65,8 @@ export function MachineAccess({
   const [editing, setEditing] = useState<string | null>(null)
   const [moving, setMoving] = useState<string | null>(null)
   const machines = (team.machines ?? []).filter((m) => m.active && (admin || m.owner_account === accountId))
-  if (!machines.length) return null
+  // An owner or admin always has the section to link to, machines or not; a member who manages none sees nothing.
+  if (!machines.length && !admin) return null
   const machine = machines.find((m) => m.machine_id === editing)
   return (
     <Section
@@ -78,6 +79,7 @@ export function MachineAccess({
       <Table
         data-machine-access
         lastLine
+        empty="No machines yet"
         items={machines}
         rowKey={(m) => m.machine_id}
         menu={(m, draw) =>

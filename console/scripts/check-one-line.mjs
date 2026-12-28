@@ -577,6 +577,52 @@ async function logs(context, page, view) {
   pass(`${view}: Activity lists the new sentences and opens one`, true)
 }
 
+/** The team's Machine access: an owner or admin has the section even with no machine, and the add-machine line links to it; a member has neither. */
+async function machineAccess(context, page, view) {
+  await context.route(/\/api\/v1\/teams\/acme(\?|$)/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback()
+    const response = await route.fetch()
+    const body = await response.json()
+    body.data.machines = []
+    body.data.machine_grants = []
+    return route.fulfill({ json: body })
+  })
+  await context.addCookies([{ name: "pb-workspace", value: "acme", url: origin }])
+  const heading = page.getByRole("heading", { name: "Machine access" })
+  await visit(page, "/team#machine-access")
+  await heading.waitFor()
+  await page.waitForTimeout(800)
+  const box = await heading.boundingBox()
+  pass(
+    `${view}: /team#machine-access scrolls the section into view`,
+    box !== null && box.y >= 0 && box.y < Number(view),
+    JSON.stringify(box),
+  )
+  pass(
+    `${view}: with no machine, its table says No machines yet`,
+    (await page.getByText("No machines yet", { exact: true }).filter({ visible: true }).count()) === 1,
+  )
+  await shot(page, `machine-access-${view}`)
+
+  const noteHref = async () => {
+    await visit(page, "/")
+    await page.getByRole("button", { name: /^Add machine/ }).click()
+    const note = page.locator("[data-new-machine-access]")
+    await note.waitFor()
+    const href = (await note.locator("a").count()) ? await note.locator("a").first().getAttribute("href") : null
+    await page.keyboard.press("Escape")
+    await note.waitFor({ state: "detached" }).catch(() => {})
+    return href
+  }
+  pass(`${view}: the add-machine line links to the section for an owner`, (await noteHref()) === "/team#machine-access")
+
+  await context.addCookies([{ name: "pb-dev-session", value: "member", url: origin }])
+  await visit(page, "/team")
+  await page.getByRole("tab", { name: /^Members/ }).waitFor()
+  pass(`${view}: a member has no Machine access section`, (await heading.count()) === 0)
+  pass(`${view}: the add-machine line has no link for a member`, (await noteHref()) === null)
+}
+
 const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
 const views = {
   1440: { viewport: { width: 1440, height: 900 } },
@@ -587,10 +633,12 @@ for (const [view, device] of Object.entries(views)) {
   await probe.addCookies([{ name: "pb-dev-session", value: "rows", url: origin }])
   const me = (await (await probe.request.get(`${origin}/api/v1/me`, { timeout: 90_000 })).json()).data
   await probe.close()
-  for (const run of [tokens, recipes, vaultPicker, network, table, deleted, people, logs]) {
+  for (const run of [tokens, recipes, vaultPicker, network, table, deleted, people, logs, machineAccess]) {
     const { context, page } = await open(browser, device, me)
     try {
-      await ([people, network, table, deleted, logs].includes(run) ? run(context, page, view) : run(page, view))
+      await ([people, network, table, deleted, logs, machineAccess].includes(run)
+        ? run(context, page, view)
+        : run(page, view))
     } catch (error) {
       pass(`${view}: ${run.name} finished`, false, String(error.message).split("\n").slice(0, 3).join(" | "))
       await shot(page, `failed-${run.name}-${view}`)
