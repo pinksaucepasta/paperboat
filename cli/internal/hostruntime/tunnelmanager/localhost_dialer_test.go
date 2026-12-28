@@ -43,7 +43,7 @@ func TestLocalhostDialerReachesEitherLoopbackFamily(t *testing.T) {
 	}
 }
 
-// The check is at the connect, on the address itself, so it holds for every way a target is dialed and for names too.
+// The check is on the address itself, so it holds for every way a target is dialed and for names too.
 func TestTunnelTargetsNeverOpened(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -52,7 +52,7 @@ func TestTunnelTargetsNeverOpened(t *testing.T) {
 	defer listener.Close()
 	own := listener.Addr().String()
 	route := hoststate.TunnelConfigRoute{ID: "route_01", Protocol: "http", TLSVerification: "not_applicable", ConnectTimeoutMs: 1000, IdleTimeoutMs: 2000, DesiredState: "active"}
-	for _, address := range []string{"169.254.169.254:80", "[fe80::1]:80", "[64:ff9b::a9fe:a9fe]:80", "0.0.0.0:80", own} {
+	for _, address := range []string{"169.254.169.254:80", "[fe80::1]:80", "[64:ff9b::a9fe:a9fe]:80", "0.0.0.0:80", "[::]:80", "[::ffff:0.0.0.0]:80", own} {
 		for _, scheme := range []string{"http", "h2c"} {
 			route.OriginScheme, route.OriginAddress = scheme, address
 			if err := (NetworkOriginProber{Own: own}).ProbeOrigin(t.Context(), route); !errors.Is(err, ErrOriginBlocked) {
@@ -65,13 +65,15 @@ func TestTunnelTargetsNeverOpened(t *testing.T) {
 		}
 	}
 	// A name is judged by what it resolves to at this connection.
-	resolver := &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
-		client, server := net.Pipe()
-		go answerDNS(server, netip.MustParseAddr("169.254.169.254"))
-		return client, nil
-	}}
-	if _, err := (&LocalhostDialer{Dialer: net.Dialer{Resolver: resolver}}).DialContext(t.Context(), "tcp4", "rebound.example.test:80"); !errors.Is(err, ErrOriginBlocked) {
-		t.Errorf("name: %v", err)
+	for _, ip := range []string{"169.254.169.254", "0.0.0.0"} {
+		resolver := &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+			client, server := net.Pipe()
+			go answerDNS(server, netip.MustParseAddr(ip))
+			return client, nil
+		}}
+		if _, err := (&LocalhostDialer{Dialer: net.Dialer{Resolver: resolver}}).DialContext(t.Context(), "tcp4", "rebound.example.test:80"); !errors.Is(err, ErrOriginBlocked) {
+			t.Errorf("name of %s: %v", ip, err)
+		}
 	}
 	if connection, err := (&LocalhostDialer{}).DialContext(t.Context(), "tcp", own); err != nil {
 		t.Errorf("loopback: %v", err)
