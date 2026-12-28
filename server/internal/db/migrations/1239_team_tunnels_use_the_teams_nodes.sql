@@ -192,8 +192,18 @@ $$;
 -- loses its carriers to the team's nodes at the edge's next pull.
 CREATE TRIGGER team_resource_bindings_notify_carriers AFTER UPDATE ON paperboat.team_resource_bindings FOR EACH ROW
  WHEN (OLD.resource_kind='machine' AND OLD.active IS DISTINCT FROM NEW.active) EXECUTE FUNCTION paperboat.notify_all_carriers();
-CREATE TRIGGER team_resource_bindings_notify_carriers_delete AFTER DELETE ON paperboat.team_resource_bindings FOR EACH ROW
- WHEN (OLD.resource_kind='machine') EXECUTE FUNCTION paperboat.notify_all_carriers();
+-- Once per delete, not per row (migration 416): a team's delete takes all its bindings at once.
+-- +goose StatementBegin
+CREATE FUNCTION paperboat.notify_deleted_binding_carriers() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF EXISTS(SELECT 1 FROM deleted WHERE resource_kind='machine') THEN
+  PERFORM pg_notify('machine_events', 'carrier:*');
+ END IF;
+ RETURN NULL;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER team_resource_bindings_notify_carriers_delete AFTER DELETE ON paperboat.team_resource_bindings
+ REFERENCING OLD TABLE AS deleted FOR EACH STATEMENT EXECUTE FUNCTION paperboat.notify_deleted_binding_carriers();
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.notify_team_tunnel_carriers() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
