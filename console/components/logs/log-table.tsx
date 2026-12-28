@@ -112,7 +112,9 @@ export function LogDrawer({
       >
         <SheetHeader>
           {/* The whole event, on as many lines as it takes. */}
-          <SheetTitle className="min-h-8 pr-6 text-base wrap-anywhere whitespace-normal!">{title}</SheetTitle>
+          <SheetTitle className="min-h-8 pr-6 text-base wrap-anywhere whitespace-normal!" data-sentence>
+            {title}
+          </SheetTitle>
         </SheetHeader>
         <dl className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] gap-x-4 px-6 sm:grid-cols-[minmax(0,8rem)_minmax(0,1fr)]">
           {fields
