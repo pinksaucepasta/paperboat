@@ -496,21 +496,21 @@ func TestSetEdgePairRefusesARegionWhoseNodesAreAllDrained(t *testing.T) {
 	f.set(f.owner, f.personal, "managed", f.ra, f.rc)
 }
 
-// A server's region comes from enrolment; one enrolled into a region of the pair joins the pool of a self-hosted
-// workspace at once, and one removed leaves it.
+// A server's region comes from enrolment; on own edges every own server joins the tunnel pool (so TCP/UDP ports outlive a pair change),
+// and one removed leaves it.
 func TestNewNodeInPairRegionJoinsPool(t *testing.T) {
 	f := newPairFixture(t)
 	f.set(f.owner, f.personal, "self_hosted", f.own1, f.own2)
 	if policy := f.pool(f.personal); !slices.Equal(sorted(policy.InstallationIDs...), sorted(f.s1, f.s1b, f.s2)) {
 		t.Fatalf("initial pool=%v", policy.InstallationIDs)
 	}
-	// A new server in a region of the pair, and one in a region outside it.
+	// A new server in a region of the pair, and one in a region outside it: both join the pool.
 	inPair, outside := f.own("s3", "account", f.owner, f.node("n3", f.own1, 0)), f.own("s4", "account", f.owner, f.node("n4", "elsewhere_"+strings.ToLower(f.stamp[:8]), 0))
 	if _, err := f.store.SQL().ExecContext(f.ctx, syncTunnelPoolSQL, "account", f.owner, sharesPerScope); err != nil {
 		t.Fatal(err)
 	}
-	if policy := f.pool(f.personal); !slices.Equal(sorted(policy.InstallationIDs...), sorted(f.s1, f.s1b, f.s2, inPair)) || slices.Contains(policy.InstallationIDs, outside) {
-		t.Fatalf("pool after enrolling into the pair=%v (outside %s)", policy.InstallationIDs, outside)
+	if policy := f.pool(f.personal); !slices.Equal(sorted(policy.InstallationIDs...), sorted(f.s1, f.s1b, f.s2, inPair, outside)) {
+		t.Fatalf("pool after enrolling=%v, want all own servers including %s and %s", policy.InstallationIDs, inPair, outside)
 	}
 	if got, err := f.service.EdgePair(f.ctx, f.owner, f.personal); err != nil || got.Primary.Status != "ready" {
 		t.Fatalf("pair after the new node=%+v %v", got, err)

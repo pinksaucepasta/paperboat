@@ -112,7 +112,17 @@ test("the pair is saved as regions, and a node is changed by its own ID, in its 
     sent.push(`${init?.method} ${url.pathname.replace("/api/v1/", "")}${url.search} ${init?.body ?? ""}`)
     if (url.pathname.includes("selfhost/servers"))
       return json(200, { data: sampleFor("GET /v1/selfhost/servers/{serverID}") })
-    return json(200, { data: { kind: "self_hosted", automatic: false, primary: region("r1"), fallback: region("r2") } })
+    return json(200, {
+      data: {
+        kind: "self_hosted",
+        automatic: false,
+        primary: region("r1"),
+        fallback: region("r2"),
+        new_addresses: [],
+        need_domain: [],
+        not_served: [],
+      },
+    })
   }) as typeof fetch
   await switchEdgesStoppingLive("personal", choice)
   await changeServer({ kind: "team", id: "acme" }, { server_id: "srv/1" } as Server, { tunnels: false })
@@ -131,7 +141,17 @@ test("automatic edge pairs omit regions and relay pool changes send only the mod
     )
     sent.push(`${init?.method} ${url.pathname.replace("/api/v1/", "")}${url.search} ${init?.body ?? ""}`)
     if (url.pathname.includes("selfhost/pools/")) return json(200, { data: { mode: "mixed", installation_ids: [] } })
-    return json(200, { data: { kind: "managed", automatic: true, primary: region("r1"), fallback: region("r2") } })
+    return json(200, {
+      data: {
+        kind: "managed",
+        automatic: true,
+        primary: region("r1"),
+        fallback: region("r2"),
+        new_addresses: [],
+        need_domain: [],
+        not_served: [],
+      },
+    })
   }) as typeof fetch
   await saveEdgePair("personal", { kind: "managed" })
   await saveEdgePair("personal", { kind: "self_hosted" })

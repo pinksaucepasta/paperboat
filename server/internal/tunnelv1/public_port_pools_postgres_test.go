@@ -226,7 +226,7 @@ func TestPublicPortPoolRacesOnPostgres(t *testing.T) {
 	serverID := "srv_ports_race_" + p.suffix
 	p.must(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES($1,'team',$2,'team-race','Team Race',$3,'192.0.2.1')`, serverID, p.team, p.own)
 	p.must(`UPDATE paperboat.selfhost_installations SET server_id=$2 WHERE id=$1`, p.teamServer, serverID)
-	p.must(`INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id) VALUES($1,'account',$2)`, serverID, p.a)
+	p.must(`INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id,region,slug) VALUES($1,'account',$2,$3,'team-race')`, serverID, p.a, p.own)
 	t.Cleanup(func() {
 		_, _ = p.database.SQL().ExecContext(context.Background(), `UPDATE paperboat.selfhost_installations SET server_id=NULL WHERE id=$1`, p.teamServer)
 		_, _ = p.database.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_servers WHERE server_id=$1`, serverID)

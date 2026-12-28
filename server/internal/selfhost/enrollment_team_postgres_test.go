@@ -248,7 +248,7 @@ func exerciseTeamLeasePlacement(t *testing.T, store *db.DB, service *Service, ow
 		}
 	}
 	testutil.LeasedTunnel{ID: leased, Host: endpoint + ".tunnels.example.test", Account: owner, Machine: testutil.PublicationMachine(t, store.SQL(), owner)}.Insert(t, store.SQL())
-	exec(`UPDATE paperboat.tunnels SET owner_team_id=$2 WHERE id=$1`, leased, team)
+	testutil.MoveTunnel(t, store.SQL(), leased, team)
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'tunnel',$2,$3,true,1)`, team, leased, owner)
 	t.Cleanup(func() {
 		cleanup := context.Background()
