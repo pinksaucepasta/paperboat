@@ -483,16 +483,49 @@ async function logs(context, page, view) {
   const machine = { kind: "machine", ...homelab }
   const named = (kind, name) => ({ kind, id: name, name })
   const events = [
-    [ana, "policy.updated", "access", "changed the access policy of", named("team", "Platform"), {
-      changes: [{ field: "rule", before: "allow group:dev on tag:ci: terminal", after: "allow group:dev on tag:ci: terminal, exec" }],
-    }],
+    [
+      ana,
+      "policy.updated",
+      "access",
+      "changed the access policy of",
+      named("team", "Platform"),
+      {
+        changes: [
+          {
+            field: "rule",
+            before: "allow group:dev on tag:ci: terminal",
+            after: "allow group:dev on tag:ci: terminal, exec",
+          },
+        ],
+      },
+    ],
     [pb, "service.followed", "network", "followed", named("machine_service", "nas from 10.0.0.5 to 10.0.0.51")],
-    [ana, "service.address_changed", "network", "changed the address of", named("machine_service", "printer from 10.0.0.7 to 10.0.0.9")],
-    [ana, "machine.renamed", "machines", "renamed the machine", machine, { changes: [{ field: "name", before: "lab", after: "homelab" }] }],
-    [ana, "api_token.refused", "tokens", "was refused with the API token", named("api_token", "deploy"), {
-      result: "denied",
-      reason: "outside_token_scope",
-    }],
+    [
+      ana,
+      "service.address_changed",
+      "network",
+      "changed the address of",
+      named("machine_service", "printer from 10.0.0.7 to 10.0.0.9"),
+    ],
+    [
+      ana,
+      "machine.renamed",
+      "machines",
+      "renamed the machine",
+      machine,
+      { changes: [{ field: "name", before: "lab", after: "homelab" }] },
+    ],
+    [
+      ana,
+      "api_token.refused",
+      "tokens",
+      "was refused with the API token",
+      named("api_token", "deploy"),
+      {
+        result: "denied",
+        reason: "outside_token_scope",
+      },
+    ],
     [ana, "user.sign_in_failed", "account", "failed to sign in", { ...ana, kind: "user" }, { result: "denied" }],
     [ana, "user.signed_out_elsewhere", "account", "signed out everywhere else", { ...ana, kind: "user" }],
     [ana, "inspector.opened", "tunnels", "opened the inspector of", named("tunnel", "shop")],
@@ -512,11 +545,21 @@ async function logs(context, page, view) {
     ...(target.kind === "machine" ? { machine: homelab } : {}),
     ...more,
   }))
-  await context.route(/\/api\/v1\/activity(\?|$)/, (route) => json(route, "activity", "get", { items, retention_days: 30 }))
-  await visit(page, "/logs")
-  await page.locator("[data-log-row]").first().waitFor()
+  await context.route(/\/api\/v1\/activity(\?|$)/, (route) =>
+    json(route, "activity", "get", { items, retention_days: 30 }),
+  )
+  // /logs hydrates the default query on the server from pages-stub.mjs, so pick a range so the browser fetches the stubbed items.
+  await visit(page, "/logs?range=month")
+  for (const item of items) {
+    // mcpPhrase overrides agent.* phrases in the console (console/lib/mcp-agents.ts).
+    const sentence =
+      item.action === "agent.token_reused"
+        ? "An AI agent was signed out: a used token came back"
+        : item.phrase.charAt(0).toUpperCase() + item.phrase.slice(1)
+    await page.locator("[data-log-row]").getByText(sentence, { exact: true }).waitFor()
+  }
   await shot(page, `logs-${view}`)
-  await page.locator("[data-log-row] button").first().click()
+  await page.locator("[data-log-row]").filter({ hasText: "Changed the access policy of" }).locator("button").click()
   await page.getByRole("dialog").waitFor()
   await shot(page, `logs-details-${view}`)
   pass(`${view}: Activity lists the new sentences and opens one`, true)
