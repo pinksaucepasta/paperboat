@@ -579,12 +579,13 @@ async function logs(context, page, view) {
 
 /** The team's Machine access: an owner or admin has the section even with no machine, and the add-machine line links to it; a member has neither. */
 async function machineAccess(context, page, view) {
-  await context.route(/\/api\/v1\/teams\/acme(\?|$)/, async (route) => {
+  // teamQuery reads the team's machines from their own list, not the summary.
+  await context.route(/\/api\/v1\/teams\/acme\/machines(\?|$)/, async (route) => {
     if (route.request().method() !== "GET") return route.fallback()
     const response = await route.fetch()
     const body = await response.json()
-    body.data.machines = []
-    body.data.machine_grants = []
+    body.data.items = []
+    body.data.total = 0
     return route.fulfill({ json: body })
   })
   await context.addCookies([{ name: "pb-workspace", value: "acme", url: origin }])
