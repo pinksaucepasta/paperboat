@@ -22,7 +22,7 @@ test("a machine lists the addresses it has; a phone, with no IP, none", () => {
 })
 
 test("a service lists what its kind has", () => {
-  const service = { kind: "host", scope: "machine", fqdn: "nas.homelab.boats.test", shadowed: false } as const
+  const service = { kind: "host", scope: "machine", fqdn: "nas.homelab.boats.test" } as const
   expect(rows(serviceAddressRows({ ...service, address: "127.100.128.7" }))).toEqual([
     "Address nas.homelab.boats.test",
     "Computer IP 127.100.128.7",
@@ -37,7 +37,8 @@ test("a service lists what its kind has", () => {
   expect(rows(serviceAddressRows({ ...service, kind: "port", port: 8096 }))).toEqual(["Address nas.homelab.boats.test"])
   expect(serviceAddressRows({ ...service, kind: "subnet" })).toEqual([])
   expect(serviceAddressRows({ ...service, kind: "port", port: 22, scope: "all_machines" }, "127.100.1.2")).toEqual([])
-  expect(rows(serviceAddressRows({ ...service, kind: "port", port: 80, shadowed: true }, "127.100.1.2"))).toEqual([
+  expect(rows(serviceAddressRows({ ...service, kind: "port", port: 80 }, "127.100.1.2"))).toEqual([
+    "Address nas.homelab.boats.test",
     "Computer IP 127.100.1.2:80",
     "App IP 100.127.1.2:80",
   ])

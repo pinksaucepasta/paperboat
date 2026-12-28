@@ -4,7 +4,7 @@ import Link from "next/link"
 import { useFeature } from "@/lib/features"
 import { useWorkspace, type Machine, type TrafficSource, type Usage } from "@/lib/api"
 import { trafficBreakdown } from "@/lib/api"
-import { usageRows } from "@/lib/usage-rows"
+import { usageRows, type UsageRow } from "@/lib/usage-rows"
 import { loadState } from "@/lib/load-state"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -81,7 +81,7 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
   const workspaceId = useWorkspaceId()
   const lastRows = useLastCount(
     `usage:${workspaceId}:${scope ?? ""}:${period}`,
-    data ? Math.min(rowsOf(data, !scope, "all").length, topRows) : undefined,
+    data ? Math.min(usageRows(data, !scope, "all", kindLabels).length, topRows) : undefined,
   )
 
   return (
@@ -210,7 +210,15 @@ function Loaded({
 }
 
 /** The ranked table; without `rows`, its placeholders. */
-function UsageTable({ perMachine, rows, placeholders }: { perMachine: boolean; rows?: Row[]; placeholders?: number }) {
+function UsageTable({
+  perMachine,
+  rows,
+  placeholders,
+}: {
+  perMachine: boolean
+  rows?: UsageRow[]
+  placeholders?: number
+}) {
   return (
     <Table
       lastLine
@@ -270,7 +278,7 @@ function UsageTable({ perMachine, rows, placeholders }: { perMachine: boolean; r
 }
 
 /** How one row's traffic split across direct, relay and edge, as one thin bar. */
-function PathBar({ paths: entries }: { paths: Row["paths"] }) {
+function PathBar({ paths: entries }: { paths: UsageRow["paths"] }) {
   const sums = paths.map((path) => ({
     ...path,
     bytes: entries

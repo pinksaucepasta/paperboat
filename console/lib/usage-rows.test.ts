@@ -3,8 +3,8 @@ import type { Usage } from "@/lib/api"
 import { usageRows } from "@/lib/usage-rows"
 
 const edgePath = (upload_bytes: number, download_bytes: number) => ({
-  mode: "edge",
-  hosting: "managed",
+  mode: "edge" as const,
+  hosting: "managed" as const,
   node_id: "edge_1",
   node_name: "edge-1",
   upload_bytes,
@@ -20,7 +20,7 @@ const resource = (over: Partial<Usage["resources"][number]>): Usage["resources"]
   upload_bytes: 0,
   download_bytes: 0,
   paths: [edgePath(0, 100)],
-  path_pagination: { limit: 10, offset: 0, total: 1 },
+  path_pagination: { limit: 10, offset: 0, total: 1, next_offset: null },
   ...over,
 })
 

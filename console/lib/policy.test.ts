@@ -62,5 +62,5 @@ test("every policy action in Go has a console label, and machineActions matches 
   const byConst = Object.fromEntries(
     [...source.matchAll(/^\s*Action(\w+)\s*=\s*"([^"]+)"/gm)].map((match) => [match[1], match[2]]),
   )
-  expect([...machineActions]).toEqual([...capNames.map((name) => byConst[name]), "inspect", "replay"])
+  expect<string[]>([...machineActions]).toEqual([...capNames.map((name) => byConst[name]), "inspect", "replay"])
 })

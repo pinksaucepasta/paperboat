@@ -40,13 +40,13 @@ export const machineAddressRows = (alias: string, ip: string | undefined, domain
 
 /**
  * A service's: a host has an IP of its own, a port is at its machine's IP. A network and a port on every machine have no
- * one address, and a shadowed name opens the machine of that name instead.
+ * one address.
  */
 export function serviceAddressRows(
-  service: Pick<Service, "kind" | "scope" | "fqdn" | "port" | "address" | "shadowed">,
+  service: Pick<Service, "kind" | "scope" | "fqdn" | "port" | "address">,
   machineIp?: string,
 ) {
   if (service.kind === "subnet" || service.scope === "all_machines") return []
   const port = machineIp && service.port ? `${machineIp}:${service.port}` : undefined
-  return addressRows(service.shadowed ? undefined : service.fqdn, service.kind === "host" ? service.address : port)
+  return addressRows(service.fqdn, service.kind === "host" ? service.address : port)
 }
