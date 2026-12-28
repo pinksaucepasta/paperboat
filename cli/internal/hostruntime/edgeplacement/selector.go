@@ -8,7 +8,6 @@ import (
 	"net"
 	"sort"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/dnscap"
@@ -121,25 +120,9 @@ func (s *Selector) reset() {
 	s.consecutive = 0
 }
 
-// connect opens and closes a TCP connection and returns when its setup began: after the name was looked up, which takes as long as the
-// resolver does and says nothing about the region.
-func connect(ctx context.Context, address string) (start time.Time, err error) {
-	var once sync.Once
-	dialer := &net.Dialer{Control: func(string, string, syscall.RawConn) error {
-		once.Do(func() { start = time.Now() })
-		return nil
-	}}
-	connection, err := dialer.DialContext(ctx, "tcp", address)
-	if err != nil {
-		return time.Time{}, err
-	}
-	_ = connection.Close()
-	return start, nil
-}
-
 // Probe measures the machine's TCP setup time to the published carrier port.
 // A later authenticated carrier handshake still verifies the exact edge key.
-// Eight concurrent probes of one second each (after the name lookup) bound work even with 32 candidates.
+// All of them (at most 32) are measured at the same time, each for at most one second after its name lookup.
 func Probe(ctx context.Context, candidates []Candidate, dial func(context.Context, string) error) ([]Measurement, error) {
 	if ctx == nil || len(candidates) == 0 || len(candidates) > MaximumCandidates {
 		return nil, ErrInvalid
@@ -162,7 +145,6 @@ func Probe(ctx context.Context, candidates []Candidate, dial func(context.Contex
 		wait.Add(1)
 		go func(candidate Candidate) {
 			defer wait.Done()
-			defer func() { <-semaphore }()
 			// The name is looked up outside the measured time and the probe's second (dnscap.ConnectTime).
 			rtt, err := dnscap.ConnectTime(ctx, candidate.ProbeAddress, time.Second, dial)
 			if err != nil {

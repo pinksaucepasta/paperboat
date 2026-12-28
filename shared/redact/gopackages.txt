@@ -222,6 +222,7 @@ github.com/pinksaucepasta/paperboat/edge/internal/forward
 github.com/pinksaucepasta/paperboat/edge/internal/handover
 github.com/pinksaucepasta/paperboat/edge/internal/maintenance
 github.com/pinksaucepasta/paperboat/edge/internal/node
+github.com/pinksaucepasta/paperboat/edge/internal/quicforward
 github.com/pinksaucepasta/paperboat/edge/internal/quicgate
 github.com/pinksaucepasta/paperboat/edge/internal/reportcause
 github.com/pinksaucepasta/paperboat/edge/internal/route
