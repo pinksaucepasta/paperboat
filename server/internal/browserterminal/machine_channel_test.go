@@ -121,7 +121,7 @@ func TestEdgeAdmitsUncountedMachineChannelWhenFlowWriteFails(t *testing.T) {
 	ticket := Ticket{UserID: "usr_1", BrowserSessionID: "ses_1", MachineID: "mch_1", Origin: origin, Role: machinechannel.Role, PolicyGeneration: 1, BrowserPublicKeySHA256: testBrowserKeyDigest}
 	gateway := &Gateway{AdmissionLifetime: time.Minute, Tickets: &edgeTestTickets{active: true, ticket: ticket, value: "flow-ticket"}, Authorizer: authorizer, Signer: signer, HoldsCarrier: holdsOnly("edge_1"), Issuer: "https://api.example.test", AllowedOrigins: []string{origin},
 		RecordChannelFlow: func(ctx context.Context, _, machine, _, actor string, _ time.Time) {
-			flows.Later(ctx, func(context.Context) error {
+			flows.Later(ctx, "http_terminal", func(context.Context) error {
 				called <- machine + " " + actor
 				return errors.New("flow write failed")
 			})

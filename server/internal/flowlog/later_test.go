@@ -13,7 +13,7 @@ func TestLaterDoesNotBlockOrFailWhenWriteFailsOrQueueIsFull(t *testing.T) {
 
 	// A failing write neither fails nor blocks the caller, and is counted as dropped.
 	ran := make(chan struct{})
-	s.Later(context.Background(), func(context.Context) error {
+	s.Later(context.Background(), "http_machines", func(context.Context) error {
 		close(ran)
 		return errors.New("boom")
 	})
@@ -27,7 +27,7 @@ func TestLaterDoesNotBlockOrFailWhenWriteFailsOrQueueIsFull(t *testing.T) {
 	block := make(chan struct{})
 	entered := make(chan struct{}, maxPendingWrites)
 	for range maxPendingWrites {
-		s.Later(context.Background(), func(context.Context) error {
+		s.Later(context.Background(), "http_machines", func(context.Context) error {
 			entered <- struct{}{}
 			<-block
 			return nil
@@ -38,7 +38,7 @@ func TestLaterDoesNotBlockOrFailWhenWriteFailsOrQueueIsFull(t *testing.T) {
 	}
 	done := make(chan struct{})
 	go func() {
-		s.Later(context.Background(), func(context.Context) error {
+		s.Later(context.Background(), "http_machines", func(context.Context) error {
 			t.Error("overflow write ran while queue was full")
 			return nil
 		})
