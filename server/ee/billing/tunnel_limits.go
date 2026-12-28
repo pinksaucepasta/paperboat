@@ -22,7 +22,7 @@ const tunnelLimitsBatch = 100
 // that came about, what was paused runs again. One tunnel changes in one transaction that decides again, so a payment, a
 // person or another server in between is never overruled, and a run that broke off is taken up by the next.
 func (s *WorkspaceService) FitTunnels(ctx context.Context) error {
-	tunnels, err := tunnelv1.NewRepository(s.store)
+	tunnels, err := tunnelv1.NewRepository(s.store, "") // adds no domain
 	if err != nil {
 		return err
 	}

@@ -115,7 +115,7 @@ func CertificateRenewals(cfg config.Config) *certrenewal.Schedule {
 }
 
 func workspaceDomainConfig(cfg config.Config) workspacedomain.Config {
-	return workspacedomain.Config{ChallengeZone: cfg.Certificates.ChallengeZone, RoutingBase: cfg.Tunnel.BaseDomain,
+	return workspacedomain.Config{ChallengeZone: cfg.Certificates.ChallengeZone, RoutingBase: cfg.Tunnel.TargetBaseDomain, ServedBase: cfg.Tunnel.BaseDomain,
 		LocalDomain: cfg.LocalAccessBaseDomain, SSHEndings: cfg.PublishedSSHEndings()}
 }
 

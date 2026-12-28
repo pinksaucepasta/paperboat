@@ -32,6 +32,8 @@ func (c *Config) applyDomain() {
 		}
 	}
 	set(&c.Tunnel.BaseDomain, def.Tunnel.BaseDomain, "tunnel."+d)
+	// Refused by Validate when d itself is the tunnel domain: then the setting has to name another one.
+	set(&c.Tunnel.TargetBaseDomain, def.Tunnel.TargetBaseDomain, "targets."+d)
 	set(&c.HTTP.PublicBaseURL, def.HTTP.PublicBaseURL, "https://api."+d)
 	infra := d
 	if u, err := url.Parse(c.HTTP.PublicBaseURL); err == nil {

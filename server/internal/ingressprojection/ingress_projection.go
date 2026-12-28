@@ -134,6 +134,7 @@ JOIN LATERAL (
  -- (tunnelv1.SettleAddressMoves); like the route's snapshot binding of the same name, it sits under the platform wildcard.
  SELECT h.hostname,'mv'||substr(md5(h.hostname),1,24),r.generation FROM tunnel_address_holds h
  WHERE h.tunnel_id=t.id AND h.kind='incoming' AND r.protocol='http' AND r.match_type='managed'
+  AND paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only'
 ) publication ON true
 JOIN runtime_carrier_attachments ra ON ra.machine_id=e.agent_machine_id AND ra.edge_node_id=x.edge_node_id
  AND ra.edge_process_epoch=x.edge_process_epoch

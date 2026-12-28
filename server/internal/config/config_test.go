@@ -71,6 +71,10 @@ func TestValidationRejectsInvalidTunnelBaseDomains(t *testing.T) {
 		{name: "tunnel URL", mutate: func(cfg *Config) { cfg.Tunnel.BaseDomain = "https://tunnel.example.test" }, want: "tunnel.base_domain"},
 		{name: "tunnel port", mutate: func(cfg *Config) { cfg.Tunnel.BaseDomain = "tunnels.example.test:443" }, want: "tunnel.base_domain"},
 		{name: "tunnel single label", mutate: func(cfg *Config) { cfg.Tunnel.BaseDomain = "localhost" }, want: "tunnel.base_domain"},
+		{name: "no target domain", mutate: func(cfg *Config) { cfg.Tunnel.TargetBaseDomain = "" }, want: "tunnel.target_base_domain"},
+		{name: "targets under the tunnel domain", mutate: func(cfg *Config) { cfg.Tunnel.TargetBaseDomain = "targets." + cfg.Tunnel.BaseDomain }, want: "tunnel.target_base_domain"},
+		{name: "tunnels under the target domain", mutate: func(cfg *Config) { cfg.Tunnel.BaseDomain = "tunnel." + cfg.Tunnel.TargetBaseDomain }, want: "tunnel.target_base_domain"},
+		{name: "targets at the runtime domain", mutate: func(cfg *Config) { cfg.Tunnel.TargetBaseDomain = cfg.RuntimeBaseDomain }, want: "tunnel.target_base_domain"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cfg := Default()

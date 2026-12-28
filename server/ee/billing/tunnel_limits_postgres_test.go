@@ -37,7 +37,7 @@ type proWorkspace struct {
 func newProWorkspace(t *testing.T, web, tcp int) *proWorkspace {
 	t.Helper()
 	store := testStore(t)
-	tunnels, err := tunnelv1.NewRepository(store)
+	tunnels, err := tunnelv1.NewRepository(store, "targets.example.test")
 	if err != nil {
 		t.Fatal(err)
 	}

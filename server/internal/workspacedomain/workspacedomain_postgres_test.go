@@ -75,7 +75,7 @@ func TestADeadNameServerHoldsUpOnlyItsOwnDomainOnPostgres(t *testing.T) {
 
 	asked := make(chan time.Time, 64)
 	issuer := &fakeIssuer{}
-	worker, err := NewWorker(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test"}, WorkerConfig{
+	worker, err := NewWorker(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "targets.example.test", ServedBase: "tunnels.example.test"}, WorkerConfig{
 		Issuer: issuer, Keys: tunnelcert.ReferenceKeySource{Keys: map[string][]byte{"master/test": make([]byte, 32)}}, MasterKeyReference: "master/test", OwnerID: "wsd-dead",
 		Lookup: func(ctx context.Context, name string, _ uint16) ([]string, error) {
 			if !strings.HasSuffix(name, dead) {
@@ -153,14 +153,14 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true),($1,$3,1,'member',true)`, team, owner, member)
 
-	cfg := Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test"}
+	cfg := Config{ChallengeZone: "challenges.example.test", RoutingBase: "targets.example.test", ServedBase: "tunnels.example.test"}
 	service := New(database, cfg)
 	personal := workspace.WithContext(ctx, workspace.Scope{ID: "personal"})
 	teamCtx := workspace.WithContext(ctx, workspace.Scope{ID: team, TeamID: team})
 	hostname := "dev-" + suffix + ".example.com"
 
 	for _, bad := range []string{"*.example.com", "com", "co.uk", "10.0.0.1", "a..example.com", "tunnels.example.test", "x.challenges.example.test",
-		"eu.tunnels.example.test", "x.eu.tunnels.example.test", "own-garage-1a2b3c4d.tunnels.example.test"} { // a region's name and everything under it
+		"eu.tunnels.example.test", "x.eu.tunnels.example.test", "own-garage-1a2b3c4d.targets.example.test", "targets.example.test"} { // a region's name and everything under it
 		if _, err := service.Add(personal, owner, owner, bad, PurposeTunnels); !errors.Is(err, ErrInvalidHostname) && !errors.Is(err, ErrReserved) {
 			t.Fatalf("Add(%q) = %v, want invalid or reserved", bad, err)
 		}
@@ -477,7 +477,7 @@ func TestDomainAddAndRemoveAreAuditedOnPostgres(t *testing.T) {
 	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, owner); err != nil {
 		t.Fatal(err)
 	}
-	service := New(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test"})
+	service := New(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "targets.example.test", ServedBase: "tunnels.example.test"})
 	personal := workspace.WithContext(ctx, workspace.Scope{ID: "personal"})
 	teamCtx := workspace.WithContext(ctx, workspace.Scope{ID: team, TeamID: team})
 	host, teamHost := "audit-"+suffix+".example.com", "audit-team-"+suffix+".example.com"
@@ -578,7 +578,7 @@ func TestDomainUsesHideWhatTheMemberCannotSee(t *testing.T) {
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,owner_team_id,environment_id,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$3,$1,'linux','amd64','/w','offline','released')`, machine, owner, team)
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,owner_team_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$3,'secret-tunnel',$4,$5,$6,$2)`, tunnel, owner, team, testutil.EndpointID(tunnel), "https://"+testutil.EndpointLabel(testutil.EndpointID(tunnel))+".example.test", machine)
 	exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,created_by_actor_id,updated_by_actor_id) VALUES($1,$2,'web','http','managed','m.example.test','http','127.0.0.1:3000',$3,$3)`, "rte_ud_"+suffix, tunnel, owner)
-	service := New(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test"})
+	service := New(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "targets.example.test", ServedBase: "tunnels.example.test"})
 	teamCtx := workspace.WithContext(ctx, workspace.Scope{ID: team, TeamID: team})
 	domain, err := service.Add(teamCtx, owner, owner, host, PurposeTunnels)
 	if err != nil {
@@ -619,7 +619,7 @@ func TestReadingADomainThatLacksARegionRecordChecksItSoonOnPostgres(t *testing.T
 		exec(`DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, server)
 	})
 	testutil.VerifiedWorkspaceDomain(t, database.SQL(), owner, "", host)
-	service := New(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test"})
+	service := New(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "targets.example.test", ServedBase: "tunnels.example.test"})
 	personal := workspace.WithContext(ctx, workspace.Scope{ID: "personal"})
 	// read lists the domain twice, and says how long after its last check, 10 s ago, the next one is.
 	read := func(observed string) (Record, time.Duration) {
@@ -646,7 +646,7 @@ func TestReadingADomainThatLacksARegionRecordChecksItSoonOnPostgres(t *testing.T
 	}
 	wildcard := `"*.` + host + ` A 192.0.2.1"`
 	record, next := read(`[` + wildcard + `,"` + region + `.` + host + ` CNAME (none)"]`)
-	if record.Name != region+"."+host || record.Type != "CNAME" || !strings.HasPrefix(record.Value, "own-"+region+"-") || !strings.HasSuffix(record.Value, ".tunnels.example.test") || record.Required || record.Status != RecordMissing || next != dnsRetryMin {
+	if record.Name != region+"."+host || record.Type != "CNAME" || !strings.HasPrefix(record.Value, "own-"+region+"-") || !strings.HasSuffix(record.Value, ".targets.example.test") || record.Required || record.Status != RecordMissing || next != dnsRetryMin {
 		t.Fatalf("a missing region record = %+v, next check after %s", record, next)
 	}
 	if record, next = read(`[` + wildcard + `,"` + region + `.` + host + ` CNAME ` + record.Value + `"]`); record.Status != RecordVerified || next < time.Hour {

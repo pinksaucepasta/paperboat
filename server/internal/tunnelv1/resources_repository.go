@@ -995,7 +995,7 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 				return ErrRouteConflict
 			}
 		}
-		input.DNSTarget, err = publicationdns.ResolveTargetTx(ctx, tx, input.TunnelID, tunnel.StableEndpoint)
+		input.DNSTarget, err = publicationdns.ResolveTargetTx(ctx, tx, input.TunnelID, r.targetBase)
 		if err != nil {
 			return err
 		}

@@ -106,6 +106,7 @@ func productionEnv() (map[string]string, map[string]string) {
 		"PAPERBOAT_TEST_FIXTURES_ZONE_ID":                          "zone-infrastructure",
 		"PAPERBOAT_TRUSTED_PROXY_CIDRS":                            "fd7d:5062:6f61::/64,172.18.0.0/16,173.245.48.0/20",
 		"PAPERBOAT_TUNNEL_BASE_DOMAIN":                             "apps-example.test",
+		"PAPERBOAT_TUNNEL_TARGET_BASE_DOMAIN":                      "targets-example.test",
 		"PAPERBOAT_WORKOS_ACTIONS_SECRET_FILE":                     "/run/secrets/workos_actions_secret",
 		"PAPERBOAT_WORKOS_API_KEY_FILE":                            "/run/secrets/paperboat_workos_api_key",
 		"PAPERBOAT_WORKOS_BASE_URL":                                "https://api.workos.com",

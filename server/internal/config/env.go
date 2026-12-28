@@ -113,6 +113,7 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setString("PAPERBOAT_MCP_AUTHORIZATION_SERVER", &c.MCP.AuthorizationServer)
 	setDerived("PAPERBOAT_RUNTIME_BASE_DOMAIN", &c.RuntimeBaseDomain)
 	setDerived("PAPERBOAT_TUNNEL_BASE_DOMAIN", &c.Tunnel.BaseDomain)
+	setString("PAPERBOAT_TUNNEL_TARGET_BASE_DOMAIN", &c.Tunnel.TargetBaseDomain)
 	setDerived("PAPERBOAT_RELEASE_BASE_URL", &c.ReleaseBaseURL)
 	setString("PAPERBOAT_STATE_DIRECTORY", &c.StateDirectory)
 	if v, ok := lookup("PAPERBOAT_BROWSER_LOGIN_ORIGIN"); ok && strings.TrimSpace(v) != "" {

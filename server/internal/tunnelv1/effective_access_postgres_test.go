@@ -82,7 +82,7 @@ func TestViewFactsNavigationGatePostgres(t *testing.T) {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.team_resource_bindings WHERE team_id=$1`, team)
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.teams WHERE team_id=$1`, team)
 	})
-	repository, err := NewRepository(store)
+	repository, err := NewRepository(store, "targets.example.test")
 	if err != nil {
 		t.Fatal(err)
 	}

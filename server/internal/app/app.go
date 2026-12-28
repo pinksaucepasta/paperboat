@@ -185,7 +185,7 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure temporary tunnel API: %w", err)
 	}
-	tunnelRepository, err := tunnelv1.NewRepository(store)
+	tunnelRepository, err := tunnelv1.NewRepository(store, opts.Config.Tunnel.TargetBaseDomain)
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure tunnel repository: %w", err)

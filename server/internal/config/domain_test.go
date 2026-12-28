@@ -19,6 +19,7 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 	cfg := load(map[string]string{"PAPERBOAT_ENV": "production", "PAPERBOAT_DOMAIN": "example.com"})
 	for _, pair := range [][2]string{
 		{cfg.Tunnel.BaseDomain, "tunnel.example.com"},
+		{cfg.Tunnel.TargetBaseDomain, "targets.example.com"},
 		{cfg.HTTP.PublicBaseURL, "https://api.example.com"},
 		{cfg.HTTP.BrowserLoginOrigin, "https://app.example.com"},
 		{cfg.CLIAuth.VerificationURL, "https://app.example.com/cli/authorize"},

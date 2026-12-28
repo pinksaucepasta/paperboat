@@ -82,7 +82,7 @@ func TestPublicationsMergeTunnelsAndLeasesOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tunnelRepository, err := tunnelv1.NewRepository(store)
+	tunnelRepository, err := tunnelv1.NewRepository(store, "targets.example.test")
 	if err != nil {
 		t.Fatal(err)
 	}

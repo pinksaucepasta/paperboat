@@ -117,13 +117,19 @@ func TestOwnRegionAddressesOnPostgres(t *testing.T) {
 	inDNS := func(base string, records ...string) {
 		p.must(`UPDATE paperboat.workspace_domains SET observed_records=to_jsonb(string_to_array($2,'|')) WHERE hostname=$1`, base, strings.Join(records, "|"))
 	}
-	target := p.text(`SELECT paperboat.tunnel_region_label_v1('team',$1,$2,true)||'.example.test'`, p.team, p.own)
+	mark := p.text(`SELECT paperboat.tunnel_region_label_v1('team',$1,$2,true)`, p.team, p.own)
+	target := mark + ".targets.example.test"
+	p.must(`INSERT INTO paperboat.edge_dns_publications(hostname,owner_id,resource_generation,readiness_version,observed_at,publication_generation,desired_addresses,provider_records,state,created_at,updated_at)
+VALUES($1,'tunnel_region:'||$2,1,'test',now(),1,'["192.0.2.11"]','[]','verified',now(),now())`, target, mark)
+	t.Cleanup(func() { p.must(`DELETE FROM paperboat.edge_dns_publications WHERE hostname=$1`, target) })
 	record := func(base string) string { return label + "." + base + " CNAME " + target }
 	p.domain(p.tteam, first)
 	p.domain(p.tteam, later)
 	want("a domain without the record", older)
 	inDNS(first, "*."+first+" A 192.0.2.1", label+"."+first+" CNAME elsewhere.example.net")
 	want("a wildcard and a wrong record", older)
+	inDNS(first, label+"."+first+" CNAME "+mark+".example.test")
+	want("a record to the shared tunnel domain", older)
 	inDNS(later, record(later))
 	want("the record under one domain", label+"."+later)
 	inDNS(first, record(first))
@@ -146,7 +152,7 @@ func TestOwnRegionAddressesOnPostgres(t *testing.T) {
 	p.must(`UPDATE paperboat.tunnel_domains SET hostname=$2 WHERE hostname=$1`, "www."+first, label+"."+first)
 	want("a website has the name under the first domain", label+"."+later)
 	// Nor is a record for it asked for, which would send that web name to one region's edges only.
-	domains, err := workspacedomain.New(p.database, workspacedomain.Config{ChallengeZone: "challenges.example.test", RoutingBase: "example.test"}).
+	domains, err := workspacedomain.New(p.database, workspacedomain.Config{ChallengeZone: "challenges.example.test", RoutingBase: "targets.example.test"}).
 		List(workspace.WithContext(t.Context(), workspace.Scope{ID: p.team, TeamID: p.team}), p.a)
 	if err != nil || len(domains) != 2 {
 		t.Fatalf("domains = %+v, %v", domains, err)

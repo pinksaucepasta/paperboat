@@ -52,7 +52,7 @@ func TestOneDomainInstallPublishesNodeNamesUnderTheDomain(t *testing.T) {
 	if other := newNodeNames(nil, cfg, nil); other.LocalDomain != "" {
 		t.Errorf("records under %q, which is not this server's", other.LocalDomain)
 	}
-	for _, own := range []string{"api", "app", "admin", "s3", "get", "errors", "status", "www", "docs", "mail", "tunnel", "runtime", "local", "challenges"} {
+	for _, own := range []string{"api", "app", "admin", "s3", "get", "errors", "status", "www", "docs", "mail", "tunnel", "targets", "runtime", "local", "challenges"} {
 		if !slices.Contains(names.Reserved, own) {
 			t.Errorf("a node may take the name %s.example.test", own)
 		}

@@ -226,6 +226,7 @@
  },
  "tunnel": {
   "base_domain": "apps-example.test",
+  "target_base_domain": "targets-example.test",
   "shared_file_max_bytes": 2147483648,
   "reserved_subdomains": [
    "www",

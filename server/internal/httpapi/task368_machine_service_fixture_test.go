@@ -138,7 +138,7 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tunnelRepository, err := tunnelv1.NewRepository(database)
+	tunnelRepository, err := tunnelv1.NewRepository(database, "targets.example.test")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,11 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"syscall"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/publicationdns"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
@@ -70,7 +70,7 @@ func TestTunnelErrorKeepsPureWorkspaceDenialAndReportsMixedFailure(t *testing.T)
 	}
 
 	const privateCanary = "PUBLICATION_URL_PRIVATE_CANARY"
-	_, targetErr := publicationdns.Target("https://operator:" + privateCanary + "@bad host.example/tunnel")
+	_, targetErr := url.Parse("https://operator:" + privateCanary + "@bad host.example/tunnel")
 	if targetErr == nil {
 		t.Fatal("malformed publication endpoint was accepted")
 	}

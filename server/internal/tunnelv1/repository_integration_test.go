@@ -49,7 +49,7 @@ func TestSQLRepositoryExpiryResetOnPostgres(t *testing.T) {
 	if err := db.Migrate(ctx, database); err != nil {
 		t.Fatal(err)
 	}
-	repository, err := NewRepository(database)
+	repository, err := NewRepository(database, "targets.example.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -479,7 +479,7 @@ func newTRK07PostgresFixture(t *testing.T) *trk07PostgresFixture {
 	suffix := fmt.Sprintf("%d_%d", time.Now().UnixNano(), trk07FixtureCounter.Add(1))
 	fixture := &trk07PostgresFixture{database: database, suffix: suffix, now: time.Now().UTC().Truncate(time.Microsecond)}
 	fixture.addAccount(t, "primary")
-	repository, err := NewRepository(database)
+	repository, err := NewRepository(database, "targets.example.test")
 	if err != nil {
 		_ = database.Close()
 		t.Fatal(err)

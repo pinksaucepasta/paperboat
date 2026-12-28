@@ -218,13 +218,15 @@ type TunnelRows struct {
 type SQLRepository struct {
 	db  *db.DB
 	now func() time.Time
+	// targetBase is the domain of the names custom domains point at (config Tunnel.TargetBaseDomain); no domain is added without it.
+	targetBase string
 }
 
-func NewRepository(database *db.DB) (*SQLRepository, error) {
+func NewRepository(database *db.DB, targetBase string) (*SQLRepository, error) {
 	if database == nil {
 		return nil, fmt.Errorf("%w: database is required", ErrInvalidInput)
 	}
-	return &SQLRepository{db: database, now: func() time.Time { return time.Now().UTC() }}, nil
+	return &SQLRepository{db: database, targetBase: targetBase, now: func() time.Time { return time.Now().UTC() }}, nil
 }
 
 func (r *SQLRepository) VerifyHost(ctx context.Context, accountID, hostID string) error {
