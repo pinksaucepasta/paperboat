@@ -53,106 +53,17 @@ func TestProbeBoundsTargetsAndStopsWhenCanceled(t *testing.T) {
 	}
 }
 
-func TestReporterReportsOnScheduleAndSurvivesFailures(t *testing.T) {
-	var rounds, reported atomic.Int32
-	failures := make(chan string, 8)
-	reports := make(chan []Measurement, 8)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	reporter := &Reporter{
-		Targets: func(context.Context) ([]Target, error) {
-			if rounds.Add(1) == 1 {
-				return nil, errors.New("inventory unavailable")
-			}
-			return []Target{{"node_a", "a:1"}}, nil
-		},
-		Report: func(_ context.Context, m []Measurement) error {
-			if reported.Add(1) == 1 {
-				return errors.New("server refused")
-			}
-			reports <- m
-			return nil
-		},
-		OnFailure: func(stage string, _ error) { failures <- stage },
-		Dial:      func(context.Context, string) error { return nil },
-		First:     5 * time.Millisecond, Every: 10 * time.Millisecond,
-	}
-	done := make(chan struct{})
-	go func() { reporter.Run(ctx); close(done) }()
-	select {
-	case m := <-reports:
-		if len(m) != 1 || m[0].NodeID != "node_a" {
-			t.Fatalf("report=%+v", m)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("no report after earlier failures")
-	}
-	if first, second := <-failures, <-failures; first != "targets" || second != "report" {
-		t.Fatalf("failures were %q then %q", first, second)
-	}
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("reporter ignored cancellation")
-	}
-}
-
-// The reporter keeps reporting through refusals: each wait it asks for grows while the server refuses
-// and returns to the interval once a report is taken. The waits are recorded through the timer seam and
-// fired at once, so wall-clock gaps (macOS run 42015154092: 46 ms then 67 ms) cannot decide the result.
-func TestReporterBacksOffWhileTheServerRefusesAndRecovers(t *testing.T) {
-	const first, every = time.Minute, 10 * time.Minute
-	var waits []time.Duration
-	rounds := 0
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	reporter := &Reporter{
-		Targets: func(context.Context) ([]Target, error) { return []Target{{"node_a", "a:1"}}, nil },
-		Report: func(context.Context, []Measurement) error {
-			if rounds++; rounds < 4 {
-				return errors.New("not found")
-			}
-			return nil
-		},
-		Dial:  func(context.Context, string) error { return nil },
-		First: first, Every: every,
-		newTimer: func(d time.Duration) (<-chan time.Time, func() bool) {
-			waits = append(waits, d)
-			if len(waits) == 6 {
-				cancel() // the wait after the second success is the last one this test needs; it never fires
-				return nil, func() bool { return true }
-			}
-			fired := make(chan time.Time, 1)
-			fired <- time.Time{}
-			return fired, func() bool { return true }
-		},
-	}
-	reporter.Run(ctx)
-	// The first round, three refusals doubling the wait (the third stops at MaxBackoff), then back to the
-	// interval after each success.
-	want := []time.Duration{first, 2 * every, 4 * every, min(8*every, MaxBackoff), every, every}
-	if len(waits) != len(want) {
-		t.Fatalf("waits %v, want one per round: %v", waits, want)
-	}
-	for i, w := range want {
-		if waits[i] < w-w/5 || waits[i] > w+w/5 {
-			t.Fatalf("wait %d = %v, want %v within its jitter (all: %v)", i, waits[i], w, waits)
-		}
-	}
-}
-
-// One connect per node and round; the report keeps the node's fastest of its last rounds, so a single
+// One connect per node and round; the round keeps the node's fastest of its last rounds, so a single
 // slow handshake does not show, and a node that stops answering is dropped.
-func TestReporterSmoothsOverTheLastRounds(t *testing.T) {
-	var r Reporter
+func TestTimesAreSmoothedOverTheLastRounds(t *testing.T) {
+	var recent map[string][]int64
 	round := func(ms map[string]int64) map[string]int64 {
 		var in []Measurement
 		for node, rtt := range ms {
 			in = append(in, Measurement{NodeID: node, RTTMillis: rtt})
 		}
 		out := map[string]int64{}
-		for _, m := range r.smooth(in) {
+		for _, m := range smoothWindow(&recent, in) {
 			out[m.NodeID] = m.RTTMillis
 		}
 		return out

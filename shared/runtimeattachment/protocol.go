@@ -126,6 +126,8 @@ type EdgeCandidate struct {
 	// MeasureOnly: an edge of a region outside the workspace's pair. The machine reports its connect time, which may bring the region
 	// into the pair, and never prefers it.
 	MeasureOnly bool `json:"measure_only,omitempty"`
+	// RelayNodeID is the relay on the same machine, if it has one: ProbeAddress is then the relay's port, and the one time counts for both.
+	RelayNodeID string `json:"relay_node_id,omitempty"`
 }
 
 type EdgePreference struct {
@@ -143,6 +145,15 @@ type EdgeLatency struct {
 	RTTMilliseconds int64  `json:"rtt_ms"`
 }
 
+// MaximumRelayLatencies bounds the relays of one report; the server ignores a longer one.
+const MaximumRelayLatencies = 64
+
+// RelayLatency is the machine's measured connect time to one relay, for display. The server accepts it only for a relay the account may use.
+type RelayLatency struct {
+	NodeID          string `json:"node_id"`
+	RTTMilliseconds int64  `json:"rtt_ms"`
+}
+
 // MaximumLatencyMilliseconds bounds an accepted measurement; slower paths are reported as failed probes.
 const MaximumLatencyMilliseconds = 10000
 
@@ -156,6 +167,7 @@ type Request struct {
 	ActiveEdgeNodeID       string          `json:"active_edge_node_id,omitempty"`
 	ActiveEdgeProcessEpoch string          `json:"active_edge_process_epoch,omitempty"`
 	EdgeLatency            []EdgeLatency   `json:"edge_latency,omitempty"`
+	RelayLatency           []RelayLatency  `json:"relay_latency,omitempty"`
 	Capabilities           []string        `json:"capabilities,omitempty"`
 }
 type Binding struct {

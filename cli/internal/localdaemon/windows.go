@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/netlatency"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
@@ -39,6 +40,7 @@ type DaemonConfig struct {
 	// PeerDiagnostics asks hostd or its worker for a profile or its drop counts.
 	PeerDiagnostics  procdiag.Peer
 	MachineEvents    func(context.Context, localapi.MachineEventPush) error
+	Measure          func(context.Context, []netlatency.Target) []netlatency.Measurement
 	ServerRelay      http.Handler // localapi.ServerConfig.ServerRelay
 	Paths            localapi.Paths
 	Source           MachineSource
