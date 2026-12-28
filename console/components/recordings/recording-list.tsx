@@ -185,7 +185,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             },
             !scope && {
               header: "Machine",
-              className: "hidden w-[20%] md:table-cell xl:w-[14%]",
+              className: "hidden w-[20%] md:table-cell xl:w-[18%]",
               cellClassName: "text-foreground",
               bar: "w-24",
               cell: (recording) => recording.machine_name,
@@ -193,7 +193,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             // In the personal workspace every recording is yours and nobody is named.
             !personal && {
               header: "Person",
-              className: "hidden w-[13%] xl:table-cell",
+              className: "hidden w-[16%] xl:table-cell",
               bar: "w-32",
               cell: (recording) => {
                 // The person recorded: the one who started it by hand, else everyone attached while it ran.
@@ -203,14 +203,8 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
               },
             },
             {
-              header: "Result",
-              className: "hidden w-32 xl:table-cell xl:w-[11%]",
-              bar: "w-20",
-              cell: (recording) => recording.exit_code != null && `Exit ${recording.exit_code}`,
-            },
-            {
               header: "Started",
-              className: "hidden w-36 sm:table-cell xl:w-[14%]",
+              className: "hidden w-36 sm:table-cell xl:w-[17%]",
               bar: "w-28",
               cell: (recording) => <Time iso={recording.started_at} relative />,
             },
