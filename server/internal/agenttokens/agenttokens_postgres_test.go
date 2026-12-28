@@ -167,7 +167,46 @@ func TestAnAgentGetsTokensOnce(t *testing.T) {
 	if _, err = s.Verify(ctx, first.AccessToken); !errors.Is(err, mcpauth.ErrInvalidToken) {
 		t.Fatalf("a code used twice ends its tokens: %v", err)
 	}
+	checkAgentEvent := func(event, consent, actorType string) {
+		t.Helper()
+		rows, err := store.Pool().Query(ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,resource_id,coalesce(metadata->>'client_id','')
+ FROM paperboat.audit_events WHERE event_type=$1 AND metadata->>'authorization_id'=$2`, event, consent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		count := 0
+		for rows.Next() {
+			var gotActorType, gotActorID, gotResult, gotResourceType, gotResourceID, gotClient string
+			if err := rows.Scan(&gotActorType, &gotActorID, &gotResult, &gotResourceType, &gotResourceID, &gotClient); err != nil {
+				t.Fatal(err)
+			}
+			if gotActorType != actorType || gotActorID != user || gotResult != "success" || gotResourceType != "user" || gotResourceID != user || gotClient != client {
+				t.Fatalf("%s row = actor_type=%q actor_user_id=%q result=%q resource_type=%q resource_id=%q client_id=%q", event, gotActorType, gotActorID, gotResult, gotResourceType, gotResourceID, gotClient)
+			}
+			count++
+		}
+		if rows.Err() != nil || count != 1 {
+			t.Fatalf("%s count for %s = %d, want 1 (%v)", event, consent, count, rows.Err())
+		}
+	}
+	deniedPage, err := s.Authorize(ctx, ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deniedURL, _ := url.Parse(deniedPage)
+	deniedID := deniedURL.Query().Get("request")
+	deniedBack, err := s.Decide(ctx, deniedID, user, false, nil)
+	if err != nil || !strings.Contains(deniedBack, "error=access_denied") {
+		t.Fatalf("refused decision: %q %v", deniedBack, err)
+	}
+	checkAgentEvent("agent.refused", deniedID, "user")
+
 	first, err = s.Exchange(ctx, client, code(), redirect, verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refreshClaims, err := s.Verify(ctx, first.AccessToken)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,4 +219,18 @@ func TestAnAgentGetsTokensOnce(t *testing.T) {
 	if _, err = s.Verify(ctx, second.AccessToken); !errors.Is(err, mcpauth.ErrInvalidToken) {
 		t.Fatalf("a refresh token used twice ends the connection: %v", err)
 	}
+	checkAgentEvent("agent.token_reused", refreshClaims.ConsentID, "system")
+
+	third, err := s.Exchange(ctx, client, code(), redirect, verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thirdClaims, err := s.Verify(ctx, third.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Revoke(ctx, third.AccessToken); err != nil {
+		t.Fatal(err)
+	}
+	checkAgentEvent("agent.signed_out", thirdClaims.ConsentID, "system")
 }
