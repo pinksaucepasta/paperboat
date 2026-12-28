@@ -128,7 +128,12 @@ export function ActivityLog({
                   {eventPhrase(event)}
                 </button>
                 {/* What someone did to their own account needs no name: it is theirs. */}
-                {event.target?.id !== event.actor.id && <Target target={event.target} />}
+                {event.target?.id !== event.actor.id ? (
+                  <Target target={event.target} />
+                ) : (
+                  // "Changed the access policy of" needs an end even when it is one's own account.
+                  / (of|for|on|to|by)$/.test(eventPhrase(event)) && <span className="shrink-0">your account</span>
+                )}
                 {place.personal && actor(event) && actor(event) !== "Paperboat" && (
                   <span className="shrink-0 text-muted-foreground max-sm:hidden">by {actor(event)}</span>
                 )}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
@@ -53,8 +54,29 @@ func (s *Service) SetPlacement(ctx context.Context, actor, tunnel string, instal
 	}
 	var out Placement
 	err := s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) (placeErr error) {
-		out, placeErr = setPlacementTx(ctx, tx, actor, tunnel, installation)
-		return placeErr
+		var before []string
+		if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(installation_id),'{}') FROM paperboat.selfhost_placements WHERE resource_kind='tunnel' AND resource_id=$1`, tunnel).Scan(&before); err != nil {
+			return err
+		}
+		if out, placeErr = setPlacementTx(ctx, tx, actor, tunnel, installation); placeErr != nil {
+			return placeErr
+		}
+		after := []string{}
+		if installation != nil {
+			after = []string{*installation}
+		}
+		was, err := serverNames(ctx, tx, before)
+		if err != nil {
+			return err
+		}
+		is, err := serverNames(ctx, tx, after)
+		if err != nil {
+			return err
+		}
+		if changes := audit.Changed(audit.Change{Field: "server", Before: was, After: is}); len(changes) > 0 {
+			return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "tunnel.server_changed", ResourceType: "tunnel", ResourceID: tunnel, Changes: changes})
+		}
+		return nil
 	})
 	return out, err
 }
