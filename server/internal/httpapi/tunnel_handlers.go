@@ -374,6 +374,13 @@ type tunnelCreateDocument struct {
 	UDPOrigin  *tunnelOriginDocument `json:"udp_origin,omitempty"`
 	ExpiresAt  *time.Time            `json:"expires_at"`
 	Region     string                `json:"region,omitempty"`
+	// Service is the published service it opens; the origins then have no address.
+	Service *tunnelServiceDocument `json:"service,omitempty"`
+}
+
+type tunnelServiceDocument struct {
+	ID   string `json:"id"`
+	Port int    `json:"port"`
 }
 
 func (d tunnelCreateDocument) request() tunnelv1.CreateTunnelRequest {
@@ -382,11 +389,14 @@ func (d tunnelCreateDocument) request() tunnelv1.CreateTunnelRequest {
 		udp := d.UDPOrigin.request()
 		input.UDPOrigin = &udp
 	}
+	if d.Service != nil {
+		input.Service = &tunnelv1.ServiceTarget{ID: d.Service.ID, Port: d.Service.Port}
+	}
 	return input
 }
 
 func (d tunnelOriginDocument) request() tunnelv1.OriginRequest {
-	return tunnelv1.OriginRequest{Scheme: d.Scheme, Address: d.Address, PreserveHost: d.PreserveHost, HostOverride: d.HostOverride, AcknowledgeAbuseRisk: d.Acknowledge}
+	return tunnelv1.OriginRequest{Scheme: d.Scheme, Address: d.Address, PreserveHost: d.PreserveHost, HostOverride: d.HostOverride, AcknowledgeAbuseRisk: d.Acknowledge, TLSPin: d.TLSPin}
 }
 
 type tunnelOriginDocument struct {
@@ -395,6 +405,7 @@ type tunnelOriginDocument struct {
 	PreserveHost *bool   `json:"preserve_host"`
 	HostOverride *string `json:"host_override"`
 	Acknowledge  bool    `json:"acknowledge_abuse_risk"`
+	TLSPin       string  `json:"tls_pin,omitempty"`
 }
 
 type tunnelPatchDocument struct {
@@ -613,6 +624,12 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 		writeTunnelAPIError(w, r, http.StatusForbidden, "address_blocked", "This tunnel’s address is disabled and can’t be changed. If you think this is a mistake, contact support.", "unchanged", false, "contact_support", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
 		writeTunnelAPIError(w, r, http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk", err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrTargetBlocked, tunnelv1.ErrTargetElsewhere):
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request", err)
+	case expectedHTTPErrorOnly(err, tunnelstore.ErrServiceUnavailable):
+		writeTunnelAPIError(w, r, http.StatusConflict, "service_not_published", err.Error(), "unchanged", false, "fix_request", err)
+	case expectedHTTPErrorOnly(err, tunnelstore.ErrServiceTCPOnly):
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrRegionChoice):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "region_not_available", err.Error(), "unchanged", false, "choose_another_region", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrInvalidInput):

@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useDeferredValue, useEffect, useState } from "react"
 import { toast } from "sonner"
-import { ApiError, clientConfigQuery, meQuery, useApiQuery, useMachine, useWorkspace } from "@/lib/api"
+import { ApiError, clientConfigQuery, meQuery, useApiQuery, useMachine, useWorkspace, type Machine } from "@/lib/api"
 import { useAddresses, useShownService } from "@/lib/machine-domains"
 import { allowRuleHref } from "@/lib/policy-rule"
 import { connectLines, hasPort, portEntries, portsText } from "@/lib/service-commands"
@@ -40,7 +40,7 @@ import { CopyRow, CopyText } from "@/components/copy-button"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
 import { ListPager } from "@/components/list-pager"
-import { SearchField } from "@/components/list-toolbar"
+import { SearchField, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
@@ -52,6 +52,8 @@ import { Badge } from "@/components/ui/badge"
 import { FieldError } from "@/components/ui/field"
 import { Button } from "@/components/button"
 import { Input } from "@/components/input"
+import { canTunnel } from "@/components/tunnels/machine-choice"
+import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { SheetHeader, SheetTitle } from "@/components/sheet"
 import { TextButton } from "@/components/text-button"
 
@@ -210,9 +212,26 @@ export function ServicePanel({
             )}
           </>
         )}
+        {!host && !denied && service.kind !== "subnet" && machine && <TunnelOf service={service} machine={machine} />}
         {!host && !denied && <Access service={service} />}
       </div>
     </>
+  )
+}
+
+/** Gives an app or device an address on the internet, from the machine that publishes it. The phone app links to the open form. */
+function TunnelOf({ service, machine }: { service: Service; machine: Machine }) {
+  const [open, setOpen] = useUrlFilter("tunnel", "")
+  if (!canTunnel(machine) && !open) return null
+  return (
+    <PanelSection title="Tunnel">
+      <div>
+        <Button size="lg" onClick={() => setOpen("1")}>
+          Create tunnel
+        </Button>
+      </div>
+      {open && <NewTunnelDialog machine={machine} published={service} onClose={() => setOpen("")} />}
+    </PanelSection>
   )
 }
 

@@ -493,6 +493,40 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 		}
 		return false
 	}
+	// A route on another device is served as a published service only, and while that stands.
+	nas := "pn_nas_" + f.prefix
+	f.exec(t, `UPDATE tunnel_routes SET origin_address='192.168.31.20:8080' WHERE id=$1`, route)
+	if hasRoute("typed address of another device") {
+		t.Fatal("a typed address of another device is served")
+	}
+	f.exec(t, `INSERT INTO machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES($1,'machine','nas',$2,$3,'host','192.168.31.20','127.100.128.1')`, nas, f.machine, f.account)
+	f.exec(t, `UPDATE tunnel_routes SET service_id=$2 WHERE id=$1`, route, nas)
+	if !hasRoute("published device") {
+		t.Fatal("a published device is not served")
+	}
+	closed := func() []string {
+		t.Helper()
+		served, err := f.service.Tunnels(f.ctx, f.proof, runtimewire.TunnelsRequest{OperationID: f.proof.OperationID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, tunnel := range served {
+			ids = append(ids, tunnel.ClosedRoutes...)
+		}
+		return ids
+	}
+	if ids := closed(); len(ids) != 0 {
+		t.Fatalf("the machine is told to close %v while the device is published", ids)
+	}
+	f.exec(t, `DELETE FROM machine_port_names WHERE id=$1`, nas)
+	if ids := closed(); len(ids) != 1 || ids[0] != route {
+		t.Fatalf("the machine is told to close %v of a removed device", ids)
+	}
+	if hasRoute("removed device") {
+		t.Fatal("a removed device is still served")
+	}
+	f.exec(t, `UPDATE tunnel_routes SET service_id=NULL,origin_address='127.0.0.1:3000' WHERE id=$1`, route)
 	for _, grace := range []string{"10 minutes", "90 seconds"} {
 		f.exec(t, `UPDATE control_tunnel_nodes SET state='draining',ready=false,drain_deadline=now()+$2::interval WHERE id=$1`, f.node, grace)
 		if !hasRoute("draining " + grace) {

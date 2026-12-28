@@ -87,7 +87,7 @@ func (s *Service) ReportOriginHealth(ctx context.Context, report tunnelmanager.O
 	}
 	request := runtimewire.OriginHealthRequest{}
 	for _, route := range report.Routes {
-		request.Routes = append(request.Routes, runtimewire.OriginHealthRoute{TunnelID: report.TunnelID, RouteID: route.RouteID, State: route.State, Code: route.Code})
+		request.Routes = append(request.Routes, runtimewire.OriginHealthRoute{TunnelID: report.TunnelID, RouteID: route.RouteID, State: route.State, Code: route.Code, CertificatePin: route.CertificatePin})
 	}
 	res, err := s.post(ctx, runtimewire.HostTunnelOriginHealthPath, op, request)
 	if err != nil {
@@ -145,6 +145,8 @@ type engineTunnel struct {
 	hash       string
 	restricted bool
 	routes     []hoststate.TunnelConfigRoute
+	// closed are the ids of routes that are not served now: their published service is gone, or closed to the owner.
+	closed []string
 	// publicHost is the tunnel's stable hostname, the SNI its origin probe presents for routes without one.
 	publicHost string
 	// capture is the inspector identity of each route (its generation), so a captured request can be replayed.
@@ -401,6 +403,9 @@ func (e *EngineTunnels) hold(ctx context.Context) {
 		if tunnel.lazy = lazy; lazy != nil && !e.appChecked(ctx, id, tunnel.routes[0]) {
 			continue
 		}
+		if len(tunnel.closed) > 0 { // only now: its lease is held on, for when the service is back
+			tunnel.routes = slices.DeleteFunc(slices.Clone(tunnel.routes), func(route hoststate.TunnelConfigRoute) bool { return slices.Contains(tunnel.closed, route.ID) })
+		}
 		e.tunnels[id] = tunnel
 	}
 	for id := range e.checked {
@@ -464,7 +469,7 @@ func decodeEngineTunnel(item runtimewire.EngineTunnel) (engineTunnel, error) {
 	if err != nil {
 		return engineTunnel{}, err
 	}
-	tunnel := engineTunnel{generation: item.ConfigGeneration, hash: item.ConfigContentHash, restricted: parsed.AccessMode != "public", publicHost: strings.TrimPrefix(parsed.StableEndpoint, "https://"), capture: map[string]tunnelmanager.CaptureIdentity{}, lease: item.Lease}
+	tunnel := engineTunnel{generation: item.ConfigGeneration, hash: item.ConfigContentHash + strings.Join(item.ClosedRoutes, "\x00"), closed: item.ClosedRoutes, restricted: parsed.AccessMode != "public", publicHost: strings.TrimPrefix(parsed.StableEndpoint, "https://"), capture: map[string]tunnelmanager.CaptureIdentity{}, lease: item.Lease}
 	// Replay re-checks a fresh server decision each time; this expiry only bounds the local binding. It is fixed, so
 	// that decoding the same configuration again, or one whose end time changed, gives an equal identity.
 	expires := time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -531,6 +536,9 @@ func (e *EngineTunnels) reconcile(ctx context.Context, hubs []*tunnellease.DataC
 func (e *EngineTunnels) ProbeOrigin(ctx context.Context, route hoststate.TunnelConfigRoute) error {
 	if route.Protocol == "udp" {
 		return e.udp.Check(route.ID)
+	}
+	if !tunnelmanager.RouteTargetAllowed(route) {
+		return errors.Join(tunnelmanager.ErrOriginUnavailable, tunnelmanager.ErrOriginBlocked)
 	}
 	return e.Prober.ProbeOrigin(ctx, route)
 }
@@ -609,7 +617,9 @@ func (e *EngineTunnels) reconcileOrigins(ctx context.Context) {
 				probed[index].MatchHostname = tunnel.publicHost
 			}
 		}
-		stop := tunnelmanager.StartOriginHealth(ctx, tunnelID, probed, e, e.Service, cmp.Or(e.originInterval, originhealth.DefaultProbeInterval), tunnel.lease != nil)
+		// A published service is told at once too: the console waits to ask about its certificate.
+		checkNow := tunnel.lease != nil || slices.ContainsFunc(probed, func(route hoststate.TunnelConfigRoute) bool { return route.ServiceID != "" })
+		stop := tunnelmanager.StartOriginHealth(ctx, tunnelID, probed, e, e.Service, cmp.Or(e.originInterval, originhealth.DefaultProbeInterval), checkNow)
 		e.origins[tunnelID] = engineOrigins{generation: tunnel.generation, hash: tunnel.hash, stop: stop}
 	}
 	for tunnelID, current := range e.origins {

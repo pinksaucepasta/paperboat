@@ -3937,6 +3937,7 @@ local_transport_unavailable
 localapi
 localappdata
 localdaemon
+localhost
 localmachine
 localsystem
 localtestroot
@@ -4490,6 +4491,7 @@ mtls
 mtls_credential_reference
 mtu
 much
+multicast
 multiple
 must
 mutable
@@ -4519,6 +4521,7 @@ namespace
 namespaces
 naming
 narrow
+nas
 nat
 nat_mapping_ipv4
 nat_mapping_ipv6
@@ -4962,6 +4965,7 @@ organization_id
 origin
 origin_address
 origin_binding
+origin_blocked
 origin_blocked_expired
 origin_certificate_changed
 origin_connect_failed
@@ -5966,6 +5970,7 @@ published_at
 published_revision
 published_service_id
 publisher
+publishes
 publishing
 pull
 pull-only
@@ -7816,6 +7821,7 @@ taking
 target
 target_account
 target_address
+target_blocked
 target_config_generation
 target_connect
 target_connector_process_generation

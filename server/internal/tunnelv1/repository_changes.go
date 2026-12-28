@@ -154,8 +154,14 @@ func validateCreateRecord(input CreateRecord) error {
 		if err := validateOrigin(*input.UDPOrigin); err != nil {
 			return err
 		}
+		if err := checkTargetHere("udp", "udp", input.UDPOrigin.Address); err != nil {
+			return err
+		}
 	}
-	return validateOrigin(input.Origin)
+	if err := validateOrigin(input.Origin); err != nil {
+		return err
+	}
+	return checkTargetHere(createProtocol(input.AccessMode, input.Origin.Scheme), input.Origin.Scheme, input.Origin.Address)
 }
 
 // origins are the services a new tunnel starts with.
