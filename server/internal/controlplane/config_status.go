@@ -87,7 +87,6 @@ func (s *ConfigStatusService) SetAccountPolicy(policy config.ConfigSync) {
 }
 
 type ConfigAccountPolicy struct {
-	Mode                    string `json:"mode"`
 	Format                  string `json:"format"`
 	Revision                string `json:"revision"`
 	ManifestContract        string `json:"manifest_contract"`
@@ -193,7 +192,6 @@ func (s *ConfigStatusService) account(ctx context.Context, userID string, opts *
 	result := ConfigAccountStatus{
 		State: "disabled",
 		Policy: ConfigAccountPolicy{
-			Mode:   s.policy.Mode,
 			Format: "paperboat-config-plaintext-v1", Revision: s.policy.PolicyRevision,
 			ManifestContract: s.policy.ManifestContract, ManifestMaxBytes: s.policy.ManifestMaxBytes,
 			ManifestMaxLines: s.policy.ManifestMaxLines, ManifestMaxPatternBytes: s.policy.ManifestMaxPatternBytes,
@@ -227,9 +225,6 @@ func (s *ConfigStatusService) account(ctx context.Context, userID string, opts *
 			ErrorCode: row.ErrorCode.String,
 			Skipped:   []ConfigStatusPath{}, Conflicts: []ConfigStatusPath{},
 			Review: []ConfigStatusPath{}, RecoveryActions: []string{},
-		}
-		if s.policy.Mode == "disabled" {
-			item.State = "disabled"
 		}
 		decodeAccountStatusJSON(row.Skipped, &item.Skipped, s.limit)
 		decodeAccountStatusJSON(row.Conflicts, &item.Conflicts, s.limit)

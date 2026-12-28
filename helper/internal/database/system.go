@@ -33,6 +33,19 @@ type commandError struct {
 
 func (e *commandError) Error() string { return e.program + ": " + e.line }
 
+// lastError is the last line of what program printed, without the program's name. psql puts a hint behind a tab under its
+// error ("Is the server running..."): the line above says what failed.
+func lastError(program, printed string) string {
+	line := printed
+	for {
+		at := strings.LastIndexByte(line, '\n')
+		if at < 0 || line[at+1] != '\t' {
+			return strings.TrimPrefix(strings.TrimSpace(line[at+1:]), program+": ")
+		}
+		line = strings.TrimRight(line[:at], "\n")
+	}
+}
+
 // tail keeps the end of what a program prints.
 type tail struct{ b []byte }
 
@@ -97,7 +110,7 @@ func run(ctx context.Context, c command, name string, args ...string) (string, e
 		if line == "" { // pgBackRest says on stdout what went wrong
 			line = strings.TrimSpace(out.String())
 		}
-		line = line[strings.LastIndexByte(line, '\n')+1:]
+		line = lastError(filepath.Base(program), line)
 		if line == "" {
 			line = err.Error()
 		}

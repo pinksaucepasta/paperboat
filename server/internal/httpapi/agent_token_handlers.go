@@ -110,7 +110,14 @@ func registerAgentTokens(mux *http.ServeMux, opts Options) {
 	for action, yes := range map[string]bool{"approve": true, "deny": false} {
 		mux.Handle("POST /v1/auth/agent-requests/{request_id}/"+action, requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			p, _ := principalFromContext(r.Context())
-			address, err := s.Decide(r.Context(), r.PathValue("request_id"), p.User.ID, yes)
+			var toolsets []string
+			if yes {
+				var ok bool
+				if toolsets, ok = readWriteToolsets(w, r); !ok {
+					return
+				}
+			}
+			address, err := s.Decide(r.Context(), r.PathValue("request_id"), p.User.ID, yes, toolsets)
 			if err != nil {
 				writeAgentRequestError(w, r, err)
 				return

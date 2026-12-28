@@ -27,6 +27,27 @@ const at = (workspace: string) => `?${new URLSearchParams({ workspace })}`
 const awaitingMachine = (items: Pick<Service, "ports_checking" | "wake">[] | undefined) =>
   items?.some((item) => item.ports_checking || item.wake?.state === "waiting") ? 2_000 : false
 
+/** How often a services list refreshes: 2 s while a machine checks ports or wakes a host, else 15 s. */
+export const servicesPoll = (items: Pick<Service, "ports_checking" | "wake">[] | undefined) =>
+  awaitingMachine(items) || 15_000
+
+/** How often a subnet's hosts refresh: 2 s while checking/waking, 3 s throughout the scan, else 15 s. */
+export const subnetHostsPoll = (items: Pick<Service, "ports_checking" | "wake">[] | undefined, scanning: boolean) =>
+  awaitingMachine(items) || (scanning ? 3_000 : 15_000)
+
+/** Whether the temporary snapshot of a just-published service can be dropped once the list has it, answered without it, or the sheet closed. */
+export const shouldDropFreshService = ({
+  freshId,
+  openId,
+  foundInList,
+  settled,
+}: {
+  freshId: string
+  openId: string
+  foundInList: boolean
+  settled: boolean
+}) => freshId !== openId || foundInList || settled
+
 /** One server page of a workspace's services, or of one machine's. */
 export const servicesQuery = (workspace: string, machineId: string | undefined, q: string, page: number) =>
   queryOptions({
@@ -41,7 +62,7 @@ export const servicesQuery = (workspace: string, machineId: string | undefined, 
     // Kept while searching and paging, never from another workspace's or machine's list.
     placeholderData: (previous, query) =>
       query?.queryKey[1] === workspace && query.queryKey[3] === (machineId ?? "all") ? previous : undefined,
-    refetchInterval: (query) => awaitingMachine(query.state.data?.items),
+    refetchInterval: (query) => servicesPoll(query.state.data?.items),
     enabled: Boolean(workspace),
   })
 
@@ -55,7 +76,7 @@ export const allServicesQuery = (workspace: string, machineId: string | undefine
         { workspace, ...(machineId && { machine_id: machineId }), ...(q && { q }) },
         signal,
       ),
-    refetchInterval: (query) => awaitingMachine(query.state.data?.items),
+    refetchInterval: (query) => servicesPoll(query.state.data?.items),
   })
 
 /** The ports listening on your online machines, as the machines announce them; read again while they are on screen. */
@@ -109,7 +130,7 @@ export const subnetHostsQuery = (workspace: string, id: string, q: string, page:
       ),
     // Another subnet's hosts are never a placeholder for this one's.
     placeholderData: (previous, query) => (query?.queryKey[3] === id ? previous : undefined),
-    refetchInterval: ({ state: { data } }) => (scanning && data?.total === 0 ? 3_000 : awaitingMachine(data?.items)),
+    refetchInterval: ({ state: { data } }) => subnetHostsPoll(data?.items, scanning),
   })
 
 /** Gives one host of a subnet an address, for a host the scan does not see. */
@@ -310,6 +331,14 @@ function hostLabels(ip: string): string {
   const [head, tail] = ip.split("::").map((half) => half.split(":").filter(Boolean))
   const groups = tail ? [...head, ...Array(8 - head.length - tail.length).fill("0"), ...tail] : head
   return groups.map((group) => group.padStart(4, "0")).join("-")
+}
+
+/** An address in a network's range to show as an example: its first ("192.168.31.0/24" → "192.168.31.1"). */
+export function firstInRange(range: string | undefined): string | undefined {
+  const [base] = (range ?? "").split("/")
+  if (!base) return undefined
+  if (base.includes(":")) return base.endsWith("::") ? `${base}1` : base
+  return base.replace(/\d+$/, (last) => String(Number(last) + 1))
 }
 
 /** The name that opens a host service, or a host of a subnet (`<ip>.<machine>.<domain>`); ssh shows it through sshName. */

@@ -10,37 +10,20 @@ pb-tunnel-key-list - List access keys
 
 
 .SH DESCRIPTION
-Lists the access keys of this tunnel: their name, ID, when they were made and when they were last
+List the access keys of this tunnel: their name, ID, when they were made and when they were last
 used. The keys themselves are never shown again; if one is lost, delete it and create another.
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for list
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

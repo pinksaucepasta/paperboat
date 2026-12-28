@@ -252,7 +252,9 @@ void main() {
         'machineId': 'm1',
         'access': 'people',
         'endsAt': '2026-12-20T10:00:00Z',
+        'pausedByPlan': true,
       });
+      expect(t.pausedByPlan, isTrue);
       expect(t.target, 'localhost:80');
       expect(t.url, '');
       expect(t.machineId, 'm1');

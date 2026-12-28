@@ -35,13 +35,16 @@ func telemetryLine() string {
 	if on {
 		state = "on"
 	}
+	if on && errorreport.Current().OwnServer() {
+		return "Telemetry: on (reports go to your own server, not to Paperboat; turn off with pb config set telemetry off)"
+	}
 	switch source {
 	case "env":
 		return fmt.Sprintf("Telemetry: %s (set by PB_TELEMETRY or PB_SENTRY_ENABLED)", state)
 	case "config":
 		return fmt.Sprintf("Telemetry: %s (pb config set telemetry)", state)
 	case "other_server":
-		return "Telemetry: off (this server is not Paperboat's own; turn on with pb config set telemetry on)"
+		return "Telemetry: off (this computer uses Paperboat's server and another one)"
 	case "unknown_server":
 		return "Telemetry: off (no server is set up on this computer yet; turn on with pb config set telemetry on)"
 	case "unavailable":
@@ -56,7 +59,7 @@ func writeTelemetryLine(output io.Writer) { fmt.Fprintln(output, telemetryLine()
 func writeDoctorTelemetry(output io.Writer) {
 	writeTelemetryLine(output)
 	if on, source := errorreport.ReportingChoice(); !on && source != "unavailable" {
-		fmt.Fprintln(output, "  Support is best-effort: no crash reports or failure counts reach Paperboat. Run pb bugreport to send support the details.")
+		fmt.Fprintln(output, "  Support is best-effort: no crash reports or failure counts are sent. Run pb bugreport to send support the details.")
 	}
 }
 

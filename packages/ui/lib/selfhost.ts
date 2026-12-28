@@ -21,7 +21,6 @@ export type ServerPort = {
     | "relay"
     | "relay_address"
     | "relay_web"
-  optional?: boolean
   state?: "open" | "closed"
 }
 
@@ -64,10 +63,7 @@ export type Selfhost = {
   /** What stops or takes over when `server` no longer runs a role; undefined: nothing to ask about. */
   useOutage: (server: Server, servers: Server[]) => (role: Role) => string | undefined
   createJoin: (input: { region: string; node_id: string; name: string }) => Promise<Join>
-  change: (
-    server: Server,
-    change: { id?: string; name?: string; tunnels?: boolean; relay?: boolean },
-  ) => Promise<unknown>
+  change: (server: Server, change: { name?: string; tunnels?: boolean; relay?: boolean }) => Promise<unknown>
   checkPorts: (server: Server) => Promise<unknown>
   update: (server: Server) => Promise<unknown>
   refresh: () => Promise<unknown>
@@ -86,7 +82,7 @@ export const settling = (server: Server) =>
   updating(server) || server.ports.checking || Boolean(server.tunnels.until ?? server.relay.until)
 
 /** The ports that must be open and are not. */
-export const closedPorts = (ports: ServerPort[]) => ports.filter((port) => port.state === "closed" && !port.optional)
+export const closedPorts = (ports: ServerPort[]) => ports.filter((port) => port.state === "closed")
 
 /** The command that lets a server's ports in with ufw. */
 export function ufwLine(ports: ServerPort[]) {
@@ -144,4 +140,30 @@ export function serverState(server: Server, now: number): ServerStatus {
   const closed = closedPorts(server.ports.rules).length
   if (closed) return { ok: false, warn: true, label: closed === 1 ? "1 port is closed" : `${closed} ports are closed` }
   return { ok: true, label: "Ready" }
+}
+
+/** What a region needs: turned off, without nodes, all nodes ready, some ready, or none ready. */
+export type RegionState = "ready" | "degraded" | "not_ready" | "no_nodes" | "off"
+
+export const regionStateLabel: Record<RegionState, string> = {
+  ready: "Ready",
+  degraded: "Degraded",
+  not_ready: "Not ready",
+  no_nodes: "No nodes",
+  off: "Off",
+}
+
+export function regionState({
+  enabled = true,
+  total,
+  ready,
+}: {
+  enabled?: boolean
+  total: number
+  ready: number
+}): RegionState {
+  if (!enabled) return "off"
+  if (total === 0) return "no_nodes"
+  if (ready >= total) return "ready"
+  return ready === 0 ? "not_ready" : "degraded"
 }

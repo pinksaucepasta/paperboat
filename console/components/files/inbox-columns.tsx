@@ -103,11 +103,12 @@ function Note({ row }: { row: NoteRow }) {
         row.note === "text" && "text-xs",
       )}
       style={{ paddingLeft: level + chevron + icon }}
+      data-sentence
     >
       <span>{row.text}</span>
       {row.retry && (
         <Button variant="outline" className="relative z-10" onClick={() => void row.retry?.()}>
-          Try again
+          Retry
         </Button>
       )}
     </div>

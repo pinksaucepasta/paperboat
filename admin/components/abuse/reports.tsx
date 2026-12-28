@@ -14,6 +14,7 @@ import { Facts } from "@/components/page"
 import { copyAction, type DialogControl, type RowAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { operatorAction, useCan, type Data, type Schemas } from "@/lib/api"
 import { useCursorList } from "@/lib/paging"
@@ -43,6 +44,7 @@ function NotAbuse({ report: r, ...control }: { report: Report } & DialogControl)
       description={`${r.hostname} stays reachable. You can open the report again.`}
       target={r.id}
       submitLabel="Not abuse"
+      pendingLabel="Marking…"
       run={(h) =>
         operatorAction("POST", `/v1/admin/abuse-reports/${encodeURIComponent(r.id)}/triage`, h, {
           status: "dismissed",
@@ -86,6 +88,7 @@ function actionsFor(r: Report): RowAction[] {
                 description={r.status === "actioned" ? "The address stays blocked." : undefined}
                 target={r.id}
                 submitLabel="Open again"
+                pendingLabel="Opening again…"
                 run={(h) =>
                   operatorAction("POST", `/v1/admin/abuse-reports/${encodeURIComponent(r.id)}/triage`, h, {
                     status: "open",
@@ -141,16 +144,22 @@ export function Reports() {
         actions={actionsFor}
         columns={[
           { header: "Address", cell: (r) => <Name title={r.hostname} onOpen={() => setOpen(r)} /> },
-          { header: "Reason", className: "hidden w-28 sm:table-cell", cell: (r) => reasons[r.reason] },
+          { header: "Reason", className: "hidden w-28 sm:table-cell xl:w-[14%]", cell: (r) => reasons[r.reason] },
           {
             header: "Owner",
-            className: "hidden w-1/5 md:table-cell",
+            className: "hidden w-1/5 md:table-cell xl:w-[28%]",
             cell: (r) => (r.owner ? people ? <Owner person={r.owner} /> : personName(r.owner) : "Nobody"),
           },
           ...(status === "open"
             ? []
-            : [{ header: "State", className: "hidden w-28 sm:table-cell", cell: (r: Report) => states[r.status] }]),
-          { header: "Reported", className: "w-36", cell: (r) => <Time iso={r.created_at} relative /> },
+            : [
+                {
+                  header: "State",
+                  className: "hidden w-28 sm:table-cell xl:w-[13%]",
+                  cell: (r: Report) => states[r.status],
+                },
+              ]),
+          { header: "Reported", className: "w-36 xl:w-[17%]", cell: (r) => <Time iso={r.created_at} relative /> },
         ]}
       />
       {open && <ReportDialog report={open} close={() => setOpen(undefined)} />}
@@ -167,7 +176,7 @@ function ReportDialog({ report: r, close }: { report: Report; close: () => void 
     <Dialog open onOpenChange={(next) => !next && close()}>
       <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-lg" data-report={r.id}>
         <DialogHeader>
-          <DialogTitle className="wrap-anywhere">{r.hostname}</DialogTitle>
+          <DialogTitle>{r.hostname}</DialogTitle>
         </DialogHeader>
         {r.details && <p className="text-sm wrap-anywhere whitespace-pre-wrap">{r.details}</p>}
         <Facts
@@ -177,20 +186,22 @@ function ReportDialog({ report: r, close }: { report: Report; close: () => void 
             ["Page", <CopyText key="u" value={r.url} title={r.url} className={copyShown} />],
             ["Reported by", r.reporter_email || "Nobody, no email given"],
             ["Reported", <Time key="t" iso={r.created_at} />],
-            ["Owner", r.owner ? <Owner key="o" person={r.owner} /> : "Nobody serves it now"],
+            ["Owner", r.owner ? <Owner key="o" person={r.owner} withEmail /> : "Nobody serves it now"],
             r.status !== "open" && ["Decision", states[r.status]],
             Boolean(r.triaged_by) && ["Decided by", r.triaged_by],
             Boolean(r.triaged_at) && ["Decided", <Time key="d" iso={r.triaged_at!} />],
             Boolean(r.triage_note) && [
               "Note",
-              <span key="n" className="wrap-anywhere whitespace-normal">
+              <span key="n" className="wrap-anywhere whitespace-normal" data-sentence>
                 {r.triage_note}
               </span>,
+              true,
             ],
           ]}
         />
         <DialogFooter>
           <Button variant="outline" size="lg" onClick={() => openSafely(r)}>
+            <ArrowSquareOutIcon data-icon="inline-start" />
             Open the page
           </Button>
           {r.status === "open" && (
@@ -198,9 +209,7 @@ function ReportDialog({ report: r, close }: { report: Report; close: () => void 
               <Button variant="outline" size="lg" onClick={() => setNext("dismiss")}>
                 Not abuse
               </Button>
-              <Button variant="destructive" size="lg" onClick={() => setNext("block")}>
-                Block
-              </Button>
+              <DangerButton onClick={() => setNext("block")}>Block</DangerButton>
             </>
           )}
         </DialogFooter>

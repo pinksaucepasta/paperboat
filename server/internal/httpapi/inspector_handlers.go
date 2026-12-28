@@ -18,9 +18,9 @@ type InspectorHandlers struct {
 func inspectorError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case expectedHTTPErrorOnly(err, inspectaccess.ErrInvalid):
-		writeError(w, r, http.StatusBadRequest, "invalid_inspector_request", "The inspector request is invalid.")
+		writeError(w, r, http.StatusBadRequest, "invalid_inspector_request", "Couldn’t open the inspector. Reload the page and try again.")
 	case expectedHTTPErrorOnly(err, inspectaccess.ErrNotAuthorized):
-		writeError(w, r, http.StatusForbidden, "inspector_not_authorized", "The inspector action is not authorized for this principal.")
+		writeError(w, r, http.StatusForbidden, "inspector_not_authorized", "You don’t have permission to inspect this tunnel. Ask its owner for access.")
 	case expectedHTTPErrorOnly(err, teams.ErrSSORequired):
 		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case expectedHTTPErrorOnly(err, inspectaccess.ErrCapacity):

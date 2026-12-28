@@ -15,6 +15,7 @@ import {
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Section, SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
@@ -67,22 +68,20 @@ export function SyncActions({ environment }: { environment: ConfigEnvironment })
       {force && mode !== "push_only" && (
         <SettingRow label="Pull from repository" description="Replace this machine’s files with the repository’s.">
           <Button variant="outline" onClick={() => setDialog("force_pull")}>
-            Pull…
+            Pull
           </Button>
         </SettingRow>
       )}
       {force && mode !== "pull_only" && (
         <SettingRow label="Push to repository" description="Replace the repository’s files with this machine’s.">
           <Button variant="outline" onClick={() => setDialog("force_push")}>
-            Push…
+            Push
           </Button>
         </SettingRow>
       )}
       {!pending && (
         <SettingRow label="Stop syncing" description="The machine stops syncing at once.">
-          <Button variant="outline" onClick={() => setDialog("remove")}>
-            Stop syncing…
-          </Button>
+          <DangerButton onClick={() => setDialog("remove")}>Stop syncing</DangerButton>
         </SettingRow>
       )}
       {dialog === "terms" && <Terms environment={environment} onClose={() => setDialog(null)} onDone={refresh} />}

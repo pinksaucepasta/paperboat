@@ -40,7 +40,7 @@ func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
 	for index, action := range actions {
 		ids[index] = action.ID
 	}
-	if !slices.Equal(ids, []string{"send", "keep-awake", "rename"}) {
+	if !slices.Equal(ids, []string{"send", "name-port", "keep-awake", "front-desk", "rename"}) {
 		t.Fatalf("receive actions=%v", ids)
 	}
 	machine.Capabilities.TerminalHost.Configured = true
@@ -50,7 +50,7 @@ func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
 	for _, action := range actions {
 		ids = append(ids, action.ID)
 	}
-	if !slices.Equal(ids, []string{"terminal", "sessions", "send", "environment-variables", "keep-awake", "rename"}) {
+	if !slices.Equal(ids, []string{"terminal", "sessions", "send", "environment-variables", "name-port", "keep-awake", "front-desk", "rename"}) {
 		t.Fatalf("host actions=%v", ids)
 	}
 	// A policy deny aimed at the viewer hides what the switches alone would still offer.
@@ -59,7 +59,7 @@ func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
 	for _, action := range machineHomeActions(machine) {
 		ids = append(ids, action.ID)
 	}
-	if !slices.Equal(ids, []string{"environment-variables", "keep-awake", "rename"}) {
+	if !slices.Equal(ids, []string{"environment-variables", "name-port", "keep-awake", "front-desk", "rename"}) {
 		t.Fatalf("policy-denied actions=%v", ids)
 	}
 	// Only who manages a machine may rename it or keep it awake.

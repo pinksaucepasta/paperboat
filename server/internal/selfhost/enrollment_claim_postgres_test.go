@@ -209,7 +209,7 @@ func TestEnrollReuseComparesStoredRegion(t *testing.T) {
 	// The machine now reports another region (reinstalled with --region garage): the stored one is what pairs name and
 	// the owner sees, so reuse refuses, and the stored region is unchanged.
 	node.components = []Component{fakeRelay("garage")}
-	if _, err = f.enroll(node); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "already added in region home-lab but now reports region garage") {
+	if _, err = f.enroll(node); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "already added and now reports region garage") || strings.Contains(err.Error(), "home-lab") {
 		t.Fatalf("reuse with another region: %v", err)
 	}
 	if got := f.storedRegion(installs[0].NodeID); got != "home-lab" {

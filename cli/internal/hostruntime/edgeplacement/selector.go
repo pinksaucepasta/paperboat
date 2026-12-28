@@ -9,6 +9,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/dnscap"
 )
 
 const MaximumCandidates = 32
@@ -119,20 +121,10 @@ func (s *Selector) reset() {
 
 // Probe measures the machine's TCP setup time to the published carrier port.
 // A later authenticated carrier handshake still verifies the exact edge key.
-// Eight concurrent one-second probes bound work even with 32 candidates.
+// Eight concurrent probes of one second each (after the name lookup) bound work even with 32 candidates.
 func Probe(ctx context.Context, candidates []Candidate, dial func(context.Context, string) error) ([]Measurement, error) {
 	if ctx == nil || len(candidates) == 0 || len(candidates) > MaximumCandidates {
 		return nil, ErrInvalid
-	}
-	if dial == nil {
-		dialer := &net.Dialer{Timeout: time.Second}
-		dial = func(ctx context.Context, address string) error {
-			connection, err := dialer.DialContext(ctx, "tcp", address)
-			if err == nil {
-				_ = connection.Close()
-			}
-			return err
-		}
 	}
 	var mu sync.Mutex
 	var wait sync.WaitGroup
@@ -155,13 +147,11 @@ func Probe(ctx context.Context, candidates []Candidate, dial func(context.Contex
 		go func(candidate Candidate) {
 			defer wait.Done()
 			defer func() { <-semaphore }()
-			probeCtx, cancel := context.WithTimeout(ctx, time.Second)
-			defer cancel()
-			start := time.Now()
-			if dial(probeCtx, candidate.ProbeAddress) != nil || probeCtx.Err() != nil {
+			// The name is looked up outside the measured time and the probe's second (dnscap.ConnectTime).
+			rtt, err := dnscap.ConnectTime(ctx, candidate.ProbeAddress, time.Second, dial)
+			if err != nil {
 				return
 			}
-			rtt := time.Since(start)
 			if rtt <= 0 {
 				rtt = time.Microsecond
 			}

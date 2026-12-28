@@ -101,7 +101,7 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 			return err
 		}
 		records, recorded := &pgx.Batch{}, []int{}
-		nodes := map[[2]string][2]string{}
+		nodes := map[[3]string][2]string{}
 		for index := range batch.Reports {
 			r, a := batch.Reports[index], &authorities[index]
 			if !a.allowed {
@@ -120,12 +120,13 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 				hosting = "unknown"
 			}
 			if (r.Mode == "relay" || r.Mode == "edge") && r.NodeID != "" {
-				node, known := nodes[[2]string{r.Mode, r.NodeID}]
+				at := [3]string{r.Mode, r.NodeID, a.workspace} // each workspace has its own name for a node
+				node, known := nodes[at]
 				if !known {
-					if node, err = nativeNode(ctx, tx, machine, generation, r); err != nil {
+					if node, err = nativeNode(ctx, tx, machine, generation, a.workspace, r); err != nil {
 						return err
 					}
-					nodes[[2]string{r.Mode, r.NodeID}] = node
+					nodes[at] = node
 				}
 				hosting, nodeName = node[0], node[1]
 			}
@@ -244,13 +245,14 @@ func nativeAuthorities(ctx context.Context, tx *db.Tx, machine string, generatio
 	return authorities, results.Close()
 }
 
-// nativeNode is the hosting and name of the relay or edge a report names. A machine can observe bytes but cannot disclose an
+// nativeNode is the hosting of the relay or edge a report names, and what workspace calls it (else the machine's account does). A machine can observe bytes but cannot disclose an
 // arbitrary private operator's identity by naming its node. Scope visibility deliberately survives node retirement and session
 // revocation; current placement/readiness is not historical reporting authority.
-func nativeNode(ctx context.Context, tx *db.Tx, machine string, generation int64, r NativeReport) (node [2]string, err error) {
-	err = tx.QueryRow(ctx, `SELECT CASE WHEN i.scope_kind IN ('account','team') THEN 'self_hosted' ELSE 'managed' END,coalesce(i.name,n.id)
+func nativeNode(ctx context.Context, tx *db.Tx, machine string, generation int64, workspace string, r NativeReport) (node [2]string, err error) {
+	err = tx.QueryRow(ctx, `SELECT CASE WHEN i.scope_kind IN ('account','team') THEN 'self_hosted' ELSE 'managed' END,coalesce(paperboat.node_name_v1(n.id,CASE WHEN $5::text LIKE 'team:%' THEN 'team' ELSE 'account' END,split_part($5::text,':',2)),
+  paperboat.node_name_v1(n.id,'account',(SELECT user_id FROM user_machines WHERE id=$2 AND installation_generation=$3)),n.id)
  FROM control_tunnel_nodes n LEFT JOIN selfhost_installations i ON i.node_id=n.id
- WHERE n.id=$1 AND (i.id IS NULL OR i.scope_kind='global' OR $4='edge' OR EXISTS(SELECT 1 FROM paperboat.selfhost_node_scopes u WHERE u.installation_id=i.id AND paperboat.selfhost_scope_visible(u.scope_kind,u.scope_id,(SELECT user_id FROM user_machines WHERE id=$2 AND installation_generation=$3))))`, r.NodeID, machine, generation, r.Mode).Scan(&node[0], &node[1])
+ WHERE n.id=$1 AND (i.id IS NULL OR i.scope_kind='global' OR $4='edge' OR EXISTS(SELECT 1 FROM paperboat.selfhost_node_scopes u WHERE u.installation_id=i.id AND paperboat.selfhost_scope_visible(u.scope_kind,u.scope_id,(SELECT user_id FROM user_machines WHERE id=$2 AND installation_generation=$3))))`, r.NodeID, machine, generation, r.Mode, workspace).Scan(&node[0], &node[1])
 	if errors.Is(err, sql.ErrNoRows) {
 		return [2]string{"unknown", r.NodeID}, nil
 	}

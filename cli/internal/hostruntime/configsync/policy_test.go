@@ -12,7 +12,7 @@ func TestValidateRuntimeDescriptorAcceptsEmptyManifestContract(t *testing.T) {
 		WarningRevision: "warning",
 	}
 	descriptor := RuntimeDescriptor{
-		WriteMode: "read_only", Mode: ModePullOnly, RepositoryID: "repository", AssignmentID: credential.AssignmentID, AssignmentVersion: credential.AssignmentVersion,
+		Mode: ModePullOnly, RepositoryID: "repository", AssignmentID: credential.AssignmentID, AssignmentVersion: credential.AssignmentVersion,
 		EnvironmentID: credential.EnvironmentID, MachineID: credential.MachineID, InstallationGeneration: 1,
 		WarningRevision: credential.WarningRevision,
 		Policy: RuntimePolicy{

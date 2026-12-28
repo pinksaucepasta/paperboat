@@ -250,7 +250,12 @@ func (q Query) read(ws string, own *audit.Own, retention time.Duration, before i
 	}
 	if q.Search != "" {
 		word := strings.ToLower(q.Search)
-		r.Filter(`strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||CASE WHEN actor_type='admin' THEN 'Paperboat' ELSE coalesce(actor_email,'') END),lower(?))>0`, q.Search, func(e *audit.Head) bool {
+		// One argument: the word, and after it the event types whose sentence has it.
+		types := append([]string{word}, audit.TypesSaying(word)...)
+		r.Filter(`(event_type=ANY(?::text[]) OR strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||CASE WHEN actor_type='admin' THEN 'Paperboat' ELSE coalesce(actor_email,'') END),(?::text[])[1])>0)`, types, func(e *audit.Head) bool {
+			if slices.Contains(types, e.EventType) {
+				return true
+			}
 			who := e.ActorEmail
 			if e.Staff() {
 				who = "Paperboat"
@@ -423,7 +428,11 @@ func (s *Service) List(ctx context.Context, account string, scope workspace.Scop
 			return err
 		}
 		out.RetentionDays = int(retention / (24 * time.Hour))
-		events, err := q.read(ws, own, retention, before).PageTx(ctx, tx, limit+1)
+		read := q.read(ws, own, retention, before)
+		if q.Action == "" { // an action filter already says what is asked for
+			read.LeaveOutConnections(audit.TypesSaying(q.Search))
+		}
+		events, err := read.PageTx(ctx, tx, limit+1)
 		if len(events) > limit {
 			events = events[:limit]
 			out.NextCursor = cursor(ws, events[limit-1].Sequence)

@@ -155,7 +155,7 @@ VALUES
    $6, $7, $8,
    $9, $10, $11,
    $12, $13, $13, $13)
-RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan
 `
 
 type CreateTunnelParams struct {
@@ -211,6 +211,7 @@ func (q *Queries) CreateTunnel(ctx context.Context, arg CreateTunnelParams) (Tun
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
 		&i.EntryRegion,
+		&i.PausedByPlan,
 	)
 	return i, err
 }
@@ -469,7 +470,7 @@ func (q *Queries) CreateTunnelRoute(ctx context.Context, arg CreateTunnelRoutePa
 }
 
 const getTunnel = `-- name: GetTunnel :one
-SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region FROM tunnels WHERE id = $1 AND account_id = $2
+SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan FROM tunnels WHERE id = $1 AND account_id = $2
 `
 
 type GetTunnelParams struct {
@@ -500,6 +501,7 @@ func (q *Queries) GetTunnel(ctx context.Context, arg GetTunnelParams) (Tunnel, e
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
 		&i.EntryRegion,
+		&i.PausedByPlan,
 	)
 	return i, err
 }
@@ -579,7 +581,7 @@ func (q *Queries) GetTunnelOperationByIdempotency(ctx context.Context, arg GetTu
 }
 
 const getTunnelsByIDV1 = `-- name: GetTunnelsByIDV1 :many
-SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region FROM tunnels WHERE id = ANY($1::text[])
+SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan FROM tunnels WHERE id = ANY($1::text[])
 `
 
 func (q *Queries) GetTunnelsByIDV1(ctx context.Context, ids []string) ([]Tunnel, error) {
@@ -611,6 +613,7 @@ func (q *Queries) GetTunnelsByIDV1(ctx context.Context, ids []string) ([]Tunnel,
 			&i.AccessGeneration,
 			&i.OwnerTeamID,
 			&i.EntryRegion,
+			&i.PausedByPlan,
 		); err != nil {
 			return nil, err
 		}
@@ -736,17 +739,18 @@ func (q *Queries) SupersedeTunnelConfigGeneration(ctx context.Context, tunnelID 
 
 const updateTunnelDesiredState = `-- name: UpdateTunnelDesiredState :one
 UPDATE tunnels
-SET desired_state = $1, generation = generation + 1,
-    updated_at = $2::timestamptz,
+SET desired_state = $1, paused_by_plan = $2, generation = generation + 1,
+    updated_at = $3::timestamptz,
     deleted_at = CASE WHEN $1::text = 'deleted'
-      THEN $2::timestamptz ELSE NULL::timestamptz END
-WHERE id = $3 AND account_id = $4
-  AND generation = $5 AND desired_state <> 'deleted'
-RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
+      THEN $3::timestamptz ELSE NULL::timestamptz END
+WHERE id = $4 AND account_id = $5
+  AND generation = $6 AND desired_state <> 'deleted'
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan
 `
 
 type UpdateTunnelDesiredStateParams struct {
 	DesiredState       string
+	PausedByPlan       bool
 	Now                time.Time
 	ID                 string
 	AccountID          string
@@ -756,6 +760,7 @@ type UpdateTunnelDesiredStateParams struct {
 func (q *Queries) UpdateTunnelDesiredState(ctx context.Context, arg UpdateTunnelDesiredStateParams) (Tunnel, error) {
 	row := q.db.QueryRow(ctx, updateTunnelDesiredState,
 		arg.DesiredState,
+		arg.PausedByPlan,
 		arg.Now,
 		arg.ID,
 		arg.AccountID,
@@ -782,6 +787,7 @@ func (q *Queries) UpdateTunnelDesiredState(ctx context.Context, arg UpdateTunnel
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
 		&i.EntryRegion,
+		&i.PausedByPlan,
 	)
 	return i, err
 }

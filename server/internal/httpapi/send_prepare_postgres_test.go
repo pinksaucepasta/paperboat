@@ -45,7 +45,7 @@ type sendPrepareFixture struct {
 	suffix    string
 }
 
-func newSendPrepareFixture(t *testing.T) *sendPrepareFixture {
+func newSendPrepareFixture(t *testing.T, with ...func(*Options)) *sendPrepareFixture {
 	t.Helper()
 	dsn := postgresDSN(t)
 	store, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
@@ -80,7 +80,7 @@ func newSendPrepareFixture(t *testing.T) *sendPrepareFixture {
 	userMachineService.ConfigureTeamInbox(inbox)
 	authority := teams.NewService(store)
 	cfg := config.Default()
-	router := authTestOriginHandler{next: NewRouter(Options{
+	opts := Options{
 		Config: cfg,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		ReadinessChecker: readinessFunc(func(context.Context) error {
@@ -93,7 +93,11 @@ func newSendPrepareFixture(t *testing.T) *sendPrepareFixture {
 		Machines:           userMachineService,
 		Teams:              authority,
 		TeamInbox:          inbox,
-	})}
+	}
+	for _, set := range with {
+		set(&opts)
+	}
+	router := authTestOriginHandler{next: NewRouter(opts)}
 	return &sendPrepareFixture{t: t, ctx: ctx, store: store, router: router, inbox: inbox, authority: authority, suffix: fmt.Sprint(time.Now().UnixNano())}
 }
 

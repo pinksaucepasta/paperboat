@@ -8,7 +8,7 @@ Show the saved default machine for pb send, or with --session the destination sa
 terminal session. --to on a single send overrides it. This setting only chooses where your
 sends go; it does not change any Inbox directory.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb send destination [flags]
@@ -27,15 +27,6 @@ pb send destination [flags]
   -h, --help             help for destination
       --json             print JSON
       --session string   terminal session ID for a session-specific destination
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

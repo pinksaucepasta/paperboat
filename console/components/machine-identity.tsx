@@ -62,6 +62,7 @@ function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void
           autoFocus
           aria-label="Name"
           value={edit.name}
+          maxLength={machine.app ? 120 : undefined}
           onChange={(event) => edit.setName(event.target.value)}
           aria-invalid={Boolean(edit.problem)}
           size={Math.max(edit.name.length, 4)}
@@ -77,7 +78,7 @@ function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void
             <ErrorMessage error={edit.save.error} />
           ) : (
             (edit.problem ??
-            (domain && (
+            (domain && !machine.app && (
               <>
                 Reachable as <span className="font-mono">{`${edit.finalName}.${domain}`}</span>
               </>
@@ -99,8 +100,12 @@ export function DangerZone({ machine }: { machine: Machine }) {
     <DangerZonePanel>
       <DangerRow
         title="Remove machine"
-        description="It loses access right away and its open sessions end."
-        action="Remove"
+        description={
+          machine.app
+            ? "It is signed out right away. To use it again, sign in from the app."
+            : "It loses access right away and its open sessions end."
+        }
+        action={machine.app ? "Remove machine" : "Remove"}
         onAction={() => setConfirming(true)}
       />
       {confirming && (

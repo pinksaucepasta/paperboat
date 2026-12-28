@@ -1,11 +1,11 @@
 "use client"
 
+import { PlusIcon, DownloadSimpleIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { Name, Table } from "@/components/data-table"
 import { MachinesList } from "@/components/customers/machines"
 import { ErrorBlock } from "@/components/error-block"
 import { NeedsAttention, Page, Panel } from "@/components/page"
-import { UpdatesPage } from "@/components/updates/updates"
 import { OldestAllowed } from "@/components/releases/oldest"
 import { CurrentRelease, RollOutDialog, SignedFileDialog, targetName } from "@/components/releases/rollout"
 import { CopyButton } from "@/components/copy-button"
@@ -33,9 +33,8 @@ function save(name: string, text: string) {
 }
 
 export default function ReleasesPage() {
-  // A server someone runs themselves gets its releases from us: the page is then Updates.
-  const publishes = useFeature("releases")
-  return publishes ? <Releases /> : <UpdatesPage />
+  // A server someone runs themselves gets its releases from us: its updates are a tab of Settings.
+  return useFeature("releases") ? <Releases /> : null
 }
 
 function Releases() {
@@ -76,9 +75,11 @@ function Releases() {
                 variant="outline"
                 onClick={() => save(`release-request-${group[0].version}-${group[0].action}.json`, requestFile(group))}
               >
+                <DownloadSimpleIcon data-icon="inline-start" />
                 Download request
               </Button>
               <Button size="lg" onClick={() => setDialog("sign")}>
+                <PlusIcon data-icon="inline-start" />
                 Add signed file
               </Button>
             </span>
@@ -125,7 +126,7 @@ function Releases() {
               },
               {
                 header: "Share",
-                className: "w-40 sm:w-56",
+                className: "w-40 sm:w-56 xl:w-[26%]",
                 cell: (r) => (
                   <span className="flex items-center gap-3">
                     <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-surface">
@@ -147,10 +148,14 @@ function Releases() {
               },
               ...systems.map((s) => ({
                 header: formatPlatform(s),
-                className: "hidden w-24 lg:table-cell",
+                className: "hidden w-24 lg:table-cell xl:w-[11%]",
                 cell: (r: ReturnType<typeof byVersion>[number]) => formatCount(r.by[s] ?? 0),
               })),
-              { header: "Machines", className: "hidden w-28 md:table-cell", cell: (r) => formatCount(r.machines) },
+              {
+                header: "Machines",
+                className: "hidden w-28 md:table-cell xl:w-[13%]",
+                cell: (r) => formatCount(r.machines),
+              },
             ]}
           />
         )}

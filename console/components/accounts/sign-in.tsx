@@ -100,7 +100,7 @@ function SignInForm({
           />
           <Failed error={signIn.error} />
           <Button type="submit" size="lg" disabled={signIn.isPending}>
-            Sign in
+            {signIn.isPending ? "Signing in…" : "Sign in"}
           </Button>
         </form>
       )}
@@ -127,7 +127,7 @@ function SignInForm({
 }
 
 const back = (go: (view: View) => void) => (
-  <Button type="button" variant="ghost" size="lg" onClick={() => go("sign_in")}>
+  <Button type="button" variant="outline" size="lg" onClick={() => go("sign_in")}>
     Back to sign-in
   </Button>
 )
@@ -152,7 +152,7 @@ function SignUpForm({ email, setEmail, accept, go }: FormProps & { accept: (resu
       <NewPassword value={password} onChange={setPassword} />
       <Failed error={signUp.error} />
       <Button type="submit" size="lg" disabled={signUp.isPending}>
-        Create account
+        {signUp.isPending ? "Creating account…" : "Create account"}
       </Button>
       {back(go)}
     </form>
@@ -191,7 +191,7 @@ function Forgot({ mail, email, setEmail, go }: FormProps & { mail: boolean }) {
       />
       <Failed error={send.error} />
       <Button type="submit" size="lg" disabled={send.isPending}>
-        Send link
+        {send.isPending ? "Sending…" : "Send link"}
       </Button>
       {back(go)}
     </form>

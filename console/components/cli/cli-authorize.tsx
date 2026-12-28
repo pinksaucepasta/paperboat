@@ -160,7 +160,7 @@ function Pending({
   return (
     <div className="flex flex-col gap-5">
       <Heading
-        title={data.enroll ? "Add this computer to Paperboat?" : "Sign in again?"}
+        title={data.enroll ? "Add this computer?" : "Sign in again?"}
         text={
           <>
             <span className="font-medium text-white">{device}</span>{" "}
@@ -205,20 +205,20 @@ function Pending({
       <div className="flex gap-2">
         <Button
           size="lg"
-          className={`flex-1 ${brandPrimary}`}
-          disabled={busy}
-          onClick={() => onDecide("approve", data.enroll ? workspaceId : undefined)}
-        >
-          {data.enroll ? "Add" : "Sign in"}
-        </Button>
-        <Button
-          size="lg"
-          variant="secondary"
+          variant="outline"
           className={`flex-1 ${brandSecondary}`}
           disabled={busy}
           onClick={() => onDecide("deny")}
         >
           Deny
+        </Button>
+        <Button
+          size="lg"
+          className={`flex-1 ${brandPrimary}`}
+          disabled={busy}
+          onClick={() => onDecide("approve", data.enroll ? workspaceId : undefined)}
+        >
+          {data.enroll ? "Add" : "Sign in"}
         </Button>
       </div>
     </div>

@@ -9,6 +9,7 @@ import { NativeSelect } from "@/components/native-select"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { ErrorMessage } from "@/components/error-reference"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -42,9 +43,7 @@ export function ResourceAccess({ id, team }: { id: string; team: string }) {
             <span className="truncate">{name(account)}</span>
             <span className="truncate text-muted-foreground">{permissions.map(label).join(", ")}</span>
           </div>
-          <Button variant="outline" onClick={() => setRevoking(account)}>
-            Revoke
-          </Button>
+          <DangerButton onClick={() => setRevoking(account)}>Revoke</DangerButton>
         </div>
       ))}
       <div className="flex items-center justify-between gap-4 py-3 text-sm text-muted-foreground">

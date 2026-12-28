@@ -57,7 +57,7 @@ export type MachineRequest = {
   session_ids?: string[]
   lists?: {
     request_id: string
-    phone_id?: string
+    app_id?: string
     manifest_digest?: string
     sealed_manifest?: string
     sealed_key?: string
@@ -153,6 +153,8 @@ export type BrowserTerminalAPI = {
   ): Promise<{ result?: InboxRange; data?: Uint8Array<ArrayBuffer>; error?: string; message?: string }>
   /** This window gained focus: the machine sizes the shell to the typing window that was last active. */
   activity(id: string): Promise<void | { error: string; message: string }>
+  /** Asks the machine for its screen again, which comes as another `attached` event. */
+  resync(id: string): Promise<void | { error: string; message: string }>
   /** Asks the machine for a heartbeat reply, delivered as a `probe` event carrying the returned request id. */
   probe(id: string): Promise<{ request_id: string } | { error: string; message: string }>
   leave(id: string): void
@@ -271,7 +273,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
     // Include the transferred-but-not-yet-admitted input in the bound, rather
     // than letting the browser's worker mailbox become an unbounded queue.
     if (pending.size >= 32 || pendingBytes + bytes > (1 << 20) + 4096)
-      return Promise.reject(new Error("Terminal input is congested. Wait before sending more input."))
+      return Promise.reject(new Error("Too much input was sent at once. Wait a second before typing again."))
     const id = ++sequence
     return new Promise<T>((resolve, reject) => {
       let started = performance.now()
@@ -312,7 +314,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
       lastAnswered = `${request.method} at ${new Date().toISOString()}`
       pendingBytes -= request.bytes
       window.clearTimeout(request.timer)
-      if (data.error) request.reject(new Error("The terminal worker could not complete the request."))
+      if (data.error) request.reject(new Error("The terminal couldn’t finish that request. Reconnect and try again."))
       else request.resolve(data.value)
       return
     }
@@ -375,6 +377,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
     },
     resize: (id, columns, rows) => call("resize", [id, columns, rows]),
     activity: (id) => call("activity", [id]),
+    resync: (id) => call("resync", [id]),
     probe: (id) => call("probe", [id]),
     ack: (id, next) => call("ack", [id, next]),
     // Reads the whole file: 2 GB take longer than the default bound, which would stop the worker under every terminal.

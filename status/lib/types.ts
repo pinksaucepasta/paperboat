@@ -80,7 +80,7 @@ export interface StatusNode {
   role: "edge" | "relay"
   region: string
   region_name: string
-  site: string
+  name: string
   host: string
   tcp_port: number
 }

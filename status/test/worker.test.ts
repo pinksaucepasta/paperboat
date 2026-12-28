@@ -61,12 +61,12 @@ before(async () => {
 })
 after(async () => dispose?.())
 
-const node = (id: string, role: StatusNode["role"], region_name: string, site = ""): StatusNode => ({
+const node = (id: string, role: StatusNode["role"], region_name: string, name = ""): StatusNode => ({
   id,
   role,
   region: id,
   region_name,
-  site,
+  name,
   host: `${id}.node.example.test`,
   tcp_port: 443,
 })

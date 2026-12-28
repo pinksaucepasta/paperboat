@@ -338,7 +338,7 @@ func TestUserFacingErrorSanitizesInfrastructureFailures(t *testing.T) {
 		{
 			name:   "local permission failure",
 			err:    fmt.Errorf("start local daemon: %w", syscall.EACCES),
-			want:   "could not access a local resource",
+			want:   "does not have permission to use a local file or socket",
 			forbid: []string{"unreachable", "network connection"},
 		},
 		{
@@ -355,13 +355,13 @@ func TestUserFacingErrorSanitizesInfrastructureFailures(t *testing.T) {
 		{
 			name:   "terminal loss",
 			err:    errors.Join(tunnel.ErrTransportLost, errors.New("Application error 0x5042 (remote): server draining")),
-			want:   "could not finish the command",
+			want:   "The command did not finish",
 			forbid: []string{"0x5042", "server draining", "transport lost"},
 		},
 		{
 			name: "missing private transport custody",
 			err:  config.ErrSecretNotFound,
-			want: "not paired for private transport",
+			want: "not paired yet",
 		},
 		{
 			name:   "uninstall cleanup keeps safe stage",

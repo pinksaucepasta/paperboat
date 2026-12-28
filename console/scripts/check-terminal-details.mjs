@@ -26,7 +26,9 @@ const terminals = {
       participants: [person("acc_0", "owner")],
     },
   },
-  m3: { term_2: { title: "", current_directory: "/var/log", foreground_process: "journalctl", participants: [] } },
+  "machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272": {
+    term_2: { title: "", current_directory: "/var/log", foreground_process: "journalctl", participants: [] },
+  },
 }
 const secrets = ["vim main.go", "/home/ana/src/api", "/var/log", "journalctl"]
 let failed = 0

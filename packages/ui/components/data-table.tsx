@@ -28,7 +28,7 @@ export type Column<R> =
       cell: (row: R) => React.ReactNode
       /** On the header and every cell (width, hiding on phones, alignment). */
       className?: string
-      /** On the cells only. They are muted, except the first column's, and cut to one line unless they set `whitespace-*`. */
+      /** On the cells only. They are muted, except the first column's, and cut to one line unless they set `whitespace-normal`. */
       cellClassName?: string
     })
 
@@ -81,19 +81,22 @@ export function Name({
 }) {
   const name = "min-w-0 truncate-x trim-cap text-left font-medium"
   const whole = "outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+  const hover = typeof title === "string" ? title : undefined
   return (
     <div className="min-w-0">
       <div className="flex h-5 min-w-0 items-center gap-2">
         {href ? (
-          <Link href={href} className={cn(name, whole)}>
+          <Link href={href} title={hover} className={cn(name, whole)}>
             {title}
           </Link>
         ) : onOpen ? (
-          <button type="button" onClick={onOpen} className={cn(name, whole)}>
+          <button type="button" title={hover} onClick={onOpen} className={cn(name, whole)}>
             {title}
           </button>
         ) : (
-          <span className={name}>{title}</span>
+          <span title={hover} className={name}>
+            {title}
+          </span>
         )}
         {state && (
           <HoverTip
@@ -148,19 +151,24 @@ function ActionsRow({ actions, draw }: { actions: RowAction[]; draw: (menu?: Rea
 function Row<R>({ row, columns, actions, menu, rowProps }: { row: R } & Omit<RowsProps<R>, "items" | "rowKey">) {
   const draw = (button?: React.ReactNode) => (
     <ListRow {...rowProps?.(row)}>
-      {shownOf(columns).map((c, index) => (
-        <ListCell
-          key={c.header}
-          className={cn(
-            !c.cellClassName?.includes("whitespace-") && "truncate",
-            index > 0 && "text-muted-foreground",
-            c.className,
-            c.cellClassName,
-          )}
-        >
-          {c.cell(row)}
-        </ListCell>
-      ))}
+      {shownOf(columns).map((c, index) => {
+        const content = c.cell(row)
+        return (
+          <ListCell
+            key={c.header}
+            // Cut text is whole on hover; a cell of elements titles its own.
+            title={typeof content === "string" ? content : undefined}
+            className={cn(
+              !c.cellClassName?.includes("whitespace-normal") && "truncate",
+              index > 0 && "text-muted-foreground",
+              c.className,
+              c.cellClassName,
+            )}
+          >
+            {content}
+          </ListCell>
+        )
+      })}
       {(actions || menu) && <ListCell className="text-right">{button}</ListCell>}
     </ListRow>
   )

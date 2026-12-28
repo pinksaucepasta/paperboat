@@ -4,13 +4,11 @@ Replace the team's key; its variables stay
 
 ### Synopsis
 
-Replace the team's key; its variables stay
-
 Encrypts the team's variables again with a new key and gives it to every member who has access now. Nothing changes for them.
 
 A team's variables are encrypted with a key that only the members you give it to hold.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env team rotate <team> [flags]
@@ -28,15 +26,6 @@ pb env team rotate <team> [flags]
   -h, --help   help for rotate
       --json   print JSON
       --yes    do not ask for confirmation
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

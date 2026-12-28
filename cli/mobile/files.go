@@ -373,7 +373,7 @@ func (c *Core) forgetTransfer(t *transfer) {
 
 func (c *Core) transferEvent(t *transfer, state string, sent int64, message string) {
 	t.mu.Lock()
-	size, saved, paths := t.size, t.saved, t.paths
+	size, saved := t.size, t.saved
 	var link map[string]any
 	if t.share != nil {
 		link = t.share.link
@@ -389,9 +389,6 @@ func (c *Core) transferEvent(t *transfer, state string, sent int64, message stri
 	}
 	if message != "" {
 		fields["message"] = message
-	}
-	if state == "done" && len(paths) > 0 {
-		fields["paths"] = paths
 	}
 	if t.share != nil {
 		fields["share"] = true
@@ -462,7 +459,7 @@ func (c *Core) takePlace(ctx context.Context, t *transfer) error {
 // takesFiles is why machine takes no files from this person, or nil.
 func takesFiles(machine api.UserMachine) error {
 	if machine.PolicyOff("files") || !machine.Capabilities.FileReceive.Configured {
-		return failure("forbidden", "Your access rules do not allow sending files to "+machine.Alias+". Ask the workspace owner.", nil)
+		return failure("forbidden", "Your access rules do not allow sending files to "+machine.Alias+". Ask the workspace owner or an admin.", nil)
 	}
 	return nil
 }

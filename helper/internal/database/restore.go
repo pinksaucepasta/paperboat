@@ -36,7 +36,7 @@ func LoadMachineKeys() (MachineKeys, error) {
 		return MachineKeys{}, errors.New(machineKeysPath + " is damaged; the backups need it")
 	}
 	if len(m.LockPublic) != hybridkem.PublicKeySize {
-		return MachineKeys{}, errors.New(machineKeysPath + " is from an older version of Paperboat, whose backups this version cannot use. Remove this installation and install it again")
+		return MachineKeys{}, errors.New(machineKeysPath + " is not valid. Remove this installation and install it again")
 	}
 	return m, nil
 }

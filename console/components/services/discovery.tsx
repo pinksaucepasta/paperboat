@@ -60,7 +60,7 @@ export function ListeningApps({
   const named = [...(found?.port_names ?? []), ...(found?.top_level_names ?? [])]
   return (
     <PickList
-      title={`Running on ${machine.alias}`}
+      title="Running"
       loading={machine.online && listening.isPending}
       note={
         !machine.online
@@ -132,13 +132,13 @@ export function OnItsNetwork({
   return (
     <div className="flex flex-col gap-1.5">
       <PickList
-        title={kind === "host" ? `Devices near ${machine.alias}` : `Networks ${machine.alias} is on`}
+        title={kind === "host" ? "Devices" : "Networks"}
         loading={result.isPending}
         note={!some && note}
         action={
           <span className="flex items-center gap-2">
             {data?.finished_at && !scanning && (
-              <span className="text-muted-foreground">
+              <span className="whitespace-nowrap text-muted-foreground">
                 <span className="max-sm:hidden">Scanned </span>
                 <Time iso={data.finished_at} relative />
               </span>

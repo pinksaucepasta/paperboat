@@ -19,7 +19,7 @@ func workspaceBillingError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, billing.ErrTopupRequiresPaid):
 		writeError(w, r, http.StatusConflict, "paid_plan_required", "Choose a paid workspace plan before buying a bandwidth top-up.")
 	case errors.Is(err, billing.ErrTopupAmountMismatch):
-		writeError(w, r, http.StatusConflict, "topup_amount_mismatch", "The captured payment does not match the top-up purchase. Billing support must reconcile it.")
+		writeError(w, r, http.StatusConflict, "topup_amount_mismatch", "That payment didn’t match the order. Contact support and share the reference below.")
 	case errors.Is(err, billing.ErrWorkspaceForbidden):
 		writeError(w, r, http.StatusForbidden, "forbidden", "Your current workspace role does not permit this billing action.")
 	case errors.Is(err, billing.ErrSeatQuantity):
@@ -35,7 +35,7 @@ func workspaceBillingError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, billing.ErrAddonSubscription):
 		writeError(w, r, http.StatusConflict, "subscription_required", "An active team subscription with no pending cancellation or seat reduction is required to change the add-on.")
 	case errors.Is(err, billing.ErrProductChanged):
-		writeError(w, r, http.StatusConflict, "product_changed", "This price changed. Reload the plan and review its price before Checkout.")
+		writeError(w, r, http.StatusConflict, "product_changed", "This price changed. Reload the page to review the new price before paying.")
 	case errors.Is(err, billing.ErrUnknownProduct):
 		writeError(w, r, http.StatusBadRequest, "product_unavailable", "This subscription is not configured for this workspace.")
 	case errors.Is(err, billing.ErrIdempotencyConflict):
@@ -45,13 +45,13 @@ func workspaceBillingError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, billing.ErrCheckoutSessionExpired):
 		writeError(w, r, http.StatusConflict, "checkout_expired", "The checkout session expired without completion. You can start a new checkout.")
 	case errors.Is(err, billing.ErrWorkspaceOperationFailed):
-		writeError(w, r, http.StatusConflict, "billing_operation_failed", "The original billing operation definitively failed. Start a new operation with a new operation ID.")
+		writeError(w, r, http.StatusConflict, "billing_operation_failed", "That payment failed. Start again from Billing.")
 	case errors.Is(err, billing.ErrWorkspaceSubscriptionExists):
 		writeError(w, r, http.StatusConflict, "subscription_exists", "This workspace already has a subscription. Use Manage billing to change it or resolve payment issues.")
 	case errors.Is(err, billing.ErrStripeOperationExpired):
-		writeError(w, r, http.StatusConflict, "billing_reconciliation_required", "The original payment operation exceeded the provider's safe retry window. Billing support must reconcile it before another operation starts.")
+		writeError(w, r, http.StatusConflict, "billing_reconciliation_required", "That payment needs a manual check before you can try again. Contact support.")
 	case errors.Is(err, billing.ErrProviderOutcomeUnknown):
-		writeError(w, r, http.StatusServiceUnavailable, "provider_outcome_unknown", "The payment provider outcome is not confirmed. Keep the same operation ID; do not start another purchase.", err)
+		writeError(w, r, http.StatusServiceUnavailable, "provider_outcome_unknown", "We couldn’t confirm that payment yet. Don’t pay again. Check Billing in a few minutes.", err)
 	case errors.As(err, &provider) && provider.StatusCode == http.StatusPaymentRequired:
 		writeError(w, r, http.StatusPaymentRequired, "payment_required", "Payment failed. Update your payment method in Manage billing, then try again.")
 	default:
@@ -141,7 +141,7 @@ func workspaceBillingMutation(s *billing.WorkspaceService, origins []string, por
 			valid = valid && in.ProductCode != "" && in.ProductVersion > 0 && billingReturnAllowed(in.SuccessURL, origins) && billingReturnAllowed(in.CancelURL, origins)
 		}
 		if !valid {
-			writeError(w, r, 400, "validation_failed", "Provide an operation ID, an available product for checkout, and configured dashboard return URLs.")
+			writeError(w, r, 400, "validation_failed", "Couldn’t start checkout. Reload the Billing page and try again.")
 			return
 		}
 		if portal {

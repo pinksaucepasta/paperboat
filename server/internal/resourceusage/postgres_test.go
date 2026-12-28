@@ -115,9 +115,14 @@ func TestPostgresBandwidthHistory(t *testing.T) {
 	}
 	exec(`UPDATE native_usage_reporting_status SET installation_generation=2 WHERE machine_id=$1`, machine)
 	staleGeneration, e := service.Get(ctx, a, scope, q)
-	if e != nil || staleGeneration.Coverage.Native || !strings.Contains(staleGeneration.Coverage.Note, "Reporting 0 of 1 machines") {
-		t.Fatalf("old installation counted as current reporter: %+v %v", staleGeneration.Coverage, e)
+	if e != nil || !staleGeneration.Coverage.Native { // a machine that sent nothing yet is no gap
+		t.Fatalf("a new machine counts as a gap: %+v %v", staleGeneration.Coverage, e)
 	}
+	exec(`UPDATE native_usage_reporting_status SET installation_generation=1,unrecorded_bytes=5 WHERE machine_id=$1`, machine)
+	if lost, e := service.Get(ctx, a, scope, q); e != nil || lost.Coverage.Native || !strings.Contains(lost.Coverage.Note, "5 bytes were not recorded") {
+		t.Fatalf("lost traffic is no gap: %+v %v", lost.Coverage, e)
+	}
+	exec(`UPDATE native_usage_reporting_status SET unrecorded_bytes=0 WHERE machine_id=$1`, machine)
 	exec(`UPDATE native_usage_reporting_status SET installation_generation=1 WHERE machine_id=$1`, machine)
 	q.Hosting = "self_hosted"
 	got, err = service.Get(ctx, a, scope, q)

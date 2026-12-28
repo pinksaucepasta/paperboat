@@ -17,8 +17,10 @@ import { useShellState } from "@/lib/use-shell-state"
 export function useMachineEdit(machine: Machine, onSaved: () => void) {
   const queryClient = useQueryClient()
   const [name, setNameRaw] = useShellState("machine-edit.tsx:name", machine.alias)
-  const finalName = name.replace(/-+$/, "")
-  const problem = finalName ? nameProblem(finalName) : "A machine needs a name"
+  // An app's name is shown, not addressed: it is kept as typed, with its spaces and capitals.
+  const app = Boolean(machine.app)
+  const finalName = app ? name.trim() : name.replace(/-+$/, "")
+  const problem = !finalName ? "A machine needs a name" : app ? undefined : nameProblem(finalName)
   const [deviceType, setDeviceType] = useShellState("machine-edit.tsx:deviceType", machine.device_type_override ?? "")
   const nameChanged = finalName !== machine.alias
   const typeChanged = deviceType !== (machine.device_type_override ?? "")
@@ -37,7 +39,7 @@ export function useMachineEdit(machine: Machine, onSaved: () => void) {
   })
   return {
     name,
-    setName: (value: string) => setNameRaw(normalizeName(value)),
+    setName: (value: string) => setNameRaw(app ? value : normalizeName(value)),
     finalName,
     deviceType,
     setDeviceType,
@@ -73,6 +75,7 @@ export function EditMachineDialog({ machine, onClose }: { machine: Machine; onCl
             <Input
               id="edit-name"
               value={edit.name}
+              maxLength={machine.app ? 120 : undefined}
               onChange={(event) => edit.setName(event.target.value)}
               aria-invalid={Boolean(edit.problem)}
               autoComplete="off"
@@ -82,7 +85,7 @@ export function EditMachineDialog({ machine, onClose }: { machine: Machine; onCl
               <FieldError>{edit.problem}</FieldError>
             ) : (
               <p className="text-xs text-muted-foreground">
-                {domain && (
+                {domain && !machine.app && (
                   <>
                     Reachable as <span className="font-mono">{`${edit.finalName}.${domain}`}</span>
                   </>

@@ -305,3 +305,21 @@ func TestResumedAttachReadsReplayThenTheBoundary(t *testing.T) {
 		}
 	}
 }
+
+// A screen sent again on one connection is labelled with the size it names, not the one the connection attached at.
+func TestScreenSizeIsTheScreensOwn(t *testing.T) {
+	attach := terminalAttachState{Columns: 45, Rows: 30}
+	for screen, want := range map[string][2]int{
+		"\x1b[8;41;173tready": {173, 41},
+		"\x1b[8;200;500t":     {500, 200},
+		"\x1b[8;201;80t":      {45, 30},
+		"\x1b[8;24;501t":      {45, 30},
+		"\x1b[8;24":           {45, 30},
+		"ready":               {45, 30},
+		"":                    {45, 30},
+	} {
+		if columns, rows := screenSize([]byte(screen), attach); columns != want[0] || rows != want[1] {
+			t.Errorf("screenSize(%q) = %d x %d, want %d x %d", screen, columns, rows, want[0], want[1])
+		}
+	}
+}

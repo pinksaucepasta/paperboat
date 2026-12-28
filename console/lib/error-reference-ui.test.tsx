@@ -9,7 +9,7 @@ import { checked } from "@/lib/api"
 
 const reference = "support_0b7c3a52-9d1e-4c8a-8f2b-3e5d7a9c1b64"
 
-test("every error state shows its reference with a copy button: a form error, a failed load, a refusal", () => {
+test("a failure shows its reference with a copy button in a form and a failed load; a refusal shows none", () => {
   const server = new ApiError(503, "unavailable", "Paperboat is temporarily unavailable.", undefined, undefined, {
     reference,
   })
@@ -31,7 +31,7 @@ test("every error state shows its reference with a copy button: a form error, a 
     />,
   )
   expect(refusal).toContain("Use SSO.")
-  expect(refusal).toContain(reference)
+  expect(refusal).not.toContain("Reference:")
 
   // No server answered (offline, timeout): the browser made the error, nothing would find a reference, so none is shown.
   for (const [code, message] of [
@@ -50,24 +50,15 @@ test("every error state shows its reference with a copy button: a form error, a 
   }
 })
 
-test("what the person mistyped shows no reference; every other refusal of the same request does", () => {
+test("a refusal the person can solve shows no reference; what only support can lift and a fault do", () => {
   const shown = (status: number, code: string) =>
     renderToStaticMarkup(
       <ErrorMessage error={new ApiError(status, code, "Said.", undefined, undefined, { reference })} />,
     )
-  for (const code of [
-    "wrong_credentials",
-    "wrong_code",
-    "invalid_credentials",
-    "invalid_code",
-    "mfa_invalid",
-    "password_common",
-    "password_rules",
-  ])
-    expect(shown(401, code)).toBe("Said.")
+  for (const code of ["wrong_credentials", "sign_in_expired", "not_found", "machine_limit_reached"])
+    expect(shown(409, code)).toBe("Said.")
   for (const [status, code] of [
-    [429, "sign_in_locked"],
-    [401, "sign_in_expired"],
+    [403, "account_banned"],
     [500, "internal_error"],
   ] as const)
     expect(shown(status, code)).toContain(reference)
@@ -85,10 +76,7 @@ test("an error only the browser made shows no reference: nothing on the server o
     expect(html).toContain(error.message)
     expect(html).not.toContain("Reference:")
   }
-  // The same refusal with the server's own reference still shows it, and an unexpected failure still gets one.
-  expect(
-    renderToStaticMarkup(<ErrorMessage error={new ApiError(409, "x", "No.", undefined, undefined, { reference })} />),
-  ).toContain(reference)
+  // An unexpected failure still gets one.
   expect(renderToStaticMarkup(<ErrorMessage error={new Error("render")} />)).toContain("Reference:")
 })
 
@@ -107,9 +95,9 @@ test("no text promises a reference the page does not show", () => {
   expect(root).not.toContain("Reference:")
   expect(renderToStaticMarkup(<GlobalError error={new Error("render")} />)).toContain("Reference:")
   const bug = renderToStaticMarkup(<RouteError error={new Error("render")} retry={() => {}} />)
-  expect(bug).toContain("send us the reference below")
+  expect(bug).toContain("share the reference below with support")
   expect(bug).toContain("Reference:")
-  // An answer that cannot be read, with no Support-Reference header, is a 502 the console does not report: no reference to point at.
+  // An answer that cannot be read is a fault: it is reported, and its reference is there to give to support.
   const unreadable = (() => {
     try {
       return checked("GET", "me", { id: 1 })
@@ -118,6 +106,5 @@ test("no text promises a reference the page does not show", () => {
     }
   })() as ApiError
   expect(unreadable.code).toBe("invalid_response")
-  expect(unreadable.message).not.toMatch(/reference/i)
-  expect(renderToStaticMarkup(<ErrorMessage error={unreadable} />)).not.toContain("Reference:")
+  expect(renderToStaticMarkup(<ErrorMessage error={unreadable} />)).toContain("Reference:")
 })

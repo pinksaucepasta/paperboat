@@ -3,6 +3,7 @@ package tunnelv1
 import (
 	"crypto/sha256"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
@@ -95,6 +96,14 @@ VALUES('grant_'||$1::text,sha256(convert_to($1::text,'UTF8')),$2,$3,'tunnel',$1,
 	set(AccessPrivate, "only-me")
 	want("the same mode with a list", 0, 1)
 	list("owner 5")
+	team := "ta-" + strings.ToLower(strings.ReplaceAll(f.suffix, "_", "-")) // team access needs a team
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, account)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'tunnel',$2,$3)`, team, id, account)
+	t.Cleanup(func() {
+		for _, table := range []string{"team_resource_bindings", "teams"} {
+			_, _ = f.database.SQL().Exec(`DELETE FROM paperboat.`+table+` WHERE team_id=$1`, team)
+		}
+	})
 	set(AccessTeam, "team")
 	want("a change", 0, 2)
 	list("owner 5")

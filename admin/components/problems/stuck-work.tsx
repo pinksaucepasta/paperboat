@@ -10,6 +10,7 @@ import { Button } from "@/components/button"
 import { operatorAction, useApiQuery, useCan, type Data } from "@/lib/api"
 import { idempotencyKey } from "@/lib/request"
 import { count } from "@/lib/format"
+import { ArrowSquareOutIcon } from "@phosphor-icons/react"
 
 const row = "flex min-h-14 items-center gap-3 border-b border-divider py-2 text-sm"
 
@@ -75,6 +76,7 @@ export function StuckWork({ empty }: { empty?: string }) {
           <li key={o.id} className={row}>
             <Text title="A payment needs a decision" tried={<Time iso={o.created_at} relative />} />
             <Button variant="outline" nativeButton={false} render={<Link href={workspaceHref(o.workspace_id)} />}>
+              <ArrowSquareOutIcon data-icon="inline-start" />
               Open customer
             </Button>
           </li>

@@ -1,0 +1,33 @@
+.nh
+.TH "PBH-VERSION" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pbh-version - Print the pbh version
+
+
+.SH SYNOPSIS
+\fBpbh version [flags]\fP
+
+
+.SH DESCRIPTION
+Print the pbh version and, in a release build, the source commit it was built from. The release
+installer and pbh update report this same line, so an operator can tell which build is running
+here before updating it.
+
+.PP
+Global options (--debug, --no-telemetry) apply to this command too; see pbh(1).
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP
+	help for version
+
+
+.SH EXAMPLE
+.EX
+  pbh version
+.EE
+
+
+.SH SEE ALSO
+\fBpbh(1)\fP

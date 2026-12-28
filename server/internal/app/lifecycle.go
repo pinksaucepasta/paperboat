@@ -36,6 +36,9 @@ import (
 	"time"
 )
 
+// ErrRestart ends Run when the server should start again in place: it reads its keys only when it starts.
+var ErrRestart = errors.New("the server starts again")
+
 func normalizeHelperIssuer(raw string) string {
 	return config.NormalizeIssuer(raw)
 }
@@ -213,6 +216,9 @@ func (a *App) Run(ctx context.Context) error {
 	case <-ctx.Done():
 		runErr = ctx.Err()
 	case <-stopped:
+	case <-a.restart:
+		runErr, failureCode = ErrRestart, "restart"
+		a.logger.Info("the server's keys changed: it starts again with the new ones")
 	case err := <-serverErrors:
 		failureCode = "http_server_failed"
 		if err != nil {
@@ -231,7 +237,7 @@ func (a *App) Run(ctx context.Context) error {
 
 	a.beginShutdown()
 
-	if runErr != nil && supportreport.ProjectFault(ctx, "paperboat-server", "service_lifecycle", "service_error", "service_failed", runErr).Cause != "context_canceled" && failureCode != "worker_failed" && a.supportReports != nil {
+	if runErr != nil && runErr != ErrRestart && supportreport.ProjectFault(ctx, "paperboat-server", "service_lifecycle", "service_error", "service_failed", runErr).Cause != "context_canceled" && failureCode != "worker_failed" && a.supportReports != nil {
 		captureLifecycleFailure(a.supportReports, "service_error", failureCode, runErr)
 	}
 

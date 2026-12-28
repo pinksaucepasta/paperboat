@@ -12,7 +12,6 @@ import {
   TrashIcon,
 } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
-import Link from "next/link"
 import { useDeferredValue, useState } from "react"
 import { toast } from "sonner"
 import { meQuery, useApiQuery, useMachine, useWorkspace, type Machine, type Workspace } from "@/lib/api"
@@ -27,6 +26,7 @@ import {
   exitId,
   readableName,
   servicesQuery,
+  shouldDropFreshService,
   unpublishService,
   type Service,
 } from "@/lib/services"
@@ -90,8 +90,11 @@ export function ServicesView({ machine }: { machine?: Machine }) {
       : []
   const count = items && items.length + shownExits.length
   const lastRows = useLastCount(`services:${ws}:${machine?.id ?? ""}`, q || type ? undefined : count)
-  const selected =
-    list.data?.items.find((service) => service.id === openId) ?? (fresh?.id === openId ? fresh : undefined)
+  const found = list.data?.items.find((service) => service.id === openId)
+  const settled = q === search.trim() && list.isSuccess && !list.isPlaceholderData && !list.isFetching
+  if (fresh && shouldDropFreshService({ freshId: fresh.id, openId, foundInList: Boolean(found), settled }))
+    setFresh(null)
+  const selected = found ?? (fresh?.id === openId ? fresh : undefined)
   const selectedExit = offered.find((each) => exitId(each.id) === openId)
   const team = workspace?.kind === "team"
   const none = paged.isSuccess && !paged.isPlaceholderData ? paged.data.total === 0 && !offered.length : undefined
@@ -152,6 +155,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               machine you browse the internet through.
             </InfoTip>
           ),
+          className: "sm:w-[34%] xl:w-[24%]",
           bar: "w-24",
           second: "w-28",
           cell: (row) => (
@@ -170,11 +174,13 @@ export function ServicesView({ machine }: { machine?: Machine }) {
                 )}
               </span>
               {row.exit ? (
-                <span className="max-w-full truncate text-xs text-muted-foreground lg:hidden">{typeLabels.exit}</span>
+                <span className="max-w-full truncate text-xs text-muted-foreground xl:hidden">{typeLabels.exit}</span>
               ) : (
                 <span className="max-w-full truncate text-xs text-muted-foreground">
-                  <span className="lg:hidden">{typeLabels[row.service.kind]} · </span>
-                  {row.service.shadowed ? `A machine named ${row.service.name} uses this name` : what(row.service)}
+                  <TypeMark type={row.service.kind} />
+                  {row.service.shadowed
+                    ? `A machine named ${row.service.name} uses this name`
+                    : what(row.service, !machine)}
                 </span>
               )}
             </div>
@@ -182,7 +188,8 @@ export function ServicesView({ machine }: { machine?: Machine }) {
         },
         {
           header: "Type",
-          className: "hidden w-30 lg:table-cell",
+          // Beside the name from xl; narrower, its icon starts the line under the name, so that Ports has room.
+          className: "hidden w-32 xl:table-cell",
           bar: "w-16",
           cell: (row) => <TypeName type={row.exit ? "exit" : row.service.kind} />,
         },
@@ -190,10 +197,10 @@ export function ServicesView({ machine }: { machine?: Machine }) {
           header: "Address",
           info: (
             <InfoTip label="About addresses">
-              The name works everywhere, the IP on computers running pb. The IP for a phone is in the service’s details.
+              The name works everywhere, the IP on computers running pb. The app IP is in the service’s details.
             </InfoTip>
           ),
-          className: "w-[52%] sm:w-[34%] xl:w-[29%]",
+          className: "w-[52%] sm:w-[32%] xl:w-[31%]",
           cellClassName: "text-foreground",
           // The address over the name; in the whole workspace's list most services have only the name.
           ...(machine ? { bar: "w-28", second: "w-40" } : { bar: "w-44" }),
@@ -208,7 +215,8 @@ export function ServicesView({ machine }: { machine?: Machine }) {
         },
         {
           header: "Ports",
-          className: "hidden w-[16%] md:table-cell xl:w-[14%]",
+          // No width: what the others leave is its own.
+          className: "hidden md:table-cell",
           cellClassName: "text-foreground",
           bar: "w-20",
           cell: ({ service }) =>
@@ -220,21 +228,6 @@ export function ServicesView({ machine }: { machine?: Machine }) {
                 {service.kind === "subnet" ? "Any" : portsText(service.ports, service.ports_checking)}
               </span>
             )),
-        },
-        !machine && {
-          header: "Machine",
-          className: "hidden w-[12%] xl:table-cell",
-          bar: "w-16",
-          cell: ({ service, exit }) => {
-            const id = exit ? exit.id : service.machine_id
-            return id ? (
-              <Link href={`/machines/${id}/services`} className="relative z-10 hover:text-foreground hover:underline">
-                {exit ? exit.alias : service.machine_alias}
-              </Link>
-            ) : (
-              "Every machine"
-            )
-          },
         },
         team && {
           header: "Published by",
@@ -338,11 +331,20 @@ function TypeName({ type }: { type: ServiceType }) {
   )
 }
 
-/** What the service is, under its name. A LAN address is there to recognise the host, never to connect to. */
-function what(service: Service): string {
-  if (service.kind !== "port") return service.target ?? ""
-  if (service.scope === "all_machines") return `Port ${service.port} on every machine`
-  return `Port ${service.port}`
+/** The type's icon at the start of a line, where the Type column has no room. */
+function TypeMark({ type }: { type: ServiceType }) {
+  const { label, icon: TypeIcon } = serviceTypes[type]
+  return <TypeIcon role="img" aria-label={label} className="mr-1 inline size-3.5 align-[-0.15em] xl:hidden" />
+}
+
+/**
+ * What the service is and which machine it goes through, under its name (on a machine's own page that goes unsaid). A LAN
+ * address is there to recognise the host, never to connect to.
+ */
+function what(service: Service, through: boolean): string {
+  if (service.kind === "port" && service.scope === "all_machines") return `Port ${service.port} on every machine`
+  const it = service.kind === "port" ? `Port ${service.port}` : (service.target ?? "")
+  return through && service.machine_alias ? `${it} via ${service.machine_alias}` : it
 }
 
 function ServiceAddress({ service: listed, machine }: { service: Service; machine?: Machine }) {
@@ -392,14 +394,14 @@ function ServiceMenu({
       ? []
       : [entry("Copy name", CopyIcon, () => void copyWithToast(service.fqdn, "Name"))]),
     ...(url ? [entry("Open in browser", ArrowSquareOutIcon, () => window.open(url, "_blank", "noopener"))] : []),
-    ...(service.kind === "host" ? [entry("Open on port…", ArrowSquareOutIcon, () => setDialog("open-port"))] : []),
+    ...(service.kind === "host" ? [entry("Open on port", ArrowSquareOutIcon, () => setDialog("open-port"))] : []),
     ...(service.mac ? [{ ...entry("Wake", PowerIcon, () => wake.mutate()), disabled: sharing?.online === false }] : []),
     ...(service.can_manage
       ? ([
           ...(service.kind === "subnet" ? [] : [{ kind: "separator" as const }]),
-          entry("Rename…", PencilSimpleIcon, () => setDialog("rename")),
-          ...(service.kind === "port" ? [entry("Change port…", PlugsIcon, () => setDialog("port"))] : []),
-          { ...entry("Unpublish…", TrashIcon, () => setDialog("remove")), destructive: true },
+          entry("Rename", PencilSimpleIcon, () => setDialog("rename")),
+          ...(service.kind === "port" ? [entry("Change port", PlugsIcon, () => setDialog("port"))] : []),
+          { ...entry("Unpublish", TrashIcon, () => setDialog("remove")), destructive: true },
         ] satisfies Entry[])
       : []),
   ]
@@ -470,7 +472,7 @@ function ExitMenu({
     ...(machine.can_manage
       ? ([
           { kind: "separator" as const },
-          { ...entry("Stop offering…", TrashIcon, () => setStopping(true)), destructive: true },
+          { ...entry("Stop offering", TrashIcon, () => setStopping(true)), destructive: true },
         ] satisfies Entry[])
       : []),
   ]

@@ -737,7 +737,7 @@ func TestSessionDeleteOpenSessionRequiresClose(t *testing.T) {
 	writeTestProfile(t, dir, configPath, srv.URL)
 
 	var output bytes.Buffer
-	if code := run(context.Background(), []string{"--config", configPath, "session", "delete", "demo", "work", "--json"}, &output, &output); code != 1 || deleted || !strings.Contains(output.String(), "close the terminal session before deleting") {
+	if code := run(context.Background(), []string{"--config", configPath, "session", "delete", "demo", "work", "--json"}, &output, &output); code != 1 || deleted || !strings.Contains(output.String(), "Close the terminal session first with") {
 		t.Fatalf("code=%d deleted=%t output=%q", code, deleted, output.String())
 	}
 }

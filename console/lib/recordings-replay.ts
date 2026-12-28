@@ -120,14 +120,18 @@ async function loadArchive<A extends Answer>(
     try {
       const response = await fetch(segment.url, { headers: segment.headers, cache: "no-store", redirect: "error" })
       if (!response.ok)
-        throw new ApiError(response.status, "bucket_unavailable", `The team bucket answered ${response.status}.`)
+        throw new ApiError(
+          response.status,
+          "bucket_unavailable",
+          "Couldn’t read this recording from the team bucket. Check the bucket’s permissions and CORS settings, then try again.",
+        )
       file = await readBounded(response, maxSegmentFile)
     } catch (error) {
       if (error instanceof ApiError) throw error
       throw new ApiError(
         0,
         "bucket_unreachable",
-        "The browser couldn't read the team bucket. Its CORS settings must allow this console's address.",
+        "The browser couldn’t read the team bucket. Its CORS settings must allow this console’s address.",
       )
     }
     const text = await recordingVault<{ text: string }>({
@@ -223,7 +227,8 @@ export function useRecordingReplay<A extends Answer>(
         if (event.type === "state" && event.state === "connected")
           void runtime.recordingRead(connection, answer.recording_id).then((read) => {
             if (!read.result) return fail(new ApiError(0, read.error ?? "recording_unavailable", read.message ?? ""))
-            if (read.result.segments === 0) return fail(new Error("This recording is empty."))
+            if (read.result.segments === 0)
+              return fail(new Error("This recording has no output yet. If it just started, try again in a moment."))
             total = read.result.bytes
             update({ phase: "loading", received, total })
           }, fail)
@@ -269,7 +274,7 @@ export function useRecordingReplay<A extends Answer>(
         onEvent,
       )
       if (!result.id)
-        throw new ApiError(0, result.error ?? "connection_failed", result.message ?? "The machine couldn't be reached.")
+        throw new ApiError(0, result.error ?? "connection_failed", result.message ?? "The machine couldn’t be reached.")
       connection = result.id
       leave = () => runtime.leave(result.id!)
       if (stopped) leave()

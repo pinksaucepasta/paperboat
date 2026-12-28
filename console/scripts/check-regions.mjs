@@ -27,7 +27,7 @@ const state = {
   join: undefined,
   pool: "mixed", // the relay pool
   own: false, // the workspace's tunnels are served from home-lab
-  posts: { create: [], rename: [], join: [], change: [], check: [], remove: [], deleteRegion: [] },
+  posts: { create: [], code: [], rename: [], join: [], change: [], check: [], remove: [], deleteRegion: [] },
   inUse: false, // a workspace's regions name the region: DELETE answers 409 region_in_use
   unstubbed: new Set(),
 }
@@ -38,12 +38,12 @@ const rules = (tunnels, relay, closed = []) =>
     ...(tunnels
       ? [
           ["tcp", "443", "https"],
-          ["udp", "443", "http3", true],
-          ["tcp", "80", "http", true],
+          ["udp", "443", "http3"],
+          ["tcp", "80", "http"],
           ["tcp", "7272", "carrier"],
           ["udp", "7273", "carrier"],
-          ["tcp", "10000-59999", "tcp_tunnels", true],
-          ["udp", "10000-59999", "udp_tunnels", true],
+          ["tcp", "10000-59999", "tcp_tunnels"],
+          ["udp", "10000-59999", "udp_tunnels"],
         ]
       : []),
     ...(relay
@@ -54,11 +54,10 @@ const rules = (tunnels, relay, closed = []) =>
         ]
       : []),
     ...(relay && !tunnels ? [["tcp", "443", "relay_web", true]] : []),
-  ].map(([protocol, ports, use, optional = false]) => ({
+  ].map(([protocol, ports, use]) => ({
     protocol,
     ports,
     use,
-    optional,
     state: closed.includes(`${protocol} ${ports}`) ? "closed" : "open",
   }))
 const role = (on = true, over = {}) => ({ on, ready: on, ...over })
@@ -201,6 +200,18 @@ const api = createServer(async (request, response) => {
       rules(true, true).map(({ state: _, ...rule }) => rule),
     )
   if (get && path === "selfhost/servers") return ok(response, state.servers)
+  // A code for a node Bob has in his region "eu": no answer names it.
+  if (method === "POST" && path === "selfhost/share-codes/inspect")
+    return (await read(request)).code === "GOOD-CODE"
+      ? ok(response, {})
+      : fail(response, 409, "share_code_invalid", "This code does not work.")
+  if (method === "POST" && path === "selfhost/shared-servers") {
+    const body = await read(request)
+    state.posts.code.push(body)
+    if (state.posts.code.length === 1) return fail(response, 409, "share_code_invalid", "Somebody was faster.")
+    state.servers.push(server(`${body.region}-${body.node_id}`, body.name, { region: body.region }))
+    return ok(response, state.servers.at(-1), 201)
+  }
   if (method === "POST" && path === "selfhost/joins") {
     const body = await read(request)
     state.posts.join.push(body)
@@ -326,8 +337,9 @@ try {
   await page.goto(`${origin}/network/regions`, { timeout: 120_000 })
   await shown("Run your own nodes in a region you name").waitFor(slow)
   check(
-    "empty: a new machine or a code",
-    await shown("Add a node: a new machine, or the code of one that exists.").isVisible(),
+    "empty: adding a region is the only way in",
+    (await page.getByRole("button", { name: "Add region" }).isVisible()) &&
+      (await page.getByRole("button", { name: "Add node" }).count()) === 0,
   )
   await screen("1-no-regions")
   state.ownServer = true
@@ -345,7 +357,7 @@ try {
   )
 
   // 2. New region: the ID is suggested from the name and shown where it will stand.
-  await page.getByRole("button", { name: "New region" }).first().click()
+  await page.getByRole("button", { name: "Add region" }).first().click()
   let dialog = page.getByRole("dialog")
   await dialog.getByLabel("Name").fill("Home lab")
   check(
@@ -373,12 +385,12 @@ try {
     JSON.stringify(state.posts.create),
   )
   check(
-    "region row: name, ID, 0 nodes, Empty",
+    "region row: name, ID, 0 nodes, No nodes",
     /Home lab home-lab 0 nodes/.test(await text(listRow)) &&
-      (await listRow.locator("[data-region-status]").getAttribute("data-region-status")) === "Empty",
+      (await listRow.locator("[data-region-status]").getAttribute("data-region-status")) === "No nodes",
     await text(listRow),
   )
-  await page.getByRole("button", { name: "New region" }).first().click()
+  await page.getByRole("button", { name: "Add region" }).first().click()
   await dialog.getByLabel("Name").fill("home LAB")
   await dialog.getByRole("button", { name: "Create region" }).click()
   await dialog.getByText("A region called “Home lab” already exists.").waitFor(slow)
@@ -404,21 +416,14 @@ try {
   await card.getByRole("button", { name: "Add node" }).click()
   await dialog.getByRole("heading", { name: "Add node to Home lab" }).waitFor()
   await dialog.locator("[data-port]").first().waitFor(slow)
-  const ports = await dialog
-    .locator("[data-port]")
-    .evaluateAll((rows) => rows.map((row) => `${row.dataset.port} ${row.lastElementChild.textContent.trim()}`))
+  const ports = await dialog.locator("[data-port]").evaluateAll((rows) => rows.map((row) => row.dataset.port))
   check(
-    "add server: every port with needed or optional",
+    "add server: every port",
     ports.join() ===
-      "TCP 7277 Yes,TCP 443 Yes,UDP 443 Optional,TCP 80 Optional,TCP 7272 Yes,UDP 7273 Yes,TCP 10000-59999 Optional,UDP 10000-59999 Optional,TCP 7274 Yes,UDP 7274 Yes,UDP 7275 Yes",
+      "TCP 7277,TCP 443,UDP 443,TCP 80,TCP 7272,UDP 7273,TCP 10000-59999,UDP 10000-59999,TCP 7274,UDP 7274,UDP 7275",
     ports.join(),
   )
-  const ufw = await text(dialog.locator("code").first())
-  check(
-    "add server: one ufw line for all of them",
-    ufw.startsWith("sudo ufw allow") && /proto tcp to any port 7277,.*proto udp to any port 443,/.test(ufw),
-    ufw,
-  )
+  check("add server: no command before there is a node", (await dialog.locator("code").count()) === 0)
   check(
     "add server: a name and a node ID are suggested behind the region",
     (await dialog.getByLabel("Node ID").inputValue()) === "1" &&
@@ -573,14 +578,18 @@ try {
     JSON.stringify(state.posts.change),
   )
 
-  // 10. Name and ID, any time.
+  // 10. Name can change; ID is fixed.
+  check(
+    "name and ID: ID is shown as plain text, not editable",
+    (await dialog.getByLabel("ID", { exact: true }).count()) === 0 && (await text(dialog)).includes("fra-1"),
+    await text(dialog),
+  )
   await dialog.getByLabel("Name").fill("Frankfurt main")
-  await dialog.getByLabel("ID", { exact: true }).fill("fra-main")
   await dialog.getByRole("button", { name: "Save", exact: true }).click()
   await dialog.getByRole("heading", { name: "Frankfurt main" }).waitFor(slow)
   check(
-    "name and ID: both are sent",
-    JSON.stringify(state.posts.change.at(-1)) === JSON.stringify({ name: "Frankfurt main", id: "fra-main" }),
+    "name and ID: only the name is sent",
+    JSON.stringify(state.posts.change.at(-1)) === JSON.stringify({ name: "Frankfurt main" }),
     JSON.stringify(state.posts.change.at(-1)),
   )
 
@@ -595,7 +604,7 @@ try {
   await removed.getByText("pbh uninstall --remove-data", { exact: true }).waitFor(slow)
   check(
     "remove server: sent, and the uninstall command stays on screen",
-    state.posts.remove.join() === "fra-main",
+    state.posts.remove.join() === "fra-1",
     state.posts.remove.join(),
   )
   await screen("13-removed")
@@ -632,7 +641,60 @@ try {
     state.posts.deleteRegion.join(),
   )
 
-  // 12. Paperboat's own regions are not listed at all (the stub still serves them: Falkenstein, Helsinki).
+  // 12. A code for somebody else's node is entered in Add node, never in Add region.
+  await page.getByRole("button", { name: "Add region" }).first().click()
+  check(
+    "code: Add region does not ask for one",
+    (await dialog.getByRole("button", { name: "Enter the code" }).count()) === 0,
+  )
+  await dialog.getByLabel("Name", { exact: true }).fill("Cabin")
+  await dialog.getByRole("button", { name: "Create region" }).click()
+  await dialog.waitFor({ state: "detached", ...slow })
+  await page.locator('tr[data-region="cabin"]:visible').getByRole("link").click()
+  await page.waitForURL("**/network/regions/cabin", slow)
+  const enter = async () => {
+    await card.getByRole("button", { name: "Add node" }).click()
+    await dialog.getByRole("button", { name: "Enter the code" }).click()
+    await dialog.getByRole("heading", { name: "Add node to Cabin" }).waitFor()
+  }
+  await screen("14-add-node")
+  await enter()
+  check("code: a region that is there is not asked for", (await dialog.getByLabel("ID", { exact: true }).count()) === 0)
+  check(
+    "code: the node's name and ID are suggested from the region of the page",
+    (await dialog.getByLabel("Name", { exact: true }).inputValue()) === "Cabin 1" &&
+      (await dialog.getByLabel("Node ID").inputValue()) === "1",
+  )
+  const go = dialog.getByRole("button", { name: "Add node" })
+  check("code: a code is needed", await go.isDisabled())
+  await dialog.getByLabel("Code").fill("BAD")
+  await go.click()
+  await dialog.getByText("This code does not work.").waitFor(slow)
+  await dialog.getByLabel("Code").fill("GOOD-CODE")
+  await screen("16-code")
+  await go.click()
+  await dialog.getByText("Somebody was faster.").waitFor(slow)
+  await go.click()
+  await dialog.waitFor({ state: "detached", ...slow })
+  check(
+    "code: the node goes into the region of the page",
+    JSON.stringify(state.posts.code.at(-1)) === '{"code":"GOOD-CODE","region":"cabin","node_id":"1","name":"Cabin 1"}',
+    JSON.stringify(state.posts.code),
+  )
+  await card.getByText("Cabin 1").first().waitFor(slow)
+  await enter()
+  await dialog.getByLabel("Code").fill("GOOD-CODE")
+  await screen("17-code-second")
+  await go.click()
+  await dialog.waitFor({ state: "detached", ...slow })
+  await card.locator("tbody tr:visible").nth(1).waitFor(slow)
+  check(
+    "code: the second node is suggested the next ID",
+    state.servers.map((v) => v.id).join() === "cabin-1,cabin-2",
+    state.servers.map((v) => v.id).join(),
+  )
+
+  // 13. Paperboat's own regions are not listed at all (the stub still serves them: Falkenstein, Helsinki).
   const pageText = await text(page.locator("body"))
   check(
     "managed regions: none of Paperboat's regions on the page",

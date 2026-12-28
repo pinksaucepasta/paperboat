@@ -451,10 +451,24 @@ func runServe(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	logBridge.Attach(server.LogSink())
-	if err := server.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+	err = server.Run(ctx)
+	if errors.Is(err, app.ErrRestart) {
+		return startAgain()
+	}
+	if err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}
 	return nil
+}
+
+// startAgain replaces this process with a new one of the same program, arguments and environment, so whatever watches it
+// (a container, pbh, systemd) sees one server that goes on running.
+func startAgain() error {
+	self, err := os.Executable()
+	if err == nil {
+		err = syscall.Exec(self, os.Args, os.Environ())
+	}
+	return fmt.Errorf("the server's keys changed and it could not start again by itself; start it: %w", err)
 }
 
 func printUsage(w io.Writer) {

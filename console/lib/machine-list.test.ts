@@ -36,18 +36,18 @@ describe("machine list tabs", () => {
     expect(new Set(keys).size).toBe(3)
   })
 
-  test("the Phone choice asks the server for its phones, as any other system", async () => {
+  test("the App choice asks the server for app machines, as any other system", async () => {
     let asked: URL | undefined
     globalThis.fetch = (async (input: string) => {
       asked = new URL(input, "http://console.test")
       return Response.json({ data: sampleFor("GET /v1/machines", { items: [], total: 0 }) })
     }) as unknown as typeof fetch
-    await machineListQuery("personal", "", parseQuery("os:android").filters, 1, "direct").queryFn!({
+    await machineListQuery("personal", "", parseQuery("os:app").filters, 1, "direct").queryFn!({
       signal: new AbortController().signal,
       client: new QueryClient(),
       queryKey: [],
     } as never)
-    expect(filterKeys.os.options.android).toBe("Phone")
-    expect(asked?.searchParams.get("platform")).toBe("android")
+    expect(filterKeys.os.options.app).toBe("App")
+    expect(asked?.searchParams.get("platform")).toBe("app")
   })
 })

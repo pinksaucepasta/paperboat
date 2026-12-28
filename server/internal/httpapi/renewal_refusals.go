@@ -79,6 +79,11 @@ func newRenewalRefusals(now func() time.Time, alert func(context.Context, string
 
 type quietRefusalKey struct{}
 
+// quietly marks a request whose refusal is a plain answer ("none"): no log line and no support record.
+func quietly(r *http.Request) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), quietRefusalKey{}, true))
+}
+
 // quietRefusal reports whether this request's refusal log lines are sampled out (the refusal is still counted).
 func quietRefusal(r *http.Request) bool {
 	quiet, _ := r.Context().Value(quietRefusalKey{}).(bool)

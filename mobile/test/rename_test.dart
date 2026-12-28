@@ -9,6 +9,8 @@ void main() {
   Future<void> openRename(WidgetTester tester, String alias) async {
     await tester.tap(find.byTooltip('Actions for $alias'));
     await settle(tester);
+    await tester.tap(find.text('Details'));
+    await settle(tester);
     await tester.tap(find.text('Rename'));
     await settle(tester);
   }
@@ -34,6 +36,8 @@ void main() {
     await settle(tester);
     expect(core.calls, contains('machine.rename m1 adas-big-nas-'));
     expect(find.byType(AlertDialog), findsNothing);
+    await tester.tapAt(const Offset(5, 5)); // the details behind it
+    await settle(tester);
     expect(machineNamed('adas-big-nas'), findsOneWidget);
   });
 
@@ -57,28 +61,5 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, 'Save'));
     await settle(tester);
     expect(core.calls.where((c) => c.startsWith('machine.rename')), isEmpty);
-  });
-
-  testWidgets('Details renames too, and shows the new name', (tester) async {
-    var alias = 'nas';
-    await pumpApp(tester, named(() => alias));
-    await tester.tap(find.byTooltip('Actions for nas'));
-    await settle(tester);
-    await tester.tap(find.text('Details'));
-    await settle(tester);
-    await reach(tester, find.text('Rename'));
-    await tester.tap(find.text('Rename'));
-    await settle(tester);
-    alias = 'attic';
-    await tester.enterText(find.byType(TextField).last, 'attic');
-    await tester.tap(find.widgetWithText(TextButton, 'Save'));
-    await settle(tester);
-    expect(
-      find.descendant(
-        of: find.byType(BottomSheet),
-        matching: find.text('attic'),
-      ),
-      findsOneWidget,
-    );
   });
 }

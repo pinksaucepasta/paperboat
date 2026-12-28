@@ -7,7 +7,7 @@ import { mintsFindableReference, reportShownError } from "@/lib/sentry-report"
 import { CopyIcons, useCopy } from "@/components/copy-button"
 import { TextButton } from "@/components/text-button"
 
-/** "Reference: support_…" with a Copy button: the id to send to support, shown under every error but a typo (mintsFindableReference). */
+/** "Reference: support_…" with a Copy button: the id to send to support, shown under what the person cannot solve (mintsFindableReference). */
 export function ErrorReference({ error }: { error: unknown }) {
   // The id is minted at first render and kept, so every render of one error shows the same one.
   const [shown] = useState(() => (mintsFindableReference(error) ? errorReference(error) : undefined))
@@ -16,8 +16,8 @@ export function ErrorReference({ error }: { error: unknown }) {
   if (!shown) return null
   return (
     <span className="mt-1 flex max-w-full items-center gap-x-1.5 text-xs font-normal text-muted-foreground">
-      Reference:
-      <code className="truncate font-mono" title={shown} data-error-reference>
+      <span className="shrink-0 whitespace-nowrap">Reference:</span>
+      <code className="min-w-0 truncate font-mono" title={shown} data-error-reference>
         {shown}
       </code>
       <TextButton

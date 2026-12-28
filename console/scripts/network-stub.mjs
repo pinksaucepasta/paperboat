@@ -415,7 +415,7 @@ export async function startNetworkStub() {
         return ok(response, {
           total: 3,
           by_state: { online: 2, offline: 1, pending: 0 },
-          by_platform: { linux: 3, macos: 0, windows: 0, android: 0 },
+          by_platform: { linux: 3, macos: 0, windows: 0, android: 0, app: 0 },
         })
       if (path === "usage") {
         const by_path = [

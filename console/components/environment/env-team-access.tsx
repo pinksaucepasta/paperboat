@@ -23,6 +23,7 @@ import { LoadError } from "@/components/load-error"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Section, SectionHeading, SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Table } from "@/components/data-table"
 
 type Confirm = "on" | "rotate" | "reset"
@@ -78,7 +79,7 @@ export function EnvTeamAccess() {
           >
             {owner && (
               <Button variant="outline" disabled={!unlocked} onClick={() => setConfirm("on")}>
-                Turn on…
+                Turn on
               </Button>
             )}
           </SettingRow>
@@ -93,7 +94,7 @@ export function EnvTeamAccess() {
                 description={<>Do this after removing someone. Everyone else keeps access.{lockedNote}</>}
               >
                 <Button variant="outline" disabled={!unlocked} onClick={() => setConfirm("rotate")}>
-                  Replace…
+                  Replace
                 </Button>
               </SettingRow>
               {owner && (
@@ -103,9 +104,9 @@ export function EnvTeamAccess() {
                     <>Deletes every variable of the team, for when nobody has the key any more.{lockedNote}</>
                   }
                 >
-                  <Button variant="outline" disabled={!unlocked} onClick={() => setConfirm("reset")}>
-                    Start over…
-                  </Button>
+                  <DangerButton disabled={!unlocked} onClick={() => setConfirm("reset")}>
+                    Start over
+                  </DangerButton>
                 </SettingRow>
               )}
             </Section>
@@ -311,7 +312,7 @@ function MemberMenu({
     mayChange &&
       permission !== "" && {
         kind: "item" as const,
-        label: "Remove access…",
+        label: "Remove access",
         icon: UserMinusIcon,
         destructive: true,
         onSelect: () => setRemoving(true),

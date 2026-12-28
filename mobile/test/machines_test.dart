@@ -97,6 +97,8 @@ void main() {
     Future<void> openPicker(WidgetTester tester, String alias) async {
       await tester.tap(find.byTooltip('Actions for $alias'));
       await settle(tester);
+      await tester.tap(find.text('Details'));
+      await settle(tester);
       await tester.tap(find.text('Change icon'));
       await settle(tester);
     }
@@ -109,7 +111,8 @@ void main() {
       await openPicker(tester, 'nas');
       expect(find.text('Icon for nas'), findsOneWidget);
       expect(find.text('Automatic (Server)'), findsOneWidget);
-      double top(String t) => tester.getTopLeft(find.text(t)).dy;
+      // The picker is the last sheet: the details under it name the OS too.
+      double top(String t) => tester.getTopLeft(find.text(t).last).dy;
       expect(top('Automatic (Server)'), lessThan(top('Laptop')));
       expect(top('Laptop'), lessThan(top('Phone')));
       expect(top('Phone'), lessThan(top('Operating system')));
@@ -204,7 +207,9 @@ void main() {
         await pumpApp(tester, core);
         await tester.tap(find.byTooltip('Actions for shared-box'));
         await settle(tester);
-        expect(find.text('Details'), findsOneWidget);
+        await tester.tap(find.text('Details'));
+        await settle(tester);
+        expect(find.text('Machine ID'), findsOneWidget);
         expect(find.text('Rename'), findsNothing);
         expect(find.text('Change icon'), findsNothing);
       },
@@ -602,6 +607,7 @@ void main() {
       'Logs',
       'Team',
       'Access',
+      'AI agents',
       'Billing',
       'Settings',
     ]);
@@ -780,7 +786,9 @@ void main() {
     // With the VPN off the phone icon is dimmed; the computer icons are not.
     final dimmed = phoneAlpha();
     expect(
-      find.byTooltip('Works on a phone with the VPN on. The VPN is off'),
+      find.byTooltip(
+        'Works in the Paperboat app with the VPN on. The VPN is off',
+      ),
       findsNWidgets(2),
     );
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
@@ -788,7 +796,7 @@ void main() {
     expect(phoneAlpha(), greaterThan(dimmed));
     // A screen reader hears the same, and that the VPN is off while it is.
     expect(
-      find.byTooltip('Works on a phone with the VPN on'),
+      find.byTooltip('Works in the Paperboat app with the VPN on'),
       findsNWidgets(2),
     );
     handle.dispose();
@@ -804,18 +812,20 @@ void main() {
       'Open terminal',
       'Open in browser',
       'Send files',
-      'Share a file or folder',
+      'Share files',
       'Details',
-      'Rename',
       'Copy address',
       'Copy computer IP',
-      'Copy phone IP',
+      'Copy app IP',
     ]) {
       expect(find.text(item), findsOneWidget);
     }
     // One way to start a new shell: the machine page's New terminal, not a second entry here.
     expect(find.text('New terminal'), findsNothing);
     expect(find.text('Quick terminal'), findsNothing);
+    // Both are in the details, which the menu opens.
+    expect(find.text('Rename'), findsNothing);
+    expect(find.text('Change icon'), findsNothing);
     await tester.tapAt(const Offset(5, 5));
     await settle(tester);
     expect(find.text('Open in browser'), findsNothing);
@@ -823,6 +833,62 @@ void main() {
     await tester.longPress(find.text('nas'));
     await settle(tester);
     expect(find.text('Open in browser'), findsOneWidget);
+  });
+
+  /// The details of a computer that says everything about itself, at [size].
+  Future<Finder> openFullDetails(WidgetTester tester, Size size) async {
+    final full = Machine(
+      id: nas.id,
+      alias: 'nas',
+      online: true,
+      platform: 'linux',
+      canManage: true,
+      address: nas.address,
+      localAddress: nas.localAddress,
+      dnsName: nas.dnsName,
+      version: '2026.12.26.1',
+      workspaceRoot: '/home/ada',
+      enrolledAt: DateTime(2026, 12),
+      tags: nas.tags,
+    );
+    final core = FakeCore()..onMachines = () async => MachineList([full]);
+    await pumpApp(tester, core, size: size);
+    await tester.tap(find.byTooltip('Actions for nas'));
+    await settle(tester);
+    await tester.tap(find.text('Details'));
+    await settle(tester);
+    return find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.byType(ListView),
+    );
+  }
+
+  testWidgets('details open with everything in sight on a normal phone', (
+    tester,
+  ) async {
+    final list = await openFullDetails(tester, const Size(412, 915));
+    final scrollable = find.descendant(
+      of: list,
+      matching: find.byType(Scrollable),
+    );
+    expect(
+      tester.state<ScrollableState>(scrollable.first).position.maxScrollExtent,
+      0,
+    );
+    for (final item in ['Name', 'Machine ID', 'Rename', 'Change icon']) {
+      expect(find.text(item).hitTestable(), findsOneWidget, reason: item);
+    }
+    expect(
+      tester.getTopLeft(find.text('Machine ID')).dy,
+      lessThan(tester.getTopLeft(find.text('Rename')).dy),
+    );
+  });
+
+  testWidgets('details are as tall as a small screen allows', (tester) async {
+    final list = await openFullDetails(tester, const Size(360, 640));
+    // Only the drag handle is above the list, and it reaches the bottom.
+    expect(tester.getTopLeft(list).dy, lessThanOrEqualTo(60));
+    expect(tester.getBottomLeft(list).dy, 640);
   });
 
   group('terminals and tunnels on a machine', () {
@@ -1038,12 +1104,26 @@ void main() {
             state: 'active',
             status: 'ready',
           ),
+          const TunnelLink(
+            id: 't4',
+            name: '',
+            url: 'https://f1.tunnel.example.test',
+            files: true,
+            state: 'active',
+            status: 'ready',
+            machineId: 'm1',
+            access: 'anyone',
+          ),
         ];
       await openDetails(tester, core);
       expect(core.calls, contains('tunnels.list m1 "" '));
       await tab(tester, 'Tunnels');
       expect(find.text('localhost:3000'), findsOneWidget);
-      expect(dotSaying('Live'), findsNWidgets(2)); // the web and UDP tunnels
+      expect(find.text('Files shared from nas'), findsOneWidget);
+      expect(
+        dotSaying('Live'),
+        findsNWidgets(3),
+      ); // the web and UDP tunnels, and the shared file
       expect(find.text('Only me'), findsOneWidget);
       expect(
         find.textContaining('Its owner, and whoever an access rule allows'),
@@ -1329,7 +1409,10 @@ void main() {
     testWidgets('a machine with no published ports says how to add one', (
       tester,
     ) async {
-      final core = FakeCore();
+      final core = FakeCore()
+        ..onMachines = () async => const MachineList([
+          Machine(id: 'm2', alias: 'laptop', online: true, canTerminal: true),
+        ]);
       await pumpApp(tester, core);
       await tester.tap(find.byTooltip('Actions for laptop'));
       await settle(tester);
@@ -1403,24 +1486,78 @@ void main() {
     expect(find.text('New terminal'), findsOneWidget);
   });
 
-  testWidgets('one tap opens a terminal on a machine', (tester) async {
-    final core = FakeCore();
+  testWidgets('a terminal somebody is in comes first, one out of reach last', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..terminals = [
+        running[1],
+        running[0],
+        const TerminalRow(
+          id: 'vim',
+          name: 'vim',
+          named: true,
+          machineId: 'm1',
+          machine: 'nas',
+          state: 'running',
+        ),
+      ]
+      ..terminalDetails = {'vim': const TerminalDetails(attached: 1)};
     await pumpApp(tester, core);
-    expect(find.byTooltip('Open terminal on laptop'), findsNothing); // offline
-    await tester.tap(find.byTooltip('Open terminal on nas'));
+    // Home's cards, with the dot the list has.
+    expect(
+      tester.getTopLeft(find.text('vim')).dx,
+      lessThan(tester.getTopLeft(find.text('build')).dx),
+    );
+    expect(dotSaying('In use'), findsOneWidget);
+    await tester.tap(find.text('See all'));
     await settle(tester);
-    expect(core.calls, contains('terminal.open new'));
+    double y(String name) => tester.getTopLeft(find.text(name)).dy;
+    expect(y('vim'), lessThan(y('build')));
+    expect(y('build'), lessThan(y('gone')));
   });
 
-  testWidgets('a screen reader reaches the row’s own buttons', (tester) async {
+  testWidgets('the ⋮ menu starts a new terminal, never a running one', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..onSessions = (_) async => const [
+        TerminalSession(id: 'work', name: 'work'),
+      ];
+    await pumpApp(tester, core);
+    expect(find.byTooltip('Open terminal on nas'), findsNothing);
+    for (final handle in ['h1', 'h2']) {
+      await tester.tap(find.byTooltip('Actions for nas'));
+      await settle(tester);
+      await tester.tap(find.text('Open terminal'));
+      await settle(tester);
+      // With the first tab still there, the screen shows the new one.
+      expect(find.text('terminal $handle'), findsOneWidget);
+      await tester.pageBack();
+      await settle(tester);
+    }
+    expect(core.calls.where((c) => c == 'terminal.open new'), hasLength(2));
+    expect(find.text('2 terminals open'), findsOneWidget);
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.ended));
+    await settle(tester);
+    expect(find.text('1 terminal open'), findsOneWidget);
+    core.emit(const TerminalEvent(handle: 'h2', phase: TerminalPhase.ended));
+    await settle(tester);
+    expect(find.textContaining('terminals open'), findsNothing);
+    expect(find.textContaining('terminal open'), findsNothing);
+  });
+
+  testWidgets('a screen reader reaches the row’s own button', (tester) async {
     final handle = tester.ensureSemantics();
     await pumpApp(tester, FakeCore());
-    for (final tip in ['Open terminal on nas', 'Actions for nas']) {
-      expect(
-        tester.getSemantics(find.byTooltip(tip)),
-        isSemantics(isButton: true, hasTapAction: true, tooltip: tip),
-      );
-    }
+    expect(
+      tester.getSemantics(find.byTooltip('Actions for nas')),
+      isSemantics(
+        isButton: true,
+        hasTapAction: true,
+        tooltip: 'Actions for nas',
+      ),
+    );
     handle.dispose();
   });
 

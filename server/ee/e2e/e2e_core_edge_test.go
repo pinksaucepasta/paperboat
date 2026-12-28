@@ -26,7 +26,7 @@ import (
 
 // The edge half of TestE2ECore: a self-hosted installation (relay/selfhost, the supervisor pbh runs) with the real
 // paperboat-edge and paperboat-relay, claimed by the operator as a managed edge, so temporary tunnels, tunnels, sends and
-// relayed native traffic go through it; certificates come from Pebble (Let's Encrypt's test CA, validation off).
+// relayed native traffic go through it; certificates come from Pebble (Let’s Encrypt's test CA, validation off).
 
 const e2ePebbleImage = "ghcr.io/letsencrypt/pebble:2.7.0"
 

@@ -17,12 +17,13 @@ import { queryKeys } from "@/lib/query-keys"
 import { usageParams, type UsagePeriod } from "@/lib/usage-period"
 import { useWorkspaceId } from "@/lib/workspace"
 import { withDeadline } from "@/lib/deadline"
+import { lockVault } from "@/lib/envvault/crypto"
 import { answered, bounded, idempotencyKey, isRead, readAnswer, refusal } from "@/lib/request"
 import { sessionVerdict } from "@/lib/session-verdict"
 import { untilNotLeaving, watchLeaving } from "@/lib/session-redirect"
 import { fetchAllPages, type MachinePages } from "@/lib/machine-pages"
 import { checkResponse } from "@/lib/api-validate"
-import { isPhone } from "@/lib/phones"
+import { isPhone, phonesInterval } from "@/lib/phones"
 import { presence, presenceMatters, presenceRead } from "@/lib/presence"
 import { ApiError, isFinalRefusal } from "@/lib/api-error"
 import { traceFrom } from "@/lib/error-reference"
@@ -98,6 +99,7 @@ async function checkSession(here: string): Promise<void> {
   const verdict = sessionVerdict(session.status)
   if (verdict === "valid") return
   if (verdict === "ended") {
+    lockVault()
     // A navigation already leaving this page (after the session ended, a click to another page
     // becomes a full navigation the proxy sends to sign-in with that page as return_to) keeps the
     // visitor's target: the URL still reads the old page until it commits, so wait it out first.
@@ -136,7 +138,14 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 401) {
     // With the session confirmed, this one refuses it.
     await confirmSession(here)
-    throw new ApiError(404, "not_found", "This isn't available yet.", undefined, undefined, traceFrom(response))
+    throw new ApiError(
+      404,
+      "not_found",
+      "Paperboat didn’t accept your sign-in for this. Sign out and sign in again.",
+      undefined,
+      undefined,
+      traceFrom(response),
+    )
   }
   const body = await readAnswer<T>(response)
   if (!response.ok || body?.data === undefined) throw refusal(response, body?.error, unavailable, sentences)
@@ -149,15 +158,18 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
  */
 export function checked<T>(method: string | undefined, path: string, data: T, response?: Response): T {
   const wrong = checkResponse((method ?? "GET").toUpperCase(), path, data)
-  if (wrong)
-    throw new ApiError(
+  if (wrong) {
+    const unreadable = new ApiError(
       502,
       "invalid_response",
-      `Paperboat’s answer couldn’t be read (${wrong}). Try again; if it keeps failing, contact support.`,
+      "Paperboat’s answer couldn’t be read. Try again. If it keeps failing, contact support.",
       undefined,
       undefined,
       response && traceFrom(response),
     )
+    unreadable.cause = wrong
+    throw unreadable
+  }
   return data
 }
 
@@ -170,12 +182,12 @@ const sentences: Record<string, string> = {
     "This file is over 2 GB. Switch File transfers to Unlimited in Account, then send it over a direct connection or your own relay.",
   file_transfer_path_not_allowed:
     "Unlimited transfers don’t use Paperboat’s relays. Connect the machines directly or add your own relay.",
-  team_sso_required: "This team requires your company's SSO. Sign out and sign in with your work email.",
+  team_sso_required: "This team requires your company’s SSO. Sign out and sign in with your work email.",
   sso_needs_addon: "Single sign-on needs the SSO add-on. Add it under Billing.",
   scim_needs_addon: "Directory sync needs the SCIM add-on. Add it under Billing.",
   addon_unavailable: "This add-on is not available for sale yet.",
   refund_policy_required: "Accept the Refund Policy to add or change an add-on.",
-  team_suspended: "This team is suspended, so changes are paused. Ask the team owner or your admin to resume it.",
+  team_suspended: "This team is suspended. Contact support.",
 }
 
 /** For actions the server answers without a body (200/202/204), such as closing a terminal. */
@@ -185,7 +197,7 @@ export async function apiAction(path: string, init: RequestInit): Promise<void> 
     headers: { accept: "application/json", "idempotency-key": idempotencyKey(), ...init.headers },
   })
   if (response.ok) return
-  throw refusal(response, (await readAnswer(response))?.error, unavailable)
+  throw refusal(response, (await readAnswer(response))?.error, unavailable, sentences)
 }
 
 /** Hashes of queries whose data the server rendered with (see `ServerData`). */
@@ -349,7 +361,7 @@ export const machinesQuery = (workspace: string) =>
     select: computers,
   })
 
-/** A list to pick a machine for a terminal, port or folder from: phones host none. */
+/** A list to pick a machine for a terminal, port or folder from: app machines host none. */
 const computers = (page: MachinePage): MachinePage => ({
   ...page,
   items: page.items.filter((machine) => !isPhone(machine)),
@@ -508,13 +520,11 @@ export type NodeLatency = Data<"/v1/machines/{machine_id}/network-latency">["ite
 export const machineLatencyQuery = (machineId: string) =>
   queryOptions({
     queryKey: ["machine-latency", machineId],
-    queryFn: async ({ signal }) =>
-      (
-        await api<Data<"/v1/machines/{machine_id}/network-latency">>(
-          `machines/${encodeURIComponent(machineId)}/network-latency`,
-          { signal },
-        )
-      ).items,
+    queryFn: ({ signal }) =>
+      api<Data<"/v1/machines/{machine_id}/network-latency">>(
+        `machines/${encodeURIComponent(machineId)}/network-latency`,
+        { signal },
+      ),
     staleTime: 60_000,
     refetchInterval: 120_000,
   })
@@ -532,9 +542,9 @@ export function removeMachine(id: string): Promise<unknown> {
   return api(`machines/${encodeURIComponent(id)}`, { method: "DELETE" })
 }
 
-/** Forgets one send that waits for one of the reader's phones. */
+/** Forgets one send that waits for one of the reader's app machines. */
 export const cancelPhoneSend = (phone: string, send: string) =>
-  api(`apps/${encodeURIComponent(phone)}/deliveries/${encodeURIComponent(send)}`, { method: "DELETE" })
+  apiAction(`apps/${encodeURIComponent(phone)}/deliveries/${encodeURIComponent(send)}`, { method: "DELETE" })
 
 /** Who the machine belongs to, from the signed-in account's point of view. */
 export function machineOwner(machine: Machine, me: Me | undefined): "you" | "team" | "shared" | undefined {
@@ -582,11 +592,12 @@ export function useMachines(live: boolean | number = false, enabled = true) {
   })
 }
 
-/** The phones of the reader's own account, whichever workspace is selected; `enabled` leaves them out. */
+/** The app machines of the reader's own account, whichever workspace is selected; `enabled` leaves them out. */
 export function usePhones(enabled: boolean) {
   return useApiQuery({
     ...machinesQuery("personal"),
     ...presence,
+    refetchInterval: phonesInterval,
     enabled,
     select: (page: MachinePage) => page.items.filter(isPhone),
   })

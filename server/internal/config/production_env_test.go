@@ -44,7 +44,6 @@ func productionEnv() (map[string]string, map[string]string) {
 		"PAPERBOAT_CERTIFICATES_RETRY_BASE":                        "1m",
 		"PAPERBOAT_CERTIFICATES_RETRY_MAX":                         "2m",
 		"PAPERBOAT_CLI_VERIFICATION_URL":                           "https://app.example-site.test/cli/authorize",
-		"PAPERBOAT_CONFIG_SYNC_MODE":                               "leased_writes",
 		"PAPERBOAT_CONSOLE_CLIENT_IP_KEY":                          "console-client-ip-key-placeholder-0123456789",
 		"PAPERBOAT_DATABASE_DSN":                                   "postgres://paperboat:placeholder@database.example.test:5432/paperboat",
 		"PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE":                    "/run/secrets/diagnostics_access_key",

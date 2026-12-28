@@ -176,7 +176,7 @@ function EditTags({ machine, onClose }: { machine: Machine; onClose: () => void 
           </p>
         )}
         <DialogFooter>
-          <Button variant="ghost" size="lg" onClick={onClose}>
+          <Button variant="outline" size="lg" onClick={onClose}>
             Cancel
           </Button>
           <Button

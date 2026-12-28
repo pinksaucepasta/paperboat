@@ -11,7 +11,7 @@ import (
 )
 
 func TestIssuesOfTheConfiguredProjectsOnly(t *testing.T) {
-	answer, status := `[{"id":"42","shortId":"PB-1","title":"private words","culprit":"private words","level":"error","status":"unresolved","count":"2","firstSeen":"2026-01-01T00:00:00Z","lastSeen":"2026-01-02T00:00:00Z","project":{"id":"99","slug":"native"}}]`, 200
+	answer, status := `[{"id":"42","shortId":"PB-1","title":"the title","culprit":"private words","level":"error","status":"unresolved","count":"2","firstSeen":"2026-01-01T00:00:00Z","lastSeen":"2026-01-02T00:00:00Z","project":{"id":"99","slug":"native"}}]`, 200
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-token" {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -42,11 +42,11 @@ func TestIssuesOfTheConfiguredProjectsOnly(t *testing.T) {
 	if err != nil || len(page.Issues) != 1 || page.NextCursor != "0:100:0" {
 		t.Fatalf("%+v %v", page, err)
 	}
-	if v := page.Issues[0]; v.ShortID != "PB-1" || v.Count != 2 || v.Project != "native" || v.URL != server.URL+"/org/issues/42" {
+	if v := page.Issues[0]; v.ShortID != "PB-1" || v.Title != "the title" || v.Count != 2 || v.Project != "native" || v.URL != server.URL+"/org/issues/42" {
 		t.Fatalf("issue %+v", v)
 	}
 	if out, _ := json.Marshal(page); strings.Contains(string(out), "private") {
-		t.Fatalf("the error's words left the tracker: %s", out)
+		t.Fatalf("a field that is not named left the tracker: %s", out)
 	}
 
 	good := answer

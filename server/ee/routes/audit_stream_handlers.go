@@ -62,7 +62,7 @@ func auditStream(s *auditstream.Service, action string) http.HandlerFunc {
 		case errors.Is(err, auditstream.ErrForbidden):
 			writeError(w, r, 403, "forbidden", auditstream.ErrForbidden.Error())
 		case errors.Is(err, auditstream.ErrNeedsTeam):
-			writeError(w, r, 409, "team_plan_required", "Audit log streaming is part of the Team plan.")
+			writeError(w, r, 409, "team_plan_required", "Audit log streaming is part of the Team plan. Upgrade in Billing to turn it on.")
 		default:
 			writeError(w, r, 503, "audit_stream_unavailable", "Audit log streaming is unavailable. Try again.", err)
 		}

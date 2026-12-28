@@ -1,7 +1,6 @@
 "use client"
 
-import { CheckIcon, CircleNotchIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { patchTunnel, type Tunnel } from "@/lib/tunnels"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
@@ -9,7 +8,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
-import { PageTitle } from "@/components/page-main"
+import { TitleInPlace } from "@/components/in-place"
 
 /** The server's rule (tunnelv1 validateTunnelName): 1–63 of letters, digits, ".", "_", "-", not starting with punctuation. */
 const namePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/
@@ -20,19 +19,21 @@ export function nameProblem(name: string) {
     return "Letters, numbers, dots, dashes and underscores. Up to 63, starting with a letter or number."
 }
 
-/** One save and validation for renaming a tunnel, from its page or from the list. The address stays. */
+/** Only the name changes; the address stays. */
+async function renameTunnel(queryClient: QueryClient, tunnel: Tunnel, name: string) {
+  await patchTunnel(tunnel, { name })
+  await queryClient.invalidateQueries({ queryKey: ["tunnels"] })
+  await queryClient.invalidateQueries({ queryKey: ["tunnel", tunnel.id] })
+}
+
 function useRename(tunnel: Tunnel, onDone: () => void) {
   const queryClient = useQueryClient()
   const [name, setName] = useShellState("tunnels/tunnel-rename.tsx:name", tunnel.name)
   const final = name.trim()
   const problem = final === tunnel.name ? undefined : nameProblem(final)
   const save = useMutation({
-    mutationFn: () => patchTunnel(tunnel, { name: final }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["tunnels"] })
-      await queryClient.invalidateQueries({ queryKey: ["tunnel", tunnel.id] })
-      onDone()
-    },
+    mutationFn: () => renameTunnel(queryClient, tunnel, final),
+    onSuccess: onDone,
   })
   const submit = () => {
     if (final === tunnel.name) return onDone()
@@ -47,69 +48,16 @@ function useRename(tunnel: Tunnel, onDone: () => void) {
   }
 }
 
-const inPlace =
-  "h-auto rounded-none border-0 border-b border-dashed border-border bg-transparent px-0 shadow-none focus-visible:border-ring focus-visible:ring-0 dark:bg-transparent"
-
 /** The tunnel's name on its page, edited in place (DESIGN.md: hovering shows a pencil). */
 export function TunnelTitle({ tunnel, dot }: { tunnel: Tunnel; dot?: React.ReactNode }) {
-  const [editing, setEditing] = useShellState("tunnels/tunnel-rename.tsx:editing", false)
-  if (editing) return <TitleEditor tunnel={tunnel} onDone={() => setEditing(false)} />
+  const queryClient = useQueryClient()
   return (
-    <div className="group/title flex min-w-0 items-center gap-2">
-      <PageTitle>{tunnel.name}</PageTitle>
-      {dot}
-      <Button
-        variant="ghost"
-        size="icon-lg"
-        aria-label="Rename"
-        onClick={() => setEditing(true)}
-        className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-      >
-        <PencilSimpleIcon className="size-4" />
-      </Button>
-    </div>
-  )
-}
-
-function TitleEditor({ tunnel, onDone }: { tunnel: Tunnel; onDone: () => void }) {
-  const edit = useRename(tunnel, onDone)
-  return (
-    <form
-      className="flex min-w-0 flex-col gap-1"
-      onSubmit={(event) => {
-        event.preventDefault()
-        edit.submit()
-      }}
-      onKeyDown={(event) => event.key === "Escape" && !edit.save.isPending && onDone()}
-    >
-      <div className="flex min-w-0 items-center gap-1">
-        <Input
-          autoFocus
-          aria-label="Name"
-          value={edit.name}
-          onChange={(event) => edit.setName(event.target.value)}
-          aria-invalid={Boolean(edit.problem)}
-          size={Math.max(edit.name.length, 4)}
-          className={`${inPlace} w-auto py-0 font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <Button type="submit" variant="ghost" size="icon-lg" aria-label="Save" disabled={edit.save.isPending}>
-          {edit.save.isPending ? <CircleNotchIcon className="size-4 animate-spin" /> : <CheckIcon className="size-4" />}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-lg"
-          aria-label="Cancel"
-          onClick={onDone}
-          disabled={edit.save.isPending}
-        >
-          <XIcon className="size-4" />
-        </Button>
-      </div>
-      {edit.problem && <p className="text-xs text-destructive">{edit.problem}</p>}
-    </form>
+    <TitleInPlace
+      name={tunnel.name}
+      after={dot}
+      problem={nameProblem}
+      save={(name) => renameTunnel(queryClient, tunnel, name)}
+    />
   )
 }
 
@@ -147,7 +95,7 @@ export function RenameTunnelDialog({ tunnel, onClose }: { tunnel: Tunnel; onClos
             )}
           </Field>
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={edit.save.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={edit.save.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={edit.save.isPending}>

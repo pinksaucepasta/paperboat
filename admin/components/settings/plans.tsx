@@ -135,6 +135,7 @@ function PlanDialog({ plan, ...control }: { plan: Plan } & DialogControl) {
       title={names[plan.plan]}
       target={plan.plan}
       submitLabel="Save"
+      pendingLabel="Saving…"
       valid={next.ok && next.changed}
       run={(h) =>
         operatorAction("PUT", `/v1/admin/plans/${plan.plan}`, h, {
@@ -196,7 +197,7 @@ export function Plans() {
             { header: "Price", cell: (p) => <Price text={planPrice(p)} /> },
             {
               header: "Traffic included",
-              className: "hidden w-44 sm:table-cell",
+              className: "hidden w-44 sm:table-cell xl:w-[18%]",
               cell: (p) => `${formatBytes(p.limits.traffic_bytes)}${p.plan === "team" ? " per seat" : ""}`,
             },
           ]}

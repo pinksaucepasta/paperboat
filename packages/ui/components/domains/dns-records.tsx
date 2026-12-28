@@ -113,7 +113,11 @@ function Record({ record, all, useZone }: { record: DomainRecord; all: DomainRec
   return (
     <div className="flex flex-col gap-1.5" data-dns-record={record.purpose}>
       <div className="flex min-h-5 items-center justify-between gap-3">
-        <p className="text-xs text-muted-foreground">{purposes[record.purpose] ?? record.purpose}</p>
+        <p className="text-xs text-muted-foreground">
+          {record.record_status === "not_checked"
+            ? `Optional: only to use ${record.name} itself`
+            : (purposes[record.purpose] ?? record.purpose)}
+        </p>
         {record.record_status !== "not_checked" && <Pill status={record.record_status} />}
       </div>
       <dl className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-sm">
@@ -127,7 +131,7 @@ function Record({ record, all, useZone }: { record: DomainRecord; all: DomainRec
           ; without one, add{" "}
           {record.addresses?.length ? "these" : "A and AAAA records with the addresses it resolves to"}.
           {record.addresses?.map((address) => (
-            <span key={address} className="block font-mono text-code break-all">
+            <span key={address} className="block truncate font-mono text-code" title={address}>
               {address.includes(":") ? "AAAA" : "A"} {address}
             </span>
           ))}
@@ -148,16 +152,14 @@ function Record({ record, all, useZone }: { record: DomainRecord; all: DomainRec
   )
 }
 
-/** The expected records. The root-domain record is optional: it shows only once something uses the root domain. */
+/** The expected records. The root-domain record is optional, and checked only once something uses the root domain. */
 export function DnsRecords({ domain, useZone }: { domain: Domain } & Pick<Domains, "useZone">) {
-  return domain.records
-    .filter((record) => record.record_status !== "not_checked")
-    .map((record) => (
-      <Record
-        key={`${record.name}-${record.type}-${record.value}`}
-        record={record}
-        all={domain.records}
-        useZone={useZone}
-      />
-    ))
+  return domain.records.map((record) => (
+    <Record
+      key={`${record.name}-${record.type}-${record.value}`}
+      record={record}
+      all={domain.records}
+      useZone={useZone}
+    />
+  ))
 }

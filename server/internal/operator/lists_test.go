@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -170,6 +171,10 @@ SELECT 10000+n,p,'tun_adm_ports','account:adm',CASE n WHEN 34999 THEN now() WHEN
 		if got := audited(target, ""); len(got.Events) != 1 || got.Events[0].Action != "tunnel.paused" {
 			t.Fatalf("%s: %+v", target, got)
 		}
+	}
+	// A word of the sentence the log shows finds the event too.
+	if got := audited(filter("actor", actorID, "about", audit.Describe("tunnel.paused").Phrase), ""); len(got.Events) != 1 || got.Events[0].Action != "tunnel.paused" {
+		t.Fatalf("a search by what happened: %+v", got)
 	}
 	if got := audited(filter("actor", actorID, "since", time.Now().Add(time.Hour).UTC().Format(time.RFC3339)), ""); len(got.Events) != 0 {
 		t.Fatalf("since filter: %+v", got)
