@@ -39,12 +39,15 @@ func netbiosOn(ctx context.Context, targets []netip.Addr, port uint16) map[netip
 	go func() {
 		defer safego.Report()
 		packet := netbiosQuery(id)
+		ticker := time.NewTicker(warmInterval / 4)
+		defer ticker.Stop()
 		for _, target := range targets {
-			if ctx.Err() != nil {
+			select {
+			case <-ctx.Done():
 				return
+			case <-ticker.C:
 			}
 			_, _ = conn.WriteToUDPAddrPort(packet, netip.AddrPortFrom(target, port)) // unreachable hosts fail; expected
-			time.Sleep(warmInterval / 4)
 		}
 		if ctx.Err() == nil {
 			_ = conn.SetReadDeadline(time.Now().Add(netbiosWait))
