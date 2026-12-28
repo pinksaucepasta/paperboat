@@ -346,6 +346,7 @@ const terminal = (id, name, over = {}) => {
     id: `term_${id}`,
     name,
     named: true, // a person chose it
+    created_at: ago(2 * hour),
     machine: machineId,
     state: "running",
     role: "owner",
@@ -367,7 +368,8 @@ const terminal = (id, name, over = {}) => {
 }
 const openTerminals = [
   terminal("1", "api server", { in_use: true }),
-  terminal("2", "deploy logs", { machine_id: longMachine }),
+  // Unnamed: its machine's words ("tail · log") are the title, this name the small line under it.
+  terminal("2", "deploy logs", { machine_id: longMachine, named: false }),
   terminal("3", "pairing with Ben", { machine_id: "m2", role: "viewer", can_manage: false, owner_account: "acc_1" }),
   terminal("4", "backup job", {
     machine_id: "m4",
@@ -415,6 +417,7 @@ const closedTerminals = ["exited", "user_closed", "host_closed", "host_gone"].ma
     state: "closed",
     desired_state: "closed",
     closed_reason,
+    created_at: ago([2 * hour, 27 * hour, 4 * day, 40 * day][i] + 2 * day),
     closed_at: ago([2 * hour, 27 * hour, 4 * day, 40 * day][i]),
     last_active_at: ago([2 * hour, 27 * hour, 4 * day, 40 * day][i]),
   }),
