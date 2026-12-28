@@ -128,8 +128,9 @@ func (s *Service) recordAccessDenied(ctx context.Context, q *dbsqlc.Queries, in 
 			IdempotencyKey: key, Metadata: metadata})
 		if s.policy.Flows != nil {
 			cliSession, console := auth.RequestSource(ctx)
-			err = errors.Join(err, s.policy.Flows.RecordDenied(write, flowlog.Refusal{Machine: in.ID, Actor: in.UserID, Capability: in.Capability, Reason: reason,
-				Workspace: decision.Workspace, CLISession: cliSession, Console: console}))
+			refusal := flowlog.Refusal{Machine: in.ID, Actor: in.UserID, Capability: in.Capability, Reason: reason,
+				Workspace: decision.Workspace, CLISession: cliSession, Console: console}
+			s.policy.Flows.Later(ctx, func(ctx context.Context) error { return s.policy.Flows.RecordDenied(ctx, refusal) })
 		}
 		report(err)
 	})

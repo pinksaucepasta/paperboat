@@ -13,16 +13,20 @@ import (
 	"maps"
 	"math"
 	"net"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 )
@@ -35,8 +39,8 @@ const (
 	// maxOpenFlows bounds a machine's open (non-final) rows, as the host bounds its flows (allowed and refused): an
 	// open row's last_seen moves with every update, so without this a host could keep rows past retention forever.
 	maxOpenFlows = 2048 + 512
-	// maxServerDenialsPerHour bounds the server's own refusal rows per machine and workspace: any account that knows a
-	// machine id can be refused once per capability and minute.
+	// maxServerDenialsPerHour bounds one person's server refusal rows per machine and workspace, so one person's tries
+	// never push out another's.
 	maxServerDenialsPerHour = 120
 )
 
@@ -55,9 +59,15 @@ type Service struct {
 	cfg config.Business
 	// Now is the clock (tests); nil is time.Now.
 	Now func() time.Time
+	// writes, pending and dropped are Later's.
+	writes  chan struct{}
+	pending sync.WaitGroup
+	dropped atomic.Int64
 }
 
-func New(store *db.DB, cfg config.Business) *Service { return &Service{db: store, cfg: cfg} }
+func New(store *db.DB, cfg config.Business) *Service {
+	return &Service{db: store, cfg: cfg, writes: make(chan struct{}, maxPendingWrites)}
+}
 
 func (s *Service) now() time.Time {
 	if s.Now != nil {
@@ -154,7 +164,7 @@ func (s *Service) Ingest(ctx context.Context, machine string, generation int64, 
 		}
 		hour := now.Truncate(time.Hour)
 		var used, open int
-		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT sum(rows) FROM flow_ingest_hours WHERE machine_id=$1 AND hour=$2),0),(SELECT count(*) FROM flow_events WHERE dst_machine_id=$1 AND final_sequence IS NULL)`, machine, hour).Scan(&used, &open); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT sum(rows) FROM flow_ingest_hours WHERE machine_id=$1 AND hour=$2),0),(SELECT count(*) FROM flow_events WHERE dst_machine_id=$1 AND final_sequence IS NULL AND path_mode<>'server')`, machine, hour).Scan(&used, &open); err != nil {
 			return fmt.Errorf("read flow hour: %w", err)
 		}
 		// Counted in the workspace each row is (or would have been) logged in; the host's own drops name no flow, so
@@ -371,9 +381,9 @@ type scanner interface{ Scan(...any) error }
 
 // namedTarget is what a private connection's row says it reached, from the host's port or host:port: a published app
 // or device (service) by its name and port, an address in a published network as it is, and the machine's own port by
-// its name where it has one.
+// its name where it has one. An address that is not of what was published says nothing: whoever asked made it up.
 func namedTarget(query func(string, ...any) scanner, machine, service, target string) (string, error) {
-	_, port, err := net.SplitHostPort(target)
+	host, port, err := net.SplitHostPort(target)
 	if err != nil {
 		port = target // the machine's own port
 	}
@@ -381,9 +391,9 @@ func namedTarget(query func(string, ...any) scanner, machine, service, target st
 	if err != nil || (service == "") != (port == target) {
 		return target, nil
 	}
-	var name string
+	var name, kind, published string
 	if service != "" {
-		err = query(`SELECT coalesce((SELECT name FROM machine_port_names WHERE id=$1 AND machine_id=$2 AND kind IN ('host','host_port')),'')`, service, machine).Scan(&name)
+		err = query(`SELECT coalesce(max(name),''),coalesce(max(kind),''),coalesce(max(target),'') FROM machine_port_names WHERE id=$1 AND machine_id=$2`, service, machine).Scan(&name, &kind, &published)
 	} else {
 		err = query(`SELECT coalesce((SELECT n.name FROM machine_port_names n JOIN user_machines m ON m.id=$1 WHERE n.kind='port' AND n.port=$2
  AND (n.machine_id=m.id OR n.machine_id IS NULL AND coalesce(n.owner_team_id,n.owner_account_id)=coalesce(m.owner_team_id,m.user_id))
@@ -391,6 +401,15 @@ func namedTarget(query func(string, ...any) scanner, machine, service, target st
 	}
 	if err != nil {
 		return "", fmt.Errorf("read flow target: %w", err)
+	}
+	if service != "" {
+		address, _ := netip.ParseAddr(host)
+		if published == "" || !strings.EqualFold(host, published) && !lanaddr.Covers(published, address) {
+			return "", nil
+		}
+		if kind != "host" && kind != "host_port" {
+			return target, nil
+		}
 	}
 	if name == "" {
 		return target, nil
@@ -465,9 +484,11 @@ type Refusal struct {
 	Console    bool
 }
 
-// RecordDenied writes the flow row of a refusal the server decided: final at insert, and one row an hour for one
-// person asking the same thing from the same place for the same reason, which counts the tries. An actor the
-// machine's workspaces do not know is logged in the machine's own workspace. Other reasons are not flows.
+// RecordDenied writes the flow row of a refusal the server decided: one row an hour for one person asking the same
+// thing from the same place for the same reason, which counts the tries and is final once the hour is over (Prune), so
+// an audit stream gets the whole count. It is in the workspace that decided it; where several of the actor's teams hold
+// the machine and none was named, and for an actor the machine's workspaces do not know, in the machine's own. Other
+// reasons are not flows.
 func (s *Service) RecordDenied(ctx context.Context, in Refusal) error {
 	if !serverReasons[in.Reason] {
 		return nil
@@ -487,14 +508,15 @@ func (s *Service) RecordDenied(ctx context.Context, in Refusal) error {
 		s.now().Truncate(time.Hour).Format(time.RFC3339)}, "\x00")))
 	// Past the hourly cap a new refusal is not logged but counted, like the host's rows over its caps.
 	_, err := s.db.SQL().ExecContext(ctx, `WITH c AS (SELECT w.ws,m.id,m.alias,EXISTS(SELECT 1 FROM flow_events WHERE flow_key=$1)
- OR (SELECT count(*) FROM flow_events e WHERE e.workspace_id=w.ws AND e.dst_machine_id=m.id AND e.path_mode='server' AND e.started_at>now()-interval '1 hour')<$10 room
+ OR (SELECT count(*) FROM flow_events e WHERE e.workspace_id=w.ws AND e.dst_machine_id=m.id AND e.src_account_id=$3 AND e.path_mode='server' AND e.started_at>now()-interval '1 hour')<$10 room
 FROM user_machines m CROSS JOIN LATERAL (SELECT coalesce('team:'||m.owner_team_id,'personal:'||m.user_id) own) o
-CROSS JOIN LATERAL (SELECT coalesce(nullif($6::text,''),(SELECT workspace FROM machine_access_decision($3,m.id,'private_access',false,NULL))) decided) d
+CROSS JOIN LATERAL (SELECT coalesce(nullif($6::text,''),CASE WHEN (SELECT count(*) FROM team_resource_bindings b JOIN team_members t ON t.team_id=b.team_id AND t.account_id=$3 AND t.active WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active)>1 THEN o.own
+	ELSE (SELECT workspace FROM machine_access_decision($3,m.id,'private_access',false,NULL)) END) decided) d
 CROSS JOIN LATERAL (SELECT CASE WHEN $5<>'machine_not_in_workspace' AND (d.decided=o.own OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND 'team:'||b.team_id=d.decided)) THEN d.decided ELSE o.own END ws) w
 WHERE m.id=$2 AND m.deleted_at IS NULL AND CASE audit_retention_class(w.ws) WHEN 'team' THEN $7::float8 WHEN 'pro' THEN $8::float8 ELSE $9::float8 END>0),
 src AS (SELECT m.id,left(coalesce(m.alias,CASE WHEN s.device_type='app' THEN 'App' END),256) name FROM cli_client_sessions s LEFT JOIN user_machines m ON m.id=s.user_machine_id WHERE s.id=$11 AND s.user_id=$3),
-ins AS (INSERT INTO flow_events AS f(flow_key,workspace_id,dst_machine_id,dst_machine_name,src_account_id,src_email,src_machine_id,src_machine_name,consumer,target,path_mode,started_at,last_seen,ended_at,outcome,reason,final_sequence,finalized_at)
-SELECT $1,c.ws,c.id,left(c.alias,256),$3,(SELECT left(primary_email,320) FROM users WHERE id=$3),(SELECT id FROM src),coalesce((SELECT name FROM src),$12),$4,nullif($13,''),'server',now(),now(),now(),'denied',$5,nextval('flow_events_final_sequence'),now()
+ins AS (INSERT INTO flow_events AS f(flow_key,workspace_id,dst_machine_id,dst_machine_name,src_account_id,src_email,src_machine_id,src_machine_name,consumer,target,path_mode,started_at,last_seen,ended_at,outcome,reason)
+SELECT $1,c.ws,c.id,left(c.alias,256),$3,(SELECT left(primary_email,320) FROM users WHERE id=$3),(SELECT id FROM src),coalesce((SELECT name FROM src),$12),$4,nullif($13,''),'server',now(),now(),now(),'denied',$5
 FROM c WHERE c.room ON CONFLICT(flow_key) DO UPDATE SET count=f.count+1,last_seen=now(),ended_at=now())
 INSERT INTO flow_ingest_hours(machine_id,workspace_id,hour,dropped) SELECT c.id,c.ws,date_trunc('hour',now(),'UTC'),1 FROM c WHERE NOT c.room
 ON CONFLICT(machine_id,hour,workspace_id) DO UPDATE SET dropped=flow_ingest_hours.dropped+1`, "s:"+hex.EncodeToString(digest[:]), in.Machine, in.Actor, consumer, in.Reason, in.Workspace,

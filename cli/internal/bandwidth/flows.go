@@ -58,8 +58,8 @@ type flowEntry struct {
 }
 
 // flowBucket is what makes connections identical: who, from where, in which workspace, to what and with what result.
-// accessSessionID is set only when no account is known. The server attributes an allowed row by its first
-// stream's access session.
+// accessSessionID is set only when no account is known, and for an exit node, whose sessions have rows of their own.
+// The server attributes an allowed row by its first stream's access session.
 type flowBucket struct {
 	outcome, accessSessionID, workspace, account, endpoint, consumer, target, reason string
 }
@@ -173,8 +173,9 @@ func (r *Recorder) openFlow(binding Binding, path Path) *flowEntry {
 	r.revision++
 	var key flowBucket
 	if binding.Exit {
-		// Every connection through an exit node joins one row per person and device, open ones too.
+		// Every connection of one exit node session joins one row per person and device, open ones too.
 		key = allowedKey(nativeflow.Flow{AccessSessionID: binding.AccessSessionID, PeerEndpointID: binding.PeerEndpointID, Consumer: consumer}, cmp.Or(binding.PeerAccountID, binding.SessionAccountID), binding.Workspace)
+		key.accessSessionID = binding.AccessSessionID
 		if b := r.flows.buckets[key]; b != nil && now.Sub(b.flow.StartedAt) < b.span {
 			b.live++
 			b.flow.Count++
@@ -258,7 +259,8 @@ func (r *Recorder) endFlowLocked(e *flowEntry, reason string, now time.Time) {
 	f := e.flow
 	key, span := allowedKey(f, cmp.Or(f.PeerAccountID, e.account), e.workspace), flowSpan
 	if f.Outcome == "denied" {
-		key, span = deniedKey(f.PeerAccountID, f.PeerEndpointID, f.Consumer, f.Target, f.Reason), deniedSpan
+		key, span = r.flows.deniedBucket(f.PeerAccountID, f.PeerEndpointID, f.Consumer, f.Target, f.Reason, now), deniedSpan
+		e.flow.Target, f.Target = key.target, key.target
 	}
 	b := r.flows.buckets[key]
 	if b == nil || now.Sub(b.flow.StartedAt) >= b.span {
@@ -303,10 +305,8 @@ func (r *Recorder) Denied(peerAccountID, peerEndpointID, consumer, target, reaso
 	defer r.mu.Unlock()
 	r.revision++
 	reason = deniedReason(reason)
-	key := deniedKey(peerAccountID, peerEndpointID, consumer, target, reason)
-	if target != "" && r.flows.buckets[key] == nil && r.flows.deniedTargets(key) >= maxDeniedTargets {
-		target, key.target = "", "" // the rest of this peer's targets share a row that claims none
-	}
+	key := r.flows.deniedBucket(peerAccountID, peerEndpointID, consumer, target, reason, now)
+	target = key.target
 	if b := r.flows.buckets[key]; b != nil && now.Sub(b.flow.StartedAt) < b.span {
 		b.flow.Count++
 		b.flow.LastSeen, b.flow.EndedAt = now, &now
@@ -321,23 +321,32 @@ func (r *Recorder) Denied(peerAccountID, peerEndpointID, consumer, target, reaso
 	r.flows.buckets[key] = e
 }
 
-// deniedKey is the bucket of a refusal: one row per peer, consumer, target and reason.
-func deniedKey(account, endpoint, consumer, target, reason string) flowBucket {
-	return flowBucket{outcome: "denied", account: account, endpoint: endpoint, consumer: consumer, target: target, reason: reason}
-}
-
-// deniedTargets counts the targets of one peer's refusals of key's kind that have rows.
-func (t *flowTable) deniedTargets(key flowBucket) (n int) {
-	key.target = ""
-	for other := range t.buckets {
+// deniedBucket is the bucket of a refusal: one row per peer, consumer, target and reason. Past maxDeniedTargets live
+// targets of one peer's refusals of a kind, the rest share a row that claims none. An expired bucket takes no more in,
+// so it gives up its target's place.
+func (t *flowTable) deniedBucket(account, endpoint, consumer, target, reason string, now time.Time) flowBucket {
+	key := flowBucket{outcome: "denied", account: account, endpoint: endpoint, consumer: consumer, target: target, reason: reason}
+	if target == "" || t.buckets[key] != nil {
+		return key
+	}
+	kind, n := key, 0
+	kind.target = ""
+	for other, b := range t.buckets {
 		if other.target == "" {
 			continue
 		}
-		if other.target = ""; other == key {
+		if now.Sub(b.flow.StartedAt) >= b.span {
+			delete(t.buckets, other)
+			continue
+		}
+		if other.target = ""; other == kind {
 			n++
 		}
 	}
-	return n
+	if n >= maxDeniedTargets {
+		return kind
+	}
+	return key
 }
 
 // deniedReason keeps reason inside nativeflow's closed set (the server rejects any other); a caller bug logs the
@@ -353,8 +362,8 @@ func deniedReason(reason string) string {
 // MarkDenied turns the flow of a stream that was wrapped and then refused (a managed-SSH login, a private TCP route
 // or binding) into a denied flow with reason, ended: the same row, counted once; bytes after the refusal are not in it.
 // It returns false when conn is not metered.
-// A flow already handed to the server as allowed keeps that outcome (its row is not changed by later uploads), so the
-// refusal is logged as its own denied row instead; likewise when the flow already ended.
+// An open row the server already holds as allowed turns denied there too. A flow that already ended keeps its row, and
+// the refusal is logged as its own; so is one stream of an exit node row that holds others.
 func MarkDenied(conn net.Conn, reason string) bool {
 	c := unwrapMetered(conn)
 	if c == nil {
@@ -369,18 +378,19 @@ func MarkDenied(conn net.Conn, reason string) bool {
 	r.mu.Lock()
 	// A refusal names the peer the session proved, online too (the server names it only if the endpoint matches).
 	account := cmp.Or(e.flow.PeerAccountID, e.account)
-	if e.live > 0 {
+	if e.live > 0 && e.flow.Count > 1 {
 		// An exit node row holds other streams: take this one out of it.
 		if c.ended.CompareAndSwap(false, true) {
 			e.flow.Count--
-			if e.flow.Count == 0 && !e.offered {
-				r.flows.remove(e)
-			} else {
-				e.flow.Count = max(e.flow.Count, 1)
-				r.endFlowLocked(e, "closed", now)
-			}
+			r.endFlowLocked(e, "closed", now)
 		}
-	} else if !e.gone && e.flow.EndedAt == nil && !e.offered && e.flow.Outcome == "allowed" {
+	} else if !e.gone && e.flow.EndedAt == nil && e.flow.Outcome == "allowed" {
+		if e.live > 0 {
+			// The row of this one stream: it takes no more in.
+			c.ended.Store(true)
+			e.live, e.span = 0, 0
+			delete(r.flows.buckets, e.bucket)
+		}
 		e.flow.Outcome, e.flow.Reason, e.flow.PeerAccountID, e.quiet = "denied", reason, account, false
 		r.flows.allowed--
 		r.flows.denied++
@@ -478,6 +488,10 @@ func (r *Recorder) flowsPending(limit int) (flows []nativeflow.Flow, dropped int
 	for i, s := range ready {
 		flows[i] = s.flow
 		s.entry.offered = true
+		// Handed out as final: it takes nothing more in, even if the clock steps back before the receipt.
+		if s.flow.EndedAt != nil && !s.flow.Growing && r.flows.buckets[s.entry.bucket] == s.entry {
+			delete(r.flows.buckets, s.entry.bucket)
+		}
 	}
 	r.flows.token++
 	r.flows.sent, r.flows.sentDropped = ready, dropped

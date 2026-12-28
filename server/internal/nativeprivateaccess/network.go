@@ -31,6 +31,11 @@ func networkSource(in Request) (kind, id string) {
 	return "exit", in.ResourceID
 }
 
+// sessionPort is the port an access session names: an exit node's names none, for the port is where the person went.
+func sessionPort(sourceKind string, port int) sql.NullInt64 {
+	return sql.NullInt64{Int64: int64(port), Valid: sourceKind != "exit"}
+}
+
 // serviceTargetHolds reports whether address (host:port, already shape-checked) is a target of a published service:
 // a host service's own host, or an address inside a subnet service's range. Any port: the service's port list only
 // decides local listeners and never limits a grant (policy decides the port). A host_port is its one TCP port (only) of that host.
@@ -209,7 +214,7 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 	if _, token := auth.SDKSessionFromContext(ctx); token {
 		tokenOperation = in.OperationID
 	}
-	e = tx.QueryRowContext(ctx, `SELECT id FROM paperboat.user_machine_access_sessions WHERE user_id=$1 AND user_machine_id=$2 AND cli_client_session_id=$3 AND machine_service_port=$4 AND machine_service_source_kind=$5 AND machine_service_source_id=$6 AND machine_service_source_generation=$7 AND team_id IS NOT DISTINCT FROM nullif($8,'') AND state='active' AND revoked_at IS NULL AND expires_at>$9 AND ($10='' OR operation_id=$10) AND machine_service_team_fence=paperboat.machine_service_team_fence(user_id,user_machine_id,machine_service_source_kind,machine_service_source_id,team_id) ORDER BY created_at DESC LIMIT 1`, in.UserID, in.ResourceID, in.CLIClientSessionID, port, sourceKind, sourceID, authority.Generation, authority.TeamID, now, tokenOperation).Scan(&out.AccessSessionID)
+	e = tx.QueryRowContext(ctx, `SELECT id FROM paperboat.user_machine_access_sessions WHERE user_id=$1 AND user_machine_id=$2 AND cli_client_session_id=$3 AND machine_service_port IS NOT DISTINCT FROM $4 AND machine_service_source_kind=$5 AND machine_service_source_id=$6 AND machine_service_source_generation=$7 AND team_id IS NOT DISTINCT FROM nullif($8,'') AND state='active' AND revoked_at IS NULL AND expires_at>$9 AND ($10='' OR operation_id=$10) AND machine_service_team_fence=paperboat.machine_service_team_fence(user_id,user_machine_id,machine_service_source_kind,machine_service_source_id,team_id) ORDER BY created_at DESC LIMIT 1`, in.UserID, in.ResourceID, in.CLIClientSessionID, sessionPort(sourceKind, port), sourceKind, sourceID, authority.Generation, authority.TeamID, now, tokenOperation).Scan(&out.AccessSessionID)
 	if pureNativeRejection(e, sql.ErrNoRows) {
 		if token, ok := auth.SDKSessionFromContext(ctx); ok {
 			if err := planlimits.CheckSDKCount(ctx, func(ctx context.Context, q string, args ...any) planlimits.SDKRow {
@@ -220,7 +225,7 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 		}
 		*inserted = true
 		out.AccessSessionID = "session_" + uuid.NewString()
-		_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,expires_at,team_id,capabilities,operation_id,machine_service_port,machine_service_source_kind,machine_service_source_id,machine_service_source_generation,machine_service_team_fence) VALUES('control_plane_signed',$1,$2,$3,$4,$5,'',$6,nullif($7,''),ARRAY['private_access'],$8,$9,$10,$11,$12,paperboat.machine_service_team_fence($3,$2,$10,$11,nullif($7,'')))`, out.AccessSessionID, in.ResourceID, in.UserID, out.EnvironmentID, in.CLIClientSessionID, admission.Deadline(now, r.AdmissionLifetime), authority.TeamID, in.OperationID, port, sourceKind, sourceID, authority.Generation)
+		_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,expires_at,team_id,capabilities,operation_id,machine_service_port,machine_service_source_kind,machine_service_source_id,machine_service_source_generation,machine_service_team_fence) VALUES('control_plane_signed',$1,$2,$3,$4,$5,'',$6,nullif($7,''),ARRAY['private_access'],$8,$9,$10,$11,$12,paperboat.machine_service_team_fence($3,$2,$10,$11,nullif($7,'')))`, out.AccessSessionID, in.ResourceID, in.UserID, out.EnvironmentID, in.CLIClientSessionID, admission.Deadline(now, r.AdmissionLifetime), authority.TeamID, in.OperationID, sessionPort(sourceKind, port), sourceKind, sourceID, authority.Generation)
 	}
 	if e != nil {
 		return Target{}, e
@@ -364,9 +369,9 @@ func (r *SQLResolver) networkCurrent(ctx context.Context, in Request, session st
 	e = r.database.QueryRowContext(ctx, `SELECT paperboat.machine_service_session_allowed(a.id),s.expires_at,m.online,coalesce(n.kind,''),coalesce(n.target,''),coalesce(n.port,0),coalesce(a.team_id,'')
 	 FROM paperboat.user_machine_access_sessions a JOIN paperboat.user_machines m ON m.id=a.user_machine_id JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id
 	 LEFT JOIN paperboat.machine_port_names n ON a.machine_service_source_kind='lan_service' AND n.id=a.machine_service_source_id AND n.machine_id=a.user_machine_id
-	 WHERE a.id=$1 AND a.user_id=$2 AND a.cli_client_session_id=$3 AND a.user_machine_id=$4 AND a.machine_service_port=$5 AND a.machine_service_source_kind=$6 AND a.machine_service_source_generation=$7
+	 WHERE a.id=$1 AND a.user_id=$2 AND a.cli_client_session_id=$3 AND a.user_machine_id=$4 AND a.machine_service_port IS NOT DISTINCT FROM $5 AND a.machine_service_source_kind=$6 AND a.machine_service_source_generation=$7
 	 AND m.environment_id=$8 AND m.installation_generation=$9 AND s.installation_generation=$9 AND s.boot_id=$10 AND s.generation>=$11`,
-		session, in.UserID, in.CLIClientSessionID, in.ResourceID, port, sourceKind, expected.PolicyGeneration, expected.EnvironmentID, expected.InstallationGeneration, expected.BootID, expected.AnnouncementGeneration).Scan(&current, &expiry, &online, &kind, &target, &only, &team)
+		session, in.UserID, in.CLIClientSessionID, in.ResourceID, sessionPort(sourceKind, port), sourceKind, expected.PolicyGeneration, expected.EnvironmentID, expected.InstallationGeneration, expected.BootID, expected.AnnouncementGeneration).Scan(&current, &expiry, &online, &kind, &target, &only, &team)
 	if pureNativeRejection(e, sql.ErrNoRows) {
 		return Current{}, ErrDenied
 	}

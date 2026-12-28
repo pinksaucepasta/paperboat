@@ -840,7 +840,11 @@ func New(opts Options) (*App, error) {
 			}
 			return resourceUsageService.RecordBrowserChannel(ctx, attachment, machine, node, actor, expires)
 		},
-		RecordChannelFlow: resourceUsageService.RecordBrowserFlow,
+		RecordChannelFlow: func(ctx context.Context, attachment, machine, node, actor string, expires time.Time) {
+			flowLog.Later(ctx, func(ctx context.Context) error {
+				return resourceUsageService.RecordBrowserFlow(ctx, attachment, machine, node, actor, expires)
+			})
+		},
 		RecordUsageResumed: func(ctx context.Context, attachment, terminal, node string, since, until time.Time) error {
 			err := resourceUsageService.ResumeBrowserAttached(ctx, attachment, terminal, node, since, until)
 			if errors.Is(err, resourceusage.ErrDenied) {

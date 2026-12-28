@@ -13,7 +13,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
-	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
@@ -78,8 +77,7 @@ func refusalReason(err error) string {
 	return ""
 }
 
-// recordRefusal writes the refusal into the network log, after its transaction ended. A failed write is reported,
-// never returned in place of the refusal.
+// recordRefusal writes the refusal into the network log, after its transaction ended and beside the answer.
 func (r *SQLResolver) recordRefusal(ctx context.Context, in Request, reason string) {
 	if r.Flows == nil {
 		return
@@ -96,11 +94,7 @@ func (r *SQLResolver) recordRefusal(ctx context.Context, in Request, reason stri
 	default:
 		refusal.Target = port
 	}
-	write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	if err := r.Flows.RecordDenied(write, refusal); err != nil {
-		supportreport.CaptureFromContext(ctx, "paperboat-server", "http_machines", "service_error", "machine_access_denied_audit_failed", err)
-	}
+	r.Flows.Later(ctx, func(ctx context.Context) error { return r.Flows.RecordDenied(ctx, refusal) })
 }
 
 func mapResolveError(err error) error {
