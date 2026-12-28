@@ -98,7 +98,7 @@ export function NetworkLog({
           },
           {
             header: "Protocol",
-            className: "hidden w-[6.5rem] md:table-cell",
+            className: "hidden w-28 md:table-cell",
             cellClassName: "text-foreground",
             bar: "w-20",
             cell: (flow) => protocolText(flow.protocol),
