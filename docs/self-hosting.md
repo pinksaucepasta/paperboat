@@ -324,6 +324,15 @@ PAPERBOAT_POSTHOG_CAPTURE_HOST=https://posthog.example.com
 PAPERBOAT_POSTHOG_CAPTURE_KEY=...
 ```
 
+For the numbers on the admin panel's Analytics page, add:
+
+```sh
+PAPERBOAT_POSTHOG_HOST=https://posthog.example.com
+PAPERBOAT_POSTHOG_PROJECT_ID=1
+# a personal API key that may read queries
+PAPERBOAT_POSTHOG_PERSONAL_API_KEY_FILE=/etc/paperboat/posthog-key
+```
+
 ## Uninstall
 
 ```sh
