@@ -270,6 +270,10 @@ pb demo --status-bar-fullscreen=show --status-bar-theme=mono
 
 `--record` on `pb connect`, `pb new` and `pb session attach` records the terminal from its first output, or opens nothing.
 
+A new terminal on a Windows machine opens PowerShell 7 when it is installed for the machine
+(`C:\Program Files\PowerShell\7`), else Windows PowerShell, and `cmd.exe` only when neither exists, with your
+profile and no logo. `pb exec`, recipes and `pb ssh` keep their own shells (`pb ssh`: OpenSSH's default, `cmd.exe`).
+
 Terminal attachments use the native peer path chosen by the connection engine.
 `pb ping` reports the observed direct or relay path.
 
@@ -282,7 +286,7 @@ priority. Terminals narrower than 20 columns receive the full viewport without a
 Interactive `pb` attaches enable bracketed paste on the local terminal, so a paste
 or a dropped file can be told from typing. The remote program receives the paste
 markers only while it has asked for bracketed paste (DECSET 2004), as in tmux;
-otherwise (macOS bash 3.2, `cmd.exe`) it receives the plain text. The local console
+otherwise (macOS bash 3.2, a Windows shell) it receives the plain text. The local console
 also stays out of win32-input-mode, which a Windows target asks for: it would encode
 the paste as key records. A Windows target gets the same key input as from Linux or
 macOS, so key combinations only that mode can carry (such as Shift+Enter) arrive
