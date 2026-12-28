@@ -224,7 +224,7 @@ func (f *regionFixture) carrierNotice(t *testing.T) func() {
 func TestATeamsNodesAreLeftAtOnce(t *testing.T) {
 	for name, change := range map[string]string{
 		"left the team":  `UPDATE team_members SET active=false WHERE team_id=$1 AND account_id=$2`,
-		"suspended team": `UPDATE teams SET suspended=true WHERE team_id=$1 AND $2::text IS NOT NULL`,
+		"suspended team": `UPDATE teams SET suspended=true,suspended_at=now(),suspended_by=$2 WHERE team_id=$1`,
 		"unpaid team":    `UPDATE billing_workspaces SET state='canceled',period_end=now()-interval '1 minute' WHERE team_id=$1 AND $2::text IS NOT NULL`,
 		"paused tunnel":  `UPDATE tunnels SET desired_state='paused' WHERE owner_team_id=$1 AND account_id=$2`,
 	} {

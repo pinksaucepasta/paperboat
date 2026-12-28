@@ -604,7 +604,7 @@ func TestFlowMarkDeniedAfterOfferedTurnsSameRowDenied(t *testing.T) {
 	}
 	_ = conn.Close()
 	advance(time.Minute)
-	flows, _, token = pending(t, r)
+	flows, _, _ = pending(t, r)
 	if len(flows) != 1 {
 		t.Fatalf("flows %+v, want the offered row turned denied with no allowed row", flows)
 	}
@@ -632,7 +632,7 @@ func TestFlowMarkDeniedAfterOfferedTurnsSameRowDenied(t *testing.T) {
 		t.Fatal("MarkDenied on single exit stream reported false")
 	}
 	_ = exit.Close()
-	flows, _, token = pending(t, r)
+	flows, _, _ = pending(t, r)
 	if len(flows) != 1 || flows[0].ID != exitID || flows[0].Outcome != "denied" || flows[0].Reason != "revoked" || flows[0].Consumer != nativeflow.ExitNode || flows[0].Target != "" || flows[0].PeerAccountID != "acct" || flows[0].EndedAt == nil || !flows[0].Growing {
 		t.Fatalf("single exit refused flow %+v (want id %s growing)", flows, exitID)
 	}

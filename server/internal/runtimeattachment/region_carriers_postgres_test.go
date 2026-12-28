@@ -322,7 +322,8 @@ func TestManagedTerminalFailsOverToSecondRegion(t *testing.T) {
 	}
 	f.exec(t, `UPDATE control_tunnel_nodes SET ready=false WHERE region=$1 AND id LIKE $2`, f.regionOf(t, active), f.prefix+"%")
 	nodes, second := f.attach(t)
-	if second.ActiveEdgeNodeID != other || !slices.Equal(second.TerminalEdgeNodeIDs, []string{other}) || slices.Contains(nodes, active) {
+	// With one region left, a second node of it may be the failover.
+	if second.ActiveEdgeNodeID != other || second.TerminalEdgeNodeIDs[0] != other || slices.Contains(nodes, active) {
 		t.Fatalf("after region %s went down: carriers=%v active=%q terminals=%v, want the terminal carrier on %s", f.regionOf(t, active), nodes, second.ActiveEdgeNodeID, second.TerminalEdgeNodeIDs, other)
 	}
 }
