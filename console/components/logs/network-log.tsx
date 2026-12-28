@@ -6,24 +6,37 @@ import { useState } from "react"
 import { ApiError } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import { formatDuration } from "@/lib/recordings"
-import { pathText, protocolText, reasonText, type Flow, type FlowPage } from "@/lib/logs"
+import { flowTitle, pathText, protocolText, reasonText, type Flow, type FlowPage } from "@/lib/logs"
 import { useTimeFormat } from "@/lib/use-time-format"
-import { useCopy, CopyIcons } from "@/components/copy-button"
+import { Time } from "@/components/time"
 import { LogsInfo, type LogPlace } from "@/components/logs/logs-page"
 import { LogDrawer, LogTable, type LogQuery } from "@/components/logs/log-table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Way } from "@/components/way"
 
 const minute = 60_000
 
 /** Network: the connections to the workspace's machines, allowed and refused, newest first. A row opens its details. */
-export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<FlowPage> }) {
+export function NetworkLog({
+  place,
+  query,
+  onReadingChange,
+}: {
+  place: LogPlace
+  query: LogQuery<FlowPage>
+  onReadingChange?: (reading: boolean) => void
+}) {
   const time = useTimeFormat(minute)
   const [open, setOpen] = useState<Flow>()
+  const openFlow = (flow: Flow | undefined) => {
+    setOpen(flow)
+    onReadingChange?.(Boolean(flow))
+  }
   // A plan without flow logs (server: 409 plan_required) is an upgrade, not an error.
   if (query.error instanceof ApiError && query.error.code === "plan_required") return <Upgrade />
-  const flows = query.data?.pages.flatMap((page) => page.flows) ?? []
+  const flows = query.data?.pages.flatMap((page) => page.items) ?? []
   const dropped = query.data?.pages[0]?.dropped ?? 0
   const { filters, showMachine } = place
   const filtered = Boolean(filters.member || filters.protocol !== "all" || filters.denied || filters.range !== "all")
@@ -50,7 +63,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
         columns={[
           {
             header: "Time",
-            className: "w-36",
+            className: "w-32 md:w-28",
             cellClassName: "whitespace-nowrap text-muted-foreground tabular-nums",
             bar: "w-24",
             info,
@@ -62,13 +75,15 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
           },
           {
             header: "Source",
+            // Narrow until there is room for both: a destination is the longer of the two (name and port).
+            className: "md:w-36 xl:w-auto",
             cellClassName: "text-foreground",
             bar: "w-32",
             cell: (flow) => (
               <button
                 type="button"
                 className="block w-full truncate text-left after:absolute after:inset-0"
-                onClick={() => setOpen(flow)}
+                onClick={() => openFlow(flow)}
               >
                 {source(flow, place)}
               </button>
@@ -85,45 +100,38 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
             header: "Protocol",
             className: "hidden w-28 md:table-cell",
             cellClassName: "text-foreground",
-            bar: "w-16",
+            bar: "w-20",
             cell: (flow) => protocolText(flow.protocol),
           },
           {
-            header: "Path",
-            className: "hidden w-24 lg:table-cell",
-            bar: "w-12",
-            cell: (flow) => pathText(flow.path),
-          },
-          {
-            header: "Bytes",
-            className: "hidden w-44 text-right lg:table-cell",
-            cellClassName: "whitespace-nowrap tabular-nums",
-            bar: "w-20",
-            cell: (flow) => `${formatBytes(flow.bytes_up)} up, ${formatBytes(flow.bytes_down)} down`,
-          },
-          {
-            header: "Duration",
-            className: "hidden w-24 text-right md:table-cell",
-            cellClassName: "tabular-nums",
-            bar: "w-10",
-            cell: (flow) => (flow.open ? "Open" : formatDuration(flow.duration_ms / 1000)),
-          },
-          {
             header: "Result",
-            className: "w-[28%] md:w-36",
+            className: "w-[32%] md:w-32",
             cellClassName: "text-foreground",
             bar: "w-16",
             cell: (flow) => <Result flow={flow} />,
           },
         ]}
       />
-      {open && <FlowDrawer flow={open} place={place} onClose={() => setOpen(undefined)} />}
+      {open && <FlowDrawer flow={open} place={place} onClose={() => openFlow(undefined)} />}
     </>
   )
 }
 
+const bytes = (flow: Flow) => (
+  <span className="inline-flex gap-3">
+    {[true, false].map((up) => (
+      <span key={String(up)} className="inline-flex items-center gap-1">
+        <Way up={up} label={up ? "Up" : "Down"} />
+        {formatBytes(up ? flow.bytes_up : flow.bytes_down)}
+      </span>
+    ))}
+  </span>
+)
+
 function source(flow: Flow, place: LogPlace) {
-  if (place.personal && flow.source.machine_name) return flow.source.machine_name
+  // Your own workspace names your computers alone; anyone else (a guest, who has no account) is named too.
+  if (place.personal && flow.source.machine_name && place.memberNames.has(flow.source.account_id ?? ""))
+    return flow.source.machine_name
   const who =
     (flow.source.account_id && place.memberNames.get(flow.source.account_id)) || flow.source.email || "Unknown user"
   return flow.source.machine_name ? `${who} · ${flow.source.machine_name}` : who
@@ -135,8 +143,13 @@ function destination(flow: Flow, withMachine = true) {
   return target ? `${flow.destination.machine_name} · ${target}` : flow.destination.machine_name
 }
 
+/** A row that counts several connections spans them, which is no duration. */
+const duration = (flow: Flow) => (flow.count > 1 ? "" : formatDuration(flow.duration_ms / 1000))
+
 function Result({ flow }: { flow: Flow }) {
-  const times = flow.count > 1 && <span className="ml-2 text-muted-foreground tabular-nums">×{flow.count}</span>
+  const times = flow.count > 1 && (
+    <span className="ml-2 text-muted-foreground tabular-nums max-sm:hidden">×{flow.count}</span>
+  )
   if (flow.outcome !== "denied")
     return (
       <span className="text-muted-foreground">
@@ -144,50 +157,48 @@ function Result({ flow }: { flow: Flow }) {
         {times}
       </span>
     )
+  // The reason is a sentence no column holds: it is in the row's details.
   return (
-    <>
+    <span title={reasonText(flow.reason)}>
       <Badge variant="destructive" className="font-normal">
         Denied
       </Badge>
-      <span className="ml-2 text-muted-foreground">{reasonText(flow.reason)}</span>
       {times}
-    </>
+    </span>
   )
 }
 
 function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onClose: () => void }) {
-  const time = useTimeFormat()
-  const json = useCopy(JSON.stringify(flow, null, 2))
-  const at = (iso: string) => {
-    const exact = time.exact(iso)
-    return `${exact.local} (${exact.utc})`
-  }
+  const at = (iso: string) => <Time iso={iso} second />
   const end = Date.parse(flow.ended_at ?? flow.last_seen)
   return (
     <LogDrawer
       open
       onOpenChange={(open) => !open && onClose()}
       rowId={flow.id}
-      title={`${protocolText(flow.protocol)} to ${flow.destination.machine_name}`}
+      title={flowTitle(flow)}
+      json={flow}
       fields={[
-        ["Started", at(flow.started_at)],
-        ["Ended", flow.ended_at ? at(flow.ended_at) : "Still open"],
-        ["Last seen", at(flow.last_seen)],
-        ["Duration", formatDuration(flow.duration_ms / 1000)],
+        ...(flow.count > 1
+          ? ([
+              ["First", at(flow.started_at)],
+              ["Last", at(flow.last_seen)],
+            ] satisfies [string, React.ReactNode][])
+          : ([
+              ["Started", at(flow.started_at)],
+              ["Ended", flow.ended_at ? at(flow.ended_at) : "Still open"],
+              ["Last seen", at(flow.last_seen)],
+            ] satisfies [string, React.ReactNode][])),
+        ["Duration", flow.open ? "Open" : duration(flow)],
         ["Source", source(flow, place)],
         ["Destination", destination(flow)],
         ["Protocol", protocolText(flow.protocol)],
         ["Path", pathText(flow.path)],
-        ["Uploaded", formatBytes(flow.bytes_up)],
-        ["Downloaded", formatBytes(flow.bytes_down)],
+        ["Bytes", bytes(flow)],
         ["Result", flow.outcome === "denied" ? `Denied: ${reasonText(flow.reason)}` : "Allowed"],
         ["Times", flow.count > 1 ? String(flow.count) : ""],
       ]}
     >
-      <Button variant="outline" onClick={json.copy}>
-        <CopyIcons copied={json.copied} />
-        Copy JSON
-      </Button>
       {flow.access_session_id && (
         <Button
           variant="outline"

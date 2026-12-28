@@ -62,10 +62,10 @@ func (l *Launcher) Validate(ctx context.Context, capability, componentDir string
 // so a bad reference or registry failure surfaces before anything is changed. login is nil for a public image.
 func EnsureImage(ctx context.Context, image string, login *RegistryLogin) error {
 	if _, err := exec.LookPath("docker"); err != nil {
-		return errors.New("Docker is unavailable; run the self-host installer")
+		return errors.New("Docker is not installed; run the self-host installer")
 	}
 	if _, err := docker(ctx, "info", "--format", "{{.ServerVersion}}"); err != nil {
-		return errors.New("connect Docker daemon failed; start Docker and retry")
+		return errors.New("could not reach Docker; run sudo systemctl start docker and try again")
 	}
 	const format = `{"Os":{{json .Os}},"Architecture":{{json .Architecture}}}`
 	b, err := docker(ctx, "image", "inspect", "--format", format, image)
@@ -77,12 +77,12 @@ func EnsureImage(ctx context.Context, image string, login *RegistryLogin) error 
 			return err
 		}
 		if err != nil {
-			return errors.New("pull runtime image failed; check registry access and image configuration")
+			return errors.New("could not download the container image; check registry access and the image setting")
 		}
 		b, err = docker(ctx, "image", "inspect", "--format", format, image)
 	}
 	if err != nil {
-		return errors.New("inspect runtime image failed")
+		return errors.New("could not inspect the container image")
 	}
 	var info struct{ Os, Architecture string }
 	if json.Unmarshal(b, &info) != nil || info.Os != "linux" || info.Architecture != runtime.GOARCH {
@@ -116,7 +116,7 @@ func (l *Launcher) Run(ctx context.Context, capability, componentDir string, out
 		return err
 	}
 	if exists && info.Owner != owner {
-		return errors.New("runtime container belongs to another installation; nothing changed")
+		return errors.New("this container belongs to another Paperboat installation; nothing was changed")
 	}
 	spec, err := l.runtimeSpec(ctx, capability, image)
 	if err != nil {
@@ -157,7 +157,7 @@ func (l *Launcher) Run(ctx context.Context, capability, componentDir string, out
 	logs.WaitDelay = 2 * time.Second
 	if err := logs.Start(); err != nil {
 		stopLogs()
-		return errors.New("follow runtime container logs failed")
+		return errors.New("could not read the container logs")
 	}
 	logsDone := make(chan error, 1)
 	go func() { logsDone <- logs.Wait() }()
@@ -240,7 +240,7 @@ func (l *Launcher) handOver(ctx context.Context, capability, image, name, owner 
 		return err
 	}
 	if _, err := docker(ctx, "rename", next, name); err != nil {
-		return errors.New("rename the replacement runtime container failed; it keeps serving as " + next)
+		return errors.New("could not rename the new container; it keeps serving as " + next)
 	}
 	return nil
 }
@@ -338,11 +338,11 @@ func removeOwnedContainer(ctx context.Context, name, owner string, info containe
 		_, err := dockerWithDeadline(stop, "stop", name)
 		cancel()
 		if err != nil {
-			return errors.New("stop owned runtime container failed; state retained")
+			return errors.New("could not stop the container; its data was kept")
 		}
 	}
 	if _, err := docker(ctx, "rm", name); err != nil {
-		return errors.New("remove stopped runtime container failed; state retained")
+		return errors.New("could not remove the stopped container; its data was kept")
 	}
 	return nil
 }

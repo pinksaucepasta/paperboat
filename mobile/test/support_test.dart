@@ -30,10 +30,7 @@ void main() {
     expect(find.text('Help and privacy'), findsOneWidget);
     expect(find.text('Permissions'), findsOneWidget);
     expect(find.text('Report a problem'), findsOneWidget);
-    expect(
-      find.text('Version 0.1.0 (1), privacy policy and licences'),
-      findsOneWidget,
-    );
+    expect(find.text('Version 0.1.0'), findsOneWidget);
   });
 
   group('About', () {
@@ -102,7 +99,7 @@ void main() {
     testWidgets('the open-source licences open', (tester) async {
       await pumpApp(tester, FakeCore());
       await openRow(tester, 'About Paperboat');
-      await tester.tap(find.text('Open-source licences'));
+      await tester.tap(find.text('Open-source licenses'));
       await settle(tester);
       expect(find.byType(LicensePage), findsOneWidget);
     });

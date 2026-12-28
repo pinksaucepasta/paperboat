@@ -5,7 +5,7 @@
 const down: Record<string, string> = {
   analytics_unavailable: "PostHog",
   money_unavailable: "Stripe",
-  operator_evidence_unavailable: "GlitchTip",
+  operator_evidence_unavailable: "The error tracker",
 }
 
 export type IntegrationState = { kind: "not_configured" } | { kind: "down"; provider: string } | { kind: "other" }

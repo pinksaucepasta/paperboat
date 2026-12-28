@@ -309,11 +309,9 @@ WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND deleted_at IS NULL
   AND availability_mode <> 'keep_awake'
 RETURNING *;
 
--- name: UserMachineAliasExists :one
-SELECT EXISTS (
-  SELECT 1 FROM user_machines
-  WHERE user_id = sqlc.arg(user_id) AND owner_team_id IS NULL AND lower(alias) = lower(sqlc.arg(alias)) AND deleted_at IS NULL
-);
+-- name: PersonalNameHolder :one
+SELECT coalesce((SELECT CASE WHEN service_id IS NULL THEN 'machine' ELSE 'service' END FROM workspace_names
+  WHERE workspace = sqlc.arg(user_id) AND name = lower(sqlc.arg(name))), '')::text;
 
 -- name: LockUserMachineAliases :exec
 SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(user_id), 0));

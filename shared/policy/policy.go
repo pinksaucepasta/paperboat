@@ -28,7 +28,7 @@ const (
 	ActionReplay        = "replay"
 	ActionENVRead       = "env_read"
 	ActionENVWrite      = "env_write"
-	// ActionRecord: the subject's Paperboat terminal sessions on the target are recorded (Teams).
+	// ActionRecord: the subject's Paperboat terminals and pb exec commands on the target are recorded (Teams).
 	ActionRecord = "record"
 	// ActionRecordingView: the subject may replay recordings made on the target (Teams).
 	ActionRecordingView = "recording_view"
@@ -64,6 +64,30 @@ var ServiceActions = []string{ActionPrivateAccess}
 // ENVActions apply to the env:team target.
 var ENVActions = []string{ActionENVRead, ActionENVWrite}
 
+// PolicyActions lists every action the engine decides for each target kind, in display order.
+type PolicyActions struct {
+	Machine []string `json:"machine"`
+	Tunnel  []string `json:"tunnel"`
+	Service []string `json:"service"`
+	ENV     []string `json:"env"`
+}
+
+// ActionsByTarget returns the actions the engine decides for each target kind in a personal or team workspace.
+func ActionsByTarget(team bool) PolicyActions {
+	machine := slices.Concat(MachineActions, NetworkActions)
+	env := []string{}
+	if team {
+		machine = slices.Concat(MachineActions, RecordingActions, NetworkActions)
+		env = slices.Clone(ENVActions)
+	}
+	return PolicyActions{
+		Machine: machine,
+		Tunnel:  slices.Clone(ResourceActions),
+		Service: slices.Clone(ServiceActions),
+		ENV:     env,
+	}
+}
+
 // DefaultPrivatePorts are the ports private_access covers when a rule names no ports: the server's
 // automatic private access (80, 443 and 1024 and above; shared/machineservices.AutomaticPort). A rule on services
 // covers every port of the service's host or range when it names none.
@@ -80,7 +104,7 @@ type Document struct {
 	RecordingSharing   string              `json:"recording_sharing,omitempty" pattern:"^(anyone|emails|off)$" doc:"Who a recording may be shared with by link: anyone, only people who sign in (chosen by email, or the team), or off; it applies to the shares that exist too." default:"\"anyone\"" examples:"[\"emails\"]"`
 	RecordingStart     string              `json:"recording_start,omitempty" pattern:"^(anyone|admins)$" doc:"Who may start recording a team terminal by hand: anyone in it, or only owners and admins; rules with record do not need it, and a personal workspace refuses this key." default:"\"anyone\"" examples:"[\"admins\"]"`
 	Groups             map[string][]string `json:"groups,omitempty" ref:"user" keys:"^group:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Named sets of workspace members, used as group:<name> in a rule's src, each listing members as user:<email>." examples:"[{\"group:platform\": [\"user:ana@example.test\", \"user:bo@example.test\"]}]"`
-	Tags               map[string][]string `json:"tags,omitempty" pattern:"^machine:[^*]+$" keys:"^tag:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Machine tags, used as tag:<name> in a rule's dst, each listing machines as machine:<alias>." examples:"[{\"tag:ci\": [\"machine:ci-1\", \"machine:ci-2\"]}]"`
+	Tags               map[string][]string `json:"tags,omitempty" pattern:"^machine:[^*]+$" keys:"^tag:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Machine tags, used as tag:<name> in a rule's dst, each listing machines as machine:<alias> (in a personal workspace also apps, by name or ID)." examples:"[{\"tag:ci\": [\"machine:ci-1\", \"machine:ci-2\"]}]"`
 	Rules              []Rule              `json:"rules,omitempty" doc:"Who may do what on which targets; a deny wins over an allow, what no rule allows is denied, and the order carries no meaning." examples:"[[{\"src\": [\"group:platform\"], \"dst\": [\"tag:ci\"], \"allow\": [\"terminal\", \"exec\"]}]]"`
 	Tests              []Test              `json:"tests,omitempty" doc:"Expectations checked each time the policy is saved; a failing test refuses the save." examples:"[[{\"src\": \"user:ana@example.test\", \"dst\": \"machine:ci-1\", \"allow\": [\"exec\"]}]]"`
 	ConfigSync         []ConfigSyncRule    `json:"config_sync,omitempty" doc:"Which config sync repository machines use, chosen by tag; the first matching rule wins, an explicit per-machine choice comes before it, and the machine owner still applies it." examples:"[[{\"dst\": [\"tag:ci\"], \"repository\": \"https://git.example.test/team/ci-config.git\", \"branch\": \"main\"}]]"`
@@ -171,7 +195,7 @@ type ConfigSyncRule struct {
 // over an allow, so rule order never matters.
 type Rule struct {
 	Src   []string    `json:"src" required:"true" ref:"subject" minItems:"1" doc:"Who the rule covers: user:<email>, group:<name>, role:owner, role:admin, role:billing, role:auditor, role:member or * for every member." examples:"[[\"group:platform\"], [\"user:ana@example.test\", \"role:admin\"]]"`
-	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"What the rule covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team; one rule names only machines and tags, only tunnels, only services, or only env:team." examples:"[[\"tag:ci\"], [\"machine:web\", \"machine:db\"]]"`
+	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"What the rule covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range>, service:<machine>/*, service:* or env:team; one rule names only machines and tags, only tunnels, only services, or only env:team." examples:"[[\"tag:ci\"], [\"machine:web\", \"machine:db\"]]"`
 	Allow []string    `json:"allow,omitempty" ref:"action" minItems:"1" doc:"The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record, recording_view, publish_service or exit_node." examples:"[[\"terminal\", \"exec\"], [\"*\"]]"`
 	Deny  []string    `json:"deny,omitempty" ref:"action" minItems:"1" doc:"The actions the rule takes away, with exactly one of allow and deny per rule; a deny wins over every allow." examples:"[[\"private_access\"]]"`
 	Ports []PortRange `json:"ports,omitempty" minItems:"1" doc:"The ports the rule covers, only when allow or deny is exactly [\"private_access\"]; without it an allow on machines covers 80, 443 and 1024-65535, and an allow on services and every deny cover every port." examples:"[[5432, \"8000-8100\"]]"`
@@ -188,7 +212,7 @@ func (r Rule) Actions() ([]string, bool) {
 
 type Test struct {
 	Src   string   `json:"src" required:"true" ref:"user" doc:"The member to test, as user:<email>." examples:"[\"user:ana@example.test\"]"`
-	Dst   string   `json:"dst" required:"true" pattern:"^(machine:[^*]+|tunnel:.+|service:[^*]+/[^/*]+|env:team)$" doc:"The one target to test: machine:<alias>, tunnel:<name>, service:<machine>/<name> or env:team." examples:"[\"machine:ci-1\"]"`
+	Dst   string   `json:"dst" required:"true" pattern:"^(machine:[^*]+|tunnel:.+|service:[^*]+/[^/*]+|env:team)$" doc:"The one target to test: machine:<alias>, tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range> or env:team." examples:"[\"machine:ci-1\"]"`
 	Allow []string `json:"allow,omitempty" doc:"The actions that must be allowed, each an action name or private_access:<port>; a test has allow, deny or both." examples:"[[\"exec\", \"private_access:5432\"]]"`
 	Deny  []string `json:"deny,omitempty" doc:"The actions that must be denied, each an action name or private_access:<port>." examples:"[[\"files\"]]"`
 }

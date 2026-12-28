@@ -12,6 +12,7 @@ import (
 	"fmt"
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/url"
 	"regexp"
@@ -156,7 +157,7 @@ func (s *ResourceService) CreateRoute(ctx context.Context, request tunnelapi.Req
 		Hostname: normalized.Hostname, WildcardSuffix: normalized.WildcardSuffix, PathPrefix: normalized.PathPrefix, Origin: normalized.Origin,
 		Priority: normalized.Priority, ConnectTimeoutMS: normalized.ConnectTimeoutMS, IdleTimeoutMS: normalized.IdleTimeoutMS, MaxConcurrentStreams: normalized.MaxConcurrentStreams,
 		DesiredState: "active", IdempotencyKey: input.Mutation.IdempotencyKey, RequestHash: input.Mutation.RequestHash,
-		ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor), RequestID: request.RequestID,
+		ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor), RequestID: request.RequestID,
 		CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC(), RewriteRules: normalized.RewriteRules, ProxyProtocol: normalized.ProxyProtocol, Region: input.Region}
 	if record.Protocol == "tcp" || record.Protocol == "udp" {
 		record.PublicTCPListenerID, err = s.newID("listener")
@@ -203,7 +204,7 @@ func (s *ResourceService) PatchRoute(ctx context.Context, request tunnelapi.Requ
 		Name: normalized.Name, Protocol: dbProtocol(normalized.Protocol), MatchType: normalized.MatchType, Hostname: normalized.Hostname, WildcardSuffix: normalized.WildcardSuffix,
 		PathPrefix: normalized.PathPrefix, Origin: normalized.Origin, Priority: normalized.Priority, ConnectTimeoutMS: normalized.ConnectTimeoutMS, IdleTimeoutMS: normalized.IdleTimeoutMS,
 		MaxConcurrentStreams: normalized.MaxConcurrentStreams, DesiredState: normalized.DesiredState, ExpectedGeneration: input.Mutation.ExpectedGeneration,
-		IdempotencyKey: input.Mutation.IdempotencyKey, RequestHash: input.Mutation.RequestHash, ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor),
+		IdempotencyKey: input.Mutation.IdempotencyKey, RequestHash: input.Mutation.RequestHash, ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor),
 		RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC(), NameSet: input.Name != nil, ProtocolSet: input.Protocol != nil,
 		MatchTypeSet: input.MatchType != nil, HostnameSet: input.Hostname != nil, WildcardSuffixSet: input.WildcardSuffix != nil, PathPrefixSet: input.PathPrefixSet, OriginSet: input.Origin != nil,
 		PrioritySet: input.Priority != nil, ConnectTimeoutSet: input.ConnectTimeoutMS != nil, IdleTimeoutSet: input.IdleTimeoutMS != nil,
@@ -238,7 +239,7 @@ func (s *ResourceService) DeleteRoute(ctx context.Context, request tunnelapi.Req
 		return RouteMutationResult{}, err
 	}
 	record := RouteRecord{OperationID: opID, AuditEventID: auditID, AccountID: request.Actor.AccountID, TunnelID: tunnelID, RouteID: routeID,
-		ExpectedGeneration: input.ExpectedGeneration, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash, ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor),
+		ExpectedGeneration: input.ExpectedGeneration, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash, ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor),
 		RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC()}
 	result, err := s.repository.DeleteResourceRoute(ctx, record)
 	if err != nil {
@@ -365,7 +366,7 @@ func (s *ResourceService) CreateDomain(ctx context.Context, request tunnelapi.Re
 	}
 	record := DomainRecord{OperationID: opID, AuditEventID: auditID, AccountID: request.Actor.AccountID, TunnelID: tunnelID, DomainID: domainID, RouteID: input.RouteID,
 		Hostname: hostname, MatchType: matchType, CertificateStrategy: certificateStrategy, ChallengeReference: "dns-challenge://" + challengeID, DNSProvider: provider, IdempotencyKey: input.Mutation.IdempotencyKey, RequestHash: input.Mutation.RequestHash,
-		ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor), RequestID: request.RequestID, CorrelationID: request.CorrelationID,
+		ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor), RequestID: request.RequestID, CorrelationID: request.CorrelationID,
 		SourceMachineID: request.Actor.MachineID, Now: s.now().UTC()}
 	result, err := s.repository.CreateResourceDomain(ctx, record)
 	if err != nil {
@@ -399,7 +400,7 @@ func (s *ResourceService) DeleteDomain(ctx context.Context, request tunnelapi.Re
 		return DomainMutationResult{}, err
 	}
 	record := DomainRecord{OperationID: opID, AuditEventID: auditID, AccountID: request.Actor.AccountID, TunnelID: tunnelID, DomainID: domainID,
-		ExpectedGeneration: input.ExpectedGeneration, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash, ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor),
+		ExpectedGeneration: input.ExpectedGeneration, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash, ActorID: request.Actor.ActorID, AuditActorID: request.Actor.ActorID, ActorType: auditActorType(request.Actor),
 		RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC()}
 	result, err := s.repository.DeleteResourceDomain(ctx, record)
 	if err != nil {
@@ -486,8 +487,8 @@ func (s *ResourceService) ListTunnelLogs(ctx context.Context, request tunnelapi.
 }
 
 func validateResourceListLimit(limit int) error {
-	if limit < 1 || limit > tunnelapi.MaximumPageLimit {
-		return fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidInput, tunnelapi.MaximumPageLimit)
+	if limit < 1 || limit > paging.MaximumLimit {
+		return fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidInput, paging.MaximumLimit)
 	}
 	return nil
 }

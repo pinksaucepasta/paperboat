@@ -79,7 +79,7 @@ func TestSelfhostInstallationPagePreservesExplicitScopeQuery(t *testing.T) {
 		if r.URL.RawQuery != want.Encode() {
 			t.Errorf("explicit scope/query changed: %s", r.URL.RawQuery)
 		}
-		fmt.Fprint(w, `{"data":{"installations":[],"pagination":{"limit":1,"offset":0,"total":0,"next_offset":null},"counts":{"ready":0,"enrolled":0,"pending":0}}}`)
+		fmt.Fprint(w, `{"data":{"items":[],"pagination":{"limit":1,"offset":0,"total":0,"next_offset":null},"counts":{"ready":0,"enrolled":0,"pending":0}}}`)
 	}))
 	defer server.Close()
 	client := New(server.URL, config.Credential{AccessToken: "test"}, server.Client())
@@ -94,12 +94,12 @@ func TestSelfhostInstallationPagePreservesExplicitScopeQuery(t *testing.T) {
 
 func TestSelfhostInventoryRejectsIncompleteRequiredPagination(t *testing.T) {
 	for _, data := range []string{
-		`{"installations":[]}`,
-		`{"installations":[],"pagination":{"limit":200,"offset":0,"total":0},"counts":{"ready":0,"enrolled":0,"pending":0}}`,
-		`{"installations":[],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null},"counts":{"ready":0,"enrolled":1,"pending":0}}`,
-		`{"installations":[],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":0},"counts":{"ready":0,"enrolled":1,"pending":0}}`,
-		`{"installations":[],"pagination":{"limit":200,"offset":1,"total":0,"next_offset":null},"counts":{"ready":0,"enrolled":0,"pending":0}}`,
-		`{"installations":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null},"counts":{"ready":1,"enrolled":0,"pending":0}}`,
+		`{"items":[]}`,
+		`{"items":[],"pagination":{"limit":200,"offset":0,"total":0},"counts":{"ready":0,"enrolled":0,"pending":0}}`,
+		`{"items":[],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null},"counts":{"ready":0,"enrolled":1,"pending":0}}`,
+		`{"items":[],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":0},"counts":{"ready":0,"enrolled":1,"pending":0}}`,
+		`{"items":[],"pagination":{"limit":200,"offset":1,"total":0,"next_offset":null},"counts":{"ready":0,"enrolled":0,"pending":0}}`,
+		`{"items":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null},"counts":{"ready":1,"enrolled":0,"pending":0}}`,
 	} {
 		t.Run(data, func(t *testing.T) {
 			poolRead := false
@@ -134,9 +134,9 @@ func TestSelfhostCanceledDiscoveryReturnsNoPartialPool(t *testing.T) {
 				calls.Add(1)
 				if phase == "page" {
 					cancel()
-					fmt.Fprint(w, `{"data":{"installations":[],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":0},"counts":{"ready":0,"enrolled":1,"pending":0}}}`)
+					fmt.Fprint(w, `{"data":{"items":[],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":0},"counts":{"ready":0,"enrolled":1,"pending":0}}}`)
 				} else {
-					fmt.Fprint(w, `{"data":{"installations":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null},"counts":{"ready":0,"enrolled":0,"pending":0}}}`)
+					fmt.Fprint(w, `{"data":{"items":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null},"counts":{"ready":0,"enrolled":0,"pending":0}}}`)
 				}
 			}))
 			defer server.Close()
@@ -156,12 +156,40 @@ func TestSelfhostCanceledDiscoveryReturnsNoPartialPool(t *testing.T) {
 func TestSelfhostInstallationPageRequiresARegion(t *testing.T) {
 	for region, valid := range map[string]bool{"home": true, "": false} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			fmt.Fprintf(w, `{"data":{"installations":[{"installation_id":"i","node_id":"n","name":"rack","capability":"tunnel","region":%q,"scope_kind":"account","scope_id":"a","enrollment_state":"enrolled","ready":true}],"pagination":{"limit":1,"offset":0,"total":1,"next_offset":null},"counts":{"ready":1,"enrolled":1,"pending":0}}}`, region)
+			fmt.Fprintf(w, `{"data":{"items":[{"installation_id":"i","node_id":"n","name":"rack","capability":"tunnel","region":%q,"scope_kind":"account","scope_id":"a","enrollment_state":"enrolled","ready":true}],"pagination":{"limit":1,"offset":0,"total":1,"next_offset":null},"counts":{"ready":1,"enrolled":1,"pending":0}}}`, region)
 		}))
 		page, err := New(server.URL, config.Credential{AccessToken: "test"}, server.Client()).SelfhostInstallationsPage(context.Background(), 1, 0, nil)
 		server.Close()
 		if valid && (err != nil || page.Installations[0].Region != "home") || !valid && err == nil {
 			t.Fatalf("region %q: page=%+v err=%v", region, page, err)
 		}
+	}
+}
+
+// Relay pools allow managed-only (empty list) and self-hosted-only with an empty list (the last own relay may be gone).
+func TestSelfhostRelayPoolModes(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		valid      bool
+	}{
+		{"mixed_empty", `{"data":{"mode":"mixed","installation_ids":[]}}`, true},
+		{"self_hosted_only_empty", `{"data":{"mode":"self-hosted-only","installation_ids":[]}}`, true},
+		{"managed_only_empty", `{"data":{"mode":"managed-only","installation_ids":[]}}`, true},
+		{"managed_only_with_id", `{"data":{"mode":"managed-only","installation_ids":["i1"]}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/selfhost/pools/relay" {
+					fmt.Fprint(w, tc.body)
+					return
+				}
+				fmt.Fprint(w, `{"data":{"installations":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null},"counts":{"ready":0,"enrolled":0,"pending":0}}}`)
+			}))
+			defer server.Close()
+			_, pool, err := New(server.URL, config.Credential{AccessToken: "test"}, server.Client()).SelfhostInventory(context.Background(), "relay")
+			if tc.valid && err != nil || !tc.valid && !errors.Is(err, ErrSelfhostInventoryInvalid) {
+				t.Fatalf("pool=%+v err=%v, valid=%v", pool, err, tc.valid)
+			}
+		})
 	}
 }

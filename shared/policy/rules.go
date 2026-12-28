@@ -137,7 +137,9 @@ func ruleTargets(c *collector, x *index, tags map[string][]string, p string, dst
 				c.add(ep, "unknown_tag", "tag %q is not defined in \"tags\"", e)
 			}
 			for _, id := range ids {
-				add(Target{Kind: "machine", ID: id})
+				if _, app := x.apps[id]; !app { // an app hosts nothing a rule could give
+					add(Target{Kind: "machine", ID: id})
+				}
 			}
 		case "tunnel":
 			f = "resource"
@@ -148,7 +150,10 @@ func ruleTargets(c *collector, x *index, tags map[string][]string, p string, dst
 			}
 		case "service":
 			f = "service"
-			ss, machine, code := x.services(name)
+			ss, within, machine, code := x.serviceTarget(name)
+			if within != "" {
+				name = strings.TrimSuffix(name, "/"+within)
+			}
 			switch code {
 			case "":
 				for _, s := range ss {
@@ -156,10 +161,16 @@ func ruleTargets(c *collector, x *index, tags map[string][]string, p string, dst
 						c.add(ep, "unknown_service", "%q is not published; publish it, then name the service", e)
 						continue
 					}
-					add(Target{Kind: "service", ID: s.ID})
+					if within != "" {
+						if problem := s.rangeProblem(within); problem != "" {
+							c.add(ep, "invalid_address", "%q: %s", e, problem)
+							continue
+						}
+					}
+					add(Target{Kind: "service", ID: s.ID, Range: within})
 				}
 			case "invalid_target":
-				c.add(ep, code, "a service target is service:<machine>/<name>, service:<machine>/* or service:*")
+				c.add(ep, code, "a service target is service:<machine>/<name>, service:<machine>/<network>/<IP or range>, service:<machine>/* or service:*")
 			case "unknown_service":
 				c.add(ep, code, "machine %q publishes no service %q", machine, name[len(machine)+1:])
 			default:

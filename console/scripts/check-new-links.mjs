@@ -226,18 +226,18 @@ for (const { name: view, ...device } of views)
           !("subdomain" in sentBoth),
         JSON.stringify(sentBoth),
       )
-      // No server of the region has a checked address yet: it says so, and the address comes by itself.
-      const unchecked = async (route) => {
+      // Without an address yet: says so, and the address comes once it is ready.
+      const pending = async (route) => {
         const answer = await (await route.fetch()).json()
         await route.fulfill({
-          json: { ...answer, data: { ...answer.data, stable_endpoint: "", summary_code: "address_pending" } },
+          json: { ...answer, data: { ...answer.data, stable_endpoint: "", summary_code: "region_down" } },
         })
       }
       const one = /\/api\/v1\/tunnels\/tunnel_new\d+$/
-      await page.route(one, unchecked)
-      await dialog.getByText("Checking the node’s address").waitFor()
+      await page.route(one, pending)
+      await dialog.getByText("The tunnel’s address appears here and on its page once it is ready.").waitFor()
       await shot("ports-checking")
-      await page.unroute(one, unchecked)
+      await page.unroute(one, pending)
       const whole = dialog.getByText(`${region}:24567`)
       await whole.waitFor()
       pass(
@@ -269,13 +269,13 @@ for (const { name: view, ...device } of views)
               .join(),
           )
       const change = main.getByRole("button", { name: "Change where it leads" }).filter({ visible: true })
-      await page.route(one, unchecked)
+      await page.route(one, pending)
       await named(game).getByRole("link").first().click()
       await change.waitFor()
-      await main.getByText("Checking the node’s address").filter({ visible: true }).waitFor()
+      await main.getByText("Region is down").filter({ visible: true }).waitFor()
       pass(
         `${at}: without an address yet the page says why, and copies nothing`,
-        /Checking the node’s address/.test(await read()) &&
+        /Region is down/.test(await read()) &&
           (await main
             .getByRole("button", { name: /^Copy address/ })
             .filter({ visible: true })
@@ -283,7 +283,7 @@ for (const { name: view, ...device } of views)
         await read(),
       )
       await shot("port-page-checking")
-      await page.unroute(one, unchecked)
+      await page.unroute(one, pending)
       await main.getByRole("button", { name: "Copy address" }).filter({ visible: true }).waitFor()
       const said = await read()
       pass(
@@ -483,22 +483,30 @@ for (const { name: view, ...device } of views)
       )
       await shot("ports-region")
       await page.keyboard.press("Escape")
-      // A region without its DNS record is reached at its IP address.
-      for (const [name, id, ip, kind] of [
-        ["Amsterdam", "reg_ams", "203.0.113.7", "ipv4"],
-        ["Delhi", "reg_del", "[2001:db8:85a3:8d3:1319:8a2e:370:7348]", "ipv6"],
+      // On own nodes every port uses <region>.<own domain>; without a ready domain creation is refused.
+      await port.fill("25573")
+      await submit.click()
+      await dialog.getByText(/need a domain of your own/).waitFor()
+      pass(
+        `${at}: missing domain refusal shows server message and Open Domains link`,
+        (await dialog.getByRole("link", { name: "Open Domains" }).getAttribute("href")) === "/network/domains#domains",
+      )
+      await shot("ports-domain-refusal")
+      for (const [name, id, host, kind] of [
+        ["Amsterdam", "reg_ams", "ams.apps.example.test", "ams"],
+        ["Delhi", "reg_del", "del.apps.example.test", "del"],
       ]) {
-        if (kind === "ipv6") {
+        if (kind === "del") {
           await page.goto(`${origin}/tunnels`)
           await start()
           await dialog.getByRole("button", { name: "TCP / UDP" }).click()
         }
         await where.click()
         await page.getByRole("menuitemradio", { name: new RegExp(name) }).click()
-        await port.fill(kind === "ipv4" ? "25571" : "25572") // names it apart from the ones above
+        await port.fill(kind === "ams" ? "25571" : "25572") // names it apart from the ones above
         const [placed] = await Promise.all([written("POST", creation), submit.click()])
         pass(`${at}: the region is sent (${kind})`, placed.postDataJSON().region === id, placed.postData())
-        const given = dialog.getByText(`${ip}:24567`)
+        const given = dialog.getByText(`${host}:24567`)
         await given.waitFor()
         pass(
           `${at}: the new tunnel's address is whole (${kind})`,
@@ -509,7 +517,7 @@ for (const { name: view, ...device } of views)
         // A phone's list has no address column: there the tunnel's page, below, is where the address is shown.
         if (view === "desktop")
           await page
-            .getByRole("button", { name: `Copy ${ip}:24567` })
+            .getByRole("button", { name: `Copy ${host}:24567` })
             .filter({ visible: true })
             .first()
             .waitFor()
@@ -518,7 +526,7 @@ for (const { name: view, ...device } of views)
         await change.waitFor()
         pass(
           `${at}: its page has the address once and whole (${kind})`,
-          times(await read(), `${ip}:24567`) === 1 &&
+          times(await read(), `${host}:24567`) === 1 &&
             (await cut()) === "" &&
             (await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)),
           await read(),
@@ -550,7 +558,9 @@ for (const { name: view, ...device } of views)
             ...list,
             data: {
               ...list.data,
-              items: list.data.items.map((each) => (each.id === "m3" ? { ...each, owner_account: "acc_1" } : each)),
+              items: list.data.items.map((each) =>
+                each.id === "machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272" ? { ...each, owner_account: "acc_1" } : each,
+              ),
             },
           },
         })
@@ -558,7 +568,7 @@ for (const { name: view, ...device } of views)
       await page.reload()
       await start()
       await dialog.getByRole("button", { name: /^Machine/ }).click()
-      await page.getByRole("option", { name: /build-runner/ }).click()
+      await page.getByRole("option", { name: /container-20261226t005315z/ }).click()
       await port.fill("3000")
       await dialog.getByRole("button", { name: "Create tunnel" }).click()
       await dialog.getByText(/is live$/).waitFor()
@@ -573,7 +583,7 @@ for (const { name: view, ...device } of views)
         await row.getByRole("button", { name: /^Copy /, includeHidden: true }).getAttribute("aria-label")
       ).replace(/^Copy /, "")
       await row.getByRole("button", { name: /^Actions for/ }).click()
-      await page.getByRole("menuitem", { name: "Make permanent…" }).click()
+      await page.getByRole("menuitem", { name: "Make permanent" }).click()
       const keep = dialog.locator("#permanent-name")
       pass(
         `${at}: the name starts as the address's first label`,
@@ -643,46 +653,66 @@ for (const { name: view, ...device } of views)
           (await named("brave-otter-41").count()) === 1,
       )
 
-      // What runs is first; ended ones are a filter, and × takes it off.
+      // Live opens first; Paused and Ended are tabs with their counts, and there is no Status filter.
       await page.goto(`${origin}/tunnels`)
       await named("webhooks").waitFor()
-      const states = await rows.evaluateAll((all) =>
+      const tunnelTabs = page.getByRole("tablist", { name: "Tunnels" })
+      const liveTab = tunnelTabs.getByRole("tab", { name: /^Live \d+$/ })
+      const pausedTab = tunnelTabs.getByRole("tab", { name: /^Paused \d+$/ })
+      const endedTab = tunnelTabs.getByRole("tab", { name: /^Ended \d+$/ })
+      await liveTab.waitFor()
+      await pausedTab.waitFor()
+      await endedTab.waitFor()
+      pass(
+        `${at}: Live opens first with all three tabs and no Status filter`,
+        (await liveTab.getAttribute("aria-selected")) === "true" &&
+          (await page.getByRole("button", { name: "Filter" }).count()) === 0,
+      )
+      const liveStates = await rows.evaluateAll((all) =>
         all.map(
           (row) => row.querySelector('[aria-label="Paused"], [aria-label="Ended"]')?.getAttribute("aria-label") ?? "",
         ),
       )
-      const paused = states.indexOf("Paused")
       pass(
-        `${at}: paused tunnels come after all that runs, ended ones not at all`,
-        paused > 0 && states.slice(paused).every((state) => state === "Paused") && !states.includes("Ended"),
+        `${at}: Live lists neither paused nor ended tunnels`,
+        liveStates.length > 0 && liveStates.every((state) => state === ""),
       )
-      if (view === "desktop") {
-        const counts = page.locator("[data-tunnel-counts]").filter({ hasText: "ended" }) // the ended ones are counted by themselves
-        await counts.waitFor()
-        const [countsBox, filterBox] = [
-          await counts.boundingBox(),
-          await page.getByRole("button", { name: "Filter" }).boundingBox(),
-        ]
-        pass(
-          `${at}: the counts are in the toolbar's row`,
-          /^\d+ live( · \d+ paused)? · \d+ ended$/.test(await counts.innerText()) &&
-            countsBox.y > filterBox.y &&
-            countsBox.y < filterBox.y + filterBox.height,
-          await counts.innerText(),
-        )
-      }
-      await page.getByRole("button", { name: "Filter" }).click()
-      await page.getByRole("menuitemradio", { name: /^Ended \d/ }).click()
-      await page.locator("[data-filter=state][data-filter-value=ended]").waitFor()
+      await pausedTab.click()
+      await page.waitForURL(`${origin}/tunnels?state=paused`)
+      await rows.locator('[aria-label="Paused"]').first().waitFor()
+      pass(
+        `${at}: Paused lists only what is paused`,
+        await rows.evaluateAll((all) => all.every((row) => row.querySelector('[aria-label="Paused"]') !== null)),
+      )
+      await endedTab.click()
+      await page.waitForURL(`${origin}/tunnels?state=ended`)
       await rows.locator('[aria-label="Ended"]').first().waitFor()
       pass(
         `${at}: Ended lists only what ended`,
         await rows.evaluateAll((all) => all.every((row) => row.querySelector('[aria-label="Ended"]') !== null)),
       )
+      pass(
+        `${at}: Ended has no Who can open it column or badge`,
+        (await page.getByRole("columnheader", { name: "Who can open it" }).count()) === 0 &&
+          (await rows.evaluateAll((all) =>
+            all.every((row) => !/Only me|People I choose|My team|Anyone with the/.test(row.innerText)),
+          )),
+      )
+      if (view === "desktop")
+        pass(
+          `${at}: Ended shows each former address as plain text`,
+          await rows.evaluateAll((all) =>
+            all.every((row) => {
+              const cell = row.querySelectorAll("td")[1]
+              return Boolean(cell?.textContent?.trim()) && !cell.querySelector("a, button")
+            }),
+          ),
+        )
       await shot("tunnels-ended")
-      await page.getByRole("button", { name: "Remove Status filter" }).click()
+      await liveTab.click()
+      await page.waitForURL(`${origin}/tunnels`)
       await named("quiet-lake-07").waitFor()
-      pass(`${at}: Ended is a filter that comes off`, (await page.locator("[data-filter=state]").count()) === 0)
+      pass(`${at}: Live tab returns to live tunnels`, (await liveTab.getAttribute("aria-selected")) === "true")
 
       const grafana = named("grafana")
       if (view === "desktop") {
@@ -722,17 +752,15 @@ for (const { name: view, ...device } of views)
       pass(`${at}: People I choose opens the one list`, (await list.count()) === 1)
       await shot("access-private")
       await list.getByRole("textbox").fill("ana@example.test")
-      await list.getByRole("textbox").press("Enter")
       const [listSaved] = await Promise.all([
         written("PUT", /\/browser-access\/policies\/tunnel\/tunnel_p1$/),
-        list.getByRole("button", { name: "Save", exact: true }).click(),
+        list.getByRole("textbox").press("Enter"),
       ])
       pass(
         `${at}: the list is saved for the tunnel`,
         listSaved.postDataJSON().allowed_emails.join() === "ana@example.test",
       )
-      // "Saving…" is the same button: wait for it too, the page has the saved list only after it.
-      await list.getByRole("button", { name: /^(Save|Saving…)$/ }).waitFor({ state: "detached" })
+      await list.getByRole("button", { name: "Remove ana@example.test" }).waitFor()
       await access.click()
       await page.getByRole("menuitemradio", { name: /^Only me/ }).click()
       const [ended] = await Promise.all([

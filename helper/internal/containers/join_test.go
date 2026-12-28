@@ -56,3 +56,25 @@ func TestAnInstallLineOnANodeOfThisServer(t *testing.T) {
 		t.Fatalf("a line of this server: %v, asked %v", err, asked)
 	}
 }
+
+func TestJoinRefusesFullRegionWithServerMessage(t *testing.T) {
+	const want = "This region already has 8 nodes, the most a region can have. Choose another region."
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "selfhost_limit", "message": want}})
+	}))
+	t.Cleanup(srv.Close)
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	joiner, err := NewJoiner(srv.URL, "pbj_token", ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refused JoinRefused
+	if err = joiner.Add(t.Context(), "198.51.100.7", "code"); !errors.As(err, &refused) || refused.Code != "selfhost_limit" || refused.Message != want || refused.Passing() {
+		t.Fatalf("Add error = %#v, want non-passing JoinRefused selfhost_limit %q", err, want)
+	}
+}

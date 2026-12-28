@@ -337,6 +337,12 @@ func lanDialError(err error) error {
 		return errors.Join(err, lanroute.ErrBlocked)
 	case errors.As(err, &refused) && refused.Status == http.StatusForbidden:
 		return errors.Join(err, lanroute.ErrNoAccess)
+	case errors.As(err, &target) && target == nativeprivate.TargetMoved:
+		return errors.Join(err, lanroute.ErrMoved)
+	case errors.As(err, &target) && target == nativeprivate.TargetElsewhere:
+		return errors.Join(err, lanroute.ErrElsewhere)
+	case errors.As(err, &target) && target == nativeprivate.TargetTwoNetworks:
+		return errors.Join(err, lanroute.ErrTwoNetworks)
 	case errors.As(err, &target) && target == nativeprivate.TargetRefused:
 		return errors.Join(err, lanroute.ErrPortClosed)
 	case errors.As(err, &target):

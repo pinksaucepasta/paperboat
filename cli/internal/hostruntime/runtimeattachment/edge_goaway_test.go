@@ -340,7 +340,7 @@ func TestEdgeGoawayKeepsAHeldTunnelConnectionAndServesTheNextOnTheReplacement(t 
 		if request.URL.Path != runtimewire.HostTunnelsPath {
 			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("{}")), Request: request}, nil
 		}
-		list := []runtimewire.EngineTunnel{{TunnelID: tunnelID, ConfigGeneration: 1, ConfigContentHash: snapshot.ContentHash, Snapshot: json.RawMessage(snapshot.Payload)}}
+		list := []runtimewire.EngineTunnel{{TunnelID: tunnelID, EdgeNodeIDs: []string{"edge-test"}, ConfigGeneration: 1, ConfigContentHash: snapshot.ContentHash, Snapshot: json.RawMessage(snapshot.Payload)}}
 		body, _ := json.Marshal(map[string]any{"data": map[string]any{"tunnels": list}})
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
 	})

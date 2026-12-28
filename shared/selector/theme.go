@@ -289,7 +289,13 @@ func UTF8Locale(getenv func(string) string) bool {
 			return strings.Contains(value, "utf-8") || strings.Contains(value, "utf8")
 		}
 	}
-	return runtime.GOOS == "windows" && os.Getenv("WT_SESSION") != "" // Windows Terminal sets no locale but renders UTF-8
+	// Nothing set says nothing: Windows has no such variables, and most containers set none. The terminal is then a modern
+	// one, also at the other end of an SSH connection, except the text console of a Linux machine and the old Windows one,
+	// which sets no TERM.
+	if term := getenv("TERM"); term != "" {
+		return term != "linux" && term != "dumb"
+	}
+	return runtime.GOOS == "windows" && (getenv("WT_SESSION") != "" || getenv("SSH_CONNECTION") != "")
 }
 
 // SpinnerFrames returns the frames for the current locale.

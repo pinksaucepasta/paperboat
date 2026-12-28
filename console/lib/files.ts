@@ -2,7 +2,7 @@
 
 import { queryOptions } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
-import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
+import { allPages, api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
 import { contentSize } from "@/lib/folder-upload"
 import { formatBytes } from "@/lib/format"
 import { vaultCrypto } from "@/lib/envvault/crypto"
@@ -191,8 +191,17 @@ export const fileKeys = {
   requests: queryKeys.inboxRequests,
 }
 
-const listInbox = (machineId: string, workspace: string) =>
-  machines.request<InboxListing>(machineId, workspace, { action: "inbox-list" })
+/** Every file and folder of the Inbox, newest first: the machine answers 200 at a time. */
+const listInbox = async (machineId: string, workspace: string) => {
+  const files = new Map<string, InboxListing["items"][number]>()
+  for (let offset = 0; ;) {
+    const page = await machines.request<InboxListing>(machineId, workspace, { action: "inbox-list", offset })
+    // One that arrived while reading moves the others on: each is listed once.
+    for (const file of page.items) files.set(file.id, file)
+    offset += page.items.length
+    if (!page.items.length || offset >= page.total) return { ...page, items: [...files.values()], total: files.size }
+  }
+}
 
 /** One level of a folder in an Inbox, at any depth; at most 1,000 of `total`. */
 export const listInboxFolder = (machineId: string, workspace: string, folderId: string) =>
@@ -233,15 +242,20 @@ export const inboxQuery = (machineId: string, workspace: string) =>
     ...live,
   })
 
-export const requestsQuery = (workspace: string) =>
+/** Every file request waiting for your answer. */
+export const waitingRequestsQuery = (workspace: string) =>
   queryOptions({
-    queryKey: fileKeys.requests(workspace),
-    queryFn: async ({ signal }) =>
-      (
-        await api<Data<"/v1/team-inbox/requests">>(`team-inbox/requests?workspace=${encodeURIComponent(workspace)}`, {
-          signal,
-        })
-      ).requests,
+    queryKey: [...fileKeys.requests(workspace), "for-me"],
+    queryFn: ({ signal }) =>
+      allPages<InboxRequest>("team-inbox/requests", { workspace, state: "pending", owner: "mine" }, signal),
+    refetchInterval: 60_000,
+  })
+
+/** Every transfer on its way, and every file kept for a computer that is offline. */
+export const transfersQuery = (workspace: string) =>
+  queryOptions({
+    queryKey: [...fileKeys.requests(workspace), "transfers"],
+    queryFn: ({ signal }) => allPages<InboxRequest>("team-inbox/requests", { workspace, state: "transfer" }, signal),
     // Often only while something moves; the bell looks for new ones once a minute too.
     refetchInterval: ({ state }) =>
       state.data?.some((one) => one.status === "approved" && !["done", "failed"].includes(one.transfer_state ?? ""))
@@ -259,7 +273,7 @@ const post = <T>(path: string, body?: unknown) =>
 export const deleteInboxFile = (machineId: string, workspace: string, fileId: string) =>
   machines.request(machineId, workspace, { action: "inbox-delete", file_id: fileId })
 
-/** Sends an Inbox file to one of the account's phones: the machine keeps a copy until the phone collects it. */
+/** Sends an Inbox file to one of the account's app machines: a machine keeps a copy until the app collects it. */
 export const sendInboxFileToPhone = (machineId: string, fileId: string, appId: string, workspace: string) =>
   post<Data<"/v1/machines/{machine_id}/inbox/{file_id}/send", "post">>(
     `${filePath(machineId, fileId)}/send?${new URLSearchParams({ workspace })}`,
@@ -293,7 +307,7 @@ export function waitingText(request: InboxRequest, to: string): string | undefin
     case "holder_offline":
       return `${holder} keeps the files and is offline. They arrive when both machines are on.`
     case "holder_signed_out":
-      return `Nobody who may send files to ${to} is signed in to pb on ${holder}. Run pb login there.`
+      return `Nobody allowed to send to ${to} is signed in on ${holder}. Run pb login there.`
     case "destination_offline":
       return `Waiting on ${holder} for ${to}. ${holder} must be on when ${to} comes back.`
     case "destination_starting":
@@ -311,7 +325,7 @@ export function waitingText(request: InboxRequest, to: string): string | undefin
 function inboxSendFailure(code: string | undefined, from: string, to: string) {
   switch (code) {
     case "holder_unavailable":
-      return "The machine chosen to keep the files can’t any more. Send again and choose another."
+      return "The machine chosen to hold these files can’t anymore. Send again."
     case "receiver_key_missing":
       return `${to} has not registered the key that waiting files are encrypted for. It does that when Paperboat starts there. Send again then.`
     case "machine_offline":
@@ -321,11 +335,11 @@ function inboxSendFailure(code: string | undefined, from: string, to: string) {
       return `${to} has no room for it.`
     case "destination_file_system_limit":
     case "file_transfer_limit_exceeded":
-      return `It is too large to send to ${to}.`
+      return `This file is too large for ${to}.`
     case "destination_busy":
       return `${to} is receiving too many files. Try again in a moment.`
     default:
-      return `${from} couldn’t send the file. Run pb send there to see why.`
+      return `${from} couldn’t send the file. Check the file on ${from} or run pb send there to see why.`
   }
 }
 
@@ -526,7 +540,7 @@ export function shareNewFiles(
       const item = items.find((entry) => entry.name === name)
       if (!item)
         throw new Error(
-          `${file.name} reached the machine but isn't in its Inbox yet. Share it from its row in a moment.`,
+          `${file.name} reached the machine but isn’t in its Inbox yet. Share it from its row in a moment.`,
         )
       return item.id
     })

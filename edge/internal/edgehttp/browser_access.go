@@ -168,7 +168,7 @@ func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request, live bo
 		return
 	}
 	if r.Method != http.MethodPost || len(r.Header.Values("Origin")) != 1 || !validLoginOrigin(r.Header.Get("Origin")) || browserReservedDuplicates(r) {
-		writeErrorPage(w, 403, "This sign-in link is not valid. Open the address again to start a new sign-in.")
+		writeErrorPage(w, 403, "This sign-in couldn’t be verified. Open the address again to sign in.")
 		return
 	}
 	state, ok := browserCookie(r, browserHandoffCookie)
@@ -178,17 +178,17 @@ func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request, live bo
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	if r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" || r.ParseForm() != nil || len(r.PostForm) != 2 || len(r.PostForm["transaction_id"]) != 1 || len(r.PostForm["handoff"]) != 1 {
-		writeErrorPage(w, 400, "This sign-in link is not valid. Open the address again to start a new sign-in.")
+		writeErrorPage(w, 400, "This sign-in couldn’t be verified. Open the address again to sign in.")
 		return
 	}
 	transaction, nonce, found := strings.Cut(state, ".")
 	if !found || transaction != r.PostForm.Get("transaction_id") {
-		writeErrorPage(w, 403, "This sign-in link is not valid. Open the address again to start a new sign-in.")
+		writeErrorPage(w, 403, "This sign-in couldn’t be verified. Open the address again to sign in.")
 		return
 	}
 	host, valid := dispatchHost(r.Host)
 	if !valid || r.Host != host {
-		writeErrorPage(w, 400, "This sign-in link is not valid. Open the address again to start a new sign-in.")
+		writeErrorPage(w, 400, "This sign-in couldn’t be verified. Open the address again to sign in.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), b.signInTimeout())
@@ -257,9 +257,9 @@ func invalidCredentials(w http.ResponseWriter, r *http.Request) bool {
 	values := requestAccessKeys(r.Context()).values
 	switch {
 	case browserReservedDuplicates(r):
-		writeErrorPage(w, 401, "Your Paperboat sign-in cookie is not valid. Clear cookies for this site and open the address again.")
+		writeErrorPage(w, 401, "Your sign-in cookie isn’t valid. Clear cookies for this site and open the address again.")
 	case len(values) > 0 && (len(values) != 1 || values[0] == "" || strings.TrimSpace(values[0]) != values[0]):
-		writeErrorPage(w, 401, "The access key sent with this request is not valid. Send one key, once, in the header or in the link.")
+		writeErrorPage(w, 401, "The access key isn’t valid. Send a single key in the header or link.")
 	default:
 		return false
 	}
@@ -454,7 +454,7 @@ func (b *BrowserAccess) begin(w http.ResponseWriter, r *http.Request, host strin
 	}
 	path := r.URL.RequestURI()
 	if !safeBrowserReturn(path) {
-		writeErrorPage(w, 400, "This address cannot be opened after sign-in. Open the app address directly.")
+		writeErrorPage(w, 400, "That redirect address isn’t allowed. Open the app’s address directly.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), b.signInTimeout())

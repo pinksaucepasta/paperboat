@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
+	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 )
 
 func TestServeNativePrivateTCPForwardsHalfClose(t *testing.T) {
@@ -323,9 +324,10 @@ func TestServeNativePrivateTCPRepliesWhyTheTargetDialFailed(t *testing.T) {
 	closedAddress := closed.Addr().String()
 	_ = closed.Close()
 	for _, tc := range []struct {
-		name string
-		dial func(ctx context.Context) error
-		want nativeprivate.TargetFailure
+		name   string
+		dial   func(ctx context.Context) error
+		want   nativeprivate.TargetFailure
+		denied []string
 	}{
 		{"nothing listening", func(ctx context.Context) error {
 			conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", closedAddress)
@@ -333,22 +335,23 @@ func TestServeNativePrivateTCPRepliesWhyTheTargetDialFailed(t *testing.T) {
 				_ = conn.Close()
 			}
 			return err
-		}, nativeprivate.TargetRefused},
+		}, nativeprivate.TargetRefused, nil},
 		{"timed out", func(context.Context) error {
 			return &net.OpError{Op: "dial", Net: "tcp", Err: fmt.Errorf("i/o timeout: %w", context.DeadlineExceeded)}
-		}, nativeprivate.TargetTimeout},
-		{"dial deadline", func(context.Context) error { return &net.OpError{Op: "dial", Net: "tcp", Err: os.ErrDeadlineExceeded} }, nativeprivate.TargetTimeout},
+		}, nativeprivate.TargetTimeout, nil},
+		{"dial deadline", func(context.Context) error { return &net.OpError{Op: "dial", Net: "tcp", Err: os.ErrDeadlineExceeded} }, nativeprivate.TargetTimeout, nil},
 		{"no route", func(context.Context) error {
 			return &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.EHOSTUNREACH)}
-		}, nativeprivate.TargetUnreachable},
+		}, nativeprivate.TargetUnreachable, nil},
 		{"name not found", func(context.Context) error {
 			return &net.DNSError{Err: "no such host", Name: "nas.example.test", IsNotFound: true}
-		}, nativeprivate.TargetUnreachable},
-		{"safety check", func(context.Context) error { return errors.Join(ErrNativePrivateBinding, ErrPrivateTargetBlocked) }, nativeprivate.TargetBlocked},
+		}, nativeprivate.TargetUnreachable, nil},
+		{"safety check", func(context.Context) error { return errors.Join(ErrNativePrivateBinding, ErrPrivateTargetBlocked) }, nativeprivate.TargetBlocked, []string{"scope"}},
+		{"deny rule", func(context.Context) error { return ErrPrivateTargetDenied }, nativeprivate.TargetDenied, []string{"scope"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			marked := false
-			markFlowDenied = func(net.Conn, string) bool { marked = true; return true }
+			var marked, observed []string
+			markFlowDenied = func(_ net.Conn, reason string) bool { marked = append(marked, reason); return true }
 			t.Cleanup(func() { markFlowDenied = bandwidth.MarkDenied })
 			client, peer := net.Pipe()
 			defer peer.Close()
@@ -360,11 +363,70 @@ func TestServeNativePrivateTCPRepliesWhyTheTargetDialFailed(t *testing.T) {
 				_ = client.Close()
 			}()
 			var reply [1]byte
-			if _, err := io.ReadFull(peer, reply[:]); err != nil || nativeprivate.TargetFailure(reply[0]) != tc.want {
+			watched := ObservePrivateTCPRefusal(peer, func(reason string) { observed = append(observed, reason) })
+			if _, err := io.ReadFull(watched, reply[:]); err != nil || nativeprivate.TargetFailure(reply[0]) != tc.want {
 				t.Fatalf("reply = %d (%v), want %d", reply[0], err, tc.want)
 			}
-			if err := <-done; err == nil || marked {
-				t.Fatalf("err=%v marked=%v", err, marked)
+			if err := <-done; err == nil {
+				t.Fatal("expected dial error")
+			}
+			if len(marked) != len(tc.denied) || len(tc.denied) == 1 && marked[0] != tc.denied[0] {
+				t.Fatalf("marked=%v, want %v", marked, tc.denied)
+			}
+			if len(observed) != len(tc.denied) || len(tc.denied) == 1 && observed[0] != tc.denied[0] {
+				t.Fatalf("observed=%v, want %v", observed, tc.denied)
+			}
+		})
+	}
+}
+
+// A private UDP stream whose target open answers TargetDenied or TargetBlocked is marked denied (scope), directly
+// and through ObservePrivateTCPRefusal; an ordinary dial failure is not.
+func TestServeNativePrivateUDPTargetRefusalsMarkTheFlowDenied(t *testing.T) {
+	binding := fencedBinding(nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "tun_1", ResourceGeneration: 1, RouteID: "udp:5353", RouteGeneration: 1, TargetGeneration: 1, OwnerEndpointID: "machine_1", Protocol: "udp", TargetScheme: "udp", TargetAddress: "127.0.0.1:5353", ExpiresAt: time.Now().UTC().Add(time.Minute)})
+	target, _ := json.Marshal(binding)
+	header, err := streamauth.NewNativePrivate("operation_udp", "private_udp", "stream_udp", "credential", binding.ExpiresAt, 1024, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		err    error
+		want   nativeprivate.TargetFailure
+		denied []string
+	}{
+		{"deny rule", ErrPrivateTargetDenied, nativeprivate.TargetDenied, []string{"scope"}},
+		{"safety check", errors.Join(ErrNativePrivateBinding, ErrPrivateTargetBlocked), nativeprivate.TargetBlocked, []string{"scope"}},
+		{"no route", &net.OpError{Op: "dial", Net: "udp", Err: os.NewSyscallError("connect", syscall.EHOSTUNREACH)}, nativeprivate.TargetUnreachable, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var marked, observed []string
+			markFlowDenied = func(_ net.Conn, reason string) bool { marked = append(marked, reason); return true }
+			t.Cleanup(func() { markFlowDenied = bandwidth.MarkDenied })
+			client, peer := net.Pipe()
+			defer peer.Close()
+			done := make(chan error, 1)
+			go func() {
+				done <- ServeNativePrivateUDP(context.Background(), header, client, nil, func(context.Context, nativeprivate.Binding) (time.Time, <-chan struct{}, error) {
+					return binding.ExpiresAt, nil, nil
+				}, func(context.Context, nativeprivate.Binding, net.Conn, *udpflow.Mux, udpflow.ID, PacketCount) (func() error, error) {
+					return nil, tc.err
+				}, nil)
+				_ = client.Close()
+			}()
+			var reply [1]byte
+			watched := ObservePrivateTCPRefusal(peer, func(reason string) { observed = append(observed, reason) })
+			if _, err := io.ReadFull(watched, reply[:]); err != nil || nativeprivate.TargetFailure(reply[0]) != tc.want {
+				t.Fatalf("reply = %d (%v), want %d", reply[0], err, tc.want)
+			}
+			if err := <-done; err == nil {
+				t.Fatal("expected open error")
+			}
+			if len(marked) != len(tc.denied) || len(tc.denied) == 1 && marked[0] != tc.denied[0] {
+				t.Fatalf("marked=%v, want %v", marked, tc.denied)
+			}
+			if len(observed) != len(tc.denied) || len(tc.denied) == 1 && observed[0] != tc.denied[0] {
+				t.Fatalf("observed=%v, want %v", observed, tc.denied)
 			}
 		})
 	}

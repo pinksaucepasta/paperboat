@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 )
 
 var (
@@ -87,7 +88,6 @@ func (s *ConfigStatusService) SetAccountPolicy(policy config.ConfigSync) {
 }
 
 type ConfigAccountPolicy struct {
-	Mode                    string `json:"mode"`
 	Format                  string `json:"format"`
 	Revision                string `json:"revision"`
 	ManifestContract        string `json:"manifest_contract"`
@@ -138,10 +138,11 @@ type ConfigAccountEnvironment struct {
 }
 
 type ConfigAccountStatus struct {
-	State        string                     `json:"state"`
-	Policy       ConfigAccountPolicy        `json:"policy"`
-	Environments []ConfigAccountEnvironment `json:"environments"`
-	Pagination   map[string]any             `json:"pagination,omitempty"`
+	State  string              `json:"state"`
+	Policy ConfigAccountPolicy `json:"policy"`
+	paging.Page[ConfigAccountEnvironment]
+	// Counts is how many of the workspace's environments are in each state.
+	Counts map[string]int `json:"counts,omitempty"`
 	// Next is the last row's position when another page follows (the HTTP layer's next_cursor).
 	Next *ConfigStatusPosition `json:"-"`
 }
@@ -193,13 +194,12 @@ func (s *ConfigStatusService) account(ctx context.Context, userID string, opts *
 	result := ConfigAccountStatus{
 		State: "disabled",
 		Policy: ConfigAccountPolicy{
-			Mode:   s.policy.Mode,
 			Format: "paperboat-config-plaintext-v1", Revision: s.policy.PolicyRevision,
 			ManifestContract: s.policy.ManifestContract, ManifestMaxBytes: s.policy.ManifestMaxBytes,
 			ManifestMaxLines: s.policy.ManifestMaxLines, ManifestMaxPatternBytes: s.policy.ManifestMaxPatternBytes,
 			MaxFileBytes: s.policy.MaxFileBytes, MaxBatchBytes: s.policy.MaxBatchBytes,
 		},
-		Environments: make([]ConfigAccountEnvironment, 0, len(rows)),
+		Page: paging.New(make([]ConfigAccountEnvironment, 0, len(rows))),
 	}
 	for _, row := range rows {
 		item := ConfigAccountEnvironment{
@@ -228,9 +228,6 @@ func (s *ConfigStatusService) account(ctx context.Context, userID string, opts *
 			Skipped:   []ConfigStatusPath{}, Conflicts: []ConfigStatusPath{},
 			Review: []ConfigStatusPath{}, RecoveryActions: []string{},
 		}
-		if s.policy.Mode == "disabled" {
-			item.State = "disabled"
-		}
 		decodeAccountStatusJSON(row.Skipped, &item.Skipped, s.limit)
 		decodeAccountStatusJSON(row.Conflicts, &item.Conflicts, s.limit)
 		decodeAccountStatusJSON(row.Review, &item.Review, s.limit)
@@ -238,19 +235,22 @@ func (s *ConfigStatusService) account(ctx context.Context, userID string, opts *
 		item.LastAttemptAt = nullTimePointer(row.LastAttemptAt)
 		item.LastSuccessfulAt = nullTimePointer(row.LastSuccessfulAt)
 		item.UpdatedAt = nullTimePointer(row.MachineUpdatedAt)
-		result.Environments = append(result.Environments, item)
+		result.Items = append(result.Items, item)
 		result.State = higherConfigAccountState(result.State, item.State)
 	}
 	if opts != nil {
-		var next any
-		if len(result.Environments) > opts.Limit {
-			result.Environments = result.Environments[:opts.Limit]
-			result.Next = &ConfigStatusPosition{Alias: page.keys[opts.Limit-1], EnvironmentID: result.Environments[opts.Limit-1].EnvironmentID}
+		var next *int
+		if len(result.Items) > opts.Limit {
+			result.Items = result.Items[:opts.Limit]
+			result.Next = &ConfigStatusPosition{Alias: page.keys[opts.Limit-1], EnvironmentID: result.Items[opts.Limit-1].EnvironmentID}
 			if opts.After == nil {
-				next = opts.Offset + opts.Limit
+				after := opts.Offset + opts.Limit
+				next = &after
 			}
 		}
-		result.Pagination = map[string]any{"limit": opts.Limit, "offset": opts.Offset, "total": page.total, "next_offset": next, "counts": page.counts}
+		total := page.total
+		result.Total, result.Counts = &total, page.counts
+		result.Pagination = &paging.Pagination{Limit: opts.Limit, Offset: opts.Offset, Total: total, NextOffset: next}
 		result.State = page.summary
 	}
 	return result, nil

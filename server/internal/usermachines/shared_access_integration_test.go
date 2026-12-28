@@ -51,7 +51,8 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := New(store, audit.NewWriter(store), Policy{Flows: flowlog.New(store, config.Default().Business)}, nil)
+	flows := flowlog.New(store, config.Default().Business)
+	service := New(store, audit.NewWriter(store), Policy{Flows: flows}, nil)
 	t.Cleanup(func() {
 		if _, err := store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.flow_events WHERE dst_machine_id=$1`, machine); err != nil {
 			t.Error(err)
@@ -110,6 +111,10 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	titled, err := service.RenameTerminalSession(ctx, owner, machine, first.ID, "api-debugging")
 	if err != nil || titled.ID != first.ID || titled.Name != "api-debugging" || !titled.CreatedAt.Equal(first.CreatedAt) {
 		t.Fatalf("owner rename: session=%+v err=%v", titled, err)
+	}
+	var logged string
+	if err = store.SQL().QueryRowContext(ctx, `SELECT activity_target_name FROM paperboat.audit_events WHERE event_type='terminal.renamed' AND resource_id=$1`, first.ID).Scan(&logged); err != nil || logged != "api-debugging" {
+		t.Fatalf("rename in the activity log: %q %v", logged, err)
 	}
 	// The reserved session and owner-local namespace retain their authority.
 	reservedID, conflictID := "sm_default_"+suffix, "sm_conflict_"+suffix
@@ -211,10 +216,11 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	if !slices.Equal(events, want) {
 		t.Fatalf("machine access audit:\n got %v\nwant %v", events, want)
 	}
-	// L11: each policy refusal is also one final flow row (same once-a-minute key). The refusal before the share is
-	// logged in the owner's personal workspace, which is on Free: Free keeps no flow logs by default.
-	var flows []string
-	flowRows, err := store.SQL().QueryContext(ctx, `SELECT workspace_id||' '||reason||' '||consumer||' '||src_account_id||' '||path_mode||' '||(final_sequence IS NOT NULL)::text FROM paperboat.flow_events WHERE dst_machine_id=$1 ORDER BY id`, machine)
+	// L11: identical policy refusals are one flow row that counts them, still open until Prune after its hour.
+	// The refusal before the share is logged in the owner's personal workspace, which is on Free: Free keeps no flow logs by default.
+	flows.Wait()
+	var flowRowsTexts []string
+	flowRows, err := store.SQL().QueryContext(ctx, `SELECT workspace_id||' '||reason||' '||consumer||' '||src_account_id||' '||path_mode||' '||(final_sequence IS NOT NULL)::text||' '||count FROM paperboat.flow_events WHERE dst_machine_id=$1 ORDER BY id`, machine)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,11 +229,11 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 		if err = flowRows.Scan(&flow); err != nil {
 			t.Fatal(err)
 		}
-		flows = append(flows, flow)
+		flowRowsTexts = append(flowRowsTexts, flow)
 	}
 	flowRows.Close()
-	if want := []string{"team:" + team + " policy exec " + member + " server true"}; !slices.Equal(flows, want) {
-		t.Fatalf("server refusal flows:\n got %v\nwant %v", flows, want)
+	if want := []string{"team:" + team + " policy exec " + member + " server false 2"}; !slices.Equal(flowRowsTexts, want) {
+		t.Fatalf("server refusal flows:\n got %v\nwant %v", flowRowsTexts, want)
 	}
 	decide := func(actor, capability string) string {
 		t.Helper()

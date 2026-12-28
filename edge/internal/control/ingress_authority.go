@@ -40,7 +40,7 @@ type IngressAuthority struct {
 	offline       map[string]bool                              // tunnel hostnames whose machine does not serve them, from the same fetch
 	unavailable   map[string]bool                              // hostnames the server withheld for its own failure, from the same fetch
 	http01        map[string]connectorprotocol.HTTP01Response  // by token, from the same fetch
-	entry         string                                       // this edge's region, from the same fetch
+	entries       []string                                     // the regions this edge listens for, from the same fetch
 	fetched       time.Time
 	invalidated   bool
 	invalidations uint64 // a fetch started before the latest Invalidate does not clear it
@@ -114,11 +114,11 @@ func (a *IngressAuthority) Snapshot(ctx context.Context) ([]connectorprotocol.In
 	return a.snapshot(ctx, false)
 }
 
-// Entry is this edge's region, the one of the TCP and UDP tunnels it listens for.
-func (a *IngressAuthority) Entry() string {
+// Entries are the regions of the TCP and UDP tunnels this edge listens for.
+func (a *IngressAuthority) Entries() []string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.entry
+	return a.entries
 }
 
 // SnapshotForHost returns every binding for the exact hostname in the current authority.
@@ -374,7 +374,7 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 		return
 	}
 	a.decisions, a.fetched, a.version = snapshot.Decisions, now, snapshot.Version
-	a.entry = snapshot.Entry
+	a.entries = snapshot.Entries
 	a.indexDecisionsLocked()
 	a.markWarmLocked()
 	if fenced {

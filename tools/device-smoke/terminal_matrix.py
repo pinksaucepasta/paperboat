@@ -9,7 +9,7 @@ large paste. Each row prints PASS/FAIL/SKIP with a short reason; output content 
 printed. Only sessions named smoke-matrix-* are created, and all are closed and deleted.
 
 A Windows machine on either side (PB_SMOKE_WINDOWS_PB set: the clients are pb.exe on the Windows device, each driven
-through `ssh -tt`; a Windows TARGET: the session shell is cmd.exe under ConPTY, so rows type PowerShell one-liners):
+through `ssh -tt`; a Windows TARGET: the session shell is PowerShell under ConPTY, and rows type PowerShell one-liners):
 rows whose fault or measurement has no equivalent there print SKIP with the reason.
 
 Usage: terminal_matrix.py TARGET [--only ROW,ROW] [--member-cmd CMD [--member-pb PATH] --team TEAM --member ID]
@@ -61,7 +61,7 @@ def row(name, ok, detail=''):
 
 
 def win():
-    """The sessions run on a Windows machine: cmd.exe under ConPTY, which echoes what is typed and has no sh tools."""
+    """The sessions run on a Windows machine: PowerShell under ConPTY, which echoes what is typed and has no sh tools."""
     return TARGET is not None and windows_target.is_windows(PB, TARGET)  # importers of connect() keep sh
 
 
@@ -80,7 +80,7 @@ def say_mark(prefix, key):
 
 
 def set_mark(mark):
-    return f'set "PB_RESTART_MARK={mark}"' if win() else f'export PB_RESTART_MARK={mark}'
+    return f"$env:PB_RESTART_MARK='{mark}'" if win() else f'export PB_RESTART_MARK={mark}'
 
 
 def count(prefix, last, slow=False):
@@ -113,7 +113,7 @@ class Client(Terminal):
     key = None  # the name or session id on its command line: finds pb.exe on the Windows device
 
     def ready(self, timeout=90):
-        if win():  # cmd.exe announces no bracketed paste and has no stty; its console always echoes
+        if win():  # PowerShell on Windows announces no bracketed paste and has no stty; its console always echoes
             self.wait_windows_prompt(timeout)
             token = 'PB_READY_' + uuid.uuid4().hex
             self.send(windows_target.typed_marker(token) + '\r')
@@ -136,7 +136,7 @@ class Client(Terminal):
     def run(self, command, timeout=60):
         """Run command in the shell and wait until it has finished."""
         token = uuid.uuid4().hex
-        self.send((command + (' & ' if win() else '; ') if command or not win() else '') + say('PB_DONE_', token) + '\r')
+        self.send((command + '; ' if command else '') + say('PB_DONE_', token) + '\r')
         return self.expect('PB_DONE_' + token, timeout)
 
     def device_pid(self):
@@ -169,7 +169,7 @@ class Client(Terminal):
         """Like run, for output too large to keep: only a sliding tail is kept to find the marker."""
         import select
         token = ('PB_DONE_' + uuid.uuid4().hex).encode()
-        self.send((command + (' & ' if win() else '; ') if command or not win() else '') + say('PB_DONE_', token.decode()[8:]) + '\r')
+        self.send((command + '; ' if command else '') + say('PB_DONE_', token.decode()[8:]) + '\r')
         tail, deadline = b'', time.monotonic() + timeout
         while token not in tail:
             if time.monotonic() >= deadline:
@@ -942,7 +942,7 @@ def large_paste(a, sessions):
     """W11: a 256 KiB paste reaches the program byte for byte; a bracketed paste at the shell
     prompt is inserted as one edit and runs only on Enter."""
     if win():
-        row('N8 256 KiB paste arrives byte for byte', None, 'cmd.exe has no raw input mode (stty raw) and no bracketed paste')
+        row('N8 256 KiB paste arrives byte for byte', None, 'a Windows console has no stty raw and PowerShell there no bracketed paste')
         return
     name = fresh_name(); sessions.append(name)
     c1 = connect(a.target, name)

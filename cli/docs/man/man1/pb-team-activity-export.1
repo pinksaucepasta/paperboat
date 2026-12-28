@@ -13,7 +13,7 @@ pb-team-activity-export - Export the team audit log as CSV or JSON lines
 Download every audit log event that matches the filters, newest first, as a CSV file or as one JSON object per line, for an archive or a SIEM. The same filters as pb team activity apply. The file is written to a temporary name and renamed when complete, so a failed download never leaves a partial file. Each export is itself recorded in the audit log.
 
 .PP
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
+Global options () apply to this command too; see pb(1).
 
 
 .SH OPTIONS
@@ -29,7 +29,7 @@ This command does not support --json output; it rejects that mode before executi
 	csv or jsonl
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for export
 
 .PP
@@ -55,27 +55,6 @@ This command does not support --json output; it rejects that mode before executi
 .PP
 \fB--until\fP=""
 	end: RFC 3339 time or a duration ago
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--json\fP[=false]
-	print machine-readable JSON
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

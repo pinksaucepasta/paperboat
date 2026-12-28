@@ -18,16 +18,16 @@ async function clock(page) {
   return { at: seconds(found[1]), total: seconds(found[2]) }
 }
 
-/** The rules of the player: locked until the vault password, a wrong one refused, then it plays the recorded shell. */
+/** The rules of the player: locked until the environment password, a wrong one refused, then it plays the recorded shell. */
 async function plays(h, page, line, password, what) {
   await inPhase(page, "locked", `${what}: before unlocking`)
   check(!(await page.locator(".terminal-host").innerText().catch(() => "")).includes(line), `${what}: the recorded text shows before the vault is unlocked`)
-  const field = page.getByLabel("Vault password")
-  await see(page, field, `${what}: the vault password field`)
+  const field = page.getByLabel("Environment password")
+  await see(page, field, `${what}: the environment password field`)
   await field.fill(`${password}-wrong`)
   await page.getByRole("button", { name: "Unlock" }).click()
   await page.waitForTimeout(4000)
-  equal(await phase(page), "locked", `${what}: the player after a wrong vault password`)
+  equal(await phase(page), "locked", `${what}: the player after a wrong environment password`)
   await field.fill(password)
   await page.getByRole("button", { name: "Unlock" }).click()
   await inPhase(page, "ready", `${what}: after unlocking`)
@@ -69,8 +69,8 @@ await drive(async (h) => {
   const record = terminal.page.getByRole("button", { name: "Start recording" }).first()
   await see(terminal.page, record, "the Start recording button")
   await record.click()
-  if (await terminal.page.getByLabel("Vault password").isVisible().catch(() => false)) {
-    await terminal.page.getByLabel("Vault password").fill(vaultPassword)
+  if (await terminal.page.getByLabel("Environment password").isVisible().catch(() => false)) {
+    await terminal.page.getByLabel("Environment password").fill(vaultPassword)
     await terminal.page.getByRole("button", { name: "Unlock" }).click()
   }
   await see(terminal.page, terminal.page.locator("[data-terminal-recording]"), "the recording indicator", 60000)

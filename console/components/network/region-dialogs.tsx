@@ -21,6 +21,9 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
+import { RegionIdHint, regionIdLabel } from "@/components/selfhost/region-id-hint"
+import { cleanInput } from "@/lib/lowercase"
+import { cn } from "@/lib/utils"
 
 type Scope = ReturnType<typeof scopeOf>
 
@@ -53,14 +56,9 @@ export function NewRegionDialog({
     },
   })
   const wrong = id !== "" && !validRegionId(id)
+  const ready = Boolean(name.trim()) && validRegionId(id)
   return (
-    <RegionForm
-      title="New region"
-      action="Create region"
-      ready={Boolean(name.trim()) && validRegionId(id)}
-      save={save}
-      onClose={onClose}
-    >
+    <RegionForm title="Add region" action="Create region" ready={ready} save={save} onClose={onClose}>
       <RegionNameField
         placeholder="Europe"
         value={name}
@@ -70,7 +68,7 @@ export function NewRegionDialog({
         }}
       />
       <Field className="gap-1.5" data-invalid={wrong || undefined}>
-        <FieldLabel htmlFor="region-id">ID</FieldLabel>
+        <FieldLabel htmlFor="region-id">{regionIdLabel}</FieldLabel>
         <Input
           id="region-id"
           className="font-mono"
@@ -79,7 +77,7 @@ export function NewRegionDialog({
           value={id}
           onChange={(event) => {
             save.reset()
-            setTyped(event.target.value.toLowerCase())
+            setTyped(cleanInput(event.target))
           }}
           autoComplete="off"
           autoCapitalize="none"
@@ -87,18 +85,12 @@ export function NewRegionDialog({
           aria-invalid={wrong || undefined}
           aria-describedby="region-id-help"
         />
-        <p id="region-id-help" className="text-xs text-muted-foreground">
-          {wrong ? (
-            "Lowercase letters, digits and dashes. It starts with a letter."
-          ) : (
-            <>
-              Part of your TCP and UDP tunnel addresses:{" "}
-              <span className="font-mono wrap-anywhere text-foreground">
-                {id || "eu"}.{domain ?? "your-domain.com"}:12345
-              </span>
-              . It can’t be changed later.
-            </>
-          )}
+        <p
+          id="region-id-help"
+          className={cn("text-xs", wrong ? "text-destructive" : "text-muted-foreground")}
+          data-sentence
+        >
+          <RegionIdHint id={id} domain={domain} wrong={wrong} />
         </p>
       </Field>
     </RegionForm>
@@ -199,7 +191,7 @@ function RegionForm({
             </p>
           )}
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={save.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={save.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={!ready || save.isPending}>

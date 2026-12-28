@@ -10,20 +10,29 @@ import '../widgets/sheets.dart';
 import '../widgets/status_dot.dart';
 import 'format.dart';
 import 'machine_icon_sheet.dart';
+import 'open_url.dart';
 import 'rename_dialog.dart';
+import 'vpn_card.dart';
 
 /// Everything about [machine], from the ⋮ menu and its page: status, owner, addresses, OS, version, ids, as the console's
 /// Details. A field the core did not send is left out.
 Future<void> showMachineDetails(BuildContext context, Machine machine) {
   final models = AppScope.of(context);
-  return showDetailsSheet(
+  // As tall as what it shows, up to the screen, so nothing in it has to be scrolled to.
+  return showSheet<void>(
     context,
-    listenable: Listenable.merge([models.machines, models.vpn]),
-    details: (sheet) {
-      final m = models.machines.byId(machine.id) ?? machine;
-      final team = models.workspace.current?.name;
-      return _details(sheet, m, models.vpn.state, team);
-    },
+    builder: (_) => ListenableBuilder(
+      listenable: Listenable.merge([models.machines, models.vpn]),
+      builder: (sheet, _) {
+        final m = models.machines.byId(machine.id) ?? machine;
+        final team = models.workspace.current?.name;
+        return ListView(
+          shrinkWrap: true,
+          padding: Space.list(sheet),
+          children: _details(sheet, m, models.vpn.state, team),
+        );
+      },
+    ),
   );
 }
 
@@ -43,6 +52,50 @@ Future<void> showDetailsSheet(
   ),
 );
 
+/// "Open in browser": the machine's own page (`<machine>.<domain>`), with its published services and open ports, over
+/// https once this phone's certificate is installed. With the VPN off it first offers to turn it on, as a service does.
+Future<void> openMachinePage(BuildContext context, Machine machine) {
+  final models = AppScope.of(context);
+  Future<void> open() => openUrl(
+    context,
+    browserUrl(machine.dnsName!, certInstalled: models.cert.installed),
+  );
+  if (models.vpn.state.phase == VpnPhase.on) return open();
+  return showSheet<void>(
+    context,
+    builder: (sheet) => ListenableBuilder(
+      listenable: models.vpn,
+      builder: (sheet, _) {
+        final on = models.vpn.state.phase == VpnPhase.on;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (!on) ...[
+                  const VpnOffCard(),
+                  const SizedBox(height: Space.x3),
+                ],
+                FilledButton(
+                  onPressed: on
+                      ? () {
+                          Navigator.of(sheet).pop();
+                          open();
+                        }
+                      : null,
+                  child: const Text('Open in browser'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
 /// "Linux arm64"; empty when the machine did not say.
 String machineOs(Machine m) => [
   if (m.platform.isNotEmpty) platformName(m.platform),
@@ -61,7 +114,31 @@ List<Widget> _details(
   final os = machineOs(m);
   final phone = phoneMark(vpnOn: vpnOn);
   return [
-    DetailField('Name', m.alias),
+    Row(
+      children: [
+        Expanded(child: DetailField('Name', m.alias)),
+        if (m.phone == null && m.dnsName != null)
+          Flexible(
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              heightFactor: 1,
+              child: Padding(
+                padding: const EdgeInsets.only(right: Space.x4),
+                child: FilledButton(
+                  // The Status line says why an offline machine's page cannot open.
+                  onPressed: m.online
+                      ? () => openMachinePage(context, m)
+                      : null,
+                  child: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Open in browser', maxLines: 1),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
     DetailField('Status', machineStatus(m, now, seen: false), dot: m.online),
     DetailField(
       'Owner',
@@ -84,10 +161,10 @@ List<Widget> _details(
         marks: const [computerMark],
       ),
     if (m.address != null)
-      CopyRow(label: 'Phone IP', value: m.address!, marks: [phone]),
+      CopyRow(label: 'App IP', value: m.address!, marks: [phone]),
     // The phone in hand has no address in the list: the VPN gives it one.
     if (m.phone?.own == true && vpn.address != null)
-      CopyRow(label: 'Phone IP', value: vpn.address!, marks: [phone]),
+      CopyRow(label: 'App IP', value: vpn.address!, marks: [phone]),
     if (os.isNotEmpty) DetailField('OS', os),
     if ((m.phone?.model ?? '').isNotEmpty) DetailField('Model', m.phone!.model),
     if (m.version != null) CopyRow(label: 'Version', value: m.version!),
@@ -97,7 +174,11 @@ List<Widget> _details(
       DetailField('Added', relativeTime(m.enrolledAt!, now)),
     if (!m.online && m.lastSeenAt != null)
       DetailField('Last seen', relativeTime(m.lastSeenAt!, now)),
-    if (m.tags.isNotEmpty) DetailField('Tags', m.tags.join(', ')),
+    if (m.tags.isNotEmpty)
+      DetailField(
+        'Tags',
+        m.tags.map((t) => t.replaceFirst('tag:', '')).join(', '),
+      ),
     CopyRow(label: 'Machine ID', value: m.id),
     if (m.canManage) ...[
       NavRow(
@@ -106,12 +187,11 @@ List<Widget> _details(
         opens: false,
         onTap: () => showRenameMachine(context, m),
       ),
-      if (m.phone == null)
-        NavRow(
-          icon: Icons.category_outlined,
-          title: 'Change icon',
-          onTap: () => showMachineIconSheet(context, m),
-        ),
+      NavRow(
+        icon: Icons.category_outlined,
+        title: 'Change icon',
+        onTap: () => showMachineIconSheet(context, m),
+      ),
     ],
   ];
 }

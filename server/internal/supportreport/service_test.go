@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/getsentry/sentry-go"
+	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
@@ -331,7 +332,7 @@ func TestCaptureFromContextWithoutReporterLogsSafeProjectionAndSource(t *testing
 	if fault.ErrorMessage != "HTTP response failed: <redacted> diagnostic text: connection timed out" || fault.Cause != "network_timeout" || fault.HTTPStatus != http.StatusServiceUnavailable || fault.CorrelationID != "request_fallback_42" {
 		t.Fatalf("local fallback lost safe cause/correlation or leaked private error text: %+v", fault)
 	}
-	if strings.ContainsAny(fault.SourceFile, "/\\") || len(fault.SourceFile) > 128 || len(fault.SourceFunction) > 64 || fault.SourceLine < 0 || fault.SourceLine > 1_000_000 {
+	if (fault.SourceFile != "" && !reporting.ValidSourceFile(fault.SourceFile)) || len(fault.SourceFile) > 128 || len(fault.SourceFunction) > 64 || fault.SourceLine < 0 || fault.SourceLine > 1_000_000 {
 		t.Fatalf("local fallback source identity was not bounded: %+v", fault)
 	}
 	logged := output.String()
@@ -515,6 +516,49 @@ func TestRuntimeStackRetainsSafeSourceFilename(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("real SDK runtime stack lost source filename")
+	}
+}
+
+func TestNewDefaultsReleaseToBuildVersion(t *testing.T) {
+	saved := buildinfo.Version
+	buildinfo.Version = "2026.12.26.1"
+	t.Cleanup(func() { buildinfo.Version = saved })
+	s, err := New(&memoryStore{}, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if s.release != "2026.12.26.1" {
+		t.Fatalf("release = %q, want 2026.12.26.1", s.release)
+	}
+}
+
+func TestSourceLocationKeepsRepoPathAndHidesLocalPaths(t *testing.T) {
+	stack := &sentry.Stacktrace{Frames: []sentry.Frame{
+		{
+			Module:   "github.com/pinksaucepasta/paperboat/server/internal/httpapi",
+			Function: "writeMachineProofFailure",
+			Filename: "errors.go",
+			AbsPath:  "github.com/pinksaucepasta/paperboat/server/internal/httpapi/errors.go",
+			Lineno:   136,
+		},
+	}}
+	file, fn, line := sourceLocation(stack)
+	if file != "server/internal/httpapi/errors.go" || fn != "writeMachineProofFailure" || line != 136 {
+		t.Fatalf("got %q %q %d", file, fn, line)
+	}
+	local := &sentry.Stacktrace{Frames: []sentry.Frame{
+		{
+			Module:   "github.com/pinksaucepasta/paperboat/server/internal/httpapi",
+			Function: "writeMachineProofFailure",
+			Filename: "errors.go",
+			AbsPath:  "/home/alice/paperboat/server/internal/httpapi/errors.go",
+			Lineno:   136,
+		},
+	}}
+	file, fn, line = sourceLocation(local)
+	if file != "errors.go" || fn != "writeMachineProofFailure" || line != 136 {
+		t.Fatalf("local path got %q %q %d", file, fn, line)
 	}
 }
 

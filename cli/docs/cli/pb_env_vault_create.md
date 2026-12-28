@@ -7,7 +7,7 @@ Create a vault
 Create a vault in the active workspace. Its key is made on this computer, so unlock your
 variables first with pb env unlock. Names use lowercase letters, digits and -, up to 63 characters.
 
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 ```
 pb env vault create <vault> [flags]
@@ -24,15 +24,6 @@ pb env vault create <vault> [flags]
 ```
   -h, --help   help for create
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO
