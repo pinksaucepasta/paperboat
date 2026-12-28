@@ -70,10 +70,7 @@ const stateOf = (tunnel: Tunnel, over: boolean) => (over ? { healthy: false, lab
 export function TunnelDot({ tunnel, over }: { tunnel: Tunnel; over: boolean }) {
   const { healthy, label } = stateOf(tunnel, over)
   return (
-    <HoverTip
-      label={label}
-      content={<StatusDot online={healthy} warn={label !== "Paused" && label !== "Ended"} letters="small" />}
-    />
+    <HoverTip label={label} content={<StatusDot online={healthy} warn={label !== "Paused" && label !== "Ended"} />} />
   )
 }
 

@@ -2,7 +2,7 @@
 
 import { CircleNotchIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useDeferredValue, useState } from "react"
+import { useDeferredValue, useEffect, useEffectEvent, useState } from "react"
 import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import {
   discoveredQuery,
@@ -90,11 +90,16 @@ export function OnItsNetwork({
   kind,
   target,
   onPick,
+  scanNow,
+  onScanNow,
 }: {
   machine: Machine
   kind: "host" | "subnet"
   target: string
   onPick: (target: string, device?: Neighbor) => void
+  /** Start a scan as this opens (the person asked for one already); `onScanNow` once it has. */
+  scanNow?: boolean
+  onScanNow?: () => void
 }) {
   const ws = useWorkspace()?.id ?? ""
   const queryClient = useQueryClient()
@@ -107,6 +112,12 @@ export function OnItsNetwork({
     mutationFn: () => scanMachine(machine.id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["discovered", machine.id] }),
   })
+  const startScan = useEffectEvent(() => {
+    if (!scanNow || !machine.online) return
+    onScanNow?.()
+    scan.mutate()
+  })
+  useEffect(() => startScan(), [])
   const data = result.data
   const scanning = scan.isPending || data?.state === "pending"
   const all = data?.items ?? []

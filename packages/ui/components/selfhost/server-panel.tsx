@@ -9,7 +9,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { PanelSection } from "@/components/panel-section"
 import { ServerPortsSection } from "@/components/selfhost/server-ports"
 import { ServerRuns } from "@/components/selfhost/server-runs"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import { Button } from "@/components/button"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
@@ -48,12 +48,18 @@ export function ServerPanel({
         {/* Left of the sheet's close button: same top and size, 8 px apart. First, so opening the panel focuses it. */}
         {actions && <div className="absolute top-4 right-14">{actions}</div>}
         {/* The margin keeps a long name out from under the buttons. */}
-        <div className={`flex min-w-0 items-center gap-2 text-base ${actions ? "mr-18" : "mr-8"}`}>
-          <SheetTitle className="text-base">{server.name}</SheetTitle>
-          <HoverTip
-            label={status.label}
-            content={<StatusDot online={status.ok} warn={status.warn} bad={status.bad} letters="mixed" />}
-          />
+        <div className={`flex min-w-0 text-base ${actions ? "mr-18" : "mr-8"}`}>
+          <WithDot
+            capitals
+            dot={
+              <HoverTip
+                label={status.label}
+                content={<StatusDot online={status.ok} warn={status.warn} bad={status.bad} />}
+              />
+            }
+          >
+            <SheetTitle className="pr-0 text-base">{server.name}</SheetTitle>
+          </WithDot>
         </div>
         {!status.ok && <p className="text-sm text-muted-foreground">{status.detail ?? status.label}</p>}
       </SheetHeader>

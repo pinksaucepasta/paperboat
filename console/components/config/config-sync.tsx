@@ -34,7 +34,7 @@ import { useListScope } from "@/components/list-scope"
 import { ListToolbar } from "@/components/list-toolbar"
 import { Detail } from "@/components/detail"
 import { useCurrentMachine } from "@/components/machine-shell"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { SchemaHelp } from "@/components/schema-help"
 import { Section, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
@@ -274,18 +274,21 @@ function MachineTable(props: {
             cell: (environment) => {
               const state = syncState(environment)
               return (
-                <span className="flex min-w-0 items-center gap-2">
+                <WithDot
+                  dot={
+                    <HoverTip
+                      label={state.label}
+                      content={<StatusDot online={state.ok} warn={state.attention} bad={state.danger} />}
+                    />
+                  }
+                >
                   <Link
                     href={`/machines/${encodeURIComponent(environment.machine_id)}/config`}
                     className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
                   >
                     {environment.alias}
                   </Link>
-                  <HoverTip
-                    label={state.label}
-                    content={<StatusDot online={state.ok} warn={state.attention} bad={state.danger} letters="small" />}
-                  />
-                </span>
+                </WithDot>
               )
             },
           },
@@ -383,17 +386,27 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
   return (
     <div className="flex flex-col gap-10">
       <div className="flex flex-col gap-1.5">
-        <span
-          className={`flex items-center gap-2 text-sm ${state.danger ? "text-destructive" : "text-muted-foreground"}`}
+        <WithDot
+          capitals
+          before
+          dot={
+            <StatusDot
+              online={state.ok}
+              warn={state.attention}
+              className={state.danger ? "bg-destructive" : undefined}
+            />
+          }
+          className={`text-sm ${state.danger ? "text-destructive" : "text-muted-foreground"}`}
         >
-          <StatusDot online={state.ok} warn={state.attention} className={state.danger ? "bg-destructive" : undefined} />
-          {state.label}
-          {environment.last_successful_sync_at && (
-            <span className="text-muted-foreground">
-              · last synced <Time iso={environment.last_successful_sync_at} relative />
-            </span>
-          )}
-        </span>
+          <>
+            {state.label}
+            {environment.last_successful_sync_at && (
+              <span className="text-muted-foreground">
+                · last synced <Time iso={environment.last_successful_sync_at} relative />
+              </span>
+            )}
+          </>
+        </WithDot>
         {detail && <p className="text-sm">{detail}</p>}
         {actions.length > 0 && <p className="text-sm text-muted-foreground">To fix: {actions.join("; ")}.</p>}
       </div>

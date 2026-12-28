@@ -190,16 +190,15 @@
   white-space: nowrap;
 }
 
-/* A dot centred in a row sits on the middle of the capitals, right beside "Online". Beside a name in lowercase that reads
-   as too high: dot-small-letters puts it on the middle of those letters. dot-mixed-letters is in between, for a list whose
-   names are some of each. Both in the text's own font size. */
+/* An 8 px dot standing on a line's baseline, up to the middle of its small letters or of its capitals (WithDot). In the
+   text's own font; `em` for a browser that knows no `ex` or `cap`. `translate` is not rounded to whole pixels. */
 @utility dot-small-letters {
-  position: relative;
-  top: calc((1cap - 1ex) / 2);
+  translate: 0 calc(4px - 0.25em);
+  translate: 0 calc(4px - 0.5ex);
 }
-@utility dot-mixed-letters {
-  /* Not `top`: boxes snap to whole pixels, and this is less than one. */
-  translate: 0 calc((1cap - 1ex) / 6);
+@utility dot-capital-letters {
+  translate: 0 calc(4px - 0.35em);
+  translate: 0 calc(4px - 0.5cap);
 }
 
 /* Scrolls without showing a scrollbar (tab rows, the sidebar). */

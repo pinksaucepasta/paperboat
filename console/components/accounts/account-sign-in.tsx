@@ -1,6 +1,6 @@
 "use client"
 
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
@@ -95,13 +95,17 @@ export function SignInMethodsSection() {
             <SettingRow
               key={id}
               label={
-                <span className="flex items-center gap-2">
+                <WithDot
+                  capitals
+                  dot={
+                    <HoverTip
+                      label={connected.has(id) ? "Connected" : "Not connected"}
+                      content={<StatusDot online={connected.has(id)} />}
+                    />
+                  }
+                >
                   {name}
-                  <HoverTip
-                    label={connected.has(id) ? "Connected" : "Not connected"}
-                    content={<StatusDot online={connected.has(id)} />}
-                  />
-                </span>
+                </WithDot>
               }
               description={
                 connected.get(id)?.email && (

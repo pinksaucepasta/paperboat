@@ -1,6 +1,6 @@
 "use client"
 
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import {
   CircleNotchIcon,
@@ -114,15 +114,16 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
           !temporary ? (
             (web || !listed) && <AddressValue tunnel={tunnel} />
           ) : (
-            <h1 className="flex min-w-0 items-center gap-2 text-xl font-semibold">
-              {gone || !address ? (
-                <span className="truncate font-mono text-muted-foreground" title={hostOf(address)}>
-                  {hostOf(address) || "Ended tunnel"}
-                </span>
-              ) : (
-                <LinkAddress href={address} />
-              )}
-              <TunnelDot tunnel={tunnel} over={gone} />
+            <h1 className="flex min-w-0 text-xl font-semibold">
+              <WithDot dot={<TunnelDot tunnel={tunnel} over={gone} />} className="font-mono">
+                {gone || !address ? (
+                  <span className="truncate font-mono text-muted-foreground" title={hostOf(address)}>
+                    {hostOf(address) || "Ended tunnel"}
+                  </span>
+                ) : (
+                  <LinkAddress href={address} />
+                )}
+              </WithDot>
             </h1>
           )
         }
@@ -295,10 +296,12 @@ function TemporaryHostnames({ tunnel, over }: { tunnel: Tunnel; over: boolean })
           {over ? (
             <span className="min-w-0 truncate font-mono text-code text-muted-foreground">{domain.hostname}</span>
           ) : (
-            <span className="flex min-w-0 items-center gap-2">
+            <WithDot
+              dot={domain.state === "ready" && <HoverTip label="Ready" content={<StatusDot online />} />}
+              className="font-mono text-code"
+            >
               <LinkAddress href={`https://${domain.hostname}`} className="text-code" />
-              {domain.state === "ready" && <HoverTip label="Ready" content={<StatusDot online letters="small" />} />}
-            </span>
+            </WithDot>
           )}
           <span className="flex shrink-0 items-center gap-3 text-muted-foreground">
             <BindingDns hostname={domain.hostname} />
