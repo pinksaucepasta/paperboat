@@ -180,7 +180,7 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 			// The rule closes one address of a network that a team otherwise opens to the actor: the refusal is that team's.
 			var team string
 			err := tx.QueryRowContext(ctx, `SELECT coalesce(team_id,'') FROM paperboat.machine_lan_service_authorities($1,$2,$3,$4) ORDER BY team_id NULLS FIRST LIMIT 1`, in.UserID, in.ResourceID, in.ServiceID, port).Scan(&team)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			if err != nil && err != sql.ErrNoRows {
 				return Target{}, err
 			}
 			if team != "" {
