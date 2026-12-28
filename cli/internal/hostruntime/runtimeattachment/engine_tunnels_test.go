@@ -519,12 +519,13 @@ func TestFetchEngineTunnelsAcceptsLargeList(t *testing.T) {
 }
 
 // Each tunnel is served on the edges of its own workspace alone: a team's edge cannot open the machine's other tunnels, whatever id it
-// names. A connection to another edge has the list fetched again, and one the tunnel moves away from keeps what runs on it.
+// names. When the attachment says that they are on other edges, the list is fetched again.
 func TestATunnelIsServedOnItsOwnEdgesOnly(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	var mu sync.Mutex
-	list, fetches := []runtimewire.EngineTunnel{}, 0
+	wake := make(chan struct{}, 1)
+	list := []runtimewire.EngineTunnel{}
 	assign := func(edges map[string][]string) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -541,13 +542,10 @@ func TestATunnelIsServedOnItsOwnEdgesOnly(t *testing.T) {
 	tunnels := roundTripperFunc(func(request *http.Request) (*http.Response, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		if request.URL.Path == runtimewire.HostTunnelsPath {
-			fetches++
-		}
 		body, _ := json.Marshal(map[string]any{"data": map[string]any{"tunnels": list}})
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
 	})
-	h := startRuntimeCarrier(t, ctx, runtimeCarrierOptions{expiry: time.Now().Add(time.Hour), status: func() int { return http.StatusOK }, confirmActive: true, other: tunnels,
+	h := startRuntimeCarrier(t, ctx, runtimeCarrierOptions{expiry: time.Now().Add(time.Hour), status: func() int { return http.StatusOK }, confirmActive: true, other: tunnels, wake: wake,
 		tweak: func(a *admission) { listNodes(a, "own", "team") }})
 	waitHeld(t, h.service, 10*time.Second, func(held map[string]bool) bool { return len(held) == 2 }, "not connected to both edges")
 	engine := &EngineTunnels{Service: h.service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}, Keeper: testKeeper(t, nil)}
@@ -564,21 +562,21 @@ func TestATunnelIsServedOnItsOwnEdgesOnly(t *testing.T) {
 		slices.Sort(on)
 		return strings.Join(on, ", ")
 	}
-	own := slices.DeleteFunc(slices.Clone(hubs), func(hub *tunnellease.DataCarrierLeaseHub) bool { node, _ := hub.Edge(); return node != "own" })
-	assign(map[string][]string{"mine": {"own"}})
-	if got := served(own); got != "own route_mine" {
+	assign(map[string][]string{"mine": {"own"}, "theirs": {"team"}})
+	if got := served(hubs); got != "own route_mine, team route_theirs" {
 		t.Fatalf("served %q", got)
 	}
-	assign(map[string][]string{"mine": {"own"}, "theirs": {"team"}})
-	if got := served(hubs); got != "own route_mine, team route_theirs" || fetches != 2 {
-		t.Fatalf("with the team's edge: served %q after %d fetches", got, fetches)
+	assign(map[string][]string{"mine": {"team"}, "theirs": {"team"}})
+	_, changed := h.service.TunnelEndpointsServed()
+	h.update(func(a *admission) { a.TunnelEdges = "moved" })
+	wake <- struct{}{}
+	select {
+	case <-changed:
+	case <-ctx.Done():
+		t.Fatal("other edges in the attachment wake nobody")
 	}
-	if served(hubs); fetches != 2 {
-		t.Fatalf("%d fetches although no edge is new", fetches)
-	}
-	assign(map[string][]string{"mine": {}, "theirs": {"team"}})
 	fetch.ask()
-	if got := served(hubs); got != "own route_mine, team route_theirs" {
-		t.Fatalf("a tunnel that moves away was cut: %q", got)
+	if got := served(hubs); got != "team route_mine, team route_theirs" {
+		t.Fatalf("after the move: served %q", got)
 	}
 }

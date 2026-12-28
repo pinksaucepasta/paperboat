@@ -181,6 +181,7 @@ BEGIN
  )
  SELECT s.account, s.endpoint FROM subject s WHERE EXISTS(SELECT 1 FROM eligible e WHERE e.account = s.account AND e.machine = s.machine AND e.team = s.team)
   OR (s.machine AND s.team = '' AND EXISTS(SELECT 1 FROM team_resource_bindings b JOIN teams t ON t.team_id = b.team_id AND t.deleted_at IS NULL AND NOT t.suspended
+   JOIN team_members member ON member.team_id = b.team_id AND member.account_id = b.owner_account AND member.active
    WHERE b.resource_kind = 'machine' AND b.resource_id = s.endpoint AND b.active AND b.owner_account = s.account AND team_paid_entitled(b.team_id)
     AND relay_workspace_eligible_v1(wanted_node, s.account, b.team_id)));
 END
@@ -205,8 +206,8 @@ CREATE TRIGGER tunnels_notify_carriers AFTER UPDATE OF deleted_at, desired_state
  WHEN (NEW.owner_team_id IS NOT NULL AND (OLD.deleted_at, OLD.desired_state) IS DISTINCT FROM (NEW.deleted_at, NEW.desired_state)) EXECUTE FUNCTION paperboat.notify_team_tunnel_carriers();
 CREATE TRIGGER tunnel_leases_notify_carriers AFTER UPDATE OF end_reason ON paperboat.tunnel_leases FOR EACH ROW
  WHEN (OLD.end_reason IS DISTINCT FROM NEW.end_reason) EXECUTE FUNCTION paperboat.notify_team_tunnel_carriers();
-CREATE TRIGGER billing_workspaces_notify_carriers AFTER UPDATE OF state, period_start, period_end ON paperboat.billing_workspaces FOR EACH ROW
- WHEN (NEW.team_id IS NOT NULL AND (OLD.state, OLD.period_start, OLD.period_end) IS DISTINCT FROM (NEW.state, NEW.period_start, NEW.period_end)) EXECUTE FUNCTION paperboat.notify_all_carriers();
+CREATE TRIGGER billing_workspaces_notify_carriers AFTER UPDATE OF state, period_start, period_end, renewal_grace_until ON paperboat.billing_workspaces FOR EACH ROW
+ WHEN (NEW.team_id IS NOT NULL AND (OLD.state, OLD.period_start, OLD.period_end, OLD.renewal_grace_until) IS DISTINCT FROM (NEW.state, NEW.period_start, NEW.period_end, NEW.renewal_grace_until)) EXECUTE FUNCTION paperboat.notify_all_carriers();
 
 -- +goose Down
 -- Forward only (zero users).

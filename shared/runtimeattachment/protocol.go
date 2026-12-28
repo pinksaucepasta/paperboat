@@ -219,6 +219,9 @@ type HostAdmission struct {
 	// TunnelEndpointsServed: every edge of this attachment also serves tunnel routes on these
 	// carriers, so the agent serves its tunnels here instead of running their connectors.
 	TunnelEndpointsServed bool `json:"tunnel_endpoints_served,omitempty"`
+	// TunnelEdges changes when the tunnels of one of the machine's workspaces are on other edges: the agent then asks for its tunnels
+	// (EngineTunnel.EdgeNodeIDs) again.
+	TunnelEdges string `json:"tunnel_edges,omitempty"`
 }
 
 // Place sets the i-th carrier of the answer: the primary, the backup, then More.
