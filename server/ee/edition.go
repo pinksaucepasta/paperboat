@@ -47,6 +47,9 @@ func checkServe(cfg config.Config) error {
 	if strings.TrimSpace(s.WorkOSClientID) == "" || strings.TrimSpace(s.WorkOSAPIKey) == "" {
 		return errors.New("PAPERBOAT_WORKOS_CLIENT_ID and PAPERBOAT_WORKOS_API_KEY are required to serve")
 	}
+	if cfg.Environment == config.EnvironmentProduction && !cfg.Billing.Limits.NoPlans && strings.TrimSpace(cfg.Mail.PrivacyURL) == "" {
+		return errors.New("PAPERBOAT_PRIVACY_URL is required in production")
+	}
 	return nil
 }
 
