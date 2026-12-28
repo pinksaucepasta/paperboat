@@ -23,6 +23,9 @@ type TunnelChanges struct {
 	// NeedDomain are the web tunnels nobody can reach on the workspace's own nodes until they get a domain of its own: the shared base
 	// domain is served by Paperboat's nodes only.
 	NeedDomain []LiveItem `json:"need_domain"`
+	// NotServed are a team's tunnels on machines of another workspace: those machines hold connections to the nodes of their own workspace
+	// only, so no node of the team's reaches them.
+	NotServed []LiveItem `json:"not_served"`
 }
 
 // NewAddress is one public port that moves. The new address is empty in a preview: its number is known after the change.
@@ -56,7 +59,7 @@ const tunnelsOfWorkspace = `($2::text IS NOT NULL OR t.account_id=$1) AND t.owne
 // tunnelChanges compares with before, after the change is stored in tx. A web tunnel needs a domain by the same rule as its state
 // (tunnelv1 health_projection.go, custom_domain_required), and only one that a visitor could reach until now is named.
 func tunnelChanges(ctx context.Context, tx *db.Tx, ws edgeset.Scope, before []publicAddress, wasManaged bool) (TunnelChanges, error) {
-	out := TunnelChanges{NewAddresses: []NewAddress{}, NeedDomain: []LiveItem{}}
+	out := TunnelChanges{NewAddresses: []NewAddress{}, NeedDomain: []LiveItem{}, NotServed: []LiveItem{}}
 	// The numbers move in this deferred trigger (migration 772); without this only at the commit.
 	if _, err := tx.Exec(ctx, `SET CONSTRAINTS paperboat.selfhost_policy_public_ports IMMEDIATE`); err != nil {
 		return out, err
@@ -86,6 +89,15 @@ func tunnelChanges(ctx context.Context, tx *db.Tx, ws edgeset.Scope, before []pu
 	if err != nil {
 		return out, err
 	}
-	out.NeedDomain, err = pgx.AppendRows(out.NeedDomain, rows, pgx.RowToStructByPos[LiveItem])
+	if out.NeedDomain, err = pgx.AppendRows(out.NeedDomain, rows, pgx.RowToStructByPos[LiveItem]); err != nil {
+		return out, err
+	}
+	rows, err = tx.Query(ctx, `SELECT t.id,t.name,EXISTS(SELECT 1 FROM paperboat.tunnel_leases l WHERE l.tunnel_id=t.id) FROM paperboat.tunnels t
+ JOIN paperboat.user_machines m ON m.id=t.created_by_host_id AND m.owner_team_id IS DISTINCT FROM $2::text
+ WHERE `+tunnelsOfWorkspace+` AND $2::text IS NOT NULL AND paperboat.workspace_edge_mode($1,$2)='self-hosted-only' ORDER BY t.name,t.id`, ws.Account, workspaceTeam(ws))
+	if err != nil {
+		return out, err
+	}
+	out.NotServed, err = pgx.AppendRows(out.NotServed, rows, pgx.RowToStructByPos[LiveItem])
 	return out, err
 }

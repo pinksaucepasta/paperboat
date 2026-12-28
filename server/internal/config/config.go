@@ -1098,7 +1098,7 @@ func (c Config) Validate() error {
 	if !validEndpointBaseDomain(c.Tunnel.TargetBaseDomain) {
 		errs = append(errs, fmt.Errorf("tunnel.target_base_domain (PAPERBOAT_TUNNEL_TARGET_BASE_DOMAIN) must be a DNS hostname: the domain of the names customer DNS records point at"))
 	} else if err := edgeports.CheckTargetDomain(c.Tunnel.TargetBaseDomain, c.Tunnel.BaseDomain, c.RuntimeBaseDomain); err != nil {
-		errs = append(errs, fmt.Errorf("tunnel.target_base_domain (PAPERBOAT_TUNNEL_TARGET_BASE_DOMAIN): %w", err))
+		errs = append(errs, fmt.Errorf("%w: set PAPERBOAT_TUNNEL_TARGET_BASE_DOMAIN (tunnel.target_base_domain) to another domain or subdomain whose DNS this server manages", err))
 	}
 	if c.Tunnel.AddressMoveTimeout < 30*time.Second || c.Tunnel.AddressCooldown < time.Minute {
 		errs = append(errs, fmt.Errorf("tunnel.address_move_timeout must be at least 30s and tunnel.address_cooldown at least 1m"))

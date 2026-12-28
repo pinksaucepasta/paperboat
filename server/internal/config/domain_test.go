@@ -46,6 +46,14 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 	if err := cfg.Validate(); err != nil && strings.Contains(err.Error(), "browser_login_origin") {
 		t.Errorf("the derived console origin was refused: %v", err)
 	}
+	// Tunnels on the domain itself leave no room for the default of the names customer DNS records point at: pbh shows this line and changes
+	// nothing (TestServerUpgradeRefusedByTheNewServersConfigurationCheckChangesNothing).
+	for _, tunnels := range []string{"example.com", "targets.example.com"} {
+		taken := load(map[string]string{"PAPERBOAT_ENV": "production", "PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_TUNNEL_BASE_DOMAIN": tunnels})
+		if err := taken.Validate(); err == nil || !strings.Contains(err.Error(), "set PAPERBOAT_TUNNEL_TARGET_BASE_DOMAIN") {
+			t.Errorf("tunnels on %s: %v", tunnels, err)
+		}
+	}
 	for _, label := range []string{"api", "app", "get", "runtime", "local", "challenges"} {
 		if !slices.Contains(cfg.Tunnel.ReservedSubdomains, label) {
 			t.Errorf("%s is not a reserved tunnel name", label)
