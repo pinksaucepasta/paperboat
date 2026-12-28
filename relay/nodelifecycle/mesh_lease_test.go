@@ -12,7 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"slices"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -164,7 +164,7 @@ func TestLeaseCarriesMeshPeers(t *testing.T) {
 	if err := c.Observe(t.Context(), server, false); err != nil {
 		t.Fatal(err)
 	}
-	if got := server.MeshPeers(); !slices.Equal(got, peers) {
+	if got := server.MeshPeers(); !reflect.DeepEqual(got, peers) {
 		t.Fatalf("directory %v, want %v", got, peers)
 	}
 }
@@ -226,7 +226,7 @@ func TestMalformedMeshPeersKeepLastGoodSet(t *testing.T) {
 		if err := c.Observe(t.Context(), server, false); err != nil {
 			t.Fatalf("%s: observation failed: %v", tc.name, err)
 		}
-		if got := server.MeshPeers(); !slices.Equal(got, good) {
+		if got := server.MeshPeers(); !reflect.DeepEqual(got, good) {
 			t.Fatalf("%s: directory %v, want the last good %v", tc.name, got, good)
 		}
 		if !strings.Contains(logs.String(), "keeping the last one") {
@@ -238,7 +238,7 @@ func TestMalformedMeshPeersKeepLastGoodSet(t *testing.T) {
 	if err := c.Observe(t.Context(), server, false); err != nil {
 		t.Fatal(err)
 	}
-	if got := server.MeshPeers(); !slices.Equal(got, next) {
+	if got := server.MeshPeers(); !reflect.DeepEqual(got, next) {
 		t.Fatalf("a later good list did not apply: %v", got)
 	}
 }
@@ -287,7 +287,7 @@ func TestMeshStaleLeaseExpiresPeers(t *testing.T) {
 	if err := c.Observe(t.Context(), server, false); err == nil {
 		t.Fatal("observation against a closed control plane succeeded")
 	}
-	if got := server.MeshPeers(); !slices.Equal(got, good) {
+	if got := server.MeshPeers(); !reflect.DeepEqual(got, good) {
 		t.Fatalf("directory %v dropped before it was stale, want %v", got, good)
 	}
 	time.Sleep(350 * time.Millisecond)
