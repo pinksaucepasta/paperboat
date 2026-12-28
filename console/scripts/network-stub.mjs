@@ -326,12 +326,14 @@ export async function startNetworkStub() {
       if (path === "edges/pair" && state.ownPair)
         return ok(response, {
           kind: "self_hosted",
+          automatic: false,
           primary: { id: "home-lab", name: "home-lab", status: "ready" },
           fallback: { id: "office", name: "office", status: "ready" },
         })
       if (path === "edges/pair")
         return ok(response, {
           kind: "managed",
+          automatic: true,
           primary: { ...managed[0], best_rtt_ms: 21 },
           fallback: { ...managed[1], best_rtt_ms: 34 },
         })

@@ -20,8 +20,8 @@ import { pauseTunnelById, stopTunnel } from "@/lib/tunnels"
 /*
  * A workspace's own servers (`/v1/selfhost/...`), each in a region the owner names (servers of one region back each other up).
  * An install line made here adds a Linux server, and the owner chooses what it runs: tunnels, a relay or both. Pools say which
- * servers to use: relays mix with Paperboat's or replace them (account-only); tunnels are served by Paperboat's servers or only
- * by yours, per workspace. Pools name a server's two roles as installations.
+ * servers to use: relays choose global and own, only own, or only global (account-only); tunnels are served by Paperboat's
+ * regions or only by yours, per workspace. Pools name a server's two roles as installations.
  */
 
 export type Capability = "relay" | "tunnel"
@@ -31,7 +31,7 @@ export type Installation = Schemas["SelfhostInstallation"]
 /** One of your own regions: a name you gave it and the slug machines carry (`id`, never changes). */
 export type Region = Schemas["SelfhostRegion"]
 
-/** selfhost.Policy: relay `mixed | self-hosted-only`, tunnel `managed-only | self-hosted-only`. */
+/** selfhost.Policy: relay `mixed | self-hosted-only | managed-only`, tunnel `managed-only | self-hosted-only`. */
 export type Pool = Schemas["SelfhostPolicy"]
 
 /** The scope a workspace's nodes and tunnel pool belong to. */
@@ -176,12 +176,15 @@ export const deleteRegion = (scope: ReturnType<typeof scopeOf>, region: Region) 
 export const refreshNetwork = (queryClient: QueryClient) =>
   Promise.all([["selfhost"], ["relays"], ["edges"]].map((queryKey) => queryClient.invalidateQueries({ queryKey })))
 
-export const savePool = (capability: Capability, scope: ReturnType<typeof scopeOf>, pool: Pool) => {
+export const savePool = (
+  capability: Capability,
+  scope: ReturnType<typeof scopeOf>,
+  pool: { mode: Pool["mode"]; installation_ids?: string[] },
+) => {
   const effective = capability === "relay" ? scopeOf(undefined) : scope
-  return write<Pool>(`selfhost/pools/${capability}?${scopeQuery(effective)}`, "PUT", {
-    mode: pool.mode,
-    installation_ids: pool.installation_ids,
-  })
+  const body =
+    capability === "relay" ? { mode: pool.mode } : { mode: pool.mode, installation_ids: pool.installation_ids ?? [] }
+  return write<Pool>(`selfhost/pools/${capability}?${scopeQuery(effective)}`, "PUT", body)
 }
 
 /** What a region needs, in order: its servers are all ready, some are, none are, or it has none. */
@@ -213,14 +216,14 @@ export const edgePairQuery = (workspace: string) =>
     refetchInterval: 30_000,
   })
 
-/** What to save: a region and, if there is one, its backup, of Paperboat (`managed`) or your own (`self_hosted`). */
-export type PairChoice = { kind: PairKind; primaryRegion: string; fallbackRegion?: string }
+/** What to save: Paperboat (`managed`) or your own (`self_hosted`); without regions the server keeps the closest two. */
+export type PairChoice = { kind: PairKind; primaryRegion?: string; fallbackRegion?: string }
 
 export const saveEdgePair = (workspace: string, choice: PairChoice) =>
   write<EdgePair>(`edges/pair?${new URLSearchParams({ workspace })}`, "PUT", {
     kind: choice.kind,
-    primary_region: choice.primaryRegion,
-    fallback_region: choice.fallbackRegion,
+    ...(choice.primaryRegion && { primary_region: choice.primaryRegion }),
+    ...(choice.fallbackRegion && { fallback_region: choice.fallbackRegion }),
   })
 
 /** A tunnel still running on the current edges: what blocks a switch (409 tunnels_running). */

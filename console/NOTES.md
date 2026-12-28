@@ -470,8 +470,8 @@ listed first.
   `POST .../port-check` checks again.
 - One own region is enough; a backup region is optional, and with two both serve at once, every machine stays connected to
   both, and neither is called primary or backup.
-- The two pools: relays `mixed | self-hosted-only` (account scope always), edges `managed-only | self-hosted-only`
-  (workspace scope). The workspace's pair (`GET/PUT /v1/edges/pair`, Routing) is Paperboat's or your own (`kind`).
+- The two pools: relays `mixed | self-hosted-only | managed-only` (account scope always; PUT sends only `mode`, GET lists every usable own relay in `installation_ids`), edges `managed-only | self-hosted-only`
+  (workspace scope). The workspace's pair (`GET/PUT /v1/edges/pair`, Routing) is Paperboat's or your own (`kind`), with `automatic` when no region ids are sent (the server keeps the closest two regions; for own nodes, automatic puts every own server in the pool and picking by hand narrows it to those regions). Routing shows both Tunnels and Relays in every workspace; a kind with no own nodes shows the global choice with no Change button.
 - The server rejects switching tunnel servers while tunnels run (409 `tunnels_running`, `details.items` names them;
   browser terminals always use Paperboat's and never block it). `switch-edges` lists them and, after a typed
   confirmation, stops them and switches, then shows the tunnel hostnames with their DNS and certificate state (the first

@@ -1,14 +1,13 @@
 "use client"
 
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
-import { managesWorkspace, edgesQuery, useApiQuery, type Workspace } from "@/lib/api"
+import { managesWorkspace, useApiQuery, type Workspace } from "@/lib/api"
 import {
   edgePairQuery,
   liveOf,
   poolQuery,
-  poolServersQuery,
   refreshNetwork,
   regionsQuery,
   saveEdgePair,
@@ -18,6 +17,7 @@ import {
   type EdgePair,
   type LiveItem,
   type PairRegion,
+  type Pool,
   type Region,
 } from "@/lib/network"
 import { useFeature } from "@/lib/features"
@@ -29,60 +29,52 @@ import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Switch } from "@/components/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 
+type RelayMode = Pool["mode"]
+
+/** Labels for relay pool modes, matching cloud vs self-hosted wording. */
+function relayLabels(ownServer: boolean): Record<RelayMode, string> {
+  return {
+    mixed: ownServer ? "Global and mine" : "Paperboat and mine",
+    "self-hosted-only": "Only mine",
+    "managed-only": ownServer ? "Only global" : "Only Paperboat",
+  }
+}
+
 /**
- * How your traffic uses your own regions: where tunnels are served (Paperboat's regions, or one or two of yours) and whether relayed traffic stays on your relays. Shown once you have a region;
- * Paperboat's regions are never listed. Owners and admins change the pair.
+ * How traffic uses global/Paperboat and own nodes: Tunnels and Relays rows shown in every workspace.
+ * Paperboat's regions are never listed. Owners and admins change a workspace's tunnels; the relay pool is account-scoped.
  */
 export function RoutingSection({ workspace }: { workspace: Workspace | undefined }) {
-  const queryClient = useQueryClient()
   const scope = scopeOf(workspace)
   const id = workspace?.id ?? ""
-  // Until the workspace is known the button is there (disabled), so it does not appear after the rows.
   const manage = managesWorkspace(workspace)
-  const [changing, setChanging] = useShellState("network/routing-section.tsx:changing", false)
+  const [changing, setChanging] = useShellState<"tunnels" | "relays" | undefined>(
+    "network/routing-section.tsx:changing",
+    undefined,
+  )
   // On a server with its own accounts the nodes that are not yours are its global nodes, not Paperboat's.
   const ownServer = useFeature("own_accounts")
   const regions = useApiQuery({ ...regionsQuery(scope), enabled: Boolean(workspace) })
   const pair = useApiQuery({ ...edgePairQuery(id), enabled: Boolean(workspace) })
-  // Without a region of yours there is no relay of yours to ask about.
-  const hasRegions = Boolean(regions.data?.length)
-  const pool = useApiQuery({ ...poolQuery("relay", scope), enabled: hasRegions })
-  const ownRelays = useInfiniteQuery({ ...poolServersQuery("relay", scope, ""), enabled: hasRegions })
-  const ownIds = (ownRelays.data?.pages.flatMap((page) => page.items) ?? []).map((server) => server.installation_id)
-  const only = pool.data?.mode === "self-hosted-only"
-  const save = useMutation({
-    mutationFn: (on: boolean) =>
-      savePool(
-        "relay",
-        scope,
-        on
-          ? { mode: "self-hosted-only", installation_ids: ownIds.slice(0, 32) }
-          : { mode: "mixed", installation_ids: [] },
-      ),
-    onSuccess: async (_, on) => {
-      await refreshNetwork(queryClient)
-      toast.success(
-        on
-          ? "Relayed traffic uses only your relays"
-          : ownServer
-            ? "Relayed traffic can use global nodes"
-            : "Relayed traffic can use Paperboat’s relays",
-      )
-    },
-    onError: (error) => errorToast("Couldn’t change relays", error),
-  })
+  const pool = useApiQuery({ ...poolQuery("relay", scope), enabled: Boolean(workspace) })
+
   const own = pair.data?.kind === "self_hosted"
-  const loading = regions.isPending || pair.isPending
-  // While loading the rows keep their place (labels are real, values are placeholders); with no region of yours it goes.
-  if (!loading && !regions.data?.length && !own) return null
-  const relaysLoading = regions.isPending || (hasRegions && (pool.isPending || ownRelays.isPending))
+  const tunnelsLoading = regions.isPending || pair.isPending
+  const hasOwnTunnel = own || (regions.data ?? []).some((region) => region.machines > 0)
   const named = (region: PairRegion) => regions.data?.find((item) => own && item.id === region.id)?.name ?? region.name
   const names = own ? [pair.data?.primary, pair.data?.fallback].filter((region) => region !== undefined).map(named) : []
-  const down = outage(pair.data, named)
+  const down = own ? outage(pair.data, named) : undefined
+
+  const relaysLoading = pool.isPending
+  const hasOwnRelay = (pool.data?.installation_ids.length ?? 0) > 0
+  const relayMode: RelayMode = pool.data?.mode ?? "mixed"
+  const labels = relayLabels(ownServer)
+  const canChangeRelays = !relaysLoading && pool.isSuccess && (hasOwnRelay || relayMode === "self-hosted-only")
+  const relayText =
+    !hasOwnRelay && relayMode !== "self-hosted-only" ? (ownServer ? "Global nodes" : "Paperboat") : labels[relayMode]
 
   return (
     <>
@@ -90,7 +82,7 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
         <SettingRow
           label="Tunnels"
           description={
-            loading ? (
+            tunnelsLoading ? (
               <Skeleton className="my-0.5 h-4 w-40" />
             ) : (
               <>
@@ -108,37 +100,111 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
             )
           }
         >
-          {manage && (
-            <Button variant="outline" size="lg" disabled={!pair.isSuccess} onClick={() => setChanging(true)}>
+          {manage && !tunnelsLoading && pair.isSuccess && hasOwnTunnel && (
+            <Button variant="outline" size="lg" onClick={() => setChanging("tunnels")}>
               Change
             </Button>
           )}
         </SettingRow>
-        {(relaysLoading || (ownIds.length > 0 && pool.data)) && (
-          <SettingRow
-            label="Use only my relays"
-            htmlFor="own-relays"
-            description={
-              ownServer ? "Relayed traffic never uses global nodes." : "Relayed traffic never uses Paperboat’s relays."
-            }
-          >
-            <Switch
-              id="own-relays"
-              checked={only}
-              disabled={save.isPending || relaysLoading}
-              onCheckedChange={(on) => save.mutate(on)}
-            />
-          </SettingRow>
-        )}
+        <SettingRow label="Relays" description={relaysLoading ? <Skeleton className="my-0.5 h-4 w-40" /> : relayText}>
+          {canChangeRelays && (
+            <Button variant="outline" size="lg" onClick={() => setChanging("relays")}>
+              Change
+            </Button>
+          )}
+        </SettingRow>
       </Section>
-      {changing && pair.data !== undefined && (
-        <ChangeServingDialog workspace={id} scope={scope} current={pair.data} onClose={() => setChanging(false)} />
+      {changing === "tunnels" && pair.data !== undefined && (
+        <ChangeTunnelsDialog workspace={id} scope={scope} current={pair.data} onClose={() => setChanging(undefined)} />
+      )}
+      {changing === "relays" && pool.data !== undefined && (
+        <ChangeRelaysDialog scope={scope} current={relayMode} onClose={() => setChanging(undefined)} />
       )}
     </>
   )
 }
 
+const automatic = "automatic"
 const noBackup = "none"
+
+/** Shared dialog shell for Tunnels and Relays routing choices. */
+function RoutingDialog<T extends string>({
+  title,
+  choices,
+  value,
+  onValueChange,
+  busy,
+  saving,
+  saveDisabled,
+  error,
+  extra,
+  hideFooter,
+  onSave,
+  onClose,
+  children,
+}: {
+  title: string
+  choices: { value: T; label: string }[]
+  value: T
+  onValueChange: (next: T) => void
+  busy: boolean
+  saving: boolean
+  saveDisabled: boolean
+  error?: unknown
+  extra?: ReactNode
+  hideFooter?: boolean
+  onSave: () => void
+  onClose: () => void
+  children?: ReactNode
+}) {
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent className="gap-4 sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
+        <Field className="gap-1.5">
+          <FieldLabel>Served from</FieldLabel>
+          <ToggleGroup
+            value={[value]}
+            onValueChange={(next) => {
+              if (next[0]) onValueChange(next[0] as T)
+            }}
+            variant="segmented"
+            className={
+              choices.length > 2
+                ? "max-sm:flex max-sm:h-auto max-sm:flex-col max-sm:[&>button]:h-8 max-sm:[&>button]:px-2"
+                : undefined
+            }
+          >
+            {choices.map((choice) => (
+              <ToggleGroupItem key={choice.value} value={choice.value}>
+                {choice.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </Field>
+        {children}
+        {error ? (
+          <p className="text-sm text-destructive">
+            <ErrorMessage error={error} />
+          </p>
+        ) : null}
+        {extra}
+        {!hideFooter && (
+          <DialogFooter>
+            <Button variant="outline" size="lg" disabled={busy} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button size="lg" disabled={saveDisabled || busy} onClick={onSave}>
+              {saving ? "Saving…" : "Save"}
+            </Button>
+          </DialogFooter>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 /** One of your regions, with a dot that says whether it is ready now. */
 function RegionChoice({
@@ -147,6 +213,7 @@ function RegionChoice({
   options,
   value,
   onChange,
+  automaticFirst,
   optional,
 }: {
   name: string
@@ -154,6 +221,7 @@ function RegionChoice({
   options: Region[]
   value: string | undefined
   onChange: (id: string | undefined) => void
+  automaticFirst?: boolean
   optional?: boolean
 }) {
   return (
@@ -164,13 +232,14 @@ function RegionChoice({
         min={1}
         name={`network/routing-section.tsx:${name}`}
         title={label}
-        value={value ?? noBackup}
-        label={value ? undefined : optional ? "No backup" : "Choose a region"}
+        value={value ?? (automaticFirst ? automatic : noBackup)}
+        label={value ? undefined : automaticFirst ? "Automatic (closest)" : optional ? "No backup" : undefined}
         options={[
+          ...(automaticFirst ? [{ value: automatic, label: "Automatic (closest)" }] : []),
           ...(optional ? [{ value: noBackup, label: "No backup" }] : []),
           ...options.map((region) => ({ value: region.id, label: region.name, online: region.ready > 0 })),
         ]}
-        onChange={(next) => onChange(next === noBackup ? undefined : next)}
+        onChange={(next) => onChange(next === automatic || next === noBackup ? undefined : next)}
       />
     </Field>
   )
@@ -188,11 +257,11 @@ function outage(pair: EdgePair | null | undefined, name: (region: PairRegion) =>
 }
 
 /**
- * Where tunnels are served: Paperboat's edges, or a region of your own and, if you want one, a backup; with two, both serve.
- * Paperboat's side takes the first ready regions the server lists, two when there are two; they are not named here. Switching
- * between Paperboat and your own needs running tunnels stopped first (409).
+ * Where tunnels are served: Paperboat/global nodes (always automatic, no region ids sent), or your own nodes
+ * (automatic closest by default, or one region and an optional backup). Switching between the two needs running
+ * tunnels stopped first (409).
  */
-function ChangeServingDialog({
+function ChangeTunnelsDialog({
   workspace,
   scope,
   current,
@@ -204,25 +273,33 @@ function ChangeServingDialog({
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
-  const managed = useApiQuery(edgesQuery)
   const mine = useApiQuery(regionsQuery(scope))
   const options = (mine.data ?? []).filter((region) => region.machines > 0)
   const ownPair = current?.kind === "self_hosted" ? current : undefined
-  const [from, setFrom] = useShellState<"paperboat" | "mine">("network/routing-section.tsx:from", "mine")
-  const serving = [ownPair?.primary.id, ownPair?.fallback?.id].filter((id) => id !== undefined)
+  const serving =
+    ownPair && !ownPair.automatic ? [ownPair.primary.id, ownPair.fallback?.id].filter((id) => id !== undefined) : []
   const ownServer = useFeature("own_accounts")
+  const [from, setFrom] = useShellState<"paperboat" | "mine">(
+    "network/routing-section.tsx:from",
+    current?.kind === "self_hosted" ? "mine" : "paperboat",
+  )
   const [regions, setRegions] = useShellState("network/routing-section.tsx:regions", serving)
-  const listed = managed.data ?? []
-  const [first, second] = listed.filter((region) => region.status === "ready").map((region) => region.id)
   const choice = () =>
     from === "paperboat"
-      ? { kind: "managed" as const, primaryRegion: first, fallbackRegion: second }
-      : { kind: "self_hosted" as const, primaryRegion: regions[0], fallbackRegion: regions[1] }
+      ? { kind: "managed" as const }
+      : regions.length === 0
+        ? { kind: "self_hosted" as const }
+        : { kind: "self_hosted" as const, primaryRegion: regions[0], fallbackRegion: regions[1] }
   const unchanged =
     from === "paperboat"
-      ? current?.kind === "managed"
-      : serving.length === regions.length && regions.every((id) => serving.includes(id))
-  const ready = !unchanged && Boolean(from === "paperboat" ? first : regions[0])
+      ? current?.kind === "managed" && current.automatic
+      : regions.length === 0
+        ? current?.kind === "self_hosted" && current.automatic
+        : current?.kind === "self_hosted" &&
+          !current.automatic &&
+          serving.length === regions.length &&
+          regions.every((id, index) => serving[index] === id)
+  const ready = !unchanged && (from === "paperboat" || options.length > 0)
   const [switched, setSwitched] = useState<LiveItem[]>()
   // Changing who serves strands domains and what runs, so it ends on the cutover view; other regions of the same kind just close it.
   const changed = (pair: EdgePair, stopped: LiveItem[]) => {
@@ -244,7 +321,6 @@ function ChangeServingDialog({
   // The latest refusal names what is still running; any other error is shown as it is.
   const live = liveOf(stopAndSwitch.error) ?? liveOf(save.error)
   const failed = stopAndSwitch.error ?? save.error
-  const failure = failed && !liveOf(failed) && <ErrorMessage error={failed} />
   const busy = save.isPending || stopAndSwitch.isPending
   const reset = () => {
     save.reset()
@@ -271,82 +347,127 @@ function ChangeServingDialog({
       </Dialog>
     )
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="gap-4 sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Tunnels</DialogTitle>
-        </DialogHeader>
-        <Field className="gap-1.5">
-          <FieldLabel>Served from</FieldLabel>
-          <ToggleGroup
-            value={[from]}
-            onValueChange={(next) => {
-              if (!next[0]) return
-              reset()
-              setFrom(next[0] as "paperboat" | "mine")
-            }}
-            variant="segmented"
-          >
-            <ToggleGroupItem value="mine">My regions</ToggleGroupItem>
-            <ToggleGroupItem value="paperboat">{ownServer ? "Global nodes" : "Paperboat"}</ToggleGroupItem>
-          </ToggleGroup>
-        </Field>
-        {from === "mine" && mine.data && options.length === 0 && (
-          <p className="text-sm text-muted-foreground">Add a node to one of your regions first.</p>
-        )}
-        {from === "mine" && options.length > 0 && (
-          <>
-            <RegionChoice
-              name="region"
-              label="Region"
-              options={options}
-              value={regions[0]}
-              onChange={(id) => pick([id, regions[1] === id ? undefined : regions[1]])}
-            />
-            {options.length > 1 && (
-              <RegionChoice
-                name="backup"
-                label="Backup region, optional"
-                optional
-                options={options.filter((region) => region.id !== regions[0])}
-                value={regions[1]}
-                onChange={(id) => pick([regions[0], id])}
-              />
-            )}
-            <p className="text-xs text-muted-foreground">
-              {regions[1]
-                ? "Both regions serve your tunnels. If one goes down, the other keeps them online."
-                : "With one region, your tunnels are offline while it is down."}
-            </p>
-          </>
-        )}
-        {failure && <p className="text-sm text-destructive">{failure}</p>}
-        {live && live.items.length > 0 ? (
+    <RoutingDialog
+      title="Tunnels"
+      choices={[
+        { value: "paperboat", label: ownServer ? "Global nodes" : "Paperboat" },
+        { value: "mine", label: "My nodes" },
+      ]}
+      value={from}
+      onValueChange={(next) => {
+        reset()
+        setFrom(next)
+      }}
+      busy={busy}
+      saving={save.isPending}
+      saveDisabled={!ready || Boolean(live?.items.length)}
+      error={failed && !liveOf(failed) ? failed : undefined}
+      extra={
+        live && live.items.length > 0 ? (
           <StopAndSwitch
             items={live.items}
             count={live.count}
             pending={busy}
             onConfirm={() => stopAndSwitch.mutate()}
           />
-        ) : (
-          live && <p className="text-sm text-destructive">Stop running tunnels first.</p>
-        )}
-        <DialogFooter>
-          <Button variant="outline" size="lg" disabled={busy} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            size="lg"
-            disabled={!ready || busy || Boolean(live?.items.length)}
-            onClick={() => {
-              stopAndSwitch.reset()
-              save.mutate()
-            }}
-          >
-            {save.isPending ? "Saving…" : "Save"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        ) : live ? (
+          <p className="text-sm text-destructive">Stop running tunnels first.</p>
+        ) : undefined
+      }
+      onSave={() => {
+        stopAndSwitch.reset()
+        save.mutate()
+      }}
+      onClose={onClose}
+    >
+      {from === "mine" && mine.data && options.length === 0 && (
+        <p className="text-sm text-muted-foreground">Add a node to one of your regions first.</p>
+      )}
+      {from === "mine" && options.length > 0 && (
+        <>
+          <RegionChoice
+            name="region"
+            label="Region"
+            automaticFirst
+            options={options}
+            value={regions[0]}
+            onChange={(id) => pick(id ? [id, regions[1] === id ? undefined : regions[1]] : [])}
+          />
+          {regions[0] && options.length > 1 && (
+            <RegionChoice
+              name="backup"
+              label="Backup region, optional"
+              optional
+              options={options.filter((region) => region.id !== regions[0])}
+              value={regions[1]}
+              onChange={(id) => pick([regions[0], id])}
+            />
+          )}
+          {regions[0] && (
+            <p className="text-xs text-muted-foreground">
+              {regions[1]
+                ? "Both regions serve your tunnels. If one goes down, the other keeps them online."
+                : "With one region, your tunnels are offline while it is down."}
+            </p>
+          )}
+        </>
+      )}
+    </RoutingDialog>
+  )
+}
+
+/** Where relayed traffic goes: global/Paperboat and your relays (default), only yours, or only global/Paperboat. */
+function ChangeRelaysDialog({
+  scope,
+  current,
+  onClose,
+}: {
+  scope: ReturnType<typeof scopeOf>
+  current: RelayMode
+  onClose: () => void
+}) {
+  const queryClient = useQueryClient()
+  const ownServer = useFeature("own_accounts")
+  const labels = relayLabels(ownServer)
+  const [mode, setMode] = useShellState<RelayMode>("network/routing-section.tsx:relay-mode", current)
+  const save = useMutation({
+    mutationFn: () => savePool("relay", scope, { mode }),
+    onSuccess: async () => {
+      await refreshNetwork(queryClient)
+      toast.success(
+        mode === "self-hosted-only"
+          ? "Relayed traffic uses only your relays"
+          : mode === "managed-only"
+            ? ownServer
+              ? "Relayed traffic uses only global nodes"
+              : "Relayed traffic uses only Paperboat"
+            : ownServer
+              ? "Relayed traffic uses global nodes and yours"
+              : "Relayed traffic uses Paperboat and yours",
+      )
+      onClose()
+    },
+    onError: (error) => errorToast("Couldn’t change relays", error),
+  })
+  return (
+    <RoutingDialog
+      title="Relays"
+      choices={[
+        { value: "mixed", label: labels.mixed },
+        { value: "self-hosted-only", label: labels["self-hosted-only"] },
+        { value: "managed-only", label: labels["managed-only"] },
+      ]}
+      value={mode}
+      onValueChange={(next) => {
+        save.reset()
+        setMode(next)
+      }}
+      busy={save.isPending}
+      saving={save.isPending}
+      saveDisabled={mode === current}
+      error={save.error}
+      onSave={() => save.mutate()}
+      onClose={onClose}
+    />
   )
 }

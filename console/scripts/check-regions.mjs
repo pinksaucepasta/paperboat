@@ -149,9 +149,10 @@ const api = createServer(async (request, response) => {
     return ok(
       response,
       state.own
-        ? { kind: "self_hosted", primary: { id: "home-lab", name: "Home lab", status: "ready" } }
+        ? { kind: "self_hosted", automatic: false, primary: { id: "home-lab", name: "Home lab", status: "ready" } }
         : {
             kind: "managed",
+            automatic: true,
             primary: { id: "fsn1", name: "Falkenstein", status: "ready" },
             fallback: { id: "hel1", name: "Helsinki", status: "ready" },
           },

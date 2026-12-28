@@ -24,6 +24,7 @@ const regions = () => [
 ]
 const ownPair = () => ({
   kind: "self_hosted",
+  automatic: false,
   primary: { id: "home", name: "home", status: state.down === "none" ? "ready" : "unavailable" },
   ...(state.backup && { fallback: { id: "lab", name: "lab", status: "ready" } }),
 })
@@ -76,7 +77,12 @@ await context.route("**/api/v1/**", async (route) => {
     return ok(
       route,
       state.kind === "managed"
-        ? { kind: "managed", primary: region("fsn1", "Falkenstein"), fallback: region("hel1", "Helsinki") }
+        ? {
+            kind: "managed",
+            automatic: true,
+            primary: region("fsn1", "Falkenstein"),
+            fallback: region("hel1", "Helsinki"),
+          }
         : ownPair(),
     )
   if (path === "edges/pair" && method === "PUT") {
@@ -167,8 +173,12 @@ try {
 
   // Pick two of the workspace's own servers.
   const save = dialog.getByRole("button", { name: "Save" })
-  // Your own regions: the first is chosen already or picked here; a backup is a choice, not a must.
-  await dialog.getByRole("button", { name: "My regions" }).click()
+  // Your own nodes: Automatic (closest) is the default; picking by hand still allows one region and an optional backup.
+  await dialog.getByRole("button", { name: "My nodes" }).click()
+  log(
+    await dialog.getByRole("button", { name: /^Region: Automatic \(closest\)/ }).isVisible(),
+    "Automatic (closest) is the default for own nodes",
+  )
   const pick = async (choice, option) => {
     await dialog.getByRole("button", { name: choice }).click()
     await page.getByRole("menuitemradio", { name: option }).click()
