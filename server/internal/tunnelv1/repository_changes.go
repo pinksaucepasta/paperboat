@@ -309,6 +309,9 @@ func translate(err error) error {
 			}
 			return fmt.Errorf("%w: %s", ErrConflict, pgErr.ConstraintName)
 		case "23503", "23514", "23502":
+			if pgErr.ConstraintName == "tunnel_region_domain" { // migration 1238
+				return ownDomainError{pgErr.Message}
+			}
 			return fmt.Errorf("%w: %s", ErrInvalidInput, pgErr.ConstraintName)
 		}
 	}
@@ -361,7 +364,7 @@ func newRouteID(tunnelID string) string {
 // decoratePublicEndpoints changes only API return values. The durable managed
 // endpoint remains the internal identity used by config generation and switching.
 // A tunnel that serves only public TCP or UDP ports is shown at host:port (its first port): no https link opens it. The host is
-// its entry region's name or, on own edges, IP address; it is down while no edge of that region serves.
+// its entry region's name; it is down while no edge of that region serves.
 // As for temporary tunnels (decorateLeaseEndpoints), a self-hosted URL is shown only once
 // its certificate is ready, and a route needs an exact custom domain to have one.
 func (r *SQLRepository) decoratePublicEndpoints(ctx context.Context, tunnels []dbsqlc.Tunnel) error {

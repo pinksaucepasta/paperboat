@@ -630,6 +630,8 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 		writeTunnelAPIError(w, r, http.StatusConflict, "service_not_published", err.Error(), "unchanged", false, "fix_request", err)
 	case expectedHTTPErrorOnly(err, tunnelstore.ErrServiceTCPOnly):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "target_refused", err.Error(), "unchanged", false, "fix_request", err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrOwnDomainRequired):
+		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_domain_required", err.Error(), "unchanged", false, "configure_tunnel_domain_or_pool", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrRegionChoice):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "region_not_available", err.Error(), "unchanged", false, "choose_another_region", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrInvalidInput):

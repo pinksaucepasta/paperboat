@@ -107,8 +107,7 @@ describe("connectingPoll", () => {
 
   test("polls fast while connecting, slower while waiting or live, and stops once ended", () => {
     expect(connectingPoll(undefined)).toBe(1_000)
-    for (const code of ["pending", "route_unavailable", "address_pending", "connecting"])
-      expect(connectingPoll(tunnel(code))).toBe(1_000)
+    for (const code of ["pending", "route_unavailable", "connecting"]) expect(connectingPoll(tunnel(code))).toBe(1_000)
     for (const code of ["origin_unreachable", "origin_unavailable"]) expect(connectingPoll(tunnel(code))).toBe(3_000)
     for (const code of ["ready", "region_down"]) expect(connectingPoll(tunnel(code))).toBe(10_000)
     for (const code of ["stopped", "expired", "tunnel_expired", "owner_disconnected", "custom_domain_required"])

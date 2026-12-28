@@ -499,6 +499,10 @@ SELECT 'tunnel'::text AS kind, d.workspace_domain_id::text AS workspace_domain_i
        t.id AS resource_id, t.name AS resource_name, d.certificate_state, d.created_at
 FROM tunnel_domains d JOIN tunnels t ON t.id = d.tunnel_id
 WHERE d.workspace_domain_id = ANY($1::text[]) AND d.deleted_at IS NULL AND t.desired_state <> 'deleted'
+UNION ALL
+SELECT 'tunnel', e.domain_id, '', rtrim(replace(coalesce(t.entry_region, ''), '_', '-'), '-') || '.' || w.hostname, t.id, t.name, '', t.created_at
+FROM tunnel_entry_domains e JOIN tunnels t ON t.id = e.tunnel_id JOIN workspace_domains w ON w.id = e.domain_id
+WHERE e.domain_id = ANY($1::text[]) AND t.deleted_at IS NULL
 ORDER BY 2, 4, 8, 3
 `
 
@@ -514,6 +518,7 @@ type ListWorkspaceDomainUsesRow struct {
 }
 
 // The tunnels that use a workspace domain's hostnames.
+// a TCP or UDP tunnel on own nodes, at the region's name under the domain
 func (q *Queries) ListWorkspaceDomainUses(ctx context.Context, ids []string) ([]ListWorkspaceDomainUsesRow, error) {
 	rows, err := q.db.Query(ctx, listWorkspaceDomainUses, ids)
 	if err != nil {

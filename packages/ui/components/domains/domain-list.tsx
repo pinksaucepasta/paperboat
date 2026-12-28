@@ -53,7 +53,7 @@ export const plural = (count: number, one: string, many: string) => `${count} ${
 function usedBy(domain: Domain) {
   if (domain.purpose === "private") return "Your machines and services"
   const uses = [
-    domain.used_by.length && plural(domain.used_by.length, "tunnel hostname", "tunnel hostnames"),
+    domain.used_by.length && plural(domain.used_by.length, "tunnel", "tunnels"),
     domain.used_by_others && plural(domain.used_by_others, "you can’t see", "you can’t see"),
   ]
   return uses.filter(Boolean).join(", ") || "Not used yet"
@@ -386,7 +386,9 @@ function DomainPanel({
             <DangerRow
               title="Remove domain"
               description={
-                inUse(domain) ? "Remove the hostnames that use it first." : "Your DNS records stay at your provider."
+                inUse(domain)
+                  ? "Remove the tunnels and hostnames that use it first."
+                  : "Your DNS records stay at your provider."
               }
               action="Remove"
               disabled={inUse(domain)}

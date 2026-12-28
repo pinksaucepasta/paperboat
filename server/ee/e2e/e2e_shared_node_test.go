@@ -19,7 +19,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 // nodeUser is one account on the shared node, with what only it has there.
@@ -109,10 +108,8 @@ func TestE2ETwoAccountsOneNode(t *testing.T) {
 			}); err != nil {
 				return err
 			}
-			// The domain as it is once its owner's records are at the DNS provider and were checked: example.net itself has none.
-			domain := testutil.VerifiedWorkspaceDomain(t, database.SQL(), u.account, "", u.domain)
-			if err := exec(`UPDATE paperboat.workspace_domains SET dns_last_checked_at=now(),dns_next_check_at=now()+interval '1 day',
- observed_records=jsonb_build_array($3::text||'.'||hostname||' CNAME '||paperboat.tunnel_region_label_v1('account',$2,$3,true)||'.public.example.test') WHERE id=$1`, domain, u.account, u.region); err != nil {
+			domain, err := e.readyDomain(database, u.account, u.region, u.domain)
+			if err != nil {
 				return err
 			}
 			if err := waitFor(2*time.Minute, func() error {

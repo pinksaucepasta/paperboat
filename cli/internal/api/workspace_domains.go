@@ -62,6 +62,8 @@ type WorkspaceDomainUse struct {
 	Name             string `json:"name"`
 	Hostname         string `json:"hostname"`
 	CertificateState string `json:"certificate_state"`
+	// DomainBindingID is empty for a TCP or UDP tunnel at a region's name under the domain: there is no hostname to remove.
+	DomainBindingID string `json:"domain_binding_id"`
 }
 
 var workspaceDomainIDPattern = lazyre.New(`^wsd_[a-z0-9]{8,64}$`)

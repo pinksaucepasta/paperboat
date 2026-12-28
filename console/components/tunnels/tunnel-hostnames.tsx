@@ -53,6 +53,7 @@ import {
 import { ConfirmAction } from "@/components/list-toolbar"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { BindingDns } from "@/components/domains/binding-dns"
+import { DomainsLink } from "@/components/domains/domains-link"
 import { AddressInput, hostnameOf, splitHostname, type Address } from "@/components/domains/hostname-input"
 import { Section } from "@/components/section"
 import { Badge } from "@/components/ui/badge"
@@ -155,7 +156,7 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
   const domains = useApiQuery(domainsQuery(tunnel.id))
   const [adding, setAdding] = useShellState("tunnels/tunnel-hostnames.tsx:adding", false)
   const rows = addressRows(routes.data ?? [], domains.data)
-  // The address Paperboat gave the website, never a port's: that one can be an IP address.
+  // The address Paperboat gave the website, never a port's.
   const managed =
     rows.find(({ route }) => route.host_match.type === "managed_exact")?.route.host_match.hostname ??
     (isWebAddress(tunnel.stable_endpoint) ? hostOf(tunnel.stable_endpoint) : "")
@@ -600,6 +601,7 @@ export function RouteDialog({
             ) : (
               <p className="text-sm text-destructive">
                 {needsConfirmation(save.error) ? save.error.message : <ErrorMessage error={save.error} />}
+                <DomainsLink error={save.error} onClick={onClose} />
               </p>
             ))}
           <DialogFooter>

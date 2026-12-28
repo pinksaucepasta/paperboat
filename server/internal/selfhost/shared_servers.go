@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
 )
 
@@ -42,6 +43,9 @@ const (
 	shareCodesOpen    = 20 // unused codes of one server
 	sharesPerServer   = 256
 	sharesPerScope    = 256
+	// nodesPerRegion is how many nodes a region can have: a workspace's one DNS name lists the nodes of its two regions, and an answer
+	// has room for tunnelcert.MaxDesiredAddressRecords addresses.
+	nodesPerRegion = tunnelcert.MaxDesiredAddressRecords / edgeset.Size
 )
 
 var shareCodeEncoding = base32.NewEncoding("0123456789ABCDEFGHJKMNPQRSTVWXYZ").WithPadding(base32.NoPadding)
@@ -111,6 +115,17 @@ func lockServerSQL(ctx context.Context, tx *sql.Tx, id string, scope Scope) erro
 
 // finder runs a query that selects 1, in either kind of transaction. No row is sql.ErrNoRows, which pgx's own matches too.
 type finder func(query string, args ...any) error
+
+// regionHasRoom refuses one more node in a region that is full. Under the scope's lock.
+func regionHasRoom(find finder, scope Scope, region string) error {
+	err := find(`SELECT 1 WHERE $4>CASE WHEN $1='global' THEN (SELECT count(DISTINCT i.installation_public_key) FROM paperboat.selfhost_installations i
+  JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.scope_kind='global' AND i.state='active' AND n.state<>'retired' AND n.region=$3)
+ ELSE (SELECT count(*) FROM (`+regionNodesSQL+`) x WHERE x.region=$3) END`, scope.Kind, scope.ID, region, nodesPerRegion)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &regionError{message: fmt.Sprintf("This region already has %d nodes, the most a region can have. Choose another region.", nodesPerRegion), base: ErrLimit}
+	}
+	return err
+}
 
 func findTx(ctx context.Context, tx *db.Tx) finder {
 	return func(query string, args ...any) error {
@@ -272,6 +287,9 @@ func (s *Service) useServer(ctx context.Context, tx *db.Tx, actor string, scope 
 	}
 	if !known {
 		return ErrRegionNotFound
+	}
+	if err := regionHasRoom(findTx(ctx, tx), scope, region); err != nil {
+		return err
 	}
 	if err := serverIDFree(findTx(ctx, tx), scope, slug, ""); err != nil {
 		return err

@@ -171,7 +171,6 @@ name the failing step and what to do about it; `--json` carries the code in
 | `connector_offline` | The host that runs the tunnel is off or its service is stopped | Make sure the machine is on (`pb ls`) and run `pb doctor` on it; the tunnel reconnects by itself |
 | `edge_unavailable` | The host is connected but no edge is ready | Nothing to change; if it lasts several minutes run `pb tunnel doctor` and send the support reference |
 | `region_down` | No edge serves in the region a TCP or UDP tunnel comes in on, or your own edge there does not answer from the internet | The tunnel comes back by itself, with the same port, when the region does. If the edge is your own, check that it is on and its ports are open (`pbh doctor`). If its last own edge was removed, add an edge in that region or make the tunnel again in another one |
-| `address_pending` | The public address of your server in a TCP or UDP tunnel's region is being checked | It appears by itself; if not, run `pbh doctor` on the server |
 | `dns_pending` | The hostname's domain is not verified yet | Add the records from `pb domain show <domain>`, then `pb domain verify <domain>` |
 | `certificate_pending` | The certificate is still being issued | Wait; issuance starts after DNS is verified (`pb tunnel domain list`) |
 | `origin_refused` | The app is not listening on the route's port | Start it, or fix the port with `pb tunnel route update`; the tunnel recovers within seconds |
@@ -231,11 +230,13 @@ Exact hosts beat one-label wildcards. Within one host, the longest path prefix
 then route priority wins. A public `tcp` route reserves a stable managed-hostname
 port and carries opaque bytes; the application supplies its own authentication and
 optional TLS. Public `tcp` and `udp` routes come in on one region, named in the address
-(`<region>.<domain>:<port>`): your workspace's primary region, for the tunnel's whole life. The
-port is the one your service listens on when the region has it free (10000-59999), else another. With your
-own edges, `--region <id or name>` picks another of your regions when the first such route is made, and the address is
-`<region>.<your domain>:<port>` while your domain has the region's DNS record (`pb domain show` lists it), else your server's
-IP address and the port, which keeps working. `--domain` is for websites. It has no HTTP path and does not use Paperboat's private-access helper.
+(`<region>.<domain>:<port>`): your workspace's primary region. The
+port is the one your service listens on when the region has it free (10000-59999), else another. The tunnel keeps its
+region, address and port; only switching the workspace between Paperboat's nodes and its own gives it a new address,
+and a new port when the number is taken there. On your own nodes the address is always
+`<region>.<your domain>:<port>` and leads to every node of the region: set your domain up first, with the region's
+DNS record (`pb domain show` lists it), or the tunnel is refused. With your own nodes picked by hand,
+`--region <id or name>` picks one of those two regions when the first such route is made. `--domain` is for websites. It has no HTTP path and does not use Paperboat's private-access helper.
 Public `tcp` and `udp` routes need Pro (Pro 10 of each, Team 10 of each per paid seat; a self-hosted tunnel
 edge is not limited). On Free, use a `tcp_private` route and `pb access tunnel` (see Private TCP).
 A `tls` route is TLS pass-through: the edge reads only the TLS ClientHello, picks the route by
@@ -362,22 +363,22 @@ The records look like this (the hash is fixed for your workspace and domain):
 
 ```text
 _acme-challenge.dev.example.com  CNAME  dev.example.com.<hash>.<challenge zone>
-*.dev.example.com                CNAME  domains.<tunnel base domain>
-dev.example.com                  ALIAS/ANAME  domains.<tunnel base domain>   (only to serve dev.example.com itself)
+*.dev.example.com                CNAME  own-<32 hex>.<tunnel base domain>
+dev.example.com                  ALIAS/ANAME  own-<32 hex>.<tunnel base domain>   (only to serve dev.example.com itself)
 ```
 
 The `_acme-challenge` CNAME proves you control the domain and lets Paperboat
 issue one certificate for the domain and every name one level under it. The
-`*.dev.example.com` record sends those names to Paperboat; every custom domain
-points at the same `domains.` name, and the edges route by the visitor's
-hostname. A root domain cannot have a CNAME: add the root record as ALIAS, ANAME
+`*.dev.example.com` record points at your workspace's one `own-<32 hex>.<tunnel base domain>`
+name on Paperboat's edges and on your own edges alike (with no A or AAAA records
+for your domain), so switching between them does not change your DNS records.
+Edges route by the visitor's hostname. A root domain cannot have a CNAME: add the root record as ALIAS, ANAME
 or flattened CNAME. If your DNS provider refuses this for `@`, use
 `www.dev.example.com` and forward `dev.example.com` to it, or move the domain's
 DNS to a provider that allows it. The check asks your domain's own name servers
 and says what it found, including a plain CNAME at the root, which opens but
 breaks the domain's e-mail and other records. An AAAA record left from an
-earlier host sends visitors with IPv6 there: remove it.
-A workspace on its own edges gets one name under the tunnel base domain that lists them (no A or AAAA records for your domain). After that, any
+earlier host sends visitors with IPv6 there: remove it. After that, any
 tunnel can use a name under the domain with no DNS step of its own:
 
 ```console

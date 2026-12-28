@@ -81,7 +81,7 @@ function problem(record: DomainRecord): string | undefined {
   if (record.record_status === "missing" && record.purpose === "private_access")
     return "Not in DNS yet. Names under this domain open once it is."
   if (record.record_status === "missing" && record.purpose === "region_routing")
-    return "Not in DNS yet. Until it is, TCP and UDP tunnels in this region are at your node’s IP address."
+    return "Not in DNS yet. TCP and UDP tunnels on your own nodes in this region need it."
   if (record.record_status === "missing") return "Not in DNS yet. Names under this domain work once it is."
   if (record.record_status !== "wrong_address") return undefined
   const stray = record.observed_values.filter((value) => value !== record.value)

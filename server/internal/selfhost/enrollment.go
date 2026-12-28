@@ -429,7 +429,7 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 		return nil, e
 	}
 	// A server enrolled into one of the workspace's pair regions serves it from now on.
-	if _, e = s.database.SQL().ExecContext(ctx, syncTunnelPoolSQL, scope.Kind, scope.ID); e != nil {
+	if _, e = s.database.SQL().ExecContext(ctx, syncTunnelPoolSQL, scope.Kind, scope.ID, sharesPerScope); e != nil {
 		return nil, portTaken(e)
 	}
 	return s.list(ctx, actor, scope, operator)
@@ -480,8 +480,15 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 	if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.selfhost_installations WHERE state='active' AND scope_kind=$1 AND scope_id=$2`, scope.Kind, scope.ID).Scan(&scoped); e != nil {
 		return nil, "", e
 	}
-	if existing == 0 && scoped+len(i.Components) > 256 {
-		return nil, "", ErrLimit
+	if existing == 0 {
+		if scoped+len(i.Components) > 256 {
+			return nil, "", ErrLimit
+		}
+		for _, c := range i.Components {
+			if e = regionHasRoom(findSQL(ctx, tx), scope, c.Region); e != nil {
+				return nil, "", e
+			}
+		}
 	}
 	name, server := i.Name, sql.NullString{}
 	if machine != nil {

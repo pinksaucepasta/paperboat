@@ -24,6 +24,7 @@ const regions = () => [
 ]
 const ownPair = () => ({
   kind: "self_hosted",
+  automatic: false,
   primary: { id: "home", name: "home", status: state.down === "none" ? "ready" : "unavailable" },
   ...(state.backup && { fallback: { id: "lab", name: "lab", status: "ready" } }),
 })
@@ -33,8 +34,30 @@ const state = {
     { id: "tunnel_p1", name: "calm-otter-41", temporary: true },
     { id: "tn1", name: "api tunnel" },
   ],
+  newAddresses: [
+    {
+      id: "tn_game",
+      name: "game server",
+      protocol: "udp",
+      old_region: "fsn1",
+      new_region: "home",
+      old_address: "fsn1.example.test:25565",
+    },
+    {
+      id: "tn_db",
+      name: "postgres",
+      protocol: "tcp",
+      old_region: "fsn1",
+      new_region: "home",
+      old_address: "fsn1.example.test:5432",
+    },
+  ],
+  needDomain: [{ id: "tn1", name: "api tunnel" }],
+  notServed: [{ id: "tn_out", name: "personal box" }],
+  domainError: "",
   stopped: [],
   asked: 0,
+  previewed: 0,
   saved: undefined,
   down: "none", // or "home": the first own region
   backup: true,
@@ -76,9 +99,30 @@ await context.route("**/api/v1/**", async (route) => {
     return ok(
       route,
       state.kind === "managed"
-        ? { kind: "managed", primary: region("fsn1", "Falkenstein"), fallback: region("hel1", "Helsinki") }
+        ? {
+            kind: "managed",
+            automatic: true,
+            primary: region("fsn1", "Falkenstein"),
+            fallback: region("hel1", "Helsinki"),
+          }
         : ownPair(),
     )
+  if (path === "edges/pair/preview" && method === "POST") {
+    state.previewed++
+    if (state.domainError)
+      return route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: {
+            code: "tunnel_domain_required",
+            message: state.domainError,
+            repair_action: "configure_tunnel_domain_or_pool",
+          },
+        }),
+      })
+    return ok(route, { new_addresses: state.newAddresses, need_domain: state.needDomain, not_served: state.notServed })
+  }
   if (path === "edges/pair" && method === "PUT") {
     state.asked++
     state.saved = request.postData()
@@ -95,7 +139,15 @@ await context.route("**/api/v1/**", async (route) => {
         }),
       })
     state.kind = "self_hosted"
-    return ok(route, ownPair())
+    return ok(route, {
+      ...ownPair(),
+      new_addresses: [
+        { ...state.newAddresses[0], new_address: "home.apps.example.test:25565" },
+        { ...state.newAddresses[1], new_address: "home.apps.example.test:5432" },
+      ],
+      need_domain: state.needDomain,
+      not_served: state.notServed,
+    })
   }
   if (path === "workspaces")
     return ok(route, {
@@ -167,8 +219,12 @@ try {
 
   // Pick two of the workspace's own servers.
   const save = dialog.getByRole("button", { name: "Save" })
-  // Your own regions: the first is chosen already or picked here; a backup is a choice, not a must.
-  await dialog.getByRole("button", { name: "My regions" }).click()
+  // Your own nodes: Automatic (closest) is the default; picking by hand still allows one region and an optional backup.
+  await dialog.getByRole("button", { name: "My nodes" }).click()
+  log(
+    await dialog.getByRole("button", { name: /^Region: Automatic \(closest\)/ }).isVisible(),
+    "Automatic (closest) is the default for own nodes",
+  )
   const pick = async (choice, option) => {
     await dialog.getByRole("button", { name: choice }).click()
     await page.getByRole("menuitemradio", { name: option }).click()
@@ -182,6 +238,42 @@ try {
   )
   await pick(/^Backup region, optional:/, /Backup site/)
   log(await dialog.getByText(/Both regions serve your tunnels/).isVisible(), "with a backup region both serve")
+  await dialog.getByRole("list", { name: "Tunnels that get a new address" }).waitFor()
+  log(state.previewed > 0, "preview is called when switching between global and own nodes")
+  log(
+    await dialog
+      .getByText("TCP and UDP tunnels get a new address, and a new port when the number is taken.")
+      .isVisible(),
+    "says TCP and UDP tunnels get a new address, and a new port when taken",
+  )
+  log(
+    await dialog
+      .getByRole("list", { name: "Web tunnels that need your own domain" })
+      .getByText("api tunnel")
+      .isVisible(),
+    "lists web tunnels that need their own domain",
+  )
+  log(
+    (await dialog.getByRole("list", { name: "Stop answering" }).getByText("personal box").isVisible()) &&
+      (await dialog.getByText("These tunnels run outside this workspace.").isVisible()),
+    "lists tunnels that stop answering because they run outside this workspace",
+  )
+  if (process.env.SHOT_PREVIEW) await page.screenshot({ path: process.env.SHOT_PREVIEW })
+  // Refused when own nodes lack a ready domain: shows server message + link to Domains and disables Save.
+  state.domainError =
+    "TCP and UDP tunnels on your own nodes need the DNS record of home.apps.example.test. " +
+    "Set it as the Domains page shows, then try again."
+  await pick(/^Backup region, optional:/, /No backup/)
+  await dialog.getByText(state.domainError).waitFor()
+  log(
+    (await dialog.getByRole("link", { name: "Open Domains" }).getAttribute("href")) === "/network/domains#domains" &&
+      (await save.isDisabled()),
+    "missing domain refusal shows server message, Open Domains link, and disables Save",
+  )
+  if (process.env.SHOT_DOMAIN_REFUSAL) await page.screenshot({ path: process.env.SHOT_DOMAIN_REFUSAL })
+  state.domainError = ""
+  await pick(/^Backup region, optional:/, /Backup site/)
+  await dialog.getByRole("list", { name: "Tunnels that get a new address" }).waitFor()
   await dialog.getByRole("button", { name: "Save" }).click()
 
   await dialog.getByText("have to stop before you switch").waitFor()
@@ -217,15 +309,23 @@ try {
   const row = (await cutover.locator("li").first().innerText()).replace(/\s+/g, " ")
   log(
     row.includes("api.myapp.example.test") && row.includes("api tunnel") && row.includes("Waiting for DNS"),
-    "each hostname shows its DNS state until the new target verifies",
+    "each hostname shows its DNS state",
     row,
   )
   log(
     await dialog.getByText(/Resume the paused tunnels and create the ended ones again/).isVisible(),
     "tells to resume the paused and create the ended again",
   )
+  const newAddrs = dialog.getByRole("list", { name: "New tunnel addresses" })
+  await newAddrs.waitFor()
+  const newAddrsText = await newAddrs.innerText()
+  log(
+    newAddrsText.includes("home.apps.example.test:25565") && newAddrsText.includes("home.apps.example.test:5432"),
+    "shows new addresses after the switch",
+    newAddrsText.replace(/\s+/g, " "),
+  )
   log(await dialog.getByText(/tunnels need your own domain/).isVisible(), "tells that own servers need your own domain")
-  log(await dialog.getByText(/old record’s cache expires/).isVisible(), "explains the DNS wait")
+  log(await dialog.getByText(/Your DNS records stay the same/).isVisible(), "says DNS records stay the same")
   await page.screenshot({ path: process.env.SHOT_DONE ?? "/tmp/edge-switch-done.png" })
   log(
     state.saved === JSON.stringify({ kind: "self_hosted", primary_region: "home", fallback_region: "lab" }),

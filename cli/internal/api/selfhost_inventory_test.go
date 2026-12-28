@@ -165,3 +165,31 @@ func TestSelfhostInstallationPageRequiresARegion(t *testing.T) {
 		}
 	}
 }
+
+// Relay pools allow managed-only (empty list) and self-hosted-only with an empty list (the last own relay may be gone).
+func TestSelfhostRelayPoolModes(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		valid      bool
+	}{
+		{"mixed_empty", `{"data":{"mode":"mixed","installation_ids":[]}}`, true},
+		{"self_hosted_only_empty", `{"data":{"mode":"self-hosted-only","installation_ids":[]}}`, true},
+		{"managed_only_empty", `{"data":{"mode":"managed-only","installation_ids":[]}}`, true},
+		{"managed_only_with_id", `{"data":{"mode":"managed-only","installation_ids":["i1"]}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/selfhost/pools/relay" {
+					fmt.Fprint(w, tc.body)
+					return
+				}
+				fmt.Fprint(w, `{"data":{"installations":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null},"counts":{"ready":0,"enrolled":0,"pending":0}}}`)
+			}))
+			defer server.Close()
+			_, pool, err := New(server.URL, config.Credential{AccessToken: "test"}, server.Client()).SelfhostInventory(context.Background(), "relay")
+			if tc.valid && err != nil || !tc.valid && !errors.Is(err, ErrSelfhostInventoryInvalid) {
+				t.Fatalf("pool=%+v err=%v, valid=%v", pool, err, tc.valid)
+			}
+		})
+	}
+}

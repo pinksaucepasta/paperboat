@@ -167,6 +167,11 @@ func (f *sharedFixture) tunnel(account, name string, port int) error {
 	machine, id := testutil.PublicationMachine(f.t, f.store.SQL(), account), "tun_"+name+"_"+f.stamp
 	f.exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state)
  VALUES($1,$2,$3,'endpoint_'||gen_random_uuid(),'https://'||replace($1,'_','-')||'.example.test',$4,$2,'active')`, id, account, name, machine)
+	for region := range strings.SplitSeq(f.one(`SELECT coalesce(string_agg(DISTINCT region,','),'') FROM paperboat.own_node_regions_v1 WHERE scope_kind='account' AND scope_id=$1`, account), ",") {
+		if region != "" {
+			testutil.OwnRegionDomain(f.t, f.store.SQL(), account, "", region)
+		}
+	}
 	_, err := f.store.SQL().ExecContext(f.t.Context(), `INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id,public_tcp_listener_id,public_tcp_port)
  VALUES('rte_'||$1,$1,'default','tcp','managed',replace($1,'_','-')||'.example.test','tcp','127.0.0.1:1',false,$2,$2,'listener_'||$1,$3)`, id, account, port)
 	return err
@@ -521,12 +526,6 @@ func TestOnlyAccountsOfANodeSendTrafficOverIt(t *testing.T) {
 	if f.mayUse(f.carol, "tunnel") {
 		t.Error("a stranger's pool opened Bob's edge")
 	}
-	if got := f.one(`SELECT coalesce(paperboat.own_region_ip_v1('account',$1,'eu'),'none')`, f.carol); got != "none" {
-		t.Errorf("a stranger's domain would lead to Bob's node: %s", got)
-	}
-	if got := f.one(`SELECT paperboat.own_region_ip_v1('account',$1,'cabin')||coalesce(paperboat.own_region_ip_v1('account',$1,'eu'),' none')`, f.lisa); got != "93.184.216.35 none" {
-		t.Errorf("Lisa's region and Bob's lead to %s", got)
-	}
 
 	// One number, one tunnel on the node: who takes it first has it, and the other is not told by whom.
 	if err := f.tunnel(f.bob, "bobs-game", 21001); err != nil {
@@ -875,7 +874,8 @@ func TestANodeNobodyHasIsCheckedLikeANewOne(t *testing.T) {
 	}
 }
 
-// A team's shared node also serves its members' own computers, as the team's own servers do, and only its managers add or leave one.
+// A team's shared node serves its members' logins over its relay (not a member's personal workspace edges), stops serving when the team
+// is suspended or a member leaves, and only its managers add or leave one.
 func TestATeamUsesASharedNode(t *testing.T) {
 	f := newSharedFixture(t)
 	ctx := t.Context()
@@ -890,24 +890,39 @@ func TestATeamUsesASharedNode(t *testing.T) {
 	if !f.mayUse(member, "relay") || f.mayUse(f.carol, "relay") {
 		t.Fatal("the team's relay serves the wrong people")
 	}
-	// Two accounts and a team have it in three regions; a member uses the team's, and somebody who has the node too their own.
+	// Two accounts and a team have it in three regions; a member's personal workspace does not use the team's edge.
 	f.share(f.lisa)
+	if _, err := f.service.SetEdgePair(ctx, member, Scope{}, "self_hosted", "lab", ""); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a member's personal workspace used the team's region: %v", err)
+	}
+	if got, err := f.service.OwnTunnelRegions(ctx, member, Scope{}, "example.test"); err != nil || len(got.Regions) != 0 {
+		t.Errorf("a member's personal regions: %+v %v, want none", got, err)
+	}
+	if got, err := f.service.OwnTunnelRegions(ctx, member, scope, "example.test"); err != nil || len(got.Regions) != 0 {
+		t.Errorf("the team's regions before pairing: %+v %v, want none", got, err)
+	}
 	f.useOwnRegion(f.bob)
 	f.useOwnRegion(f.lisa)
 	if _, err := f.service.SetEdgePair(ctx, f.lisa, scope, "self_hosted", "lab", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.SetEdgePair(ctx, member, Scope{}, "self_hosted", "lab", ""); err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() {
-		f.exec(`DELETE FROM paperboat.workspace_edge_sets WHERE scope_id IN ($1,$2)`, team, member)
-		f.exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id IN ($1,$2)`, team, member)
+		f.exec(`DELETE FROM paperboat.workspace_edge_sets WHERE scope_id=$1`, team)
+		f.exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$1`, team)
 	})
-	f.places(f.edge, map[Scope]string{{"account", f.bob}: "eu", {"account", f.lisa}: "cabin", scope: "lab", {"account", member}: "lab", {"account", f.carol}: "none"})
-	if got, err := f.service.OwnTunnelRegions(ctx, member, Scope{}, "example.test"); err != nil || len(got.Regions) != 1 || got.Regions[0].ID != "lab" || got.Regions[0].Name != "The lab" || got.DefaultHostname != "93.184.216.35" {
-		t.Errorf("a member's regions: %+v %v", got, err)
+	f.places(f.edge, map[Scope]string{{"account", f.bob}: "eu", {"account", f.lisa}: "cabin", scope: "lab", {"account", member}: "none", {"account", f.carol}: "none"})
+	if got, err := f.service.OwnTunnelRegions(ctx, member, scope, "example.test"); err != nil || len(got.Regions) != 1 || got.Regions[0].ID != "lab" || got.Regions[0].Name != "The lab" || got.DefaultHostname != "" {
+		t.Errorf("the team's regions: %+v %v", got, err)
 	}
+	// While the team is suspended its server does not serve the team or its members.
+	f.exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, team)
+	if f.mayUse(member, "relay") {
+		t.Fatal("a suspended team's relay still serves a member")
+	}
+	if usable := f.one(`SELECT paperboat.selfhost_node_usable_v1(id,'team',$2)::text FROM paperboat.selfhost_installations WHERE node_id=$1`, f.edge, team); usable != "false" {
+		t.Fatal("a suspended team's edge still serves the team")
+	}
+	f.exec(`UPDATE paperboat.teams SET suspended=false,suspended_at=NULL,suspended_by=NULL WHERE team_id=$1`, team)
 	if err := f.service.RemoveServer(ctx, member, scope, f.server, false); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("a member left for the team: %v", err)
 	}
@@ -1128,8 +1143,8 @@ func TestATeamOfOthersClaimsNothingForAPerson(t *testing.T) {
 	}
 }
 
-// Lisa has the node herself and through her team, in two regions. When she stops having it herself, and when she has it again, her
-// tunnels stay on it with their numbers, and are in the region she has it in now.
+// Lisa has the node herself and through her team, in two regions. When she stops having it herself, her personal workspace no longer
+// uses it (the team keeps it in its own region); when she has it herself again, her personal workspace uses it in her own region again.
 func TestANodeStaysThroughATeam(t *testing.T) {
 	f := newSharedFixture(t)
 	ctx := t.Context()
@@ -1154,9 +1169,19 @@ func TestANodeStaysThroughATeam(t *testing.T) {
 	if err := f.service.RemoveServer(ctx, f.lisa, Scope{}, f.server, false); err != nil {
 		t.Fatal(err)
 	}
-	served("through the team", "lab")
+	if f.mayUse(f.lisa, "tunnel") || f.holds(f.lisa) != "0" {
+		t.Errorf("after leaving herself: personal workspace may use team's node=%v holds=%s, want false and 0", f.mayUse(f.lisa, "tunnel"), f.holds(f.lisa))
+	}
+	if usable := f.one(`SELECT paperboat.selfhost_node_usable_v1(id,'team',$2)::text FROM paperboat.selfhost_installations WHERE node_id=$1`, f.edge, team.ID); usable != "true" {
+		t.Errorf("team lost the node when Lisa left it herself")
+	}
 	f.share(f.lisa)
-	served("herself again", "cabin")
+	if err := f.tunnel(f.lisa, "web-again", 21003); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.one(`SELECT paperboat.node_region_v1($1,'account',$2)`, f.edge, f.lisa); got != "cabin" || !f.mayUse(f.lisa, "tunnel") {
+		t.Errorf("herself again: region=%q mayUse=%v, want cabin and true", got, f.mayUse(f.lisa, "tunnel"))
+	}
 }
 
 // Whoever made a code loses the right to give it while somebody uses it: the code does not work.

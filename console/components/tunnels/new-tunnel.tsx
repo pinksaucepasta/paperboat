@@ -35,6 +35,7 @@ import {
   type Service,
 } from "@/components/tunnels/port-service"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
+import { DomainsLink } from "@/components/domains/domains-link"
 import { ErrorMessage } from "@/components/error-reference"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
@@ -193,6 +194,7 @@ export function NewTunnelDialog({
               create.isError && (
                 <p className="text-sm text-destructive">
                   {needsConfirmation(create.error) ? create.error.message : <ErrorMessage error={create.error} />}
+                  <DomainsLink error={create.error} onClick={onClose} />
                 </p>
               )
             )}
@@ -296,7 +298,7 @@ function Connecting({
         <p role="status" className="text-sm text-muted-foreground">
           {service === "web"
             ? (note ?? "It gets its address once you add a domain on its page.")
-            : "Checking the node’s address. The tunnel’s address appears here and on its page."}
+            : "The tunnel’s address appears here and on its page once it is ready."}
         </p>
         <Button variant="secondary" size="lg" className="mt-1" onClick={onDone}>
           Done

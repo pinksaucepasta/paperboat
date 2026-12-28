@@ -537,7 +537,7 @@ VALUES($1,$2,$3,'linux','amd64','/home/t','online','occupied',true,now(),now(),'
 				return err
 			}
 			if chosen {
-				return MarkChosen(ctx, tx, scope)
+				return MarkChosen(ctx, tx, scope, true)
 			}
 			return nil
 		}); err != nil {

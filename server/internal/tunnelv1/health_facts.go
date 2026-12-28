@@ -173,8 +173,8 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 	}
 	if facts.AddressPending {
 		view.Dimensions.Edge = HealthDimension{Status: "unknown", Code: "address_pending"}
-		return set("address_pending", "The public address of your server in this tunnel's region is being checked.",
-			"The address appears here by itself. If it takes more than a few minutes, run `pbh doctor` on the server.", true)
+		return set("address_pending", "This tunnel's own-domain address is not ready yet.",
+			"Check the workspace domain and its region DNS record on the Domains page.", true)
 	}
 	if facts.BandwidthThrottled {
 		view.Dimensions.Access = HealthDimension{Status: "degraded", Code: "bandwidth_throttled"}

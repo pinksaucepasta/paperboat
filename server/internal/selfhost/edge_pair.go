@@ -36,9 +36,11 @@ type PairRegion struct {
 
 // EdgePair is the primary and backup region of a workspace. Fallback is absent while only one region can serve it.
 type EdgePair struct {
-	Kind     string      `json:"kind"` // managed | self_hosted
-	Primary  PairRegion  `json:"primary"`
-	Fallback *PairRegion `json:"fallback,omitempty"`
+	Kind string `json:"kind"` // managed | self_hosted
+	// Automatic: the server keeps the closest regions; false when a person chose them.
+	Automatic bool        `json:"automatic"`
+	Primary   PairRegion  `json:"primary"`
+	Fallback  *PairRegion `json:"fallback,omitempty"`
 }
 
 // pairScope is the workspace and the account that stands for it when asking which edges it may use.
@@ -65,24 +67,35 @@ func (s *Service) EdgePair(ctx context.Context, actor string, scope Scope) (Edge
 	if err != nil {
 		return EdgePair{}, err
 	}
-	var mode string
-	var regions []string
-	err = s.database.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := edgeset.EnsureTx(ctx, tx, ws, s.now().UTC()); err != nil {
-			return err
+	var pair storedPair
+	err = s.database.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		if err = edgeset.EnsureTx(ctx, tx, ws, s.now().UTC()); err == nil {
+			pair, err = readStoredPair(ctx, tx, ws)
 		}
-		return tx.QueryRow(ctx, `SELECT mode,regions FROM workspace_edge_sets WHERE scope_kind=$1 AND scope_id=$2`, ws.Kind, ws.ID).Scan(&mode, &regions)
+		return err
 	})
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && len(regions) == 0 {
-		return EdgePair{}, ErrEdgePairUnassigned
-	}
 	if err != nil {
 		return EdgePair{}, err
 	}
-	return s.readPair(ctx, actor, ws, mode, regions)
+	return s.readPair(ctx, actor, ws, pair)
 }
 
-// TunnelRegion is one region of a workspace's own edges its TCP and UDP tunnels can come in on.
+type storedPair struct {
+	mode    string
+	regions []string
+	chosen  bool
+}
+
+// readStoredPair is ErrEdgePairUnassigned while the workspace has none.
+func readStoredPair(ctx context.Context, tx *db.Tx, ws edgeset.Scope) (pair storedPair, err error) {
+	err = tx.QueryRow(ctx, `SELECT mode,regions,chosen FROM workspace_edge_sets WHERE scope_kind=$1 AND scope_id=$2`, ws.Kind, ws.ID).Scan(&pair.mode, &pair.regions, &pair.chosen)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && len(pair.regions) == 0 {
+		err = ErrEdgePairUnassigned
+	}
+	return pair, err
+}
+
+// TunnelRegion is one of the two own regions a person picked for the workspace, which a new TCP or UDP tunnel can name.
 type TunnelRegion struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
@@ -100,7 +113,7 @@ type TunnelRegions struct {
 	DefaultHostname string `json:"default_hostname"`
 }
 
-// OwnTunnelRegions lists the workspace's own, the primary one first; none while it uses Paperboat's edges. base is the tunnel
+// OwnTunnelRegions lists them, the primary one first; none while Paperboat chooses the region of a tunnel. base is the tunnel
 // base domain.
 func (s *Service) OwnTunnelRegions(ctx context.Context, actor string, scope Scope, base string) (TunnelRegions, error) {
 	ws, err := s.pairScope(ctx, actor, scope, false)
@@ -111,7 +124,7 @@ func (s *Service) OwnTunnelRegions(ctx context.Context, actor string, scope Scop
 	if err = s.database.Pool().QueryRow(ctx, `SELECT coalesce(paperboat.tunnel_region_host_v1($1,$2,d.id,d.own,$3),'') FROM paperboat.default_tunnel_region_v1($1,$2) d`, ws.Kind, ws.ID, base).Scan(&out.DefaultHostname); err != nil {
 		return TunnelRegions{}, err
 	}
-	rows, err := s.database.Pool().Query(ctx, `SELECT id,name,online,rank=1,paperboat.tunnel_region_host_v1($1,$2,id,true,$3) FROM paperboat.own_tunnel_regions_v1($1,$2) ORDER BY rank`, ws.Kind, ws.ID, base)
+	rows, err := s.database.Pool().Query(ctx, `SELECT id,name,online,rank=1,paperboat.tunnel_region_host_v1($1,$2,id,true,$3) FROM paperboat.pickable_tunnel_regions_v1($1,$2) ORDER BY rank`, ws.Kind, ws.ID, base)
 	if err != nil {
 		return TunnelRegions{}, err
 	}
@@ -128,12 +141,13 @@ func workspaceTeam(ws edgeset.Scope) any {
 
 // readPair describes the first two regions of a stored pair, with the best RTT any of the account's machines
 // measured to a node of each.
-func (s *Service) readPair(ctx context.Context, actor string, ws edgeset.Scope, mode string, regions []string) (EdgePair, error) {
+func (s *Service) readPair(ctx context.Context, actor string, ws edgeset.Scope, stored storedPair) (EdgePair, error) {
+	regions := stored.regions
 	if len(regions) > edgeset.Size {
 		regions = regions[:edgeset.Size]
 	}
-	pair := EdgePair{Kind: "managed"}
-	if mode == "self-hosted-only" {
+	pair := EdgePair{Kind: "managed", Automatic: !stored.chosen}
+	if stored.mode == "self-hosted-only" {
 		pair.Kind = "self_hosted"
 	}
 	read := make([]PairRegion, 0, len(regions))
@@ -203,56 +217,105 @@ ORDER BY n.id LIMIT 100`, id, now, ws.Account, workspaceTeam(ws), ws.Kind, ws.ID
 	return out, nil
 }
 
-// SetEdgePair makes primary and the backup fallback (region ids; fallback may be empty) the workspace's pair through the machinery that already
+// SetEdgePair makes primary and the backup fallback (region ids; fallback may be empty) the workspace's pair; without either the server
+// keeps the closest regions of the kind. It goes through the machinery that already
 // assigns edges: the tunnel pool policy (both Paperboat's regions or both the workspace's own), the stored pair
 // that placement consults, and the tunnels topic that makes its machines look again. Switching between
 // Paperboat's regions and its own servers is refused while tunnels run (LivePublicationsError), as the
 // pool is. Errors name regions, never nodes.
-func (s *Service) SetEdgePair(ctx context.Context, actor string, scope Scope, kind, primary, fallback string) (EdgePair, error) {
-	if kind != "managed" && kind != "self_hosted" {
-		return EdgePair{}, &InvalidPairError{"kind must be managed or self_hosted."}
+func (s *Service) SetEdgePair(ctx context.Context, actor string, scope Scope, kind, primary, fallback string) (EdgePairChange, error) {
+	return s.changeEdgePair(ctx, actor, scope, kind, primary, fallback, false)
+}
+
+// PreviewEdgePair is what SetEdgePair would do to the workspace's tunnels, the running ones too: the same change, rolled back. New
+// addresses are left out, because the port numbers are only chosen when the change is made.
+func (s *Service) PreviewEdgePair(ctx context.Context, actor string, scope Scope, kind, primary, fallback string) (TunnelChanges, error) {
+	change, err := s.changeEdgePair(ctx, actor, scope, kind, primary, fallback, true)
+	for i := range change.NewAddresses {
+		change.NewAddresses[i].NewAddress = ""
 	}
-	regions := []string{primary}
-	if fallback != "" {
-		regions = append(regions, fallback)
+	return change.TunnelChanges, err
+}
+
+var errPreview = errors.New("only a preview")
+
+func (s *Service) changeEdgePair(ctx context.Context, actor string, scope Scope, kind, primary, fallback string, preview bool) (EdgePairChange, error) {
+	if kind != "managed" && kind != "self_hosted" {
+		return EdgePairChange{}, &InvalidPairError{"kind must be managed or self_hosted."}
+	}
+	regions := []string{}
+	for _, region := range []string{primary, fallback} {
+		if region != "" {
+			regions = append(regions, region)
+		}
+	}
+	if primary == "" && fallback != "" {
+		return EdgePairChange{}, &InvalidPairError{"fallback_region needs a primary_region."}
 	}
 	for _, region := range regions {
 		if !validRegion(region) {
-			return EdgePair{}, &InvalidPairError{"primary_region and fallback_region must be region names."}
+			return EdgePairChange{}, &InvalidPairError{"primary_region and fallback_region must be region names."}
 		}
 	}
-	if primary == fallback {
-		return EdgePair{}, &InvalidPairError{"Choose two different regions."}
+	if primary != "" && primary == fallback {
+		return EdgePairChange{}, &InvalidPairError{"Choose two different regions."}
 	}
 	ws, err := s.pairScope(ctx, actor, scope, true)
 	if err != nil {
-		return EdgePair{}, err
+		return EdgePairChange{}, err
 	}
-	var mode string
-	err = s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) (storeErr error) {
-		mode, storeErr = s.storePair(ctx, tx, actor, ws, kind, regions)
-		return storeErr
-	})
+	// Read before the transaction, as ReconcileScope asks; the times are those of the kind in use now.
+	rtt, err := edgeset.ReadLatency(ctx, s.database.Pool(), ws, s.now().UTC())
 	if err != nil {
-		return EdgePair{}, portTaken(err) // refused at the commit
+		return EdgePairChange{}, err
+	}
+	var pair storedPair
+	var changes TunnelChanges
+	err = s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		before, err := publicAddresses(ctx, tx, ws)
+		if err != nil {
+			return err
+		}
+		var mode string
+		if err = tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode($1,$2)`, ws.Account, workspaceTeam(ws)).Scan(&mode); err != nil {
+			return err
+		}
+		if err = s.storePair(ctx, tx, actor, ws, kind, regions, rtt, preview); err != nil {
+			return err
+		}
+		if changes, err = tunnelChanges(ctx, tx, ws, before, mode == "managed-only"); err != nil {
+			return err
+		}
+		if preview {
+			return errPreview
+		}
+		pair, err = readStoredPair(ctx, tx, ws)
+		return err
+	})
+	if preview && errors.Is(err, errPreview) {
+		return EdgePairChange{TunnelChanges: changes}, nil
+	}
+	if err != nil {
+		return EdgePairChange{}, portTaken(err)
 	}
 	// The pair is stored; a failed wake-up only leaves machines to see it when their attachment next refreshes.
 	edgeset.DrainWakesLogged(ctx, s.database)
-	return s.readPair(ctx, actor, ws, mode, regions)
+	read, err := s.readPair(ctx, actor, ws, pair)
+	return EdgePairChange{EdgePair: read, TunnelChanges: changes}, err
 }
 
 // storePair writes the policy, the pair and (for the workspace's own servers) the pool, in this order: the pair
 // is stored before anything resolves edges (repointing the domains, judging the regions), because those go
 // through node_workspace_edge_eligible, which follows the stored pair.
-func (s *Service) storePair(ctx context.Context, tx *db.Tx, actor string, ws edgeset.Scope, kind string, regions []string) (string, error) {
+func (s *Service) storePair(ctx context.Context, tx *db.Tx, actor string, ws edgeset.Scope, kind string, regions []string, rtt map[string]int, preview bool) error {
 	now := s.now().UTC()
 	// The same lock the pool policy takes, so a pool change and a pair change never interleave.
 	if err := edgeset.LockWorkspace(ctx, tx, ws); err != nil {
-		return "", err
+		return err
 	}
 	team := workspaceTeam(ws)
 	if err := requireTeamManager(ctx, tx, actor, Scope{Kind: ws.Kind, ID: ws.ID}); err != nil {
-		return "", err
+		return err
 	}
 	mode := "managed-only"
 	if kind == "self_hosted" {
@@ -260,51 +323,78 @@ func (s *Service) storePair(ctx context.Context, tx *db.Tx, actor string, ws edg
 	}
 	var current string
 	if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode($1,$2)`, ws.Account, team).Scan(&current); err != nil {
-		return "", err
+		return err
 	}
-	if current != mode {
+	if current != mode && !preview {
 		if err := refuseLiveEdgeChange(ctx, tx, ws.Account, team); err != nil {
-			return "", err
+			return err
 		}
+	}
+	was, err := readStoredPair(ctx, tx, ws)
+	if err != nil && !errors.Is(err, ErrEdgePairUnassigned) {
+		return err
 	}
 	// The pool is the pair: the policy decides which servers may serve the workspace (every own server of the pair's
 	// regions, filled in below), the stored pair which regions do.
 	if _, err := tx.Exec(ctx, `INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES($1,$2,'tunnel',$3,'{}')
 ON CONFLICT(scope_kind,scope_id,capability) DO UPDATE SET mode=excluded.mode,installation_ids=excluded.installation_ids`, ws.Kind, ws.ID, mode); err != nil {
-		return "", err
+		return err
 	}
-	var oldMode string
-	var old []string
-	if err := tx.QueryRow(ctx, `SELECT mode,regions FROM workspace_edge_sets WHERE scope_kind=$1 AND scope_id=$2`, ws.Kind, ws.ID).Scan(&oldMode, &old); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", err
+	if len(regions) > 0 {
+		if err := edgeset.Store(ctx, tx, ws, mode, regions, now); err != nil {
+			return err
+		}
 	}
-	if err := edgeset.Store(ctx, tx, ws, mode, regions, now); err != nil {
-		return "", err
-	}
-	if err := edgeset.MarkChosen(ctx, tx, ws); err != nil {
-		return "", err
-	}
-	if err := recordRouting(ctx, tx, actor, "server.edges_changed", Scope{Kind: ws.Kind, ID: ws.ID},
-		audit.Change{Field: "kind", Before: edgeKind(oldMode), After: kind},
-		audit.Change{Field: "regions", Before: strings.Join(old, ", "), After: strings.Join(regions, ", ")}); err != nil {
-		return "", err
+	if err := edgeset.MarkChosen(ctx, tx, ws, len(regions) > 0); err != nil {
+		return err
 	}
 	if err := syncTunnelPool(ctx, tx, ws); err != nil {
-		return "", err
+		return err
+	}
+	if len(regions) == 0 {
+		if current != mode {
+			rtt = nil
+		}
+		if err := assignPair(ctx, tx, ws, mode, rtt, now); err != nil {
+			return err
+		}
 	}
 	if current != mode {
-		if err := repointWorkspaceDomains(ctx, tx, ws.Account, team); err != nil {
-			return "", err
+		if err := requireAddressableEdges(ctx, tx, ws.Account, team); err != nil {
+			return err
 		}
+	}
+	is, err := readStoredPair(ctx, tx, ws)
+	if err != nil {
+		return err
+	}
+	choice := map[bool]string{false: "automatic", true: "by hand"}
+	if err := recordRouting(ctx, tx, actor, "server.edges_changed", Scope{Kind: ws.Kind, ID: ws.ID},
+		audit.Change{Field: "kind", Before: edgeKind(was.mode), After: kind},
+		audit.Change{Field: "choice", Before: choice[was.chosen], After: choice[is.chosen]},
+		audit.Change{Field: "regions", Before: strings.Join(was.regions, ", "), After: strings.Join(is.regions, ", ")}); err != nil {
+		return err
 	}
 	// Eligibility is judged under the new mode, and a region nobody has heard from lately would be replaced by the
 	// next reconcile, silently undoing the choice.
 	for _, region := range regions {
 		if err := s.requireRegionReady(ctx, tx, ws, kind, region, now); err != nil {
-			return "", err
+			return err
 		}
 	}
-	return mode, nil
+	return nil
+}
+
+// assignPair lets the server choose the workspace's regions of mode now.
+func assignPair(ctx context.Context, tx *db.Tx, ws edgeset.Scope, mode string, rtt map[string]int, now time.Time) error {
+	if _, err := edgeset.ReconcileScope(ctx, tx, ws, rtt, now); err != nil {
+		return err
+	}
+	pair, err := readStoredPair(ctx, tx, ws)
+	if errors.Is(err, ErrEdgePairUnassigned) || err == nil && pair.mode != mode {
+		return &InvalidPairError{"No region is ready for this workspace right now. Try again in a minute."}
+	}
+	return err
 }
 
 // requireRegionReady refuses a region the workspace cannot be served from right now. A value that is no region of

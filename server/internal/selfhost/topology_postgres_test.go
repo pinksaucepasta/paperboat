@@ -51,7 +51,9 @@ func TestSelfhostHTTPTopologyPolicyOnPostgres(t *testing.T) {
 			t.Errorf("platform target cleanup: %v", err)
 		}
 	})
-	for hostname, expected := range map[string]bool{"managed.example.test": false, "one.managed.example.test": false, "nested.one.managed.example.test": false, "notmanaged.example.test": true, "customer.example.test": true} {
+	for hostname, expected := range map[string]bool{"managed.example.test": false, "one.managed.example.test": false, "nested.one.managed.example.test": false,
+		// the names customer DNS records point at, of a workspace and of one of its own regions
+		"own-0123456789abcdef0123456789abcdef.managed.example.test": false, "own-garage-1a2b3c4d.managed.example.test": false, "notmanaged.example.test": true, "customer.example.test": true} {
 		var allowed bool
 		if err := database.SQL().QueryRowContext(ctx, `SELECT paperboat.selfhost_publication_hostname_allowed($1)`, hostname).Scan(&allowed); err != nil || allowed != expected {
 			t.Fatalf("reserved namespace %s allowed=%v want=%v: %v", hostname, allowed, expected, err)

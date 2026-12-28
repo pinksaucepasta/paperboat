@@ -314,7 +314,9 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   `domain` of `GET …/subdomain-availability`, which also says whether the name is free; the console builds no address itself.
 - **TCP / UDP**: "Both" is one tunnel with `udp_origin` beside its TCP `origin`, on one public port. Its address is
   the region's name and the port, given by the server when it is created, so many tunnels share the host name
-  (`default_hostname` of `GET /v1/regions/own`). Address is asked only where the workspace has a domain that can stand in front. Anyone with the address can connect: private use needs no tunnel. Where the plan has no public
+  (`default_hostname` of `GET /v1/regions/own`, empty while no domain is ready). On own nodes a tunnel is always at
+  `<region>.<own domain>:<port>`; without that domain it is refused (409 `tunnel_domain_required`) with a link to Domains. The Region field shows only when `GET /v1/regions/own` returns
+  regions (a hand-picked own pair, at most two). Address is asked only where the workspace has a domain that can stand in front. Anyone with the address can connect: private use needs no tunnel. Where the plan has no public
   ports, the tab shows the machine's private address (`assigned_ip`, and the same x.y as 100.127.x.y on an app machine) instead of a form.
 - **"Only me"** covers a private link and a Free workspace's public one, which is closed to everyone else too (`linkAudience`).
   Choosing it always asks for `private`, so the link stays closed after an upgrade. A team's private link without a list
@@ -446,7 +448,7 @@ records are in `packages/ui`, which the admin panel uses for the private access 
 (`purpose`, at most one private per workspace). Record names are shown relative to the DNS zone they go in, which
 `/api/dns-zone` finds by the nearest SOA record. A domain is added once; a tunnels domain's panel
 shows the DNS records (the `_acme-challenge` CNAME that proves control, the `*.domain` record that
-routes names through the one `domains.<tunnel base>` target (or `own-<32 hex>.<tunnel base>` for own edges, with no A/AAAA records on the customer's domain), an optional apex ALIAS/ANAME
+routes names through the workspace's one `own-<32 hex>.<tunnel base>` target (on Paperboat's edges and on own edges alike, with no A/AAAA records on the customer's domain), an optional apex ALIAS/ANAME
 record with a setup/status note, live verification (polled every 5 s while DNS or
 the certificate is pending), the one wildcard certificate, and the tunnel hostnames that
 use it. Removing is refused while anything uses it. Tunnels ("Add a public hostname") and new
@@ -474,12 +476,15 @@ listed first.
   `POST .../port-check` checks again.
 - One own region is enough; a backup region is optional, and with two both serve at once, every machine stays connected to
   both, and neither is called primary or backup.
-- The two pools: relays `mixed | self-hosted-only` (account scope always), edges `managed-only | self-hosted-only`
-  (workspace scope). The workspace's pair (`GET/PUT /v1/edges/pair`, Routing) is Paperboat's or your own (`kind`).
+- The two pools: relays `mixed | self-hosted-only | managed-only` (account scope always; PUT sends only `mode`, GET lists every usable own relay in `installation_ids`), edges `managed-only | self-hosted-only`
+  (workspace scope). The workspace's pair (`GET/PUT /v1/edges/pair`, Routing) is Paperboat's or your own (`kind`), with `automatic` when no region ids are sent (the server keeps the closest two regions; on own edges every own server stays in the pool so TCP/UDP ports outlive a pair change). Routing shows both Tunnels and Relays in every workspace; a kind with no own nodes shows the global choice with no Change button.
 - The server rejects switching tunnel servers while tunnels run (409 `tunnels_running`, `details.items` names them;
-  browser terminals always use Paperboat's and never block it). `switch-edges` lists them and, after a typed
-  confirmation, stops them and switches, then shows the tunnel hostnames with their DNS and certificate state (the first
-  ten tunnels': there is no workspace-wide hostname list).
+  browser terminals always use Paperboat's and never block it). A taken port gets a free number instead of refusing the
+  switch. Before confirming a switch between global/Paperboat nodes and own nodes, the dialog calls
+  `POST /v1/edges/pair/preview` and lists `new_addresses` (TCP and UDP tunnels that get a new address) and, when
+  switching to own nodes, `need_domain` (web tunnels that need your own domain). After switching, `switch-edges` shows
+  the PUT answer's `new_addresses` (noting when an address is still empty), what to start again, and the tunnel
+  hostnames with their DNS and certificate state (the first ten tunnels': there is no workspace-wide hostname list).
 
 ## Services
 

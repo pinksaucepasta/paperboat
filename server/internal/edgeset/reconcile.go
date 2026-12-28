@@ -69,11 +69,17 @@ AND paperboat.node_workspace_edge_candidate(n.id,$2,$3)`
 // samples would otherwise exhaust Postgres's predicate-lock memory and fail writes to those machines
 // (a revoke). The ranking is advisory, so a stale or empty one only changes which edges fill free places.
 func ReconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]int, now time.Time) (bool, error) {
-	return reconcileScope(ctx, tx, scope, rtt, now, "")
+	return reconcileScope(ctx, tx, scope, rtt, now, "", false)
 }
 
-// reconcileScope is ReconcileScope treating region drop (if not empty) as gone: neither retained nor usable.
-func reconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]int, now time.Time, drop string) (bool, error) {
+// PlaceMeasured chooses the workspace's pair again from its machines' first measurements: until then nothing was known, so the pair they
+// find is a guess that has no claim to stay. A pair a person picked is kept.
+func PlaceMeasured(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]int, now time.Time) (bool, error) {
+	return reconcileScope(ctx, tx, scope, rtt, now, "", true)
+}
+
+// reconcileScope is ReconcileScope treating region drop (if not empty) as gone: neither retained nor usable. afresh: PlaceMeasured.
+func reconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]int, now time.Time, drop string, afresh bool) (bool, error) {
 	if scope.ID == "" || scope.Account == "" || (scope.Kind != "account" && scope.Kind != "team") {
 		return false, errors.New("edge set scope is invalid")
 	}
@@ -122,9 +128,18 @@ func reconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]
 	}
 	keep := current
 	if exists && currentMode == mode && !chosen {
-		keep = Rebalance(current, rtt, usable, Size)
+		if keep = Rebalance(current, rtt, usable, Size); afresh && len(rtt) > 0 {
+			keep = nil
+		}
 	}
-	pair := choose(scope.Kind+"/"+scope.ID, keep, retained, rtt, usable, Size)
+	size := Size
+	if chosen && currentMode == mode && mode == "self-hosted-only" && len(current) > 0 {
+		size = min(Size, len(current)) // a person who picked one own region has one; the other servers are there for something else
+	}
+	pair := choose(scope.Kind+"/"+scope.ID, keep, retained, rtt, usable, size)
+	if !chosen || currentMode != mode {
+		pair = nearestFirst(pair, rtt)
+	}
 	if len(pair) == 0 {
 		// No edge can serve the workspace right now; keep whatever it had.
 		return false, nil
@@ -144,15 +159,29 @@ func reconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]
 // outside its pair are measured too. Only nodes of the workspace's kind count: an own region may have the name of one of
 // Paperboat's, whose relays the machine measures as well. An even count takes the lower middle value.
 const latencySQL = `SELECT region,percentile_disc(0.5) WITHIN GROUP (ORDER BY best) FROM (
- SELECT x.region,l.machine_id,min(l.rtt_ms) AS best FROM machine_node_latency l JOIN user_machines m ON m.id=l.machine_id
+ SELECT x.region,l.machine_id,min(l.rtt_ms) AS best FROM ` + measuredFrom + `
  CROSS JOIN LATERAL (SELECT paperboat.node_region_v1(l.node_id,$1,$2) AS region) x
- WHERE x.region IS NOT NULL AND m.deleted_at IS NULL AND m.revoked_at IS NULL
-  AND CASE WHEN $1='team' THEN m.owner_team_id=$2 ELSE m.user_id=$2 AND m.owner_team_id IS NULL END
+ WHERE x.region IS NOT NULL AND ` + measuredBy + `
   AND l.measured_at>$3::timestamptz-make_interval(secs=>$4::float8)
-  AND EXISTS(SELECT 1 FROM selfhost_installations i WHERE i.node_id=l.node_id AND i.scope_kind<>'global')
-   =EXISTS(SELECT 1 FROM selfhost_pool_policies p WHERE p.capability='tunnel' AND p.scope_kind=$1 AND p.scope_id=$2 AND p.mode='self-hosted-only')
  GROUP BY x.region,l.machine_id) per_machine
 GROUP BY region`
+
+// measuredFrom and measuredBy are the samples of the live machines of the workspace of kind $1 and id $2, to nodes of the kind it uses.
+const (
+	measuredFrom = `machine_node_latency l JOIN user_machines m ON m.id=l.machine_id`
+	measuredBy   = `m.deleted_at IS NULL AND m.revoked_at IS NULL
+  AND CASE WHEN $1='team' THEN m.owner_team_id=$2 ELSE m.user_id=$2 AND m.owner_team_id IS NULL END
+  AND EXISTS(SELECT 1 FROM selfhost_installations i WHERE i.node_id=l.node_id AND i.scope_kind<>'global')
+   =EXISTS(SELECT 1 FROM selfhost_pool_policies p WHERE p.capability='tunnel' AND p.scope_kind=$1 AND p.scope_id=$2 AND p.mode='self-hosted-only')`
+)
+
+// Measured reports whether a machine of the workspace has ever measured an edge of the kind it uses.
+func Measured(ctx context.Context, q interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, scope Scope) (measured bool, err error) {
+	err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+measuredFrom+` WHERE l.role='edge' AND `+measuredBy+`)`, scope.Kind, scope.ID).Scan(&measured)
+	return measured, err
+}
 
 // ReadLatency reads the ranking outside the reconcile transaction (a plain read on the pool or any
 // read-committed handle), never inside the serializable one.
@@ -191,10 +220,10 @@ ON CONFLICT (scope_kind,scope_id) DO UPDATE SET mode=excluded.mode,regions=exclu
 	return EnqueueWake(ctx, tx, scope)
 }
 
-// MarkChosen records that a person chose the stored pair (selfhost.SetEdgePair, after Store): the system then only
+// MarkChosen records whether a person chose the stored pair (selfhost.SetEdgePair): the system then only
 // replaces a region that is gone and never re-ranks it by latency (Rebalance). A change of mode clears it again.
-func MarkChosen(ctx context.Context, tx *db.Tx, scope Scope) error {
-	if _, err := tx.Exec(ctx, `UPDATE workspace_edge_sets SET chosen=true WHERE scope_kind=$1 AND scope_id=$2`, scope.Kind, scope.ID); err != nil {
+func MarkChosen(ctx context.Context, tx *db.Tx, scope Scope, chosen bool) error {
+	if _, err := tx.Exec(ctx, `UPDATE workspace_edge_sets SET chosen=$3 WHERE scope_kind=$1 AND scope_id=$2`, scope.Kind, scope.ID, chosen); err != nil {
 		return fmt.Errorf("mark workspace edge pair chosen: %w", err)
 	}
 	return nil
@@ -247,9 +276,11 @@ func equal(a, b []string) bool {
 // Every other workspace keeps its pair (choose keeps retained regions), so it costs nothing: walking every workspace
 // each second was ~7 queries per workspace and grew with accounts, not machines.
 //
-// full adds the per-workspace eligibility of nodes (node_workspace_edge_candidate, ~1 ms per call and node), and the re-ranking of a
-// pair nobody chose (Rebalance), once its machines measured a region outside it after the assignment; machines repeat samples every
-// machinelatency.Refresh, so a quiet workspace costs one cheap pass. The quick form leaves both out: a region that stopped being
+// A pair nobody chose is ranked again (Rebalance, nearestFirst) once its machines measured another region than its first after the
+// assignment; machines repeat samples every machinelatency.Refresh, so a quiet workspace costs one cheap pass. The quick form does that only
+// for a pair of the last 10 minutes: a new workspace's first pair was chosen before anything was measured.
+//
+// full adds the per-workspace eligibility of nodes (node_workspace_edge_candidate, ~1 ms per call and node): a region that stopped being
 // eligible without going silent is found by the next full pass. Mode is read from the pool policy row, not through workspace_edge_mode.
 func scopesSQL(full bool) string {
 	// node is the test that one of the workspace's nodes meets test. This is the one place where the two kinds of workspace differ, because
@@ -264,14 +295,15 @@ func scopesSQL(full bool) string {
   WHERE i.id=ANY(pool.installation_ids) AND ` + test("paperboat.node_region_v1(n.id,s.kind,s.id)") + eligible + `)
  ELSE EXISTS (SELECT 1 FROM control_tunnel_nodes n WHERE ` + test("n.region") + eligible + `) END`
 	}
-	rebalance := ""
+	fresh := " AND e.assigned_at>$5::timestamptz-interval '10 minutes'"
 	if full {
-		rebalance = `
- OR (NOT e.chosen AND EXISTS (SELECT 1 FROM machine_node_latency l
-  JOIN user_machines m ON m.id=l.machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
-  WHERE l.measured_at>e.assigned_at AND paperboat.node_region_v1(l.node_id,s.kind,s.id)<>ALL(e.regions)
-   AND CASE WHEN s.kind='team' THEN m.owner_team_id=s.id ELSE m.user_id=s.id AND m.owner_team_id IS NULL END))`
+		fresh = ""
 	}
+	rebalance := `
+ OR (NOT e.chosen` + fresh + ` AND EXISTS (SELECT 1 FROM machine_node_latency l
+  JOIN user_machines m ON m.id=l.machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
+  WHERE l.measured_at>e.assigned_at AND paperboat.node_region_v1(l.node_id,s.kind,s.id)<>e.regions[1]
+   AND CASE WHEN s.kind='team' THEN m.owner_team_id=s.id ELSE m.user_id=s.id AND m.owner_team_id IS NULL END))`
 	return `SELECT s.kind,s.id,s.account FROM (
  SELECT 'account'::text AS kind,m.user_id AS id,m.user_id AS account,NULL::text AS team FROM user_machines m JOIN users u ON u.id=m.user_id AND u.status='active'
   WHERE m.owner_team_id IS NULL AND m.deleted_at IS NULL AND m.revoked_at IS NULL GROUP BY m.user_id
@@ -284,7 +316,7 @@ WHERE (s.kind,s.id)>($1,$2) AND (
  OR EXISTS (SELECT 1 FROM unnest(e.regions) AS member(region) WHERE NOT ` + node(func(region string) string {
 		return region + "=member.region AND " + retainsRegion("$5", "$6")
 	}) + `)
- OR (cardinality(e.regions)<$4 AND ` + node(func(region string) string {
+ OR (cardinality(e.regions)<$4 AND NOT (e.chosen AND e.mode='self-hosted-only') AND ` + node(func(region string) string {
 		return usableEdge("$5") + " AND " + region + "<>ALL(e.regions)"
 	}) + `)` + rebalance + `)
 ORDER BY s.kind,s.id LIMIT $3`

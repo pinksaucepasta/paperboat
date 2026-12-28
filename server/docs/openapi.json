@@ -1576,11 +1576,11 @@
               "mixed",
               "self-hosted-only"
             ],
-            "description": "Allowed values depend on capability: relay accepts mixed or self-hosted-only; tunnel accepts managed-only or self-hosted-only. managed-only requires no installation IDs; self-hosted-only requires 1 to 32 enrolled installation IDs."
+            "description": "Allowed values depend on capability: relay accepts mixed, self-hosted-only, or managed-only; tunnel accepts managed-only or self-hosted-only. On GET, relay lists all usable own relays (up to 256) in installation_ids; tunnel lists its pool's servers."
           },
           "installation_ids": {
             "type": "array",
-            "maxItems": 32,
+            "maxItems": 256,
             "items": {
               "type": "string"
             }
@@ -1626,26 +1626,6 @@
               "properties": {
                 "installation_ids": {
                   "maxItems": 0
-                }
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "mode": {
-                  "const": "self-hosted-only"
-                }
-              },
-              "required": [
-                "mode"
-              ]
-            },
-            "then": {
-              "properties": {
-                "installation_ids": {
-                  "minItems": 1,
-                  "maxItems": 32
                 }
               }
             }
@@ -4113,7 +4093,7 @@
           "region": {
             "type": "string",
             "maxLength": 63,
-            "description": "Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused."
+            "description": "Public TCP and UDP tunnels of a workspace that picked its own region pair by hand: one of those two regions (id or exact name, from GET /v1/regions/own). Left out, it is the first one. On Paperboat's regions or an automatic own pair, naming a region is refused."
           }
         }
       },
@@ -4671,7 +4651,7 @@
           "stable_endpoint": {
             "type": "string",
             "maxLength": 512,
-            "description": "The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports. The host is <region>.<base>; in a region of the workspace's own edges it is <region>.<domain> while DNS has that region's record (region_routing on GET /v1/domains), else the IP address of an edge there, and empty with summary_code address_pending while none has a checked address. The port never changes."
+            "description": "The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports. The host is <region>.<base>; in a region of the workspace's own nodes it is <region>.<domain> under a verified domain whose DNS has that region's record (region_routing on GET /v1/domains), never an IP address. Region, address and port stay the same until the workspace switches between Paperboat's nodes and its own."
           },
           "created_by_host_id": {
             "type": "string",
@@ -5115,7 +5095,7 @@
           "region": {
             "type": "string",
             "maxLength": 63,
-            "description": "Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused."
+            "description": "Public TCP and UDP tunnels of a workspace that picked its own region pair by hand: one of those two regions (id or exact name, from GET /v1/regions/own). Left out, it is the first one. On Paperboat's regions or an automatic own pair, naming a region is refused."
           },
           "subdomain": {
             "type": "string",
@@ -17511,7 +17491,7 @@
                     "apex_routing",
                     "private_access"
                   ],
-                  "description": "private_access: a private domain's names, answered by each computer itself. region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is the IP address of an edge there, and dns_health does not count it. Left out while a web tunnel has the name."
+                  "description": "private_access: a private domain's names, answered by each computer itself. region_routing: one region of the workspace's own nodes (listed also while the workspace still uses Paperboat's nodes), for its TCP and UDP tunnels' address <region>.<domain>. Required before creating such a tunnel or switching to own nodes with one. Left out while a web tunnel has the name."
                 },
                 "required": {
                   "type": "boolean"
@@ -17656,7 +17636,8 @@
                   "type": "string"
                 },
                 "domain_binding_id": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Empty for a TCP or UDP tunnel using the domain at a region's name."
                 },
                 "certificate_state": {
                   "type": "string"
@@ -27653,7 +27634,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "The tunnel capability supports account- or team-scoped policies; the relay capability remains account-scoped. Team tunnel policies govern that team's browser publications. Selected-only mode fails visibly without managed fallback."
+        "description": "The tunnel capability supports account- or team-scoped policies; the relay capability remains account-scoped and lists every usable own relay in installation_ids (up to 256). Team tunnel policies govern that team's browser publications. Selected-only mode fails visibly without managed fallback."
       },
       "put": {
         "operationId": "put_v1_selfhost_pools_capability",
@@ -27713,8 +27694,7 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "mode",
-                  "installation_ids"
+                  "mode"
                 ],
                 "properties": {
                   "mode": {
@@ -27724,11 +27704,11 @@
                       "mixed",
                       "self-hosted-only"
                     ],
-                    "description": "Allowed values depend on capability: relay accepts mixed or self-hosted-only; tunnel accepts managed-only or self-hosted-only. managed-only requires an empty installation_ids array; self-hosted-only requires at least one ID."
+                    "description": "Allowed values depend on capability: relay accepts mixed, self-hosted-only, or managed-only and refuses installation_ids (empty or absent only; self-hosted-only requires at least one usable own relay); tunnel accepts managed-only (empty or absent installation_ids) or self-hosted-only (1 to 256 installation IDs)."
                   },
                   "installation_ids": {
                     "type": "array",
-                    "maxItems": 32,
+                    "maxItems": 256,
                     "items": {
                       "type": "string"
                     }
@@ -27750,26 +27730,6 @@
                       "properties": {
                         "installation_ids": {
                           "maxItems": 0
-                        }
-                      }
-                    }
-                  },
-                  {
-                    "if": {
-                      "properties": {
-                        "mode": {
-                          "const": "self-hosted-only"
-                        }
-                      },
-                      "required": [
-                        "mode"
-                      ]
-                    },
-                    "then": {
-                      "properties": {
-                        "installation_ids": {
-                          "minItems": 1,
-                          "maxItems": 32
                         }
                       }
                     }
@@ -30591,6 +30551,7 @@
                       "type": "object",
                       "required": [
                         "kind",
+                        "automatic",
                         "primary"
                       ],
                       "properties": {
@@ -30601,6 +30562,10 @@
                             "self_hosted"
                           ],
                           "description": "Both regions are Paperboat's, or both the workspace's own."
+                        },
+                        "automatic": {
+                          "type": "boolean",
+                          "description": "True when the server keeps the closest regions of this kind; false when a person chose them."
                         },
                         "primary": {
                           "type": "object",
@@ -30711,7 +30676,7 @@
       },
       "put": {
         "summary": "Choose a workspace's primary and backup region",
-        "description": "Pass kind managed with region ids from GET /v1/edges, or kind self_hosted with regions of your own servers. One region is enough; fallback_region is an optional second one, and both serve. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again; every own server of these regions joins the pool. Switching between Paperboat's regions and your own servers is refused with 409 tunnels_running (details.count, and details.items: the first 50 running things as {id, name, temporary}) while the workspace has running tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.",
+        "description": "Pass kind managed (Paperboat's regions) or self_hosted (regions of your own servers). Omitting primary_region and fallback_region is automatic: the server keeps the closest two regions of that kind, nearest first. Naming primary_region (and optionally fallback_region) chooses by hand. For self_hosted, every own tunnel server stays in the pool even when regions are picked by hand; servers outside the chosen pair keep their region's TCP and UDP ports reachable by forwarding. fallback_region without primary_region is refused. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again. Switching between Paperboat's regions and your own servers is refused with 409 tunnels_running (details.count, and details.items: the first 50 running things as {id, name, temporary}) while the workspace has running tunnels; a taken TCP or UDP port gets a free number instead of refusing the switch. The response includes new_addresses (TCP and UDP ports whose address changed), need_domain (web tunnels that need your own domain on own nodes) and not_served (a team's tunnels on machines of another workspace, which no node of the team's reaches). Without a ready own domain, switching to own nodes while TCP or UDP tunnels exist is refused with 409 tunnel_domain_required (repair_action configure_tunnel_domain_or_pool). A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.",
         "security": [
           {
             "bearerAccess": []
@@ -30744,8 +30709,7 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "kind",
-                  "primary_region"
+                  "kind"
                 ],
                 "properties": {
                   "kind": {
@@ -30757,12 +30721,13 @@
                   },
                   "primary_region": {
                     "type": "string",
-                    "maxLength": 63
+                    "maxLength": 63,
+                    "description": "Primary region id. Omit with fallback_region for automatic (closest)."
                   },
                   "fallback_region": {
                     "type": "string",
                     "maxLength": 63,
-                    "description": "The backup region. Without one the workspace is served from primary_region alone; Paperboat adds a second of its own regions by itself while kind is managed."
+                    "description": "Optional backup region id; requires primary_region. Without one the workspace is served from primary_region alone; Paperboat adds a second of its own regions by itself while kind is managed."
                   }
                 }
               }
@@ -30784,7 +30749,11 @@
                       "type": "object",
                       "required": [
                         "kind",
-                        "primary"
+                        "automatic",
+                        "primary",
+                        "new_addresses",
+                        "need_domain",
+                        "not_served"
                       ],
                       "properties": {
                         "kind": {
@@ -30794,6 +30763,10 @@
                             "self_hosted"
                           ],
                           "description": "Both regions are Paperboat's, or both the workspace's own."
+                        },
+                        "automatic": {
+                          "type": "boolean",
+                          "description": "True when the server keeps the closest regions of this kind; false when a person chose them."
                         },
                         "primary": {
                           "type": "object",
@@ -30869,6 +30842,87 @@
                             }
                           },
                           "description": "Absent while only one region can serve the workspace."
+                        },
+                        "new_addresses": {
+                          "type": "array",
+                          "description": "Public TCP and UDP tunnel ports whose address changed.",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "name",
+                              "protocol",
+                              "old_region",
+                              "new_region"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "protocol": {
+                                "type": "string"
+                              },
+                              "old_region": {
+                                "type": "string"
+                              },
+                              "new_region": {
+                                "type": "string"
+                              },
+                              "old_address": {
+                                "type": "string"
+                              },
+                              "new_address": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "need_domain": {
+                          "type": "array",
+                          "description": "Web tunnels that need a domain of your own to be reachable on own nodes.",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "temporary": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        },
+                        "not_served": {
+                          "type": "array",
+                          "description": "A team's tunnels on machines of another workspace, which no node of the team's reaches.",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "temporary": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
                         }
                       }
                     }
@@ -30894,7 +30948,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "tunnels_running: the switch would strand running tunnels; details.count says how many and details.items names them.",
+            "description": "tunnels_running: the switch would strand running tunnels; details.count says how many and details.items names them. tunnel_domain_required: TCP or UDP tunnels on own nodes need a ready own domain and its region DNS record.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30910,10 +30964,197 @@
         "operationId": "put_v1_edges_pair"
       }
     },
+    "/v1/edges/pair/preview": {
+      "post": {
+        "summary": "Preview what changing a workspace's region pair does to its tunnels",
+        "description": "Takes the same body as PUT /v1/edges/pair and changes nothing (also runs while tunnels are running). Returns new_addresses (TCP and UDP ports whose address changes; new_address is empty until the change is made), need_domain (web tunnels that stop being reachable on own nodes until a domain is added) and not_served (a team's tunnels on machines of another workspace, which no node of the team's reaches).",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Workspace whose edge pair this is: personal or a canonical team slug. Defaults to personal. Validated against current authority."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "managed",
+                      "self_hosted"
+                    ]
+                  },
+                  "primary_region": {
+                    "type": "string",
+                    "maxLength": 63,
+                    "description": "Primary region id. Omit with fallback_region for automatic (closest)."
+                  },
+                  "fallback_region": {
+                    "type": "string",
+                    "maxLength": 63,
+                    "description": "Optional backup region id; requires primary_region."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What changing the pair would do to the workspace's tunnels.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "new_addresses",
+                        "need_domain",
+                        "not_served"
+                      ],
+                      "properties": {
+                        "new_addresses": {
+                          "type": "array",
+                          "description": "Public TCP and UDP tunnel ports whose address would change. new_address is omitted in a preview.",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "name",
+                              "protocol",
+                              "old_region",
+                              "new_region"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "protocol": {
+                                "type": "string"
+                              },
+                              "old_region": {
+                                "type": "string"
+                              },
+                              "new_region": {
+                                "type": "string"
+                              },
+                              "old_address": {
+                                "type": "string"
+                              },
+                              "new_address": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "need_domain": {
+                          "type": "array",
+                          "description": "Web tunnels that need a domain of your own to be reachable on own nodes.",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "temporary": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        },
+                        "not_served": {
+                          "type": "array",
+                          "description": "A team's tunnels on machines of another workspace, which no node of the team's reaches.",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "temporary": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_edges_pair_preview"
+      }
+    },
     "/v1/regions/own": {
       "get": {
         "summary": "List the regions of a workspace's own edges",
-        "description": "Returns the regions a public TCP or UDP tunnel of the workspace can name in its create request, the primary one first; none while the workspace uses Paperboat's edges. default_hostname is what a tunnel gets without a choice.",
+        "description": "Returns the regions a public TCP or UDP tunnel of the workspace can name in its create request (at most two, the primary one first). Only populated when the workspace picked its own region pair by hand; empty on Paperboat's regions and on automatic own pairs. default_hostname is what a tunnel gets without a choice.",
         "security": [
           {
             "cookieSession": []
@@ -30990,7 +31231,7 @@
                         },
                         "default_hostname": {
                           "type": "string",
-                          "description": "The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too: a name, or on the workspace's own edges an IP address while DNS has no record for the region (region_routing on GET /v1/domains). Empty when the workspace has no region, or none with a checked address."
+                          "description": "The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too: <region>.<base> on Paperboat's nodes, or <region>.<own domain> on the workspace's own nodes while DNS has that region's record (region_routing on GET /v1/domains). Empty when the workspace has no region or no ready domain."
                         }
                       }
                     }
@@ -31028,7 +31269,7 @@
     "/v1/relays": {
       "get": {
         "summary": "List the relay regions an account's machines can use",
-        "description": "Returns a bounded, cursor-paged list (ordered by region id) of the regions of the relay nodes this account's pool policy lets its machines use: Paperboat's and the account's own self-hosted ones (a self-hosted-only policy lists only the chosen ones). Status comes from the nodes' heartbeats and does not guarantee a particular connection will be relayed.",
+        "description": "Returns a bounded, cursor-paged list (ordered by region id) of the regions of the relay nodes this account's pool policy lets its machines use: Paperboat's and the account's own self-hosted ones (a self-hosted-only policy lists only the account's own relays; a managed-only policy lists only Paperboat's). Status comes from the nodes' heartbeats and does not guarantee a particular connection will be relayed.",
         "security": [
           {
             "cookieSession": []

@@ -144,7 +144,7 @@ func (f *pairFixture) set(actor string, scope Scope, kind, primary, fallback str
 	if err != nil {
 		f.t.Fatalf("SetEdgePair(%s, %s, %s): %v", kind, primary, fallback, err)
 	}
-	return pair
+	return pair.EdgePair
 }
 
 func (f *pairFixture) stored(scope Scope) (mode string, regions []string, generation int64) {
@@ -506,7 +506,7 @@ func TestNewNodeInPairRegionJoinsPool(t *testing.T) {
 	}
 	// A new server in a region of the pair, and one in a region outside it.
 	inPair, outside := f.own("s3", "account", f.owner, f.node("n3", f.own1, 0)), f.own("s4", "account", f.owner, f.node("n4", "elsewhere_"+strings.ToLower(f.stamp[:8]), 0))
-	if _, err := f.store.SQL().ExecContext(f.ctx, syncTunnelPoolSQL, "account", f.owner); err != nil {
+	if _, err := f.store.SQL().ExecContext(f.ctx, syncTunnelPoolSQL, "account", f.owner, sharesPerScope); err != nil {
 		t.Fatal(err)
 	}
 	if policy := f.pool(f.personal); !slices.Equal(sorted(policy.InstallationIDs...), sorted(f.s1, f.s1b, f.s2, inPair)) || slices.Contains(policy.InstallationIDs, outside) {
@@ -618,5 +618,23 @@ func TestPublicationNodesKeepEveryOwnServerOfARegion(t *testing.T) {
 	}
 	if got != 7 {
 		t.Fatalf("publication_edge_nodes named %d servers, want all 7 of the owner's", got)
+	}
+}
+
+// Before a team changes to its own nodes, its tunnels on machines of another workspace are named: no node of the team's reaches those.
+func TestAChangeToOwnNodesNamesTunnelsNoneOfThemReaches(t *testing.T) {
+	f := newPairFixture(t)
+	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, f.second, f.team)
+	for name, machine := range map[string]string{"outside": f.first, "inside": f.second} {
+		endpoint := testutil.EndpointID(name + f.stamp)
+		f.exec(`INSERT INTO paperboat.tunnels(id,account_id,owner_team_id,name,desired_state,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$3,$4,'paused',$5,$6,$7,'actor')`,
+			name+"_"+f.stamp, f.owner, f.team, name, endpoint, "https://"+testutil.EndpointLabel(endpoint)+".example.test", machine)
+	}
+	asked, err := f.service.PreviewEdgePair(f.ctx, f.owner, f.teamScope, "self_hosted", "", "")
+	if err != nil || len(asked.NotServed) != 1 || asked.NotServed[0].Name != "outside" {
+		t.Fatalf("to the team's nodes: %+v, %v", asked, err)
+	}
+	if asked, err = f.service.PreviewEdgePair(f.ctx, f.owner, f.teamScope, "managed", "", ""); err != nil || len(asked.NotServed) != 0 {
+		t.Fatalf("to Paperboat's nodes: %+v, %v", asked, err)
 	}
 }

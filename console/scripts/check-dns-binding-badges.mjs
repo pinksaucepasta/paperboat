@@ -137,8 +137,8 @@ const synth = (schema) => {
 const make = (name, over) => ({ ...synth({ $ref: `#/components/schemas/${name}` }), ...over })
 
 const HOST = "shop.example.test"
-const VALUE = "domains.example.test"
 const OWN_TARGET = "own-0123456789abcdef0123456789abcdef.example.test"
+const VALUE = OWN_TARGET
 const OWN_REGION = "own-eu-1a2b3c4d.example.test"
 const WAITING_NOTE =
   "None of your own nodes can be reached from the internet yet, so the records that send visitors to them are not listed. A new node is checked within a minute; its page under Network shows which ports are closed."

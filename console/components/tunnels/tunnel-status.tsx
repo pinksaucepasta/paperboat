@@ -48,7 +48,7 @@ export function tunnelState(tunnel: Tunnel): { healthy: boolean; label: string }
     case "service_unavailable":
       return { healthy: false, label: "Closed: no access to its app or device" }
     case "address_pending":
-      return { healthy: false, label: "Checking the node’s address" }
+      return { healthy: false, label: "Address not ready yet" }
     case "region_down":
       return { healthy: false, label: "Region is down" }
     case "custom_domain_required":

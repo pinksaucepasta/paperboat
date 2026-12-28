@@ -59,7 +59,10 @@ func selfhostError(w http.ResponseWriter, r *http.Request, e error) {
 		writeError(w, r, joinStatus(join.Code), join.Code, join.Message, e)
 		return
 	}
+	var domain *selfhost.DomainRequiredError
 	switch {
+	case errors.As(e, &domain):
+		status, code, message = 409, "tunnel_domain_required", domain.Message
 	case expectedHTTPErrorOnly(e, selfhost.ErrServerNotFound):
 		status, code, message = 404, "server_not_found", "This server was not found. It may have been removed."
 	case expectedHTTPErrorOnly(e, nodedrain.ErrLastServingEdge):

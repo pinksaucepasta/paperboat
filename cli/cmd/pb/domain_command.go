@@ -171,13 +171,22 @@ func domainRemoveCommandV1() *cobra.Command {
 
 func workspaceDomainInUse(domain api.WorkspaceDomain) error {
 	uses := make([]string, 0, len(domain.UsedBy))
+	names, ports := domain.UsedByOthers > 0, false
 	for _, u := range domain.UsedBy {
 		uses = append(uses, fmt.Sprintf("%s (%s %s)", u.Hostname, u.Kind, u.Name))
+		names, ports = names || u.DomainBindingID != "", ports || u.DomainBindingID == ""
 	}
 	if domain.UsedByOthers > 0 {
 		uses = append(uses, fmt.Sprintf("%d others you cannot see", domain.UsedByOthers))
 	}
-	return domainRefusal(fmt.Sprintf("%s is used by %s; remove those hostnames first (pb tunnel domain remove <tunnel> <hostname>)", domain.Hostname, strings.Join(uses, ", ")))
+	var fixes []string
+	if names {
+		fixes = append(fixes, "remove those hostnames (pb tunnel domain remove <tunnel> <hostname>)")
+	}
+	if ports {
+		fixes = append(fixes, "delete its TCP and UDP tunnels (pb tunnel delete <tunnel>)")
+	}
+	return domainRefusal(fmt.Sprintf("%s is used by %s; %s first", domain.Hostname, strings.Join(uses, ", "), strings.Join(fixes, " and ")))
 }
 
 // resolveWorkspaceDomain finds a domain of the active workspace by hostname or id.
@@ -242,7 +251,7 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 		case "private_access":
 			need = "required: sends names under it to the computer that opens them"
 		case "region_routing":
-			need = "optional: the address of your TCP and UDP tunnels in that region"
+			need = "for your TCP and UDP tunnels on your own nodes in that region"
 		case "apex_routing":
 			need = "optional: only to serve " + d.Hostname + " itself"
 		}

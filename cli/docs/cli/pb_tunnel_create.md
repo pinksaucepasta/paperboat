@@ -23,7 +23,7 @@ Free plan a public tunnel is open only to you and the people you add, who sign i
 pb tunnel extend moves the end later.
 --subdomain chooses the name a web address starts with; without it the address is random. --domain
 serves a web app at a name under your own verified domain too. A TCP or UDP tunnel has one address: its
-region and a port, or on your own edges your domain's name for the region, else the server's IP address.
+region and a port; on your own nodes the region's name is under your own domain, which must be set up first.
 --host-header sends a different Host to the app, for servers that allow-list one (a bare name without a
 port). Plan limits apply only on a server with plans.
 
@@ -63,7 +63,7 @@ pb tunnel create [name] [port|url] [flags]
       --port int             local port of the web app to serve (or use --from)
       --tcp int              local port to serve as raw TCP, such as a database's
       --udp int              local UDP port to serve, such as a game server's; with --tcp, both at one address and port
-      --region string        your own edges only: the region (id or exact name) a public TCP or UDP tunnel comes in on (default: the workspace's primary region)
+      --region string        one of the two own regions picked by hand (id or exact name) for a public TCP or UDP tunnel (default: the first one)
       --from string          origin URL: http, https, h2c, tcp, udp or unix (instead of --port)
       --tls-pin string       with --service over https: trust exactly this certificate of the device (sha256:<hex>), instead of being asked
       --service string       an app or device this machine publishes, instead of a local port: name, name:port, or tcp://name:port; private unless you say otherwise

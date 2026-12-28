@@ -87,7 +87,7 @@ func Rebalance(current []string, rtt map[string]int, usable []string, size int) 
 		return current
 	}
 	sort.Ints(times)
-	limit := times[size-1] + max(10, times[size-1]*15/100)
+	limit := times[size-1] + margin(times[size-1])
 	kept := make([]string, 0, len(current))
 	for _, region := range current {
 		if value, ok := rtt[region]; !ok || value <= limit {
@@ -96,6 +96,22 @@ func Rebalance(current []string, rtt map[string]int, usable []string, size int) 
 	}
 	return kept
 }
+
+// nearestFirst swaps a pair whose second region is clearly nearer, by Rebalance's margin: the first is where a new TCP or UDP port goes.
+func nearestFirst(pair []string, rtt map[string]int) []string {
+	if len(pair) != 2 {
+		return pair
+	}
+	first, ok1 := rtt[pair[0]]
+	second, ok2 := rtt[pair[1]]
+	if ok1 && ok2 && first > second+margin(second) {
+		return []string{pair[1], pair[0]}
+	}
+	return pair
+}
+
+// margin is how much longer than ms a region must take to count as farther.
+func margin(ms int) int { return max(10, ms*15/100) }
 
 func score(scope, region string) uint64 {
 	digest := sha256.Sum256([]byte(scope + "\x00" + region))
