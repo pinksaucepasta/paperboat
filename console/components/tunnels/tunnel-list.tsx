@@ -25,7 +25,7 @@ import { RowMenus } from "@/components/row-menus"
 import { linkAudience, whoOpens } from "@/components/tunnels/free-browser-gate"
 import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
-import { endsLabel, isOver, TunnelDot, tunnelWords } from "@/components/tunnels/tunnel-status"
+import { endsLabel, isOver, TunnelDot, tunnelStatusCell, tunnelWords } from "@/components/tunnels/tunnel-status"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -245,11 +245,16 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
                 className: "hidden w-56 sm:table-cell xl:w-[19%] min-[1400px]:w-[16%]",
                 bar: "w-16",
                 cell: (tunnel) => {
-                  const words = tunnelWords(tunnel, isOver(tunnel, now))
+                  const over = isOver(tunnel, now)
+                  const words = tunnelWords(tunnel, over)
                   const ends = endsLabel(tunnel, now)
+                  const text = tunnelStatusCell(tunnel, now)
                   return (
-                    <span className="block truncate" title={words && ends ? `${words} · ${ends}` : (words ?? ends)}>
-                      {words ?? ends}
+                    <span
+                      className="block truncate text-muted-foreground"
+                      title={words && ends ? `${words} · ${ends}` : text}
+                    >
+                      {text}
                     </span>
                   )
                 },
