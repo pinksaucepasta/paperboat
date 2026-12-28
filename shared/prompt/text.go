@@ -51,7 +51,7 @@ func Text(options TextOptions) (string, error) {
 	if err := selector.RequireTerminal(options.Stdin); err != nil {
 		return "", err
 	}
-	if err := canceledBeforeRun(options.Context, "run input failed"); err != nil {
+	if err := canceledBeforeRun(options.Context, "could not read your input; run this in an interactive terminal"); err != nil {
 		return "", err
 	}
 	if options.Output == nil {
@@ -76,7 +76,7 @@ func Text(options TextOptions) (string, error) {
 	}
 	final, err := selector.RunScreen(options.Stdin, options.Output, model, programOptions...)
 	if err != nil {
-		return "", runFailure(options.Context, err, "run input failed")
+		return "", runFailure(options.Context, err, "could not read your input; run this in an interactive terminal")
 	}
 	result := final.(textModel)
 	if result.interrupted {

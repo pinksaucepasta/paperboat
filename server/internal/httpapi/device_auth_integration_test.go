@@ -311,7 +311,7 @@ func TestBrowserLogoutKeepsCLIClientActiveAndDeleteReturnsNoContent(t *testing.T
 			t.Fatalf("access after session revocation status=%d want=%d", rec.Code, credential.status)
 		}
 	}
-	refreshDevice(t, router, tokens.RefreshToken, http.StatusUnauthorized)
+	refreshDevice(t, router, tokens.RefreshToken, http.StatusBadRequest)
 	refreshDevice(t, router, survivor.RefreshToken, http.StatusOK)
 }
 
@@ -360,7 +360,7 @@ VALUES ($1,$2,$3,'linux','amd64','/home/paperboat','online','occupied',true)`, m
 
 	readENV(tokens.AccessToken, http.StatusUnauthorized)
 	readENV(survivor.AccessToken, http.StatusOK)
-	refreshDevice(t, router, tokens.RefreshToken, http.StatusUnauthorized)
+	refreshDevice(t, router, tokens.RefreshToken, http.StatusBadRequest)
 	refreshDevice(t, router, survivor.RefreshToken, http.StatusOK)
 
 	grantBody, _ := json.Marshal(map[string]any{"client_id": "paperboat", "client_label": "Read-only CLI", "device_type": "desktop", "os": "linux", "scopes": cliScopes})
@@ -543,7 +543,7 @@ func TestSignedInDevicesReplaceListAndRevokeOthers(t *testing.T) {
 	again := authorizeCLIFrom(t, router, cookies, phone)
 	other := authorizeCLIFrom(t, router, cookies, laptop)
 	againID, otherID := again.CLIClientSessionID, other.CLIClientSessionID
-	refreshDevice(t, router, first.RefreshToken, http.StatusUnauthorized)
+	refreshDevice(t, router, first.RefreshToken, http.StatusBadRequest)
 	again = refreshDevice(t, router, again.RefreshToken, http.StatusOK)
 	other = refreshDevice(t, router, other.RefreshToken, http.StatusOK)
 
@@ -608,7 +608,7 @@ VALUES ('um_devices',$1,'env_um_devices','linux','amd64','/home/paperboat','onli
 	req := httptest.NewRequest(http.MethodPost, "/v1/auth/cli-client-sessions/revoke-others", nil)
 	req.Header.Set("Authorization", "Bearer "+again.AccessToken)
 	revokeOthers(req)
-	refreshDevice(t, router, other.RefreshToken, http.StatusUnauthorized)
+	refreshDevice(t, router, other.RefreshToken, http.StatusBadRequest)
 	again = refreshDevice(t, router, again.RefreshToken, http.StatusOK)
 
 	// From the browser every listed session is another device; a cookie call still needs CSRF.
@@ -623,7 +623,7 @@ VALUES ('um_devices',$1,'env_um_devices','linux','amd64','/home/paperboat','onli
 	addCookies(req, cookies)
 	req.Header.Set(auth.CSRFHeaderName, csrfCookie(t, cookies))
 	revokeOthers(req)
-	refreshDevice(t, router, again.RefreshToken, http.StatusUnauthorized)
+	refreshDevice(t, router, again.RefreshToken, http.StatusBadRequest)
 	refreshDevice(t, router, machine.RefreshToken, http.StatusOK)
 	if got := list(); len(got) != 1 || got[0] != machine.CLIClientSessionID {
 		t.Fatalf("listed %v after signing out every other device, want only the machine's login", got)
@@ -692,6 +692,10 @@ func refreshDevice(t *testing.T, router http.Handler, token string, want int) to
 	router.ServeHTTP(rec, req)
 	if rec.Code != want {
 		t.Fatalf("refresh status=%d want=%d body=%s", rec.Code, want, rec.Body.String())
+	}
+	// A revoked session's refusal is the typed, final one: clients sign out on it at once.
+	if want == http.StatusBadRequest && !strings.Contains(rec.Body.String(), `"invalid_grant"`) {
+		t.Fatalf("refresh of a revoked session body=%s", rec.Body.String())
 	}
 	var envelope struct {
 		Data tokenResponse `json:"data"`

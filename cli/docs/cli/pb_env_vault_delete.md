@@ -7,7 +7,7 @@ Delete a vault and its variables
 Delete a vault and its variables. A vault a recipe still reads cannot be deleted:
 remove it from the recipe's env.vaults and run pb recipe update first.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env vault delete <vault> [flags]
@@ -24,15 +24,6 @@ pb env vault delete <vault> [flags]
 ```
   -h, --help   help for delete
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

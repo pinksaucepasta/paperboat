@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
@@ -214,7 +215,7 @@ func TestTeamMachineTransferToPersonalRefusalsHaveTheirOwnCodes(t *testing.T) {
 		{teams.ErrMachineTeamResources, "machine_team_resources_active"},
 		{teams.ErrMachineOtherTeam, "machine_team_resources_active"},
 		{teams.ErrMachineOwnerLeft, "machine_owner_not_member"},
-		{teams.ErrMachineAliasConflict, "machine_name_conflict"},
+		{&machinealias.TakenError{Name: "nas", By: machinealias.Service, Conflict: teams.ErrMachineAliasConflict}, "machine_name_conflict"},
 	} {
 		mux := http.NewServeMux()
 		pass := func(h http.Handler) http.Handler { return h }
@@ -247,7 +248,7 @@ func TestTeamInviteOfAMemberHasItsOwnCode(t *testing.T) {
 		code   string
 		says   string
 	}{
-		{teams.ErrAlreadyMember, http.StatusConflict, "already_member", "Invite step: this person is already a member"},
+		{teams.ErrAlreadyMember, http.StatusConflict, "already_member", "This person is already in the team"},
 		{&teams.LimitError{Kind: "invitation", Used: 128, Limit: 128}, http.StatusConflict, "team_limit", "Team limit reached: 128 of 128"},
 		{teams.ErrSeatRequired, http.StatusConflict, "seat_required", ""},
 		{teams.ErrDomainNotVerified, http.StatusBadRequest, "invitation_domain_not_verified", ""},

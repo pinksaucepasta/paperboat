@@ -12,6 +12,7 @@ import { errorToast } from "@/components/error-reference"
 import { EditReplay } from "@/components/tunnels/inspector-edit"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
+import { TextButton } from "@/components/text-button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/dropdown-menu"
 import { ListTable } from "@/components/list-table"
 import { copyText } from "@/lib/clipboard"
@@ -189,9 +190,9 @@ function Body({
         text && (
           <>
             {formatted && (
-              <Button variant="ghost" className="text-muted-foreground" onClick={() => setRaw(!raw)}>
+              <TextButton className="text-muted-foreground" onClick={() => setRaw(!raw)}>
                 {raw ? "Formatted" : "Raw"}
-              </Button>
+              </TextButton>
             )}
             {!note && <CopyButton value={text} label={`Copy ${title.toLowerCase()}`} />}
           </>
@@ -343,8 +344,8 @@ export function CaptureDetail({
     <div className="flex flex-col gap-4" data-capture-detail={record.id}>
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="ghost" className="-ml-2 lg:hidden" onClick={onBack}>
-            <ArrowLeftIcon />
+          <Button variant="outline" className="lg:hidden" onClick={onBack}>
+            <ArrowLeftIcon data-icon="inline-start" />
             Requests
           </Button>
           {onReplay && !opaque && (

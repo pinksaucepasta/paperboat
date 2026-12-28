@@ -54,14 +54,14 @@ func TestInstallersAreFixedAndNameNoServer(t *testing.T) {
 
 func TestShellInstallerVerifiesTheSignatureBeforeTrustingAnyHash(t *testing.T) {
 	body := installerSource(t, "install.sh")
-	for _, required := range []string{"--proto-redir '=https'", "releases/download", "product digest mismatch", `"$installer_pb" install --json`,
+	for _, required := range []string{"--proto-redir '=https'", "releases/download", "does not match its signed checksum", `"$installer_pb" install --json`,
 		"data.executable", "--pair requires --enrollment-token", "umask 077", "--enrollment-token-file", "resume_executable", `"$target" pair`, `"$target" setup`,
 		"-n paperboat-release", "ssh-keygen -y verify"} {
 		if !strings.Contains(body, required) {
 			t.Fatalf("shell installer is missing %q", required)
 		}
 	}
-	requireInOrder(t, body, "SHA256SUMS.sig", "ssh-keygen -Y verify", "signed for a different release", "does not list", "product digest mismatch", `"$installer_pb" install --json`, "data.executable")
+	requireInOrder(t, body, "SHA256SUMS.sig", "ssh-keygen -Y verify", "signed for a different release", "does not list", "does not match its signed checksum", `"$installer_pb" install --json`, "data.executable")
 	requireInOrder(t, body, `"$installer_pb" reset`, `"$installer_pb" install`)
 	if strings.Index(body, `"$target" pair`) < strings.Index(body, "data.executable") {
 		t.Fatal("shell installer pairs before invoking the installed binary")

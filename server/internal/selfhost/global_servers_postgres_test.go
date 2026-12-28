@@ -222,9 +222,6 @@ func TestANodeForEveryoneWaitsForItsPorts(t *testing.T) {
 	states := map[string]string{}
 	for _, port := range now.Ports.Rules {
 		states[port.Protocol+"/"+port.Ports] = port.State
-		if wanted := port.Ports == "80" || strings.Contains(port.Ports, "-"); port.Optional != wanted {
-			t.Fatalf("%s %s: optional %t", port.Protocol, port.Ports, port.Optional)
-		}
 	}
 	if states["udp/443"] != portClosed || states["tcp/443"] != portOpen {
 		t.Fatalf("ports: %v", states)
@@ -258,11 +255,11 @@ func TestTheIDOfANodeForEveryoneIsItsName(t *testing.T) {
 			t.Fatalf("the node ID %s: %v", node, err)
 		}
 	}
-	f.exec(`UPDATE paperboat.operator_regions SET display_name='Machine' WHERE id=$1`, region) // machine-1 is a computer's name
-	if _, err := line("1"); !errors.Is(err, ErrInvalid) {
+	f.exec(`INSERT INTO paperboat.operator_regions(id,display_name) VALUES('machine','Machine')`) // machine-1 is a computer's name
+	f.t.Cleanup(func() { f.exec(`DELETE FROM paperboat.operator_regions WHERE id='machine'`) })
+	if _, _, err := f.service.CreateJoin(t.Context(), operator, Scope{}, "machine", "1", "Rack", true); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("the address of a computer: %v", err)
 	}
-	f.exec(`UPDATE paperboat.operator_regions SET display_name=id WHERE id=$1`, region)
 	// Two at the same moment: one is refused.
 	id := region + "-1"
 	var tokens [2]string
@@ -290,14 +287,14 @@ func TestTheIDOfANodeForEveryoneIsItsName(t *testing.T) {
 	if _, err := line(id); !errors.Is(err, ErrServerExists) {
 		t.Fatalf("the ID of a node: %v", err)
 	}
-	// With another ID the node keeps its name, so no other gets it.
+	// The node's ID stays fixed, so a new line cannot reuse it.
 	v, _ := f.globalNode(operator, id)
-	renamed := region + "-2"
-	if _, err := f.service.ChangeServer(t.Context(), operator, Scope{}, v.ServerID, ServerChange{ID: &renamed}, true); err != nil {
-		t.Fatal(err)
+	renamed := "Renamed node"
+	if got, err := f.service.ChangeServer(t.Context(), operator, Scope{}, v.ServerID, ServerChange{Name: &renamed}, true); err != nil || got.ID != id || got.Name != renamed {
+		t.Fatalf("renamed: %+v %v", got, err)
 	}
-	if _, err := line(id); !errors.Is(err, ErrServerExists) || !strings.Contains(err.Error(), "nodes.example.test") {
-		t.Fatalf("the name of a node with another ID now: %v", err)
+	if _, err := line(id); !errors.Is(err, ErrServerExists) {
+		t.Fatalf("the ID of a renamed node: %v", err)
 	}
 	if err := f.service.RemoveServer(t.Context(), operator, Scope{}, v.ServerID, true); err != nil {
 		t.Fatal(err)

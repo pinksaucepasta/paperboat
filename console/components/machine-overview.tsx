@@ -3,8 +3,7 @@
 import { CaretDownIcon, HardDrivesIcon } from "@phosphor-icons/react"
 import { useOwnerName, edgesQuery, machineLatencyQuery, useApiQuery, type Machine } from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
-import { MachineAddressDetail } from "@/components/machine-address"
-import { addressTips, phoneAddress } from "@/lib/machine-addresses"
+import { IpDetails, LastSeenDetail, MachineAddressDetail } from "@/components/machine-address"
 import { Time } from "@/components/time"
 import { useLastCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
@@ -31,7 +30,6 @@ import {
 export function MachineOverview() {
   const machine = useCurrentMachine()
   const owner = useOwnerName(machine)
-  const phone = phoneAddress(machine.assigned_ip)
   const version = machineVersion(machine)
   if (useMachineLoading()) return <OverviewSkeleton />
 
@@ -45,16 +43,7 @@ export function MachineOverview() {
           <Detail label="Address" control>
             <MachineAddressDetail machine={machine} />
           </Detail>
-          {machine.assigned_ip && (
-            <Detail label="Computer IP" tip={<IpTip name="Computer IP" />} mono copy={machine.assigned_ip}>
-              {machine.assigned_ip}
-            </Detail>
-          )}
-          {phone && (
-            <Detail label="Phone IP" tip={<IpTip name="Phone IP" />} mono copy={phone}>
-              {phone}
-            </Detail>
-          )}
+          <IpDetails machine={machine} />
           {machine.platform && (
             <Detail label="OS">
               {formatPlatform(machine.platform)} {machine.architecture}
@@ -62,8 +51,10 @@ export function MachineOverview() {
           )}
           {version && (
             <Detail label="Version">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="font-mono text-code">{version}</span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="min-w-0 truncate font-mono text-code" title={version}>
+                  {version}
+                </span>
                 <MachineUpdate machine={machine} />
                 <UpdateHealth machine={machine} />
               </span>
@@ -87,11 +78,7 @@ export function MachineOverview() {
               <Time iso={machine.enrolled_at} />
             </Detail>
           )}
-          {(machine.online || machine.last_seen_at) && (
-            <Detail label="Last seen">
-              {machine.online ? "Connected" : <Time iso={machine.last_seen_at!} relative />}
-            </Detail>
-          )}
+          <LastSeenDetail machine={machine} />
           {machine.tags && machine.tags.length > 0 && <Detail label="Tags">{machine.tags.join(", ")}</Detail>}
           <Detail label="Machine ID" mono copy={machine.id}>
             {machine.id}
@@ -124,6 +111,7 @@ function OverviewSkeleton() {
           title="Remove machine"
           description="It loses access right away and its open sessions end."
           action="Remove"
+          disabled
           onAction={() => {}}
         />
       </DangerZonePanel>
@@ -139,7 +127,7 @@ const detailLabels = [
   "Owner",
   "Address",
   "Computer IP",
-  "Phone IP",
+  "App IP",
   "OS",
   "Version",
   "Keep awake",
@@ -149,10 +137,6 @@ const detailLabels = [
   "Last seen",
   "Machine ID",
 ]
-
-const IpTip = ({ name }: { name: "Computer IP" | "Phone IP" }) => (
-  <InfoTip label={`About ${name}`}>{name === "Phone IP" ? addressTips.phone : addressTips.computer}</InfoTip>
-)
 
 /**
  * Only says something when an update was rolled back. Recovery is the panel above; "unknown" (the
@@ -164,7 +148,7 @@ function UpdateHealth({ machine }: { machine: Machine }) {
   const rollbacks = availability.update_rollbacks
   if (availability.update_health !== "healthy" || rollbacks === 0) return null
   return (
-    <span className="text-muted-foreground">
+    <span className="min-w-0 truncate text-muted-foreground">
       · {rollbacks === 1 ? "last update rolled back" : `${rollbacks} updates rolled back`}
     </span>
   )
@@ -403,12 +387,12 @@ function KeepAwake({ machine }: { machine: Machine }) {
           : undefined
   const value = on ? "On" : "Off"
   return (
-    <span className="flex items-center gap-2">
+    <span className="flex min-w-0 items-center gap-2">
       {machine.can_manage && availability.status !== "unsupported" ? (
         <DropdownMenu>
           <DropdownMenuTrigger
             disabled={keepAwake.isPending}
-            className="inline-flex items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="inline-flex shrink-0 items-center gap-1 rounded-sm whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
           >
             {value}
             <CaretDownIcon className="size-3.5 text-muted-foreground" />
@@ -421,10 +405,16 @@ function KeepAwake({ machine }: { machine: Machine }) {
           </DropdownMenuContent>
         </DropdownMenu>
       ) : (
-        <span>{value}</span>
+        <span className="shrink-0">{value}</span>
       )}
       {note && (
-        <span className={cn("text-muted-foreground", availability.status === "error" && "text-destructive")}>
+        <span
+          className={cn(
+            "min-w-0 truncate text-muted-foreground",
+            availability.status === "error" && "text-destructive",
+          )}
+          title={note}
+        >
           · {note}
         </span>
       )}

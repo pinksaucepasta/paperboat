@@ -211,17 +211,22 @@ try {
         await clock(),
       )
     }
+    // It stays unlocked across page loads; a check started with a locked one unlocks it.
+    const unlock = async () => {
+      if ((await page.locator("main[data-recording-phase]").getAttribute("data-recording-phase")) !== "locked") return
+      await page
+        .getByLabel("Environment password")
+        .filter({ visible: true })
+        .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
+      await page.getByRole("button", { name: "Unlock" }).click()
+    }
     // A recording of a few keystrokes lasts under a second: it still has a length, plays out and ends at its end.
     if (process.env.TINY_RECORDING) {
       await page.goto(`${origin}/recordings/${encodeURIComponent(process.env.TINY_RECORDING)}`, {
         waitUntil: "networkidle",
         timeout: 120000,
       })
-      await page
-        .getByLabel("Environment password")
-        .filter({ visible: true })
-        .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
-      await page.getByRole("button", { name: "Unlock" }).click()
+      await unlock()
       const tinyReady = await page
         .locator("main[data-recording-phase=ready]")
         .waitFor({ timeout: 120000 })
@@ -246,15 +251,6 @@ try {
         )
         log((await page.locator(".terminal-host").innerHTML()).length > 0, "a very short recording shows its output")
       }
-    }
-    // A full navigation locks the vault again: unlock before the error states, which sit behind it.
-    const unlock = async () => {
-      if ((await page.locator("main[data-recording-phase]").getAttribute("data-recording-phase")) !== "locked") return
-      await page
-        .getByLabel("Environment password")
-        .filter({ visible: true })
-        .fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
-      await page.getByRole("button", { name: "Unlock" }).click()
     }
     await page.goto(`${origin}/recordings/rec_00000000-0000-4000-8000-000000000000`, {
       waitUntil: "networkidle",

@@ -3,6 +3,7 @@ package hostruntimecmd
 import (
 	"bytes"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -108,6 +109,10 @@ func TestSpinnerFramesFollowTheLocale(t *testing.T) {
 		{map[string]string{"LC_ALL": "C", "LANG": "en_US.UTF-8"}, false},
 		{map[string]string{"LANG": "de_DE.utf8"}, true},
 		{map[string]string{}, false},
+		{map[string]string{"TERM": "xterm-256color"}, true}, // a container: no language set, a modern terminal
+		{map[string]string{"TERM": "linux"}, false},
+		// Over SSH into Windows the terminal is the other computer's: pb's screens showed no boat there (2026-12-26).
+		{map[string]string{"SSH_CONNECTION": "192.0.2.1 50000 192.0.2.2 22"}, runtime.GOOS == "windows"},
 	} {
 		if got := selector.UTF8Locale(env(c.values)); got != c.braille {
 			t.Fatalf("%v: utf8 = %v", c.values, got)

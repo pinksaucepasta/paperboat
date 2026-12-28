@@ -318,7 +318,9 @@ function DomainPanel({
     <>
       <SheetHeader className="gap-1 border-b border-divider p-6">
         <SheetTitle className="flex items-center gap-2 font-mono text-base">
-          {domain.hostname}
+          <span className="truncate" title={domain.hostname}>
+            {domain.hostname}
+          </span>
           {status.tone === "ok" && <HoverTip label={status.label} content={<StatusDot online letters="small" />} />}
         </SheetTitle>
         {status.tone !== "ok" && <State tone={status.tone} label={status.label} />}
@@ -329,7 +331,7 @@ function DomainPanel({
           action={
             <div className="flex items-center gap-2">
               <DnsHealth health={domain.dns_health} />
-              <Button variant="secondary" disabled={check.isPending} onClick={() => check.mutate()}>
+              <Button variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>
                 {check.isPending ? "Checking…" : "Check now"}
               </Button>
             </div>
@@ -389,7 +391,7 @@ function PrivateNames({ domain }: { domain: Domain }) {
       <div className="flex flex-col gap-3 text-sm text-muted-foreground">
         <p>
           <span className="font-mono text-code text-foreground">homelab.{domain.hostname}</span> opens homelab on the
-          workspace’s computers and phones. Its other names keep working.
+          workspace’s computers and app machines. Its other names keep working.
         </p>
         <p>Names with a DNS record of their own, like www, stay as they are.</p>
         <p>On a phone, install the certificate once, from the Paperboat app. It is for every domain.</p>
@@ -402,7 +404,7 @@ function PrivateNames({ domain }: { domain: Domain }) {
 const purposes = {
   tunnels: { text: "Public addresses for your tunnels, like", name: "app", example: "dev.example.com" },
   private: {
-    text: "Names only a workspace’s own computers and phones open, like",
+    text: "Names only a workspace’s own computers and app machines open, like",
     name: "homelab",
     example: "home.example.com",
   },
@@ -462,7 +464,7 @@ function AddDomainDialog({
                 </ToggleGroup>
               </>
             )}
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground" data-sentence>
               {purposes[purpose].text}{" "}
               <span className="inline-block max-w-full font-mono wrap-anywhere">
                 {purposes[purpose].name}.{name && !problem ? name : example}
@@ -487,7 +489,7 @@ function AddDomainDialog({
             )}
           </Field>
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={add.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={add.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={!name || Boolean(problem) || add.isPending}>

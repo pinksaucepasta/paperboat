@@ -9,7 +9,7 @@ machines each has paired (of its max_machines), when its token expires and when 
 was last used. Tokens are never shown again after create and rotate; the list prints
 only their public id.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb recipe list [flags]
@@ -27,15 +27,6 @@ pb recipe list [flags]
 ```
   -h, --help   help for list
       --json   print JSON
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

@@ -34,7 +34,15 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
   }
   const unsafe = request.method !== "GET" && request.method !== "HEAD"
   if (unsafe && !isSameOrigin(request)) {
-    return NextResponse.json({ error: { code: "origin_failed", message: "Origin is not allowed." } }, { status: 403 })
+    return NextResponse.json(
+      {
+        error: {
+          code: "origin_failed",
+          message: "This request didn’t come from the admin panel. Reload the panel and try again.",
+        },
+      },
+      { status: 403 },
+    )
   }
   const cookies = request.headers.get("cookie")
   // The server counts sign-in tries and applies the admins' address rule by the visitor's address, not the panel's.

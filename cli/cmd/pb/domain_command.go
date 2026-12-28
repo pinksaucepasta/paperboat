@@ -18,7 +18,7 @@ func domainCobraCommand() *cobra.Command {
 	root := &cobra.Command{Use: "domain", Short: "Add your own domains to the workspace", Long: `Add a domain you control (example.com or dev.example.com) once. After its DNS records
 are in place and it shows verified, any name one level under it (app.example.com) can be used by
 tunnels with --domain, with HTTPS from one shared certificate. A domain added with
---for private names your machines instead (homelab.example.com), on your own computers and phones only.`, Args: commandArgs(cobra.NoArgs)}
+--for private names your machines instead (homelab.example.com), on your own computers and app machines only.`, Args: commandArgs(cobra.NoArgs)}
 	root.AddCommand(domainAddCommandV1(), domainListCommandV1(), domainShowCommandV1(), domainVerifyCommandV1(), domainRemoveCommandV1())
 	return root
 }
@@ -39,7 +39,7 @@ func domainAddCommandV1() *cobra.Command {
 		}
 		return writeWorkspaceDomain(c, domain, fmt.Sprintf("Added %s. Add these records at your DNS provider, then run `pb domain verify %s`.", domain.Hostname, domain.Hostname))
 	}}
-	c.Flags().String("for", api.DomainForTunnels, "what the domain is for: tunnels (public) or private (your machines, only on your computers and phones)")
+	c.Flags().String("for", api.DomainForTunnels, "what the domain is for: tunnels (public) or private (your machines, only on your computers and app machines)")
 	c.Flags().Bool("json", false, "print JSON")
 	return c
 }
@@ -130,7 +130,7 @@ func domainVerifyCommandV1() *cobra.Command {
 			return domainRefusal(fmt.Sprintf("%s is verified but its certificate could not be issued yet; Paperboat retries, see `pb domain show %s`", domain.Hostname, domain.Hostname))
 		}
 		if domain.Purpose == api.DomainForPrivate {
-			return writeWorkspaceDomain(c, domain, fmt.Sprintf("%s is verified. Your machines get their names under it on every computer and phone of the workspace by themselves, for example homelab.%s.", domain.Hostname, domain.Hostname))
+			return writeWorkspaceDomain(c, domain, fmt.Sprintf("%s is verified. Your machines get their names under it on every computer and app machine of the workspace by themselves, for example homelab.%s.", domain.Hostname, domain.Hostname))
 		}
 		return writeWorkspaceDomain(c, domain, fmt.Sprintf("%s is verified. Use any name under it: pb tunnel create web --domain app.%s", domain.Hostname, domain.Hostname))
 	}}

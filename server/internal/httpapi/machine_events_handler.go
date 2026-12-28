@@ -222,7 +222,13 @@ type accountEventWaiter interface {
 // machineevents.MaxWait. The account is the authenticated principal's: nothing in the request names another. It covers
 // the whole account, never a workspace, so a workspace selector is refused, and so is an API token (directly or as a
 // session started from one): a token is pinned to a workspace this answer would not honor.
-func accountEventsWait(waiter accountEventWaiter) http.HandlerFunc {
+// accountPresence is what a phone's presence hangs on (metering.RuntimeRepository), by its sign-in's session id.
+type accountPresence interface {
+	TouchMachinePresence(ctx context.Context, id string) error
+	ForgetPresence(id string)
+}
+
+func accountEventsWait(waiter accountEventWaiter, presence accountPresence) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		principal, ok := principalFromContext(r.Context())
 		if !ok {
@@ -240,6 +246,10 @@ func accountEventsWait(waiter accountEventWaiter) http.HandlerFunc {
 		request, _, ok := readMachineEventsRequest(w, r, machineevents.ValidAccountTopic)
 		if !ok {
 			return
+		}
+		// A phone's wait is its presence, as a machine's events wait is; a sign-in that is no phone's matches nothing.
+		if presence != nil && principal.Client != nil {
+			_ = presence.TouchMachinePresence(r.Context(), principal.Client.SessionID) // only records it in memory
 		}
 		changed, err := waiter.WaitAccount(r.Context(), principal.User.ID, request.Topics, machineevents.MaxWait)
 		if err != nil {

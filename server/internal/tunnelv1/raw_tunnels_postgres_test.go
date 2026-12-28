@@ -108,6 +108,17 @@ func TestViewCountsAllowedViewersOnPostgres(t *testing.T) {
 	if n, ok := count(); ok {
 		t.Fatalf("no list, %d viewers", n)
 	}
+	// The answer to a delete still says what the tunnel led to: pb takes an ended one without it for a broken answer.
+	ended := "tun_ended_" + f.suffix
+	f.createTunnel(t, account, "mch_trk07_primary_"+f.suffix, ended, "ended")
+	for _, change := range []string{`UPDATE paperboat.tunnel_routes SET desired_state='deleted',deleted_at=now() WHERE tunnel_id=$1`, `UPDATE paperboat.tunnels SET desired_state='deleted',deleted_at=now() WHERE id=$1`} {
+		if _, err := f.database.SQL().ExecContext(ctx, change, ended); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if facts, err := f.repository.ViewFacts(ctx, []string{account}, []string{ended}); err != nil || facts.Targets[ended].Target.Address == "" {
+		t.Fatalf("a deleted tunnel's target: %+v, %v", facts.Targets[ended], err)
+	}
 	if _, err := f.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,allowed_emails,updated_by_account)
  VALUES('tunnel',$1,$2,'specific_emails',ARRAY['a@example.test','*@example.test'],$2)`, tunnel, account); err != nil {
 		t.Fatal(err)

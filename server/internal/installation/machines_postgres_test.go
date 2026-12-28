@@ -47,6 +47,9 @@ func machinesOnPostgres(t *testing.T) (context.Context, *Machines) {
 		if _, err := store.Pool().Exec(context.Background(), `DELETE FROM paperboat.installation_machines`); err != nil {
 			t.Error(err)
 		}
+		if _, err := store.Pool().Exec(context.Background(), `DELETE FROM paperboat.operator_regions WHERE id='mumbai'`); err != nil {
+			t.Error(err)
+		}
 	}
 	clean()
 	t.Cleanup(clean)
@@ -81,7 +84,8 @@ func (m testMachine) join(ctx context.Context, machines *Machines, code string) 
 }
 
 func (m testMachine) joinAt(ctx context.Context, machines *Machines, code, address string) (Joined, error) {
-	in := JoinRequest{Code: code, PublicKey: base64.RawURLEncoding.EncodeToString(m.key.Public().(ed25519.PublicKey)), Name: "rack 1", Address: address, Version: "2026.12.24.1"}
+	in := JoinRequest{Code: code, PublicKey: base64.RawURLEncoding.EncodeToString(m.key.Public().(ed25519.PublicKey)), Name: "rack 1", Address: address, Version: "2026.12.24.1",
+		RegionName: "Mumbai", RegionID: "mumbai", NodeID: "mumbai-1"}
 	body, _ := json.Marshal(in)
 	return machines.Join(ctx, m.request("/v1/selfhost/installation/join", body), body, in)
 }
@@ -273,5 +277,44 @@ func TestAClaimedNodeStaysAtItsAddressOnPostgres(t *testing.T) {
 	}
 	if _, err := machine.joinAt(ctx, machines, code, "203.0.113.8"); err != nil {
 		t.Fatalf("the same address again: %v", err)
+	}
+}
+
+func TestMachineJoinRequiresAndStoresChosenRegionAndNodeIDOnPostgres(t *testing.T) {
+	ctx, machines := machinesOnPostgres(t)
+	code, _, err := machines.CreateCode(ctx, "", []string{"node"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newTestMachine(t)
+	joinWith := func(regionName, regionID, nodeID string) error {
+		in := JoinRequest{Code: code, PublicKey: base64.RawURLEncoding.EncodeToString(m.key.Public().(ed25519.PublicKey)), Name: "anvit", Address: "203.0.113.10", Version: "2026.12.24.1",
+			RegionName: regionName, RegionID: regionID, NodeID: nodeID}
+		body, _ := json.Marshal(in)
+		_, err := machines.Join(ctx, m.request("/v1/selfhost/installation/join", body), body, in)
+		return err
+	}
+	if err := joinWith("", "mumbai", "mumbai-1"); !refused(err, "join_refused") {
+		t.Fatalf("missing region_name: %v", err)
+	}
+	if err := joinWith("Mumbai", "", "mumbai-1"); !refused(err, "join_refused") {
+		t.Fatalf("missing region_id: %v", err)
+	}
+	if err := joinWith("Mumbai", "mumbai", ""); !refused(err, "join_refused") {
+		t.Fatalf("missing node_id: %v", err)
+	}
+	if err := joinWith("Mumbai", "mumbai", "Bad ID"); !errors.Is(err, ErrMachine) {
+		t.Fatalf("invalid node_id: %v", err)
+	}
+	if err := joinWith("Mumbai", "mumbai", "mumbai-1"); err != nil {
+		t.Fatalf("valid region and node_id: %v", err)
+	}
+	var region, regionName, slug, display string
+	if err := machines.Store.Pool().QueryRow(ctx, `SELECT m.node_region,m.node_region_name,m.node_slug,r.display_name
+ FROM paperboat.installation_machines m JOIN paperboat.operator_regions r ON r.id=m.node_region WHERE m.machine_id=$1`, m.id).Scan(&region, &regionName, &slug, &display); err != nil {
+		t.Fatal(err)
+	}
+	if region != "mumbai" || regionName != "Mumbai" || slug != "mumbai-1" || display != "Mumbai" {
+		t.Fatalf("stored (%q, %q, %q, %q); want (mumbai, Mumbai, mumbai-1, Mumbai)", region, regionName, slug, display)
 	}
 }

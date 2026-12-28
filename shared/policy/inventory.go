@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"net"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -17,9 +18,12 @@ type Inventory struct {
 	// Team is false for a personal workspace (one member, the owner).
 	Team bool
 	// TeamID is the env:team target's ID in a team workspace.
-	TeamID    string
-	Members   []Member
-	Machines  []Machine
+	TeamID   string
+	Members  []Member
+	Machines []Machine
+	// Apps are a personal workspace's signed-in apps (ID, Alias). An app hosts nothing: no rule, owner default or
+	// access change is about one, and only "tags" may name it.
+	Apps      []Machine
 	Resources []Resource
 	// Services are the published services (one name on one machine) of the workspace's machines.
 	Services []Service
@@ -57,15 +61,15 @@ type Resource struct {
 	Owner     string
 }
 
-// Service is a published service: a name on a machine for one of its ports (kind port) or for a LAN host or range
-// reached through it (kind host or subnet). It is the target of service: rules.
+// Service is a published service: a name on a machine for one of its ports (kind port), for a LAN host or range
+// reached through it (kind host or subnet) or for one port of such a host (kind host_port, named <name>.<host> under a published one). It is the target of service: rules.
 type Service struct {
 	ID        string
 	Name      string
 	MachineID string
-	Kind      string // port, host or subnet
-	Port      int    // kind port: the machine's port it names
-	Target    string // kind host or subnet: the address, DNS name or range
+	Kind      string // port, host, subnet or host_port
+	Port      int    // kind port: the machine's port it names; host_port: the host's
+	Target    string // all others: the address, DNS name or range
 	// Gone: unpublished, but a stored deny names it. The deny goes on holding for its port or target, which is its name in
 	// the file from then on (service:<machine>/192.168.1.5), so that publishing it again is no way around the deny.
 	Gone bool
@@ -75,19 +79,22 @@ type Service struct {
 
 // goneName is what a rule calls a service that is no longer published. No service can have this name.
 func (s Service) goneName() string {
-	if s.Kind == "port" {
+	switch s.Kind {
+	case "port":
 		return strconv.Itoa(s.Port)
+	case "host_port":
+		return net.JoinHostPort(s.Target, strconv.Itoa(s.Port))
 	}
 	return s.Target
 }
 
 // closes reports whether a deny on s closes o too: the same port or target under another name, or a host or
-// range in s's range.
+// range in s's range. One on a host_port closes that port alone (sameTargetDenies).
 func (s Service) closes(o Service) bool {
 	if s.Kind == "port" || o.Kind == "port" {
 		return s.Kind == o.Kind && s.Port == o.Port
 	}
-	if s.Kind == "host" && o.Kind == "subnet" {
+	if s.Kind != "subnet" && o.Kind == "subnet" {
 		return false // the rest of the range stays open; the host itself is refused where it is reached
 	}
 	if strings.EqualFold(s.Target, o.Target) {
@@ -156,6 +163,8 @@ type index struct {
 	byAccount    map[string]Member
 	byName       map[string][]Machine // alias and owner-email/alias
 	byMachineID  map[string]Machine
+	apps         map[string]Machine   // by ID
+	appNames     map[string][]Machine // by name
 	resources    map[string]Resource  // "tunnel:<name>"
 	resourceIDs  map[string]Resource  // by ID
 	byMachineSvc map[string][]Service // services by machine ID
@@ -166,7 +175,8 @@ type index struct {
 func newIndex(inv Inventory) *index {
 	x := &index{inv: inv, byEmail: map[string]Member{}, byAccount: map[string]Member{}, byName: map[string][]Machine{},
 		byMachineID: map[string]Machine{}, resources: map[string]Resource{}, resourceIDs: map[string]Resource{},
-		byMachineSvc: map[string][]Service{}, serviceIDs: map[string]Service{}, gone: map[string]Service{}}
+		byMachineSvc: map[string][]Service{}, serviceIDs: map[string]Service{}, gone: map[string]Service{},
+		apps: map[string]Machine{}, appNames: map[string][]Machine{}}
 	for _, m := range inv.Members {
 		x.byEmail[strings.ToLower(m.Email)] = m
 		x.byAccount[m.AccountID] = m
@@ -179,6 +189,10 @@ func newIndex(inv Inventory) *index {
 		if q := x.qualified(m); q != "" {
 			x.byName[q] = append(x.byName[q], m)
 		}
+	}
+	for _, a := range inv.Apps {
+		x.apps[a.ID] = a
+		x.appNames[a.Alias] = append(x.appNames[a.Alias], a)
 	}
 	for _, r := range inv.Resources {
 		x.resources["tunnel:"+r.Name] = r
@@ -336,10 +350,39 @@ func (x *index) machine(name string) (Machine, string) {
 	return ms[0], ""
 }
 
+// tagged resolves a name in "tags": a machine, else an app by its ID or its name.
+func (x *index) tagged(name string) (Machine, string) {
+	m, code := x.machine(name)
+	if code != "unknown_machine" {
+		return m, code
+	}
+	if a, ok := x.apps[name]; ok {
+		return a, ""
+	}
+	switch apps := x.appNames[name]; len(apps) {
+	case 0:
+		return m, code
+	case 1:
+		return apps[0], ""
+	}
+	return Machine{}, "ambiguous_app"
+}
+
+// appName is the policy-file name of an app: its name, or its ID when a machine or another app is called that.
+func (x *index) appName(a Machine) string {
+	if m, code := x.tagged(a.Alias); code == "" && m.ID == a.ID && a.Alias != "*" && !strings.HasPrefix(a.Alias, "#") {
+		return a.Alias
+	}
+	return a.ID
+}
+
 // MachineName is the policy-file name of a machine ("db1", or "ana@example.test/laptop" when
-// two machines of the workspace are called laptop).
+// two machines of the workspace are called laptop) or of an app (appName).
 func (inv Inventory) MachineName(id string) string {
 	x := newIndex(inv)
+	if a, ok := x.apps[id]; ok {
+		return x.appName(a)
+	}
 	return x.machineName(x.byMachineID[id])
 }
 

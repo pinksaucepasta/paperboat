@@ -28,7 +28,7 @@ const (
 // machine alone can have name a team.
 var recordingRefusals = map[string]string{
 	wire.ErrorTeamPlanRequired: "This team's plan does not include recordings. Move the team to the Teams plan to record its machines.",
-	wire.ErrorOff:              "This machine's team is suspended, so it does not record. The team's owner can fix that in the console.",
+	wire.ErrorOff:              "This team is suspended. Contact support.",
 	wire.ErrorForbidden:        "Only a team owner or admin can do that on this machine. Ask one of them.",
 	wire.ErrorOwnerOnly:        "Only this machine's owner can record it.",
 	wire.ErrorKeyUnavailable:   "There is no recording key yet, and Paperboat cannot be reached to set it up. Try again in a minute.",
@@ -39,10 +39,10 @@ var recordingRefusals = map[string]string{
 	wire.ErrorActive:           "This session is already being recorded.",
 	wire.ErrorInactive:         "This session is not being recorded.",
 	recordingSessionGone:       "The session is gone or you are no longer attached to it.",
-	recordingNeedsVault:        "Recordings are end-to-end encrypted and need a vault password. Run `pb env init` in a terminal, then try again.",
+	recordingNeedsVault:        "Recordings are end-to-end encrypted and need an environment password. Run `pb env init` in a terminal, then try again.",
 	recordingNeedsAdmin:        "This machine's team has no recording key yet. A team owner or admin creates it by recording once.",
-	recordingNeedsViewer:       "Nobody in this team may replay recordings yet. Allow someone in the console under Team > Recordings, then try again.",
-	recordingNeedsViewerVault:  "Nobody who may replay this team's recordings has a vault password yet. One of them runs `pb env init`, then try again.",
+	recordingNeedsViewer:       "Nobody in this team can replay recordings yet. Under Access in the console, add a rule allowing \"Replay recordings\", then try again.",
+	recordingNeedsViewerVault:  "Nobody who may replay this team's recordings has an environment password yet. One of them runs `pb env init`, then try again.",
 }
 
 // addRecordFlag adds --record to a command that opens a terminal.
@@ -203,8 +203,8 @@ func createRecordingVault(command *cobra.Command, state wire.KeyState) error {
 	if jsonOutputRequested(command) || !envDependenciesOf(command.Context()).promptTerminal(command) {
 		return recordingRefused(recordingNeedsVault)
 	}
-	fmt.Fprintln(command.ErrOrStderr(), "Recordings are end-to-end encrypted. Choose a vault password to open them.")
-	password, err := vaultPasswordForOperation(command, "Vault password", true)
+	fmt.Fprintln(command.ErrOrStderr(), "Recordings are end-to-end encrypted. Choose an environment password to open them.")
+	password, err := vaultPasswordForOperation(command, "Environment password", true)
 	if err != nil {
 		return err
 	}

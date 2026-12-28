@@ -9,7 +9,7 @@ export default function ServersPage() {
   // An installation with several server machines also manages them here.
   const several = useFeature("server_nodes")
   return (
-    <Page title="Main servers">
+    <Page title="Servers">
       <InstallationMachines />
       {several && <MainServers />}
     </Page>

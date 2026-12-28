@@ -1,7 +1,6 @@
 package main
 
 import (
-	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,12 +10,17 @@ import (
 )
 
 func sentryFlags(t *testing.T, args ...string) (sentryChange, error) {
-	fs := flag.NewFlagSet("t", flag.ContinueOnError)
-	addSentryFlags(fs)
-	if err := fs.Parse(args); err != nil {
-		t.Fatal(err)
+	values := valuesFlags{}
+	for i := 0; i < len(args); i++ {
+		name := strings.TrimPrefix(args[i], "--")
+		if name == "remove-sentry-dsn" {
+			values[name] = "true"
+			continue
+		}
+		i++
+		values[name] = args[i]
 	}
-	return sentryFromFlags(fs)
+	return sentryFromFlags(values)
 }
 
 func TestSentryDSNIsStoredOwnerOnlyReplacedAndRemoved(t *testing.T) {

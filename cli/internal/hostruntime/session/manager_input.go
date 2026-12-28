@@ -268,8 +268,13 @@ func (m *Manager) resize(sessionID, attachmentID, accountID, clientID string, ex
 		}
 	}
 	attachmentState, _, statusErr := session.fanout.Status(attachmentID)
-	if statusErr != nil || attachmentState != Attached || session.process == nil {
+	if statusErr != nil || attachmentState != Attached {
 		return ErrInvalidInput
+	}
+	// The program has ended: there is no window to size. An error here ends the client's whole connection, before its
+	// stream says the terminal ended, so it reattached, sent its size and was dropped again, for ever.
+	if session.process == nil {
+		return nil
 	}
 	if dimensions != nil {
 		session.sizes.report(attachmentID, *dimensions)
@@ -301,6 +306,9 @@ func (m *Manager) applyWindowSizeLocked(session *managedSession) error {
 	defer session.outputMu.Unlock()
 	session.opMu.Lock()
 	_, current := session.lifecycle.Snapshot()
+	if session.process == nil {
+		return nil // it ended while the size was being set
+	}
 	if session.process != process || current != generation {
 		return ErrStaleGeneration
 	}

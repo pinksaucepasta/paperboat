@@ -15,7 +15,7 @@ a remote terminal sized like this one (80x24 when unknown). --json prints
 paperboat.exec-event/v1 events, one JSON object per line.
 
 --record records this run, on your own machine or where your team lets you start recordings. The
-first recording sets up its encryption key, and asks for a vault password if you have none. A
+first recording sets up its encryption key, and asks for an environment password if you have none. A
 refusal says why and stops the command before it runs. On a team machine, a team rule can also
 record the runs of the people it names. A recording holds the output, never the input,
 and plays with pb recordings play. pb prints how to
@@ -28,7 +28,7 @@ Exit status: the remote command's own; 124 when --timeout ran out; 130 when canc
 the machine refused or could not start the command; 255 when the connection failed and the
 command did not run.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb exec <machine> [flags] -- <argv...>
@@ -53,15 +53,6 @@ pb exec <machine> [flags] -- <argv...>
       --pty                allocate a remote terminal sized like this one
       --record             record this run (output only, never input)
       --timeout duration   stop the command after this long, including its start (maximum 24h)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

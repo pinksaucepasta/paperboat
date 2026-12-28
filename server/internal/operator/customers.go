@@ -35,6 +35,8 @@ type Account struct {
 	// BanReason (the operator's reference) and BannedAt are set while an operator's ban is running.
 	BanReason string     `json:"ban_reason,omitempty"`
 	BannedAt  *time.Time `json:"banned_at,omitempty"`
+	// Operator: they can open the admin panel, so they cannot be banned.
+	Operator bool `json:"operator"`
 }
 
 type AccountPage struct {
@@ -71,12 +73,13 @@ const accountColumns = `u.primary_email,u.display_name,u.status,u.version,` + pl
  (SELECT count(*) FROM user_machines m WHERE m.user_id=u.id AND ` + liveMachine + `),
  greatest(u.created_at,(SELECT max(CASE WHEN s.revoked_at IS NULL THEN s.updated_at ELSE s.created_at END) FROM sessions s WHERE s.user_id=u.id),
   (SELECT max(coalesce(c.last_used_at,c.created_at)) FROM cli_client_sessions c WHERE c.user_id=u.id AND c.user_machine_id IS NULL)),
- u.created_at,coalesce(b.reason,''),b.banned_at`
+ u.created_at,coalesce(b.reason,''),b.banned_at,
+ EXISTS(SELECT 1 FROM operator_accounts o WHERE o.user_id=u.id AND o.status='active')`
 const accountJoins = ` LEFT JOIN billing_workspaces w ON w.user_id=u.id
  LEFT JOIN bans b ON b.subject_kind='user' AND b.subject_id=u.id AND b.lifted_at IS NULL`
 
 func (v *Account) fields() []any {
-	return []any{&v.ID, &v.PrimaryEmail, &v.DisplayName, &v.Status, &v.Version, &v.Plan, &v.BillingState, &v.Machines, &v.LastSeenAt, &v.CreatedAt, &v.BanReason, &v.BannedAt}
+	return []any{&v.ID, &v.PrimaryEmail, &v.DisplayName, &v.Status, &v.Version, &v.Plan, &v.BillingState, &v.Machines, &v.LastSeenAt, &v.CreatedAt, &v.BanReason, &v.BannedAt, &v.Operator}
 }
 
 // stateFilter is the State filter of a customer list: without one, everybody but the deleted.
@@ -319,11 +322,11 @@ const relatedErrors = `o.support_reference<>? AND o.support_reference IN (WITH e
  UNION SELECT r.support_reference FROM e JOIN support_report_occurrences r ON r.owner_id=e.owner_id AND r.owner_id<>'' AND r.expires_at>now() AND r.created_at BETWEEN e.created_at-interval '10 minutes' AND e.created_at+interval '10 minutes')`
 
 // readSupportReferences lists the errors customers were shown (kept for seven days): everyone's, or by account, by q (a
-// whole reference or request id) or those related to one reference. A row is the newest occurrence of its reference, so
+// whole reference or request id) or those related to one reference; failures=1 leaves out what was refused as it should be. A row is the newest occurrence of its reference, so
 // the index on the time ends a page early.
 func readSupportReferences(ctx context.Context, tx *db.Tx, target, after string, limit int) (p SupportReferencePage, err error) {
-	f, err := parseFilter(target, "account", "q", "related")
-	if err != nil {
+	f, err := parseFilter(target, "account", "q", "related", "failures")
+	if err != nil || (f["failures"] != "" && f["failures"] != "1") {
 		return p, ErrInvalid
 	}
 	rows, same := rowSet{from: ` support_report_occurrences o WHERE o.expires_at>now()`}, `n.support_reference=o.support_reference AND n.expires_at>now()`
@@ -336,6 +339,9 @@ func readSupportReferences(ctx context.Context, tx *db.Tx, target, after string,
 	}
 	if f["related"] != "" {
 		rows.and(relatedErrors, f["related"])
+	}
+	if f["failures"] != "" {
+		rows.and(`EXISTS(SELECT 1 FROM support_report_groups f WHERE f.owner_id=o.owner_id AND f.fingerprint=o.fingerprint AND f.outcome=?)`, "failed")
 	}
 	rows.from += ` AND NOT EXISTS(SELECT 1 FROM support_report_occurrences n WHERE ` + same + ` AND (n.created_at,n.id)>(o.created_at,o.id))`
 	p.Counted, p.References, p.NextAfter, err = newest(ctx, tx, rows, "o.created_at", "o.id", `o.support_reference,o.created_at,o.owner_id,coalesce(u.display_name,''),coalesce(u.primary_email,''),
@@ -352,7 +358,8 @@ type Tunnel struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Address  string `json:"address"`
-	State    string `json:"state"`  // active or paused
+	State    string `json:"state"` // active or paused
+	ByPlan   bool   `json:"paused_by_plan,omitempty"`
 	Access   string `json:"access"` // public, private or team
 	Revision int64  `json:"generation"`
 	// Blocked: an operator took the address down.
@@ -389,13 +396,13 @@ func readTunnels(ctx context.Context, tx *db.Tx, target, after string, limit int
 			rows.and(condition, id)
 		}
 	}
-	p.Counted, p.Tunnels, p.NextAfter, err = newest(ctx, tx, rows, "t.created_at", "t.id", `t.name,a.address,t.desired_state,t.access_mode,t.generation,
+	p.Counted, p.Tunnels, p.NextAfter, err = newest(ctx, tx, rows, "t.created_at", "t.id", `t.name,a.address,t.desired_state,t.paused_by_plan,t.access_mode,t.generation,
  EXISTS(SELECT 1 FROM publication_blocks k WHERE k.hostname=a.address AND k.blocked),u.id,u.display_name,u.primary_email,coalesce(t.owner_team_id,''),coalesce(g.display_name,''),
  t.created_by_host_id,coalesce(m.alias,''),t.created_at
  FROM p JOIN tunnels t ON t.id=p.id CROSS JOIN LATERAL (SELECT `+tunnelAddress+` AS address) a JOIN users u ON u.id=t.account_id
  LEFT JOIN teams g ON g.team_id=t.owner_team_id LEFT JOIN user_machines m ON m.id=t.created_by_host_id`, after, limit,
 		func(v *Tunnel) []any {
-			return []any{&v.ID, &v.Name, &v.Address, &v.State, &v.Access, &v.Revision, &v.Blocked, &v.Owner.ID, &v.Owner.Name, &v.Owner.Email, &v.TeamID, &v.TeamName, &v.MachineID, &v.MachineName, &v.CreatedAt}
+			return []any{&v.ID, &v.Name, &v.Address, &v.State, &v.ByPlan, &v.Access, &v.Revision, &v.Blocked, &v.Owner.ID, &v.Owner.Name, &v.Owner.Email, &v.TeamID, &v.TeamName, &v.MachineID, &v.MachineName, &v.CreatedAt}
 		})
 	return p, err
 }

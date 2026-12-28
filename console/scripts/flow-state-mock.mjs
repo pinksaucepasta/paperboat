@@ -98,7 +98,7 @@ const WS = [
 const cap = { configured: true, observed: true }
 const machine = (id, alias, platform) =>
   Object.assign(synth({ $ref: "Machine" }), {
-    phone: undefined,
+    app: undefined,
     reach: undefined, // your own computer: synth fills every optional field
     ownership: "personal",
     id,
@@ -144,7 +144,7 @@ const phone = (id, alias, online) => ({
   online,
   state: online ? "online" : "offline",
   device_type: "phone",
-  phone: { signed_in_at: now(), waiting_files: 0, waiting_bytes: 0, waiting_on: [], waiting: [] },
+  app: { signed_in_at: now(), waiting_files: 0, waiting_bytes: 0, waiting_on: [], waiting: [] },
 })
 const PHONES = [phone("m-pixel", "Pixel 9", true), phone("m-spare", "Spare phone", false)]
 let enrollment = null

@@ -353,6 +353,46 @@ func TestRunSSHCommandNamesAHostRefusalInsteadOfAHandshakeFailure(t *testing.T) 
 	}
 }
 
+// sshd says why it refuses a login (here pam_nologin's text) in a banner; without it the person saw only "handshake failed".
+func TestRunSSHCommandShowsWhyTheServerRefusesTheLogin(t *testing.T) {
+	clientSigner, _ := testKey(t)
+	hostSigner, _ := testKey(t)
+	listener, err := net.Listen("tcp4", "127.0.0.1:0") // no net.Pipe: both ends of SSH write first, which it does not hold
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		remote, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		config := &ssh.ServerConfig{
+			BannerCallback:    func(ssh.ConnMetadata) string { return "\x1b[2JThe system is going down.\r\n" },
+			PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) { return nil, errors.New("nologin") },
+		}
+		config.AddHostKey(hostSigner)
+		_, _, _, _ = ssh.NewServerConn(remote, config)
+		_ = remote.Close()
+	}()
+	client, err := net.Dial("tcp4", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	err = RunSSHCommand(t.Context(), client, SSHCommandConfig{
+		Address: "hn.machines.example.test:22", User: "root", Command: "true", Signer: clientSigner,
+		AuthorizedHostKeys: []string{authorizedSSHKey(hostSigner)}, Output: io.Discard, ErrorOutput: &stderr,
+	})
+	var refused *RefusedError
+	if !errors.As(err, &refused) || refused.Reason != RefusedLogin {
+		t.Fatalf("refused login error=%v, want RefusedError %q", err, RefusedLogin)
+	}
+	if stderr.String() != "[2JThe system is going down.\n" {
+		t.Fatalf("banner=%q", stderr.String())
+	}
+}
+
 func waitSSHCommandServer(t *testing.T, done <-chan sshCommandServerResult) sshCommandServerResult {
 	t.Helper()
 	select {

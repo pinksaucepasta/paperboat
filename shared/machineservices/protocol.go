@@ -131,10 +131,10 @@ type Item struct {
 	ExpiresAt              time.Time       `json:"expires_at"`
 	Services               []PublishedPort `json:"services"`
 	UDPServices            []Port          `json:"udp_services"`
-	// PortNames are the browser names of this machine's listed ports (<name>.<alias>.<domain>): machine names
+	// PortNames are the browser names of this machine's listed ports (<name>.<alias>.<domain>): its own names
 	// first, then the workspace's all-machines names of another label. Names grant no access: only listed ports.
 	PortNames []PortName `json:"port_names"`
-	// TopLevelNames map <name>.<domain> to one of this machine's listed ports. A machine named <name> wins.
+	// TopLevelNames map <name>.<domain> to one of this machine's listed ports. They are PortNames too.
 	TopLevelNames []PortName `json:"top_level_names"`
 	FrontDesk     FrontDesk  `json:"front_desk"`
 	// LANServices are the machine's host and subnet services the viewer may reach.
@@ -145,7 +145,7 @@ type Item struct {
 	ExitNode bool `json:"exit_node"`
 }
 
-// Service name scopes (kinds host and subnet are always machine scope).
+// Service name scopes (all_machines is for ports, and a subnet is always machine scope).
 const (
 	ScopeMachine     = "machine"
 	ScopeAllMachines = "all_machines"

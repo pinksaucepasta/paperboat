@@ -12,6 +12,7 @@ import {
   neighborName,
   scanMachine,
   servicesQuery,
+  singlePorts,
   usualApp,
   type Neighbor,
 } from "@/lib/services"
@@ -60,7 +61,7 @@ export function ListeningApps({
   const named = [...(found?.port_names ?? []), ...(found?.top_level_names ?? [])]
   return (
     <PickList
-      title={`Running on ${machine.alias}`}
+      title="Running"
       loading={machine.online && listening.isPending}
       note={
         !machine.online
@@ -77,6 +78,39 @@ export function ListeningApps({
           detail={usualApp(each)}
           chosen={port === String(each)}
           done={asName(named.find((name) => name.port === each)?.name)}
+          onPick={() => onPick(each)}
+        />
+      ))}
+    </PickList>
+  )
+}
+
+/** The open ports known of a device an app runs on. */
+export function DevicePorts({
+  device,
+  port,
+  onPick,
+}: {
+  device?: { ports?: string; ports_checking: boolean }
+  port: string
+  onPick: (port: number) => void
+}) {
+  const ports = listeningPorts(singlePorts(device?.ports).map((each) => ({ port: each })))
+  return (
+    <PickList
+      title="Open ports"
+      loading={!device}
+      note={
+        !ports.length &&
+        (device?.ports_checking ? "Checking which ports are open…" : "None known yet. Type the port below.")
+      }
+    >
+      {ports.map((each) => (
+        <PickRow
+          key={each}
+          name={`Port ${each}`}
+          detail={usualApp(each)}
+          chosen={port === String(each)}
           onPick={() => onPick(each)}
         />
       ))}
@@ -132,13 +166,13 @@ export function OnItsNetwork({
   return (
     <div className="flex flex-col gap-1.5">
       <PickList
-        title={kind === "host" ? `Devices near ${machine.alias}` : `Networks ${machine.alias} is on`}
+        title={kind === "host" ? "Devices" : "Networks"}
         loading={result.isPending}
         note={!some && note}
         action={
           <span className="flex items-center gap-2">
             {data?.finished_at && !scanning && (
-              <span className="text-muted-foreground">
+              <span className="whitespace-nowrap text-muted-foreground">
                 <span className="max-sm:hidden">Scanned </span>
                 <Time iso={data.finished_at} relative />
               </span>

@@ -467,7 +467,7 @@ func TestLoadingRetainsErrorPanicWithoutFormatting(t *testing.T) {
 	defer writer.Close()
 	cause := selectorPrivateFailure{}
 	got := Loading(context.Background(), "Machines", "Loading", reader, io.Discard, func(context.Context) error { panic(cause) })
-	if !errors.Is(got, tea.ErrProgramPanic) || !errors.Is(got, cause) || got.Error() != "interactive selection failed" {
+	if !errors.Is(got, tea.ErrProgramPanic) || !errors.Is(got, cause) || got.Error() != "could not show the menu; run this in an interactive terminal" {
 		t.Fatalf("worker panic cause lost: %v", got)
 	}
 }

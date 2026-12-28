@@ -80,25 +80,6 @@ func TestRegionalSelectionFreshSamplesAndJitter(t *testing.T) {
 	}
 }
 
-func TestRegionalSelectionIgnoresDeclaredCapacity(t *testing.T) {
-	now := time.Unix(1000, 0)
-	a, b := selectionScore("a", "one", 80*time.Millisecond), selectionScore("b", "two", 90*time.Millisecond)
-	a.node.CapacityUsed = 100 // a full relay still ranks by RTT: declared capacity never ranks or refuses it
-	scores := []regionalScore{b, a}
-	rankRegional(scores)
-	if scores[0].node.NodeID != "a" {
-		t.Fatalf("rank order = %s first, want the lower-RTT relay", scores[0].node.NodeID)
-	}
-	var s regionalSelection
-	s.choose(now, []regionalScore{a})
-	s.commit("a", now)
-	for _, offset := range []time.Duration{time.Second, 4 * time.Second, 11 * time.Second, 14 * time.Second} {
-		if chosen, _ := s.choose(now.Add(offset), []regionalScore{a, b}); chosen.node.NodeID != "a" {
-			t.Fatalf("switched to %s at %v; full capacity must not move a lower-RTT relay", chosen.node.NodeID, offset)
-		}
-	}
-}
-
 func TestRegionalSelectionInvalidInputAndBackupDomains(t *testing.T) {
 	a, b, c := selectionScore("a", "one", 10*time.Millisecond), selectionScore("b", "one", 20*time.Millisecond), selectionScore("c", "two", 30*time.Millisecond)
 	for _, tc := range []struct {

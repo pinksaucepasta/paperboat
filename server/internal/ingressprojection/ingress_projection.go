@@ -102,7 +102,7 @@ SELECT t.account_id,environment.id,(ra.admission->'binding'->>'tunnel_id'),t.gen
  publication.hostname,CASE WHEN r.protocol IN ('tcp','udp','tls') THEN '' ELSE COALESCE(r.path_prefix,'/') END,r.origin_scheme,r.origin_address,
  r.tls_verification,COALESCE(r.tls_server_name,''),COALESCE(r.tls_ca,''),COALESCE(r.mtls_credential_reference,''),COALESCE(r.tls_pin,''),
  COALESCE(r.public_tcp_listener_id,''),COALESCE(r.public_tcp_port,0),
- CASE WHEN r.protocol IN ('tcp','udp') THEN COALESCE(t.entry_region,'') ELSE '' END,
+ CASE WHEN r.protocol IN ('tcp','udp') THEN paperboat.edge_entry_v1($2,t.account_id,t.owner_team_id,t.entry_region) ELSE '' END,
  r.protocol,CASE WHEN r.protocol='udp' THEN r.idle_timeout_ms ELSE 0 END,
  publication.publication_id,publication.publication_generation,
  x.edge_node_id,x.edge_process_epoch,(c.admission->'binding'->>'connector_id'),c.session_id,c.process_generation,

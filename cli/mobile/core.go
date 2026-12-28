@@ -28,10 +28,12 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/controlbackoff"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatedomain"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/capver"
@@ -71,7 +73,8 @@ type Core struct {
 	platform     Platform
 	store        config.ProfileStore
 	http         *http.Client
-	tls          *tls.Config // peer relays and control plane: TLS 1.3 only, like the daemon (daemoncmd/main.go:283-290)
+	reportsVia   http.RoundTripper // error reports to the account's own server: apart from http, whose brake and maintenance watch act on what the app asked for
+	tls          *tls.Config       // peer relays and control plane: TLS 1.3 only, like the daemon (daemoncmd/main.go:283-290)
 
 	lifetime context.Context
 	stop     context.CancelFunc
@@ -89,9 +92,10 @@ type Core struct {
 	downloading int64
 	vpn         *vpnStack
 	inventory   inventory
-	names       *sshnames.Checker // which machines have a name under the other domains, on this network (domains.go)
-	ca          *splitdns.CA      // this device's root, once it was needed (localCA)
-	dns         []string          // the underlying network's DNS servers, for forwarding
+	names       *sshnames.Checker               // which machines have a name under the other domains, on this network (domains.go)
+	proofs      map[string]*privatedomain.Proof // server and domain: what public DNS says of the other domains (domains.go)
+	ca          *splitdns.CA                    // this device's root, once it was needed (localCA)
+	dns         []string                        // the underlying network's DNS servers, for forwarding
 	// privateDNS is the hostname Android's Private DNS is set to on the underlying network (strict mode), or "": Android
 	// then sends every query to it over TLS and none to the VPN, so machine names cannot resolve (AOSP
 	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so, on or off.
@@ -118,6 +122,9 @@ type Core struct {
 	// device is what the app runs on (SetDevice), reported to the server with each session opened.
 	device atomic.Pointer[api.AppDevice]
 	push   atomic.Pointer[api.AppDevice] // the last push address being reported (wake.go)
+	// pushAsked and pushAgain space out asking the app to register for push again (askForPushAddress); under mu.
+	pushAsked int
+	pushAgain time.Time
 	// background: the app is not on screen (app.foreground), so sessions hold no account long poll.
 	background atomic.Bool
 	// eventsAfter, when set, is the account events loop's clock for its delays; tests use it.
@@ -159,14 +166,16 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 		}
 	}
 	lifetime, stop := context.WithCancel(context.Background())
-	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13}
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: rootsWith(androidUserCAs())}
 	c := &Core{
 		names:   new(sshnames.Checker),
+		proofs:  map[string]*privatedomain.Proof{},
 		dataDir: dataDir, slot: slot, issuer: issuer, buildIssuer: build, customServer: issuer != build, deviceName: strings.TrimSpace(deviceName),
 		platform: platform, store: slotStore(dataDir, platform, slot),
-		tls:      tlsConfig,
-		http:     &http.Client{Timeout: 60 * time.Second, Transport: capver.Transport(&http.Transport{TLSClientConfig: tlsConfig.Clone(), Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 15 * time.Second})}, // capver: signed peer configs then carry the home relay (shared/peernetwork/capver.go:26)
-		lifetime: lifetime, stop: stop,
+		tls:        tlsConfig,
+		http:       &http.Client{Timeout: 60 * time.Second, Transport: capver.Transport(&http.Transport{TLSClientConfig: tlsConfig.Clone(), Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 15 * time.Second})}, // capver: signed peer configs then carry the home relay (shared/peernetwork/capver.go:26)
+		reportsVia: &http.Transport{TLSClientConfig: tlsConfig.Clone(), Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 30 * time.Second},
+		lifetime:   lifetime, stop: stop,
 		terminals: map[string]*terminal{}, transfers: map[string]*transfer{}, downloads: make(chan struct{}, maxDownloads),
 		sends: make(chan struct{}, maxSends), phoneSends: make(chan struct{}, 1),
 	}
@@ -235,11 +244,12 @@ func (c *Core) methods() map[string]handler {
 		"accounts.list":         c.accountsList,
 		"account.switch":        c.accountSwitch,
 		"reporting.set":         c.reportingSet,
+		"reporting.event":       c.reportingEvent,
 		"machines.list":         c.listMachines,
 		"machine.setDeviceType": c.setDeviceType,
 		"machine.rename":        c.renameMachine,
 		"service.wake":          c.wakeService,
-		"service.wakeStatus":    c.wakeStatus,
+		"services.list":         c.servicesList,
 		"exit.list":             c.exitList, // exit.go
 		"exit.set":              c.exitSet,
 		"vpn.routes":            c.vpnRoutes,
@@ -287,7 +297,6 @@ func (c *Core) methods() map[string]handler {
 		"ca.info":                c.caInfo,
 		"report.send":            c.reportSend, // diagnostics.go
 		"about.info":             c.aboutInfo,
-		"device.name":            c.deviceNameRead,
 		"device.rename":          c.deviceRename,
 		"push.key":               c.pushKey, // wake.go
 		"push.address":           c.pushAddress,
@@ -302,7 +311,7 @@ func (c *Core) state(a arguments) (any, error) {
 	c.mu.Unlock()
 	out := map[string]any{"signedIn": false, "vpn": c.vpnState(), "serverUrl": c.issuer, "customServer": c.customServer,
 		"localDomains":   c.inventory.localDomains(), // the names the app may open over plain http (browser.open)
-		"updateRequired": updateRequired, "errorReports": !reportsOff.Load(), "reportsAllowed": reportsAllowed.Load()}
+		"updateRequired": updateRequired, "errorReports": !reportsOff.Load(), "reportsAllowed": reportsAllowed.Load(), "reportsToServer": reportsToServer()}
 	if s, err := c.currentSession(); err == nil {
 		out["signedIn"] = true
 		out["account"] = s.account()
@@ -337,7 +346,7 @@ func (c *Core) Close() {
 // Kotlin calls it once before New with the build-time DSN; an empty DSN (a local build) reports nothing.
 // The flood state lives in dataDir, so a crash-looping app still sends one event per streak. Nothing is sent while
 // the person has turned error reports off (reporting.set, kept in dataDir so the VPN starting without the app obeys
-// it too), nor before New has found every account signed in here on the build's own server (decideReports). A Go panic
+// it too), nor before New has decided where they go (decideReports). A Go panic
 // ends the process, so the runtime writes it to dataDir; the next New reports it, or drops it by the same rule.
 func StartErrorReporting(dsn, release, dataDir string) {
 	if strings.TrimSpace(dsn) == "" || errorreport.Current() != nil || !filepath.IsAbs(dataDir) {
@@ -350,6 +359,7 @@ func StartErrorReporting(dsn, release, dataDir string) {
 	}
 	reporter := errorreport.FromEnvironment()
 	reporter.PersistFloodState(filepath.Join(dataDir, "error-report-flood.json"))
+	errorreport.UseServer("")
 	errorreport.Install(reporter)
 	_, err := os.Stat(filepath.Join(dataDir, reportsOffFile))
 	reportsOff.Store(err == nil)
@@ -363,15 +373,19 @@ const (
 	maxCrashOutput = 256 << 10 // the crashed goroutine comes first; the rest of a dump is not read
 )
 
-// reportsOff: the person turned error reports off. reportsAllowed: they may go to us at all (decideReports); false
-// until New has decided. lastCrash is the crash file of the previous run until New has dealt with it.
+// reportsOff: the person turned error reports off. reportsAllowed: they may go to us at all. reportsServer: the account's
+// own server they go to instead, or "" (decideReports decides both; until then nothing is sent). lastCrash is the crash
+// file of the previous run until New has dealt with it.
 var (
 	reportsOff, reportsAllowed atomic.Bool
+	reportsServer              atomic.Pointer[string]
 	lastCrash                  atomic.Value
 )
 
+func reportsToServer() bool { s := reportsServer.Load(); return s != nil && *s != "" }
+
 // reporting is read by report too: no support reference of the phone that finds nothing.
-func reporting() bool { return reportsAllowed.Load() && !reportsOff.Load() }
+func reporting() bool { return (reportsAllowed.Load() || reportsToServer()) && !reportsOff.Load() }
 
 func applyReporting() {
 	value := "off"
@@ -382,15 +396,56 @@ func applyReporting() {
 	errorreport.Current().ApplyChoice() // the reporter's own gate: off drops what is queued, and its tick keeps it off
 }
 
-// decideReports is the one place that decides whether this phone's reports, the core's and the app's, may go to us: only
-// while at least one account is signed in and every one is on the build's own server. A slot that cannot be read may be
-// an account elsewhere, and an open sign-in to another server counts as one.
+// decideReports is the one place that decides where this phone's reports, the core's and the app's, go. To us only
+// while at least one account is signed in and every one is on the build's own server: a slot that cannot be read may be
+// an account elsewhere, and an open sign-in to another server counts as one. The account in use on a server of its own
+// reports to that server, whatever the other accounts are on.
 func (c *Core) decideReports() {
 	allowed := !c.customServer && onlyOwnServer(c.dataDir, c.platform, c.buildIssuer)
-	if reportsAllowed.Swap(allowed) != allowed {
-		applyReporting()
-		c.emit("reports", map[string]any{"allowed": allowed})
+	server := ""
+	if account, ok := loadSlot(c.dataDir, c.platform, c.slot); c.customServer && ok && account.issuer == c.issuer {
+		server = c.issuer
 	}
+	was, wasServer := reportsAllowed.Swap(allowed), reportsServer.Swap(&server)
+	changed := was != allowed || wasServer != nil && *wasServer != server || wasServer == nil && server != ""
+	if changed {
+		_ = os.Setenv("PB_TELEMETRY", "off") // the reporter's tick must not find the new server with the old choice
+	}
+	errorreport.UseServer(server)
+	errorreport.UseServerAccess(errorreport.ServerAccess{Sign: c.signReport, Transport: c.reportsVia})
+	if changed {
+		applyReporting()
+		c.emit("reports", map[string]any{"allowed": allowed, "toServer": server != ""})
+	}
+}
+
+// signReport signs a report for the account's own server with this phone's sign-in there.
+func (c *Core) signReport(_ context.Context, server string, request *http.Request, _ []byte) error {
+	if server != c.issuer {
+		return errors.New("the account in use is on another server")
+	}
+	source := (&auth.Source{Store: c.store, Issuer: c.issuer}).WithContext(c.lifetime)
+	c.mu.Lock()
+	if c.session != nil {
+		source = c.session.source
+	}
+	c.mu.Unlock()
+	credential, err := source.Credential()
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Authorization", "Bearer "+credential.AccessToken)
+	return nil
+}
+
+// reportingEvent reports an error of the app's own code ({type, file, function, line, reference}) to the account's own
+// server. With Paperboat's the app sends its errors itself.
+func (c *Core) reportingEvent(a arguments) (any, error) {
+	if reportsToServer() && reporting() {
+		line, _ := a["line"].(float64)
+		errorreport.Current().CaptureApp(c.lifetime, a.str("reference"), a.str("type"), a.str("file"), a.str("function"), int(line))
+	}
+	return nil, nil
 }
 
 // ReportsAllowed is decideReports' answer, for Kotlin.
@@ -431,8 +486,10 @@ func (c *Core) reportingSet(a arguments) (any, error) {
 		err = os.WriteFile(path, nil, 0o600)
 	}
 	reportsOff.Store(!on)
-	c.decideReports() // the app sends its choice at every start: a core the VPN opened at boot may not have read the accounts yet
-	applyReporting()  // now, even when saving the choice failed: the person asked for it
+	// Now, even when saving the choice failed: the person asked for it. The app sends its choice at every start: a core
+	// the VPN opened at boot may not have read the accounts yet.
+	c.decideReports()
+	applyReporting()
 	if err != nil {
 		return nil, failure("internal", "Paperboat could not save the error reports choice; it applies until the app restarts.", err)
 	}
@@ -507,8 +564,8 @@ func (c *Core) observe(err error) {
 			c.emit("update", map[string]any{"message": updateText})
 		}
 	}
-	var refused *api.APIError
-	if errors.As(err, &refused) && refused.Status == http.StatusUnauthorized {
+	// A 401, or a request the brake held back after one (controlbackoff), which carries no response.
+	if errors.Is(err, api.ErrUnauthenticated) {
 		c.confirmSignedOut()
 	}
 }
@@ -569,7 +626,7 @@ func stepName(area string) string {
 	case "terminal":
 		return "Opening the terminal"
 	case "phones":
-		return "Loading your phones"
+		return "Loading your app machines"
 	case "files":
 		return "Sending the files"
 	case "inbox":

@@ -447,7 +447,7 @@ func prepareServerFiles(dir string) error {
 		}
 	}
 	if info, err := os.Stat(filepath.Join(ReleasesRoot, "current")); err != nil || !info.IsDir() {
-		return errors.New("the release origin " + ReleasesRoot + "/current is missing; rerun pbh install")
+		return errors.New("the release origin " + ReleasesRoot + "/current is missing; run the release installer again, then pbh apply")
 	}
 	return nil
 }

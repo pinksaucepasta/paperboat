@@ -114,7 +114,7 @@ await Promise.all([
   }),
   flow("a file's link", async () => {
     const page = await open("rows", "/files?machine=m1")
-    await page.getByRole("button", { name: "Share a file or folder" }).filter({ visible: true }).first().click()
+    await page.getByRole("button", { name: "Share files", exact: true }).filter({ visible: true }).first().click()
     const dialog = page.getByRole("dialog")
     const who = dialog.getByRole("button", { name: /^Who can open it/ })
     await who.waitFor()
@@ -161,10 +161,10 @@ await Promise.all([
     await card.getByRole("button", { name: "Linux: 2" }).click()
     await rows.nth(2).waitFor({ state: "detached" })
     pass("a system's count filters the table to as many rows", (await rows.count()) === 2)
-    await card.getByRole("button", { name: "Phone: 1" }).click()
+    await card.getByRole("button", { name: "App: 1" }).click()
     await rows.nth(1).waitFor({ state: "detached" })
-    pass("so does the phones'", /Pixel 9/.test(await text(rows.first())), await text(rows.first()))
-    await card.getByRole("button", { name: "Phone: 1" }).click()
+    pass("the App count filters the table too", /Pixel 9/.test(await text(rows.first())), await text(rows.first()))
+    await card.getByRole("button", { name: "App: 1" }).click()
     await rows.nth(4).waitFor()
     pass("again clears it", (await page.getByPlaceholder("Search machines").inputValue()) === "")
     await page.getByRole("button", { name: "Filter" }).first().click()

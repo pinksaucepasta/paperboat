@@ -164,7 +164,7 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
     <Section
       title="Public hostnames"
       action={
-        <Button variant="secondary" size="lg" onClick={() => setAdding(true)}>
+        <Button variant="outline" size="lg" onClick={() => setAdding(true)}>
           <PlusIcon data-icon="inline-start" />
           Add
         </Button>
@@ -214,10 +214,10 @@ function HostnameRow({ route, domain, alias, tunnel, managed }: AddressRow & { t
     ...(alias
       ? []
       : ([
-          { kind: "item", label: "Edit…", icon: PencilSimpleIcon, onSelect: () => setEditing(true) },
+          { kind: "item", label: "Edit", icon: PencilSimpleIcon, onSelect: () => setEditing(true) },
           ...(route.protocol === "http"
             ? ([
-                { kind: "item", label: "Edit rules…", icon: SlidersHorizontalIcon, onSelect: () => setRuling(true) },
+                { kind: "item", label: "Edit rules", icon: SlidersHorizontalIcon, onSelect: () => setRuling(true) },
               ] satisfies Entry[])
             : []),
           { kind: "item", label: off ? "Turn on" : "Turn off", icon: PowerIcon, onSelect: () => toggle.mutate() },
@@ -321,7 +321,7 @@ export function RouteLine({
     <div className="border-b border-divider py-2 text-sm data-popup-open:bg-surface">
       <div className="grid min-h-8 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)_10rem]">
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-          <span className={cn("min-w-0 font-mono text-code wrap-anywhere trim-cap", off && "text-muted-foreground")}>
+          <span className={cn("truncate-x min-w-0 font-mono text-code trim-cap", off && "text-muted-foreground")}>
             {address}
           </span>
           {phoneBadge && (
@@ -603,7 +603,7 @@ export function RouteDialog({
               <MorePorts />
             ) : (
               <>
-                <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={save.isPending}>
+                <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={save.isPending}>
                   Cancel
                 </Button>
                 <Button type="submit" size="lg" disabled={!ready || save.isPending}>

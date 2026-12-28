@@ -56,14 +56,29 @@ class MachinesModel extends ChangeNotifier {
   /// Counts [clear]s: an answer, or a failure, of a load that began before one belongs to a workspace no longer shown.
   int _epoch = 0;
 
+  /// A load was asked for while one ran: it may have read before the change that asked.
+  bool _again = false;
+
   Future<void> load({bool silent = false}) {
     final running = _inFlight;
-    if (running != null) return running;
+    if (running != null) {
+      _again = true;
+      return running;
+    }
     late final Future<void> started;
-    started = _load(silent).whenComplete(() {
+    started = _loadUpToDate(silent).whenComplete(() {
       if (identical(_inFlight, started)) _inFlight = null;
     });
     return _inFlight = started;
+  }
+
+  Future<void> _loadUpToDate(bool silent) async {
+    final epoch = _epoch;
+    do {
+      _again = false;
+      await _load(silent);
+      silent = true;
+    } while (_again && epoch == _epoch);
   }
 
   Future<void> _load(bool silent) async {

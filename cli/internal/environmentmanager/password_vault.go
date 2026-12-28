@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -93,6 +94,9 @@ func (v PasswordVault) current(ctx context.Context) (environmente2ee.VaultHead, 
 	return head, raw, nil
 }
 
+// ErrVaultExists is InitializeWithRecovery's for an account that has a vault; nothing was changed.
+var ErrVaultExists = fmt.Errorf("this account's variables are set up already: %w", ErrVaultChanged)
+
 // InitializeWithRecovery accepts a code already displayed/saved by the caller.
 func (v PasswordVault) InitializeWithRecovery(ctx context.Context, password, recoveryCode []byte) (resultErr error) {
 	unlock, err := v.lock()
@@ -103,14 +107,14 @@ func (v PasswordVault) InitializeWithRecovery(ctx context.Context, password, rec
 	local, err := v.Store.LoadPasswordVault(v.Issuer, v.AccountID)
 	defer local.Clear()
 	if err == nil {
-		return ErrVaultChanged
+		return ErrVaultExists
 	}
 	if !vaultCredentialAbsentOnly(err) {
 		return err
 	}
 	if _, _, err := v.current(ctx); !vaultAPIResourceAbsentOnly(err) {
 		if err == nil {
-			return ErrVaultChanged
+			return ErrVaultExists
 		}
 		return err
 	}

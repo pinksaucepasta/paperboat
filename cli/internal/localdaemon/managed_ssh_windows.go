@@ -66,7 +66,7 @@ func StartManagedSSH(ctx context.Context, cfg ManagedSSHConfig, machines []api.U
 		if err != nil {
 			return err
 		}
-		result, err := installWindowsOpenSSHConfig(cfg, agentRuntime.socket, identity.PublicKey, names, managedSSHAliasTargets(machines))
+		result, err := installWindowsOpenSSHConfig(cfg, agentRuntime.socket, identity.PublicKey, names, managedSSHAliasTargets(machines), cfg.shortHosts(machines))
 		if err != nil {
 			return err
 		}
@@ -198,7 +198,7 @@ func validWindowsAgentPipe(value string) bool {
 	return strings.HasPrefix(strings.ToLower(value), prefix) && len(value) > len(prefix) && len(value) <= 256 && !strings.ContainsAny(value[len(prefix):], "/\\\\:*?\"<>|"+"\x00\r\n")
 }
 
-func installWindowsOpenSSHConfig(cfg ManagedSSHConfig, agentSocket, publicKey string, names sshnames.Endings, targets []managedssh.OpenSSHAliasTarget) (managedssh.OpenSSHConfigResult, error) {
+func installWindowsOpenSSHConfig(cfg ManagedSSHConfig, agentSocket, publicKey string, names sshnames.Endings, targets []managedssh.OpenSSHAliasTarget, shortHosts []string) (managedssh.OpenSSHConfigResult, error) {
 	if err := managedssh.InstallManagedIdentityPublicKey(cfg.Home, cfg.OwnerUID, publicKey); err != nil {
 		return managedssh.OpenSSHConfigResult{}, err
 	}
@@ -220,6 +220,7 @@ func installWindowsOpenSSHConfig(cfg ManagedSSHConfig, agentSocket, publicKey st
 		IdentityFile:         identityFile,
 		CertificateCommand:   strings.ReplaceAll(short, `\`, "/"),
 		Targets:              targets,
+		ShortHosts:           shortHosts,
 	})
 }
 

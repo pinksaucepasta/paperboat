@@ -5,7 +5,16 @@ import { api, apiAction, ApiError, idempotencyKey, type Data, type Schemas, type
 import { cursorPageSize } from "@/lib/cursor-pages"
 import { normalizeName } from "@/lib/enrollment"
 import { queryKeys } from "@/lib/query-keys"
-import { closedPorts, settling, ufwLine, updating, validRegionId } from "@/lib/selfhost"
+import {
+  closedPorts,
+  regionState as regionStateOf,
+  regionStateLabel,
+  settling,
+  ufwLine,
+  updating,
+  validRegionId,
+  type RegionState,
+} from "@/lib/selfhost"
 import { pauseTunnelById, stopTunnel } from "@/lib/tunnels"
 
 /*
@@ -176,20 +185,10 @@ export const savePool = (capability: Capability, scope: ReturnType<typeof scopeO
 }
 
 /** What a region needs, in order: its servers are all ready, some are, none are, or it has none. */
-export type RegionState = "ready" | "degraded" | "not_ready" | "empty"
+export { regionStateLabel, type RegionState }
 
-export const regionStateLabel: Record<RegionState, string> = {
-  ready: "Ready",
-  degraded: "Degraded",
-  not_ready: "Not ready",
-  empty: "Empty",
-}
-
-export function regionState(region: Region): RegionState {
-  if (region.machines === 0) return "empty"
-  if (region.ready >= region.machines) return "ready"
-  return region.ready === 0 ? "not_ready" : "degraded"
-}
+export const regionState = (region: Region): RegionState =>
+  regionStateOf({ total: region.machines, ready: region.ready })
 
 /** One of a workspace's two regions: one of Paperboat's, or one of your own (the region you named when pairing servers). */
 export type PairRegion = Data<"/v1/edges/pair">["primary"]

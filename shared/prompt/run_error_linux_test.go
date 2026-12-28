@@ -33,7 +33,7 @@ func TestTextPreservesCustomCancellationCause(t *testing.T) {
 	if output.Len() != 0 {
 		t.Fatal("canceled prompt wrote terminal output")
 	}
-	if err.Error() != "run input failed" || strings.Contains(err.Error(), cause.Error()) {
+	if err.Error() != "could not read your input; run this in an interactive terminal" || strings.Contains(err.Error(), cause.Error()) {
 		t.Fatalf("run error was not safely summarized: %q", err)
 	}
 }
@@ -75,7 +75,7 @@ func TestConfirmationAndSecretCanceledBeforeStart(t *testing.T) {
 				}
 				cancel(cause)
 				var output bytes.Buffer
-				message := "run confirmation failed"
+				message := "could not read your answer to the question; run this in an interactive terminal"
 				if kind == "confirmation" {
 					var yes bool
 					yes, err = Confirm(ConfirmOptions{Context: ctx, Stdin: slave, Output: &output})
@@ -83,7 +83,7 @@ func TestConfirmationAndSecretCanceledBeforeStart(t *testing.T) {
 						t.Fatal("canceled confirmation accepted")
 					}
 				} else {
-					message = "run hidden input failed"
+					message = "could not read the hidden input; run this in an interactive terminal"
 					var value []byte
 					value, err = Secret(SecretOptions{Context: ctx, Stdin: slave, Output: &output, Initial: "private initial input"})
 					if len(value) != 0 {

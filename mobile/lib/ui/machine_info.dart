@@ -16,14 +16,21 @@ import 'rename_dialog.dart';
 /// Details. A field the core did not send is left out.
 Future<void> showMachineDetails(BuildContext context, Machine machine) {
   final models = AppScope.of(context);
-  return showDetailsSheet(
+  // As tall as what it shows, up to the screen, so nothing in it has to be scrolled to.
+  return showSheet<void>(
     context,
-    listenable: Listenable.merge([models.machines, models.vpn]),
-    details: (sheet) {
-      final m = models.machines.byId(machine.id) ?? machine;
-      final team = models.workspace.current?.name;
-      return _details(sheet, m, models.vpn.state, team);
-    },
+    builder: (_) => ListenableBuilder(
+      listenable: Listenable.merge([models.machines, models.vpn]),
+      builder: (sheet, _) {
+        final m = models.machines.byId(machine.id) ?? machine;
+        final team = models.workspace.current?.name;
+        return ListView(
+          shrinkWrap: true,
+          padding: Space.list(sheet),
+          children: _details(sheet, m, models.vpn.state, team),
+        );
+      },
+    ),
   );
 }
 
@@ -84,10 +91,10 @@ List<Widget> _details(
         marks: const [computerMark],
       ),
     if (m.address != null)
-      CopyRow(label: 'Phone IP', value: m.address!, marks: [phone]),
+      CopyRow(label: 'App IP', value: m.address!, marks: [phone]),
     // The phone in hand has no address in the list: the VPN gives it one.
     if (m.phone?.own == true && vpn.address != null)
-      CopyRow(label: 'Phone IP', value: vpn.address!, marks: [phone]),
+      CopyRow(label: 'App IP', value: vpn.address!, marks: [phone]),
     if (os.isNotEmpty) DetailField('OS', os),
     if ((m.phone?.model ?? '').isNotEmpty) DetailField('Model', m.phone!.model),
     if (m.version != null) CopyRow(label: 'Version', value: m.version!),
@@ -97,7 +104,11 @@ List<Widget> _details(
       DetailField('Added', relativeTime(m.enrolledAt!, now)),
     if (!m.online && m.lastSeenAt != null)
       DetailField('Last seen', relativeTime(m.lastSeenAt!, now)),
-    if (m.tags.isNotEmpty) DetailField('Tags', m.tags.join(', ')),
+    if (m.tags.isNotEmpty)
+      DetailField(
+        'Tags',
+        m.tags.map((t) => t.replaceFirst('tag:', '')).join(', '),
+      ),
     CopyRow(label: 'Machine ID', value: m.id),
     if (m.canManage) ...[
       NavRow(
@@ -106,12 +117,11 @@ List<Widget> _details(
         opens: false,
         onTap: () => showRenameMachine(context, m),
       ),
-      if (m.phone == null)
-        NavRow(
-          icon: Icons.category_outlined,
-          title: 'Change icon',
-          onTap: () => showMachineIconSheet(context, m),
-        ),
+      NavRow(
+        icon: Icons.category_outlined,
+        title: 'Change icon',
+        onTap: () => showMachineIconSheet(context, m),
+      ),
     ],
   ];
 }

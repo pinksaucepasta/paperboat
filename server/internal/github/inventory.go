@@ -51,6 +51,10 @@ type repositoryByID interface {
 }
 
 func (s *Service) RepositoryInventory(ctx context.Context, userID, cursor string, limit int, private bool) (RepositoryPage, error) {
+	s, err := s.current(ctx)
+	if err != nil {
+		return RepositoryPage{}, err
+	}
 	pager, ok := s.client.(repositoryPager)
 	if !ok {
 		return RepositoryPage{}, ErrRepositoryAccessUnavailable

@@ -486,7 +486,7 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 	name, server := i.Name, sql.NullString{}
 	if machine != nil {
 		name = machine.name
-		if server.String, e = addMachineServer(ctx, tx, machine, key, scope); e != nil {
+		if server.String, e = s.addMachineServer(ctx, tx, machine, key, scope); e != nil {
 			return nil, "", e
 		}
 		server.Valid = true
@@ -533,14 +533,14 @@ FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON
 					return nil, "", e
 				}
 			}
-			// The stored region is what the owner sees and what pairs name: a machine that now reports another one
-			// is added again (removed first), never silently kept in the old region.
+			// A machine that now reports another region than it was installed with is added again (removed first), never
+			// silently kept in the old one. The stored one is not named: it can be another account's (selfhost_hand_over_v1).
 			var stored string
 			if e = tx.QueryRowContext(ctx, `SELECT coalesce(region,'') FROM paperboat.control_tunnel_nodes WHERE id=$1`, r.NodeID).Scan(&stored); e != nil {
 				return nil, "", e
 			}
 			if stored != c.Region {
-				return nil, "", invalidRegion("This machine is already added in region %s but now reports region %s: remove it from its region first, then add it again.", stored, c.Region)
+				return nil, "", invalidRegion("This machine is already added and now reports region %s: remove it from its region first, then add it again.", c.Region)
 			}
 			if c.Capability == "tunnel" {
 				// The key of a claim that is not finished gets the time of one more try.
@@ -692,7 +692,7 @@ func validComponent(c Component) bool {
 // regions never share a name.
 func (s *Service) checkReserveRegions(ctx context.Context, tx *sql.Tx, scope Scope, i Inspection, join *joining) error {
 	if join != nil {
-		_, err := s.joinRegion(ctx, tx, scope, join.region)
+		err := s.joinRegion(ctx, tx, scope, join.region)
 		if errors.Is(err, ErrRegionNotFound) {
 			err = errJoinRegion.forScope(scope.Kind)
 		}

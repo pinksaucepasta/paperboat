@@ -22,9 +22,14 @@ func (c *Client) StartGitHubNativeLink(ctx context.Context) (GitHubNativeLink, e
 	if err != nil {
 		return out, err
 	}
-	origin, baseErr := url.Parse(c.baseURL)
+	configuration, err := c.ClientConfiguration(ctx)
+	if err != nil {
+		return out, err
+	}
+	// The console's page for this request (server: StartNativeLink); its one-use token is the fragment.
+	console, consoleErr := url.Parse(configuration.ConsoleURL)
 	browser, parseErr := url.Parse(out.BrowserURL)
-	if baseErr != nil || parseErr != nil || out.ID == "" || out.State != "pending" || out.ExpiresAt.IsZero() || browser.Scheme != origin.Scheme || browser.Host != origin.Host || browser.User != nil || browser.Fragment != "" || browser.Path != "/v1/github/native-links/"+out.ID+"/launch" {
+	if consoleErr != nil || parseErr != nil || out.ID == "" || out.State != "pending" || out.ExpiresAt.IsZero() || console.Host == "" || browser.Scheme != console.Scheme || browser.Host != console.Host || browser.User != nil || browser.Fragment == "" || browser.Path != "/github/connect" || browser.Query().Get("link") != out.ID {
 		return out, errors.New("control plane returned an invalid GitHub connection handoff")
 	}
 	return out, nil

@@ -4,6 +4,8 @@
 //   PAPERBOAT_POSTHOG_KEY=phc_check PAPERBOAT_POSTHOG_HOST=https://stats.example.test
 // (the run on the hosted feature list at the end proves they are set), then:
 //   ORIGIN=<console on the stub> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] node scripts/check-selfhost-words.mjs
+import { longMachine } from "./pages-stub.mjs"
+
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
 
@@ -31,6 +33,10 @@ const machineTabs = [
 const personal = [
   "/",
   ...machineTabs.map((tab) => `/machines/m4${tab}`),
+  // The machine with a real length of name and ID (scripts/pages-stub.mjs).
+  ...machineTabs.map((tab) => `/machines/${longMachine}${tab}`),
+  "/logs?view=network",
+  "/settings/agents",
   "/terminals",
   "/tunnels",
   "/files",
@@ -46,7 +52,6 @@ const personal = [
   "/team",
   "/access",
   "/access?tab=tokens",
-  "/settings/agents",
   "/account",
   "/account/delete",
   "/billing",
@@ -78,7 +83,22 @@ const inside = async (page) => {
   }
   return seen
 }
+const row = (page) => page.locator("[data-log-row] button").first().click()
 const dialogs = [
+  ["activity event", "/logs", "personal", row],
+  ["connection", "/logs?view=network", "personal", row],
+  [
+    "publish a device",
+    `/machines/${longMachine}/services`,
+    "personal",
+    async (page) => {
+      await button(page, "New service").click()
+      await button(page.getByRole("dialog"), "Device").click()
+    },
+  ],
+  ["add region", "/network/regions", "personal", async (page) => button(page, "Add region").click()],
+  ["add node", "/network/regions/eu", "personal", async (page) => button(page, "Add node").click()],
+  ["new vault", "/environment/vaults", "personal", async (page) => button(page, "New vault").click()],
   ["add machine", "/", "personal", async (page) => button(page, "Add machine").click()],
   ["new tunnel", "/tunnels", "personal", async (page) => button(page, "New tunnel").click()],
   ["new team tunnel", "/tunnels", "acme", async (page) => button(page, "New tunnel").click()],
@@ -98,7 +118,7 @@ const dialogs = [
         .filter({ visible: true })
         .nth(1)
         .click()
-      await page.getByRole("menuitem", { name: "Share…" }).click()
+      await page.getByRole("menuitem", { name: "Share" }).click()
     },
   ],
 ]
@@ -109,20 +129,49 @@ const fail = (where, what) => {
   failed++
   console.log(`FAIL  ${where}: ${what}`)
 }
-/** Labels of details lists higher than one line, wide and on a phone. */
-const wrappedLabels = async (page) => {
+/**
+ * Text of a details list, table cell, heading or button on more than one line, at 1280 and 360 px: in the open dialog
+ * where there is one. Sentences people read whole say so with data-sentence.
+ */
+const wrappedLines = async (page) => {
   const found = []
-  for (const width of [1440, 390]) {
+  for (const width of [1280, 360]) {
     await page.setViewportSize({ width, height: 1000 })
-    const tall = await page.evaluate(() =>
-      [...document.querySelectorAll("dl dt")]
-        .filter(
-          (dt) =>
-            dt.offsetParent && dt.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(dt).lineHeight),
-        )
-        .map((dt) => dt.textContent),
-    )
-    found.push(...tall.map((label) => `label "${label}" wraps at ${width}`))
+    await page.waitForTimeout(300)
+    const wrapped = await page.evaluate(() => {
+      const open = [...document.querySelectorAll("[role=dialog], [role=alertdialog]")].filter((d) =>
+        d.checkVisibility(),
+      )
+      const root = open.at(-1) ?? document.body
+      /** The text rectangles of each box that lays out lines: stacked names and addresses are boxes of their own. */
+      const boxes = new Map()
+      for (const target of root.querySelectorAll("dt, dd, th, td, h1, h2, h3, button")) {
+        const texts = document.createTreeWalker(target, NodeFilter.SHOW_TEXT)
+        for (let node; (node = texts.nextNode());) {
+          const parent = node.parentElement
+          if (!node.data.trim() || !parent.checkVisibility() || parent.closest("[data-sentence], .sr-only")) continue
+          let box = parent
+          while (/^(inline|contents)/.test(getComputedStyle(box).display)) box = box.parentElement
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          const rects = boxes.get(box) ?? []
+          rects.push(...[...range.getClientRects()].filter((r) => r.width > 1 && r.height > 1))
+          boxes.set(box, rects)
+        }
+      }
+      return [...boxes]
+        .filter(([, rects]) => {
+          let lines = 0
+          let bottom = -Infinity
+          for (const r of rects.sort((a, b) => a.top - b.top)) {
+            if (r.top > bottom - r.height / 2) lines++
+            bottom = Math.max(bottom, r.bottom)
+          }
+          return lines > 1
+        })
+        .map(([box]) => box.textContent.trim().slice(0, 80))
+    })
+    found.push(...new Set(wrapped.map((text) => `"${text}" wraps at ${width}`)))
   }
   await page.setViewportSize({ width: 1440, height: 1000 })
   return found
@@ -159,7 +208,7 @@ const look = async (where, path, workspace, act) => {
     texts.push(await page.locator("body").innerText())
     if (texts.at(-1).trim().length < 20) fail(where, "the page is empty")
     read(where, texts.join("\n"))
-    if (!act) for (const what of await wrappedLabels(page)) fail(where, what)
+    for (const what of await wrappedLines(page)) fail(where, what)
     await page.context().close()
   } catch (error) {
     fail(where, `did not open: ${error.message.split("\n")[0]}`)
@@ -195,6 +244,101 @@ const reports = async (stub, sent) => {
   const text = await page.locator("body").innerText()
   await page.context().close()
   return text
+}
+// Without a GitHub app an account is connected with an access token: the dialog, a refused token, the list after it, an
+// account whose token ended, and the page pb opens. A team connects its
+// repository with a read-only one.
+try {
+  const said = async (page, text) => (await page.locator("body").innerText()).includes(text)
+  const connect = async (page, token) => {
+    await page.getByLabel("Access token").fill(token)
+    await button(page.getByRole("dialog").last(), /^Connect$/).click()
+  }
+  const page = await open("/config", "personal", "selfhost-nogithub")
+  await button(page, "Connect account").click()
+  const make = page
+    .getByRole("button", { name: "Make a token on GitHub" })
+    .or(page.getByRole("link", { name: "Make a token on GitHub" }))
+  const target = await make.first().getAttribute("href")
+  if (!target?.startsWith("https://github.example.test/settings/personal-access-tokens/new?"))
+    fail("GitHub token", `the button opens ${target}`)
+  if ((await page.getByLabel("Access token").getAttribute("type")) !== "password")
+    fail("GitHub token", "it is readable")
+  await connect(page, "ghp_classic")
+  await page.getByRole("alert").filter({ hasText: "This is a classic token" }).waitFor()
+  await connect(page, "github_pat_fixture")
+  await page.getByRole("dialog").waitFor({ state: "detached" })
+  await page.locator('[data-github="connected"]').filter({ hasText: "lisa-kern" }).waitFor()
+  await button(page, "Connect a repository").click()
+  await page.getByRole("option", { name: "lisa-kern/dotfiles" }).waitFor()
+  await page.context().close()
+
+  const ended = await open("/config", "personal")
+  const row = ended.locator('[data-github="broken"]').filter({ hasText: "kern-studio" })
+  await row.getByText("Access ended").waitFor()
+  await row.getByRole("button", { name: "Reconnect" }).click()
+  await ended.getByLabel("Access token").waitFor()
+  await ended.context().close()
+
+  const team = await open("/config", "acme")
+  await team.getByText("Team repositories").first().waitFor()
+  if (await said(team, "GitHub accounts")) fail("GitHub token", "a team shows GitHub accounts")
+  await button(team, "Paste a new token").click()
+  await team.getByRole("heading", { name: "New token for acme/server-config" }).waitFor()
+  await connect(team, "github_pat_writes")
+  await team.getByRole("alert").filter({ hasText: "This token can change the repository" }).waitFor()
+  await connect(team, "github_pat_fixture")
+  await team.getByRole("dialog").waitFor({ state: "detached" })
+  await button(team, "Connect a repository").click()
+  await team.getByLabel("Access token").waitFor()
+  await team.context().close()
+
+  const keyed = await open("/config", "acme")
+  await keyed.getByRole("button", { name: "Actions for acme/dotfiles" }).click()
+  await keyed.getByRole("menuitem", { name: "Remove" }).click()
+  const tokens = keyed.getByRole("link", { name: "delete its key" })
+  if ((await tokens.getAttribute("href")) !== "https://github.example.test/settings/personal-access-tokens")
+    fail("GitHub token", "removing a repository does not lead to GitHub's tokens")
+  await keyed.context().close()
+  const leaving = await open("/team", "acme")
+  await leaving
+    .getByRole("button", { name: /^Actions for / })
+    .last()
+    .click()
+  await leaving.getByRole("menuitem", { name: "Remove from team" }).click()
+  await leaving.getByText("Their computer has the key to acme/dotfiles, acme/server-config.").waitFor()
+  await leaving.context().close()
+
+  // The server got its GitHub App: what was connected with a token says so, with one button for GitHub.
+  for (const [workspace, row] of [
+    ["personal", '[data-github="broken"]'],
+    ["acme", '[data-team-repository="connected"]'],
+  ]) {
+    const changed = await open("/config", workspace, "selfhost-newapp")
+    await changed.getByText("This server now signs in to GitHub.").first().waitFor()
+    await Promise.all([
+      changed.waitForRequest((request) => new URL(request.url()).host === "github.example.test"),
+      changed.locator(row).first().getByRole("button", { name: "Connect GitHub" }).click(),
+    ])
+    await changed.context().close()
+  }
+
+  // Back from GitHub it goes on with the team's repository by itself, or says why it could not.
+  const onward = await open("/github/callback?code=ok&state=s", "acme", "selfhost-newapp")
+  await onward.getByText("The team’s repository acme/dotfiles is connected again.").waitFor()
+  await onward.context().close()
+  const refused = await open("/github/callback?code=invisible&state=s", "acme", "selfhost-newapp")
+  await refused.getByRole("heading", { name: "Not connected yet" }).waitFor()
+  await refused.getByText("GitHub does not give the Paperboat app access to this repository.").waitFor()
+  await refused.context().close()
+
+  const pb = await open("/github/connect?link=link_1#fixture", "personal")
+  await button(pb, "Approve").click()
+  await connect(pb, "github_pat_fixture")
+  await pb.getByRole("heading", { name: "GitHub connected" }).waitFor()
+  await pb.context().close()
+} catch (error) {
+  fail("GitHub token", error.message.split("\n")[0])
 }
 // "From recipes" has one column more than "Machines": every machine's name still shows whole.
 try {

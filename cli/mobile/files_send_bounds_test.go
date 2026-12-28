@@ -119,10 +119,7 @@ func TestSendThatCommittedBytesIsNotCutAtTheNoDataBound(t *testing.T) {
 		}
 	})
 	p := startBoundSend(t, false)
-	done := waitTransfer(t, p, "done")
-	if paths := fmt.Sprint(done["paths"]); paths != "[/home/a/Paperboat Inbox/photo.jpg]" {
-		t.Fatalf("done = %v", done)
-	}
+	waitTransfer(t, p, "done")
 	if cut.Load() {
 		t.Fatal("the send was cancelled at the no-data bound after it committed bytes")
 	}

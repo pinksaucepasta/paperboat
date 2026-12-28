@@ -47,7 +47,8 @@ func readOperators(ctx context.Context, tx *db.Tx, target, after string, limit i
 		return p, ErrInvalid
 	}
 	p.Counted, p.Operators, p.NextAfter, err = newest(ctx, tx, rowSet{from: ` operator_accounts a WHERE true`}, "a.created_at", "a.id", `a.email,a.display_name,a.role,a.status,
- EXISTS(SELECT 1 FROM operator_totp t WHERE t.operator_id=a.id AND t.confirmed_at IS NOT NULL),
+ CASE WHEN a.user_id IS NULL THEN EXISTS(SELECT 1 FROM operator_totp t WHERE t.operator_id=a.id AND t.confirmed_at IS NOT NULL)
+ ELSE EXISTS(SELECT 1 FROM user_totp t WHERE t.user_id=a.user_id AND t.confirmed_at IS NOT NULL) END,
  EXISTS(SELECT 1 FROM operator_invitations i WHERE i.operator_id=a.id AND i.expires_at>now()),
  (SELECT count(*) FROM operator_sessions s WHERE s.operator_id=a.id AND s.revoked_at IS NULL AND s.expires_at>now()),
  (SELECT max(s.created_at) FROM operator_sessions s WHERE s.operator_id=a.id AND NOT s.mfa_pending),a.created_at FROM p JOIN operator_accounts a ON a.id=p.id`, after, limit,

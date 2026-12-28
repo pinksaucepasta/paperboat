@@ -9,22 +9,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// deviceNameRead is the name this phone has on the server (what every machine list shows), which the person
-// may have changed there; Settings shows it. The model name the app started with is only the first suggestion.
-func (c *Core) deviceNameRead(arguments) (any, error) {
-	client, id, err := c.ownApp()
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
-	defer cancel()
-	phone, err := client.GetUserMachine(ctx, id)
-	if err != nil {
-		return nil, apiFailure("Paperboat could not read this phone's name", err)
-	}
-	return map[string]any{"name": phone.Alias}, nil
-}
-
 // deviceRename names this phone on the server; the console shows the same name and can change it too.
 func (c *Core) deviceRename(a arguments) (any, error) {
 	if a.str("deviceName") == "" {

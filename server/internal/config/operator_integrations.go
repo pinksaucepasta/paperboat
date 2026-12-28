@@ -23,7 +23,7 @@ func (c Config) validateOperatorIntegrations() error {
 			seen[project] = struct{}{}
 		}
 		if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" && u.Path != "/" || !operatorIntegrationID.MatchString(r.Organization) || !projectsOK || len(c.Secrets.SentryAPIToken) < 1 || len(c.Secrets.SentryAPIToken) > 4096 {
-			return errors.New("the GlitchTip API needs an HTTPS origin, organization slug, 1–8 unique project slugs and API token")
+			return errors.New("the error tracker needs all four: PAPERBOAT_SENTRY_API_BASE_URL (its https address), PAPERBOAT_SENTRY_ORGANIZATION, PAPERBOAT_SENTRY_PROJECTS (1 to 8 names) and PAPERBOAT_SENTRY_API_TOKEN_FILE")
 		}
 	}
 	if err := c.validateAnalytics(); err != nil {

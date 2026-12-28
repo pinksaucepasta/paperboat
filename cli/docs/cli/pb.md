@@ -12,6 +12,10 @@ pb COMMAND --help explains a command; add --json for a structured version.
 Shortcuts and command defaults come from your settings (pb config); flags you type always win and
 --no-customization ignores them.
 
+Exit status is 0 on success, 1 when a command fails, 2 for wrong use and 130 when cancelled.
+pb exec and the ssh tools return the remote command's exit status instead; pb doctor and pb wait
+have their own statuses, named in their help.
+
 ```
 pb [machine] [new] [flags]
 ```

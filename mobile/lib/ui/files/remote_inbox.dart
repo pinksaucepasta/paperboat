@@ -132,14 +132,14 @@ class _ListingSectionState extends State<ListingSection> {
           ? [
               ('Open', open),
               ('Share', () => shareReceived(context, [f])),
-              ('Share link…', () => shareReceivedLink(context, [f])),
-              ('Send to…', () => sendReceived(context, [f])),
+              ('Share link', () => shareReceivedLink(context, [f])),
+              ('Send to', () => sendReceived(context, [f])),
               ('Delete', delete),
             ]
           : [
               ('Download', () => _download(context, machine, f)),
-              ('Share link…', () => showShareDialog(context, machine, [f])),
-              ('Send to…', () => _sendOn(context, machine, alias, [f])),
+              ('Share link', () => showShareDialog(context, machine, [f])),
+              ('Send to', () => _sendOn(context, machine, alias, [f])),
               ('Delete', delete),
             ],
     );
@@ -395,7 +395,7 @@ String _sendFailure(String code, String from, String to) => switch (code) {
   'not_signed_in' =>
     '$from isn’t signed in to pb as you. Run pb login there, then send again.',
   'holder_unavailable' =>
-    'The machine chosen to keep the files can’t any more. Send again.',
+    'The machine chosen to hold these files can’t anymore. Send again.',
   'receiver_key_missing' =>
     '$to has not registered the key that waiting files are encrypted for. It does that when Paperboat starts there. Send again then.',
   'lost' =>
@@ -404,11 +404,12 @@ String _sendFailure(String code, String from, String to) => switch (code) {
   'destination_storage_full' ||
   'destination_cannot_store' => '$to has no room for it.',
   'destination_file_system_limit' ||
-  'file_transfer_limit_exceeded' => 'It is too large to send to $to.',
+  'file_transfer_limit_exceeded' => 'This file is too large for $to.',
   'destination_busy' =>
     '$to is receiving too many files. Try again in a moment.',
   'inbox_file_not_found' => 'It is no longer in $from’s Inbox.',
-  _ => '$from couldn’t send it. Run pb send there to see why.',
+  _ =>
+    '$from couldn’t send the file. Check the file on $from or run pb send there to see why.',
 };
 
 /// Why the machine's Inbox could not be read, in the console's words, and what to do.
@@ -530,12 +531,12 @@ class FolderScreen extends StatelessWidget {
           onPressed: () => shareReceived(context, [folder]),
         ),
         IconButton(
-          tooltip: 'Share link…',
+          tooltip: 'Share link',
           icon: const Icon(Icons.link),
           onPressed: () => shareReceivedLink(context, [folder]),
         ),
         IconButton(
-          tooltip: 'Send to…',
+          tooltip: 'Send to',
           icon: const Icon(Icons.send_outlined),
           onPressed: () => sendReceived(context, [folder]),
         ),
@@ -546,7 +547,7 @@ class FolderScreen extends StatelessWidget {
           onPressed: () => _download(context, machine, folder),
         ),
         IconButton(
-          tooltip: 'Share link…',
+          tooltip: 'Share link',
           icon: const Icon(Icons.share_outlined),
           onPressed: () => showShareDialog(context, machine, [folder]),
         ),
@@ -584,12 +585,8 @@ Future<void> showShareDialog(
   List<RemoteFile> files,
 ) => showAppDialog<void>(
   context,
-  builder: (_) => _ShareDialog(
-    machineId: machineId,
-    name: namesOf(files),
-    listed: files.length > 1 || files.first.folder,
-    files: files,
-  ),
+  builder: (_) =>
+      _ShareDialog(machineId: machineId, name: namesOf(files), files: files),
 );
 
 /// [showShareDialog] for files and folders of this phone: they go to [machine]'s Inbox first.
@@ -602,7 +599,6 @@ Future<void> showShareNewDialog(
   builder: (_) => _ShareDialog(
     machineId: machine.id,
     name: files.length == 1 ? files.first.name : countPicked(files),
-    listed: files.length > 1 || files.first.folder,
     local: files,
   ),
 );
@@ -619,16 +615,12 @@ class _ShareDialog extends StatefulWidget {
   const _ShareDialog({
     required this.machineId,
     required this.name,
-    required this.listed,
     this.files,
     this.local = const [],
   });
 
   final String machineId;
   final String name;
-
-  /// It opens as a page that lists them.
-  final bool listed;
 
   /// Where they are in the machine's Inbox; null while they are [local].
   final List<RemoteFile>? files;
@@ -878,7 +870,7 @@ class _ShareDialogState extends State<_ShareDialog> {
           ],
           if (_rules.signIn)
             Text(
-              'Anyone with the link: in Pro, or on your own edge.',
+              'Anyone with the link requires Pro or your own edge.',
               style: text.bodySmall?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
@@ -899,8 +891,7 @@ class _ShareDialogState extends State<_ShareDialog> {
           ),
           const SizedBox(height: Space.x3),
           Text(
-            '${widget.listed ? 'It opens as a page that lists the files and downloads them all as a zip.' : 'Web pages, Markdown, PDFs and images open in the browser; other files download.'}'
-            ' $_alias serves it while the link lasts.',
+            'Works while $_alias is online.',
             style: text.bodySmall?.copyWith(
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),

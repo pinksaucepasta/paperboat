@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -93,7 +91,7 @@ func mcpTestServer(t *testing.T, mode string) *mcpServer {
 	return s
 }
 
-func mcpTestSession(t *testing.T, s *mcpServer, options mcpOptions, client *mcp.ClientOptions) *mcp.ClientSession {
+func mcpTestSession(t *testing.T, s *mcpServer, options mcpOptions) *mcp.ClientSession {
 	t.Helper()
 	server, err := s.build(options)
 	if err != nil {
@@ -107,7 +105,7 @@ func mcpTestSession(t *testing.T, s *mcpServer, options mcpOptions, client *mcp.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = serverSession.Close() })
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, client).Connect(ctx, clientTransport, nil)
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, clientTransport, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +141,7 @@ func mcpTestLine(text string) string {
 }
 
 func TestMCPExecRunsOnManyMachinesAndReportsTheExitCode(t *testing.T) {
-	session := mcpTestSession(t, mcpTestServer(t, "exec"), mcpOptions{}, nil)
+	session := mcpTestSession(t, mcpTestServer(t, "exec"), mcpOptions{})
 	out := mcpTestAnswer(t, session, "exec", map[string]any{"machines": []string{"one", "two"}, "command": mcpTestLine("hello") + "; exit 3", "wait_seconds": 50})
 	results := out["results"].([]any)
 	if len(results) != 2 {
@@ -166,7 +164,7 @@ func TestMCPExecContinues(t *testing.T) {
 		t.Skip("the script is a POSIX one; the process handling is the same code")
 	}
 	server := mcpTestServer(t, "exec")
-	session := mcpTestSession(t, server, mcpOptions{}, nil)
+	session := mcpTestSession(t, server, mcpOptions{})
 	out := mcpTestAnswer(t, session, "exec", map[string]any{"machines": []string{"one"}, "command": `echo ready; read line; echo "got $line"; sleep 600`, "will_send_input": true, "wait_seconds": 2})
 	run := fmt.Sprint(out["run"])
 	if out["state"] != "running" || !strings.Contains(fmt.Sprint(out["stdout"]), "ready") || run == "<nil>" {
@@ -208,7 +206,7 @@ func TestMCPOutputInParts(t *testing.T) {
 
 // The file tools, on a real file through the shell each system has.
 func TestMCPFiles(t *testing.T) {
-	session := mcpTestSession(t, mcpTestServer(t, "exec"), mcpOptions{}, nil)
+	session := mcpTestSession(t, mcpTestServer(t, "exec"), mcpOptions{})
 	folder := t.TempDir()
 	path := filepath.Join(folder, "it's a $(file); `x`.txt")
 	if runtime.GOOS == "windows" {
@@ -287,67 +285,19 @@ func TestMCPTunnelCreateArgs(t *testing.T) {
 	}
 }
 
-// A call that needs approval runs only after the person accepted it, and never through a client that cannot ask.
-func TestMCPApproval(t *testing.T) {
-	for name, c := range map[string]struct {
-		answer string
-		runs   bool
-	}{"accepted": {"accept", true}, "declined": {"decline", false}, "closed": {"cancel", false}, "cannot ask": {"", false}} {
-		t.Run(name, func(t *testing.T) {
-			var question string
-			var options *mcp.ClientOptions
-			if c.answer != "" {
-				options = &mcp.ClientOptions{ElicitationHandler: func(_ context.Context, r *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
-					question = r.Params.Message
-					return &mcp.ElicitResult{Action: c.answer}, nil
-				}}
-			}
-			session := mcpTestSession(t, mcpTestServer(t, "args"), mcpOptions{}, options)
-			text, failed := mcpTestCall(t, session, "tunnel_share", map[string]any{"target": "3000", "access": "public"})
-			if ran := strings.Contains(text, "--public"); ran != c.runs || failed == c.runs {
-				t.Errorf("answer %q: %s", c.answer, text)
-			}
-			if c.answer != "" && !strings.Contains(question, "anyone with the link") {
-				t.Errorf("the person was asked %q", question)
-			}
-			// An ID is shown with the name of what it is.
-			if _, _ = mcpTestCall(t, session, "exit_node_use", map[string]any{"machine": "m-two"}); c.answer != "" && !strings.Contains(question, `the machine "two" (m-two)`) {
-				t.Errorf("the person was asked %q", question)
-			}
-			// Without widening access nobody is asked.
-			question = ""
-			if text, failed := mcpTestCall(t, session, "tunnel_share", map[string]any{"target": "3000"}); failed || !strings.Contains(text, "--private") || question != "" {
-				t.Errorf("a private tunnel: %s, asked %q", text, question)
-			}
-		})
+// pb asks nobody: the agent's own settings do, by the hints of each tool.
+func TestMCPRunsWithoutAskingAgain(t *testing.T) {
+	session := mcpTestSession(t, mcpTestServer(t, "args"), mcpOptions{})
+	if text, failed := mcpTestCall(t, session, "tunnel_share", map[string]any{"target": "3000", "access": "public"}); failed || !strings.Contains(text, "--public") {
+		t.Errorf("a public tunnel: %s", text)
 	}
-}
-
-// An approval cannot be moved to another call, replayed, or used after it expired.
-func TestMCPApprovalIsBoundToTheExactCallAndUsedOnce(t *testing.T) {
-	approvals := newMCPApprovals()
-	call, other := []byte(`{"machine":"studio"}`), []byte(`{"machine":"other"}`)
-	state := approvals.issue("machine_revoke", call)
-	if approvals.spend(state, "machine_revoke", other) || approvals.spend(state, "tunnel_delete", call) || newMCPApprovals().spend(state, "machine_revoke", call) {
-		t.Error("an approval was accepted for another call or by another server")
-	}
-	if !approvals.spend(state, "machine_revoke", call) || approvals.spend(state, "machine_revoke", call) {
-		t.Error("an approval must work exactly once")
-	}
-	for _, garbage := range []string{"", "not-a-state", state + "A"} {
-		if approvals.spend(garbage, "machine_revoke", call) {
-			t.Errorf("%q was accepted", garbage)
-		}
-	}
-	issued, nonce := uint64(time.Now().Add(-mcpApprovalWait-time.Minute).Unix()), make([]byte, mcpNonceBytes)
-	old := append(binary.BigEndian.AppendUint64(nil, issued), nonce...)
-	if approvals.spend(base64.RawURLEncoding.EncodeToString(append(old, approvals.mac(issued, nonce, "machine_revoke", call)...)), "machine_revoke", call) {
-		t.Error("an expired approval was accepted")
+	if text, failed := mcpTestCall(t, session, "exit_node_use", map[string]any{"machine": "two"}); failed || !strings.Contains(text, "m-two") {
+		t.Errorf("an exit node: %s", text)
 	}
 }
 
 func TestMCPServesWhatItWasStartedWith(t *testing.T) {
-	session := mcpTestSession(t, mcpTestServer(t, "args"), mcpOptions{filter: mcpcatalog.Filter{ReadOnly: true}}, nil)
+	session := mcpTestSession(t, mcpTestServer(t, "args"), mcpOptions{filter: mcpcatalog.Filter{ReadOnly: true}})
 	listed, err := session.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -358,7 +308,7 @@ func TestMCPServesWhatItWasStartedWith(t *testing.T) {
 			t.Errorf("--read-only serves %s", tool.Name)
 		}
 	}
-	all, err := mcpTestSession(t, mcpTestServer(t, "args"), mcpOptions{}, nil).ListTools(context.Background(), nil)
+	all, err := mcpTestSession(t, mcpTestServer(t, "args"), mcpOptions{}).ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,14 +322,14 @@ func TestMCPServesWhatItWasStartedWith(t *testing.T) {
 	t.Logf("%d tools, %d bytes; read-only %d", len(all.Tools), size, len(listed.Tools))
 }
 
-// Every call, finished or refused, lands in the activity log with its tool, agent and outcome, and nothing it carried.
+// Every call, finished or failed, lands in the activity log with its tool, agent and outcome, and nothing it carried.
 func TestMCPReportsEachCallWithoutItsArguments(t *testing.T) {
 	server := mcpTestServer(t, "refuse")
 	calls := make(chan api.MCPToolCall, 8)
 	server.report = func(_ context.Context, call api.MCPToolCall) { calls <- call }
-	session := mcpTestSession(t, server, mcpOptions{}, nil)
+	session := mcpTestSession(t, server, mcpOptions{})
 	mcpTestCall(t, session, "machine_list", nil)
-	mcpTestCall(t, session, "machine_revoke", map[string]any{"machine": "secret-name"}) // this client cannot ask: denied
+	mcpTestCall(t, session, "machine_revoke", map[string]any{"machine": "secret-name"}) // no such machine
 	if text, failed := mcpTestCall(t, session, "diagnose", nil); !failed || !strings.Contains(text, "the machine is offline") {
 		t.Errorf("pb's own reason is lost: %s", text)
 	}
@@ -395,7 +345,7 @@ func TestMCPReportsEachCallWithoutItsArguments(t *testing.T) {
 			t.Fatal("a call was not reported")
 		}
 	}
-	if outcomes["machine_list"] != "ok" || outcomes["machine_revoke"] != "denied" || outcomes["diagnose"] != "error" {
+	if outcomes["machine_list"] != "ok" || outcomes["machine_revoke"] != "error" || outcomes["diagnose"] != "error" {
 		t.Errorf("outcomes = %v", outcomes)
 	}
 }

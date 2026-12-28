@@ -8,6 +8,7 @@ import { WorkspacePicker } from "@/components/workspace-picker"
 import { Section, SettingRow } from "@/components/section"
 import { ResourceAccess } from "@/components/tunnels/resource-access"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -48,13 +49,9 @@ export function ShareWithTeam({
         <div key={entry.id}>
           {!ownerTeam && (
             <SettingRow label={entry.name} description="Members you give access to can use it.">
-              <Button
-                variant="outline"
-                disabled={change.isPending}
-                onClick={() => change.mutate({ team: entry, active: false })}
-              >
+              <DangerButton disabled={change.isPending} onClick={() => change.mutate({ team: entry, active: false })}>
                 Stop sharing
-              </Button>
+              </DangerButton>
             </SettingRow>
           )}
           <ResourceAccess id={id} team={entry.id} />

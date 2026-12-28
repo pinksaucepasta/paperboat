@@ -31,7 +31,7 @@ func writeMachineTable(out io.Writer, machines []api.UserMachine, wide, lastKnow
 		} else if machine.Online {
 			seen = "now"
 		}
-		rows = append(rows, []string{machine.Alias, state, seen, firstNonEmpty(platformLabel(machine.Platform), "-"),
+		rows = append(rows, []string{machine.Alias, state, seen, firstNonEmpty(machineSystemLabel(machine), "-"),
 			firstNonEmpty(owner, "-"), firstNonEmpty(strings.Join(machine.Tags, ","), "-"), machineAccessLabel(machine, wide), machine.ID})
 	}
 	hidden := map[string]bool{"OWNER": oneOwner, "TAGS": noTags, "YOU MAY": fullAccess}

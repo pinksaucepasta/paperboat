@@ -1,82 +1,115 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/ui/exit_node.dart';
 import 'package:paperboat/ui/format.dart';
-import 'package:paperboat/ui/services_list.dart';
 import 'package:paperboat/widgets/copy.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
 
 const _mac = '3c:5a:b4:12:9f:01';
+const _vpnOn = VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1'));
 
-Machine publisher({
-  bool canManage = true,
-  bool online = true,
-  String? printerHost = 'printer.nas.example.test',
-}) => Machine.fromJson({
-  'id': 'm1',
-  'alias': 'nas',
-  'online': online,
-  'state': 'online',
-  'canManage': canManage,
-  'address': '100.127.0.5',
-  'localAddress': '127.100.0.5',
-  'udpPorts': [53, 19132],
-  'lanServices': [
-    {
-      'id': 's1',
-      'name': 'printer',
-      'kind': 'host',
-      'target': '192.168.1.20',
-      'ports': '80',
-      'address': '100.127.128.5',
-      'localAddress': '127.100.128.5',
-      'host': ?printerHost,
-    },
-    {
-      'id': 's2',
-      'name': 'office',
-      'kind': 'subnet',
-      'target': '192.168.1.0/24',
-      'ports': '',
-      'hosts': [
-        {
-          'name': '',
-          'target': '192.168.1.50',
-          'ports': '22',
-          'address': '100.127.128.6',
-        },
-      ],
-    },
+const _printer = PublishedService(
+  id: 's1',
+  name: 'printer',
+  target: '192.168.1.20',
+  ports: '80',
+  address: '100.127.128.5',
+  localAddress: '127.100.128.5',
+  host: 'printer.nas.example.test',
+  mac: _mac,
+);
+
+const _jellyfin = PublishedService(
+  id: 'a1',
+  name: 'jellyfin',
+  kind: 'port',
+  ports: '8096',
+  host: 'jellyfin.nas.example.test',
+  address: '100.127.0.5:8096',
+  localAddress: '127.100.0.5:8096',
+);
+
+const _office = PublishedService(
+  id: 'n1',
+  name: 'office',
+  kind: 'subnet',
+  target: '192.168.1.0/24',
+  host: 'office.nas.example.test',
+  hostCount: 1,
+  devices: [
+    PublishedService(
+      target: '192.168.1.50',
+      ports: '22',
+      address: '100.127.128.6',
+    ),
   ],
-});
+);
+
+/// [_printer] as another read says it.
+PublishedService _device({
+  String mac = _mac,
+  String state = '',
+  String error = '',
+  String host = 'printer.nas.example.test',
+}) => PublishedService(
+  id: 's1',
+  name: 'printer',
+  target: '192.168.1.20',
+  ports: '80',
+  address: '100.127.128.5',
+  host: host,
+  mac: mac,
+  wakeState: state,
+  wakeError: error,
+);
 
 void main() {
-  Future<FakeCore> openList(
-    WidgetTester tester, {
-    WakeStatus status = const WakeStatus(mac: _mac),
-    bool online = true,
-    String? printerHost = 'printer.nas.example.test',
-  }) async {
-    final core = FakeCore()..wake = {'s1': status};
-    await pumpApp(tester, core);
-    final machine = publisher(
-      canManage: false,
-      online: online,
-      printerHost: printerHost,
+  test('an app on another device is an app that opens by its name', () {
+    const app = PublishedService(
+      id: 'c1',
+      name: 'coolify',
+      kind: 'host_port',
+      target: '192.168.1.20',
+      ports: '8000',
+      host: 'coolify.example.test',
     );
-    tester
-        .state<NavigatorState>(find.byType(Navigator).first)
-        .push(
-          MaterialPageRoute<void>(
-            builder: (_) => Scaffold(body: ServicesList(machine: machine)),
-          ),
-        );
+    expect(app.type, 'App');
+    expect(app.opensInBrowser, isTrue);
+    expect(serviceSummary(app), startsWith('coolify.example.test\nApp'));
+  });
+
+  Future<FakeCore> openServices(
+    WidgetTester tester,
+    List<PublishedService> services, {
+    bool online = true,
+  }) async {
+    final core = FakeCore()
+      ..services = services
+      ..onMachines = () async => MachineList([
+        Machine.fromJson({
+          'id': 'm1',
+          'alias': 'nas',
+          'online': online,
+          'state': online ? 'online' : 'offline',
+        }),
+      ]);
+    await pumpApp(tester, core);
+    await tester.tap(machineNamed('nas'));
+    await settle(tester);
+    await tester.tap(find.textContaining('Services'));
     await settle(tester);
     return core;
   }
+
+  Future<FakeCore> openList(
+    WidgetTester tester, {
+    PublishedService? printer,
+    bool online = true,
+  }) => openServices(tester, [printer ?? _printer, _office], online: online);
 
   Future<void> open(WidgetTester tester, String row) async {
     await reach(tester, find.text(row));
@@ -90,21 +123,33 @@ void main() {
     await settle(tester);
   }
 
-  testWidgets('the list is rows only: name, address and ports, a chevron', (
+  testWidgets('the list is the console\'s: names, addresses, types, ports', (
     tester,
   ) async {
-    await openList(tester);
-    expect(find.text('192.168.1.20 · port 80'), findsOneWidget);
-    expect(find.text('Port 19132'), findsOneWidget);
-    expect(find.text('100.127.0.5 · port 19132'), findsOneWidget);
-    expect(find.byIcon(Icons.chevron_right), findsWidgets);
+    await openServices(tester, const [
+      _jellyfin,
+      _printer,
+      _office,
+      PublishedService(
+        id: 'exit:m1',
+        name: 'nas',
+        kind: 'exit',
+        command: 'pb exit use nas',
+      ),
+    ]);
+    for (final line in [
+      'jellyfin.nas.example.test\nApp · port 8096',
+      'printer.nas.example.test\nDevice · port 80',
+      '192.168.1.0/24 · 1 device\nNetwork',
+      'pb exit use nas\nExit node',
+    ]) {
+      expect(find.text(line), findsOneWidget, reason: line);
+    }
+    // The tab counts the rows, and nothing else is listed: no raw ports the machine merely listens on.
+    expect(find.text('Services · 4'), findsOneWidget);
+    expect(find.textContaining('UDP'), findsNothing);
     expect(find.byType(CopyRow), findsNothing);
     expect(find.byType(OutlinedButton), findsNothing);
-    expect(find.text('Wake'), findsNothing);
-    expect(find.textContaining('Wake-on-LAN'), findsNothing);
-    // Nothing is known of the device's state until a wake.
-    expect(dotSaying('On'), findsNothing);
-    expect(dotSaying('Offline'), findsNothing);
   });
 
   testWidgets('a tap opens the details, with each address to copy', (
@@ -116,15 +161,17 @@ void main() {
     await inSheet(tester, copyRow('100.127.128.5'));
     await tester.tap(find.text('100.127.128.5'));
     await settle(tester);
-    expect(find.text('Phone IP copied'), findsOneWidget);
+    expect(find.text('App IP copied'), findsOneWidget);
     await inSheet(tester, find.text(_mac));
     expect(find.text('Network card'), findsOneWidget);
+    core.emit(_vpnOn);
+    await settle(tester);
     await inSheet(tester, find.text('Open in browser'));
     await tester.tap(find.text('Open in browser'));
     await settle(tester);
     expect(
       core.calls,
-      contains('browser.open https://printer.nas.example.test'),
+      contains('browser.open http://printer.nas.example.test'),
     );
   });
 
@@ -147,7 +194,7 @@ void main() {
   });
 
   testWidgets('Wake alone is filled and takes the width', (tester) async {
-    await openList(tester, printerHost: null);
+    await openList(tester, printer: _device(host: ''));
     await open(tester, 'printer');
     await inSheet(tester, find.text('Wake'));
     expect(find.text('Open in browser'), findsNothing);
@@ -161,9 +208,14 @@ void main() {
     );
   });
 
-  testWidgets('a UDP port and a subnet host have no actions', (tester) async {
+  testWidgets('a network\'s devices are in its details, without actions', (
+    tester,
+  ) async {
     await openList(tester);
-    await open(tester, '192.168.1.50');
+    await open(tester, 'office');
+    await inSheet(tester, find.text('192.168.1.50'));
+    await tester.tap(find.text('192.168.1.50'));
+    await settle(tester);
     expect(copyRow('100.127.128.6'), findsOneWidget);
     expect(find.text('Open in browser'), findsNothing);
     expect(find.text('Wake'), findsNothing);
@@ -186,7 +238,7 @@ void main() {
     await open(tester, 'printer');
     await inSheet(tester, find.text('Wake'));
     expect(find.text(caveat), findsOneWidget);
-    core.wake = {'s1': const WakeStatus(mac: _mac, state: 'waiting')};
+    core.services = [_device(state: 'waiting'), _office];
     await tester.tap(find.text('Wake'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -196,7 +248,7 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(enabled(tester, 'Waking'), isFalse);
 
-    core.wake = {'s1': const WakeStatus(mac: _mac, state: 'on')};
+    core.services = [_device(state: 'on'), _office];
     await tester.pump(const Duration(seconds: 2));
     await settle(tester);
     expect(find.text('printer is on.'), findsOneWidget);
@@ -209,10 +261,7 @@ void main() {
   testWidgets('after a failed wake the reasons are under the row', (
     tester,
   ) async {
-    await openList(
-      tester,
-      status: const WakeStatus(mac: _mac, state: 'no_answer'),
-    );
+    await openList(tester, printer: _device(state: 'no_answer'));
     expect(dotSaying('Offline'), findsOneWidget);
     expect(find.text('Offline'), findsNothing);
     expect(find.textContaining('did not wake up'), findsNothing);
@@ -235,11 +284,7 @@ void main() {
   testWidgets('a packet that was not sent says why', (tester) async {
     await openList(
       tester,
-      status: const WakeStatus(
-        mac: _mac,
-        state: 'not_sent',
-        error: 'No such network.',
-      ),
+      printer: _device(state: 'not_sent', error: 'No such network.'),
     );
     await open(tester, 'printer');
     await inSheet(tester, find.text('No such network.'));
@@ -255,12 +300,14 @@ void main() {
     await inSheet(tester, find.text('Wake'));
     expect(find.text('nas is offline.'), findsOneWidget);
     expect(enabled(tester), isFalse);
+    expect(enabled(tester, 'Open in browser'), isFalse);
+    expect(find.text('Set up HTTPS'), findsNothing);
   });
 
   testWidgets('a device whose network card is unknown says what to do', (
     tester,
   ) async {
-    await openList(tester, status: const WakeStatus());
+    await openList(tester, printer: _device(mac: ''));
     await open(tester, 'printer');
     await inSheet(tester, find.text('Wake'));
     expect(find.text('Turn it on once so it can be woken.'), findsOneWidget);
@@ -268,31 +315,9 @@ void main() {
     expect(find.text('Network card'), findsNothing);
   });
 
-  Future<FakeCore> openServices(
-    WidgetTester tester,
-    Map<String, Object?> machine,
-  ) async {
-    final core = FakeCore()
-      ..onMachines = () async => MachineList([
-        Machine.fromJson({
-          'id': 'm1',
-          'alias': 'nas',
-          'online': true,
-          'canManage': true,
-          ...machine,
-        }),
-      ]);
-    await pumpApp(tester, core);
-    await tester.tap(machineNamed('nas'));
-    await settle(tester);
-    await tester.tap(find.textContaining('Services'));
-    await settle(tester);
-    return core;
-  }
-
   testWidgets('a machine that publishes nothing points to its page in the '
       'console', (tester) async {
-    final core = await openServices(tester, {});
+    final core = await openServices(tester, const []);
     expect(find.text('Services are set up in the console.'), findsOneWidget);
     await tester.tap(find.text('Open console'));
     await settle(tester);
@@ -302,18 +327,32 @@ void main() {
     );
   });
 
-  testWidgets('a published port with a name is listed with its address', (
-    tester,
-  ) async {
-    final core = await openServices(tester, {
-      'apps': [
-        {'name': 'jellyfin', 'port': 8096, 'host': 'jellyfin.nas.example.test'},
-      ],
-    });
-    expect(find.text('jellyfin.nas.example.test · port 8096'), findsOneWidget);
+  testWidgets('an app opens in the browser at its name', (tester) async {
+    final core = await openServices(tester, const [_jellyfin]);
     await tester.tap(find.text('jellyfin'));
     await settle(tester);
     expect(copyRow('jellyfin.nas.example.test'), findsOneWidget);
+    // With the VPN off it says so and offers to turn it on, as the machine's Open in browser does.
+    await reach(
+      tester,
+      find.text('Turn on VPN'),
+      within: find.byType(BottomSheet),
+    );
+    expect(find.text('The VPN is off'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.ancestor(
+              of: find.text('Open in browser'),
+              matching: find.bySubtype<FilledButton>(),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
+    core.emit(_vpnOn);
+    await settle(tester);
+    expect(find.text('The VPN is off'), findsNothing);
     await reach(
       tester,
       find.text('Open in browser'),

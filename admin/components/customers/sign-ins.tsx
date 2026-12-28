@@ -1,6 +1,7 @@
 "use client"
 
 import { ProhibitIcon, SignOutIcon } from "@phosphor-icons/react"
+import { AppKindIcon } from "@/components/app-kind-icon"
 import { BlockIPDialog } from "@/components/abuse/block-dialogs"
 import { ActionDialog } from "@/components/action-dialog"
 import { CursorTable } from "@/components/cursor-table"
@@ -15,7 +16,7 @@ import { useCursorList } from "@/lib/paging"
 type Session = Schemas["OperatorCustomerSession"]
 const kinds: Record<Session["kind"], string> = {
   browser: "Browser",
-  app: "Phone app",
+  app: "App",
   cli: "pb on a computer",
   machine: "A machine’s own sign-in",
 }
@@ -23,9 +24,13 @@ const kinds: Record<Session["kind"], string> = {
 /** Where a user is signed in, and from which addresses lately. */
 export function SignIns({ id, name, version }: { id: string; name: string; version: number }) {
   const path = `/v1/admin/accounts/${encodeURIComponent(id)}`
-  const list = useCursorList<Data<"/v1/admin/accounts/{account_id}/sessions">>(`${path}/sessions`)
+  const list = useCursorList<Data<"/v1/admin/accounts/{account_id}/sessions">>(
+    `${path}/sessions`,
+    {},
+    { refetchMs: 60_000 },
+  )
   const ips =
-    useApiQuery<Data<"/v1/admin/accounts/{account_id}/ips">>(["account-ips", id], `${path}/ips`).data?.ips ?? []
+    useApiQuery<Data<"/v1/admin/accounts/{account_id}/ips">>(["account-ips", id], `${path}/ips`, 60_000).data?.ips ?? []
   return (
     <>
       <Panel title="Signed in now">
@@ -39,13 +44,18 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
             { header: "Where", cell: (s) => <Name title={s.name || kinds[s.kind]} /> },
             {
               header: "Kind",
-              className: "hidden w-56 md:table-cell",
-              cell: (s) => [kinds[s.kind], s.os && formatPlatform(s.os)].filter(Boolean).join(", "),
+              className: "hidden w-56 md:table-cell xl:w-[30%]",
+              cell: (s) => (
+                <span className="inline-flex items-center gap-1.5">
+                  {s.kind === "app" && <AppKindIcon />}
+                  {[kinds[s.kind], s.os && formatPlatform(s.os)].filter(Boolean).join(", ")}
+                </span>
+              ),
             },
-            { header: "Last used", className: "w-36", cell: (s) => <Time iso={s.used_at} relative /> },
+            { header: "Last used", className: "w-36 xl:w-[18%]", cell: (s) => <Time iso={s.used_at} relative /> },
             {
               header: "Signed in",
-              className: "hidden w-36 sm:table-cell",
+              className: "hidden w-36 sm:table-cell xl:w-[18%]",
               cell: (s) => <Time iso={s.created_at} relative />,
             },
           ]}
@@ -67,6 +77,7 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
                         destructive
                         reason
                         submitLabel="End sign-in"
+                        pendingLabel="Ending sign-in…"
                         run={(h) =>
                           operatorAction("POST", `${path}/sessions/revoke`, h, { revision: version, session_id: s.id })
                         }
@@ -90,10 +101,10 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
               },
               {
                 header: "Sign-ins",
-                className: "hidden w-28 sm:table-cell",
+                className: "hidden w-28 sm:table-cell xl:w-[12%]",
                 cell: (v) => (v.blocked ? <span className="text-destructive">Blocked</span> : v.count),
               },
-              { header: "Last seen", className: "w-36", cell: (v) => <Time iso={v.last_seen} relative /> },
+              { header: "Last seen", className: "w-36 xl:w-[15%]", cell: (v) => <Time iso={v.last_seen} relative /> },
             ]}
             actions={(v) => [
               copyAction("address", v.ip),

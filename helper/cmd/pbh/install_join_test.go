@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/pem"
-	"flag"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -50,7 +49,7 @@ func newJoinServer(t *testing.T) *joinServer {
 	return s
 }
 
-func joinFlags(t *testing.T, s *joinServer, args ...string) *flag.FlagSet {
+func joinFlags(t *testing.T, s *joinServer, args ...string) valuesFlags {
 	t.Helper()
 	dir := t.TempDir()
 	ca, token := filepath.Join(dir, "ca.pem"), filepath.Join(dir, "join")
@@ -60,18 +59,22 @@ func joinFlags(t *testing.T, s *joinServer, args ...string) *flag.FlagSet {
 	if err := os.WriteFile(token, []byte("pbj_token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fs := flag.NewFlagSet("install", flag.ContinueOnError)
-	for _, name := range []string{"endpoint-host", "claim-listen", "control-ca"} {
-		fs.String(name, "", "")
+	values := valuesFlags{"api": s.URL, "join-file": token, "control-ca": ca}
+	for i := 0; i < len(args); i++ {
+		name, value, _ := strings.Cut(strings.TrimPrefix(args[i], "--"), "=")
+		if value == "" && !strings.Contains(args[i], "=") {
+			if i+1 >= len(args) {
+				t.Fatalf("joinFlags: %s without a value", args[i])
+			}
+			i++
+			value = args[i]
+		}
+		values[name] = value
 	}
-	addJoinFlags(fs)
-	if err := fs.Parse(append([]string{"--api", s.URL, "--join-file", token, "--control-ca", ca}, args...)); err != nil {
-		t.Fatal(err)
-	}
-	return fs
+	return values
 }
 
-func joinerFor(t *testing.T, fs *flag.FlagSet) *containers.Joiner {
+func joinerFor(t *testing.T, fs flagSource) *containers.Joiner {
 	t.Helper()
 	joiner, err := joinerFromFlags(fs)
 	if err != nil || joiner == nil {
@@ -80,7 +83,7 @@ func joinerFor(t *testing.T, fs *flag.FlagSet) *containers.Joiner {
 	return joiner
 }
 
-func initialize(t *testing.T, fs *flag.FlagSet, dir, region, name string) {
+func initialize(t *testing.T, fs flagSource, dir, region, name string) {
 	t.Helper()
 	config, err := stageInstallFiles(dir, fs, selfhost.Config{Name: name, EndpointHost: "203.0.113.10", Listen: "127.0.0.1:38443", Components: []selfhost.Component{
 		{Capability: "relay", TCPPort: 7274, QUICPort: 7275, Region: region, FailureDomain: "d"},
@@ -99,7 +102,7 @@ func initialize(t *testing.T, fs *flag.FlagSet, dir, region, name string) {
 func TestInstallLineDecidesWhereTheServerGoes(t *testing.T) {
 	s := newJoinServer(t)
 	dir := filepath.Join(t.TempDir(), "state")
-	prepare := func(args ...string) (containers.JoinTarget, *flag.FlagSet, error) {
+	prepare := func(args ...string) (containers.JoinTarget, valuesFlags, error) {
 		fs := joinFlags(t, s, args...)
 		target, err := prepareJoin(t.Context(), joinerFor(t, fs), fs, dir)
 		return target, fs, err
@@ -143,9 +146,7 @@ func TestInstallLineDecidesWhereTheServerGoes(t *testing.T) {
 	}
 
 	fs = joinFlags(t, s)
-	if err := fs.Set("api", ""); err != nil {
-		t.Fatal(err)
-	}
+	delete(fs, "api")
 	if _, err := joinerFromFlags(fs); err == nil {
 		t.Fatal("a token without --api was taken")
 	}

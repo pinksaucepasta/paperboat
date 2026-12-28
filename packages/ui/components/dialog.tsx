@@ -4,8 +4,9 @@ import { cn } from "cn"
 import { XIcon } from "@phosphor-icons/react"
 
 import { Button } from "@/components/button"
-import { DialogClose, DialogContent as UiDialogContent } from "@/components/ui/dialog"
+import { DialogClose, DialogContent as UiDialogContent, DialogTitle as UiDialogTitle } from "@/components/ui/dialog"
 import { useReturnFocus } from "@/hooks/use-return-focus"
+import { wholeText } from "@/lib/utils"
 
 export * from "@/components/ui/dialog"
 
@@ -36,5 +37,16 @@ export function DialogContent({
         </DialogClose>
       )}
     </UiDialogContent>
+  )
+}
+
+/** A dialog's heading is one line: cut with an ellipsis before the close button, whole on hover. */
+export function DialogTitle({ className, ...props }: React.ComponentProps<typeof UiDialogTitle>) {
+  return (
+    <UiDialogTitle
+      className={cn("truncate pr-8", className as string | undefined)}
+      title={wholeText(props.children as React.ReactNode)}
+      {...props}
+    />
   )
 }

@@ -54,6 +54,6 @@ export const hasPort = (ports: string | undefined, port: number) =>
     return port >= from && port <= to
   })
 
-/** A host's ports as a row shows them. */
-export const portsText = (ports: string | undefined, checking: boolean) =>
-  [...portEntries(ports), ...(checking ? ["checking…"] : [])].join(", ") || "No ports yet"
+/** A host's ports as a row shows them; more: the device has more open than are listed. */
+export const portsText = (ports: string | undefined, checking: boolean, more?: boolean) =>
+  ([...portEntries(ports), ...(checking ? ["checking…"] : [])].join(", ") || "No ports yet") + (more ? " and more" : "")

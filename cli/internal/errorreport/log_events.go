@@ -60,7 +60,7 @@ func (s logSink) CaptureLog(entry reporting.LogEvent) {
 	if supportref.Valid(reference) {
 		tags["support_reference"] = reference
 	}
-	if file, function := entry.SourceFile, reporting.SafeSourceFunction(entry.SourceFunction); validSourceFile(file) && function != "" && entry.SourceLine > 0 {
+	if file, function := entry.SourceFile, reporting.SafeSourceFunction(entry.SourceFunction); reporting.ValidSourceFile(file) && function != "" && entry.SourceLine > 0 {
 		tags["source_file"], tags["source_function"], tags["source_line"] = file, function, line
 	}
 	if message := redact.ExportErrorText(entry.ErrorMessage); message != "" {

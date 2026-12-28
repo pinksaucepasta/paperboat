@@ -27,16 +27,12 @@ const server = (over: Partial<SelfhostServer>): SelfhostServer =>
 
 test("a server's two nodes are one row under its name, and nodes of no server share a row by address", () => {
   const rows = serversOf(
-    [
-      node({ id: "relay", site: "Helsinki" }),
-      node({ id: "edge", site: "Helsinki" }),
-      node({ id: "x", endpoint_host: "eu-oslo-1.example.test" }),
-    ],
+    [node({ id: "relay" }), node({ id: "edge" }), node({ id: "x", endpoint_host: "eu-oslo-1.example.test" })],
     [server({})],
   )
-  expect(rows.map((r) => [r.name, r.city, r.nodes.length, Boolean(r.server)])).toEqual([
-    ["eu-oslo-1.example.test", undefined, 1, false],
-    ["Helsinki 1", "Helsinki", 2, true],
+  expect(rows.map((r) => [r.name, r.nodes.length, Boolean(r.server)])).toEqual([
+    ["eu-oslo-1.example.test", 1, false],
+    ["Helsinki 1", 2, true],
   ])
 })
 

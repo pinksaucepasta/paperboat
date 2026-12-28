@@ -29,7 +29,7 @@ const ask = (path: string, init: RequestInit, unreached: string) =>
   )
 
 const refused = (response: Response, body: Answer<unknown> | null) =>
-  refusal(response, body?.error, { code: "error", message: `The server answered ${response.status}.` })
+  refusal(response, body?.error, { code: "error", message: "The server’s answer couldn’t be read. Try again." })
 
 /** GET a control-plane path through the panel's relay; failures are ApiErrors with a reference. */
 export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -44,7 +44,7 @@ export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
     throw new ApiError(
       response.status,
       "invalid_response",
-      "The server's answer couldn’t be read.",
+      "The server’s answer couldn’t be read. Try again.",
       undefined,
       undefined,
       traceFrom(response),

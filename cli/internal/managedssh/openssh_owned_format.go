@@ -31,7 +31,10 @@ import (
 //	                                      published LAN hosts: transport only, the user's own known_hosts
 //	    ProxyCommand ...
 //	    KnownHostsCommand ...             the key the user accepted under another ending (LANKnownHosts)
-//	Host *.<ending> ... <alias>.<other domain> ... !*.*.<ending> ...
+//	Host <service>.<ending> ...           LAN hosts named without a machine: the same rules, by name
+//	    ProxyCommand ... --service
+//	    KnownHostsCommand ... --service
+//	Host *.<ending> ... <alias>.<other domain> ... !*.*.<ending> ... !<service>.<ending> ...
 //	                                      machines: transport and host-key trust for every user
 //	    ProxyCommand ...
 //	    KnownHostsCommand ...
@@ -44,7 +47,9 @@ import (
 // Any other OS user reaches the machine over the same ProxyCommand and authenticates with their own
 // key, agent or password: nothing here forces or offers the managed key to them.
 type ownedOpenSSH struct {
-	Targets           []OpenSSHAliasTarget
+	Targets []OpenSSHAliasTarget
+	// ShortHosts are the LAN hosts reached as <name>.<ending>, none of them a machine's name.
+	ShortHosts        []string
 	ProxyCommand      string
 	KnownHostsCommand string
 	// LANKnownHostsCommand answers for published LAN hosts only.
@@ -168,6 +173,21 @@ func domainHosts(prefix string, endings sshnames.Endings) string {
 	return hosts.String()
 }
 
+// shortHostPatterns are the Host patterns of the short names, and the same negated. machines has the canonical names of the
+// machines: one of those as a LAN host would take a machine's pinned host keys away.
+func shortHostPatterns(endings sshnames.Endings, names []string, machines map[string]struct{}) (hosts, negated string, err error) {
+	for _, name := range names {
+		canonical, nameErr := AliasHost(name, endings.Canonical())
+		if _, machine := machines[canonical]; nameErr != nil || machine || allDigits(name) {
+			return "", "", ErrOpenSSHConfigConflict
+		}
+		for _, host := range endings.Hosts(name) {
+			hosts, negated = hosts+" "+host, negated+" !"+host
+		}
+	}
+	return hosts, negated, nil
+}
+
 // formatOwnedOpenSSH renders the fragment. Callers validate the inputs first.
 func formatOwnedOpenSSH(endings sshnames.Endings, owned ownedOpenSSH) ([]byte, error) {
 	var out strings.Builder
@@ -194,8 +214,16 @@ func formatOwnedOpenSSH(endings sshnames.Endings, owned ownedOpenSSH) ([]byte, e
 	}
 	out.WriteString("Host " + prefixed("*.*.", endings) + domainHosts("*.", endings) + "\n    ProxyCommand " + owned.ProxyCommand + "\n")
 	out.WriteString("    KnownHostsCommand " + owned.LANKnownHostsCommand + "\n")
+	shortHosts, notShort, err := shortHostPatterns(endings, owned.ShortHosts, seen)
+	if err != nil {
+		return nil, err
+	}
+	if shortHosts != "" {
+		out.WriteString("Host" + shortHosts + "\n    ProxyCommand " + owned.ProxyCommand + ServiceArgument + "\n")
+		out.WriteString("    KnownHostsCommand " + owned.LANKnownHostsCommand + ServiceArgument + "\n")
+	}
 	// Prior art: teleport/lib/config/openssh/openssh.go:59 (`Host *.<cluster> !<proxy>` excludes hosts by negation).
-	out.WriteString("Host " + prefixed("*.", endings) + domainHosts("", endings) + " " + prefixed("!*.*.", endings) + "\n")
+	out.WriteString("Host " + prefixed("*.", endings) + domainHosts("", endings) + " " + prefixed("!*.*.", endings) + notShort + "\n")
 	out.WriteString("    ProxyCommand " + owned.ProxyCommand + "\n")
 	out.WriteString("    KnownHostsCommand " + owned.KnownHostsCommand + "\n")
 	out.WriteString(ownedOpenSSHTransport)
@@ -234,7 +262,20 @@ func parseOwnedOpenSSH(value []byte, endings sshnames.Endings) (ownedOpenSSH, bo
 		return ownedOpenSSH{}, false
 	}
 	owned.LANKnownHostsCommand = strings.TrimPrefix(lines[index+2], "    KnownHostsCommand ")
+	proxy := strings.TrimPrefix(lines[index+1], "    ProxyCommand ")
 	index += 3
+	if lines[index+1] == "    ProxyCommand "+proxy+ServiceArgument && index+5 < len(lines) {
+		for _, host := range strings.Fields(lines[index])[1:] {
+			name, err := ParseShortServiceHost(host, endings)
+			if err != nil {
+				return ownedOpenSSH{}, false
+			}
+			if !slices.Contains(owned.ShortHosts, name) {
+				owned.ShortHosts = append(owned.ShortHosts, name)
+			}
+		}
+		index += 3
+	}
 	if !strings.HasPrefix(lines[index+1], "    ProxyCommand ") || !strings.HasPrefix(lines[index+2], "    KnownHostsCommand ") {
 		return ownedOpenSSH{}, false
 	}

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -19,36 +18,68 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/selector"
+	"github.com/spf13/cobra"
 )
 
 // `pbh restore` brings a Paperboat back on a new machine, or takes the one on this machine back in time. The order on a new machine is
 // the one of GitLab, Coolify and Home Assistant: the same version, the data, the keys, a check, and the names last.
 
-func restoreCommand(ctx context.Context, args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
-	to := fs.String("to", "", "the moment to return to, in this machine's time, such as '2026-12-22 14:30'; latest is the newest state")
-	from := fs.String("from", "", "on a new machine, without questions: a file with the backup place's settings, or with "+databaseSetting)
-	keyFile := fs.String("recovery-key-file", "", "with --from: the file with the recovery key")
-	yes := fs.Bool("yes", false, "do not ask before the database is replaced")
-	undo := fs.Bool("undo", false, "return to what was here before a restore that was cut off")
-	tls := fs.String("tls", "", "as in pbh apply")
-	if done, err := parseFlags(fs, args, out); done {
-		return err
+type restoreOptions struct {
+	to, from, keyFile, tls string
+	yes, undo              bool
+}
+
+func restoreCommandC() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "restore",
+		Short: "Bring Paperboat back from a backup, or take it back in time (--to)",
+		Long: `On a new machine: bring a Paperboat back from the backups pbh made, or from a database that somebody else runs and
+restored. It asks where they are and for the recovery key, installs the version that made the backup, starts the server and
+checks it before the restore counts; only then this machine takes over. Switch the old machine off first. Without questions:
+--from names a file with the PAPERBOAT_BACKUP_TO_ settings of the place, or with PAPERBOAT_DATABASE_DSN.
+On a machine that runs Paperboat, --to takes its database back in time. The present one comes back when the server does not
+work with the earlier one, and is kept for a week otherwise. Files are not part of either. Needs root (it re-runs itself with sudo).`,
+		Example: `  pbh restore
+  pbh restore --to '2026-12-22 14:30'`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			from, _ := cmd.Flags().GetString("from")
+			keyFile, _ := cmd.Flags().GetString("recovery-key-file")
+			if len(args) != 0 || (from == "") != (keyFile == "") {
+				return usage("use pbh restore, pbh restore --to TIME, or pbh restore --from FILE --recovery-key-file FILE")
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			to, _ := cmd.Flags().GetString("to")
+			from, _ := cmd.Flags().GetString("from")
+			keyFile, _ := cmd.Flags().GetString("recovery-key-file")
+			tls, _ := cmd.Flags().GetString("tls")
+			yes, _ := cmd.Flags().GetBool("yes")
+			undo, _ := cmd.Flags().GetBool("undo")
+			return restoreCommand(cmd.Context(), restoreOptions{to: to, from: from, keyFile: keyFile, tls: tls, yes: yes, undo: undo}, cmd.OutOrStdout())
+		},
 	}
-	if fs.NArg() != 0 || (*from == "") != (*keyFile == "") {
-		return usage("use pbh restore, pbh restore --to TIME, or pbh restore --from FILE --recovery-key-file FILE")
-	}
-	at, err := parseMoment(*to, time.Now())
+	command.Flags().String("to", "", "the moment to return to, in this machine's time, such as '2026-12-22 14:30'; latest is the newest state")
+	command.Flags().String("from", "", "on a new machine, without questions: a file with the backup place's settings, or with "+databaseSetting)
+	command.Flags().String("recovery-key-file", "", "with --from: the file with the recovery key")
+	command.Flags().Bool("yes", false, "do not ask before the database is replaced")
+	command.Flags().Bool("undo", false, "return to what was here before a restore that was cut off")
+	command.Flags().String("tls", "", "as in pbh apply")
+	return command
+}
+
+func restoreCommand(ctx context.Context, o restoreOptions, out io.Writer) error {
+	at, err := parseMoment(o.to, time.Now())
 	if err != nil {
 		return usage(err.Error())
 	}
 	if os.Geteuid() != 0 {
-		return elevated(ctx, append([]string{"restore"}, args...), out)
+		return elevatedHere(ctx, out)
 	}
 	if err := servicePackageReady(filepath.Join(defaultBinaries, "pbh")); err != nil {
 		return err
 	}
-	if *undo {
+	if o.undo {
 		return undoRestore(ctx, defaultState, out)
 	}
 	if err := database.Unfinished(); err != nil {
@@ -57,22 +88,22 @@ func restoreCommand(ctx context.Context, args []string, out io.Writer) error {
 	file, err := settings.Load(settingsPath)
 	switch {
 	case err == nil && (containers.ServerInstalled(defaultState) || databaseAlone(file)):
-		if *from != "" {
+		if o.from != "" {
 			return commandError("a Paperboat runs on this machine. --from is for a new one; to go back in time here, use --to")
 		}
-		if *to == "" {
+		if o.to == "" {
 			return usage("a Paperboat runs on this machine. Say how far to go back: pbh restore --to '2026-12-22 14:30'")
 		}
-		return goBack(ctx, defaultState, file, at, *yes, out)
+		return goBack(ctx, defaultState, file, at, o.yes, out)
 	case !errors.Is(err, os.ErrNotExist):
 		return commandError(settingsPath + " is there already. A restore needs a machine without a Paperboat: move that file away, or run pbh uninstall --remove-data")
 	}
-	r := restore{dir: defaultState, tls: *tls, at: at, ask: terminalAsker(ctx, out), out: out}
-	if *from != "" {
-		if r.given, err = settings.Load(*from); err != nil {
+	r := restore{dir: defaultState, tls: o.tls, at: at, ask: terminalAsker(ctx, out), out: out}
+	if o.from != "" {
+		if r.given, err = settings.Load(o.from); err != nil {
 			return commandError(err.Error())
 		}
-		text, err := settings.ReadBounded(*keyFile)
+		text, err := settings.ReadBounded(o.keyFile)
 		if err != nil {
 			return commandError("the recovery key could not be read: " + err.Error())
 		}
@@ -84,7 +115,7 @@ func restoreCommand(ctx context.Context, args []string, out io.Writer) error {
 	if !isTerminal(os.Stdin) {
 		return usage("without a terminal use pbh restore --from FILE --recovery-key-file FILE")
 	}
-	r.interactive, r.pick = true, *to == ""
+	r.interactive, r.pick = true, o.to == ""
 	if r.given, err = settings.Parse(""); err != nil {
 		return err
 	}
@@ -651,7 +682,7 @@ func undoRestore(ctx context.Context, dir string, out io.Writer) error {
 		return withMessage("the database could not be returned: "+err.Error(), err)
 	}
 	if fresh {
-		fmt.Fprintln(out, "The restored database is gone from this machine; the backups are as they were. To try again run pbh uninstall --remove-data, then the install command.")
+		fmt.Fprintln(out, "The restored database is gone from this machine; the backups are as they were. To try again run pbh uninstall --remove-data, then the install command, then pbh restore.")
 		return nil
 	}
 	fmt.Fprintln(out, "The database from before the restore is back.")

@@ -89,7 +89,7 @@ func newUDPNetwork(t *testing.T, relayed bool) *udpNetwork {
 		relayCtx, stopRelay := context.WithCancel(ctx)
 		go func() { _ = relay.Serve(relayCtx, socket, relayTLS) }()
 		t.Cleanup(func() { stopRelay(); _ = relay.Close(); relay.Wait(); _ = socket.Close() })
-		node := tailnet.RegionalNode{NodeID: "relay_udp", NodeGeneration: 1, ProcessEpoch: "epoch_udp", Region: "test", FailureDomain: "test-a", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: uint16(socket.LocalAddr().(*net.UDPAddr).Port), State: "ready", ObservedAt: now.Unix(), ExpiresAt: now.Add(2 * time.Minute).Unix(), CapacityUsed: 1, CapacityObservedAt: now.Unix()}
+		node := tailnet.RegionalNode{NodeID: "relay_udp", NodeGeneration: 1, ProcessEpoch: "epoch_udp", Region: "test", FailureDomain: "test-a", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: uint16(socket.LocalAddr().(*net.UDPAddr).Port), State: "ready", ObservedAt: now.Unix(), ExpiresAt: now.Add(2 * time.Minute).Unix(), CapacityObservedAt: now.Unix()}
 		applyRelayAuthority(t, clientAuthority, signerPrivate, clientConfig, clientTLS, node)
 		_ = applyConfiguredRelay(t, clientAuthority, clientTLS, roots, node)
 		applyRelayAuthority(t, serverAuthority, signerPrivate, serverConfig, serverTLS, node)

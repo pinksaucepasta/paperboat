@@ -32,6 +32,12 @@ func BaseEnvironment(shell string) ([]string, error) {
 				values = append(values, name+"="+value)
 			}
 		}
+		// pb typed in a terminal looks for the account where the daemon keeps it (a container's state volume).
+		for _, name := range usermode.DirectoryVariables {
+			if value := os.Getenv(name); filepath.IsAbs(value) {
+				values = append(values, name+"="+value)
+			}
+		}
 	}
 	return values, nil
 }
