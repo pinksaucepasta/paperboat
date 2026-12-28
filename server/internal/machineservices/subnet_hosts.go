@@ -157,7 +157,7 @@ func (s *Service) SubnetHosts(ctx context.Context, actor string, scope workspace
 		return page, e
 	}
 	defer captureServiceRollback(tx, &resultErr)
-	c, e := subnetForUseTx(ctx, tx, actor, scope, id)
+	_, e = subnetForUseTx(ctx, tx, actor, scope, id)
 	if e != nil {
 		return page, e
 	}
