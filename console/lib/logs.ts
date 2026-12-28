@@ -167,15 +167,22 @@ function settingValue(value: unknown) {
   return typeof value === "object" ? JSON.stringify(value) : String(value)
 }
 
-/** What an event changed: "Role", "member to admin". */
-export const changeLines = (event: ActivityEvent) =>
-  (event.changes ?? []).map((change): [string, string] => {
+/** What an event changed: "Role", "member to admin". Repeated fields are numbered ("Rule 1", "Rule 2"). */
+export const changeLines = (event: ActivityEvent) => {
+  const changes = event.changes ?? []
+  const totals = new Map<string, number>()
+  for (const change of changes) totals.set(change.field, (totals.get(change.field) ?? 0) + 1)
+  const seen = new Map<string, number>()
+  return changes.map((change): [string, string] => {
     const field = change.field.replaceAll("_", " ")
-    return [
-      field.charAt(0).toUpperCase() + field.slice(1),
-      `${settingValue(change.before)} to ${settingValue(change.after)}`,
-    ]
+    const label = field.charAt(0).toUpperCase() + field.slice(1)
+    const value = `${settingValue(change.before)} to ${settingValue(change.after)}`
+    if ((totals.get(change.field) ?? 0) === 1) return [label, value]
+    const n = (seen.get(change.field) ?? 0) + 1
+    seen.set(change.field, n)
+    return [`${label} ${n}`, value]
   })
+}
 
 /** The event's own words, starting with a capital. */
 export const eventPhrase = (event: ActivityEvent) => {

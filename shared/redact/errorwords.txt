@@ -287,6 +287,7 @@ allowance_resets_at
 allowance_seats
 allowance_used
 allowed
+allowed_addresses
 allowed_email_count
 allowed_emails
 allowed_origins
@@ -736,6 +737,7 @@ block_id
 block_read_bytes
 block_write_bytes
 blocked
+blocked_addresses
 blocked_services
 blocks
 body

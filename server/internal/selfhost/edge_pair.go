@@ -3,10 +3,12 @@ package selfhost
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
@@ -271,10 +273,20 @@ func (s *Service) storePair(ctx context.Context, tx *db.Tx, actor string, ws edg
 ON CONFLICT(scope_kind,scope_id,capability) DO UPDATE SET mode=excluded.mode,installation_ids=excluded.installation_ids`, ws.Kind, ws.ID, mode); err != nil {
 		return "", err
 	}
+	var oldMode string
+	var old []string
+	if err := tx.QueryRow(ctx, `SELECT mode,regions FROM workspace_edge_sets WHERE scope_kind=$1 AND scope_id=$2`, ws.Kind, ws.ID).Scan(&oldMode, &old); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
 	if err := edgeset.Store(ctx, tx, ws, mode, regions, now); err != nil {
 		return "", err
 	}
 	if err := edgeset.MarkChosen(ctx, tx, ws); err != nil {
+		return "", err
+	}
+	if err := recordRouting(ctx, tx, actor, "server.edges_changed", Scope{Kind: ws.Kind, ID: ws.ID},
+		audit.Change{Field: "kind", Before: edgeKind(oldMode), After: kind},
+		audit.Change{Field: "regions", Before: strings.Join(old, ", "), After: strings.Join(regions, ", ")}); err != nil {
 		return "", err
 	}
 	if err := syncTunnelPool(ctx, tx, ws); err != nil {

@@ -3,6 +3,7 @@ package machineservices
 import (
 	"context"
 	"database/sql"
+	"fmt"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -32,8 +33,31 @@ func recordService(ctx context.Context, tx *sql.Tx, actor string, selected works
 		}
 	}
 	metadata["workspace"] = home
+	for _, c := range changes {
+		if c.Field == "address" { // the row says from where to where
+			target = movedTarget(target, c.Before, c.After)
+		}
+	}
 	return audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: event,
 		ResourceType: "machine_service", ResourceID: n.id, TargetName: target, Metadata: metadata, Changes: audit.Changed(changes...)})
+}
+
+func movedTarget(name string, from, to any) string {
+	return fmt.Sprintf("%s from %v to %v", name, from, to)
+}
+
+// recordFollowed writes that pb moved a published device to the address it answers at now. Nobody asked for it, so it
+// is in the workspace of the name itself, with the publishing machine as the place.
+func recordFollowed(ctx context.Context, tx *sql.Tx, id, from, to string) error {
+	var name, machine, home string
+	if e := tx.QueryRowContext(ctx, `SELECT n.name,n.machine_id,CASE WHEN n.scope='machine' THEN coalesce('team:'||m.owner_team_id,'personal:'||m.user_id)
+ ELSE coalesce('team:'||n.owner_team_id,'personal:'||n.owner_account_id) END
+ FROM paperboat.machine_port_names n JOIN paperboat.user_machines m ON m.id=n.machine_id WHERE n.id=$1`, id).Scan(&name, &machine, &home); e != nil {
+		return e
+	}
+	return audit.WriteSQLTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "service.followed", ResourceType: "machine_service", ResourceID: id,
+		TargetName: movedTarget(name, from, to), Metadata: map[string]any{"name": name, "machine_id": machine, "workspace": home},
+		Changes: []audit.Change{{Field: "address", Before: from, After: to}}})
 }
 
 // recordMachine writes what actor changed about how a machine is reached.

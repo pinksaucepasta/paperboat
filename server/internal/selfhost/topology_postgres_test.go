@@ -2,6 +2,7 @@ package selfhost
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
@@ -93,6 +95,38 @@ func TestSelfhostHTTPTopologyPolicyOnPostgres(t *testing.T) {
 		if _, err = service.SetPoolScoped(ctx, actor, "tunnel", teamPool, teamScope); err != nil {
 			t.Fatalf("team pool write by %s: %v", actor, err)
 		}
+	}
+	var teamServerName string
+	if err = database.SQL().QueryRowContext(ctx, `SELECT name FROM paperboat.selfhost_installations WHERE id=$1`, teamInstalled.InstallationID).Scan(&teamServerName); err != nil {
+		t.Fatal(err)
+	}
+	poolRows, err := database.SQL().QueryContext(ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(changes::text,'[]')
+ FROM paperboat.audit_events WHERE event_type='server.pool_changed' AND resource_id=$1`, team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer poolRows.Close()
+	poolCount := 0
+	for poolRows.Next() {
+		var actorType, actorID, result, resourceType, rawChanges string
+		if err = poolRows.Scan(&actorType, &actorID, &result, &resourceType, &rawChanges); err != nil {
+			t.Fatal(err)
+		}
+		var changes []audit.Change
+		if err = json.Unmarshal([]byte(rawChanges), &changes); err != nil {
+			t.Fatal(err)
+		}
+		want := []audit.Change{
+			{Field: "tunnel_mode", Before: "", After: "self-hosted-only"},
+			{Field: "tunnel_servers", Before: "", After: teamServerName},
+		}
+		if actorType != "user" || actorID != account || result != "success" || resourceType != "team" || fmt.Sprintf("%+v", changes) != fmt.Sprintf("%+v", want) {
+			t.Fatalf("server.pool_changed = actor_type=%q actor_user_id=%q result=%q resource_type=%q changes=%+v, want %+v", actorType, actorID, result, resourceType, changes, want)
+		}
+		poolCount++
+	}
+	if poolRows.Err() != nil || poolCount != 1 {
+		t.Fatalf("server.pool_changed count = %d, want 1 (%v)", poolCount, poolRows.Err())
 	}
 	for _, actor := range []string{member} {
 		got, readErr := service.PoolScoped(ctx, actor, "tunnel", teamScope)

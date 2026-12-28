@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -179,12 +180,14 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 	expiresAt := s.now().Add(s.sessionPolicy.LoginLifetime)
 	sessionID := newID("session")
 	var created bool
+	var known string // the account a refused sign-in was for
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		q := tx.Queries()
 		if err := ipblocks.Check(ctx, tx, audit.ClientFrom(ctx).IP); err != nil {
 			return mapIPBlocked(err)
 		}
 		canonical, accountID, err := resolveProviderIdentity(ctx, tx, profile)
+		known = accountID
 		var taken *EmailAlreadyRegisteredError
 		var unverified *SignInError
 		if errors.As(err, &taken) || (errors.As(err, &unverified) && canonical != "") {
@@ -235,12 +238,43 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 		})
 	})
 	if err != nil {
+		s.recordRefusedSignIn(ctx, known, err)
 		return User{}, Session{}, fmt.Errorf("upsert user and session: %w", err)
 	}
 	if created {
 		s.analytics.Capture(posthogcapture.Event{Name: "signed_up", Distinct: user.ID, At: s.now(), UUID: uuid.NewSHA1(uuid.NameSpaceOID, []byte("signed_up:"+user.ID)).String()})
 	}
 	return user, Session{ID: sessionID, UserID: user.ID, Token: sessionToken, CSRFToken: csrfToken, ExpiresAt: expiresAt, SignedInAt: s.now(), ProviderSessionID: profile.SessionID}, nil
+}
+
+// recordRefusedSignIn writes, on the account it was for, a sign-in the provider accepted and this server refused. It
+// is best effort: the refusal stands either way.
+func (s *Service) recordRefusedSignIn(ctx context.Context, account string, refusal error) {
+	var taken *EmailAlreadyRegisteredError
+	var refused *SignInError
+	reason := ""
+	switch {
+	case errors.Is(refusal, ErrAccountBanned):
+		reason = "account_banned"
+	case errors.As(refusal, &taken):
+		reason = "email_already_registered"
+	case errors.As(refusal, &refused):
+		reason = refused.Reason
+	}
+	if account == "" || reason == "" {
+		return
+	}
+	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.users WHERE id=$1)`, account).Scan(&exists); err != nil || !exists {
+			return err // a first sign-up has no account to tell
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "user.sign_in_failed",
+			ResourceType: "user", ResourceID: account, Result: audit.ResultDenied, Reason: reason, Metadata: map[string]any{"provider": "workos"}})
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "a refused sign-in was not recorded", "error", err)
+	}
 }
 
 func (s *Service) NewOAuthState() (string, error) {

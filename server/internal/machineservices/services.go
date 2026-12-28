@@ -660,6 +660,11 @@ func (s *Service) ChangeService(ctx context.Context, actor string, scope workspa
 			if c.ports, e = retargetServiceTx(ctx, tx, actor, id, c, in.Target); e != nil {
 				return e
 			}
+			if e = recordService(ctx, tx, actor, scope, "service.address_changed", publishedName{id, c.scope, c.machine, name, c.kind},
+				audit.Change{Field: "address", Before: c.target, After: in.Target}); e != nil {
+				return e
+			}
+			oldPorts = c.ports // what the new address answers on is not a change of its own
 		}
 		if in.SameNetwork {
 			if e = sameNetworkTx(ctx, tx, id, c); e != nil {
@@ -685,7 +690,7 @@ func (s *Service) ChangeService(ctx context.Context, actor string, scope workspa
 			}
 			c.ports = ports
 		}
-		if name != c.name || c.ports != oldPorts || in.SameNetwork || in.Target != "" && in.Target != c.target {
+		if name != c.name || c.ports != oldPorts || in.SameNetwork {
 			if e = recordService(ctx, tx, actor, scope, "service.changed", publishedName{id, c.scope, c.machine, name, c.kind},
 				audit.Change{Field: "name", Before: c.name, After: name}, audit.Change{Field: "ports", Before: oldPorts, After: c.ports}); e != nil {
 				return e

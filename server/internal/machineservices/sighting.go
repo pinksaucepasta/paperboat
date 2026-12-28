@@ -196,6 +196,9 @@ func followHostsTx(ctx context.Context, tx *sql.Tx, hosts []publishedHost, seen 
 		if e := followAppsTx(ctx, tx, h.id, []movedDevice{move}); e != nil {
 			return nil, e
 		}
+		if e := recordFollowed(ctx, tx, h.id, move.From, move.To); e != nil {
+			return nil, e
+		}
 		hosts[i].target = move.To
 		out = append(out, wire.Moved{From: move.From, To: move.To})
 	}

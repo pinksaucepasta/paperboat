@@ -35254,7 +35254,7 @@ export interface operations {
             query?: {
                 workspace?: string;
                 machine_id?: string;
-                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "recipes" | "team" | "agents" | "billing" | "support" | "other";
+                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "recipes" | "team" | "agents" | "billing" | "support" | "other" | "automatic";
                 q?: string;
                 cursor?: string;
                 limit?: number;
@@ -35293,7 +35293,7 @@ export interface operations {
             query: {
                 workspace?: string;
                 machine_id?: string;
-                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "recipes" | "team" | "agents" | "billing" | "support" | "other";
+                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "recipes" | "team" | "agents" | "billing" | "support" | "other" | "automatic";
                 q?: string;
                 actor?: string;
                 action?: string;

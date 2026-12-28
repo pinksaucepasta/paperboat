@@ -348,7 +348,8 @@ func TestPackedLogAnswersLikeTheRowsOnPostgres(t *testing.T) {
 				}
 				if q == (Query{}) { // the list leaves out what is written per connection
 					got = f.lists(w.account, w.scope, limit)
-					want = slices.DeleteFunc(want, func(e Event) bool { return e.Action == "machine.access_started" || e.Action == "machine.access_ended" })
+					automatic := audit.TypesIn(audit.Automatic)
+					want = slices.DeleteFunc(want, func(e Event) bool { return e.Result != audit.ResultDenied && slices.Contains(automatic, e.Action) })
 				}
 				if a, b := asJSON(t, got), asJSON(t, want); a != b {
 					at := 0
