@@ -341,6 +341,17 @@ type terminalAttachState struct {
 	Resumed, Gap     bool        // set only on the attach's own event: kept screen + replay, or a gap fallback
 }
 
+// screenSize is the size a screen is drawn for. The screen names it itself, as the resize request it starts with
+// (session/manager_attach.go): the attach's columns and rows are old news for a screen sent again on one connection.
+// Without that request (a replay has no screen) they are the size.
+func screenSize(screen []byte, attach terminalAttachState) (columns, rows int) {
+	_, err := fmt.Sscanf(string(screen[:min(len(screen), 12)]), "\x1b[8;%d;%dt", &rows, &columns)
+	if err != nil || columns < 1 || columns > maximumColumns || rows < 1 || rows > maximumRows {
+		return attach.Columns, attach.Rows
+	}
+	return columns, rows
+}
+
 func parseAttachResponse(payload []byte) (terminalAttachState, error) {
 	var envelope struct {
 		Result struct {

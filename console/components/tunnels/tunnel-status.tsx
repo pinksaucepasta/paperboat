@@ -1,17 +1,9 @@
 "use client"
 
 import { HoverTip } from "@/components/hover-tip"
-import { isTemporary, type TemporaryTunnel, type Tunnel } from "@/lib/tunnels"
+import { ended, isTemporary, type TemporaryTunnel, type Tunnel } from "@/lib/tunnels"
 import { formatRelative } from "@/lib/format"
 import { StatusDot } from "@/components/status-dot"
-
-/** Stopped, expired, owner lost (`owner_disconnected` is terminal), past its deadline, or the server says its lease ended. */
-export const ended = ({ lease, expires_at }: TemporaryTunnel, now: number) =>
-  lease.endpoint_state === "ended" ||
-  lease.state === "expired" ||
-  lease.state === "stopped" ||
-  lease.state === "owner_disconnected" ||
-  Date.parse(expires_at ?? lease.deadline) < now
 
 /** Whether a tunnel ended by itself, or a temporary one was stopped. */
 export const isOver = (tunnel: Tunnel, now: number) =>
@@ -37,6 +29,7 @@ export function endsLabel(tunnel: Tunnel, now: number): string | undefined {
  * and the server's summary of its health (the same codes `/status` expands on).
  */
 export function tunnelState(tunnel: Tunnel): { healthy: boolean; label: string } {
+  if (tunnel.paused_by_plan) return { healthy: false, label: "Paused: over the Free plan’s limit" }
   if (tunnel.desired_state === "paused") return { healthy: false, label: "Paused" }
   switch (tunnel.summary_code) {
     case "ready":
@@ -52,8 +45,10 @@ export function tunnelState(tunnel: Tunnel): { healthy: boolean; label: string }
     case "route_unavailable":
     case "origin_unreachable":
       return { healthy: false, label: "Can’t reach the service" }
+    case "service_unavailable":
+      return { healthy: false, label: "Closed: no access to its app or device" }
     case "address_pending":
-      return { healthy: false, label: "Checking the node’s address" }
+      return { healthy: false, label: "Address not ready yet" }
     case "region_down":
       return { healthy: false, label: "Region is down" }
     case "custom_domain_required":
@@ -77,10 +72,7 @@ const stateOf = (tunnel: Tunnel, over: boolean) => (over ? { healthy: false, lab
 export function TunnelDot({ tunnel, over }: { tunnel: Tunnel; over: boolean }) {
   const { healthy, label } = stateOf(tunnel, over)
   return (
-    <HoverTip
-      label={label}
-      content={<StatusDot online={healthy} warn={label !== "Paused" && label !== "Ended"} letters="small" />}
-    />
+    <HoverTip label={label} content={<StatusDot online={healthy} warn={label !== "Paused" && label !== "Ended"} />} />
   )
 }
 
@@ -91,4 +83,15 @@ export function tunnelWords(tunnel: Tunnel, over: boolean, named?: boolean) {
   return named && tunnel.summary_code === "region_down" && tunnel.region?.name
     ? `The region ${tunnel.region.name} is down`
     : label
+}
+
+/** Status column text: never empty. Problem first, then end time, then one-word state from stateOf (the dot's source). */
+export function tunnelStatusCell(tunnel: Tunnel, now: number): string {
+  const over = isOver(tunnel, now)
+  const problem = tunnelWords(tunnel, over)
+  if (problem) return problem
+  const ends = endsLabel(tunnel, now)
+  if (ends) return ends
+  const state = stateOf(tunnel, over)
+  return state.healthy ? "Healthy" : state.label
 }

@@ -337,7 +337,7 @@ func (r *restorer) putBack(ctx context.Context) error {
 	if err == nil && up {
 		stopErr := r.on.stop(ctx, true)
 		if up, err = r.on.running(ctx); err == nil && up {
-			err = errors.Join(errors.New("the restored database does not stop"), stopErr)
+			err = errors.Join(errors.New("the restored database did not stop"), stopErr)
 		}
 	}
 	if err != nil {

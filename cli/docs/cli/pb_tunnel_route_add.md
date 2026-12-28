@@ -21,7 +21,7 @@ A change returns once the request is accepted, and the tunnel may still be conne
 --wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
 status.
 
-JSON output is supported with --json.
+Global options () apply to this command too; see pb(1).
 
 ```
 pb tunnel route add <tunnel> [flags]
@@ -57,7 +57,7 @@ pb tunnel route add <tunnel> [flags]
       --protocol string                      route protocol (http, tcp, udp, tls passthrough, or tcp_private) (default "http")
       --proxy-protocol string                udp: put the client's address (PROXY v2) before no packet, a client's first packet, or every packet (off, first, every) (default "off")
       --redirect stringArray                 redirect a path prefix: '/from -> [301|302|307|308:]/to-or-https-URL' (repeatable, at most 4)
-      --region string                        your own edges only: the region (id or exact name) a public TCP or UDP tunnel comes in on (default: the workspace's primary region)
+      --region string                        one of the two own regions picked by hand (id or exact name) for a public TCP or UDP tunnel (default: the first one)
       --request-header stringArray           request header rule op:Name=value (op add or set) or remove:Name, sent to the app (repeatable, at most 8)
       --response-header stringArray          response header rule op:Name=value (op add or set) or remove:Name, sent to the visitor (repeatable, at most 8)
       --rewrite-path stringArray             rewrite a path prefix before the app sees it: '/from -> /to'
@@ -69,15 +69,6 @@ pb tunnel route add <tunnel> [flags]
       --to string                            origin URL the route forwards to (required)
       --wait                                 wait for the operation to reach a terminal state
       --yes                                  do not ask for confirmation
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/url"
 	"strings"
 	"time"
@@ -96,6 +97,7 @@ type TunnelRepository interface {
 	CheckAddress(ctx context.Context, accountID, tunnelID, label string) (AddressCheck, error)
 	CheckNewAddress(ctx context.Context, accountID, host string) (AddressCheck, error)
 	SettleAddressMoves(ctx context.Context, input AddressSettleRecord) error
+	FollowServices(ctx context.Context, actorID string) error
 	// ViewFacts returns, per tunnel id of the accounts, the address change, whether the Free plan's browser gate applies, the teams it is attached to and where it leads.
 	ViewFacts(ctx context.Context, accountIDs, tunnelIDs []string) (ViewFacts, error)
 	// AccessChoices is what the account may change who can open the tunnel to (tunnelstore.AccessChoices).
@@ -116,6 +118,7 @@ type CreateRecord struct {
 	AccessMode          string
 	Origin              OriginRequest
 	UDPOrigin           *OriginRequest // a second route, next to a public TCP one
+	Service             *ServiceTarget // the published service both open
 	Region              string
 	ChosenAddress       bool // StableEndpoint is the label its creator typed, not a random one
 	ExpiresAt           sql.NullTime
@@ -176,6 +179,9 @@ type StateRecord struct {
 	RequestID          string
 	CorrelationID      string
 	SourceMachineID    string
+	// ByPlan is the plan's own pause or resume (TransitionByPlan): it may touch a temporary tunnel, asks no limit, and its
+	// pause leaves the mark that a later resume by the plan looks for.
+	ByPlan bool
 }
 
 type MutationRecord struct {
@@ -293,7 +299,7 @@ func (r *SQLRepository) Get(ctx context.Context, accountID, tunnelID string) (db
 
 // List pages the tunnels, temporary ones too.
 func (r *SQLRepository) List(ctx context.Context, accountID string, after *ListPosition, limit int) (TunnelRows, error) {
-	if strings.TrimSpace(accountID) == "" || limit < 1 || limit > tunnelapi.MaximumPageLimit {
+	if strings.TrimSpace(accountID) == "" || limit < 1 || limit > paging.MaximumLimit {
 		return TunnelRows{}, ErrInvalidInput
 	}
 	ws, selected := workspace.FromContext(ctx)
@@ -377,6 +383,9 @@ func authorizeHostTx(ctx context.Context, tx *db.Tx, account, host, access strin
 		if err := tunnelstore.RequireWorkspacePublisherEntitlementTx(ctx, tx, ws.TeamID); err != nil {
 			return err
 		}
+		if err := tunnelstore.RequireMachineTeamRoomTx(ctx, tx, ws.TeamID, host); err != nil {
+			return err
+		}
 	}
 	// Public publication always requires the personal target owner.
 	if access == AccessPublic {
@@ -428,6 +437,9 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		}
 		// A new tunnel counts with temporary ones against the plan's active publications limit.
 		if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Publications); err != nil {
+			return err
+		}
+		if err := serviceOriginsTx(ctx, tx, &input, ws.TeamID); err != nil {
 			return err
 		}
 		for _, origin := range input.origins() {
@@ -482,9 +494,17 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		if err := syncEngine(ctx, tx, tunnel); err != nil {
 			return err
 		}
+		hostname, err := tunnelstore.TunnelAddressTx(ctx, tx, tunnel.ID)
+		if err != nil {
+			return err
+		}
+		meta := map[string]any{"access_mode": input.AccessMode, "generation": tunnel.Generation}
+		if hostname != "" {
+			meta["hostname"] = hostname
+		}
 		if err := insertAudit(ctx, queries, input.AuditEventID, input.AccountID, auditActorID(input.ActorID, input.AuditActorID), input.ActorType,
 			"tunnel.created", "create", "changed", tunnel.ID, input.IdempotencyKey, input.RequestID,
-			input.CorrelationID, input.SourceMachineID, now, map[string]any{"access_mode": input.AccessMode, "generation": tunnel.Generation}); err != nil {
+			input.CorrelationID, input.SourceMachineID, now, meta); err != nil {
 			return err
 		}
 		operation, err = advanceOperation(ctx, queries, operation.ID, tunnel.ID, "connecting", 40, now)
@@ -556,7 +576,7 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 		}
 		// An expired tunnel is not counted, so a new end brings it back like a resume.
 		if input.ExpirySet && current.DesiredState == DesiredActive && current.ExpiresAt.Valid && !current.ExpiresAt.Time.After(r.now()) {
-			if err := planlimits.CheckRawTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID, true); err != nil {
+			if err := planlimits.CheckTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID); err != nil {
 				return err
 			}
 		}
@@ -759,13 +779,17 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 		result = MutationRecord{Tunnel: tunnel, Operation: operation, Replayed: true, Changed: operation.Outcome == "changed"}
 		return result, nil
 	}
-	if err := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID); err != nil {
-		return result, err
+	temporary := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID)
+	if temporary != nil && !errors.Is(temporary, ErrTemporary) {
+		return result, temporary
 	}
-
 	current, err := queries.GetTunnel(ctx, dbsqlc.GetTunnelParams{ID: input.TunnelID, AccountID: input.AccountID})
 	if err != nil {
 		return result, translate(err)
+	}
+	// Only the plan pauses a temporary tunnel, and then its owner may start it again.
+	if temporary != nil && !input.ByPlan && !(current.PausedByPlan && input.DesiredState == DesiredActive) {
+		return result, temporary
 	}
 	if current.DesiredState != DesiredDeleted && current.Generation != input.ExpectedGeneration {
 		return result, ErrGenerationConflict
@@ -773,16 +797,31 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 	if input.DesiredState != DesiredDeleted && current.DesiredState == DesiredDeleted {
 		return result, ErrTerminalState
 	}
+	// Read the address before releasing domains or deleting routes.
+	var hostname string
+	if input.DesiredState == DesiredDeleted {
+		hostname, err = tunnelstore.TunnelAddressTx(ctx, tx, current.ID)
+		if err != nil {
+			return result, err
+		}
+	}
 	previousState := current.DesiredState
-	changed := current.DesiredState != input.DesiredState
+	// A person who pauses what the plan paused makes the pause their own.
+	changed := current.DesiredState != input.DesiredState || current.PausedByPlan && !input.ByPlan
 	if changed {
-		if input.DesiredState == DesiredActive {
-			if err := planlimits.CheckRawTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID, true); err != nil {
+		if input.DesiredState == DesiredActive && !input.ByPlan {
+			if err := servicesStandTx(ctx, tx, current.ID, ""); err != nil {
+				return result, err
+			}
+			if err := planlimits.CheckTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID); err != nil {
+				return result, err
+			}
+			if err := tunnelstore.RequireMachineTeamRoomTx(ctx, tx, current.OwnerTeamID.String, current.CreatedByHostID); err != nil {
 				return result, err
 			}
 		}
 		updated, updateErr := queries.UpdateTunnelDesiredState(ctx, dbsqlc.UpdateTunnelDesiredStateParams{
-			DesiredState: input.DesiredState, Now: now, ID: input.TunnelID,
+			DesiredState: input.DesiredState, PausedByPlan: input.ByPlan && input.DesiredState == DesiredPaused, Now: now, ID: input.TunnelID,
 			AccountID: input.AccountID, ExpectedGeneration: input.ExpectedGeneration,
 		})
 		if errors.Is(updateErr, pgx.ErrNoRows) {
@@ -826,20 +865,28 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 	eventType := "tunnel." + stateOperationName(input.DesiredState)
 	// An operator's change is recorded by operatoractions, with the reason and note.
 	if input.ActorType != string(audit.ActorAdmin) {
+		meta := map[string]any{
+			"previous_state": previousState,
+			"desired_state":  current.DesiredState,
+			"generation":     current.Generation,
+		}
+		if hostname != "" {
+			meta["hostname"] = hostname
+		}
 		if err := insertAudit(ctx, queries, input.AuditEventID, input.AccountID, auditActorID(input.ActorID, input.AuditActorID), input.ActorType,
 			eventType, stateOperationName(input.DesiredState), outcome, current.ID, input.IdempotencyKey, input.RequestID,
-			input.CorrelationID, input.SourceMachineID, now, map[string]any{
-				"previous_state": previousState,
-				"desired_state":  current.DesiredState,
-				"generation":     current.Generation,
-			}); err != nil {
+			input.CorrelationID, input.SourceMachineID, now, meta); err != nil {
 			return result, err
 		}
 	}
 	if changed {
 		// The tunnel's own log says who stopped, paused or resumed it (pb tunnel logs).
+		message := "The tunnel was " + stateOperationName(input.DesiredState) + "."
+		if current.PausedByPlan {
+			message = "The tunnel was paused: over the Free plan's limit."
+		}
 		if err := insertResourceLog(ctx, queries, resourceAuditInput{AuditEventID: input.AuditEventID, AccountID: input.AccountID, TunnelID: current.ID,
-			EventType: eventType, CorrelationID: input.CorrelationID, Now: now, Message: "The tunnel was " + stateOperationName(input.DesiredState) + "."}); err != nil {
+			EventType: eventType, CorrelationID: input.CorrelationID, Now: now, Message: message}); err != nil {
 			return result, err
 		}
 	}
@@ -929,13 +976,21 @@ func (r *SQLRepository) ReconcileExpired(ctx context.Context, input ExpiryRecord
 			if err != nil {
 				return err
 			}
+			hostname, err := tunnelstore.TunnelAddressTx(ctx, tx, updated.ID)
+			if err != nil {
+				return err
+			}
+			meta := map[string]any{
+				"expires_at":    tunnel.ExpiresAt.Time.UTC().Format(time.RFC3339Nano),
+				"desired_state": updated.DesiredState,
+				"generation":    updated.Generation,
+			}
+			if hostname != "" {
+				meta["hostname"] = hostname
+			}
 			if err := insertAudit(ctx, tx.Queries(), auditID, updated.AccountID, input.ActorID, input.ActorType,
 				"tunnel.expired", "expire", expiryOutcome(tunnel, updated), updated.ID, operationKey, input.RequestID,
-				input.CorrelationID, "", now, map[string]any{
-					"expires_at":    tunnel.ExpiresAt.Time.UTC().Format(time.RFC3339Nano),
-					"desired_state": updated.DesiredState,
-					"generation":    updated.Generation,
-				}); err != nil {
+				input.CorrelationID, "", now, meta); err != nil {
 				return err
 			}
 			result = append(result, MutationRecord{Tunnel: updated, Operation: operation, Changed: expiryOutcome(tunnel, updated) == "changed"})
@@ -1024,6 +1079,9 @@ func createInitialRoute(ctx context.Context, queries *dbsqlc.Queries, input Crea
 	tlsVerification := "not_applicable"
 	if input.Origin.Scheme == "https" {
 		tlsVerification = "system"
+		if input.Origin.TLSPin != "" {
+			tlsVerification = "pinned"
+		}
 	}
 	idleTimeout := int32(90_000)
 	if input.Origin.Scheme == "udp" {
@@ -1050,10 +1108,11 @@ func createInitialRoute(ctx context.Context, queries *dbsqlc.Queries, input Crea
 		ID: newRouteID(tunnel.ID), TunnelID: tunnel.ID, Name: "default", Protocol: protocol,
 		MatchType: matchType, MatchHostname: matchHostname,
 		Priority: 100, OriginScheme: input.Origin.Scheme, OriginAddress: input.Origin.Address,
-		PreserveHost: preserveHost, HostOverride: hostOverride, TlsVerification: tlsVerification,
+		PreserveHost: preserveHost, HostOverride: hostOverride, TlsVerification: tlsVerification, TlsPin: nullableString(input.Origin.TLSPin),
 		ConnectTimeoutMs: 10000, IdleTimeoutMs: idleTimeout,
 		DesiredState: DesiredActive, CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: now,
 		PublicTcpListenerID: nullableString(input.PublicTCPListenerID), PublicTcpPortMin: input.PublicTCPPortMin, PublicTcpPortMax: input.PublicTCPPortMax,
+		ServiceID: input.serviceID(),
 	})
 }
 
@@ -1063,10 +1122,12 @@ func createSecondRoute(ctx context.Context, queries *dbsqlc.Queries, input Creat
 	if err != nil {
 		return dbsqlc.TunnelRoute{}, err
 	}
-	route, err := queries.CreateTunnelRouteV1(ctx, createRouteParams(RouteRecord{RouteID: "rte_" + tunnel.ID + "_udp", TunnelID: tunnel.ID, Name: "udp", Protocol: "udp",
+	params := createRouteParams(RouteRecord{RouteID: "rte_" + tunnel.ID + "_udp", TunnelID: tunnel.ID, Name: "udp", Protocol: "udp",
 		MatchType: "managed", Hostname: nullableString(strings.TrimPrefix(tunnel.StableEndpoint, "https://")), Priority: 100,
 		Origin: RouteOriginRequest{Scheme: "udp", Address: input.UDPOrigin.Address}, ConnectTimeoutMS: 10000, IdleTimeoutMS: udpIdleTimeoutMS,
-		ActorID: input.ActorID, Now: now, PublicTCPListenerID: listener, PublicTCPPortMin: input.PublicTCPPortMin, PublicTCPPortMax: input.PublicTCPPortMax}))
+		ActorID: input.ActorID, Now: now, PublicTCPListenerID: listener, PublicTCPPortMin: input.PublicTCPPortMin, PublicTCPPortMax: input.PublicTCPPortMax})
+	params.ServiceID = input.serviceID()
+	route, err := queries.CreateTunnelRouteV1(ctx, params)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return route, ErrPublicListenerCapacity
 	}

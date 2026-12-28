@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 )
 
 func TestGuestTicketsPostgres(t *testing.T) {
@@ -70,6 +71,23 @@ func TestGuestTicketsPostgres(t *testing.T) {
 	}
 	if _, err = tickets.ConsumeEdge(ctx, first.Value, in.Origin, "attachment_test"); !errors.Is(err, ErrTicketInvalid) {
 		t.Fatalf("guest ticket replay: %v", err)
+	}
+	// What the network log calls the guest is taken at admission: a removed guest takes its tickets with it.
+	usage := &resourceusage.Service{Store: store}
+	for _, named := range []struct{ name, want string }{{"Ana", "Ana (guest)"}, {"Guest", "Guest"}} {
+		exec(`UPDATE terminal_guest_sessions SET display_name=$2 WHERE id=$1`, guest, named.name)
+		attachment := "attachment_" + named.name + suffix
+		defer store.SQL().ExecContext(ctx, `DELETE FROM native_usage_authorities WHERE access_session_id=$1`, attachment)
+		if _, err = tickets.ConsumeEdge(ctx, issue().Value, in.Origin, attachment); err != nil {
+			t.Fatal(err)
+		}
+		if err = usage.RecordBrowserAdmission(ctx, attachment, machine, terminal, "node", "", time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		var label string
+		if err = store.SQL().QueryRowContext(ctx, `SELECT coalesce(guest_label,'') FROM native_usage_authorities WHERE access_session_id=$1`, attachment).Scan(&label); err != nil || label != named.want {
+			t.Fatalf("guest %q is logged as %q, want %q: %v", named.name, label, named.want, err)
+		}
 	}
 	clearPending := func() {
 		exec(`DELETE FROM browser_terminal_tickets WHERE guest_session_id=$1 AND consumed_at IS NULL`, guest)

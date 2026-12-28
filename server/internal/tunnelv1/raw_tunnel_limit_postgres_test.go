@@ -85,6 +85,6 @@ func TestRawTunnelLimitHoldsWhenPortsComeBackOnPostgres(t *testing.T) {
 	ok("pause the first", tunnel(one, DesiredPaused))
 	p.must(`DELETE FROM paperboat.billing_workspaces WHERE user_id=$1`, p.a)
 	refused("resume on Free", tunnel(one, DesiredActive), planlimits.Free, 0)
-	ok("own edges", p.edges("account", p.a, "self-hosted-only", p.teamServer))
+	ok("own edges", p.edges("account", p.a, "self-hosted-only", p.home))
 	ok("resume on Free on own edges", tunnel(one, DesiredActive))
 }

@@ -183,8 +183,12 @@ func waitingWords(r api.TeamInboxRequest, thisMachine string) string {
 		return "waiting on " + holder + " until " + destination + " is back online"
 	case "destination_starting":
 		return "waiting on " + holder + " until Paperboat has started on " + destination
-	case "phone":
-		return "waiting on " + holder + ", which must be on; if it does not arrive, open Paperboat on " + destination
+	case "app":
+		return "sending to " + destination
+	case "app_overdue":
+		return "waiting for " + destination
+	case "app_holder_offline":
+		return "waiting for " + holder + " to come online"
 	case "delivering":
 		return "on its way to " + destination
 	}
@@ -197,15 +201,13 @@ func waitingWords(r api.TeamInboxRequest, thisMachine string) string {
 // waitingSends are the caller's sends that a machine or storage keeps until the destination takes them.
 func waitingSends(ctx context.Context, client *api.Client, account string) ([]api.TeamInboxRequest, error) {
 	var out []api.TeamInboxRequest
-	for _, state := range []string{"pending", "approved", "consumed"} {
-		page, _, err := client.TeamInboxRequestsPage(ctx, url.Values{"state": {state}, "owner": {account}}, 500)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range page {
-			if r.Stored && r.SenderAccount == account && r.ExpiresAt.After(time.Now()) {
-				out = append(out, r)
-			}
+	requests, _, err := client.TeamInboxRequestsPage(ctx, url.Values{"state": {"transfer"}, "owner": {account}}, 0)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range requests {
+		if r.Stored && r.SenderAccount == account && r.ExpiresAt.After(time.Now()) {
+			out = append(out, r)
 		}
 	}
 	phones, err := client.PhoneSends(ctx)
@@ -217,7 +219,7 @@ func waitingSends(ctx context.Context, client *api.Client, account string) ([]ap
 
 // phoneSendRow shows files that wait for a phone as any other send that waits.
 func phoneSendRow(send api.PhoneSend) api.TeamInboxRequest {
-	return api.TeamInboxRequest{RequestID: send.ID, Status: "approved", Waiting: "phone", HeldMachineID: send.MachineID, HeldMachineName: send.MachineName,
+	return api.TeamInboxRequest{RequestID: send.ID, Status: "approved", Waiting: send.Waits(), HeldMachineID: send.MachineID, HeldMachineName: send.MachineName,
 		DestinationMachineID: send.PhoneID, DestinationMachineName: send.PhoneName, FileCount: send.FileCount, TotalBytes: send.TotalBytes, ExpiresAt: send.ExpiresAt}
 }
 
@@ -344,7 +346,7 @@ func heldSendText(r api.TeamInboxRequest, destination api.UserMachine) string {
 	}
 	until := r.ExpiresAt.Local().Format("Jan 2 15:04")
 	if r.Status == "pending" {
-		return fmt.Sprintf("Waiting on %s for %s's owner to accept (%s). The files arrive when they did and %s is online; %s must be online then. They are kept until %s.", holder, destination.Alias, r.RequestID, destination.Alias, holder, until)
+		return fmt.Sprintf("Waiting on %s for %s's owner to accept (%s). The files arrive once they accept and both %s and %s are online. They are kept until %s.", holder, destination.Alias, r.RequestID, destination.Alias, holder, until)
 	}
 	return fmt.Sprintf("Waiting on %s for %s (%s). The files arrive when %s; %s must be online then. They are kept until %s.", holder, destination.Alias, r.RequestID, backWords(destination), holder, until)
 }

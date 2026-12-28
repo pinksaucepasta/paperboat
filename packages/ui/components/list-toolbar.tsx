@@ -131,13 +131,16 @@ export function SearchField({
   value,
   onChange,
   placeholder,
+  wide,
 }: {
   value: string
   onChange: (value: string) => void
   placeholder: string
+  /** As wide as the dialog's other fields. */
+  wide?: boolean
 }) {
   return (
-    <InputGroup className="h-8 max-w-sm border-transparent bg-surface dark:bg-surface">
+    <InputGroup className={cn("h-8 border-transparent bg-surface dark:bg-surface", !wide && "max-w-sm")}>
       <InputGroupAddon>
         <MagnifyingGlassIcon className="size-4" />
       </InputGroupAddon>

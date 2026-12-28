@@ -36,7 +36,7 @@ func TestInstallSuppliesCurrentExecutableAndPropagatesFailure(t *testing.T) {
 	command.SetContext(withInstallDependencies(t.Context(), func(d *installDependencies) {
 		d.runningSource = func() (string, installsource.Source, error) { return "/supplied/pb", source, nil }
 		d.installExecutable = installExecutable
-		d.gitSSH = func(context.Context) string { return "Git now uses Windows' own OpenSSH" }
+		d.gitSSH = func(context.Context, string) string { return "Git can now clone" }
 	}))
 	var out, said bytes.Buffer
 	command.SetErr(&said)

@@ -83,7 +83,11 @@ func (w *ReceiptWorker) DeliverOne(ctx context.Context) error {
 		return err
 	}
 	_ = recipient
-	message := ReceiptMessage{IdempotencyKey: requestID, Date: queuedAt, To: email, Subject: "Files received in your Paperboat Inbox", Text: fmt.Sprintf("Paperboat received %d file(s) from an authorized teammate. Open your Paperboat Inbox to view them.", fileCount)}
+	noun, it := "file", "it"
+	if fileCount != 1 {
+		noun, it = "files", "them"
+	}
+	message := ReceiptMessage{IdempotencyKey: requestID, Date: queuedAt, To: email, Subject: "Files received in your Paperboat Inbox", Text: fmt.Sprintf("You received %d %s from a teammate. Open your Paperboat Inbox to view %s.", fileCount, noun, it)}
 	var providerID string
 	var sendErr error
 	mailOff := w.sender == nil // a normal state, not a failure: the files are in the inbox

@@ -30,7 +30,7 @@ or the team id. Errors use the server envelope `{"error": {"code", "message", "d
 | Method and path | Who | Request | Response |
 |---|---|---|---|
 | `POST /v1/workspaces/{ws}/recipes` | personal: owner; team: owners, admins | `{name, source, token_id, auth, public_key, vault_wraps?: [{vault, wrapped}]}` | 201 `{recipe}`; same `token_id`+`auth` again returns the same recipe |
-| `GET /v1/workspaces/{ws}/recipes` | members | — | `{recipes: [Recipe]}` |
+| `GET /v1/workspaces/{ws}/recipes` | members | `?limit=&offset=` | `{items: [Recipe], total, pagination}` |
 | `GET /v1/workspaces/{ws}/recipes/{name}` | members | — | `{recipe, machines: [Machine]}` |
 | `PUT /v1/workspaces/{ws}/recipes/{name}` | as create | `{source, vault_wraps?}` | `{recipe, previous, online_machines}` |
 | `POST /v1/workspaces/{ws}/recipes/{name}/rotate` | as create | `{auth, public_key, confirm, vault_wraps (one per vault it reads, to the new key), machine_keys?: [{machine_id, sealed}]}` | `{recipe}`; no vault gets a new key |

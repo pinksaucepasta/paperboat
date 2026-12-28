@@ -129,11 +129,17 @@ func TestRenewalGraceSuspendsAndRecoversWithoutRetryExtension(t *testing.T) {
 			if err := store.SQL().QueryRowContext(ctx, `SELECT renewal_grace_until FROM paperboat.billing_workspaces WHERE id=$1`, workspace).Scan(&grace); err != nil || grace != nil {
 				t.Fatal("recovered payment retained grace", err)
 			}
-			// A failed initial purchase or seat-change invoice must not create renewal grace.
-			apply("seat", "past_due", "subscription_update", 1, now)
+			// A failed initial purchase must not create renewal grace.
+			apply("purchase", "past_due", "subscription_create", 1, now)
 			entitled(false)
 			if err := store.SQL().QueryRowContext(ctx, `SELECT renewal_grace_until FROM paperboat.billing_workspaces WHERE id=$1`, workspace).Scan(&grace); err != nil || grace != nil {
 				t.Fatal("non-renewal invoice granted grace", err)
+			}
+			// A change of a paid plan (monthly to yearly) whose payment fails gets the grace of a renewal.
+			apply("change", "past_due", "subscription_update", 1, now)
+			entitled(true)
+			if err := store.SQL().QueryRowContext(ctx, `SELECT renewal_grace_until FROM paperboat.billing_workspaces WHERE id=$1`, workspace).Scan(&grace); err != nil || grace == nil || !grace.Equal(deadline) {
+				t.Fatal("a failed plan change got no grace", grace, err)
 			}
 		})
 	}

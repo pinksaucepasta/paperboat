@@ -115,7 +115,7 @@ func reachDatabase(ctx context.Context, value string, check bool, place func(nam
 	}
 	if check {
 		if err := checkExisting(ctx, connection); err != nil {
-			return "", withMessage("the database cannot be used: "+err.Error(), err)
+			return "", commandError("the database cannot be used: " + err.Error())
 		}
 	}
 	return placeCertificates(connection, place)
@@ -174,7 +174,7 @@ func applyDatabaseAlone(ctx context.Context, file *settings.File, unattended boo
 	if err != nil {
 		return withMessage("the database could not be set up: "+err.Error(), err)
 	}
-	keys, err := machineKeys(nil, unattended, out)
+	keys, err := machineKeys(ctx, nil, unattended, out)
 	if err != nil {
 		return err
 	}
@@ -189,7 +189,7 @@ func applyDatabaseAlone(ctx context.Context, file *settings.File, unattended boo
 		return err
 	}
 	fmt.Fprintf(out, "\n%s %s\n%s\n%s\n\n%s\n\n", heading(out, "Your database is ready."),
-		dim(out, "When you set up the server, choose \"Let me choose\", untick"),
+		dim(out, "When you set up the server, choose \"Let me choose\", uncheck"),
 		dim(out, "Database and paste this connection string. It also contains the certificate and the backup keys,"),
 		dim(out, "so keep it private."), code)
 	return nil

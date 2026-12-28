@@ -10,42 +10,19 @@ pb-env-resume - Finish a change that was interrupted
 
 
 .SH DESCRIPTION
-Finish a change that was interrupted
-
-.PP
 Run this when a command says a change is still pending, for example after losing the connection. It sends exactly what was left and updates machines that are still waiting.
 
 .PP
-Values are encrypted on your computer before they are sent; Paperboat stores only the encrypted form, and no command prints a value.
-
-.PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for resume
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print canonical JSON
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH SEE ALSO

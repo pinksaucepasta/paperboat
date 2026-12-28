@@ -625,6 +625,7 @@
           "host_offline",
           "ip_restricted",
           "none",
+          "origin_blocked",
           "origin_certificate_changed",
           "origin_redirect_loop",
           "origin_refused",

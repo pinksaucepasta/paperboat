@@ -28,6 +28,11 @@ object NetworkWatcher {
     private var lastDns = "" // worker only
     private var reported: List<Any>? = null // worker only: the state the core was last given
 
+    /** The last `network` event, for a UI that attaches after it was sent; null before the first report. */
+    @Volatile
+    var current: String? = null
+        private set
+
     @Synchronized
     fun start(context: Context) {
         if (manager != null) {
@@ -100,7 +105,9 @@ object NetworkWatcher {
         val core = CoreHolder.current()
         core?.networkChanged(lastDns, privateDns, iface, handle)
         reported = if (core != null) state else null
-        CoreHolder.emit("""{"type":"network","online":${network != null}}""")
+        val event = """{"type":"network","online":${network != null}}"""
+        current = event
+        CoreHolder.emit(event)
     }
 
     private fun standIn(manager: ConnectivityManager): Network? {

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"maps"
 	"net/url"
 	"strings"
@@ -28,7 +29,7 @@ import (
 )
 
 func (r *SQLRepository) ListResourceRoutes(ctx context.Context, accountID, tunnelID string, after *ListPosition, limit int) ([]dbsqlc.TunnelRoute, error) {
-	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || limit < 1 || limit > tunnelapi.MaximumPageLimit+1 {
+	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || limit < 1 || limit > paging.MaximumLimit+1 {
 		return nil, ErrInvalidInput
 	}
 	createdAt, id := resourceAfter(after)
@@ -215,8 +216,9 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
 		}
-		if err := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID); err != nil {
-			return err
+		temporary := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID)
+		if temporary != nil && !errors.Is(temporary, ErrTemporary) {
+			return temporary
 		}
 		q := tx.Queries()
 		tunnel, err := q.GetTunnelForResourceV1(ctx, dbsqlc.GetTunnelForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID})
@@ -247,6 +249,9 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		if err := openRules(tx, &current); err != nil {
 			return err
 		}
+		if temporary != nil && !pinsCertificate(current, input) {
+			return temporary
+		}
 		if replayed {
 			result = ResourceMutationRecord{Route: current, Operation: op, Replayed: true, Changed: op.Outcome == "changed"}
 			return nil
@@ -275,6 +280,13 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		}
 		if err := validateEffectiveRouteCandidate(tunnel, candidate); err != nil {
 			return err
+		}
+		if routeRecordChanges(current, input) {
+			if candidate.ServiceID.Valid && candidate.DesiredState == DesiredActive {
+				if err := servicesStandTx(ctx, tx, tunnel.ID, candidate.ID); err != nil {
+					return err
+				}
+			}
 		}
 		if candidate.OriginAddress != current.OriginAddress {
 			if err := checkAbusedService(candidate.OriginScheme, candidate.OriginAddress, input.Origin.AcknowledgeAbuseRisk); err != nil {
@@ -325,6 +337,11 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 				return err
 			}
 			current = updated
+			if input.OriginSet { // what its machine said of the old target or certificate
+				if _, err := tx.Exec(ctx, `DELETE FROM paperboat.tunnel_route_origin_health WHERE route_id=$1`, current.ID); err != nil {
+					return translate(err)
+				}
+			}
 			tunnel, err = q.BumpTunnelGenerationForResourceV1(ctx, dbsqlc.BumpTunnelGenerationForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID, Now: now})
 			if err != nil {
 				return translate(err)
@@ -597,6 +614,9 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 	}
 	if input.OriginSet {
 		candidate.OriginScheme = input.Origin.Scheme
+		if input.Origin.Address != current.OriginAddress {
+			candidate.ServiceID = sql.NullString{} // an address somebody typed, no longer the service's
+		}
 		candidate.OriginAddress = input.Origin.Address
 		candidate.PreserveHost = input.Origin.PreserveHost
 		candidate.HostOverride = nullableStringPtr(input.Origin.HostOverride)
@@ -698,6 +718,11 @@ UPDATE paperboat.tunnel_certificate_records c SET route_id=moved.route_id FROM m
 // tunnel-access, host-match, and origin semantics atomic across partial
 // updates.
 func validateEffectiveRouteCandidate(tunnel dbsqlc.Tunnel, candidate dbsqlc.TunnelRoute) error {
+	if !candidate.ServiceID.Valid {
+		if err := checkTargetHere(candidate.Protocol, candidate.OriginScheme, candidate.OriginAddress); err != nil {
+			return err
+		}
+	}
 	if rules, err := tunnelrouterules.Decode(candidate.RewriteRules); candidate.Protocol != "http" && (err != nil || !rules.Empty()) {
 		return fmt.Errorf("%w: rewrite rules apply to http routes only; clear them before changing the protocol", ErrInvalidInput)
 	}
@@ -745,6 +770,15 @@ func nullStringValue(value sql.NullString) string {
 		return value.String
 	}
 	return ""
+}
+
+// pinsCertificate reports a patch that only pins the certificate the app shows: all that a temporary tunnel's route takes.
+func pinsCertificate(current dbsqlc.TunnelRoute, input RouteRecord) bool {
+	if !input.OriginSet || input.Origin.TLS == nil || input.Origin.TLS.Verification != "pinned" {
+		return false
+	}
+	current.TlsVerification, current.TlsPin = "pinned", routeTLSPin(input.Origin)
+	return !routeRecordChanges(current, input)
 }
 
 func routeRecordChanges(current dbsqlc.TunnelRoute, input RouteRecord) bool {
@@ -898,7 +932,7 @@ func validateRouteRecord(input RouteRecord, requireGeneration bool) error {
 }
 
 func (r *SQLRepository) ListResourceDomains(ctx context.Context, accountID, tunnelID string, after *ListPosition, limit int) ([]dbsqlc.TunnelDomain, error) {
-	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || limit < 1 || limit > tunnelapi.MaximumPageLimit+1 {
+	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || limit < 1 || limit > paging.MaximumLimit+1 {
 		return nil, ErrInvalidInput
 	}
 	createdAt, id := resourceAfter(after)
@@ -995,11 +1029,10 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 				return ErrRouteConflict
 			}
 		}
-		targets, err := publicationdns.ResolveTargetsTx(ctx, tx, input.TunnelID, tunnel.StableEndpoint)
+		input.DNSTarget, err = publicationdns.ResolveTargetTx(ctx, tx, input.TunnelID, tunnel.StableEndpoint)
 		if err != nil {
 			return err
 		}
-		input.DNSTarget = targets[0]
 		if input.DNSProvider == "" {
 			input.DNSProvider = "generic"
 		}
@@ -1010,7 +1043,7 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 			return err
 		}
 		{
-			input.ExpectedRecords, err = json.Marshal(publicationdns.Records(targets, input.Hostname, input.DNSProvider))
+			input.ExpectedRecords, err = json.Marshal(publicationdns.Records(input.DNSTarget, input.Hostname, input.DNSProvider))
 			if err != nil {
 				return err
 			}
@@ -1177,7 +1210,7 @@ func validateDomainRecord(input DomainRecord, requireGeneration bool) error {
 }
 
 func (r *SQLRepository) ListResourceTunnelLogs(ctx context.Context, accountID, tunnelID string, after int64, limit int) ([]dbsqlc.TunnelLogEntry, error) {
-	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || after < 0 || limit < 1 || limit > tunnelapi.MaximumPageLimit+1 {
+	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || after < 0 || limit < 1 || limit > paging.MaximumLimit+1 {
 		return nil, ErrInvalidInput
 	}
 	rows, err := r.db.Queries().ListTunnelLogsV1(ctx, dbsqlc.ListTunnelLogsV1Params{AccountID: accountID, TunnelID: nullableString(tunnelID), AfterSequence: sql.NullInt64{Int64: after, Valid: true}, RowLimit: int32(limit)})

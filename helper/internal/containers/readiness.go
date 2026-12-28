@@ -178,6 +178,7 @@ func controlClientDialing(caPath string, timeout time.Duration, dial func(contex
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS13}
 	if dial != nil {
 		transport.DialContext, transport.Proxy = dial, nil
+		transport.DisableKeepAlives = true // a kept connection stays on the server an upgrade retires, which waits for it to close
 	}
 	if caPath != "" {
 		pem, err := os.ReadFile(caPath)

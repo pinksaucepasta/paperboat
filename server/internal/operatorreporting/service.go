@@ -1,6 +1,7 @@
-// Package operatorreporting reads the issues of our error tracker (GlitchTip, through its Sentry-compatible API) for the
-// admin panel. It never changes anything there and passes on only ids, counts and times: what an error said stays in the
-// tracker.
+// Package operatorreporting reads the issues and events of our error tracker, through the Sentry web API, for the
+// admin panel. It never changes anything there, reads only the configured projects and passes on a bounded,
+// named set of fields: never requests, headers, cookies, users, addresses or contexts. What an error said is shown: our
+// reporters remove private data before they send it (shared/reporting, server/internal/supportreport).
 package operatorreporting
 
 import (
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net/http"
 	"net/url"
@@ -23,6 +25,7 @@ const requestTimeout = 5 * time.Second
 var (
 	ErrInvalid     = errors.New("invalid error tracker request")
 	ErrUnavailable = errors.New("the error tracker is unavailable")
+	ErrNotFound    = errors.New("the error tracker does not have it")
 )
 
 var safeToken = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
@@ -56,7 +59,8 @@ type Issue struct {
 	Project   string    `json:"project"`
 	ID        string    `json:"id"`
 	ShortID   string    `json:"short_id,omitempty"`
-	URL       string    `json:"url"` // the issue in the tracker
+	Title     string    `json:"title,omitempty"` // the error's own words
+	URL       string    `json:"url"`             // the issue in the tracker
 	Level     string    `json:"level,omitempty"`
 	Status    string    `json:"status"`
 	Count     int64     `json:"count"`
@@ -64,17 +68,14 @@ type Issue struct {
 	LastSeen  time.Time `json:"last_seen"`
 }
 
-type IssuePage struct {
-	Issues     []Issue `json:"issues"`
-	NextCursor string  `json:"next_cursor,omitempty"`
-}
+type IssuePage = paging.Page[Issue]
 
 type trackerProject struct{ ID, Slug string }
 
 type trackerIssue struct {
-	ID, ShortID, Level, Status, Count string
-	FirstSeen, LastSeen               time.Time
-	Project                           trackerProject
+	ID, ShortID, Title, Level, Status, Count, Permalink string
+	FirstSeen, LastSeen                                 time.Time
+	Project                                             trackerProject
 }
 
 // ListIssues is one page of the configured projects' issues, the newest first.
@@ -89,30 +90,27 @@ func (s *Service) Latest(ctx context.Context, search string) ([]Issue, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, v := range page.Issues {
+	for _, v := range page.Items {
 		if v.Count < 1 || v.FirstSeen.IsZero() || v.LastSeen.IsZero() {
 			return nil, fmt.Errorf("%w: its issues have no count or times", ErrUnavailable)
 		}
 	}
-	return page.Issues, nil
+	return page.Items, nil
 }
 
 func (s *Service) list(ctx context.Context, query url.Values, cursor string, limit int) (IssuePage, error) {
-	page := IssuePage{Issues: []Issue{}}
-	if !validCursor(cursor) || limit < 1 || limit > 100 {
+	page := paging.New[Issue](nil)
+	if !validCursor(cursor) || limit < 1 || limit > paging.MaximumLimit {
 		return page, ErrInvalid
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	query.Set("limit", strconv.Itoa(limit))
+	query.Set("limit", strconv.Itoa(min(limit, 100))) // the tracker answers at most 100 a page
 	ours := map[trackerProject]bool{}
 	for _, slug := range s.Projects {
-		var p trackerProject
-		if _, err := s.get(ctx, "/api/0/projects/"+url.PathEscape(s.Organization)+"/"+url.PathEscape(slug)+"/", nil, &p); err != nil {
+		p, err := s.project(ctx, slug)
+		if err != nil {
 			return page, err
-		}
-		if _, err := strconv.ParseUint(p.ID, 10, 64); err != nil || p.Slug != slug {
-			return page, fmt.Errorf("%w: it does not know the project %s", ErrUnavailable, slug)
 		}
 		ours[p] = true
 		query.Add("project", p.ID)
@@ -129,16 +127,45 @@ func (s *Service) list(ctx context.Context, query url.Values, cursor string, lim
 		if !ours[v.Project] {
 			return IssuePage{}, fmt.Errorf("%w: it answered with another project's issue", ErrUnavailable)
 		}
-		id := token(v.ID)
-		if id == "" {
-			continue
+		if token(v.ID) != "" {
+			page.Items = append(page.Items, s.issue(v))
 		}
-		count, _ := strconv.ParseInt(v.Count, 10, 64)
-		page.Issues = append(page.Issues, Issue{Project: v.Project.Slug, ID: id, ShortID: token(v.ShortID), URL: s.BaseURL + "/" + url.PathEscape(s.Organization) + "/issues/" + id,
-			Level: token(v.Level), Status: token(v.Status), Count: count, FirstSeen: v.FirstSeen, LastSeen: v.LastSeen})
 	}
 	page.NextCursor = nextCursor(header.Get("Link"))
 	return page, nil
+}
+
+// project is the tracker's own id for one of the configured projects.
+func (s *Service) project(ctx context.Context, slug string) (trackerProject, error) {
+	var p trackerProject
+	_, err := s.get(ctx, "/api/0/projects/"+url.PathEscape(s.Organization)+"/"+url.PathEscape(slug)+"/", nil, &p)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return p, err
+	}
+	if _, numberErr := strconv.ParseUint(p.ID, 10, 64); err != nil || numberErr != nil || p.Slug != slug {
+		return p, fmt.Errorf("%w: it does not know the project %s", ErrUnavailable, slug)
+	}
+	return p, nil
+}
+
+func (s *Service) issue(v trackerIssue) Issue {
+	id := token(v.ID)
+	count, _ := strconv.ParseInt(v.Count, 10, 64)
+	return Issue{Project: v.Project.Slug, ID: id, ShortID: token(v.ShortID), Title: text(v.Title),
+		URL: s.page(v.Permalink, id), Level: token(v.Level), Status: token(v.Status),
+		Count: count, FirstSeen: v.FirstSeen, LastSeen: v.LastSeen}
+}
+
+// page is the issue's page in the tracker: the address the tracker names, when it is one of the configured tracker's
+// (a subdomain of it too, as Sentry names an organization's), else one made from the configured address.
+func (s *Service) page(permalink, id string) string {
+	base, baseErr := url.Parse(s.BaseURL)
+	u, err := url.Parse(permalink)
+	if baseErr == nil && err == nil && len(permalink) <= maxText && u.Scheme == base.Scheme && u.User == nil &&
+		(u.Host == base.Host || strings.HasSuffix(u.Host, "."+base.Host)) {
+		return u.String()
+	}
+	return s.BaseURL + "/" + url.PathEscape(s.Organization) + "/issues/" + id
 }
 
 func (s *Service) get(ctx context.Context, path string, query url.Values, into any) (http.Header, error) {
@@ -153,6 +180,9 @@ func (s *Service) get(ctx context.Context, path string, query url.Values, into a
 		return nil, errors.Join(ErrUnavailable, err)
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound {
+		return nil, errors.Join(ErrUnavailable, ErrNotFound)
+	}
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%w: it answered %d", ErrUnavailable, response.StatusCode)
 	}
@@ -169,7 +199,7 @@ func (s *Service) get(ctx context.Context, path string, query url.Values, into a
 	return response.Header, nil
 }
 
-// token drops what does not look like an id or a word: nothing an error said may pass.
+// token drops what does not look like an id or a word.
 func token(v string) string {
 	if !safeToken.MatchString(v) {
 		return ""

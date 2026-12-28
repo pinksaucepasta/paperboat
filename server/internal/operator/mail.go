@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
@@ -18,17 +19,13 @@ type MailFailure struct {
 	CreatedAt      time.Time  `json:"created_at"`
 }
 
-type MailFailurePage struct {
-	Counted
-	Mails     []MailFailure `json:"mails"`
-	NextAfter string        `json:"next_after,omitempty"`
-}
+type MailFailurePage = paging.Page[MailFailure]
 
 func readMailFailures(ctx context.Context, tx *db.Tx, target, after string, limit int) (p MailFailurePage, err error) {
 	if target != "" {
 		return p, ErrInvalid
 	}
-	p.Counted, p.Mails, p.NextAfter, err = newest(ctx, tx, rowSet{from: ` transactional_mail_outbox o WHERE o.state='failed'`}, "o.created_at", "o.mail_id",
+	p, err = newest(ctx, tx, rowSet{from: ` transactional_mail_outbox o WHERE o.state='failed'`}, paging.List{Name: "admin-mail-failures"}, "o.created_at", "o.mail_id",
 		`coalesce(o.invitation_id,''),o.attempts,o.first_attempt_at,o.created_at FROM p JOIN transactional_mail_outbox o ON o.mail_id=p.id`, after, limit,
 		func(v *MailFailure) []any {
 			return []any{&v.ID, &v.InvitationID, &v.Attempts, &v.FirstAttemptAt, &v.CreatedAt}

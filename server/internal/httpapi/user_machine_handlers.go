@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/access"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -61,8 +63,7 @@ func userMachinePairings(service *usermachines.Service) http.HandlerFunc {
 				writeWorkspaceError(w, r, workspace.ErrSSORequired)
 			case errors.Is(err, usermachines.ErrMachineIdentityConflict):
 				writeError(w, r, http.StatusConflict, "machine_identity_conflict", "This machine identity belongs to another account.")
-			case errors.Is(err, usermachines.ErrMachineNameConflict):
-				writeError(w, r, http.StatusConflict, "machine_name_conflict", "A machine with this alias already exists in this ownership scope. Choose another alias.")
+			case writeMachineNameTaken(w, r, err):
 			case errors.Is(err, usermachines.ErrProvisioningUnavailable):
 				writeError(w, r, http.StatusServiceUnavailable, "machine_provisioning_unavailable", "Machine setup is temporarily unavailable. Create a new install command after service recovers.", err)
 			case errors.Is(err, usermachines.ErrInvalidPairing), errors.Is(err, usermachines.ErrInvalidMachineName), errors.Is(err, usermachines.ErrEnrollmentState):
@@ -136,8 +137,7 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 			writeWorkspaceError(w, r, workspace.ErrSSORequired)
 		case errors.Is(err, usermachines.ErrMachineIdentityConflict):
 			writeError(w, r, http.StatusConflict, "machine_identity_conflict", "This machine identity is already registered to another account.")
-		case errors.Is(err, usermachines.ErrMachineNameConflict):
-			writeError(w, r, http.StatusConflict, "machine_name_conflict", "A machine with this alias already exists in this ownership scope. Choose another alias.")
+		case writeMachineNameTaken(w, r, err):
 		case err != nil:
 			writeError(w, r, http.StatusInternalServerError, "machine_setup_failed", "Unable to set up this machine.", err)
 		default:
@@ -323,11 +323,11 @@ func userMachineInstallationConsume(service userMachineInstallationConsumer) htt
 		if err != nil {
 			switch {
 			case errors.Is(err, usermachines.ErrInstallationPending):
-				writeError(w, r, http.StatusConflict, "user_machine_approval_pending", "UserMachine approval is pending.")
+				writeError(w, r, http.StatusConflict, "user_machine_approval_pending", "Waiting for approval in the browser.")
 			case errors.Is(err, usermachines.ErrInstallationDenied):
-				writeError(w, r, http.StatusForbidden, "user_machine_pairing_denied", "UserMachine pairing was denied.")
+				writeError(w, r, http.StatusForbidden, "user_machine_pairing_denied", "This machine wasn’t approved. Start pairing again.")
 			case errors.Is(err, usermachines.ErrInstallationExpired):
-				writeError(w, r, http.StatusGone, "user_machine_pairing_expired", "UserMachine pairing expired.")
+				writeError(w, r, http.StatusGone, "user_machine_pairing_expired", "This pairing request expired. Start pairing again.")
 			case errors.Is(err, usermachines.ErrInstallationUnavailable):
 				writeError(w, r, http.StatusGone, "user_machine_installation_unavailable", "Installation material is unavailable or has already been used.")
 			default:
@@ -354,7 +354,7 @@ func machinesList(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		opts, ok := readMachineListQuery(w, r)
+		opts, ok := readMachineListQuery(w, r, p.User.ID)
 		if !ok {
 			return
 		}
@@ -375,19 +375,18 @@ func machinesList(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, 500, "internal_error", "Unable to list machines.", err)
 			return
 		}
-		// pagination (offset) is what released daemons read; next_cursor and total are the keyset form.
-		data := map[string]any{"items": items, "total": total, "pagination": inventoryPagination(opts.Limit, opts.Offset, total, len(items))}
+		data := paging.ByOffset(items, opts.Limit, opts.Offset, total)
 		if more && len(items) > 0 {
 			last := items[len(items)-1].Position()
-			data["next_cursor"] = encodeKeyCursor(last.Key, last.ID)
+			data.NextCursor = cursorList(r, "machines", p.User.ID).Cursor(last.Key, last.ID)
 		}
 		writeJSON(w, 200, SuccessResponse{Data: data})
 	}
 }
 
-// readMachineListQuery reads GET /v1/machines: the inventory filters, platform (linux, macos, windows, android), tag (a
+// readMachineListQuery reads GET /v1/machines: the inventory filters, platform (linux, macos, windows, android, app), tag (a
 // workspace policy tag, with or without "tag:"), and either offset or cursor (keyset: online machines first, then by alias, then id).
-func readMachineListQuery(w http.ResponseWriter, r *http.Request) (usermachines.InventoryOptions, bool) {
+func readMachineListQuery(w http.ResponseWriter, r *http.Request, account string) (usermachines.InventoryOptions, bool) {
 	values := r.URL.Query()
 	bad := func() (usermachines.InventoryOptions, bool) {
 		writeError(w, r, 400, "invalid_inventory_query", "Use one valid limit (1–200), an offset or a cursor, and supported inventory filters.")
@@ -396,7 +395,7 @@ func readMachineListQuery(w http.ResponseWriter, r *http.Request) (usermachines.
 	if len(values["platform"]) > 1 || len(values["tag"]) > 1 || len(values["source"]) > 1 {
 		return bad()
 	}
-	query, after, ok := readKeysetInventoryQuery(w, r, []string{"online", "offline", "pending"}, "platform", "tag", "source")
+	query, after, ok := readKeysetInventoryQuery(w, r, cursorList(r, "machines", account), []string{"online", "offline", "pending"}, "platform", "tag", "source")
 	if !ok {
 		return usermachines.InventoryOptions{}, false
 	}
@@ -406,7 +405,7 @@ func readMachineListQuery(w http.ResponseWriter, r *http.Request) (usermachines.
 	}
 	switch platform := values.Get("platform"); platform {
 	case "":
-	case "linux", "windows", "android":
+	case "linux", "windows", "android", "app":
 		opts.Platform = platform
 	case "macos":
 		opts.Platform = "darwin"
@@ -653,14 +652,11 @@ func userMachineRename(service *usermachines.Service, devices *auth.DeviceServic
 		}
 		id := r.PathValue("machine_id")
 		// A phone first: its name is not a hostname, so the rules for a computer's would refuse it.
-		name, err := service.PhoneName(r.Context(), p.User.ID, id)
+		_, err := service.PhoneName(r.Context(), p.User.ID, id)
 		var machine usermachines.UserMachine
 		switch {
-		case err == nil && deviceType != nil:
-			writeError(w, r, http.StatusConflict, "machine_is_a_phone", name+" is a phone: its type cannot be changed.")
-			return
 		case err == nil:
-			machine, err = service.RenamePhone(r.Context(), p.User.ID, id, *alias, devices.MaxClientLabelLength())
+			machine, err = service.UpdatePhone(r.Context(), p.User.ID, id, alias, deviceType, devices.MaxClientLabelLength())
 		case errors.Is(err, usermachines.ErrNotFound):
 			machine, err = service.Update(r.Context(), p.User.ID, id, alias, deviceType)
 		}
@@ -671,8 +667,7 @@ func userMachineRename(service *usermachines.Service, devices *auth.DeviceServic
 			writeError(w, r, http.StatusBadRequest, "invalid_machine_name", "Use a valid lowercase machine alias of 1–63 characters.")
 		case errors.Is(err, usermachines.ErrInvalidDeviceType):
 			writeError(w, r, http.StatusBadRequest, "invalid_device_type", "Use one of the listed machine types, or an empty string for Automatic.")
-		case errors.Is(err, usermachines.ErrMachineNameConflict):
-			writeError(w, r, http.StatusConflict, "machine_name_conflict", "A machine with this alias already exists in this ownership scope. Choose another alias.")
+		case writeMachineNameTaken(w, r, err):
 		case errors.Is(err, usermachines.ErrNotFound):
 			writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
 		case err != nil && alias == nil:
@@ -759,7 +754,7 @@ func sharedTerminalConnectionDescriptor(service *usermachines.Service) http.Hand
 		}
 		response, err := service.ConnectSharedTerminalSession(r.Context(), p.User.ID, body.SourceMachineID, p.Client.SessionID, r.PathValue("session_id"))
 		if errors.Is(err, usermachines.ErrAmbiguousTeamAccess) {
-			writeError(w, r, http.StatusConflict, "ambiguous_team_access", "More than one team grants access to this resource. Use a resource with one team grant until team selection is available.")
+			writeError(w, r, http.StatusConflict, "ambiguous_team_access", "More than one team gives you access to this item. Ask an admin to keep access in one team for now.")
 			return
 		}
 		switch {
@@ -813,12 +808,12 @@ func userMachineOperationDescriptor(issue func(context.Context, string, string, 
 			return
 		}
 		if errors.Is(err, auth.ErrOutsideReach) {
-			writeError(w, r, http.StatusForbidden, "outside_recipe_reach", "This machine's recipe does not reach that machine or action. Add it to [[reach]] and run pb recipe update.")
+			writeError(w, r, http.StatusForbidden, "outside_recipe_reach", "This machine’s recipe doesn’t allow that action on that machine. Add it to `reach` in the recipe file and run `pb recipe update -f <file>`.")
 			return
 		}
 
 		if errors.Is(err, usermachines.ErrAmbiguousTeamAccess) {
-			writeError(w, r, http.StatusConflict, "ambiguous_team_access", "More than one team grants access to this resource. Use a resource with one team grant until team selection is available.")
+			writeError(w, r, http.StatusConflict, "ambiguous_team_access", "More than one team gives you access to this item. Ask an admin to keep access in one team for now.")
 			return
 		}
 		if errors.Is(err, usermachines.ErrExecOperationInvalid) {
@@ -871,7 +866,7 @@ func userMachineFileTransferDescriptor(service *usermachines.Service) http.Handl
 			return
 		}
 		if errors.Is(err, auth.ErrOutsideReach) {
-			writeError(w, r, http.StatusForbidden, "outside_recipe_reach", "This machine's recipe does not reach that machine for file transfer. Add it to [[reach]] and run pb recipe update.")
+			writeError(w, r, http.StatusForbidden, "outside_recipe_reach", "This machine’s recipe doesn’t allow file transfer to that machine. Add it to `reach` in the recipe file and run `pb recipe update -f <file>`.")
 			return
 		}
 
@@ -885,7 +880,7 @@ func userMachineFileTransferDescriptor(service *usermachines.Service) http.Handl
 			return
 		}
 		if errors.Is(err, usermachines.ErrAmbiguousTeamAccess) {
-			writeError(w, r, http.StatusConflict, "ambiguous_team_access", "More than one team grants access to this resource. Use a resource with one team grant until team selection is available.")
+			writeError(w, r, http.StatusConflict, "ambiguous_team_access", "More than one team gives you access to this item. Ask an admin to keep access in one team for now.")
 			return
 		}
 		if errors.Is(err, usermachines.ErrNotFound) {
@@ -967,7 +962,7 @@ func userMachineTerminalSessionsList(service *usermachines.Service) http.Handler
 		if userMachineTerminalSessionError(w, r, err) {
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": items, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(items))}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: paging.ByOffset(items, query.Limit, query.Offset, total)})
 	}
 }
 
@@ -1147,7 +1142,7 @@ func userMachineReplace(service *usermachines.Service) http.HandlerFunc {
 		case errors.Is(err, usermachines.ErrNotFound):
 			writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
 		case errors.Is(err, usermachines.ErrReplacementTeamMismatch):
-			writeError(w, r, http.StatusConflict, "user_machine_replace_team_mismatch", "A machine can only replace one in the same ownership scope. Remove the old machine in the dashboard.")
+			writeError(w, r, http.StatusConflict, "user_machine_replace_team_mismatch", "A machine can only replace another machine in the same workspace. Remove the old machine in the console first.")
 		case errors.Is(err, usermachines.ErrAlreadyReplaced):
 			writeError(w, r, http.StatusConflict, "user_machine_already_replaced", "The old machine record was already replaced by another machine.")
 		default:
@@ -1193,7 +1188,7 @@ func writePairingRejection(w http.ResponseWriter, r *http.Request, err error) bo
 	case expectedHTTPErrorOnly(err, usermachines.ErrEnrollmentTokenInvalid):
 		writeError(w, r, http.StatusBadRequest, "enrollment_token_invalid", "This install command is invalid or revoked. Create a new install command.")
 	case expectedHTTPErrorOnly(err, usermachines.ErrPairingPlatformUnsupported):
-		writeError(w, r, http.StatusBadRequest, "pairing_platform_unsupported", "This platform or architecture is unsupported. Use a supported platform.")
+		writeError(w, r, http.StatusBadRequest, "pairing_platform_unsupported", "This operating system or CPU type isn’t supported. Paperboat supports Linux, macOS, and Windows.")
 	default:
 		return false
 	}
@@ -1202,4 +1197,14 @@ func writePairingRejection(w http.ResponseWriter, r *http.Request, err error) bo
 
 func writeEnrollmentForbidden(w http.ResponseWriter, r *http.Request) {
 	writeError(w, r, http.StatusForbidden, "workspace_forbidden", "You cannot add machines to that workspace.")
+}
+
+// writeMachineNameTaken answers a machine name that another machine, app or device of the workspace has.
+func writeMachineNameTaken(w http.ResponseWriter, r *http.Request, err error) bool {
+	var taken *machinealias.TakenError
+	if !errors.As(err, &taken) {
+		return false
+	}
+	writeError(w, r, http.StatusConflict, "machine_name_conflict", taken.Error())
+	return true
 }

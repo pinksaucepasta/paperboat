@@ -25,7 +25,7 @@ export function PickList({
   return (
     <div role="group" aria-label={title} className="flex flex-col gap-1.5">
       <div className="flex min-h-7 items-center justify-between gap-2">
-        <FieldTitle>{title}</FieldTitle>
+        <FieldTitle className="min-w-0 truncate">{title}</FieldTitle>
         {action}
       </div>
       {loading || !note ? (

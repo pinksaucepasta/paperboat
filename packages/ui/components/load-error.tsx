@@ -1,22 +1,22 @@
 "use client"
 
 import { useState } from "react"
-import { isFinalRefusal } from "@/lib/api-error"
+import { loadFailure } from "@/lib/api-error"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/button"
 import { ErrorReference } from "@/components/error-reference"
 import { InPlaceOf } from "@/components/skeletons"
 
 /**
- * A list or page that couldn't load: one muted line, Retry and the error's reference. A refusal (403, such as a team that
- * requires SSO, or an used-up bandwidth allowance) shows the server's sentence instead, since retrying won't help.
+ * A list or page that couldn't load: one muted line and Retry. A refusal (4xx, such as a team that requires SSO or a
+ * tunnel that does not exist) shows the server's sentence, without Retry where that cannot help.
  */
 export function LoadError({
   what,
   error,
   retry,
-  sentence = `Couldn’t load ${what}.`,
-  final = isFinalRefusal(error),
+  sentence = loadFailure(error).sentence ?? `Couldn’t load ${what}.`,
+  final = loadFailure(error).final,
   instead,
   className,
 }: {
@@ -36,8 +36,11 @@ export function LoadError({
   const [trying, setTrying] = useState(false)
   const again = async () => {
     setTrying(true)
-    await retry()
-    setTrying(false)
+    try {
+      await retry()
+    } finally {
+      setTrying(false)
+    }
   }
   const layout = cn(
     "flex flex-col items-center justify-center gap-1 py-12 text-sm text-muted-foreground *:justify-center",

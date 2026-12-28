@@ -19,6 +19,7 @@ import {
   AlertDialogTitle,
 } from "@/components/alert-dialog"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
@@ -82,9 +83,9 @@ function Locked() {
             label="Lost the password and the recovery code?"
             description="Starting over deletes your variables and your team keys."
           >
-            <Button variant="outline" disabled={!vault.data} onClick={() => setResetting(true)}>
-              Start over…
-            </Button>
+            <DangerButton disabled={!vault.data} onClick={() => setResetting(true)}>
+              Start over
+            </DangerButton>
           </SettingRow>
         </Section>
       )}
@@ -99,7 +100,7 @@ function Unlocked({ onChange }: { onChange: (change: Change) => void }) {
     <Section title="Password">
       <SettingRow label="Environment password">
         <Button variant="outline" onClick={() => onChange("password")}>
-          Change…
+          Change
         </Button>
       </SettingRow>
       <SettingRow
@@ -116,15 +117,15 @@ function Unlocked({ onChange }: { onChange: (change: Change) => void }) {
           {recovery.data ? (
             <>
               <Button variant="outline" onClick={() => onChange("replace")}>
-                Replace…
+                Replace
               </Button>
               <Button variant="outline" onClick={() => onChange("off")}>
-                Turn off…
+                Turn off
               </Button>
             </>
           ) : (
             <Button variant="outline" disabled={recovery.isPending} onClick={() => onChange("create")}>
-              Create…
+              Create
             </Button>
           )}
         </span>
@@ -134,16 +135,14 @@ function Unlocked({ onChange }: { onChange: (change: Change) => void }) {
         description="Encrypts your variables again with a new key. Your password stays."
       >
         <Button variant="outline" onClick={() => onChange("key")}>
-          Replace…
+          Replace
         </Button>
       </SettingRow>
       <SettingRow
         label="Start over"
         description="Deletes your variables and your team keys, then asks for a new password."
       >
-        <Button variant="outline" onClick={() => onChange("reset")}>
-          Start over…
-        </Button>
+        <DangerButton onClick={() => onChange("reset")}>Start over</DangerButton>
       </SettingRow>
     </Section>
   )
@@ -157,6 +156,7 @@ function PasswordDialog({ onClose, onDone }: { onClose: () => void; onDone: () =
         <DialogTitle>Change password</DialogTitle>
         <PasswordForm
           submitLabel="Change password"
+          pendingLabel="Changing password…"
           pending={change.isPending}
           error={change.error}
           onSubmit={(p) => change.mutate(p)}
@@ -268,6 +268,7 @@ function ResetDialog({ onClose }: { onClose: () => void }) {
         <p className="text-sm text-muted-foreground">Your variables and team keys are deleted. This can’t be undone.</p>
         <PasswordForm
           submitLabel="Delete and start over"
+          pendingLabel="Deleting…"
           pending={reset.isPending}
           error={reset.error}
           ready={typed.trim() === "RESET ENV"}

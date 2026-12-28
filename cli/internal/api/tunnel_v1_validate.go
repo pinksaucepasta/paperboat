@@ -63,17 +63,14 @@ func validateTunnelName(value string) error {
 	return nil
 }
 
-// validPortHost reports whether host can be where a public TCP or UDP port is reached: a name, or an edge's IP address.
-func validPortHost(host string) bool {
-	ip, err := netip.ParseAddr(host)
-	return err == nil && ip.Zone() == "" || validateDomainHostname(host) == nil
-}
-
 func validateDomainHostname(value string) error {
 	if value != strings.TrimSpace(value) || len(value) < 1 || len(value) > 253 || strings.ContainsAny(value, "\x00\r\n\t /?#@:") {
 		return errors.New("invalid hostname")
 	}
 	value = strings.TrimPrefix(value, "*.")
+	if _, err := netip.ParseAddr(value); err == nil {
+		return errors.New("hostname cannot be an IP address")
+	}
 	labels := strings.Split(value, ".")
 	if len(labels) < 2 {
 		return errors.New("hostname must contain a DNS suffix")
@@ -142,13 +139,17 @@ func validateTunnelCreateInput(in TunnelCreateInput) error {
 	if in.AccessMode != "" && in.AccessMode != "public" && in.AccessMode != "private" && in.AccessMode != "team" {
 		return errors.New("access mode must be public, private, or team")
 	}
-	if err := validateTunnelOrigin(in.Origin.Scheme, in.Origin.Address); err != nil {
+	if in.Service != nil {
+		if in.Service.ID == "" || in.Service.Port < 1 || in.Service.Port > 65535 || in.Origin.Address != "" || in.UDPOrigin != nil && in.UDPOrigin.Address != "" {
+			return errors.New("a service tunnel needs the service and a port, and no address")
+		}
+	} else if err := validateTunnelOrigin(in.Origin.Scheme, in.Origin.Address); err != nil {
 		return err
 	}
 	if in.Origin.HostOverride != nil && !validTunnelOriginHost(*in.Origin.HostOverride) {
 		return errors.New("origin host override is invalid")
 	}
-	if in.UDPOrigin != nil {
+	if in.UDPOrigin != nil && in.Service == nil {
 		if err := validateTunnelOrigin(in.UDPOrigin.Scheme, in.UDPOrigin.Address); err != nil {
 			return err
 		}
@@ -253,8 +254,7 @@ func validateTunnelRouteInput(in TunnelRouteInput, allowDefaults bool) error {
 	// A request for a route at the tunnel's own address names no host: the server owns the tunnel's managed hostname.
 	// A response names none for a port whose region is gone.
 	serverNamed := (allowDefaults && (publicPort || in.Protocol == "http") || in.Protocol == "tcp" || in.Protocol == "udp") && in.HostMatch.Type == "managed_exact" && in.HostMatch.Hostname == ""
-	atPort := (in.Protocol == "tcp" || in.Protocol == "udp") && in.HostMatch.Type == "managed_exact" && in.HostMatch.WildcardLabels == nil && validPortHost(in.HostMatch.Hostname)
-	if err := validateHostMatch(in.HostMatch); err != nil && !serverNamed && !atPort {
+	if err := validateHostMatch(in.HostMatch); err != nil && !serverNamed {
 		return err
 	}
 	if in.PathPrefix != nil && (*in.PathPrefix == "" || len(*in.PathPrefix) > 2048 || !strings.HasPrefix(*in.PathPrefix, "/") || strings.ContainsAny(*in.PathPrefix, "\x00\r\n")) {
@@ -408,9 +408,6 @@ func validateTunnel(v Tunnel) error {
 	endpoint := v.StableEndpoint
 	if host, port, err := net.SplitHostPort(endpoint); err == nil { // a tunnel of public TCP or UDP ports only: host:port
 		if number, err := strconv.ParseUint(port, 10, 16); err == nil && number >= 1024 {
-			if ip, err := netip.ParseAddr(host); err == nil && ip.Zone() == "" && tunnelEndpointUUIDPattern.MatchString(v.StableEndpointID) {
-				return nil // an edge of the workspace's own whose region has no name in DNS
-			}
 			endpoint = "https://" + host
 		}
 	}

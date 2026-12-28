@@ -163,6 +163,7 @@ func runWindowsDaemon(ctx context.Context, config DaemonConfig) (runErr error) {
 	defer func() { runErr = daemonCleanupFailure(runErr, vaultCustody.Close()) }()
 	server, err := localapi.NewServer(localapi.ServerConfig{
 		MachineEvents:        config.MachineEvents,
+		Measure:              config.Measure,
 		ServerRelay:          config.ServerRelay,
 		SocketPath:           config.Paths.SocketPath,
 		OwnerUID:             -1,

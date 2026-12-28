@@ -26,7 +26,7 @@ func (s AuditWriterSink) Record(ctx context.Context, record AuditRecord) error {
 		}
 	}
 	resourceType := record.ResourceKind
-	if resourceType == "" {
+	if resourceType == "" || record.ResourceID == "" { // a refusal that names no tunnel is the person's own
 		resourceType = "private_access"
 	}
 	metadata := map[string]any{

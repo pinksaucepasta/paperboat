@@ -1027,7 +1027,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
        tr.protocol AS protocol,
        tr.public_tcp_listener_id AS public_tcp_listener_id,
        tr.public_tcp_port AS public_tcp_port,
-       (CASE WHEN tr.protocol IN ('tcp','udp') THEN COALESCE(t.entry_region, '') ELSE '' END)::text AS entry,
+       (CASE WHEN tr.protocol IN ('tcp','udp') THEN paperboat.edge_entry_v1(node.id, t.account_id, t.owner_team_id, t.entry_region) ELSE '' END)::text AS entry,
        tr.origin_scheme AS origin_scheme,
        tr.preserve_host AS preserve_host,
        tr.host_override AS host_override,
@@ -1094,10 +1094,9 @@ WHERE x.edge_node_id = sqlc.arg(edge_node_id)
   AND node.registry_expires_at > sqlc.arg(now)
   AND node.roles @> ARRAY['edge']::text[]
   AND (node.drain_deadline IS NULL OR node.drain_deadline > sqlc.arg(now))
- -- A managed-only account eligible on this edge with a tunnel placed on no self-hosted node is node_route_eligible by
+ -- A managed-only account eligible on this edge is node_route_eligible by
  -- its definition; anything else takes the full check.
- AND ((EXISTS(SELECT 1 FROM managed_account ma WHERE ma.account_id=t.account_id AND ma.owner_team_id IS NOT DISTINCT FROM t.owner_team_id)
-   AND NOT EXISTS(SELECT 1 FROM selfhost_placements sp WHERE sp.resource_kind='tunnel' AND sp.resource_id=t.id))
+ AND (EXISTS(SELECT 1 FROM managed_account ma WHERE ma.account_id=t.account_id AND ma.owner_team_id IS NOT DISTINCT FROM t.owner_team_id)
   OR paperboat.node_route_eligible(node.id,t.account_id,tr.id))
 ORDER BY x.route_id, x.generation;
 

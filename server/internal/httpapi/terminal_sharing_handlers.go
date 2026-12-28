@@ -7,6 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 )
 
@@ -30,7 +31,7 @@ func terminalSessionCatalog(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, 500, "internal_error", "Terminal sessions could not be loaded.", err)
 			return
 		}
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"sessions": items, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(items))}})
+		writeJSON(w, 200, SuccessResponse{Data: paging.ByOffset(items, query.Limit, query.Offset, total)})
 	}
 }
 

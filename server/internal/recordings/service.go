@@ -1,4 +1,4 @@
-// Package recordings is the server side of session recordings (shared/recording), a team's (Teams plan) or a person's
+// Package recordings is the server side of session recordings (shared/recording), a team's (Team plan) or a person's
 // own (every plan, scope.go): each machine's
 // recording policy, the recording index fed by the machines' audit backlog, the team recording key with every
 // viewer's sealed copy, and replay tickets issued only after the replay audit event is written. Recording bytes
@@ -23,7 +23,7 @@ import (
 var (
 	ErrNotFound       = errors.New("recording not found")
 	ErrForbidden      = errors.New("recording access is not allowed")
-	ErrNeedsTeam      = errors.New("team session recordings are part of the Teams plan")
+	ErrNeedsTeam      = errors.New("team session recordings are part of the Team plan")
 	ErrInvalid        = errors.New("recording request is invalid")
 	ErrKeyUnavailable = errors.New("the team has no recording key")
 	ErrKeyPending     = errors.New("no sealed copy of the recording key for this viewer yet")
@@ -122,8 +122,7 @@ func (s *Service) MachinePolicy(ctx context.Context, machineID string) (recordin
 		if out.RecordAccounts, err = textColumn(ctx, tx, recordedSQL, *team, machineID); err != nil {
 			return err
 		}
-		out.AdminAccounts, err = textColumn(ctx, tx, `SELECT owner_account FROM teams WHERE team_id = $1
- UNION SELECT account_id FROM team_members WHERE team_id = $1 AND active AND role = 'admin' ORDER BY 1`, *team)
+		out.AdminAccounts, err = textColumn(ctx, tx, `SELECT recipient.account_id FROM paperboat.team_member_ids_with_permission($1,'members.manage') recipient(account_id) ORDER BY 1`, *team)
 		return err
 	})
 	if err != nil {

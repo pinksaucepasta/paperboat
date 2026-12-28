@@ -10,6 +10,7 @@ import { useHydrated } from "@/lib/use-hydrated"
 import { cn } from "@/lib/utils"
 import { useWorkspaceId } from "@/lib/workspace"
 import { ErrorMessage } from "@/components/error-reference"
+import { DropZones, useTerminalDrag, type DragSource } from "@/components/terminal/drag"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { PaneArea } from "@/components/terminal/pane-layout"
 import { layoutKey, type Pane, type Tab, type Target } from "@/components/terminal/pane-state"
@@ -63,6 +64,7 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
   const terminals = useTerminals(id, start, layout)
   const { open, tab: current, info, here, blocked, target, narrow } = terminals
   const [header, setHeader] = useState<HTMLElement | null>(null)
+  const drag = useTerminalDrag(terminals.showTab, terminals.dropOnStrip)
 
   if (!current) {
     return (
@@ -73,45 +75,85 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
     )
   }
   const { tabs } = open
-  const chips = tabs.map((tab) => ({ tab, ...info.get(tab.pane)! }))
+  // A phone has no panes: each pane of a split is a tab of its own in the strip, and the split stays as it is.
+  const chips = tabs.flatMap((tab, index) =>
+    (narrow ? paneIds(tab.tree) : [tab.pane]).map((key) => ({
+      tab,
+      index,
+      chip: narrow ? key : tab.key,
+      ...info.get(key)!,
+    })),
+  )
+  const chosen = narrow ? current.pane : current.key
+  const { dragged } = drag
+  // What is dragged takes no drop from itself.
+  const own =
+    dragged &&
+    (dragged.kind === "pane"
+      ? [dragged.pane]
+      : paneIds(tabs.find((one) => one.key === dragged.key)?.tree ?? { pane: "" }))
   const several = new Set(chips.map(({ machine }) => machine?.id)).size > 1
   return (
     <div className="flex h-svh flex-col bg-background">
       {/* The shown terminal's bar comes here (see TopBar). */}
       <div ref={setHeader} className="h-(--header-height) shrink-0" />
-      <div className="flex shrink-0 items-center gap-1 border-b border-divider px-2" style={{ height: stripHeight }}>
+      <div
+        className="relative flex shrink-0 items-center gap-1 border-b border-divider px-2"
+        style={{ height: stripHeight }}
+        {...drag.strip}
+      >
         <div
           role="tablist"
           aria-label="Terminals"
           className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto"
         >
-          {chips.map(({ tab, pane, machine, name, named }, index) => (
+          {chips.map(({ tab, index, chip, pane, machine, name, named }, at) => (
             <TabChip
-              key={tab.key}
-              tabKey={tab.key}
+              key={chip}
+              tabKey={chip}
+              panelKey={tab.key}
               terminal={{ id: pane.id, name, named }}
               machine={machine}
               showMachine={several}
-              selected={tab === current}
-              closable={tabs.length > 1}
-              onSelect={() => terminals.selectTab(tab.key)}
-              onClose={(on) => terminals.closeWhere([tab.key], on)}
-              onCloseOthers={() => terminals.closeWhere(tabs.filter((one) => one !== tab).map((one) => one.key))}
-              onNew={machine && (() => terminals.add(machine, info.get(tab.pane)!.pane.workspace))}
+              selected={chip === chosen}
+              closable={chips.length > 1}
+              onSelect={() => (narrow ? terminals.showPane(pane.key) : terminals.selectTab(tab.key))}
+              onClose={(on) => (narrow ? terminals.close(pane.key, on) : terminals.closeWhere([tab.key], on))}
+              onCloseOthers={() =>
+                narrow
+                  ? terminals.closeOthers(pane.key)
+                  : terminals.closeWhere(tabs.filter((one) => one !== tab).map((one) => one.key))
+              }
+              onNew={machine && (() => terminals.add(machine, pane.workspace))}
               splits={!narrow}
-              onSplit={
-                machine && !(tab === current && blocked)
-                  ? (direction) => terminals.split(tab.key, direction)
+              splitsHere={!!machine && !(tab === current && blocked)}
+              onSplit={(direction, on) => terminals.split(tab.key, direction, on)}
+              onNextPane={paneIds(tab.tree).length > 1 ? () => terminals.nextPane(tab.key) : undefined}
+              onToTab={paneIds(tab.tree).length > 1 ? () => terminals.toTab(tab.pane) : undefined}
+              onMoveInto={
+                tab === current
+                  ? undefined
+                  : (side) => terminals.dropOnPane({ kind: "tab", key: tab.key }, current.pane, side)
+              }
+              onMoveLeft={index > 0 ? () => terminals.dropOnStrip({ kind: "tab", key: tab.key }, index - 1) : undefined}
+              onMoveRight={
+                index < tabs.length - 1
+                  ? () => terminals.dropOnStrip({ kind: "tab", key: tab.key }, index + 2)
                   : undefined
               }
-              onNextPane={paneIds(tab.tree).length > 1 ? () => terminals.nextPane(tab.key) : undefined}
+              drag={narrow ? undefined : drag.source({ kind: "tab", key: tab.key })}
+              over={drag.chip(tab.key)}
               onStep={(to) => {
-                const next = to === "first" ? 0 : to === "last" ? -1 : (index + to) % tabs.length
-                terminals.selectTab(tabs.at(next)!.key, "tab")
+                const next = chips.at(to === "first" ? 0 : to === "last" ? -1 : (at + to) % chips.length)!
+                if (narrow) terminals.showPane(next.pane.key, "tab")
+                else terminals.selectTab(next.tab.key, "tab")
               }}
             />
           ))}
         </div>
+        {drag.insertAt !== undefined && (
+          <span className="absolute inset-y-1 w-0.5 bg-brand" style={{ left: drag.insertAt }} aria-hidden />
+        )}
         <NewTab
           here={target}
           blocked={blocked}
@@ -127,7 +169,7 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
             key={tab.key}
             id={panelId(tab.key)}
             role="tabpanel"
-            aria-labelledby={chipId(tab.key)}
+            aria-labelledby={chipId(narrow ? tab.pane : tab.key)}
             className={cn("absolute inset-0", tab !== current && "invisible")}
             inert={tab !== current}
           >
@@ -141,6 +183,15 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
             />
           </div>
         ))}
+        {dragged && own && !narrow && (
+          <DropZones
+            own={own}
+            onDrop={(at, side) => {
+              terminals.dropOnPane(dragged, at, side)
+              drag.end()
+            }}
+          />
+        )}
       </div>
       {/* One flat list, so that no change of layout mounts a terminal again; each is drawn in its pane's element. */}
       {open.panes.map((pane) => (
@@ -151,6 +202,7 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
           current={current}
           header={header}
           terminals={terminals}
+          drag={narrow ? undefined : drag.source({ kind: "pane", pane: pane.key })}
         />
       ))}
     </div>
@@ -163,18 +215,24 @@ function PaneView({
   current,
   header,
   terminals,
+  drag,
 }: {
   pane: Pane
   tab: Tab
   current: Tab
   header: HTMLElement | null
   terminals: ReturnType<typeof useTerminals>
+  drag?: DragSource
 }) {
   const { narrow } = terminals
   const several = paneIds(tab.tree).length > 1
   const active = tab === current && tab.pane === pane.key
   const controls: PaneControls = {
-    split: active && !narrow && !terminals.blocked ? (direction) => terminals.split(tab.key, direction) : undefined,
+    split: narrow ? undefined : (direction, on) => terminals.split(tab.key, direction, on),
+    machine: terminals.here?.id,
+    blocked: terminals.blocked,
+    toTab: several ? () => terminals.toTab(pane.key) : undefined,
+    drag: several ? drag : undefined,
     zoom: several && !narrow ? terminals.zoom : undefined,
     zoomed: tab.zoomed,
     close: several ? () => terminals.close(pane.key) : undefined,
@@ -183,15 +241,18 @@ function PaneView({
   return createPortal(
     <div
       data-pane={pane.id}
+      data-pane-key={pane.key}
       data-pane-active={active || undefined}
       // The pane without the keyboard is a little dimmed.
       className={cn("h-full", several && !active && "[&_.terminal-host]:opacity-60")}
       onPointerDownCapture={(event) => {
         if (active) return
         terminals.select(pane.key)
-        // A press beside the terminal (its line, its margin) moves the keyboard too.
+        // A press beside the terminal (its line, its margin) moves the keyboard too, unless it selected text.
         const element = event.currentTarget
-        element.addEventListener("click", () => terminals.keyboardHere(), { once: true })
+        element.addEventListener("click", () => window.getSelection()?.isCollapsed && terminals.keyboardHere(), {
+          once: true,
+        })
       }}
       onFocusCapture={(event) => {
         // A terminal takes the focus as it starts; only the pane with the keyboard keeps it.
@@ -248,8 +309,12 @@ function Problem({ title, detail, retry }: { title: string; detail: React.ReactN
       <p className="font-medium">{title}</p>
       <p className="max-w-sm text-sm text-muted-foreground">{detail}</p>
       <div className="mt-2 flex gap-2">
-        {retry && <Button onClick={retry}>Try again</Button>}
-        <Button variant="secondary" nativeButton={false} render={<Link href="/terminals" />}>
+        {retry && (
+          <Button variant="outline" size="lg" onClick={retry}>
+            Retry
+          </Button>
+        )}
+        <Button variant="outline" nativeButton={false} render={<Link href="/terminals" />}>
           All terminals
         </Button>
       </div>

@@ -2,16 +2,22 @@ import { expect, test } from "bun:test"
 import {
   actorName,
   changeLines,
+  detailLines,
+  eventSentence,
   exportHref,
   flowParams,
+  flowTitle,
+  logPoll,
   pathText,
   rangeWindow,
   readLogFilters,
   reasonText,
   switchView,
   targetHref,
+  targetLabel,
   writeLogFilters,
   type ActivityEvent,
+  type Flow,
 } from "@/lib/logs"
 import { activityParams, defaultLogFilters, protocols } from "@/lib/logs-params"
 import openapi from "../../server/docs/openapi.json"
@@ -114,11 +120,36 @@ test("a change reads as before and after", () => {
   ])
 })
 
+test("repeated change fields are numbered while single fields keep their name", () => {
+  const changes = [
+    {
+      field: "rule",
+      before: "allow role:admin on env:team: env_read",
+      after: "allow role:admin on env:team: env_read, env_write",
+    },
+    { field: "role", before: "member", after: "admin" },
+    { field: "rule", before: "", after: "allow role:member on machine:db1: exec" },
+  ]
+  expect(changeLines({ changes } as ActivityEvent)).toEqual([
+    ["Rule 1", "allow role:admin on env:team: env_read to allow role:admin on env:team: env_read, env_write"],
+    ["Role", "member to admin"],
+    ["Rule 2", "none to allow role:member on machine:db1: exec"],
+  ])
+})
+
 test("targets with a page link to it; others stay text", () => {
   expect(targetHref({ kind: "machine", id: "m/1" })).toBe("/machines/m%2F1")
+  expect(targetHref({ kind: "machine_ssh_target", id: "m/1" })).toBe("/machines/m%2F1")
   expect(targetHref({ kind: "recording", id: "r1" })).toBe("/recordings/r1")
   expect(targetHref({ kind: "policy", id: "p" })).toBe("/access")
+  expect(targetHref({ kind: "account", id: "u1" })).toBe("/team")
+  expect(targetHref({ kind: "billing_workspace", id: "personal:u1" })).toBe("/billing")
   expect(targetHref({ kind: "team", id: "t" })).toBeUndefined()
+  expect(targetLabel({ kind: "user", id: "u1", name: "a@example.test", display_name: "Ana" })).toBe("Ana")
+  expect(targetLabel({ kind: "user", id: "u1", name: "a@example.test", display_name: "Ana" }, true)).toBe(
+    "Ana (a@example.test)",
+  )
+  expect(targetLabel({ kind: "tunnel", id: "t1", name: "web" }, true)).toBe("web")
 })
 
 test("refusal codes read as words", () => {
@@ -128,8 +159,10 @@ test("refusal codes read as words", () => {
 })
 
 test("a relayed or edge path names its node; a direct one does not", () => {
-  expect(pathText({ mode: "relay", node_id: "eu-1" })).toBe("Relay via eu-1")
-  expect(pathText({ mode: "direct", node_id: "" })).toBe("Direct")
+  expect(pathText({ mode: "relay", node_id: "node_1", node_name: "Mumbai 1" })).toBe("Relay via Mumbai 1")
+  // Never the ID.
+  expect(pathText({ mode: "relay", node_id: "node_1", node_name: "" })).toBe("Relay")
+  expect(pathText({ mode: "direct", node_id: "", node_name: "" })).toBe("Direct")
 })
 
 test("the protocol list is the server's flow consumer set", () => {
@@ -139,4 +172,86 @@ test("the protocol list is the server's flow consumer set", () => {
       .filter((p) => p !== "all")
       .sort(),
   ).toEqual([...consumers].sort())
+})
+
+test("an agent's details leave out its ids and what the event already says", () => {
+  const details = { client_id: "client_1", client_name: "Codex", tool: "tunnel_list", source: "hosted" }
+  expect(detailLines({ action: "agent.tool_called", details })).toEqual([["Source", "hosted"]])
+  expect(detailLines({ action: "tunnel.created", details: { client_id: "x" } })).toEqual([["Client id", "x"]])
+})
+
+test("a tunnel event shows its address in details and not in its sentence", () => {
+  const event = {
+    action: "tunnel.deleted",
+    phrase: "deleted the tunnel",
+    actor: { kind: "user", id: "me" },
+    target: { kind: "tunnel", id: "tun_1", name: "game" },
+    details: { hostname: "game.tunnels.example.test:24567" },
+  } as unknown as ActivityEvent
+  expect(eventSentence(event)).toBe("Deleted the tunnel game")
+  expect(detailLines(event)).toEqual([["Hostname", "game.tunnels.example.test:24567"]])
+})
+
+test("logs refresh only on the first page and pause while paging or reading a row", () => {
+  expect(logPoll(undefined)).toBe(15_000)
+  expect(logPoll(1)).toBe(15_000)
+  expect(logPoll(2)).toBe(false)
+  expect(logPoll(1, true)).toBe(false)
+})
+
+test("an event is one whole sentence, with what it happened to", () => {
+  const said = (
+    phrase: string,
+    target: Partial<ActivityEvent["target"]> & { kind: string },
+    more: Partial<ActivityEvent> = {},
+  ) =>
+    eventSentence({
+      action: "x.y",
+      phrase,
+      actor: { kind: "user", id: "me" },
+      target: { id: "t1", ...target },
+      ...more,
+    } as ActivityEvent)
+  const homelab = { machine: { id: "m1", name: "homelab" } }
+
+  expect(said("added the domain", { kind: "workspace_domain", name: "example.test" })).toBe(
+    "Added the domain example.test",
+  )
+  expect(said("changed join-code access to", { kind: "terminal_session", name: "build" }, homelab)).toBe(
+    "Changed join-code access to build on homelab",
+  )
+  expect(said("removed the machine", { kind: "user_machine", name: "homelab" }, homelab)).toBe(
+    "Removed the machine homelab",
+  )
+  expect(said("renewed the network certificate", { kind: "user_machine", name: "homelab" }, homelab)).toBe(
+    "Renewed the network certificate on homelab",
+  )
+  expect(said("changed a member's role", { kind: "team", name: "Acme" })).toBe("Changed a member's role in Acme")
+  expect(said("renamed the team", { kind: "team", name: "Acme" })).toBe("Renamed the team Acme")
+
+  // Nothing has a name left.
+  expect(said("changed join-code access to", { kind: "terminal_session" })).toBe(
+    "Changed join-code access to a terminal",
+  )
+  expect(said("added the domain", { kind: "workspace_domain" })).toBe("Added a domain")
+  expect(said("let the tunnel expire:", { kind: "tunnel" })).toBe("Let the tunnel expire")
+  expect(said("let the tunnel expire:", { kind: "tunnel", name: "web" })).toBe("Let the tunnel expire: web")
+  expect(
+    said("replayed a recording from", { kind: "personal_recording", id: "me" }, { action: "recording.replayed" }),
+  ).toBe("Replayed a recording from a machine")
+  expect(said("disconnected", { kind: "user_machine" })).toBe("Disconnected a machine")
+
+  // Their own account needs no name, unless the sentence waits for it.
+  expect(said("signed in", { kind: "user", id: "me", name: "a@example.test" })).toBe("Signed in")
+  expect(said("rotated the key that signs SSH logins of", { kind: "account", id: "me", name: "a@example.test" })).toBe(
+    "Rotated the key that signs SSH logins of a@example.test",
+  )
+})
+
+test("a connection's title says what was reached", () => {
+  const flow = (target: string, machine_name = "homelab") =>
+    ({ protocol: "private_tcp", destination: { machine_id: "m1", machine_name, target } }) as Flow
+  expect(flowTitle(flow("5432"))).toBe("Private TCP to 5432 on homelab")
+  expect(flowTitle(flow(""))).toBe("Private TCP to homelab")
+  expect(flowTitle(flow("", ""))).toBe("Private TCP to a removed machine")
 })

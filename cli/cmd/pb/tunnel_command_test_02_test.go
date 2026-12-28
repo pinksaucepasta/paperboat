@@ -328,7 +328,7 @@ func TestTunnelCreateHumanOutputExplainsPendingCustomerDomain(t *testing.T) {
 		Operation: validCommandOperation("tunnel", tunnel.ID),
 		Route:     &route,
 	}, "http://127.0.0.1:8080")
-	if strings.Contains(output, " ->  http://") || !strings.Contains(output, "waiting for a hostname under a verified domain") || !strings.Contains(output, "pb tunnel domain add tun_1 HOSTNAME --route route_1") {
+	if strings.Contains(output, " to http://") || !strings.Contains(output, "waiting for a hostname under a verified domain") || !strings.Contains(output, "pb tunnel domain add tun_1 HOSTNAME --route route_1") {
 		t.Fatalf("pending domain output = %q", output)
 	}
 }

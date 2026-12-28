@@ -155,12 +155,17 @@ function route(url) {
   if (p === "/v1/billing/workspaces/personal/products")
     return {
       items: personalProducts,
+      total: personalProducts.length,
       pagination: { limit: 50, offset: 0, total: personalProducts.length, next_offset: null },
     }
   if (p === "/v1/billing/workspaces/teams/tg/products")
-    return { items: teamProducts, pagination: { limit: 50, offset: 0, total: teamProducts.length, next_offset: null } }
+    return {
+      items: teamProducts,
+      total: teamProducts.length,
+      pagination: { limit: 50, offset: 0, total: teamProducts.length, next_offset: null },
+    }
   // Everything else the shell asks for (invitations, the team inbox, ...): an empty list.
-  return { items: [], pagination: { limit: 10, offset: 0, total: 0, next_offset: null } }
+  return { items: [], total: 0, pagination: { limit: 10, offset: 0, total: 0, next_offset: null } }
 }
 const fixture = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${FIXTURE_PORT}`)
