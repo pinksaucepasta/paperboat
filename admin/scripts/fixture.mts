@@ -1318,8 +1318,6 @@ function read(w: World, url: URL, session: string): unknown {
                   version: versions[0],
                   platforms: ["darwin", "linux", "windows"],
                   started_at: ago(3 * day),
-                  action: "promote",
-                  rollout_percentage: 50,
                   updated: 1077,
                   older: 268,
                   other: 4,

@@ -9,13 +9,6 @@ import { useTimeFormat } from "@/lib/use-time-format"
 
 type Rollout = Schemas["OperatorFleetRollout"]
 
-function stateOf(r: Rollout) {
-  if (r.action === "pause") return "Paused"
-  if (r.action === "quarantine") return "Stopped, may not be installed"
-  if (r.action === "revoke") return "Withdrawn"
-  return r.rollout_percentage >= 100 ? "Going to every machine" : `Going to ${r.rollout_percentage}% of machines`
-}
-
 /** The version that goes out now: how far it is. */
 export function CurrentRelease({ rollout: r, latest }: { rollout?: Rollout; latest?: string }) {
   const time = useTimeFormat()
@@ -28,7 +21,6 @@ export function CurrentRelease({ rollout: r, latest }: { rollout?: Rollout; late
         rows={[
           ["Version", version ?? "None yet"],
           r && ["Out since", <Time key="t" iso={r.started_at} />],
-          r && ["State", stateOf(r)],
           r && ["Systems", r.platforms.map(formatPlatform).join(", ")],
           r && [
             "Updated",

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,7 +14,7 @@ import (
 )
 
 // The Releases page: which pb version every machine runs and how far each release rollout got. Everything but the rollout chart is read live from user_machines (reporter_version, written by every
-// heartbeat), its update observation and release_authority_bundles; the chart reads fleet_version_daily, one row per
+// heartbeat), its update observation and release_target_hashes; the chart reads fleet_version_daily, one row per
 // day, platform and version (SnapshotFleet). Prior art: teleport lib/web/managed_updates.go (agent version counts per
 // rollout) and tailscale tailcfg Hostinfo.IPNVersion (the client reports its own version).
 
@@ -223,20 +222,18 @@ type FleetPoint struct {
 }
 
 type FleetRollout struct {
-	Version           string         `json:"version"`
-	Platforms         []string       `json:"platforms"`
-	StartedAt         time.Time      `json:"started_at"`
-	Action            string         `json:"action"` // the latest signed decision: promote, pause, quarantine or revoke
-	RolloutPercentage int            `json:"rollout_percentage"`
-	Updated           int64          `json:"updated"`
-	Older             int64          `json:"older"`
-	Other             int64          `json:"other"` // dev builds and unknown versions: no order to compare
-	Failed            int64          `json:"failed"`
-	RolledBack        int64          `json:"rolled_back"`
-	UnreachableSince  int64          `json:"offline_since_start"` // older, last seen before the rollout began (or never): could not have updated
-	OfflineNow        int64          `json:"offline_now"`         // older, seen since the start, offline now
-	Failures          []FleetFailure `json:"failures"`
-	Series            []FleetPoint   `json:"series"`
+	Version          string         `json:"version"`
+	Platforms        []string       `json:"platforms"`
+	StartedAt        time.Time      `json:"started_at"`
+	Updated          int64          `json:"updated"`
+	Older            int64          `json:"older"`
+	Other            int64          `json:"other"` // dev builds and unknown versions: no order to compare
+	Failed           int64          `json:"failed"`
+	RolledBack       int64          `json:"rolled_back"`
+	UnreachableSince int64          `json:"offline_since_start"` // older, last seen before the rollout began (or never): could not have updated
+	OfflineNow       int64          `json:"offline_now"`         // older, seen since the start, offline now
+	Failures         []FleetFailure `json:"failures"`
+	Series           []FleetPoint   `json:"series"`
 }
 
 type FleetRollouts struct {
@@ -246,7 +243,7 @@ type FleetRollouts struct {
 
 const fleetRolloutLimit = 8
 
-// readFleetRollouts reads the signed release decisions (newest first), then counts the live fleet against each.
+// readFleetRollouts reads the published pb releases (newest first), then counts the live fleet against each.
 func (s *Service) readFleetRollouts(ctx context.Context, tx *db.Tx) (FleetRollouts, error) {
 	releases, err := readReleases(ctx, tx)
 	if err != nil {
@@ -261,48 +258,38 @@ func (s *Service) readFleetRollouts(ctx context.Context, tx *db.Tx) (FleetRollou
 	return out, nil
 }
 
-// readReleases lists the releases of the last 400 days that were rolled out, the newest first, without any machines.
+// readReleases lists the published pb releases recorded in release_target_hashes, the newest version first, without any machines.
 func readReleases(ctx context.Context, tx *db.Tx) ([]FleetRollout, error) {
-	out := []FleetRollout{}
-	rows, err := tx.Query(ctx, `SELECT version,platform,action,issued_at,coalesce((payload->>'rollout_percentage')::int,0)
- FROM release_authority_bundles WHERE issued_at>now()-interval '400 days' ORDER BY issued_at,policy_revision LIMIT 5000`)
+	rows, err := tx.Query(ctx, `SELECT version,array_agg(DISTINCT platform ORDER BY platform),min(first_seen_at)
+ FROM release_target_hashes GROUP BY version LIMIT 5000`)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
-	byVersion := map[string]*FleetRollout{}
+	out := []FleetRollout{}
 	for rows.Next() {
-		var version, platform, action string
-		var issued time.Time
-		var pct int
-		if err := rows.Scan(&version, &platform, &action, &issued, &pct); err != nil {
+		var r FleetRollout
+		if err := rows.Scan(&r.Version, &r.Platforms, &r.StartedAt); err != nil {
 			return out, closeRowsError(rows, err)
 		}
-		r := byVersion[version]
-		if r == nil {
-			r = &FleetRollout{Version: version, Platforms: []string{}, Failures: []FleetFailure{}, Series: []FleetPoint{}}
-			byVersion[version] = r
+		if _, ok := versionKey(r.Version); !ok {
+			continue
 		}
-		if action == "promote" && (r.StartedAt.IsZero() || issued.Before(r.StartedAt)) {
-			r.StartedAt = issued.UTC()
-		}
-		if action == "promote" && !slices.Contains(r.Platforms, platform) {
-			r.Platforms = append(r.Platforms, platform)
-		}
-		r.Action = action // ordered by time: the last one is the current decision
-		if action == "promote" {
-			r.RolloutPercentage = pct
-		}
+		r.StartedAt = r.StartedAt.UTC()
+		r.Failures = []FleetFailure{}
+		r.Series = []FleetPoint{}
+		out = append(out, r)
 	}
 	if err := closeRowsError(rows, rows.Err()); err != nil {
 		return out, err
 	}
-	for _, r := range byVersion {
-		if !r.StartedAt.IsZero() {
-			sort.Strings(r.Platforms)
-			out = append(out, *r)
+	sort.Slice(out, func(i, j int) bool {
+		ki, _ := versionKey(out[i].Version)
+		kj, _ := versionKey(out[j].Version)
+		if ki != kj {
+			return versionLess(kj, ki)
 		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].StartedAt.After(out[j].StartedAt) })
+		return out[i].StartedAt.After(out[j].StartedAt)
+	})
 	return out, nil
 }
 

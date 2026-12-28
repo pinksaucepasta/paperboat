@@ -19968,12 +19968,6 @@
             "type": "string",
             "format": "date-time"
           },
-          "action": {
-            "type": "string"
-          },
-          "rollout_percentage": {
-            "type": "integer"
-          },
           "updated": {
             "type": "integer"
           },
@@ -20012,8 +20006,6 @@
           "version",
           "platforms",
           "started_at",
-          "action",
-          "rollout_percentage",
           "updated",
           "older",
           "other",

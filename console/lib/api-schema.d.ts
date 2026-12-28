@@ -16721,8 +16721,6 @@ export interface components {
             platforms: string[];
             /** Format: date-time */
             started_at: string;
-            action: string;
-            rollout_percentage: number;
             updated: number;
             older: number;
             other: number;

@@ -6767,7 +6767,6 @@ rolled_back_at
 rolling_back
 rollout
 rollout-revision
-rollout_percentage
 rollout_policy_revision
 rollout_state
 rolls

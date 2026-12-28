@@ -91,8 +91,6 @@ func fleetSeed(t *testing.T) (*Service, *db.DB, string) {
 		bg := context.Background()
 		store.Pool().Exec(bg, `DELETE FROM user_machines WHERE user_id=$1`, user)
 		store.Pool().Exec(bg, `DELETE FROM users WHERE id=$1`, user)
-		store.Pool().Exec(bg, `DELETE FROM release_authority_bundles WHERE release_id=$1`, "rel_fleet_"+suffix)
-		store.Pool().Exec(bg, `DELETE FROM release_authority_requests WHERE release_id=$1`, "rel_fleet_"+suffix)
 		store.Pool().Exec(bg, `DELETE FROM fleet_version_daily WHERE version LIKE '2098.%' OR version LIKE '2099.%'`)
 		store.Pool().Exec(bg, `DELETE FROM release_target_hashes WHERE version LIKE '2098.%' OR version LIKE '2099.%'`)
 	})
@@ -129,14 +127,8 @@ func fleetSeed(t *testing.T) (*Service, *db.DB, string) {
 	}
 	obs("failed", "2098.1.1.1", "2099.2.1.1", "failed", "signature_invalid")
 	obs("dev", "dev-abc1234", "", "idle", "")
-	for i, id := range []string{"req_fleet_1_" + suffix, "req_fleet_2_" + suffix} {
-		exec(`INSERT INTO release_authority_requests(id,action,release_id,version,platform,architecture,policy_revision,rollout_percentage,requested_by_user_id,idempotency_key,request_hash)
- VALUES($1,'promote',$2,'2099.2.1.1','linux','amd64',$3,25,$4,$1,decode(repeat($5::text,32),'hex'))`, id, "rel_fleet_"+suffix, i+1, user, fmt.Sprintf("0%d", i+1))
-	}
-	exec(`INSERT INTO release_authority_bundles(id,release_id,version,platform,architecture,action,policy_revision,payload,payload_hash,signatures,issued_at,expires_at,authority_request_id,imported_by_user_id)
- VALUES($1,$2,'2099.2.1.1','linux','amd64','promote',1,'{"rollout_percentage":25}',decode(repeat('01',32),'hex'),'[]',now()-interval '5 days',now()+interval '30 days',$5,$4),
- ($3,$2,'2099.2.1.1','linux','amd64','promote',2,'{"rollout_percentage":100}',decode(repeat('02',32),'hex'),'[]',now()-interval '1 day',now()+interval '30 days',$6,$4)`,
-		"rab_fleet_1_"+suffix, "rel_fleet_"+suffix, "rab_fleet_2_"+suffix, user, "req_fleet_1_"+suffix, "req_fleet_2_"+suffix)
+	exec(`UPDATE release_target_hashes SET first_seen_at=now()-interval '5 days' WHERE version='2099.2.1.1'`)
+	exec(`UPDATE release_target_hashes SET first_seen_at=now()-interval '30 days' WHERE version='2098.1.1.1'`)
 	exec(`INSERT INTO fleet_version_daily(day,platform,version,machines) VALUES((now() AT TIME ZONE 'UTC')::date-3,'linux','2098.1.1.1',10),((now() AT TIME ZONE 'UTC')::date-3,'linux','2099.2.1.1',0)`)
 	return NewService(store), store, suffix
 }
@@ -188,23 +180,23 @@ func TestFleetVersionsRolloutsAndOfflineOnPostgres(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		var r *FleetRollout
-		for i := range ro.Rollouts {
-			if ro.Rollouts[i].Version == "2099.2.1.1" {
-				r = &ro.Rollouts[i]
-			}
+		if len(ro.Rollouts) < 2 || ro.Rollouts[0].Version != "2099.2.1.1" || ro.Rollouts[1].Version != "2098.1.1.1" {
+			t.Fatalf("rollouts order = %+v (newest published version 2099.2.1.1 must be current, ahead of 2098.1.1.1)", ro.Rollouts)
 		}
-		if r == nil {
-			t.Fatalf("rollout missing: %+v", ro)
-		}
+		r := &ro.Rollouts[0]
 		if r.Updated != 1 || r.Failed != 1 || r.RolledBack != 0 || r.Older < 3 || r.UnreachableSince < 2 || r.OfflineNow < 1 || r.Other < 1 {
 			t.Errorf("rollout counts = %+v", *r)
 		}
-		if r.Action != "promote" || r.RolloutPercentage != 100 || len(r.Platforms) != 1 || r.Platforms[0] != "linux" {
-			t.Errorf("rollout decision = %s %d%% %v (the latest promote, over the platforms it covers)", r.Action, r.RolloutPercentage, r.Platforms)
+		if len(r.Platforms) != 1 || r.Platforms[0] != "linux" {
+			t.Errorf("rollout platforms = %v (the platforms published for this version)", r.Platforms)
 		}
 		if time.Since(r.StartedAt) < 4*24*time.Hour || time.Since(r.StartedAt) > 6*24*time.Hour {
-			t.Errorf("a rollout starts at its first promote: %v", r.StartedAt)
+			t.Errorf("a rollout starts when the server first offered it: %v", r.StartedAt)
+		}
+		if ov, err := s.readOverview(ctx, tx, auth.RoleAdmin); err != nil {
+			return err
+		} else if ov.Release == nil || ov.Release.Version != "2099.2.1.1" || ov.Release.Updated != 1 {
+			t.Errorf("overview release = %+v, want 2099.2.1.1 with 1 updated", ov.Release)
 		}
 		if len(r.Failures) != 1 || r.Failures[0].ErrorCode != "signature_invalid" {
 			t.Errorf("rollout failures = %+v", r.Failures)
@@ -223,6 +215,14 @@ func TestFleetVersionsRolloutsAndOfflineOnPostgres(t *testing.T) {
 		}
 		if failed.Total < 1 || failed.Machines[0].UpdateState == "" {
 			t.Errorf("machines whose update failed = %+v", failed)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE release_target_hashes SET first_seen_at=now() WHERE version='2098.1.1.1'`); err != nil {
+			return err
+		}
+		if after, err := s.readFleetRollouts(ctx, tx); err != nil {
+			return err
+		} else if len(after.Rollouts) < 2 || after.Rollouts[0].Version != "2099.2.1.1" {
+			t.Errorf("newer first_seen_at on older version 2098.1.1.1 must not beat 2099.2.1.1: %+v", after.Rollouts)
 		}
 		return nil
 	})
