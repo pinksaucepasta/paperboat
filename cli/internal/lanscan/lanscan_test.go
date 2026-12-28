@@ -391,3 +391,25 @@ func FuzzMDNSAnswers(f *testing.F) {
 		}
 	})
 }
+
+// Seen from Windows, one computer had three rows: its IPv4 address and two IPv6 ones, and only some carried its name.
+func TestADeviceWithSeveralAddressesIsOneRow(t *testing.T) {
+	row := func(ip, mac string, names ...string) wire.Neighbor {
+		return wire.Neighbor{IP: ip, MAC: mac, Names: names, Sources: []string{"arp"}}
+	}
+	got := oneRow([]wire.Neighbor{
+		row("192.168.1.5", "aa:aa:aa:aa:aa:05"), row("192.168.1.6", "aa:aa:aa:aa:aa:06"), row("192.168.1.7", "aa:aa:aa:aa:aa:06"), row("192.168.1.8", ""),
+		row("fd00::5", "aa:aa:aa:aa:aa:05", "apple"), row("fd00::55", "aa:aa:aa:aa:aa:05", "apple", "apple.lan"),
+		row("fd00::6", "aa:aa:aa:aa:aa:06"), row("fd00::9", "aa:aa:aa:aa:aa:09"), row("fd00::a", ""),
+	})
+	var ips []string
+	for _, n := range got {
+		ips = append(ips, n.IP)
+	}
+	if want := []string{"192.168.1.5", "192.168.1.6", "192.168.1.7", "192.168.1.8", "fd00::6", "fd00::9", "fd00::a"}; !slices.Equal(ips, want) {
+		t.Fatalf("rows %v, want %v", ips, want)
+	}
+	if !slices.Equal(got[0].Names, []string{"apple", "apple.lan"}) || !slices.Equal(got[0].Sources, []string{"arp"}) {
+		t.Fatalf("the device lost what its other addresses told: %+v", got[0])
+	}
+}

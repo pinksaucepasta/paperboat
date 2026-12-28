@@ -4,6 +4,7 @@
 package lanscan
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -101,7 +102,7 @@ func scan(ctx context.Context, warm bool, own []netip.Prefix, from sources) ([]w
 		found := merge(table, hints, own, time.Now().UTC())
 		if warm || len(found) > 1 {
 			from.names.name(ctx, found, own, hints, <-upnp, whole, time.Now())
-			return bounded(found), nil
+			return bounded(oneRow(found)), nil
 		}
 		warm = true
 		if err := from.greet(ctx); err != nil {
@@ -219,6 +220,40 @@ func merge(table []neighbor, hints map[netip.Addr]*mdnsHint, own []netip.Prefix,
 		return netip.MustParseAddr(a.IP).Compare(netip.MustParseAddr(b.IP))
 	})
 	return out
+}
+
+// oneRow keeps one row of a device that is found at its IPv4 address and at IPv6 ones: the IPv4 one, with what the others told. A MAC
+// with several IPv4 addresses can be several devices behind one, so its rows stay.
+func oneRow(found []wire.Neighbor) []wire.Neighbor {
+	four := map[string][]int{}
+	for i, n := range found {
+		if n.MAC != "" && netip.MustParseAddr(n.IP).Is4() {
+			four[n.MAC] = append(four[n.MAC], i)
+		}
+	}
+	out := slices.Clone(found)
+	for _, n := range found {
+		if at := four[n.MAC]; len(at) == 1 && netip.MustParseAddr(n.IP).Is6() {
+			d := &out[at[0]]
+			d.Vendor, d.Model, d.Kind = cmp.Or(d.Vendor, n.Vendor), cmp.Or(d.Model, n.Model), cmp.Or(d.Kind, n.Kind)
+			d.Names, d.Sources = union(d.Names, n.Names), union(d.Sources, n.Sources)
+			d.MDNSServices = union(d.MDNSServices, n.MDNSServices)
+			d.Names, d.MDNSServices = d.Names[:min(len(d.Names), wire.MaxNeighborNames)], d.MDNSServices[:min(len(d.MDNSServices), wire.MaxMDNSServices)]
+		}
+	}
+	return slices.DeleteFunc(out, func(n wire.Neighbor) bool {
+		return len(four[n.MAC]) == 1 && netip.MustParseAddr(n.IP).Is6()
+	})
+}
+
+func union[T comparable](have, more []T) []T {
+	have = slices.Clone(have)
+	for _, v := range more {
+		if !slices.Contains(have, v) {
+			have = append(have, v)
+		}
+	}
+	return have
 }
 
 // bounded cuts what would not fit in a report.
