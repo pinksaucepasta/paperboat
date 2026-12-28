@@ -12,10 +12,11 @@ import { ServerRuns } from "@/components/selfhost/server-runs"
 import { StatusDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import { Button } from "@/components/button"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group"
 import { SheetHeader, SheetTitle } from "@/components/sheet"
+import { cleanInput } from "@/lib/lowercase"
 
 /** One server, opened from its row: what it runs, its ports, version, name and ID, and Remove. */
 export function ServerPanel({
@@ -176,7 +177,7 @@ export function ServerLabelFields({
     className: "font-mono",
     maxLength: 40,
     value: id,
-    onChange: (event: React.ChangeEvent<HTMLInputElement>) => onId(event.target.value.toLowerCase()),
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => onId(cleanInput(event.target)),
     autoComplete: "off",
     autoCapitalize: "none",
     spellCheck: false,
@@ -210,11 +211,13 @@ export function ServerLabelFields({
         </Field>
       </div>
       {wrong && (
-        <p className="text-xs text-muted-foreground">
-          {prefix
-            ? "Lowercase letters, digits and dashes, at most 40 characters with the region."
-            : "Lowercase letters, digits and dashes. The ID starts with a letter."}
-        </p>
+        <FieldError>
+          {!prefix
+            ? "Lowercase letters, digits and dashes. It starts with a letter and doesn’t end with a dash."
+            : id === prefix || id.startsWith(`${prefix}-`)
+              ? `The address begins with “${prefix}-” already. Type only the node ID.`
+              : "Lowercase letters, digits and dashes, no dash at either end. At most 40 characters with the region."}
+        </FieldError>
       )}
     </div>
   )

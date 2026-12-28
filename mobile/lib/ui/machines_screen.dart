@@ -12,7 +12,6 @@ import '../widgets/row_skeletons.dart';
 import '../widgets/section_header.dart';
 import '../widgets/shown.dart';
 import '../widgets/states.dart';
-import 'exit_node.dart';
 import 'format.dart';
 import 'machine_actions.dart';
 import 'machine_row.dart';
@@ -151,7 +150,6 @@ class _MachinesScreenState extends State<MachinesScreen> {
                                 ),
                         ),
                         const VpnCard(),
-                        const ExitNodeRow(),
                         OpenTerminals(onAll: widget.onAllTerminals),
                       ],
                     ),

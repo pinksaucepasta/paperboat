@@ -46,6 +46,7 @@ import { NewMachineAccess } from "@/components/team/new-machine-access"
 import { ErrorMessage } from "@/components/error-reference"
 import { TextButton } from "@/components/text-button"
 import { useShellState } from "@/lib/use-shell-state"
+import { cleanInput } from "@/lib/lowercase"
 
 /** The Machines page's Add machine button and its window. */
 export function AddMachineDialog() {
@@ -310,7 +311,7 @@ function AddMachine({
               id="machine-name"
               placeholder="Uses the computer’s name"
               value={name}
-              onChange={(event) => setName(normalizeName(event.target.value))}
+              onChange={(event) => setName(cleanInput(event.target, normalizeName))}
               aria-invalid={Boolean(problem)}
               autoComplete="off"
               spellCheck={false}

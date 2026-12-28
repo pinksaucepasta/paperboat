@@ -15,7 +15,7 @@ import {
   namedVaultNames,
   namedVaultsKey,
 } from "@/lib/recipe-vaults"
-import { nameHint, validName } from "@/lib/recipes"
+import { nameHint, nameProblem, validName } from "@/lib/recipes"
 import { EnvDialogs, type EnvDialog } from "@/components/environment/env-dialogs"
 import { EnvGate } from "@/components/environment/env-gate"
 import { EnvTable, type Row } from "@/components/environment/env-table"
@@ -35,6 +35,7 @@ import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
 import { PageTitle } from "@/components/page-main"
 import { Table } from "@/components/data-table"
+import { cleanInput } from "@/lib/lowercase"
 
 const useNamedVaults = (workspace: Workspace | undefined) =>
   useApiQuery({
@@ -141,6 +142,7 @@ function CreateDialog({
     },
   })
   const valid = validName(name)
+  const problem = nameProblem(name)
   return (
     <Dialog open onOpenChange={(open) => !open && !create.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
@@ -161,15 +163,15 @@ function CreateDialog({
               <Input
                 id="vault-name"
                 value={name}
-                onChange={(event) => setName(event.target.value)}
+                onChange={(event) => setName(cleanInput(event.target))}
+                aria-invalid={Boolean(problem)}
+                autoCapitalize="none"
                 autoComplete="off"
                 spellCheck={false}
                 autoFocus
               />
-              {create.isError ? (
-                <FieldError>
-                  <ErrorMessage error={create.error} />
-                </FieldError>
+              {problem || create.isError ? (
+                <FieldError>{problem ?? <ErrorMessage error={create.error} />}</FieldError>
               ) : (
                 <p className="text-xs text-muted-foreground">{nameHint}</p>
               )}

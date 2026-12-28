@@ -63,7 +63,7 @@ function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void
           aria-label="Name"
           value={edit.name}
           maxLength={machine.app ? 120 : undefined}
-          onChange={(event) => edit.setName(event.target.value)}
+          onChange={(event) => edit.setName(event.target)}
           aria-invalid={Boolean(edit.problem)}
           size={Math.max(edit.name.length, 4)}
           className={`${inPlaceInput} font-heading text-2xl font-semibold tracking-tight md:text-2xl`}

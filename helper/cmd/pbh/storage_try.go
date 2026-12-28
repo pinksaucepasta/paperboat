@@ -19,6 +19,7 @@ import (
 // tryStorage writes a small file to the owner's S3, reads it back and deletes it, as the server will. server holds the
 // server's settings (containers.OwnStorage).
 func tryStorage(ctx context.Context, server map[string]string) error {
+	//paperboat:allow-source-policy default-http owner=pbh reason=owned-bounded-timeout-no-redirect
 	return tryStorageWith(ctx, http.DefaultTransport, server) // it follows the proxy the owner gave
 }
 
