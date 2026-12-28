@@ -244,7 +244,7 @@ function EventDrawer({
         ["Reason", event.result !== "denied" && event.reason],
         ...changeLines(event).map(([label, value]): [string, React.ReactNode] => [
           label,
-          <span key={label} data-sentence className="whitespace-normal wrap-anywhere">
+          <span key={label} data-sentence className="wrap-anywhere whitespace-normal">
             {value}
           </span>,
         ]),
