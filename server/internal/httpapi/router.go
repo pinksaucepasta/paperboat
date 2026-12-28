@@ -59,7 +59,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
-	"github.com/pinksaucepasta/paperboat/server/internal/releaseauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/signin"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
@@ -141,6 +140,7 @@ type Options struct {
 	Machines                 *usermachines.Service
 	Inbox                    InboxAPI
 	MachineTunnels           MachineTunnelCreator
+	MachineConfig            MachineConfigPlanner
 	Workspaces               *workspace.Service
 	BrowserTerminal          *browserterminal.Gateway
 	MintKeys                 *mint.Provider
@@ -177,7 +177,6 @@ type Options struct {
 	DiagnosticUploads        *diagnosticuploads.Service
 	OverrideHandler          http.Handler
 	ReleaseFiles             http.Handler
-	ReleaseAuthority         *releaseauthority.Service
 	TunnelAPI                TunnelAPI
 	TunnelLeases             TunnelLeaseAPI
 	LazyPolicies             LazyPolicyAPI
@@ -493,20 +492,6 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("POST /v1/helper-runtime-policies/resolve", helperRuntimePolicyResolve(opts.Enrollment, opts.Machines))
 			}
 		}
-		if opts.ReleaseAuthority != nil {
-			mux.Handle("GET /v1/admin/release-authority/bundles", operatorRoute(opts, releaseAuthorityBundles(opts.ReleaseAuthority)))
-			mux.Handle("POST /v1/admin/release-authority/bundles", operatorRoute(opts, releaseAuthorityBundleImport(opts.ReleaseAuthority)))
-			mux.Handle("GET /v1/admin/release-authority/requests", operatorRoute(opts, releaseAuthorityRequests(opts.ReleaseAuthority)))
-			mux.Handle("POST /v1/admin/release-authority/requests", operatorRoute(opts, releaseAuthorityRequestCreate(opts.ReleaseAuthority)))
-		} else {
-			// Unregistered, these fell through to the edge handler and answered a misleading 401.
-			notConfigured := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				writeError(w, r, 503, "release_authority_not_configured", "Release authority has not been configured on this server.")
-			})
-			for _, route := range []string{"GET /v1/admin/release-authority/bundles", "POST /v1/admin/release-authority/bundles", "GET /v1/admin/release-authority/requests", "POST /v1/admin/release-authority/requests"} {
-				mux.Handle(route, operatorRoute(opts, notConfigured))
-			}
-		}
 		if opts.ConfigCredentials != nil {
 			mux.HandleFunc("POST /v1/config/credentials", configCredentialIssue(opts.ConfigCredentials))
 		}
@@ -606,6 +591,10 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("DELETE /v1/config-repositories/{repository_id}", configAuth("machines:connect", requireCSRF(opts.Auth, configRepositoryDisconnect(opts.ConfigAssignments))))
 				mux.Handle("GET /v1/machines/{machine_id}/config-assignment", configAuth("machines:read", configAssignmentGet(opts.ConfigAssignments)))
 				mux.Handle("PUT /v1/machines/{machine_id}/config-assignment", configAuth("machines:connect", requireCSRF(opts.Auth, configAssignmentSet(opts.ConfigAssignments))))
+				if opts.MachineConfig != nil && opts.ConfigRepositoryAccess != nil {
+					// It changes a file on the machine, so only the person does it, in the console: no token, CLI login or agent.
+					mux.Handle("POST /v1/machines/{machine_id}/config-assignment/start", requireBrowserSession(opts.Auth, mcpBrowserOnly(requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, configSyncStart(opts.ConfigAssignments, opts.ConfigRepositoryAccess, opts.MachineConfig))))))
+				}
 				mux.Handle("GET /v1/machines/{machine_id}/config-rule", configAuth("machines:read", configMachineRule(opts.ConfigAssignments)))
 				mux.Handle("GET /v1/machines/{machine_id}/config-assignment/warning", configAuth("machines:read", configWarning(opts.ConfigAssignments)))
 				mux.Handle("POST /v1/machines/{machine_id}/config-assignment/consent", configAuth("machines:connect", requireCSRF(opts.Auth, configConsent(opts.ConfigAssignments))))
