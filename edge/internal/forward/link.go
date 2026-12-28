@@ -6,6 +6,8 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"iter"
+	"maps"
 	"net"
 	"slices"
 	"sync"
@@ -253,13 +255,17 @@ func (m *Mesh) install(l *link) (*link, bool) {
 			// Dialled from both sides at once: the peer may have installed l first and forwarded visitors over it:
 			// serve them, then close it.
 			m.wg.Go(func() { m.runLink(ctx, l) })
-			m.wg.Go(func() { m.drainLink(ctx, l) })
+			m.drain(ctx, l)
 			if old.dialer == m.cfg.NodeID {
 				// The peer dials us only when it has no live link: ours may be half-open (dead at the peer). Check it
 				// now instead of waiting for keepalive, so the peer's next dial is installed.
 				m.wg.Go(func() { probeLink(old) })
 			}
+			surplus := m.surplusLinks(l.peer.NodeID)
 			m.mu.Unlock()
+			for _, link := range surplus {
+				_ = link.sess.Close()
+			}
 			return old, false
 		}
 	}
@@ -269,7 +275,7 @@ func (m *Mesh) install(l *link) (*link, bool) {
 	m.links[key] = l
 	m.wg.Go(func() { m.runLink(ctx, l) })
 	if old != nil {
-		m.wg.Go(func() { m.drainLink(ctx, old) })
+		m.drain(ctx, old)
 	}
 	surplus := m.surplusLinks(l.peer.NodeID)
 	m.mu.Unlock()
@@ -283,16 +289,31 @@ func (m *Mesh) install(l *link) (*link, bool) {
 // noticed yet. The peer names its process itself, so without a bound it could hold any number of links.
 const maxNodeLinks = 4
 
-// surplusLinks are node's oldest links over maxNodeLinks, also ones that are closing already. Caller holds m.mu.
+// surplusLinks are node's oldest links over maxNodeLinks, of the kept and of the draining ones, also those that are closing
+// already. Caller holds m.mu.
 func (m *Mesh) surplusLinks(node string) []*link {
-	var links []*link
-	for src, l := range m.links {
-		if src.Node == node {
-			links = append(links, l)
+	oldest := func(all iter.Seq[*link]) []*link {
+		var links []*link
+		for l := range all {
+			if l.peer.NodeID == node {
+				links = append(links, l)
+			}
 		}
+		slices.SortFunc(links, func(a, b *link) int { return a.started.Compare(b.started) })
+		return links[:max(0, len(links)-maxNodeLinks)]
 	}
-	slices.SortFunc(links, func(a, b *link) int { return a.started.Compare(b.started) })
-	return links[:max(0, len(links)-maxNodeLinks)]
+	return append(oldest(maps.Values(m.links)), oldest(maps.Keys(m.draining))...)
+}
+
+// drain lets the visitors on l finish and closes it. Caller holds m.mu.
+func (m *Mesh) drain(ctx context.Context, l *link) {
+	m.draining[l] = true
+	m.wg.Go(func() {
+		m.drainLink(ctx, l)
+		m.mu.Lock()
+		delete(m.draining, l)
+		m.mu.Unlock()
+	})
 }
 
 // duplicateDrain bounds how long the losing one of two links to the same process (dialled from both sides at once)
@@ -324,7 +345,7 @@ func (m *Mesh) drainLink(ctx context.Context, l *link) {
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	quietSince := time.Now()
-	for {
+	for !l.sess.IsClosed() {
 		if l.active.Load() > 0 || l.outbound.Load() > 0 {
 			quietSince = time.Now()
 		} else if time.Since(quietSince) >= duplicateQuiet {

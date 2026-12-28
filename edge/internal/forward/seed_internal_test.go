@@ -96,3 +96,33 @@ func TestLinksOfOneNodeAreBounded(t *testing.T) {
 		}
 	}
 }
+
+// A link that loses against the one we dialled still serves its visitors for a while: only the newest few of a node do.
+func TestLosingLinksOfOneNodeAreBounded(t *testing.T) {
+	m := internalMesh(t, &stubHolders{}, nil)
+	p := testPeer("zz", 1, "") // above this node's id, so our own link wins
+	setPeers(t, m, p)
+	kept, _ := testLink(t, m, p)
+	kept.dialer = m.cfg.NodeID
+	if _, ok := m.install(kept); !ok {
+		t.Fatal("link was not installed")
+	}
+	var losing []*link
+	for i := range maxNodeLinks + 2 {
+		l, _ := testLink(t, m, p)
+		l.instance, l.dialer, l.started = kept.instance, p.NodeID, time.Now().Add(time.Duration(i)*time.Millisecond)
+		l.active.Add(1)
+		if won, ok := m.install(l); ok || won != kept {
+			t.Fatalf("link %d replaced the one we dialled", i)
+		}
+		losing = append(losing, l)
+	}
+	for i, l := range losing {
+		if want := i < 2; l.sess.IsClosed() != want {
+			t.Errorf("losing link %d closed=%v, want %v", i, l.sess.IsClosed(), want)
+		}
+	}
+	if kept.sess.IsClosed() {
+		t.Error("the kept link was closed")
+	}
+}
