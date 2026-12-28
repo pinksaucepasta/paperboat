@@ -166,7 +166,34 @@ async function logs(context, page, view) {
   await page.goto(`${origin}/logs?view=network`, { timeout: 90_000 })
   await page.locator("[data-log-row] button").first().click()
   await drawer.getByRole("button", { name: "Copy JSON" }).waitFor()
+  pass(
+    `${view}: the panel's bytes have an arrow each way`,
+    (await drawer.getByRole("img", { name: /^(Up|Down)$/ }).count()) === 2,
+  )
   await shot(page, "log-network")
+  await page.keyboard.press("Escape")
+  await drawer.waitFor({ state: "detached" })
+  await shot(page, "log-network-list")
+}
+
+/** The pages with a name and its dot, and the usage table: pictures only, check-status-dots.mjs measures the dots. */
+async function names(context, page, view) {
+  for (const [name, path, seen, stub] of [
+    ["machine", "/machines/m1", "homelab"],
+    ["machines", "/", "homelab"],
+    ["tunnel", "/tunnels/tunnel_t1", "grafana"],
+    ["files", "/files", "homelab"],
+    ["region", "/network/regions/eu", "Frankfurt 1", "selfhost"],
+    ["usage", "/usage", "By machine"],
+  ]) {
+    await context.clearCookies({ name: "pb-stub" })
+    if (stub) await context.addCookies([{ name: "pb-stub", value: stub, url: origin }])
+    await page.goto(origin + path, { timeout: 90_000 })
+    await page.getByText(seen).filter({ visible: true }).first().waitFor()
+    await page.waitForTimeout(1_000)
+    await shot(page, `page-${name}`)
+  }
+  pass(`${view}: the pages with a dot and the usage page are drawn`, true)
 }
 
 async function invitations(context, page, view) {
@@ -327,7 +354,7 @@ const views = {
   380: { viewport: { width: 380, height: 844 }, hasTouch: true, isMobile: true },
 }
 for (const [view, device] of Object.entries(views))
-  for (const run of [domains, ports, logs, invitations, services, search, scan]) {
+  for (const run of [domains, ports, logs, invitations, services, search, scan, names]) {
     const context = await browser.newContext({ ...device, colorScheme: "light", reducedMotion: "reduce" })
     await context.addCookies([
       { name: "pb-dev-session", value: "rows", url: origin },
