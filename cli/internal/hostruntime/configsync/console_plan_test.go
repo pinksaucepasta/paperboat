@@ -11,9 +11,18 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/configsync"
 )
 
+func canonicalDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func consolePlan(t *testing.T, path, shared string, mode AssignmentMode) (wire.Plan, error) {
 	t.Helper()
-	return PlanForConsole(context.Background(), path, t.TempDir(), t.TempDir(), t.TempDir(), wire.PlanRequest{
+	return PlanForConsole(context.Background(), path, canonicalDir(t), canonicalDir(t), canonicalDir(t), wire.PlanRequest{
 		MachineName: "laptop", RepositoryID: "cfgrepo_1", CloneURL: "https://git.example.test/me/dotfiles.git", Branch: "main", Transport: "https",
 		Mode: mode, SharedConfig: &wire.SharedFile{Revision: "head", Content: shared},
 	})
@@ -21,11 +30,7 @@ func consolePlan(t *testing.T, path, shared string, mode AssignmentMode) (wire.P
 
 func machineSource(t *testing.T, content string) string {
 	t.Helper()
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(root, "config-sync.jsonc")
+	path := filepath.Join(canonicalDir(t), "config-sync.jsonc")
 	if content != "" {
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
