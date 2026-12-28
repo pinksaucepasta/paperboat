@@ -70,7 +70,7 @@ func TestRelayPoolSwitchListsHandoversOnPostgres(t *testing.T) {
 		}
 		return out
 	}
-	if _, err = service.SetPool(ctx, owner, "relay", Policy{Mode: "self-hosted-only", InstallationIDs: []string{own.InstallationID}}); err != nil {
+	if _, err = service.SetPool(ctx, owner, "relay", Policy{Mode: "self-hosted-only"}); err != nil {
 		t.Fatal(err)
 	}
 	got := handovers(owner)
@@ -82,20 +82,20 @@ func TestRelayPoolSwitchListsHandoversOnPostgres(t *testing.T) {
 		t.Fatalf("another account was handed over: %v", handovers(other))
 	}
 	// A repeated switch keeps the first deadline; a relay back in the pool cancels its handover.
-	if _, err = service.SetPool(ctx, owner, "relay", Policy{Mode: "self-hosted-only", InstallationIDs: []string{own.InstallationID}}); err != nil {
+	if _, err = service.SetPool(ctx, owner, "relay", Policy{Mode: "self-hosted-only"}); err != nil {
 		t.Fatal(err)
 	}
 	if again := handovers(owner)[managed]; !again.Equal(at) {
 		t.Fatalf("a repeated switch moved the deadline: %v -> %v", at, again)
 	}
-	// Back to the shared pool alone: Paperboat's relay returns (its handover is cancelled), its own leaves.
-	if _, err = service.SetPool(ctx, owner, "relay", Policy{Mode: "mixed", InstallationIDs: []string{}}); err != nil {
+	// Only global relays: Paperboat's relay returns (its handover is cancelled), its own leaves.
+	if _, err = service.SetPool(ctx, owner, "relay", Policy{Mode: "managed-only"}); err != nil {
 		t.Fatal(err)
 	}
 	if got = handovers(owner); len(got) != 1 || got[own.NodeID].IsZero() {
-		t.Fatalf("switching back: handovers %v, want only its own relay", got)
+		t.Fatalf("switching to global only: handovers %v, want only its own relay", got)
 	}
-	if _, err = service.SetPool(ctx, owner, "relay", Policy{Mode: "mixed", InstallationIDs: []string{own.InstallationID}}); err != nil {
+	if _, err = service.SetPool(ctx, owner, "relay", Policy{Mode: "mixed"}); err != nil {
 		t.Fatal(err)
 	}
 	if got = handovers(owner); len(got) != 0 {

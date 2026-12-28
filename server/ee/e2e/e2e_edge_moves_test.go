@@ -49,8 +49,11 @@ func TestE2EEdgeMoves(t *testing.T) {
 			if len(ids) != 2 {
 				return fmt.Errorf("its edge and relay are not ready: %v", list)
 			}
-			for _, capability := range []string{"tunnel", "relay"} {
-				if _, err = api(http.MethodPut, "/v1/selfhost/pools/"+capability, map[string]any{"mode": "self-hosted-only", "installation_ids": []any{ids[capability]}}); err != nil {
+			for capability, body := range map[string]map[string]any{
+				"tunnel": {"mode": "self-hosted-only", "installation_ids": []any{ids["tunnel"]}},
+				"relay":  {"mode": "self-hosted-only"},
+			} {
+				if _, err = api(http.MethodPut, "/v1/selfhost/pools/"+capability, body); err != nil {
 					return err
 				}
 			}

@@ -48,13 +48,20 @@ func TestEdgePairRoutesBindAccountAndWorkspace(t *testing.T) {
 	stub := &edgePairStub{}
 	response := httptest.NewRecorder()
 	edgePairGet(stub).ServeHTTP(response, edgePairRequest(http.MethodGet, "/v1/edges/pair", ""))
-	if response.Code != http.StatusOK || stub.actor != "acct_1" || stub.scope != (selfhost.Scope{Kind: "account", ID: "acct_1"}) || !strings.Contains(response.Body.String(), `"data":{"kind":"managed","primary":{"id":"frankfurt","name":"Frankfurt","status":"ready"}}`) || strings.Contains(response.Body.String(), "fallback") {
+	if response.Code != http.StatusOK || stub.actor != "acct_1" || stub.scope != (selfhost.Scope{Kind: "account", ID: "acct_1"}) || !strings.Contains(response.Body.String(), `"data":{"kind":"managed","automatic":false,"primary":{"id":"frankfurt","name":"Frankfurt","status":"ready"}}`) || strings.Contains(response.Body.String(), "fallback") {
 		t.Fatalf("personal get: code=%d scope=%+v body=%s", response.Code, stub.scope, response.Body.String())
 	}
 	response = httptest.NewRecorder()
 	edgePairPut(stub).ServeHTTP(response, edgePairRequest(http.MethodPut, "/v1/edges/pair?workspace=acme", `{"kind":"self_hosted","primary_region":"a","fallback_region":"b"}`))
 	if response.Code != http.StatusOK || stub.scope != (selfhost.Scope{Kind: "team", ID: "acme"}) || stub.kind != "self_hosted" || stub.primary != "a" || stub.fallback != "b" {
 		t.Fatalf("team put: code=%d scope=%+v %q %q %q", response.Code, stub.scope, stub.kind, stub.primary, stub.fallback)
+	}
+	for _, kind := range []string{"managed", "self_hosted"} {
+		response = httptest.NewRecorder()
+		edgePairPut(stub).ServeHTTP(response, edgePairRequest(http.MethodPut, "/v1/edges/pair", `{"kind":"`+kind+`"}`))
+		if response.Code != http.StatusOK || stub.kind != kind || stub.primary != "" || stub.fallback != "" {
+			t.Fatalf("automatic %s put: code=%d %q %q %q body=%s", kind, response.Code, stub.kind, stub.primary, stub.fallback, response.Body.String())
+		}
 	}
 }
 

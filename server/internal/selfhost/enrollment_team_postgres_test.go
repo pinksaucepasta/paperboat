@@ -175,7 +175,7 @@ func TestPackagedHelperTeamEnrollmentAndPlacementOnPostgres(t *testing.T) {
 			tunnel = installation
 		}
 	}
-	policy := Policy{Mode: "self-hosted-only", InstallationIDs: relayIDs}
+	policy := Policy{Mode: "self-hosted-only"}
 	for _, actor := range []string{owner, admin, member} {
 		expected := ErrInvalid
 		if actor == member {
@@ -215,8 +215,11 @@ func TestPackagedHelperTeamEnrollmentAndPlacementOnPostgres(t *testing.T) {
 		if _, err = service.ListScoped(ctx, actor, scope, false); !errors.Is(err, ErrUnauthorized) {
 			t.Fatalf("revoked scoped list: %v", err)
 		}
-		if _, err = service.SetPool(ctx, actor, "relay", Policy{Mode: "self-hosted-only", InstallationIDs: relayIDs}); !errors.Is(err, ErrUnauthorized) {
-			t.Fatalf("revoked member changed pool: %v", err)
+		if _, err = service.SetPool(ctx, actor, "relay", Policy{Mode: "self-hosted-only"}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("revoked member enabled self-hosted-only without own relay: %v", err)
+		}
+		if _, err = service.SetPool(ctx, actor, "relay", Policy{Mode: "self-hosted-only", InstallationIDs: relayIDs}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("revoked member named team relays: %v", err)
 		}
 		for _, installation := range installations {
 			var eligible bool
@@ -226,11 +229,11 @@ func TestPackagedHelperTeamEnrollmentAndPlacementOnPostgres(t *testing.T) {
 		}
 	}
 	persisted, err := service.Pool(ctx, admin, "relay")
-	if err != nil || persisted.Mode != policy.Mode || len(persisted.InstallationIDs) != len(relayIDs) {
-		t.Fatalf("own stored pool unavailable or changed after membership revocation: %v", err)
+	if err != nil || persisted.Mode != policy.Mode || len(persisted.InstallationIDs) != 0 {
+		t.Fatalf("own stored pool unavailable or listed revoked team relays: %+v %v", persisted, err)
 	}
 	assertManagedRelay(false)
-	if _, err = service.SetPool(ctx, admin, "relay", Policy{Mode: "mixed", InstallationIDs: []string{}}); err != nil {
+	if _, err = service.SetPool(ctx, admin, "relay", Policy{Mode: "mixed"}); err != nil {
 		t.Fatalf("clear personal pool after team revocation: %v", err)
 	}
 	assertManagedRelay(true)
