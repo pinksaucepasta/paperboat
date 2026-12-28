@@ -219,7 +219,7 @@ function WaitingPorts({ ports }: { ports: ServerPorts }) {
   return (
     <>
       {closed.length > 0 && (
-        <div className="flex flex-col gap-2" data-closed>
+        <div className="flex flex-col gap-2" data-closed-ports>
           <p>To open {closed.length > 1 ? "them" : "it"} in the node’s own firewall with ufw:</p>
           <CommandBlock command={ufwLine(closed)} />
         </div>

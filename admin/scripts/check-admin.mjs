@@ -616,7 +616,7 @@ try {
       await dialog()
         .getByText(/TCP 7272 on 203.0.113.7 does not answer/)
         .waitFor()
-      const closed = await dialog().locator("[data-closed]").textContent()
+      const closed = await dialog().locator("[data-closed-ports]").textContent()
       expect(
         closed.includes("To open it in the node’s own firewall with ufw:") &&
           closed.includes("sudo ufw allow proto tcp to any port 7272") &&
@@ -626,7 +626,7 @@ try {
       expect((await dialog().locator('[data-protocol="tcp"]').textContent()).includes("Closed: 7272"), "not named")
       await dialog().getByRole("button", { name: "What each port does" }).click()
       expect((await dialog().locator('[data-port="UDP 443"]').textContent()).includes("Open"), "UDP 443 is missing")
-      await dialog().locator("[data-closed]").scrollIntoViewIfNeeded()
+      await dialog().locator("[data-closed-ports]").scrollIntoViewIfNeeded()
       await shot("add-3-closed-port")
       w.servers.push(
         selfhostServer("osl-1", "Oslo", "eu", ["relay_9", "edge_9"], {
@@ -652,7 +652,7 @@ try {
       )
       await shot("add-4-added")
       await dialog().getByRole("button", { name: "Check again" }).click()
-      await dialog().locator("[data-closed]").waitFor({ state: "detached" })
+      await dialog().locator("[data-closed-ports]").waitFor({ state: "detached" })
       expect(
         sentLast().path === "/v1/admin/selfhost/servers/srv_osl-1/port-check" && sentLast().target === "srv_osl-1",
         JSON.stringify(sentLast()),
@@ -1064,7 +1064,7 @@ try {
   await step("private access domains: add one, see its records, make it the default, remove it", async () => {
     const domain = "boats.example.net"
     await open("/settings?tab=domains")
-    await row("boats.example.test").getByText("Default", { exact: true }).waitFor()
+    await row("boats.example.test").getByText("Default", { exact: true }).filter({ visible: true }).waitFor()
     expect(
       (await main()
         .getByRole("button", { name: /^Actions for/ })
@@ -1089,7 +1089,7 @@ try {
       await p.getByRole("menuitem", { name: entry }).click()
     }
     await menu(domain, "Make default")
-    await row(domain).getByText("Default", { exact: true }).waitFor()
+    await row(domain).getByText("Default", { exact: true }).filter({ visible: true }).waitFor()
     await row(domain).getByText("Being checked").waitFor()
     await shot("private-domains-waiting")
     await row(domain).getByRole("button", { name: domain, exact: true }).click()
@@ -1099,7 +1099,7 @@ try {
     await gone()
     await shot("private-domains")
     await menu("boats.example.test", "Make default")
-    await row("boats.example.test").getByText("Default", { exact: true }).waitFor()
+    await row("boats.example.test").getByText("Default", { exact: true }).filter({ visible: true }).waitFor()
     await menu(domain, "Remove")
     await p.getByRole("alertdialog").getByRole("button", { name: "Remove domain" }).click()
     await row(domain).waitFor({ state: "detached" })

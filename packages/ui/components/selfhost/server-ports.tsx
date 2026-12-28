@@ -132,7 +132,7 @@ export function ClosedPorts({ ports }: { ports: ServerPorts }) {
   const names = listed(closed.map(portName))
   const them = closed.length > 1 ? "them" : "it"
   return (
-    <div className="flex flex-col gap-2" data-closed>
+    <div className="flex flex-col gap-2" data-closed-ports>
       <p>
         {firewall
           ? `This node’s own firewall (${firewall}) blocks ${names}. Run this command on the node:`
