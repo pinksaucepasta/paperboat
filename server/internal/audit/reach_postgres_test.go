@@ -25,7 +25,7 @@ func TestEveryCustomerEventReachesALog(t *testing.T) {
 			return err
 		}
 		for _, m := range eventAbout.FindAllStringSubmatch(string(raw), -1) {
-			if m[2] == "route" { // tunnelv1's own input: it stores these as events about the tunnel
+			if m[2] == "route" || m[2] == "domain_binding" { // tunnelv1's own input: stored as events about the tunnel
 				continue
 			}
 			actor := ActorUser
@@ -132,7 +132,7 @@ func TestEveryCustomerEventReachesALog(t *testing.T) {
 		filed[c.resource] = true
 		var got sql.NullString
 		if err := tx.QueryRowContext(t.Context(), `INSERT INTO paperboat.audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,metadata)
- VALUES('reach_'||$1::text,'usr_own','user','user.signed_in',$2,$3,$4::jsonb) RETURNING activity_workspace_id`, i, c.resource, c.id, c.metadata).Scan(&got); err != nil {
+ VALUES('reach_'||$1::int,'usr_own','user','user.signed_in',$2,$3,$4::jsonb) RETURNING activity_workspace_id`, i, c.resource, c.id, c.metadata).Scan(&got); err != nil {
 			t.Fatalf("%s: %v", c.resource, err)
 		}
 		if got.String != c.want {
