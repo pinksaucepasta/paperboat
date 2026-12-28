@@ -59,16 +59,34 @@ func (m *Mesh) UDPPorts() []nodemesh.EntryPort { return m.dir.ports(nodemesh.Par
 // ForwardUDP opens a channel to a node that holds the UDP tunnel of port. handler takes the replies. ctx bounds only the
 // opening. trusted are the clients this node has seen proven, which a holder that just took over could not know.
 func (m *Mesh) ForwardUDP(ctx context.Context, port nodemesh.EntryPort, trusted []netip.AddrPort, handler udpflow.Handler) (*udpflow.Channel, error) {
+	if len(trusted) > nodemesh.MaxTrustedClients {
+		trusted = trusted[len(trusted)-nodemesh.MaxTrustedClients:] // the last ones are the most recently active
+	}
+	channel, _, err := m.forwardChannel(ctx, channelOpen{key: nodemesh.UDPKey(port), kind: streamUDP, handler: handler, message: func(id string, datagrams bool) any {
+		return nodemesh.OpenUDP{V: 1, Entry: port.Entry, Port: port.Port, From: m.cfg.NodeID, Hop: nodemesh.ForwardHop, Channel: id, Datagrams: datagrams, Trusted: trusted}
+	}})
+	return channel, err
+}
+
+// channelOpen is one kind of channel to a holder of key: the message that asks for it.
+type channelOpen struct {
+	key     string
+	kind    byte
+	message func(channel string, datagrams bool) any
+	handler udpflow.Handler
+}
+
+// forwardChannel opens a channel to the best holder that takes it.
+func (m *Mesh) forwardChannel(ctx context.Context, open channelOpen) (*udpflow.Channel, Source, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*(m.cfg.DialTimeout+m.cfg.OpenTimeout))
 	defer cancel()
-	key := nodemesh.UDPKey(port)
 	tried := map[Source]bool{}
 	var last error
 	for round := range 2 {
 		if round == 1 {
 			m.again(ctx)
 		}
-		for _, h := range m.dir.Holders(key) {
+		for _, h := range m.dir.Holders(open.key) {
 			src := Source{Node: h.NodeID, Instance: h.Instance}
 			if tried[src] {
 				continue
@@ -80,32 +98,32 @@ func (m *Mesh) ForwardUDP(ctx context.Context, port nodemesh.EntryPort, trusted 
 				continue
 			}
 			mux := m.companionTo(ctx, l)
-			channel, err := m.openUDP(ctx, l, mux, h, port, trusted, handler)
+			channel, err := m.openChannel(ctx, l, mux, h, open)
 			if errors.Is(err, udpflow.ErrMode) { // the peer lost the companion we still have
-				channel, err = m.openUDP(ctx, l, nil, h, port, trusted, handler)
+				channel, err = m.openChannel(ctx, l, nil, h, open)
 			}
 			if err == nil {
 				m.outcome(OutcomeForwarded)
-				return channel, nil
+				return channel, src, nil
 			}
 			m.outcome(OutcomeRefused)
 			last = &Failure{Stage: StageOpen, Err: err}
 		}
 	}
 	if last == nil {
-		return nil, &Failure{Stage: StageLookup, Err: ErrNoHolder}
+		return nil, Source{}, &Failure{Stage: StageLookup, Err: ErrNoHolder}
 	}
-	return nil, last
+	return nil, Source{}, last
 }
 
-func (m *Mesh) openUDP(ctx context.Context, l *link, mux *udpflow.Mux, h Holder, port nodemesh.EntryPort, trusted []netip.AddrPort, handler udpflow.Handler) (*udpflow.Channel, error) {
+func (m *Mesh) openChannel(ctx context.Context, l *link, mux *udpflow.Mux, h Holder, open channelOpen) (*udpflow.Channel, error) {
 	ctx, cancel := context.WithTimeout(ctx, m.cfg.OpenTimeout)
 	defer cancel()
 	st, err := l.sess.OpenStream(ctx)
 	if err != nil {
 		return nil, err
 	}
-	unshare, ok := m.share(h.NodeID, nodemesh.UDPKey(port), func() { _ = st.Reset() })
+	unshare, ok := m.share(h.NodeID, open.key, func() { _ = st.Reset() })
 	if !ok {
 		_ = st.Reset()
 		return nil, ErrNoHolder
@@ -113,21 +131,18 @@ func (m *Mesh) openUDP(ctx context.Context, l *link, mux *udpflow.Mux, h Holder,
 	stream := &releasedStream{Stream: st, release: unshare}
 	_ = st.SetDeadline(time.Now().Add(m.cfg.OpenTimeout))
 	id := rand.Text()
-	if len(trusted) > nodemesh.MaxTrustedClients {
-		trusted = trusted[len(trusted)-nodemesh.MaxTrustedClients:] // the last ones are the most recently active
-	}
 	var ack nodemesh.OpenAck
-	err = writeStreamKind(st, streamUDP)
+	err = writeStreamKind(st, open.kind)
 	if err == nil {
 		_ = st.SetWriteDeadline(time.Now().Add(m.cfg.OpenTimeout))
-		err = nodemesh.WriteMessage(st, nodemesh.OpenUDP{V: 1, Entry: port.Entry, Port: port.Port, From: m.cfg.NodeID, Hop: nodemesh.ForwardHop, Channel: id, Datagrams: mux != nil, Trusted: trusted})
+		err = nodemesh.WriteMessage(st, open.message(id, mux != nil))
 	}
 	if err == nil {
 		err = nodemesh.ReadMessage(st, &ack)
 	}
 	if err == nil && !ack.OK {
-		if ack.Refusal == nodemesh.RefusalNotHolder {
-			m.dir.Refused(nodemesh.UDPKey(port), h)
+		if ack.Refusal == nodemesh.RefusalNotHolder && open.kind == streamUDP {
+			m.dir.Refused(open.key, h)
 		}
 		err = fmt.Errorf("%w: %s", ErrUnavailable, ack.Refusal)
 	}
@@ -136,7 +151,7 @@ func (m *Mesh) openUDP(ctx context.Context, l *link, mux *udpflow.Mux, h Holder,
 		_ = stream.Close()
 		return nil, err
 	}
-	channel, err := udpflow.Open(stream, mux, udpflow.IDOf(id), handler, func(n int) { m.bytesOut.Add(uint64(n)) })
+	channel, err := udpflow.Open(stream, mux, udpflow.IDOf(id), open.handler, func(n int) { m.bytesOut.Add(uint64(n)) })
 	if err != nil {
 		return nil, err
 	}
@@ -144,24 +159,17 @@ func (m *Mesh) openUDP(ctx context.Context, l *link, mux *udpflow.Mux, h Holder,
 	return channel, nil
 }
 
-// serveUDP is the holder side of openUDP, with serveForward's checks of the peer.
+// serveUDP is the holder side of ForwardUDP, with serveForward's checks of the peer.
 func (m *Mesh) serveUDP(ctx context.Context, l *link, st *yamux.Stream) {
 	var open nodemesh.OpenUDP
-	_ = st.SetReadDeadline(time.Now().Add(m.cfg.OpenTimeout))
-	err := nodemesh.ReadMessage(st, &open)
-	_ = st.SetReadDeadline(time.Time{})
-	refuse := func(reason string) {
-		_ = st.SetWriteDeadline(time.Now().Add(writeDeadline))
-		_ = nodemesh.WriteMessage(st, nodemesh.OpenAck{Refusal: reason})
-		_ = st.Close()
-	}
+	err := m.readOpen(st, &open)
 	port := nodemesh.EntryPort{Entry: open.Entry, Port: open.Port}
 	switch {
 	case err != nil || open.Validate() != nil || open.From != l.peer.NodeID:
-		refuse(nodemesh.RefusalBadRequest)
+		refuseStream(st, nodemesh.RefusalBadRequest)
 		return
 	case !m.PeerCurrent(l.peer) || m.cfg.UDPInjector == nil:
-		refuse(nodemesh.RefusalNotHolder)
+		refuseStream(st, nodemesh.RefusalNotHolder)
 		return
 	}
 	release, refusal := m.admitShared(ctx, l, nodemesh.UDPKey(port), st)
@@ -170,19 +178,38 @@ func (m *Mesh) serveUDP(ctx context.Context, l *link, st *yamux.Stream) {
 		refusal = nodemesh.RefusalNotHolder
 	}
 	if refusal != "" {
-		refuse(refusal)
+		refuseStream(st, refusal)
 		return
 	}
 	if m.cfg.ByWorkspace { // another customer's node: every client proves its address here
 		open.Trusted = nil
 	}
+	m.acceptChannel(l, st, release, open.Datagrams, func(stream io.ReadWriteCloser, mux *udpflow.Mux, accept func() error) error {
+		return m.cfg.UDPInjector.InjectUDP(stream, mux, udpflow.IDOf(open.Channel), port, open.Trusted, accept)
+	})
+}
+
+func (m *Mesh) readOpen(st *yamux.Stream, open any) error {
+	_ = st.SetReadDeadline(time.Now().Add(m.cfg.OpenTimeout))
+	defer st.SetReadDeadline(time.Time{})
+	return nodemesh.ReadMessage(st, open)
+}
+
+func refuseStream(st *yamux.Stream, reason string) {
+	_ = st.SetWriteDeadline(time.Now().Add(writeDeadline))
+	_ = nodemesh.WriteMessage(st, nodemesh.OpenAck{Refusal: reason})
+	_ = st.Close()
+}
+
+// acceptChannel hands an admitted channel to inject, which calls accept once it takes it.
+func (m *Mesh) acceptChannel(l *link, st *yamux.Stream, release func(), datagrams bool, inject func(stream io.ReadWriteCloser, mux *udpflow.Mux, accept func() error) error) {
 	var mux *udpflow.Mux
-	if open.Datagrams {
+	if datagrams {
 		mux = m.companionOf(companionKey{Source{Node: l.peer.NodeID, Instance: l.instance}, true})
 	}
 	stream := &releasedStream{Stream: st, release: release}
 	accepted := false
-	err = m.cfg.UDPInjector.InjectUDP(stream, mux, udpflow.IDOf(open.Channel), port, open.Trusted, func() error {
+	err := inject(stream, mux, func() error {
 		accepted = true
 		_ = st.SetWriteDeadline(time.Now().Add(writeDeadline))
 		defer st.SetWriteDeadline(time.Time{})
@@ -190,7 +217,7 @@ func (m *Mesh) serveUDP(ctx context.Context, l *link, st *yamux.Stream) {
 	})
 	if err != nil {
 		if !accepted {
-			refuse(refusalFor(err))
+			refuseStream(st, refusalFor(err))
 		}
 		_ = stream.Close()
 		return

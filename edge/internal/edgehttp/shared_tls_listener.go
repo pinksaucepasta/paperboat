@@ -67,7 +67,6 @@ type SharedTLSListener struct {
 	holdableName func(string) bool
 	moved        func(string) bool // PublicTCPListenerConfig.Moved
 	held         *holdSet
-	http3Held    *holdSet
 	// handshakes is the per-address TLS handshake rate. A name has no connection limit: floods are bounded per
 	// client address (edge abuse plan, L2; Tailscale's derper limits each client, not the server).
 	handshakes *addrlimit.Limiter
@@ -119,7 +118,6 @@ const (
 	takeoverHoldMax     = 256
 	takeoverHoldPerName = 16
 	takeoverHoldReserve = 64
-	http3HoldMax        = 64 // HTTP/3 handshakes waiting for a carrier (AdmitHTTP3)
 )
 
 var errHandshakeRate = errors.New("client address over its TLS handshake rate")
@@ -137,7 +135,7 @@ func (l *SharedTLSListener) ServeUnknownNamesWithPage(config *tls.Config) {
 // prepareSharedTLSListener makes the listener; it takes connections once run starts, so every other field is set before that.
 func prepareSharedTLSListener(listener net.Listener, authority PublicTCPAuthority, routes *DataCarrierRouteRegistry, httpsHostname func(string) bool, infrastructureHostname string, admittedHTTPSHostname func(string) bool, observe func(context.Context, string, error)) *SharedTLSListener {
 	ctx, cancel := context.WithCancel(context.Background())
-	l := &SharedTLSListener{Listener: listener, authority: authority, routes: routes, httpsHostname: httpsHostname, admittedHTTPSHostname: admittedHTTPSHostname, infrastructureHostname: infrastructureHostname, ctx: ctx, cancel: cancel, ready: make(chan net.Conn), held: newHoldSet(takeoverHoldMax, takeoverHoldPerName, takeoverHoldReserve), http3Held: newHoldSet(http3HoldMax, takeoverHoldPerName, 0), forward: routes.ForwardPublicTCP, done: make(chan struct{}), onFailure: observe,
+	l := &SharedTLSListener{Listener: listener, authority: authority, routes: routes, httpsHostname: httpsHostname, admittedHTTPSHostname: admittedHTTPSHostname, infrastructureHostname: infrastructureHostname, ctx: ctx, cancel: cancel, ready: make(chan net.Conn), held: newHoldSet(takeoverHoldMax, takeoverHoldPerName, takeoverHoldReserve), forward: routes.ForwardPublicTCP, done: make(chan struct{}), onFailure: observe,
 		handshakes: addrlimit.New(addressHandshakeRate, addrlimit.Rate{}, 0),
 		closedLog:  rate.NewLimiter(1, 10)}
 	l.hello, l.cancelHello = context.WithCancel(ctx)

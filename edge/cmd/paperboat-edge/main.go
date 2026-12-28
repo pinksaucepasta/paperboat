@@ -42,6 +42,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/handover"
 	"github.com/pinksaucepasta/paperboat/edge/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/edge/internal/node"
+	"github.com/pinksaucepasta/paperboat/edge/internal/quicforward"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	edgeruntime "github.com/pinksaucepasta/paperboat/edge/internal/runtime"
 	"github.com/pinksaucepasta/paperboat/edge/internal/store"
@@ -816,10 +817,11 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		usageComponent = componentPair{first: usageWorker, second: forwarding} // starts last, stops right after the carriers
 	}
 	var peerDatagrams edgeruntime.DatagramPeers
+	http3Forward := quicforward.Config{ServerName: publicTCP.ServerName, Elsewhere: publicTCP.HTTP3Elsewhere}
 	if forwarding != nil {
-		peerDatagrams = forwarding.mesh
+		peerDatagrams, http3Forward.Mesh = forwarding.mesh, forwarding.mesh
 	}
-	assembly, err := edgeruntime.NewAssembly(edgeruntime.AssemblySpec{HTTP3Datagrams: peerDatagrams, Reporter: reporter, Persistence: persistence, Control: componentPair{first: awaitServer{client: client, interval: deployment.ControlInterval}, second: controlDependency}, Carrier: carrierComponent, Certificates: certificateWorker, Runtime: runtimeWorker, Node: nodeWorker, Routes: componentPair{first: ingressAuthority, second: routeWorker}, PublicTCP: publicTCP, Usage: usageComponent, GatewayAddress: deployment.PublicHTTPSListenAddress, GatewayHandler: publicHandler, GatewayTLS: publicTLS, HTTP3Admit: publicTCP.AdmitHTTP3, GatewayWrapListener: func(listener net.Listener) (net.Listener, error) {
+	assembly, err := edgeruntime.NewAssembly(edgeruntime.AssemblySpec{HTTP3Datagrams: peerDatagrams, HTTP3Forward: http3Forward, Reporter: reporter, Persistence: persistence, Control: componentPair{first: awaitServer{client: client, interval: deployment.ControlInterval}, second: controlDependency}, Carrier: carrierComponent, Certificates: certificateWorker, Runtime: runtimeWorker, Node: nodeWorker, Routes: componentPair{first: ingressAuthority, second: routeWorker}, PublicTCP: publicTCP, Usage: usageComponent, GatewayAddress: deployment.PublicHTTPSListenAddress, GatewayHandler: publicHandler, GatewayTLS: publicTLS, HTTP3Admit: publicTCP.ServesHTTPS, GatewayWrapListener: func(listener net.Listener) (net.Listener, error) {
 		return publicTCP.WrapTLSListener(listener, func(host string) bool {
 			if host == deployment.ConnectorAdvertiseHost {
 				return true
@@ -835,6 +837,9 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 			_ = carrierService.Close()
 		}
 		return nil, err
+	}
+	if forwarding != nil {
+		forwarding.mesh.SetQUICInjector(assembly.HTTP3)
 	}
 	healthHandler, err := edgediagnostics.NewHandler(edgediagnostics.Sources{
 		Node:           state.Snapshot,

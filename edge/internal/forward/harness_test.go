@@ -203,6 +203,7 @@ type node struct {
 	region string
 	link   tls.Certificate
 	pin    string
+	cert   tls.Certificate // what its visitors see
 	port   uint16
 	ln     net.Listener
 	public *edgehttp.PublicTCPListeners
@@ -247,7 +248,7 @@ func newNode(t *testing.T, id string, visitorCert, unknownCert tls.Certificate) 
 		t.Fatal(err)
 	}
 	link, pin := linkCertificate(t)
-	n := &node{t: t, id: id, region: "r1", link: link, pin: pin, ln: ln, port: uint16(ln.Addr().(*net.TCPAddr).Port), held: &fakeHeld{}, src: &fakeSource{region: "r1"}, vip: nextVisitorIP()}
+	n := &node{t: t, id: id, region: "r1", link: link, pin: pin, cert: visitorCert, ln: ln, port: uint16(ln.Addr().(*net.TCPAddr).Port), held: &fakeHeld{}, src: &fakeSource{region: "r1"}, vip: nextVisitorIP()}
 	registry, err := edgehttp.NewDataCarrierRouteRegistry(edgehttp.DataCarrierRouteRegistryConfig{})
 	if err != nil {
 		t.Fatal(err)

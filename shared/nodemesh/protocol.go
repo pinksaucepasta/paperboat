@@ -319,7 +319,27 @@ func (o OpenUDP) Validate() error {
 	return nil
 }
 
-// OpenAck answers an Open or OpenUDP: OK, or a Refusal reason.
+// OpenQUIC asks the holder of a name to serve the sender's HTTP/3 visitors for it. Packets then name their client themselves.
+type OpenQUIC struct {
+	V         int    `json:"v"`
+	Name      string `json:"name"`
+	From      string `json:"from"`
+	Hop       int    `json:"hop"`
+	Channel   string `json:"channel"`             // as in OpenUDP
+	Datagrams bool   `json:"datagrams,omitempty"` // as in OpenUDP
+	// IDKey and Mark are what the holder makes its connection IDs with, so that the sender finds the channel of a packet by them.
+	IDKey []byte `json:"id_key"`
+	Mark  []byte `json:"mark"`
+}
+
+func (o OpenQUIC) Validate() error {
+	if o.V != 1 || o.Hop != ForwardHop || o.From == "" || len(o.From) > 128 || len(o.Channel) < 16 || len(o.Channel) > 64 || len(o.IDKey) != 16 || len(o.Mark) != 8 {
+		return fmt.Errorf("%w: open quic", ErrInvalid)
+	}
+	return ValidName(o.Name)
+}
+
+// OpenAck answers an Open, OpenUDP or OpenQUIC: OK, or a Refusal reason.
 type OpenAck struct {
 	OK      bool   `json:"ok"`
 	Refusal string `json:"refusal,omitempty"`

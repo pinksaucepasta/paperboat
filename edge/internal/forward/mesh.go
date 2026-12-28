@@ -133,6 +133,8 @@ type Mesh struct {
 	heldMu sync.Mutex
 	heldAt time.Time
 
+	quicInjector atomic.Pointer[QUICInjector]
+
 	seedMu   sync.Mutex
 	seededAt time.Time
 	nextSeed *seedRefresh // asked for and not begun (Refresh); under mu

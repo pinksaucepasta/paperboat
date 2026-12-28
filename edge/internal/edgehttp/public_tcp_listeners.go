@@ -637,7 +637,7 @@ func (p *PublicTCPListeners) Shutdown(ctx context.Context) error {
 }
 
 // ServesHTTPS reports whether this node answers host over HTTPS itself, by the shared TLS listener's own decision (false
-// until the listener exists): the gate that keeps HTTP/3, which is never forwarded, to names held here.
+// until the listener exists): the gate of its HTTP/3 server.
 func (p *PublicTCPListeners) ServesHTTPS(host string) bool {
 	p.mu.Lock()
 	shared := p.sharedTLS
@@ -682,10 +682,8 @@ func (p *PublicTCPListeners) WrapTLSListener(listener net.Listener, httpsHostnam
 	return shared, nil
 }
 
-// AdmitHTTP3 is the HTTP/3 server's name gate (SharedTLSListener.AdmitHTTP3); false until the listener exists.
-func (p *PublicTCPListeners) AdmitHTTP3(host string) bool {
-	p.mu.Lock()
-	shared := p.sharedTLS
-	p.mu.Unlock()
-	return shared != nil && shared.AdmitHTTP3(host)
+// HTTP3Elsewhere is SharedTLSListener.HTTP3Elsewhere; false until the listener exists.
+func (p *PublicTCPListeners) HTTP3Elsewhere(host string) bool {
+	shared := p.shared()
+	return shared != nil && shared.HTTP3Elsewhere(host)
 }

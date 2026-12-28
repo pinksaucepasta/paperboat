@@ -19,6 +19,7 @@ import (
 	"github.com/quic-go/quic-go/http3"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/handover"
+	"github.com/pinksaucepasta/paperboat/edge/internal/quicforward"
 	"github.com/pinksaucepasta/paperboat/edge/internal/quicgate"
 )
 
@@ -27,9 +28,10 @@ const visitorPendingHandshakes = 16
 
 type HTTP3Server struct {
 	Reporter *reporting.Reporter
-	// Admit says whether this node answers the TLS server name itself. A handshake for a name it refuses fails at once
-	// (the client falls back to TCP, where a visitor for a name another node holds is forwarded to it); nil admits all.
+	// Admit says whether this node answers the TLS server name itself. A handshake for a name it refuses fails at once; nil admits all.
 	Admit func(host string) bool
+	// Forward passes the visitors of names other edges serve to them; its Mesh is nil on a node that does not forward.
+	Forward quicforward.Config
 	// Datagrams takes the connections of peer edges that carry UDP packets; nil on a node that does not forward.
 	Datagrams DatagramPeers
 	address   string
@@ -39,6 +41,9 @@ type HTTP3Server struct {
 	transport *quic.Transport
 	done      chan error
 	closed    bool
+	forward   *quicforward.Conn // packet, when this node forwards
+	// ended is closed once the HTTP/3 server is shut down; it ends the channels peers opened (InjectQUIC).
+	ended chan struct{}
 	// stopped is closed by Shutdown; it ends a wait for UDPReady.
 	stopped chan struct{}
 }
@@ -54,7 +59,7 @@ func NewHTTP3Server(address string, handler http.Handler, tlsConfig *tls.Config,
 		return nil, ErrHTTPServerInvalid
 	}
 	server := &http3.Server{Addr: address, Handler: handler, TLSConfig: tlsConfig.Clone(), MaxHeaderBytes: maxHeaderBytes, IdleTimeout: 2 * time.Minute, QUICConfig: &quic.Config{Allow0RTT: false, HandshakeIdleTimeout: 10 * time.Second, MaxIdleTimeout: 2 * time.Minute, MaxIncomingStreams: 256, Versions: []quic.Version{quic.Version1, quic.Version2}}}
-	return &HTTP3Server{address: address, server: server, stopped: make(chan struct{})}, nil
+	return &HTTP3Server{address: address, server: server, stopped: make(chan struct{}), ended: make(chan struct{})}, nil
 }
 
 func (s *HTTP3Server) Start(ctx context.Context) error {
@@ -72,6 +77,17 @@ func (s *HTTP3Server) Start(ctx context.Context) error {
 	packet, err := handover.ListenPacket("udp", s.address)
 	if err != nil {
 		return err
+	}
+	if s.Forward.Mesh != nil {
+		socket, ok := packet.(quic.OOBCapablePacketConn)
+		if ok {
+			s.forward, err = quicforward.New(socket, s.Forward)
+		}
+		if err != nil || !ok {
+			_ = packet.Close()
+			return errors.Join(ErrHTTPServerInvalid, err)
+		}
+		packet = s.forward
 	}
 	s.server.Handler = httpDiagnosticHandler(ctx, "gateway_h3", s.Reporter, s.server.Handler)
 	s.server.Logger = slog.New(slog.NewTextHandler(httpDiagnosticWriter{ctx: ctx, reporter: s.Reporter}, nil))
@@ -101,7 +117,7 @@ func (s *HTTP3Server) Start(ctx context.Context) error {
 			return
 		}
 		// ConfigureTLSConfig and an early listener are what http3.Server.Serve itself would set up.
-		config, quicConfig := http3.ConfigureTLSConfig(s.admittedTLSConfig()), s.server.QUICConfig
+		config, quicConfig := http3.ConfigureTLSConfig(s.admittedTLSConfig(s.Admit)), s.server.QUICConfig
 		if s.Datagrams != nil {
 			config, quicConfig = peerTLSConfig(config, s.Datagrams.DatagramTLS()), quicConfig.Clone()
 			quicConfig.EnableDatagrams = true
@@ -154,16 +170,16 @@ func (l peerListener) Accept(ctx context.Context) (*quic.Conn, error) {
 // errHTTP3NameNotServed refuses the handshake of a name this node does not serve.
 var errHTTP3NameNotServed = errors.New("this node does not serve the name over HTTP/3")
 
-// admittedTLSConfig is the server TLS config with the Admit gate in front of its ClientHello selection.
-func (s *HTTP3Server) admittedTLSConfig() *tls.Config {
+// admittedTLSConfig is the server TLS config with the gate admit in front of its ClientHello selection.
+func (s *HTTP3Server) admittedTLSConfig(admit func(host string) bool) *tls.Config {
 	config := s.server.TLSConfig
-	if s.Admit == nil {
+	if admit == nil {
 		return config
 	}
 	config = config.Clone()
 	next := config.GetConfigForClient
 	config.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
-		if !s.Admit(strings.ToLower(strings.TrimSuffix(hello.ServerName, "."))) {
+		if !admit(strings.ToLower(strings.TrimSuffix(hello.ServerName, "."))) {
 			return nil, errHTTP3NameNotServed
 		}
 		if next != nil {
@@ -182,7 +198,7 @@ func (s *HTTP3Server) Shutdown(ctx context.Context) error {
 	}
 	s.closed = true
 	close(s.stopped)
-	server, packet, transport, done := s.server, s.packet, s.transport, s.done
+	server, packet, transport, forwarding, done := s.server, s.packet, s.transport, s.forward, s.done
 	s.mu.Unlock()
 	if packet == nil {
 		return nil
@@ -190,6 +206,10 @@ func (s *HTTP3Server) Shutdown(ctx context.Context) error {
 	err := server.Shutdown(ctx)
 	if err != nil {
 		_ = server.Close()
+	}
+	close(s.ended)
+	if forwarding != nil {
+		forwarding.Drain(ctx)
 	}
 	_ = packet.Close()
 	if transport != nil {

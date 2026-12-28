@@ -178,6 +178,8 @@ func (m *Mesh) serveStream(ctx context.Context, l *link, st *yamux.Stream) {
 		m.serveForward(ctx, l, st)
 	case streamUDP:
 		m.serveUDP(ctx, l, st)
+	case streamQUIC:
+		m.serveQUIC(ctx, l, st)
 	default:
 		_ = st.Reset()
 	}
