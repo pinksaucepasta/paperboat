@@ -524,7 +524,7 @@ VALUES($1,$2,$3,'linux','amd64','/home/t','online','occupied',true,now(),now(),'
 		exec(`INSERT INTO paperboat.machine_node_latency(machine_id,node_id,role,rtt_ms,measured_at) VALUES($1,$2,$4,$3,now()+interval '1 second')`, machine, "edgerank_"+name+"_"+stamp, ms, role)
 	}
 	if mode == "self-hosted-only" { // a relay of Paperboat's close by, in a region with the name of the farthest own one: not the own region's time
-		exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,region,roles) VALUES($1,'default','1.0','epoch',$2,ARRAY['relay'])`, "edgerank_cloud_"+stamp, "edgerank_far_"+stamp)
+		exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,region,failure_domain,roles,transports,capacity_observed_at,registry_expires_at) VALUES($1,'default','1.0','epoch',$2,$1,ARRAY['relay'],ARRAY['derp_quic'],now(),now()+interval '1 hour')`, "edgerank_cloud_"+stamp, "edgerank_far_"+stamp)
 		exec(`INSERT INTO paperboat.machine_node_latency(machine_id,node_id,role,rtt_ms,measured_at) VALUES($1,$2,'relay',1,now()+interval '1 second')`, machine, "edgerank_cloud_"+stamp)
 	}
 	region := func(name string) string { return "edgerank_" + name + "_" + stamp }
