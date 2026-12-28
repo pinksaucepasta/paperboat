@@ -120,7 +120,6 @@ test("the pair is saved as regions, and a node is changed by its own ID, in its 
         fallback: region("r2"),
         new_addresses: [],
         need_domain: [],
-        not_served: [],
       },
     })
   }) as typeof fetch
@@ -149,7 +148,6 @@ test("automatic edge pairs omit regions and relay pool changes send only the mod
         fallback: region("r2"),
         new_addresses: [],
         need_domain: [],
-        not_served: [],
       },
     })
   }) as typeof fetch
