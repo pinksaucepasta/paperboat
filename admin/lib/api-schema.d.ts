@@ -1268,10 +1268,30 @@ export interface paths {
         get: operations["get_v1_edges_pair"];
         /**
          * Choose a workspace's primary and backup region
-         * @description Pass kind managed (Paperboat's regions) or self_hosted (regions of your own servers). Omitting primary_region and fallback_region is automatic: the server keeps the closest two regions of that kind, nearest first. Naming primary_region (and optionally fallback_region) chooses by hand. For self_hosted, every own tunnel server stays in the pool even when regions are picked by hand; servers outside the chosen pair keep their region's TCP and UDP ports reachable by forwarding. fallback_region without primary_region is refused. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again. Switching between Paperboat's regions and your own servers is refused with 409 tunnels_running (details.count, and details.items: the first 50 running things as {id, name, temporary}) while the workspace has running tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.
+         * @description Pass kind managed (Paperboat's regions) or self_hosted (regions of your own servers). Omitting primary_region and fallback_region is automatic: the server keeps the closest two regions of that kind, nearest first. Naming primary_region (and optionally fallback_region) chooses by hand. For self_hosted, every own tunnel server stays in the pool even when regions are picked by hand; servers outside the chosen pair keep their region's TCP and UDP ports reachable by forwarding. fallback_region without primary_region is refused. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again. Switching between Paperboat's regions and your own servers is refused with 409 tunnels_running (details.count, and details.items: the first 50 running things as {id, name, temporary}) while the workspace has running tunnels; a taken TCP or UDP port gets a free number instead of refusing the switch. The response includes new_addresses (TCP and UDP ports whose address changed) and need_domain (web tunnels that need your own domain on own nodes). A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.
          */
         put: operations["put_v1_edges_pair"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/edges/pair/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview what changing a workspace's region pair does to its tunnels
+         * @description Takes the same body as PUT /v1/edges/pair and changes nothing (also runs while tunnels are running). Returns new_addresses (TCP and UDP ports whose address changes; new_address is empty until the change is made) and need_domain (web tunnels that stop being reachable on own nodes until a domain is added).
+         */
+        post: operations["post_v1_edges_pair_preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1287,7 +1307,7 @@ export interface paths {
         };
         /**
          * List the regions of a workspace's own edges
-         * @description Returns the regions a public TCP or UDP tunnel of the workspace can name in its create request, the primary one first; none while the workspace uses Paperboat's edges. default_hostname is what a tunnel gets without a choice.
+         * @description Returns the regions a public TCP or UDP tunnel of the workspace can name in its create request (at most two, the primary one first). Only populated when the workspace picked its own region pair by hand; empty on Paperboat's regions and on automatic own pairs. default_hostname is what a tunnel gets without a choice.
          */
         get: operations["get_own_tunnel_regions"];
         put?: never;
@@ -12429,7 +12449,7 @@ export interface components {
              * @enum {unknown}
              */
             proxy_protocol?: "off" | "first" | "every";
-            /** @description Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused. */
+            /** @description Public TCP and UDP tunnels of a workspace that picked its own region pair by hand: one of those two regions (id or exact name, from GET /v1/regions/own). Left out, it is the first one. On Paperboat's regions or an automatic own pair, naming a region is refused. */
             region?: string;
         };
         TunnelRoutePatchRequest: {
@@ -12680,7 +12700,7 @@ export interface components {
             expires_at?: string | null;
             /** @description personal or canonical team slug, bound into the signed body and idempotency digest. Must match explicit query selection. */
             workspace?: string;
-            /** @description Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused. */
+            /** @description Public TCP and UDP tunnels of a workspace that picked its own region pair by hand: one of those two regions (id or exact name, from GET /v1/regions/own). Left out, it is the first one. On Paperboat's regions or an automatic own pair, naming a region is refused. */
             region?: string;
             /** @description The label the tunnel's address starts with. Left out, it is random. Refused with subdomain_taken, subdomain_reserved or invalid_subdomain, and with address_not_available for a tcp or udp origin, whose address is its region's name and its port, and where the workspace serves tunnels on its own edges. */
             subdomain?: string;
@@ -21262,6 +21282,22 @@ export interface operations {
                                  */
                                 measured_at?: string;
                             };
+                            /** @description Public TCP and UDP tunnel ports whose address changed. */
+                            new_addresses: {
+                                id: string;
+                                name: string;
+                                protocol: string;
+                                old_region: string;
+                                new_region: string;
+                                old_address?: string;
+                                new_address?: string;
+                            }[];
+                            /** @description Web tunnels that need a domain of your own to be reachable on own nodes. */
+                            need_domain: {
+                                id: string;
+                                name: string;
+                                temporary?: boolean;
+                            }[];
                         };
                     };
                 };
@@ -21286,6 +21322,63 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_edges_pair_preview: {
+        parameters: {
+            query?: {
+                /** @description Workspace whose edge pair this is: personal or a canonical team slug. Defaults to personal. Validated against current authority. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "managed" | "self_hosted";
+                    /** @description Primary region id. Omit with fallback_region for automatic (closest). */
+                    primary_region?: string;
+                    /** @description Optional backup region id; requires primary_region. */
+                    fallback_region?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description What changing the pair would do to the workspace's tunnels. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description Public TCP and UDP tunnel ports whose address would change. new_address is omitted in a preview. */
+                            new_addresses: {
+                                id: string;
+                                name: string;
+                                protocol: string;
+                                old_region: string;
+                                new_region: string;
+                                old_address?: string;
+                                new_address?: string;
+                            }[];
+                            /** @description Web tunnels that need a domain of your own to be reachable on own nodes. */
+                            need_domain: {
+                                id: string;
+                                name: string;
+                                temporary?: boolean;
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };

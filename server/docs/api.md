@@ -349,14 +349,20 @@ between `mixed` (default: global and own), `self-hosted-only` (only own; require
 at least one usable own relay), and `managed-only` (only global).
 
 For relays, every usable own relay is in the pool, including ones added later:
-`PUT /v1/selfhost/pools/relay` takes only `mode` (`installation_ids` must be
-absent or empty) and `GET /v1/selfhost/pools/relay` lists the usable own relays
+`PUT /v1/selfhost/pools/{capability}` (with `relay`) takes only `mode` (`installation_ids` must be
+absent or empty) and `GET /v1/selfhost/pools/{capability}` lists the usable own relays
 in `installation_ids`. For tunnels, `PUT /v1/edges/pair` without `primary_region`
 or `fallback_region` is automatic (the server keeps the closest two regions of
-that kind, nearest first); naming `primary_region` (and optional
-`fallback_region`) chooses by hand. On own edges, every own tunnel server is in
-the pool either way, so TCP and UDP tunnels keep their port reachable after a
-pair change. `GET` and `PUT /v1/edges/pair` return `automatic`. Changing browser
+that kind, nearest first; a new machine measures all regions first before choosing
+the first pair); naming `primary_region` (and optional `fallback_region`) chooses
+by hand. On own edges, every own tunnel server is in the pool either way, so TCP
+and UDP tunnels keep their port reachable after a pair change. `GET` and
+`PUT /v1/edges/pair` return `automatic`; `PUT /v1/edges/pair` also returns
+`new_addresses` and `need_domain`. `POST /v1/edges/pair/preview` takes the same
+body and returns `{new_addresses, need_domain}` without changing anything.
+Switching between global and own nodes replaces a taken TCP or UDP port with a
+free number instead of refusing. `GET /v1/regions/own` lists regions only when
+the workspace picked its own pair by hand (at most two). Changing browser
 modes requires stopping active publications first. Team owners and admins manage
 the Team pool; members may read it.
 
