@@ -454,10 +454,7 @@ func TestRecordEdgeBandwidthResolvesControlRoutesAndAuthoritiesOnPostgres(t *tes
 	// 6. Legacy row already holding route_<uuid> as resource_name is blanked on read.
 	exec(`SELECT record_bandwidth('edge:'||$1,$2,'route',$3,$3,'','','','edge','managed',$4,$4,0,60,$5,$6,$7)`, "op_legacy_"+suffix, "personal:"+user, legacyRoute, edgeNode, now, now.Add(time.Second), user)
 
-	scope, err := workspace.Parse("personal:" + user)
-	if err != nil {
-		t.Fatal(err)
-	}
+	scope := workspace.Scope{ID: "personal"}
 	got, err := svc.Get(ctx, user, scope, Query{ActorAccountID: user, Start: now.Add(-time.Minute), End: now.Add(time.Minute), Limit: 20, PathLimit: 10})
 	if err != nil {
 		t.Fatal(err)
