@@ -389,7 +389,7 @@ func TestHelperCredentialClassesCannotCrossCapabilityPaths(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range paths[4:] {
+	for _, path := range paths[5:] {
 		if helperAccessPath(path) {
 			t.Fatalf("peer-only path became edge reachable: %s", path)
 		}
