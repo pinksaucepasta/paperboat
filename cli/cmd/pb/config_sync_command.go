@@ -503,7 +503,7 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 			repository = "this repository"
 		}
 		impact := fmt.Sprintf("Anyone who can open %s can read the synced files, old versions included. Apply configuration revision %s to this machine (%s), %s, %d explicit mapped paths?", repository, projection.Revision, registration.MachineID, projection.Mode, len(projection.PathRules))
-		if err := confirmContextMutation(c, scope, impact); err != nil {
+		if err := confirmContextMutationMessage(c, scope, impact, impact+" Run it again with --yes."); err != nil {
 			return err
 		}
 		if !projection.Enabled {
