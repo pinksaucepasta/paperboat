@@ -222,6 +222,15 @@ func TestPublicPortPoolsOnPostgres(t *testing.T) {
 // server, and also when a workspace changes its edges while the other claims.
 func TestPublicPortPoolRacesOnPostgres(t *testing.T) {
 	p := newPortPools(t)
+	// Since migration 1233 a personal workspace uses a team's server only when that server is explicitly shared with it.
+	serverID := "srv_ports_race_" + p.suffix
+	p.must(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES($1,'team',$2,'team-race','Team Race',$3,'192.0.2.1')`, serverID, p.team, p.own)
+	p.must(`UPDATE paperboat.selfhost_installations SET server_id=$2 WHERE id=$1`, p.teamServer, serverID)
+	p.must(`INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id) VALUES($1,'account',$2)`, serverID, p.a)
+	t.Cleanup(func() {
+		_, _ = p.database.SQL().ExecContext(context.Background(), `UPDATE paperboat.selfhost_installations SET server_id=NULL WHERE id=$1`, p.teamServer)
+		_, _ = p.database.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_servers WHERE server_id=$1`, serverID)
+	})
 	if err := errors.Join(p.edges("team", p.team, "self-hosted-only", p.teamServer), p.edges("account", p.a, "self-hosted-only", p.teamServer)); err != nil {
 		t.Fatal(err)
 	}

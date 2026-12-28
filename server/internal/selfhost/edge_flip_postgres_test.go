@@ -144,7 +144,7 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),CASE WHEN $1=$2 THEN $3 ELS
 	}
 
 	// 3. managed -> self-hosted: both domains keep pointing at the workspace's one name; machines are woken.
-	exec(`UPDATE paperboat.control_tunnel_nodes SET endpoint_host='198.51.100.7',state='ready',ready=true,last_heartbeat_at=now(),registry_expires_at=now()+interval '1 hour',public_ingress_verified_at=now(),public_ingress_ipv4='198.51.100.7' WHERE id=$1`, installation.NodeID)
+	exec(`UPDATE paperboat.control_tunnel_nodes SET endpoint_host='198.51.100.7',state='ready',ready=true,last_heartbeat_at=now(),registry_expires_at=now()+interval '1 hour',public_ingress_verified_at=now(),public_ingress_ipv4='198.51.100.7',carrier_endpoint_host='edge.example.test',carrier_endpoint_tcp_port=7272,carrier_endpoint_quic_port=7273,carrier_server_spki_sha256='sha256:'||repeat('ab',32),carrier_server_certificate_chain_pem='pem' WHERE id=$1`, installation.NodeID)
 	// Asked before, the change names the web tunnel without a domain of its own, and nothing is changed by asking, also not while tunnels run.
 	bare := "flip_bare_" + stamp
 	bareEndpoint := testutil.EndpointID("flip-bare:" + stamp)
