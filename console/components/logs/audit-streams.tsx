@@ -330,6 +330,7 @@ function StreamDialog({
                 value={{ ...draft, endpoint: draft.url }}
                 onChange={(name, value) => setDraft({ ...draft, [name === "endpoint" ? "url" : name]: value })}
                 keepsSecret={keepsSecret}
+                lowercaseRegion
               >
                 <p className="text-xs text-muted-foreground">
                   The key only needs permission to put objects in the folder.

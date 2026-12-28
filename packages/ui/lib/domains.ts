@@ -10,9 +10,9 @@ export type DomainRecord = {
   name: string
   value: string
   purpose: string
-  record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked"
+  record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked" | "root_cname"
   observed_values: string[]
-  addresses?: string[]
+  apex_note?: string
 }
 
 export type Domain = {

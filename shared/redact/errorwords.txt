@@ -281,9 +281,11 @@ allow_private_access
 allow_sleep
 allowance
 allowance_bytes
+allowance_per_seat_bytes
 allowance_period_end
 allowance_period_start
 allowance_resets_at
+allowance_seats
 allowance_used
 allowed
 allowed_email_count
@@ -382,10 +384,11 @@ api_version
 apitokens
 app
 app_delivery_limit
+app_holder_offline
 app_id
 app_not_found
+app_overdue
 app_slug
-app_version
 appears
 append_after_commit
 append_before_commit
@@ -590,6 +593,7 @@ automatic
 automatic_discovery_enabled
 automatic_max_batch_bytes
 automatic_off
+automatic_private_access
 automatic_update_checks
 automatic_updates
 autoupdate
@@ -3238,6 +3242,7 @@ in
 in-memory
 in_app
 in_portal
+in_use
 inbound
 inbox
 inbox_delete
@@ -4077,6 +4082,7 @@ machine_not_in_workspace
 machine_not_ready
 machine_offline
 machine_offline_reconcile_failed
+machine_online
 machine_operation_mismatch
 machine_owner_not_member
 machine_pairing
@@ -4981,7 +4987,6 @@ os
 os_boot_id
 os_error
 os_user
-os_version
 ospeer
 other
 other_node
@@ -5988,6 +5993,7 @@ purge_uninstall_services_failed
 purge_uninstall_sessions_failed
 purpose
 push
+push_address_missing
 push_only
 push_public_key
 push_repository_id
@@ -6781,6 +6787,7 @@ room
 root
 root-owned
 root_ca_pem
+root_cname
 root_fingerprint
 root_key_id
 root_key_id_binding
@@ -8810,7 +8817,6 @@ wait_transport
 waited
 waited_ms
 waiting
-waiting_app
 waiting_bytes
 waiting_dns
 waiting_files
