@@ -130,7 +130,7 @@ func (t *OriginHTTPTransport) transportFor(ctx context.Context, route hoststate.
 	t.mu.Unlock()
 	dialer := t.Dialer
 	if dialer == nil {
-		dialer = &LocalhostDialer{Dialer: net.Dialer{Timeout: time.Duration(route.ConnectTimeoutMs) * time.Millisecond, KeepAlive: 30 * time.Second}, Own: t.Own}
+		dialer = originDialer(route, net.Dialer{Timeout: time.Duration(route.ConnectTimeoutMs) * time.Millisecond, KeepAlive: 30 * time.Second}, t.Own)
 	}
 	var transport originRoundTripper
 	standard := &http.Transport{
@@ -203,9 +203,9 @@ const maximumOriginTransports = 256
 // withPublicServerName makes an https route to localhost or an IP literal present the public
 // hostname as SNI: neither can carry a real certificate name, and Caddy, Traefik and per-site
 // nginx choose the site and certificate by SNI. An explicit tls_server_name or a DNS-name origin
-// keeps its own name. The transport is keyed by TLSServerName, so no shared transport changes.
+// keeps its own name, and a device on the network, which knows nothing of the public name, gets none. The transport is keyed by TLSServerName, so no shared transport changes.
 func withPublicServerName(route hoststate.TunnelConfigRoute, publicHost string) hoststate.TunnelConfigRoute {
-	if route.OriginScheme != "https" || route.TLSServerName != nil || publicHost == "" || !sharedprotocol.OriginHostIsLocalhostOrIP(route.OriginAddress) {
+	if route.OriginScheme != "https" || route.TLSServerName != nil || publicHost == "" || deviceRoute(route) || !sharedprotocol.OriginHostIsLocalhostOrIP(route.OriginAddress) {
 		return route
 	}
 	if host, _, err := net.SplitHostPort(publicHost); err == nil {

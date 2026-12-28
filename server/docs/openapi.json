@@ -5054,6 +5054,11 @@
               }
             ]
           },
+          "tls_pin": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "description": "https only: the one certificate the app may show, as sha256 of its DER. Without it the certificate must verify."
+          },
           "acknowledge_abuse_risk": {
             "type": "boolean",
             "description": "Requests only: confirms a udp target whose local port is that of a service often abused to flood other people. Without it such a target is refused with 409 confirm_abused_service."
@@ -5503,6 +5508,26 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 128
+          },
+          "untrusted_certificate": {
+            "type": "object",
+            "description": "Set while an app is closed to visitors because nobody vouches for its certificate. Setting the route's origin.tls to pinned with this pin trusts exactly that certificate.",
+            "additionalProperties": false,
+            "required": [
+              "route_id",
+              "pin"
+            ],
+            "properties": {
+              "route_id": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 128
+              },
+              "pin": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            }
           },
           "flood_protection": {
             "type": "object",

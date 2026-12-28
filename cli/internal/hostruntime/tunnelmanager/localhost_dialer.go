@@ -8,6 +8,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
@@ -22,13 +24,25 @@ type LocalhostDialer struct {
 	// Own is this machine's Paperboat runtime address ("127.0.0.1:port"), which no tunnel may publish: its
 	// diagnostics answer every local caller.
 	Own string
+	// Device is set for a published service on another device: its name must not lead back to this machine's own services.
+	Device bool
+}
+
+// originDialer dials route's target as a tunnel may.
+func originDialer(route hoststate.TunnelConfigRoute, dialer net.Dialer, own string) *LocalhostDialer {
+	return &LocalhostDialer{Dialer: dialer, Own: own, Device: deviceRoute(route)}
+}
+
+// deviceRoute reports a route whose target is a published service on another device.
+func deviceRoute(route hoststate.TunnelConfigRoute) bool {
+	return route.ServiceID != "" && !connectorprotocol.OriginHostIsLoopback(route.OriginAddress)
 }
 
 // ErrOriginBlocked is a target no tunnel opens.
-var ErrOriginBlocked = errors.New("tunnels never open this address (cloud metadata, link-local, multicast, reserved, or Paperboat's own port)")
+var ErrOriginBlocked = errors.New("tunnels never open this address (cloud metadata, link-local, multicast, reserved, or Paperboat's own port, and for another device this machine itself)")
 
-func originBlocked(address netip.AddrPort, own string) error {
-	if lanaddr.TunnelBlocked(address.Addr()) || netip.AddrPortFrom(address.Addr().Unmap(), address.Port()).String() == own {
+func originBlocked(address netip.AddrPort, own string, device bool) error {
+	if device && address.Addr().Unmap().IsLoopback() || lanaddr.TunnelBlocked(address.Addr()) || netip.AddrPortFrom(address.Addr().Unmap(), address.Port()).String() == own {
 		return ErrOriginBlocked
 	}
 	return nil
@@ -44,7 +58,7 @@ func (d *LocalhostDialer) DialContext(ctx context.Context, network, address stri
 		if err != nil {
 			return err
 		}
-		return originBlocked(target, d.Own)
+		return originBlocked(target, d.Own, d.Device)
 	}
 	host, port, err := net.SplitHostPort(address)
 	if err != nil || !strings.EqualFold(host, "localhost") || !strings.HasPrefix(network, "tcp") {

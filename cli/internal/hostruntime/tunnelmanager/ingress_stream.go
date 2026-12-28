@@ -221,7 +221,7 @@ func (f OriginStreamForwarder) serveTCP(ctx context.Context, stream io.ReadWrite
 	}
 	dialer := f.Transport.Dialer
 	if dialer == nil {
-		dialer = &LocalhostDialer{Dialer: net.Dialer{Timeout: time.Duration(route.ConnectTimeoutMs) * time.Millisecond}, Own: f.Transport.Own}
+		dialer = originDialer(route, net.Dialer{Timeout: time.Duration(route.ConnectTimeoutMs) * time.Millisecond}, f.Transport.Own)
 	}
 	connection, err := dialer.DialContext(ctx, "tcp", route.OriginAddress)
 	if err != nil {

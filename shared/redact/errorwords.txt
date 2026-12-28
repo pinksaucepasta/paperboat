@@ -4023,6 +4023,8 @@ machine_count
 machine_credentials
 machine_decline
 machine_device_type_failed
+machine_discovery_report_burst
+machine_discovery_report_per_minute
 machine_domains
 machine_down
 machine_edge_unavailable
@@ -5605,6 +5607,10 @@ pools
 populate
 port
 port_answering
+port_checks_machine_burst
+port_checks_machine_per_hour
+port_checks_person_burst
+port_checks_person_per_hour
 port_in_use
 port_name
 port_names
@@ -7817,6 +7823,7 @@ taking
 target
 target_account
 target_address
+target_blocked
 target_config_generation
 target_connect
 target_connector_process_generation

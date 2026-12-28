@@ -252,12 +252,13 @@ func tunnelCreateCommand() *cobra.Command {
 			origin = fmt.Sprintf("udp://127.0.0.1:%d", udpPort)
 		}
 		var service *api.TunnelServiceInput
+		var device, pin string
 		if serviceRef != "" {
 			client, ctx, err := tunnelClient(command)
 			if err != nil {
 				return err
 			}
-			if service, origin, err = tunnelService(ctx, client, serviceRef); err != nil {
+			if service, origin, device, err = tunnelService(ctx, client, serviceRef); err != nil {
 				return err
 			}
 		}
@@ -278,6 +279,9 @@ func tunnelCreateCommand() *cobra.Command {
 		if err != nil {
 			// splitTunnelOrigin returns only command-owned constraint text, never the value.
 			return localArgumentError(err.Error())
+		}
+		if command.Flags().Changed("tls-pin") && (device == "" || scheme != "https") {
+			return localArgumentError("--tls-pin is for a device shared over https, such as --service nas:443")
 		}
 		hostHeader, err := hostHeaderFlag(command, scheme)
 		if err != nil {
@@ -340,6 +344,11 @@ func tunnelCreateCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if device != "" && scheme == "https" {
+			if pin, err = devicePin(command, device); err != nil {
+				return err
+			}
+		}
 		var progress io.Writer = command.ErrOrStderr()
 		if jsonOutputRequested(command) {
 			progress = io.Discard
@@ -347,7 +356,7 @@ func tunnelCreateCommand() *cobra.Command {
 		creating := hostruntimecmd.StartStep(ctx, progress, "Creating tunnel... Ctrl+C to cancel.", false)
 		defer creating.End(false)
 		if service != nil { // the server knows the address; until then the checks above saw the service's port on this machine
-			address, origin = service.ID+":"+strconv.Itoa(service.Port), serviceRef
+			address, origin = service.ID+":"+strconv.Itoa(service.Port)+pin, serviceRef
 		}
 		requestDigest, err := tunnelCreateRequestDigest(name, mode, scheme, address, udpAddress, subdomain, hostHeader, expiry, domains, allowed, region)
 		if err != nil {
@@ -379,7 +388,7 @@ func tunnelCreateCommand() *cobra.Command {
 			originInput.PreserveHost, originInput.HostOverride = &preserve, &hostHeader
 		}
 		if service != nil {
-			originInput.Address = ""
+			originInput.Address, originInput.TLSPin = "", pin
 		}
 		var udpOrigin *api.TunnelOriginInput
 		if udpAddress != "" {
@@ -545,6 +554,7 @@ func tunnelCreateCommand() *cobra.Command {
 	command.Flags().Int("udp", 0, "local UDP port to serve, such as a game server's; with --tcp, both at one address and port")
 	addRegionFlag(command)
 	command.Flags().String("from", "", "origin URL: http, https, h2c, tcp, udp or unix (instead of --port)")
+	command.Flags().String("tls-pin", "", "with --service over https: trust exactly this certificate of the device (sha256:<hex>), instead of being asked")
 	command.Flags().String("service", "", "an app or device this machine publishes, instead of a local port: name, name:port, or tcp://name:port; private unless you say otherwise")
 	command.Flags().String("subdomain", "", "web apps: the name the address starts with, instead of a random one")
 	addYesFlag(command)

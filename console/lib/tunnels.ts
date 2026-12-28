@@ -388,6 +388,8 @@ export type RouteInput = {
     scheme: TunnelRoute["origin"]["scheme"]
     address: string
     preserve_host: boolean
+    host_override?: string | null
+    tls?: Partial<NonNullable<TunnelRoute["origin"]["tls"]>>
     acknowledge_abuse_risk?: true
   }
   /** Where a TCP or UDP route enters, of your own regions; the primary one without. */

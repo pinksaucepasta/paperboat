@@ -113,3 +113,33 @@ VALUES('grant_'||$1::text,sha256(convert_to($1::text,'UTF8')),$2,$3,'tunnel',$1,
 	want("the team again, with a list", 0, 3)
 	list("owner 6")
 }
+
+// The certificate its app shows can be pinned on a running temporary tunnel, but nothing else changed along with it.
+func TestTemporaryTunnelPinsItsCertificateOnPostgres(t *testing.T) {
+	f := newTRK07PostgresFixture(t)
+	account, host, id := f.accounts[0], "mch_trk07_primary_"+f.suffix, "tunnel_temporary_pin_"+f.suffix
+	leased := testutil.LeasedTunnel{ID: id, Host: testutil.EndpointLabel(testutil.EndpointID(id)) + ".tunnels.example.test", Account: account, Machine: host, Scheme: "https", Target: "localhost:8443", Ready: true}
+	leased.Insert(t, f.database.SQL())
+	var preserve bool
+	if err := f.database.SQL().QueryRow(`SELECT preserve_host FROM paperboat.tunnel_routes WHERE id=$1`, leased.Route()).Scan(&preserve); err != nil {
+		t.Fatal(err)
+	}
+	pin := "sha256:" + strings.Repeat("a", 64)
+	patch := func(address, key string) error {
+		input := trk07RouteInput(f, account, host, id, leased.Route(), "default", "unused.example.test")
+		input.OperationID, input.AuditEventID, input.IdempotencyKey, input.ExpectedGeneration = "op_"+key+f.suffix, "aud_"+key+f.suffix, key+f.suffix, 1
+		input.OriginSet, input.Origin = true, RouteOriginRequest{Scheme: "https", Address: address, PreserveHost: preserve, TLS: &RouteTLSRequest{Verification: "pinned", Pin: &pin}}
+		_, err := f.repository.PatchResourceRoute(t.Context(), input)
+		return err
+	}
+	if err := patch("localhost:9443", "elsewhere"); !errors.Is(err, ErrTemporary) {
+		t.Fatalf("a pin with another target: %v, want ErrTemporary", err)
+	}
+	if err := patch("localhost:8443", "pin"); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := f.database.SQL().QueryRow(`SELECT tls_verification||' '||tls_pin FROM paperboat.tunnel_routes WHERE id=$1`, leased.Route()).Scan(&got); err != nil || got != "pinned "+pin {
+		t.Fatalf("stored %q, %v", got, err)
+	}
+}

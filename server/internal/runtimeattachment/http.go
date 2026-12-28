@@ -66,7 +66,7 @@ func originHealthReports(request runtimewire.OriginHealthRequest, now time.Time)
 	}
 	reports := make([]tunnelv1.OriginRouteReport, 0, len(request.Routes))
 	for _, route := range request.Routes {
-		report := tunnelv1.OriginRouteReport{TunnelID: route.TunnelID, RouteID: route.RouteID, Code: route.Code, ObservedAt: now}
+		report := tunnelv1.OriginRouteReport{TunnelID: route.TunnelID, RouteID: route.RouteID, Code: route.Code, CertificatePin: route.CertificatePin, ObservedAt: now}
 		switch route.State {
 		case "reachable":
 			report.State = "ready"
@@ -75,7 +75,7 @@ func originHealthReports(request runtimewire.OriginHealthRequest, now time.Time)
 		}
 		codeOK := report.State == "ready" && (route.Code == "" || route.Code == connectorprotocol.OriginUDPOverTCP) ||
 			report.State == "unreachable" && (route.Code == "refused" || route.Code == "timeout" || route.Code == "unreachable" || route.Code == "tls" || route.Code == "redirect_loop" || route.Code == "certificate_changed" || route.Code == connectorprotocol.OriginBlocked)
-		if report.State == "" || !codeOK || route.TunnelID == "" || route.RouteID == "" {
+		if report.State == "" || !codeOK || route.CertificatePin != "" && (route.Code != connectorprotocol.OriginTLS || !connectorprotocol.ValidOriginTLSPin(route.CertificatePin)) || route.TunnelID == "" || route.RouteID == "" {
 			return nil, false
 		}
 		reports = append(reports, report)

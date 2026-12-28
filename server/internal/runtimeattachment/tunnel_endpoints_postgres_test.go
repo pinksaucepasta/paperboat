@@ -504,7 +504,25 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	if !hasRoute("published device") {
 		t.Fatal("a published device is not served")
 	}
+	closed := func() []string {
+		t.Helper()
+		served, err := f.service.Tunnels(f.ctx, f.proof, runtimewire.TunnelsRequest{OperationID: f.proof.OperationID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, tunnel := range served {
+			ids = append(ids, tunnel.ClosedRoutes...)
+		}
+		return ids
+	}
+	if ids := closed(); len(ids) != 0 {
+		t.Fatalf("the machine is told to close %v while the device is published", ids)
+	}
 	f.exec(t, `DELETE FROM machine_port_names WHERE id=$1`, nas)
+	if ids := closed(); len(ids) != 1 || ids[0] != route {
+		t.Fatalf("the machine is told to close %v of a removed device", ids)
+	}
 	if hasRoute("removed device") {
 		t.Fatal("a removed device is still served")
 	}

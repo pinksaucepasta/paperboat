@@ -239,7 +239,12 @@ func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, i
 			_ = stream.Close()
 			continue
 		}
-		if !ok || !RouteTargetAllowed(route) || !(route.Protocol == "http" && validOriginStreamKind(open.Kind) || opaqueTCP(route) && open.Kind == tcpStreamKind(route) && (f.IngressAuthority != nil || f.EngineRoutes) ||
+		if ok && !RouteTargetAllowed(route) {
+			refuseOriginStream(ctx, open, "target_blocked")
+			_ = stream.Close()
+			continue
+		}
+		if !ok || !(route.Protocol == "http" && validOriginStreamKind(open.Kind) || opaqueTCP(route) && open.Kind == tcpStreamKind(route) && (f.IngressAuthority != nil || f.EngineRoutes) ||
 			route.Protocol == "udp" && open.Kind == connectorprotocol.UDPPublic && f.EngineRoutes && f.UDP != nil && !f.Restricted) {
 			refuseOriginStream(ctx, open, "route_binding")
 			_ = stream.Close()
@@ -950,6 +955,9 @@ func refuseOriginStream(ctx context.Context, open connectorprotocol.StreamOpen, 
 	cause := error(connectorprotocol.ErrIngressDenied)
 	if stage == "route_binding" {
 		cause = ErrInvalidConfig
+	}
+	if stage == "target_blocked" {
+		cause = ErrOriginBlocked
 	}
 	end.record(stage, cause)
 	end.finish(ctx, stage, nil)

@@ -886,6 +886,9 @@ func validateOriginRequest(origin OriginRequest) error {
 	default:
 		return fmt.Errorf("%w: origin.scheme %q is not supported by tunnel v1 route persistence", ErrInvalidInput, origin.Scheme)
 	}
+	if origin.TLSPin != "" && (origin.Scheme != "https" || !wire.ValidOriginTLSPin(origin.TLSPin)) {
+		return fmt.Errorf("%w: origin.tls_pin is sha256: and 64 hex digits, for an https origin", ErrInvalidInput)
+	}
 	if origin.HostOverride != nil {
 		if err := validateHostOnly(*origin.HostOverride); err != nil {
 			return fmt.Errorf("%w: origin.host_override: %v", ErrInvalidInput, err)

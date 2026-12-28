@@ -24,6 +24,35 @@ import (
 
 var tunnelTLSPinPattern = lazyre.New(`^sha256:[0-9a-f]{64}$`)
 
+func parseTLSPin(pin string) (string, error) {
+	pin = strings.ToLower(strings.ReplaceAll(pin, ":", "")) // also accept openssl's AB:CD:… form
+	pin = "sha256:" + strings.TrimPrefix(pin, "sha256")
+	if !tunnelTLSPinPattern.MatchString(pin) {
+		return "", errors.New("tls-pin must be sha256: followed by 64 hex digits")
+	}
+	return pin, nil
+}
+
+// devicePin is the pin for the certificate of a device about to be shared over https: the one given with --tls-pin, or the
+// one it shows and the person confirms when that cannot be verified. "" when it verifies, or nothing answers yet.
+func devicePin(command *cobra.Command, address string) (string, error) {
+	if command.Flags().Changed("tls-pin") {
+		pin, _ := command.Flags().GetString("tls-pin")
+		return parseTLSPin(pin)
+	}
+	ctx, cancel := context.WithTimeout(command.Context(), 10*time.Second)
+	defer cancel()
+	connection, err := (&tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS12}}).DialContext(ctx, "tcp", address)
+	if err == nil {
+		return "", connection.Close()
+	}
+	var unverified *tls.CertificateVerificationError
+	if !errors.As(err, &unverified) {
+		return "", nil
+	}
+	return fetchOriginPin(command, address, nil)
+}
+
 // fetchOriginPin reads the certificate the origin presents (as seen from this machine), shows it and
 // asks to pin it, SSH known_hosts style. Without a terminal it fails with the --tls-pin to pass.
 func fetchOriginPin(command *cobra.Command, address string, serverName *string) (string, error) {
@@ -56,10 +85,10 @@ func fetchOriginPin(command *cobra.Command, address string, serverName *string) 
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return "", fmt.Errorf("confirm the certificate by passing --tls-pin %s", pin)
 	}
-	fmt.Fprint(out, "Pin this certificate for the route? [y/N] ")
+	fmt.Fprint(out, "Trust exactly this certificate? [y/N] ")
 	answer, _ := bufio.NewReader(command.InOrStdin()).ReadString('\n')
 	if answer = strings.ToLower(strings.TrimSpace(answer)); answer != "y" && answer != "yes" {
-		return "", errors.New("not pinned; the route was not changed")
+		return "", errors.New("not pinned; nothing was changed")
 	}
 	return pin, nil
 }

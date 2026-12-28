@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 
@@ -22,18 +23,19 @@ func sharedTargetFlag(command *cobra.Command) bool {
 	return false
 }
 
-// tunnelService finds the service --service names ([scheme://]name[:port]), and the origin its port would be on this machine.
-func tunnelService(ctx context.Context, client *api.Client, ref string) (*api.TunnelServiceInput, string, error) {
+// tunnelService finds the service --service names ([scheme://]name[:port]), the origin its port would be on this machine, and
+// the address of the device it is on ("" for this machine).
+func tunnelService(ctx context.Context, client *api.Client, ref string) (input *api.TunnelServiceInput, origin, device string, err error) {
 	scheme, name, port, err := parseTunnelService(ref)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	service, err := resolveService(ctx, client, name)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	if port, err = tunnelServicePort(service, port); err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	if scheme == "" {
 		scheme = "http"
@@ -41,7 +43,10 @@ func tunnelService(ctx context.Context, client *api.Client, ref string) (*api.Tu
 			scheme = "https"
 		}
 	}
-	return &api.TunnelServiceInput{ID: service.ID, Port: port}, fmt.Sprintf("%s://localhost:%d", scheme, port), nil
+	if service.Kind != machineservices.KindPort {
+		device = net.JoinHostPort(service.Target, strconv.Itoa(port))
+	}
+	return &api.TunnelServiceInput{ID: service.ID, Port: port}, fmt.Sprintf("%s://localhost:%d", scheme, port), device, nil
 }
 
 func parseTunnelService(ref string) (scheme, name string, port int, err error) {

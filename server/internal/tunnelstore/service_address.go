@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
@@ -18,24 +19,28 @@ var (
 	ErrServiceTCPOnly     = errors.New("This app is one TCP port of a device. Create the tunnel on the device itself to share a UDP port.")
 )
 
-// ServiceAddressTx is where a published service of machine is now for one port, when account reaches it there
+// ServiceAddressTx is where a published service of machine is now for one port, when account reaches it there in the workspace
+// team ("" for Personal)
 // (paperboat.tunnel_service_stands), locked until the tunnel that opens it is stored.
-func ServiceAddressTx(ctx context.Context, tx *db.Tx, service string, port int, account, machine string, udp bool) (address string, err error) {
+func ServiceAddressTx(ctx context.Context, tx *db.Tx, service string, port int, account, team, machine string, udp bool) (address string, err error) {
 	var kind string
 	err = tx.QueryRow(ctx, `SELECT a.address,n.kind FROM paperboat.machine_port_names n
  CROSS JOIN LATERAL (SELECT paperboat.tunnel_service_address(n.id,$2,$3) AS address) a
- WHERE n.id=$1 AND paperboat.tunnel_service_stands(n.id,$4,$2,a.address) FOR SHARE OF n`, service, machine, port, account).Scan(&address, &kind)
+ WHERE n.id=$1 AND paperboat.tunnel_service_stands(n.id,$4,NULLIF($5,''),$2,a.address) FOR SHARE OF n`, service, machine, port, account, team).Scan(&address, &kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrServiceUnavailable
 	}
 	if err == nil && udp && kind == machineservices.KindHostPort {
 		return "", ErrServiceTCPOnly
 	}
+	if err == nil && !connectorprotocol.OriginHostIsLoopback(address) && !connectorprotocol.ServiceOriginAllowed(service, address) {
+		return "", ErrServiceUnavailable
+	}
 	return address, err
 }
 
 // leaseServiceAddressTx is ServiceAddressTx for a temporary tunnel, whose TargetAddress carries only the service's port.
-func leaseServiceAddressTx(ctx context.Context, tx *db.Tx, input CreateTunnelLeaseV1Input) (string, error) {
+func leaseServiceAddressTx(ctx context.Context, tx *db.Tx, input CreateTunnelLeaseV1Input, team string) (string, error) {
 	_, text, err := net.SplitHostPort(input.TargetAddress)
 	if err != nil {
 		return "", ErrInvalidInput
@@ -44,5 +49,5 @@ func leaseServiceAddressTx(ctx context.Context, tx *db.Tx, input CreateTunnelLea
 	if err != nil {
 		return "", ErrInvalidInput
 	}
-	return ServiceAddressTx(ctx, tx, input.ServiceID, port, input.AccountID, input.OwnerMachineID, false)
+	return ServiceAddressTx(ctx, tx, input.ServiceID, port, input.AccountID, team, input.OwnerMachineID, false)
 }

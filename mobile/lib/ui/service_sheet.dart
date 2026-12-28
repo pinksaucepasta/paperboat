@@ -232,12 +232,7 @@ List<Widget> _details(
       _Actions(model: model, item: p, vpnOn: vpnOn),
     if (p.canTunnel)
       Padding(
-        padding: const EdgeInsets.fromLTRB(
-          Space.x4,
-          0,
-          Space.x4,
-          Space.x4,
-        ),
+        padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x4),
         child: OutlinedButton(
           onPressed: () =>
               openConsoleServices(context, model.machine.id, tunnelOf: p.id),

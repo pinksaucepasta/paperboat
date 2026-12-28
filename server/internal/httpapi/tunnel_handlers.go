@@ -396,7 +396,7 @@ func (d tunnelCreateDocument) request() tunnelv1.CreateTunnelRequest {
 }
 
 func (d tunnelOriginDocument) request() tunnelv1.OriginRequest {
-	return tunnelv1.OriginRequest{Scheme: d.Scheme, Address: d.Address, PreserveHost: d.PreserveHost, HostOverride: d.HostOverride, AcknowledgeAbuseRisk: d.Acknowledge}
+	return tunnelv1.OriginRequest{Scheme: d.Scheme, Address: d.Address, PreserveHost: d.PreserveHost, HostOverride: d.HostOverride, AcknowledgeAbuseRisk: d.Acknowledge, TLSPin: d.TLSPin}
 }
 
 type tunnelOriginDocument struct {
@@ -405,6 +405,7 @@ type tunnelOriginDocument struct {
 	PreserveHost *bool   `json:"preserve_host"`
 	HostOverride *string `json:"host_override"`
 	Acknowledge  bool    `json:"acknowledge_abuse_risk"`
+	TLSPin       string  `json:"tls_pin,omitempty"`
 }
 
 type tunnelPatchDocument struct {

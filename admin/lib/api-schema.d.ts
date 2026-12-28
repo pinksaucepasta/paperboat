@@ -12700,10 +12700,13 @@ export interface components {
         TunnelOriginRequest: {
             /** @enum {string} */
             scheme: "http" | "https" | "h2c" | "unix" | "tcp" | "udp";
-            address: string;
+            /** @description host:port on the machine itself, or a socket path. Left out or empty with service, whose address the server knows; required otherwise. */
+            address?: string;
             /** @default true */
             preserve_host: boolean;
             host_override?: string | null;
+            /** @description https only: the one certificate the app may show, as sha256 of its DER. Without it the certificate must verify. */
+            tls_pin?: string;
             /** @description Requests only: confirms a udp target whose local port is that of a service often abused to flood other people. Without it such a target is refused with 409 confirm_abused_service. */
             acknowledge_abuse_risk?: boolean;
         };
@@ -12723,6 +12726,11 @@ export interface components {
             region?: string;
             /** @description The label the tunnel's address starts with. Left out, it is random. Refused with subdomain_taken, subdomain_reserved or invalid_subdomain, and with address_not_available for a tcp or udp origin, whose address is its region's name and its port, and where the workspace serves tunnels on its own edges. */
             subdomain?: string;
+            /** @description Makes the tunnel open a published service of this machine: an app, or one port of a device. The origins then give only a scheme. It needs the right to manage tunnels on the machine and your own access to the service on that port (service_not_published otherwise). The tunnel follows the service to a new address, and stops serving while the service is gone or closed to its owner. Without access_mode it starts private. */
+            service?: {
+                id: string;
+                port: number;
+            };
             /** @description Only with a tcp origin and public access: the tunnel serves this udp origin too, as a second route at the same address and public port number. Both are created, or neither. */
             udp_origin?: components["schemas"]["TunnelOriginRequest"];
             /** @description Custom hostnames of a temporary tunnel. A lasting one gets them with POST /v1/tunnels/{tunnel_id}/domains. */
@@ -12809,6 +12817,11 @@ export interface components {
             next_retry_at?: string;
             repair_action: string;
             correlation_id: string;
+            /** @description Set while an app is closed to visitors because nobody vouches for its certificate. Setting the route's origin.tls to pinned with this pin trusts exactly that certificate. */
+            untrusted_certificate?: {
+                route_id: string;
+                pin: string;
+            };
             /** @description Set when Paperboat's edge flood protection (per-address limits, per-link share of an edge) refused some of this resource's traffic since `since`. */
             flood_protection?: {
                 /** Format: int64 */

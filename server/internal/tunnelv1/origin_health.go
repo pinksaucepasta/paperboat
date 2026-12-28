@@ -22,11 +22,13 @@ const OriginHealthMaxAge = 60 * time.Second
 
 // OriginRouteReport is one route's origin state as reported by the machine that serves the tunnel.
 type OriginRouteReport struct {
-	TunnelID   string
-	RouteID    string
-	State      string // "ready" or "unreachable"
-	Code       string // refused, timeout, unreachable, tls, redirect_loop, certificate_changed or blocked when unreachable; "" or udp_over_tcp when ready
-	ObservedAt time.Time
+	TunnelID string
+	RouteID  string
+	State    string // "ready" or "unreachable"
+	Code     string // refused, timeout, unreachable, tls, redirect_loop, certificate_changed or blocked when unreachable; "" or udp_over_tcp when ready
+	// CertificatePin is the certificate an unreachable app showed that nobody vouches for (code tls), or "".
+	CertificatePin string
+	ObservedAt     time.Time
 }
 
 // RecordOriginHealth stores the latest origin state per route reported by the machine and writes a
@@ -58,9 +60,9 @@ WHERE r.id=$2 AND r.tunnel_id=$3 AND r.desired_state='active' AND r.deleted_at I
 				return fmt.Errorf("read previous origin health: %w", err)
 			}
 			code := sql.NullString{String: route.Code, Valid: route.Code != ""}
-			if _, err := tx.Exec(ctx, `INSERT INTO tunnel_route_origin_health(route_id,machine_id,tunnel_id,state,code,observed_at,reported_at) VALUES($1,$2,$3,$4,$5,$6,$7)
-ON CONFLICT (route_id,machine_id) DO UPDATE SET state=EXCLUDED.state,code=EXCLUDED.code,observed_at=EXCLUDED.observed_at,reported_at=EXCLUDED.reported_at
-WHERE tunnel_route_origin_health.observed_at<=EXCLUDED.observed_at`, route.RouteID, machineID, route.TunnelID, route.State, code, route.ObservedAt.UTC(), now.UTC()); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO tunnel_route_origin_health(route_id,machine_id,tunnel_id,state,code,observed_at,reported_at,certificate_pin) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+ON CONFLICT (route_id,machine_id) DO UPDATE SET state=EXCLUDED.state,code=EXCLUDED.code,observed_at=EXCLUDED.observed_at,reported_at=EXCLUDED.reported_at,certificate_pin=EXCLUDED.certificate_pin
+WHERE tunnel_route_origin_health.observed_at<=EXCLUDED.observed_at`, route.RouteID, machineID, route.TunnelID, route.State, code, route.ObservedAt.UTC(), now.UTC(), nullableString(route.CertificatePin)); err != nil {
 				return fmt.Errorf("store origin health: %w", err)
 			}
 			wasUnreachable := previous.Valid && previous.String == "unreachable"

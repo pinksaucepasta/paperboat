@@ -435,7 +435,7 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Publications); err != nil {
 			return err
 		}
-		if err := serviceOriginsTx(ctx, tx, &input); err != nil {
+		if err := serviceOriginsTx(ctx, tx, &input, ws.TeamID); err != nil {
 			return err
 		}
 		for _, origin := range input.origins() {
@@ -790,6 +790,9 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 	changed := current.DesiredState != input.DesiredState || current.PausedByPlan && !input.ByPlan
 	if changed {
 		if input.DesiredState == DesiredActive && !input.ByPlan {
+			if err := servicesStandTx(ctx, tx, current.ID, ""); err != nil {
+				return result, err
+			}
 			if err := planlimits.CheckTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID); err != nil {
 				return result, err
 			}
@@ -1041,6 +1044,9 @@ func createInitialRoute(ctx context.Context, queries *dbsqlc.Queries, input Crea
 	tlsVerification := "not_applicable"
 	if input.Origin.Scheme == "https" {
 		tlsVerification = "system"
+		if input.Origin.TLSPin != "" {
+			tlsVerification = "pinned"
+		}
 	}
 	idleTimeout := int32(90_000)
 	if input.Origin.Scheme == "udp" {
@@ -1067,7 +1073,7 @@ func createInitialRoute(ctx context.Context, queries *dbsqlc.Queries, input Crea
 		ID: newRouteID(tunnel.ID), TunnelID: tunnel.ID, Name: "default", Protocol: protocol,
 		MatchType: matchType, MatchHostname: matchHostname,
 		Priority: 100, OriginScheme: input.Origin.Scheme, OriginAddress: input.Origin.Address,
-		PreserveHost: preserveHost, HostOverride: hostOverride, TlsVerification: tlsVerification,
+		PreserveHost: preserveHost, HostOverride: hostOverride, TlsVerification: tlsVerification, TlsPin: nullableString(input.Origin.TLSPin),
 		ConnectTimeoutMs: 10000, IdleTimeoutMs: idleTimeout,
 		DesiredState: DesiredActive, CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: now,
 		PublicTcpListenerID: nullableString(input.PublicTCPListenerID), PublicTcpPortMin: input.PublicTCPPortMin, PublicTcpPortMax: input.PublicTCPPortMax,

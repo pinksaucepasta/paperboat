@@ -4,6 +4,7 @@ import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/ui/exit_node.dart';
 import 'package:paperboat/ui/format.dart';
+import 'package:paperboat/ui/service_sheet.dart';
 import 'package:paperboat/widgets/copy.dart';
 
 import 'fake_core.dart';
@@ -178,7 +179,7 @@ void main() {
   testWidgets('Create tunnel opens the console\'s form for the service', (
     tester,
   ) async {
-    await openList(tester);
+    final core = await openList(tester);
     await open(tester, 'printer');
     await inSheet(tester, find.text('Create tunnel'));
     await tester.tap(find.text('Create tunnel'));

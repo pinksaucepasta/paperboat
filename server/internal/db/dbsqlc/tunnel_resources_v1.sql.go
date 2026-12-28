@@ -290,7 +290,45 @@ type CreateTunnelRouteV1Params struct {
 	PublicTcpPortMax        int32
 }
 
-func (q *Queries) CreateTunnelRouteV1(ctx context.Context, arg CreateTunnelRouteV1Params) (TunnelRoute, error) {
+type CreateTunnelRouteV1Row struct {
+	ID                      string
+	TunnelID                string
+	Name                    string
+	Protocol                string
+	MatchType               string
+	MatchHostname           sql.NullString
+	WildcardSuffix          sql.NullString
+	PathPrefix              sql.NullString
+	Priority                int32
+	OriginScheme            string
+	OriginAddress           string
+	PreserveHost            bool
+	HostOverride            sql.NullString
+	TlsVerification         string
+	TlsServerName           sql.NullString
+	CaReference             sql.NullString
+	MtlsCredentialReference sql.NullString
+	ConnectTimeoutMs        int32
+	IdleTimeoutMs           int32
+	MaxConcurrentStreams    int32
+	DesiredState            string
+	Generation              int64
+	CreatedByActorID        string
+	UpdatedByActorID        string
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
+	DeletedAt               sql.NullTime
+	PublicTcpListenerID     sql.NullString
+	PublicTcpPort           sql.NullInt32
+	TlsPin                  sql.NullString
+	TlsCa                   sql.NullString
+	RewriteRules            []byte
+	ProxyProtocol           string
+	SealedRules             []byte
+	ServiceID               sql.NullString
+}
+
+func (q *Queries) CreateTunnelRouteV1(ctx context.Context, arg CreateTunnelRouteV1Params) (CreateTunnelRouteV1Row, error) {
 	row := q.db.QueryRow(ctx, createTunnelRouteV1,
 		arg.ID,
 		arg.TunnelID,
@@ -325,7 +363,7 @@ func (q *Queries) CreateTunnelRouteV1(ctx context.Context, arg CreateTunnelRoute
 		arg.PublicTcpPortMin,
 		arg.PublicTcpPortMax,
 	)
-	var i TunnelRoute
+	var i CreateTunnelRouteV1Row
 	err := row.Scan(
 		&i.ID,
 		&i.TunnelID,
@@ -477,7 +515,45 @@ type DeleteTunnelRouteV1Params struct {
 	ExpectedGeneration int64
 }
 
-func (q *Queries) DeleteTunnelRouteV1(ctx context.Context, arg DeleteTunnelRouteV1Params) (TunnelRoute, error) {
+type DeleteTunnelRouteV1Row struct {
+	ID                      string
+	TunnelID                string
+	Name                    string
+	Protocol                string
+	MatchType               string
+	MatchHostname           sql.NullString
+	WildcardSuffix          sql.NullString
+	PathPrefix              sql.NullString
+	Priority                int32
+	OriginScheme            string
+	OriginAddress           string
+	PreserveHost            bool
+	HostOverride            sql.NullString
+	TlsVerification         string
+	TlsServerName           sql.NullString
+	CaReference             sql.NullString
+	MtlsCredentialReference sql.NullString
+	ConnectTimeoutMs        int32
+	IdleTimeoutMs           int32
+	MaxConcurrentStreams    int32
+	DesiredState            string
+	Generation              int64
+	CreatedByActorID        string
+	UpdatedByActorID        string
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
+	DeletedAt               sql.NullTime
+	PublicTcpListenerID     sql.NullString
+	PublicTcpPort           sql.NullInt32
+	TlsPin                  sql.NullString
+	TlsCa                   sql.NullString
+	RewriteRules            []byte
+	ProxyProtocol           string
+	SealedRules             []byte
+	ServiceID               sql.NullString
+}
+
+func (q *Queries) DeleteTunnelRouteV1(ctx context.Context, arg DeleteTunnelRouteV1Params) (DeleteTunnelRouteV1Row, error) {
 	row := q.db.QueryRow(ctx, deleteTunnelRouteV1,
 		arg.Now,
 		arg.ActorID,
@@ -485,7 +561,7 @@ func (q *Queries) DeleteTunnelRouteV1(ctx context.Context, arg DeleteTunnelRoute
 		arg.TunnelID,
 		arg.ExpectedGeneration,
 	)
-	var i TunnelRoute
+	var i DeleteTunnelRouteV1Row
 	err := row.Scan(
 		&i.ID,
 		&i.TunnelID,
@@ -728,9 +804,47 @@ type GetTunnelRouteV1Params struct {
 	AccountID string
 }
 
-func (q *Queries) GetTunnelRouteV1(ctx context.Context, arg GetTunnelRouteV1Params) (TunnelRoute, error) {
+type GetTunnelRouteV1Row struct {
+	ID                      string
+	TunnelID                string
+	Name                    string
+	Protocol                string
+	MatchType               string
+	MatchHostname           sql.NullString
+	WildcardSuffix          sql.NullString
+	PathPrefix              sql.NullString
+	Priority                int32
+	OriginScheme            string
+	OriginAddress           string
+	PreserveHost            bool
+	HostOverride            sql.NullString
+	TlsVerification         string
+	TlsServerName           sql.NullString
+	CaReference             sql.NullString
+	MtlsCredentialReference sql.NullString
+	ConnectTimeoutMs        int32
+	IdleTimeoutMs           int32
+	MaxConcurrentStreams    int32
+	DesiredState            string
+	Generation              int64
+	CreatedByActorID        string
+	UpdatedByActorID        string
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
+	DeletedAt               sql.NullTime
+	PublicTcpListenerID     sql.NullString
+	PublicTcpPort           sql.NullInt32
+	TlsPin                  sql.NullString
+	TlsCa                   sql.NullString
+	RewriteRules            []byte
+	ProxyProtocol           string
+	SealedRules             []byte
+	ServiceID               sql.NullString
+}
+
+func (q *Queries) GetTunnelRouteV1(ctx context.Context, arg GetTunnelRouteV1Params) (GetTunnelRouteV1Row, error) {
 	row := q.db.QueryRow(ctx, getTunnelRouteV1, arg.RouteID, arg.TunnelID, arg.AccountID)
-	var i TunnelRoute
+	var i GetTunnelRouteV1Row
 	err := row.Scan(
 		&i.ID,
 		&i.TunnelID,
@@ -853,15 +967,53 @@ WHERE tunnel_id = $1
 ORDER BY priority ASC, name ASC, id ASC
 `
 
-func (q *Queries) ListActiveTunnelRoutesForSnapshotV1(ctx context.Context, tunnelID string) ([]TunnelRoute, error) {
+type ListActiveTunnelRoutesForSnapshotV1Row struct {
+	ID                      string
+	TunnelID                string
+	Name                    string
+	Protocol                string
+	MatchType               string
+	MatchHostname           sql.NullString
+	WildcardSuffix          sql.NullString
+	PathPrefix              sql.NullString
+	Priority                int32
+	OriginScheme            string
+	OriginAddress           string
+	PreserveHost            bool
+	HostOverride            sql.NullString
+	TlsVerification         string
+	TlsServerName           sql.NullString
+	CaReference             sql.NullString
+	MtlsCredentialReference sql.NullString
+	ConnectTimeoutMs        int32
+	IdleTimeoutMs           int32
+	MaxConcurrentStreams    int32
+	DesiredState            string
+	Generation              int64
+	CreatedByActorID        string
+	UpdatedByActorID        string
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
+	DeletedAt               sql.NullTime
+	PublicTcpListenerID     sql.NullString
+	PublicTcpPort           sql.NullInt32
+	TlsPin                  sql.NullString
+	TlsCa                   sql.NullString
+	RewriteRules            []byte
+	ProxyProtocol           string
+	SealedRules             []byte
+	ServiceID               sql.NullString
+}
+
+func (q *Queries) ListActiveTunnelRoutesForSnapshotV1(ctx context.Context, tunnelID string) ([]ListActiveTunnelRoutesForSnapshotV1Row, error) {
 	rows, err := q.db.Query(ctx, listActiveTunnelRoutesForSnapshotV1, tunnelID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []TunnelRoute
+	var items []ListActiveTunnelRoutesForSnapshotV1Row
 	for rows.Next() {
-		var i TunnelRoute
+		var i ListActiveTunnelRoutesForSnapshotV1Row
 		if err := rows.Scan(
 			&i.ID,
 			&i.TunnelID,
@@ -1145,7 +1297,45 @@ type ListTunnelRoutesV1Params struct {
 	RowLimit       int32
 }
 
-func (q *Queries) ListTunnelRoutesV1(ctx context.Context, arg ListTunnelRoutesV1Params) ([]TunnelRoute, error) {
+type ListTunnelRoutesV1Row struct {
+	ID                      string
+	TunnelID                string
+	Name                    string
+	Protocol                string
+	MatchType               string
+	MatchHostname           sql.NullString
+	WildcardSuffix          sql.NullString
+	PathPrefix              sql.NullString
+	Priority                int32
+	OriginScheme            string
+	OriginAddress           string
+	PreserveHost            bool
+	HostOverride            sql.NullString
+	TlsVerification         string
+	TlsServerName           sql.NullString
+	CaReference             sql.NullString
+	MtlsCredentialReference sql.NullString
+	ConnectTimeoutMs        int32
+	IdleTimeoutMs           int32
+	MaxConcurrentStreams    int32
+	DesiredState            string
+	Generation              int64
+	CreatedByActorID        string
+	UpdatedByActorID        string
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
+	DeletedAt               sql.NullTime
+	PublicTcpListenerID     sql.NullString
+	PublicTcpPort           sql.NullInt32
+	TlsPin                  sql.NullString
+	TlsCa                   sql.NullString
+	RewriteRules            []byte
+	ProxyProtocol           string
+	SealedRules             []byte
+	ServiceID               sql.NullString
+}
+
+func (q *Queries) ListTunnelRoutesV1(ctx context.Context, arg ListTunnelRoutesV1Params) ([]ListTunnelRoutesV1Row, error) {
 	rows, err := q.db.Query(ctx, listTunnelRoutesV1,
 		arg.TunnelID,
 		arg.AccountID,
@@ -1157,9 +1347,9 @@ func (q *Queries) ListTunnelRoutesV1(ctx context.Context, arg ListTunnelRoutesV1
 		return nil, err
 	}
 	defer rows.Close()
-	var items []TunnelRoute
+	var items []ListTunnelRoutesV1Row
 	for rows.Next() {
-		var i TunnelRoute
+		var i ListTunnelRoutesV1Row
 		if err := rows.Scan(
 			&i.ID,
 			&i.TunnelID,
@@ -1315,7 +1505,45 @@ type UpdateTunnelRouteV1Params struct {
 	ExpectedGeneration         int64
 }
 
-func (q *Queries) UpdateTunnelRouteV1(ctx context.Context, arg UpdateTunnelRouteV1Params) (TunnelRoute, error) {
+type UpdateTunnelRouteV1Row struct {
+	ID                      string
+	TunnelID                string
+	Name                    string
+	Protocol                string
+	MatchType               string
+	MatchHostname           sql.NullString
+	WildcardSuffix          sql.NullString
+	PathPrefix              sql.NullString
+	Priority                int32
+	OriginScheme            string
+	OriginAddress           string
+	PreserveHost            bool
+	HostOverride            sql.NullString
+	TlsVerification         string
+	TlsServerName           sql.NullString
+	CaReference             sql.NullString
+	MtlsCredentialReference sql.NullString
+	ConnectTimeoutMs        int32
+	IdleTimeoutMs           int32
+	MaxConcurrentStreams    int32
+	DesiredState            string
+	Generation              int64
+	CreatedByActorID        string
+	UpdatedByActorID        string
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
+	DeletedAt               sql.NullTime
+	PublicTcpListenerID     sql.NullString
+	PublicTcpPort           sql.NullInt32
+	TlsPin                  sql.NullString
+	TlsCa                   sql.NullString
+	RewriteRules            []byte
+	ProxyProtocol           string
+	SealedRules             []byte
+	ServiceID               sql.NullString
+}
+
+func (q *Queries) UpdateTunnelRouteV1(ctx context.Context, arg UpdateTunnelRouteV1Params) (UpdateTunnelRouteV1Row, error) {
 	row := q.db.QueryRow(ctx, updateTunnelRouteV1,
 		arg.NameSet,
 		arg.Name,
@@ -1369,7 +1597,7 @@ func (q *Queries) UpdateTunnelRouteV1(ctx context.Context, arg UpdateTunnelRoute
 		arg.TunnelID,
 		arg.ExpectedGeneration,
 	)
-	var i TunnelRoute
+	var i UpdateTunnelRouteV1Row
 	err := row.Scan(
 		&i.ID,
 		&i.TunnelID,

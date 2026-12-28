@@ -28,6 +28,10 @@ type HealthFacts struct {
 	PendingCertificates []string
 	// OriginReason is why the local app is unreachable (refused, timeout, unreachable, tls), or "".
 	OriginReason string
+	// OriginIsService reports that the unreachable route opens a published app or device, whose address nobody typed here.
+	OriginIsService bool
+	// UntrustedCertificate is the certificate behind reason tls, when the machine saw one nobody vouches for.
+	UntrustedCertificate *UntrustedCertificate
 	// UDPOverTCP reports a UDP route its machine serves over TCP, because UDP is blocked on that network.
 	UDPOverTCP bool
 	// BandwidthThrottled reports that the workspace used its fair-use bandwidth: its edge traffic is slowed, not stopped.
@@ -82,6 +86,18 @@ func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID str
 		return HealthFacts{}, translate(err)
 	}
 	facts.EdgeRefusedSince = edgeRefusedSince(now)
+	if facts.OriginReason != "" {
+		var route, pin string
+		err := r.db.Pool().QueryRow(ctx, `SELECT r.id,r.service_id IS NOT NULL,coalesce(oh.certificate_pin,'') FROM tunnel_route_origin_health oh
+ JOIN tunnel_routes r ON r.id=oh.route_id AND r.desired_state='active' AND r.deleted_at IS NULL
+ WHERE oh.tunnel_id=$1 AND oh.state='unreachable' AND oh.code=$2 ORDER BY oh.observed_at DESC LIMIT 1`, tunnelID, facts.OriginReason).Scan(&route, &facts.OriginIsService, &pin)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return HealthFacts{}, translate(err)
+		}
+		if pin != "" {
+			facts.UntrustedCertificate = &UntrustedCertificate{RouteID: route, Pin: pin}
+		}
+	}
 	if err := r.db.Pool().QueryRow(ctx, `SELECT CASE WHEN NOT e.online THEN e.name ELSE '' END,
  EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL)
   AND paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='self-hosted-only'
@@ -180,7 +196,15 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 	switch view.OverallCode {
 	case "origin_unreachable":
 		view.Dimensions.Origin = HealthDimension{Status: "down", Code: originCode(facts.OriginReason)}
-		return set("origin_unreachable", originSummary(facts.OriginReason), originAction(facts.OriginReason), true)
+		if facts.OriginReason == wire.OriginBlocked && facts.OriginIsService {
+			return set("origin_unreachable", "The address of this app or device now leads to one that tunnels never open, such as the machine itself.",
+				"Give the device its own address in Services in the console, or publish it by its IP address.", false)
+		}
+		if view.UntrustedCertificate = facts.UntrustedCertificate; facts.UntrustedCertificate != nil {
+			return set("origin_unreachable", "The app's certificate can't be verified, as with most devices, which make their own. Nobody can open the tunnel until you trust it.",
+				"Trust exactly this certificate in the console, or with `pb tunnel route update <tunnel> "+facts.UntrustedCertificate.RouteID+" --tls-verification pinned` on the machine that runs the tunnel.", true)
+		}
+		return set("origin_unreachable", originSummary(facts.OriginReason), originAction(facts.OriginReason), facts.OriginReason != wire.OriginBlocked)
 	case "route_unavailable":
 		view.Dimensions.Route = HealthDimension{Status: "down", Code: "route_rejected"}
 		return set("route_unavailable", "The edge could not forward a tunnel route; its configuration was rejected or the origin address cannot be reached from the host.",

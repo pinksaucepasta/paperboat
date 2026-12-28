@@ -343,7 +343,7 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 			return err
 		}
 		if input.ServiceID != "" {
-			if input.TargetAddress, err = leaseServiceAddressTx(ctx, tx, input); err != nil {
+			if input.TargetAddress, err = leaseServiceAddressTx(ctx, tx, input, ws.TeamID); err != nil {
 				return err
 			}
 		}

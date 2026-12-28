@@ -116,6 +116,41 @@ func TestUDPTunnelTargetsNeverOpened(t *testing.T) {
 	}
 }
 
+// A published device's name that leads to this machine itself reaches none of its services, over TCP or UDP; one whose
+// name led elsewhere before is not used any more either.
+func TestADeviceNeverLeadsBackToThisMachine(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	route := hoststate.TunnelConfigRoute{ID: "r", Protocol: "http", OriginScheme: "http", OriginAddress: "nas.example.test:80", ServiceID: "pn_nas", ConnectTimeoutMs: 1000}
+	if connection, err := originDialer(route, net.Dialer{}, "").DialContext(t.Context(), "tcp", listener.Addr().String()); !errors.Is(err, ErrOriginBlocked) {
+		if err == nil {
+			connection.Close()
+		}
+		t.Fatalf("a device led to loopback: %v", err)
+	}
+	route.OriginAddress = "localhost:80" // an app of this machine
+	connection, err := originDialer(route, net.Dialer{}, "").DialContext(t.Context(), "tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatalf("an app of this machine: %v", err)
+	}
+	connection.Close()
+	for address, blocked := range map[string]bool{"127.0.0.1:53": true, "[::1]:53": true, "192.168.31.20:53": false} {
+		if err := originBlocked(netip.MustParseAddrPort(address), "", true); (err != nil) != blocked {
+			t.Errorf("a device at %s: %v", address, err)
+		}
+	}
+	origins := &UDPOrigins{}
+	udp := udpRoute("169.254.169.254:53")
+	origin := origins.origin(udp)
+	origin.address = netip.MustParseAddrPort("192.168.31.20:53") // where its name led before
+	if err := origin.resolve(t.Context()); !errors.Is(err, ErrOriginBlocked) || origin.address.IsValid() {
+		t.Fatalf("UDP goes on to the old address %v: %v", origin.address, err)
+	}
+}
+
 func TestLocalhostDialerLeavesOtherAddressesAlone(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

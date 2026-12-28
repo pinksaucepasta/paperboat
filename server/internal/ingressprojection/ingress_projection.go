@@ -157,7 +157,7 @@ WHERE x.edge_node_id=$2 AND x.edge_process_epoch=$3 AND x.desired='active' AND n
  AND (t.owner_team_id IS NULL OR (paperboat.team_paid_entitled(t.owner_team_id) AND paperboat.workspace_tunnel_stands(t.account_id,t.owner_team_id,t.id)))
  AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.lease_deadline>$1))
  -- A tunnel of a published service serves while the service is there and the tunnel's owner reaches it.
- AND (r.service_id IS NULL OR paperboat.tunnel_service_stands(r.service_id,t.account_id,ra.machine_id,r.origin_address))
+ AND (r.service_id IS NULL OR paperboat.tunnel_service_stands(r.service_id,t.account_id,t.owner_team_id,ra.machine_id,r.origin_address))
  AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$1)
  AND environment.desired_state='active' AND environment.revoked_at IS NULL
  AND viewer_policy.effective_access_mode=$4

@@ -12705,6 +12705,8 @@ export interface components {
             /** @default true */
             preserve_host: boolean;
             host_override?: string | null;
+            /** @description https only: the one certificate the app may show, as sha256 of its DER. Without it the certificate must verify. */
+            tls_pin?: string;
             /** @description Requests only: confirms a udp target whose local port is that of a service often abused to flood other people. Without it such a target is refused with 409 confirm_abused_service. */
             acknowledge_abuse_risk?: boolean;
         };
@@ -12815,6 +12817,11 @@ export interface components {
             next_retry_at?: string;
             repair_action: string;
             correlation_id: string;
+            /** @description Set while an app is closed to visitors because nobody vouches for its certificate. Setting the route's origin.tls to pinned with this pin trusts exactly that certificate. */
+            untrusted_certificate?: {
+                route_id: string;
+                pin: string;
+            };
             /** @description Set when Paperboat's edge flood protection (per-address limits, per-link share of an edge) refused some of this resource's traffic since `since`. */
             flood_protection?: {
                 /** Format: int64 */

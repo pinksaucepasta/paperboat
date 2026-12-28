@@ -215,8 +215,9 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
 		}
-		if err := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID); err != nil {
-			return err
+		temporary := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID)
+		if temporary != nil && !errors.Is(temporary, ErrTemporary) {
+			return temporary
 		}
 		q := tx.Queries()
 		tunnel, err := q.GetTunnelForResourceV1(ctx, dbsqlc.GetTunnelForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID})
@@ -246,6 +247,9 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		}
 		if err := openRules(tx, &current); err != nil {
 			return err
+		}
+		if temporary != nil && !pinsCertificate(current, input) {
+			return temporary
 		}
 		if replayed {
 			result = ResourceMutationRecord{Route: current, Operation: op, Replayed: true, Changed: op.Outcome == "changed"}
@@ -277,8 +281,10 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 			return err
 		}
 		if routeRecordChanges(current, input) {
-			if err := serviceStandsTx(ctx, tx, tunnel, candidate); err != nil {
-				return err
+			if candidate.ServiceID.Valid && candidate.DesiredState == DesiredActive {
+				if err := servicesStandTx(ctx, tx, tunnel.ID, candidate.ID); err != nil {
+					return err
+				}
 			}
 		}
 		if candidate.OriginAddress != current.OriginAddress {
@@ -330,6 +336,11 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 				return err
 			}
 			current = updated
+			if input.OriginSet { // what its machine said of the old target or certificate
+				if _, err := tx.Exec(ctx, `DELETE FROM paperboat.tunnel_route_origin_health WHERE route_id=$1`, current.ID); err != nil {
+					return translate(err)
+				}
+			}
 			tunnel, err = q.BumpTunnelGenerationForResourceV1(ctx, dbsqlc.BumpTunnelGenerationForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID, Now: now})
 			if err != nil {
 				return translate(err)
@@ -758,6 +769,15 @@ func nullStringValue(value sql.NullString) string {
 		return value.String
 	}
 	return ""
+}
+
+// pinsCertificate reports a patch that only pins the certificate the app shows: all that a temporary tunnel's route takes.
+func pinsCertificate(current dbsqlc.TunnelRoute, input RouteRecord) bool {
+	if !input.OriginSet || input.Origin.TLS == nil || input.Origin.TLS.Verification != "pinned" {
+		return false
+	}
+	current.TlsVerification, current.TlsPin = "pinned", routeTLSPin(input.Origin)
+	return !routeRecordChanges(current, input)
 }
 
 func routeRecordChanges(current dbsqlc.TunnelRoute, input RouteRecord) bool {

@@ -44,6 +44,8 @@ type TunnelOriginInput struct {
 	HostOverride *string `json:"host_override,omitempty"`
 	// AcknowledgeAbuseRisk: the owner confirmed sharing a UDP service that is often abused (tunnelrouterules.AbusedService).
 	AcknowledgeAbuseRisk bool `json:"acknowledge_abuse_risk,omitempty"`
+	// TLSPin is "sha256:<hex>" of the one certificate an https app may show; without it the certificate must verify.
+	TLSPin string `json:"tls_pin,omitempty"`
 }
 
 // TunnelServiceInput is a published service of the creating machine and its port; the origins then have no address.

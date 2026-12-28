@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"sync"
 	"syscall"
@@ -141,5 +143,20 @@ func TestOriginHealthChecksAtOnceWhenAsked(t *testing.T) {
 	prober.set(nil)
 	if up := nextReport(t, reporter); up.Routes[0].State != "reachable" {
 		t.Fatalf("recovery report %+v", up)
+	}
+}
+
+// The report of a certificate nobody vouches for carries what the owner can pin, and that pin is then accepted.
+func TestAnUntrustedCertificateIsReportedWithItsPin(t *testing.T) {
+	device := httptest.NewTLSServer(http.NotFoundHandler())
+	defer device.Close()
+	route := hoststate.TunnelConfigRoute{ID: "r", Protocol: "http", OriginScheme: "https", OriginAddress: device.Listener.Addr().String(), TLSVerification: "system", ConnectTimeoutMs: 4000, DesiredState: "active"}
+	pin := untrustedCertificate(NetworkOriginProber{}.ProbeOrigin(t.Context(), route))
+	if pin != CertificateFingerprint(device.Certificate()) {
+		t.Fatalf("reported %q", pin)
+	}
+	route.TLSVerification, route.TLSPin = "pinned", &pin
+	if err := (NetworkOriginProber{}).ProbeOrigin(t.Context(), route); err != nil {
+		t.Fatalf("pinned: %v", err)
 	}
 }

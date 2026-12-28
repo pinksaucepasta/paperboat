@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 )
@@ -43,7 +44,7 @@ func TestTunnelOfAServiceOnPostgres(t *testing.T) {
 	}
 	route := func(id string) (address, mode string, stands bool) {
 		t.Helper()
-		if err := f.database.SQL().QueryRowContext(ctx, `SELECT r.origin_address,t.access_mode,paperboat.tunnel_service_stands(r.service_id,t.account_id,t.created_by_host_id,r.origin_address)
+		if err := f.database.SQL().QueryRowContext(ctx, `SELECT r.origin_address,t.access_mode,paperboat.tunnel_service_stands(r.service_id,t.account_id,t.owner_team_id,t.created_by_host_id,r.origin_address)
  FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id WHERE t.id=$1`, id+"_"+f.suffix).Scan(&address, &mode, &stands); err != nil {
 			t.Fatal(err)
 		}
@@ -107,7 +108,7 @@ func TestTunnelOfAServiceOnPostgres(t *testing.T) {
 	// A rule closes one port of the device, and the tunnel on it alone.
 	exec(`INSERT INTO paperboat.workspace_policies(owner_account,version,source,digest) VALUES($1,1,'{"rules":[]}','x')`, account)
 	exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,service_machine,service_kind,service_target,action,ports)
- SELECT id,1,true,'account',$1,'service',$2,$3,'host','192.168.31.77','private_access','{[443,444)}'::int4multirange FROM paperboat.workspace_policies WHERE owner_account=$1`, account, nas, host)
+ SELECT id,1,true,'account',$1,'service',$2,$3,'host','192.168.31.77','private_access','[443,444)' FROM paperboat.workspace_policies WHERE owner_account=$1`, account, nas, host)
 	if _, _, stands := route("web"); stands || health("web") != serviceUnavailable {
 		t.Errorf("a denied port stands=%v health=%s", stands, health("web"))
 	}
@@ -117,7 +118,74 @@ func TestTunnelOfAServiceOnPostgres(t *testing.T) {
 	if err := create("no5", account, host, "", ServiceTarget{nas, 443}, "https"); !errors.Is(err, tunnelstore.ErrServiceUnavailable) {
 		t.Errorf("a tunnel to a denied port: %v", err)
 	}
+	// Its machine and edges hear it once, a paused tunnel is not opened again, and the address follows only while access stands.
+	topic := func() (n int64) {
+		t.Helper()
+		if err := f.database.SQL().QueryRowContext(ctx, `SELECT coalesce(max(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='tunnels'`, host).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	toldClosed := func() (closed bool) {
+		t.Helper()
+		if err := f.database.SQL().QueryRowContext(ctx, `SELECT service_closed FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, "web_"+f.suffix).Scan(&closed); err != nil {
+			t.Fatal(err)
+		}
+		return closed
+	}
+	follow := func() {
+		t.Helper()
+		if err := f.repository.FollowServices(ctx, "follower"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := topic()
+	exec(`UPDATE paperboat.machine_port_names SET target='192.168.31.78' WHERE id=$1`, nas)
+	exec(`UPDATE paperboat.workspace_policy_rules SET service_target='192.168.31.78' WHERE target_id=$1`, nas)
+	follow()
+	told := topic()
+	if told == before || !toldClosed() {
+		t.Error("the machine is not told of a closed service")
+	}
+	if address, _, _ := route("web"); address != "192.168.31.77:443" {
+		t.Errorf("a closed tunnel followed its device to %s", address)
+	}
+	if code := health("web"); code != serviceUnavailable {
+		t.Errorf("a closed tunnel whose device moved says %s", code)
+	}
+	follow()
+	if topic() != told {
+		t.Error("the machine is told again of what it knows")
+	}
+	turn := func(id, state string) error {
+		row, err := f.repository.Get(ctx, account, id+"_"+f.suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := state + "_" + id + "_" + f.suffix
+		_, err = f.repository.Transition(ctx, StateRecord{OperationID: "op_" + key, AuditEventID: "aud_" + key, TunnelID: row.ID, AccountID: account, DesiredState: state,
+			ExpectedGeneration: row.Generation, IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: account, AuditActorID: account, ActorType: "user", CorrelationID: key})
+		return err
+	}
+	if err := turn("web", DesiredPaused); err != nil {
+		t.Fatal(err)
+	}
+	if err := turn("web", DesiredActive); !errors.Is(err, tunnelstore.ErrServiceUnavailable) {
+		t.Errorf("resumed a closed tunnel: %v", err)
+	}
 	exec(`DELETE FROM paperboat.workspace_policies WHERE owner_account=$1`, account)
+	follow()
+	if address, _, _ := route("web"); address != "192.168.31.77:443" {
+		t.Errorf("a paused tunnel followed its device to %s", address)
+	}
+	if err := turn("web", DesiredActive); err != nil {
+		t.Fatal(err)
+	}
+	told = topic()
+	follow()
+	if topic() == told || toldClosed() {
+		t.Error("the machine is not told of a service that is open again")
+	}
 	if _, _, stands := route("web"); !stands {
 		t.Error("the tunnel did not come back with the access")
 	}
@@ -130,5 +198,46 @@ func TestTunnelOfAServiceOnPostgres(t *testing.T) {
 	}
 	if err := f.repository.FollowServices(ctx, "follower"); err != nil {
 		t.Errorf("following a removed service: %v", err)
+	}
+}
+
+// A machine in two teams: what one team denies stays closed for a tunnel of that team, whatever the other one allows.
+func TestTunnelOfAServiceKeepsToItsWorkspaceOnPostgres(t *testing.T) {
+	f := newTRK07PostgresFixture(t)
+	ctx := context.Background()
+	account, host, nas := f.accounts[0], "mch_trk07_primary_"+f.suffix, "pn_nas_"+f.suffix
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := f.database.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES($1,'machine','nas',$2,$3,'host','192.168.31.20','127.100.128.1')`, nas, host, account)
+	denies, allows := "team_a_"+f.suffix, "team_b_"+f.suffix
+	t.Cleanup(func() {
+		for _, table := range []string{"workspace_policies", "team_resource_bindings", "team_members", "billing_workspaces", "teams"} {
+			_, _ = f.database.SQL().Exec(`DELETE FROM paperboat.`+table+` WHERE team_id IN ($1,$2)`, denies, allows)
+		}
+	})
+	for _, team := range []string{denies, allows} {
+		exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, account)
+		exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$1,'active','team-pro',3,now()-interval '1 hour',now()+interval '1 hour')`, team)
+		exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, account)
+		exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true)`, team, host, account)
+		exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, team)
+	}
+	exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,service_machine,service_kind,service_target,action,ports)
+ SELECT id,1,true,'account',$1,'service',$2,$3,'host','192.168.31.20','private_access','[443,444)' FROM paperboat.workspace_policies WHERE team_id=$4`, account, nas, host, denies)
+	for team, want := range map[string]bool{"": true, allows: true, denies: false} {
+		var stands bool
+		if err := f.database.SQL().QueryRowContext(ctx, `SELECT paperboat.tunnel_service_stands($1,$2,NULLIF($3,''),$4,'192.168.31.20:443')`, nas, account, team, host).Scan(&stands); err != nil || stands != want {
+			t.Errorf("in %q: stands=%v %v, want %v", team, stands, err, want)
+		}
+		if err := f.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			_, err := tunnelstore.ServiceAddressTx(ctx, tx, nas, 443, account, team, host, false)
+			return err
+		}); (err == nil) != want || !want && !errors.Is(err, tunnelstore.ErrServiceUnavailable) {
+			t.Errorf("creating in %q: %v", team, err)
+		}
 	}
 }

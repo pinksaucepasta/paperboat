@@ -39,6 +39,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { whoCanOpen } from "@/components/tunnels/free-browser-gate"
+import { CertificateFirst } from "@/components/tunnels/trust-certificate"
 import { tunnelState } from "@/components/tunnels/tunnel-status"
 
 /** Creates the tunnel under the first free name: "homelab-3000", "homelab-3000-2" and so on. */
@@ -117,6 +118,8 @@ export function NewTunnelDialog({
   const confirming = needsConfirmation(create.error) && create.variables?.origin === origin
   const machineName = published?.name ?? target?.alias ?? "the machine"
   const note = hostname ? alsoAt(hostname) : undefined
+  // Shared over HTTPS, a device mostly shows a certificate it made itself.
+  const ownCertificate = Boolean(published) && service === "web" && webScheme(port.value) === "https"
 
   return (
     <Dialog open onOpenChange={(next) => !next && !create.isPending && onClose()}>
@@ -141,6 +144,7 @@ export function NewTunnelDialog({
             id={create.data.temporary}
             machineName={machineName}
             port={port.value}
+            ownCertificate={ownCertificate}
             note={note}
             onDone={onClose}
           />
@@ -164,6 +168,7 @@ export function NewTunnelDialog({
               machineName={machineName}
               port={port.value}
               service={service}
+              ownCertificate={ownCertificate}
               note={create.data.domainError ? undefined : note}
               onDone={onClose}
             />
@@ -230,6 +235,7 @@ function Connecting({
   machineName,
   port,
   service,
+  ownCertificate,
   note,
   onDone,
 }: {
@@ -237,6 +243,8 @@ function Connecting({
   machineName: string
   port: number
   service: Service
+  /** It may show a certificate that its owner has to trust first. */
+  ownCertificate: boolean
   note?: string
   onDone: () => void
 }) {
@@ -302,13 +310,15 @@ function Connecting({
       : undefined
   if (service !== "web") return <PortLive tunnel={tunnel} waiting={waiting} onDone={onDone} />
   return (
-    <LinkLive
-      title={`${tunnel.name} is live`}
-      endpoint={tunnel.stable_endpoint}
-      who={whoCanOpen(tunnel)}
-      note={note}
-      waiting={waiting}
-      onDone={onDone}
-    />
+    <CertificateFirst id={tunnel.id} name={machineName} ask={ownCertificate} onDone={onDone}>
+      <LinkLive
+        title={`${tunnel.name} is live`}
+        endpoint={tunnel.stable_endpoint}
+        who={whoCanOpen(tunnel)}
+        note={note}
+        waiting={waiting}
+        onDone={onDone}
+      />
+    </CertificateFirst>
   )
 }

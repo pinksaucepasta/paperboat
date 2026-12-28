@@ -290,13 +290,17 @@ func (o *udpOrigin) resolve(ctx context.Context) error {
 		return errors.Join(ErrInvalidConfig, err)
 	}
 	address := netip.AddrPortFrom(addresses[0].Unmap(), uint16(number))
-	blocked := originBlocked(address, "") // Paperboat's own port is TCP
+	blocked := originBlocked(address, "", deviceRoute(o.route)) // Paperboat's own port is TCP
 	o.blocked.Store(blocked != nil)
-	if blocked != nil {
-		return errors.Join(ErrOriginUnavailable, blocked)
-	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if blocked != nil { // nothing more goes to where the name led before either
+		o.address, o.fallback = netip.AddrPort{}, netip.AddrPort{}
+		for _, client := range o.clients {
+			o.drop(client)
+		}
+		return errors.Join(ErrOriginUnavailable, blocked)
+	}
 	if o.fallback == fallback && o.address.IsValid() && fallback.IsValid() {
 		return nil // localhost may already have switched to its other address
 	}

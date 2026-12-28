@@ -30,6 +30,8 @@ type OriginRequest struct {
 	HostOverride *string `json:"host_override,omitempty"`
 	// AcknowledgeAbuseRisk confirms a target tunnelrouterules.AbusedService warns about.
 	AcknowledgeAbuseRisk bool `json:"-"`
+	// TLSPin is "sha256:<hex>" of the one certificate an https app may show; without it the certificate must verify.
+	TLSPin string `json:"tls_pin,omitempty"`
 }
 
 // MutationInput carries the common idempotency and optimistic-concurrency
@@ -89,6 +91,8 @@ type HealthDimensions = tunnelv1.HealthDimensions
 type HealthView = tunnelv1.Health
 
 type FloodProtection = tunnelv1.FloodProtection
+
+type UntrustedCertificate = tunnelv1.UntrustedCertificate
 
 // EndpointBuilder allocates a user-facing stable endpoint from the immutable
 // endpoint identity. The name argument is retained at this boundary so callers

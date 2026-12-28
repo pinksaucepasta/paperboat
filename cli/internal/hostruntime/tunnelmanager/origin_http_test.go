@@ -506,6 +506,7 @@ func TestOriginHTTPTransportSendsPublicSNIToLoopbackOrigins(t *testing.T) {
 		{hoststate.TunnelConfigRoute{OriginScheme: "https", OriginAddress: "localhost:443"}, "app.example.test"},
 		{hoststate.TunnelConfigRoute{OriginScheme: "https", OriginAddress: "[::1]:8443"}, "app.example.test"},
 		{hoststate.TunnelConfigRoute{OriginScheme: "https", OriginAddress: "192.168.1.10:8006"}, "app.example.test"},
+		{hoststate.TunnelConfigRoute{OriginScheme: "https", OriginAddress: "192.168.1.10:8006", ServiceID: "pn_nas"}, ""},
 		{hoststate.TunnelConfigRoute{OriginScheme: "https", OriginAddress: dns}, ""},
 		{hoststate.TunnelConfigRoute{OriginScheme: "https", OriginAddress: "localhost:443", TLSServerName: &explicit}, explicit},
 		{hoststate.TunnelConfigRoute{OriginScheme: "http", OriginAddress: "localhost:80"}, ""},

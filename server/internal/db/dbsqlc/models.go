@@ -3918,16 +3918,18 @@ type TunnelRoute struct {
 	ProxyProtocol           string
 	SealedRules             []byte
 	ServiceID               sql.NullString
+	ServiceClosed           bool
 }
 
 type TunnelRouteOriginHealth struct {
-	RouteID    string
-	MachineID  string
-	TunnelID   string
-	State      string
-	Code       sql.NullString
-	ObservedAt time.Time
-	ReportedAt time.Time
+	RouteID        string
+	MachineID      string
+	TunnelID       string
+	State          string
+	Code           sql.NullString
+	ObservedAt     time.Time
+	ReportedAt     time.Time
+	CertificatePin sql.NullString
 }
 
 type TunnelRouteReadyEdgesV1 struct {
