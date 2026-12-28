@@ -188,7 +188,8 @@ export function ServicesView({ machine }: { machine?: Machine }) {
           header: "Address",
           info: (
             <InfoTip label="About addresses">
-              The name works everywhere, the IP on computers running pb. The app IP is in the service’s details.
+              <span>Name: on computers with pb, and on phones with the VPN on.</span>
+              <span>IP: on computers with pb.</span>
             </InfoTip>
           ),
           className: "w-[52%] sm:w-[34%] xl:w-[33%]",
