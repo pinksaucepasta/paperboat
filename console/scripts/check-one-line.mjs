@@ -741,6 +741,94 @@ async function search(context, page, view) {
   await shot(page, `search-${view}`)
 }
 
+/** The account menu's theme: System, Light and Dark side by side on one line of 32px, reached by arrow keys, picked without the menu closing. */
+async function accountMenu(context, page, view) {
+  await visit(page, "/")
+  if (view === "390")
+    await page
+      .getByRole("button", { name: /sidebar/i })
+      .first()
+      .click()
+  const group = page.locator('[data-slot="dropdown-menu-radio-group"]')
+  const choice = (label) => group.locator('[data-slot="dropdown-menu-radio-item"]', { hasText: label })
+  const checked = (label) =>
+    choice(label).evaluate(
+      (element) => element.getAttribute("aria-checked") === "true" || element.hasAttribute("data-checked"),
+    )
+  const open = async () => {
+    await page.locator('[data-slot="sidebar-footer"] button').filter({ visible: true }).click()
+    await group.waitFor()
+  }
+  const whole = (label) =>
+    choice(label).evaluate(
+      (element) => element.scrollWidth <= element.clientWidth + 1 && element.scrollHeight <= element.clientHeight + 1,
+    )
+  await open()
+  const boxes = {}
+  for (const label of ["System", "Light", "Dark"]) boxes[label] = await choice(label).boundingBox()
+  pass(
+    `${view}: the three theme choices stand on one line`,
+    Boolean(boxes.System && boxes.Light && boxes.Dark) &&
+      Math.abs(boxes.System.y - boxes.Light.y) <= 2 &&
+      Math.abs(boxes.Light.y - boxes.Dark.y) <= 2 &&
+      boxes.System.x < boxes.Light.x &&
+      boxes.Light.x < boxes.Dark.x,
+    JSON.stringify(boxes),
+  )
+  const groupBox = await group.boundingBox()
+  pass(`${view}: the theme choices are 32px high`, groupBox?.height === 32, JSON.stringify(groupBox))
+  pass(
+    `${view}: no theme choice's text is cut or wrapped`,
+    (await whole("System")) && (await whole("Light")) && (await whole("Dark")),
+  )
+
+  const reached = new Set()
+  const seen = async () => {
+    const text = await page.evaluate(() => {
+      const marked = document.querySelector('[data-slot="dropdown-menu-content"] [data-highlighted]')
+      return ((marked ?? document.activeElement)?.textContent ?? "").trim()
+    })
+    for (const label of ["System", "Light", "Dark"]) if (text.includes(label)) reached.add(label)
+  }
+  await seen()
+  for (let at = 0; at < 6; at++) {
+    await page.keyboard.press("ArrowDown")
+    await seen()
+  }
+  for (let at = 0; at < 6; at++) {
+    await page.keyboard.press("ArrowUp")
+    await seen()
+  }
+  pass(`${view}: the arrow keys reach every theme choice`, reached.size === 3, [...reached].join(", "))
+
+  await choice("Light").click()
+  await page.waitForFunction(() => document.documentElement.classList.contains("light"))
+  pass(
+    `${view}: picking Light themes the page and keeps the menu open`,
+    (await checked("Light")) && (await group.isVisible()),
+  )
+  await shot(page, `account-theme-light-${view}`)
+  await choice("Dark").click()
+  await page.waitForFunction(() => document.documentElement.classList.contains("dark"))
+  pass(
+    `${view}: picking Dark themes the page and keeps the menu open`,
+    (await checked("Dark")) && (await group.isVisible()),
+  )
+  await shot(page, `account-theme-dark-${view}`)
+
+  if (view === "1440") {
+    await page.keyboard.press("Escape")
+    await page.getByRole("button", { name: /toggle sidebar/i }).click()
+    await page.waitForTimeout(600)
+    await open()
+    pass(
+      `${view}: collapsed to icons, no theme choice is cut`,
+      (await whole("System")) && (await whole("Light")) && (await whole("Dark")),
+    )
+    await page.keyboard.press("Escape")
+  }
+}
+
 const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
 const views = {
   1440: { viewport: { width: 1440, height: 900 } },
@@ -751,10 +839,22 @@ for (const [view, device] of Object.entries(views)) {
   await probe.addCookies([{ name: "pb-dev-session", value: "rows", url: origin }])
   const me = (await (await probe.request.get(`${origin}/api/v1/me`, { timeout: 90_000 })).json()).data
   await probe.close()
-  for (const run of [tokens, recipes, vaultPicker, network, table, deleted, people, logs, machineAccess, search]) {
+  for (const run of [
+    tokens,
+    recipes,
+    vaultPicker,
+    network,
+    table,
+    deleted,
+    people,
+    logs,
+    machineAccess,
+    search,
+    accountMenu,
+  ]) {
     const { context, page } = await open(browser, device, me)
     try {
-      await ([people, network, table, deleted, logs, machineAccess, search].includes(run)
+      await ([people, network, table, deleted, logs, machineAccess, search, accountMenu].includes(run)
         ? run(context, page, view)
         : run(page, view))
     } catch (error) {
