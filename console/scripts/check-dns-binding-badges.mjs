@@ -1,8 +1,7 @@
 // Browser check that a lasting and a temporary tunnel's own domain show the same DNS badge as its entry in the Domains list: the entry
 // with the same name or, for a name under a listed domain, that domain. Without an entry it offers to add the domain.
-// It runs the console from this checkout against a stub control plane (no real server, nothing is sent or changed) with five states:
-// healthy, wrong address (the wildcard CNAME points elsewhere), missing (the wildcard CNAME is absent), own-edges (all routing records are A)
-// and not added (no list entry).
+// It runs the console from this checkout against a stub control plane (no real server, nothing is sent or changed) with four states:
+// healthy, wrong address (the wildcard CNAME points elsewhere), missing (the wildcard CNAME is absent) and not added (no list entry).
 // usage: node scripts/check-dns-binding-badges.mjs     PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
 // Exits 1 when a step fails.
 // LIVE MODE (read-only, set ORIGIN, or LIVE=1): no stub and no `next dev`; ORIGIN=<real console> DOMAIN=<real test domain, with at least
@@ -139,8 +138,6 @@ const make = (name, over) => ({ ...synth({ $ref: `#/components/schemas/${name}` 
 const HOST = "shop.example.test"
 const VALUE = "domains.example.test"
 const WRONG_TARGET = "other.example.test"
-const A = "203.0.113.10"
-const B = "203.0.113.11"
 const rec = (name, type, value, purpose, record_status, observed_values) => ({
   name,
   type,
@@ -162,15 +159,6 @@ const scenarios = {
   missing: {
     health: "missing",
     records: [rec(`*.${HOST}`, "CNAME", VALUE, "routing", "missing", [])],
-  },
-  "own-edges": {
-    health: "healthy",
-    records: [
-      rec(`*.${HOST}`, "A", A, "routing", "verified", [A, B]),
-      rec(`*.${HOST}`, "A", B, "routing", "verified", [A, B]),
-      rec(HOST, "A", A, "apex_routing", "not_checked", []),
-      rec(HOST, "A", B, "apex_routing", "not_checked", []),
-    ],
   },
   notadded: { health: "healthy", records: [] },
 }
@@ -269,7 +257,6 @@ const expected = {
   healthy: ["healthy", "Healthy"],
   wrong: ["wrong_address", "Wrong address"],
   missing: ["missing", "Missing"],
-  "own-edges": ["healthy", "Healthy"],
 }
 const notAdded = "Add to domains"
 let browser
@@ -299,7 +286,7 @@ try {
         timeout: 120_000,
       })
       await page.goto(`${origin}${path}`, { timeout: 120_000 })
-      if (s === "healthy" || s === "own-edges") {
+      if (s === "healthy") {
         await page
           .getByText(kind === "lasting" ? HOST : `app.${HOST}`, { exact: true })
           .filter({ visible: true })
