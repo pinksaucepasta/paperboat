@@ -442,7 +442,7 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		// checked again.
 		var ports string
 		if ports, e = wire.AddPorts(held.Ports, in.Ports); e != nil {
-			return "", "", e
+			return "", "", "", e
 		}
 		_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET port=nullif($2::integer,0),ports=nullif($3,''),
  ports_check_requested_at=CASE WHEN kind='host' THEN now() END,scope=$4,owner_account_id=CASE WHEN $4<>'machine' AND $5='' THEN $6 END,
@@ -455,13 +455,13 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		}
 	} else {
 		if e = workspaceServiceLimitTx(ctx, tx, team, owner); e != nil {
-			return "", "", e
+			return "", "", "", e
 		}
 		named := in.Ports
 		if in.Kind == wire.KindHost {
 			var hinted string
 			if hinted, e = discoveredPortsTx(ctx, tx, in.MachineID, in.Target); e != nil {
-				return "", "", e
+				return "", "", "", e
 			}
 			in.Ports = unionPorts(in.Ports, hinted)
 		}
