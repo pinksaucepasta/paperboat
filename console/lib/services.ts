@@ -101,7 +101,7 @@ export const changeTarget = (workspace: string, id: string, target: string) => p
 /** Says that the network the machine is in now is this service's, though its router is another one. */
 export const confirmNetwork = (workspace: string, id: string) => patchService(workspace, id, { same_network: true })
 
-/** Asks for every port of a device (ip: one found in a network) to be checked; the server does it at most every 10 minutes. */
+/** Asks for every port of a device (ip: one found in a network) to be checked; the server does it at most once a minute. */
 export const checkDevicePorts = (workspace: string, id: string, ip?: string) =>
   apiAction(`services/${enc(id)}/check${at(workspace)}`, {
     method: "POST",
