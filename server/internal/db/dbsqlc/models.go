@@ -2834,14 +2834,6 @@ type ReleaseAuthorityBundle struct {
 	ImportedAt         time.Time
 }
 
-type ReleaseAuthorityImportOperation struct {
-	ActorUserID    string
-	IdempotencyKey string
-	RequestHash    []byte
-	BundleID       string
-	CreatedAt      time.Time
-}
-
 type ReleaseAuthorityRequest struct {
 	ID                string
 	Action            string

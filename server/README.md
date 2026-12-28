@@ -192,7 +192,7 @@ teams can connect repositories of their own),
 GlitchTip error reporting (`PAPERBOAT_SENTRY_*`), PostHog (`PAPERBOAT_POSTHOG_*`), operator tokens
 (`PAPERBOAT_STATUS_NODES_TOKEN`,
 `PAPERBOAT_CONSOLE_CLIENT_IP_KEY`), `PAPERBOAT_OPERATOR_EMAIL`, several server regions
-(`PAPERBOAT_REGIONAL_*`, `server/ee` only), release authority keys (`PAPERBOAT_RELEASE_AUTHORITY_*`) and test
+(`PAPERBOAT_REGIONAL_*`, `server/ee` only) and test
 fixtures (`PAPERBOAT_TEST_FIXTURES_TOKEN`: names under `smoke.<domain>` in the certificate zone).
 
 How long a server without plans keeps its logs: `PAPERBOAT_AUDIT_LOG_DAYS` (365 when unset, at least 30) and

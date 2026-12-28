@@ -561,7 +561,6 @@ authority_id
 authority_lookup
 authority_refresh
 authority_rejected
-authority_request_id
 authority_scope
 authority_unavailable
 authority_unusable
@@ -3235,9 +3234,7 @@ image_id
 images
 impersonate
 impersonation
-import
 imported
-imported_at
 in
 in-memory
 in_app
@@ -6377,13 +6374,6 @@ relayshare
 release
 release-plan
 release_all
-release_authority
-release_authority_bundle
-release_authority_bundle_invalid
-release_authority_import_conflict
-release_authority_not_configured
-release_authority_request
-release_authority_signature_invalid
 release_base_url
 release_directory
 release_id
@@ -6393,7 +6383,6 @@ release_metadata_fresh
 release_metadata_unreadable
 release_unavailable
 release_version
-releaseauthority
 released
 releaseeligibility
 releaseindex
@@ -8268,8 +8257,6 @@ ttl
 ttl_invalid
 ttl_seconds
 tuf
-tuf_index_sha256
-tuf_index_target
 tufroot
 tui
 tuilook

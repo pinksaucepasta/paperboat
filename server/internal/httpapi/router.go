@@ -59,7 +59,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
-	"github.com/pinksaucepasta/paperboat/server/internal/releaseauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/signin"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
@@ -177,7 +176,6 @@ type Options struct {
 	DiagnosticUploads        *diagnosticuploads.Service
 	OverrideHandler          http.Handler
 	ReleaseFiles             http.Handler
-	ReleaseAuthority         *releaseauthority.Service
 	TunnelAPI                TunnelAPI
 	TunnelLeases             TunnelLeaseAPI
 	LazyPolicies             LazyPolicyAPI
@@ -491,20 +489,6 @@ func NewRouter(opts Options) http.Handler {
 			if opts.Machines != nil {
 				mux.Handle("POST /v1/machine-installation-failures", helperInstallationFailure(opts.Enrollment, opts.Machines))
 				mux.Handle("POST /v1/helper-runtime-policies/resolve", helperRuntimePolicyResolve(opts.Enrollment, opts.Machines))
-			}
-		}
-		if opts.ReleaseAuthority != nil {
-			mux.Handle("GET /v1/admin/release-authority/bundles", operatorRoute(opts, releaseAuthorityBundles(opts.ReleaseAuthority)))
-			mux.Handle("POST /v1/admin/release-authority/bundles", operatorRoute(opts, releaseAuthorityBundleImport(opts.ReleaseAuthority)))
-			mux.Handle("GET /v1/admin/release-authority/requests", operatorRoute(opts, releaseAuthorityRequests(opts.ReleaseAuthority)))
-			mux.Handle("POST /v1/admin/release-authority/requests", operatorRoute(opts, releaseAuthorityRequestCreate(opts.ReleaseAuthority)))
-		} else {
-			// Unregistered, these fell through to the edge handler and answered a misleading 401.
-			notConfigured := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				writeError(w, r, 503, "release_authority_not_configured", "Release authority has not been configured on this server.")
-			})
-			for _, route := range []string{"GET /v1/admin/release-authority/bundles", "POST /v1/admin/release-authority/bundles", "GET /v1/admin/release-authority/requests", "POST /v1/admin/release-authority/requests"} {
-				mux.Handle(route, operatorRoute(opts, notConfigured))
 			}
 		}
 		if opts.ConfigCredentials != nil {
