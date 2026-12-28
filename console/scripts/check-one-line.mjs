@@ -483,12 +483,12 @@ async function logs(context, page, view) {
   const machine = { kind: "machine", ...homelab }
   const named = (kind, name) => ({ kind, id: name, name })
   const events = [
-    [ana, "policy.updated", "access", "changed the access rules of", named("team", "Platform"), {
+    [ana, "policy.updated", "access", "changed the access policy of", named("team", "Platform"), {
       changes: [{ field: "rule", before: "allow group:dev on tag:ci: terminal", after: "allow group:dev on tag:ci: terminal, exec" }],
     }],
     [pb, "service.followed", "network", "followed", named("machine_service", "nas from 10.0.0.5 to 10.0.0.51")],
     [ana, "service.address_changed", "network", "changed the address of", named("machine_service", "printer from 10.0.0.7 to 10.0.0.9")],
-    [ana, "machine.renamed", "machines", "renamed", machine, { changes: [{ field: "name", before: "lab", after: "homelab" }] }],
+    [ana, "machine.renamed", "machines", "renamed the machine", machine, { changes: [{ field: "name", before: "lab", after: "homelab" }] }],
     [ana, "api_token.refused", "tokens", "was refused with the API token", named("api_token", "deploy"), {
       result: "denied",
       reason: "outside_token_scope",
