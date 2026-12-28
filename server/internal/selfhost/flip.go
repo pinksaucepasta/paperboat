@@ -2,10 +2,10 @@ package selfhost
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/publicationdns"
@@ -63,87 +63,33 @@ func refuseLiveEdgeChange(ctx context.Context, tx *db.Tx, account string, team a
 }
 
 // workspaceResourcesSQL names a workspace's stopped-or-running tunnels that still have domains
-// (args: account, team or NULL): what a change of edge ownership must point at the new edges.
+// (args: account, team or NULL): which a change of edge ownership must not leave without an edge.
 const workspaceResourcesSQL = `SELECT t.id,t.stable_endpoint FROM paperboat.tunnels t WHERE ($2::text IS NOT NULL OR t.account_id=$1) AND paperboat.publication_workspace_team('tunnel',t.id) IS NOT DISTINCT FROM $2::text AND t.deleted_at IS NULL
  AND EXISTS(SELECT 1 FROM paperboat.tunnel_domains d WHERE d.tunnel_id=t.id AND d.deleted_at IS NULL)`
 
-// ErrNewEdgesNotAddressable means a workspace's domains cannot point at the new edges yet.
+// ErrNewEdgesNotAddressable means a workspace's domains cannot lead to the new edges yet.
 var ErrNewEdgesNotAddressable = fmt.Errorf("%w: your domains cannot point at the new servers yet because none has a verified public address; wait until a server shows as ready, then try again", ErrInvalid)
 
-// repointWorkspaceDomains runs after a workspace's edge mode flips, in the flipping transaction: it points every
-// domain of its tunnels at the new edges (bumping the domain generation, so observations of the old target are ignored). Without it the
-// resources would resume with records for edges that no longer serve them.
-func repointWorkspaceDomains(ctx context.Context, tx *db.Tx, account string, team any) error {
-	type resource struct{ id, endpoint string }
+// requireAddressableEdges runs after a workspace's edge mode flips, in the flipping transaction: every tunnel with a domain needs an edge
+// that can serve it. The domains themselves stay as they are: they point at the workspace's one name (publicationdns.TargetTx).
+func requireAddressableEdges(ctx context.Context, tx *db.Tx, account string, team any) error {
 	rows, err := tx.Query(ctx, workspaceResourcesSQL, account, team)
 	if err != nil {
 		return err
 	}
-	var resources []resource
-	for rows.Next() {
-		var r resource
-		if err = rows.Scan(&r.id, &r.endpoint); err != nil {
-			rows.Close()
-			return err
-		}
-		resources = append(resources, r)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
+	type resource struct{ ID, Endpoint string }
+	resources, err := pgx.CollectRows(rows, pgx.RowToStructByPos[resource])
+	if err != nil {
 		return err
 	}
 	for _, r := range resources {
-		target, resolveErr := publicationdns.ResolveTargetTx(ctx, tx, r.id, r.endpoint)
-		if errors.Is(resolveErr, publicationdns.ErrSelfhostPlacementRequired) {
+		_, err = publicationdns.ResolveTargetTx(ctx, tx, r.ID, r.Endpoint)
+		if errors.Is(err, publicationdns.ErrSelfhostPlacementRequired) {
 			return ErrNewEdgesNotAddressable
 		}
-		if resolveErr != nil {
-			return resolveErr
-		}
-		if err = retargetDomains(ctx, tx, r.id, target); err != nil {
+		if err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// retargetDomains points every domain of a tunnel at target, resetting what was observed against the old one and bumping the
-// generation that fences observations still in flight. A domain already at the target is left alone.
-func retargetDomains(ctx context.Context, tx *db.Tx, tunnel, target string) error {
-	type domain struct{ id, hostname, provider string }
-	rows, err := tx.Query(ctx, `SELECT id,hostname,dns_provider FROM paperboat.tunnel_domains WHERE tunnel_id=$1 AND deleted_at IS NULL FOR UPDATE`, tunnel)
-	if err != nil {
-		return err
-	}
-	var domains []domain
-	for rows.Next() {
-		var d domain
-		if err = rows.Scan(&d.id, &d.hostname, &d.provider); err != nil {
-			rows.Close()
-			return err
-		}
-		domains = append(domains, d)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return err
-	}
-	for _, d := range domains {
-		if err = retargetDomain(ctx, tx, d.id, d.hostname, d.provider, target); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func retargetDomain(ctx context.Context, tx *db.Tx, id, hostname, provider, target string) error {
-	records, err := json.Marshal(publicationdns.Records(target, hostname, provider))
-	if err != nil {
-		return err
-	}
-	// Ownership comes from the hostname's workspace domain, so a move keeps it verified.
-	_, err = tx.Exec(ctx, `UPDATE paperboat.tunnel_domains SET dns_target=$2,expected_records=$3::jsonb,
-            conflict_state='clear',quarantine_until=NULL,observed_records='[]'::jsonb,
-            generation=generation+1,updated_at=now() WHERE id=$1 AND (dns_target<>$2 OR expected_records<>$3::jsonb)`, id, target, records)
-	return err
 }

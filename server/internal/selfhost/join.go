@@ -101,6 +101,9 @@ func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, reg
 		if err := s.joinRegion(ctx, tx, scope, region); err != nil {
 			return err
 		}
+		if err := regionHasRoom(findSQL(ctx, tx), scope, region); err != nil {
+			return err
+		}
 		id, err := fullNodeID(NodePrefix(region), node)
 		if err != nil {
 			return err
@@ -467,6 +470,9 @@ func mayTakeOver(ctx context.Context, tx *db.Tx, j *joining) error {
 	}
 	if has >= sharesPerScope {
 		return &regionError{message: fmt.Sprintf("An account can use at most %d nodes.", sharesPerScope), base: ErrLimit}
+	}
+	if err := regionHasRoom(findTx(ctx, tx), j.scope, j.region); err != nil {
+		return err
 	}
 	return serverIDFree(findTx(ctx, tx), j.scope, j.slug, "")
 }

@@ -64,6 +64,11 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),CASE WHEN $1=$2 THEN $3 ELS
 	tunnelEndpoint, leasedLabel := testutil.EndpointID("flip:"+stamp), testutil.EndpointLabel("flip-leased:"+stamp)
 	managedTunnelTarget := testutil.EndpointLabel(tunnelEndpoint) + ".example.test"
 	managedLeasedTarget := leasedLabel + ".tunnels.example.test"
+	var name string // the workspace's one name, on Paperboat's edges and on its own
+	if err = store.SQL().QueryRowContext(ctx, `SELECT paperboat.own_workspace_label_v1('account',$1)`, owner).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	tunnelTarget, leasedTarget := name+".example.test", name+".tunnels.example.test"
 	t.Cleanup(func() {
 		for _, q := range []string{
 			`DELETE FROM paperboat.native_usage_authorities WHERE workspace_id='personal:'||$1`,
@@ -84,11 +89,11 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),CASE WHEN $1=$2 THEN $3 ELS
 	exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,created_by_actor_id,updated_by_actor_id) VALUES($1,$2,$1,'http','managed','managed.example.test','http','127.0.0.1:3000','actor','actor')`, route, tunnel)
 	wsT := strings.ReplaceAll(uuid.NewString(), "-", "")
 	exec(`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+wsT, owner, wsT+".example.test")
-	exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,$4,$5,'exact','dns:test',$6,'managed','ready','ready','clear',$7)`, "flip_td_"+stamp, owner, tunnel, route, "t."+stamp+".example.test", managedTunnelTarget, "wsd_"+wsT)
+	exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,$4,$5,'exact','dns:test',$6,'managed','ready','ready','clear',$7)`, "flip_td_"+stamp, owner, tunnel, route, "t."+stamp+".example.test", tunnelTarget, "wsd_"+wsT)
 	testutil.LeasedTunnel{ID: leased, Host: managedLeasedTarget, Account: owner, Machine: machine, Created: time.Now().Add(-time.Hour)}.Insert(t, store.SQL())
 	wsP := strings.ReplaceAll(uuid.NewString(), "-", "")
 	exec(`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+wsP, owner, wsP+".example.test")
-	exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,'rte_'||$3||'_default',$4,'exact','dns:test',$5,'managed','ready','ready','clear',$6)`, "flip_pd_"+stamp, owner, leased, "p."+stamp+".example.test", managedLeasedTarget, "wsd_"+wsP)
+	exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,'rte_'||$3||'_default',$4,'exact','dns:test',$5,'managed','ready','ready','clear',$6)`, "flip_pd_"+stamp, owner, leased, "p."+stamp+".example.test", leasedTarget, "wsd_"+wsP)
 	exec(`INSERT INTO paperboat.native_usage_authorities(access_session_id,machine_id,installation_generation,workspace_id,resource_kind,resource_id,resource_name,machine_name,capabilities,admitted_at,expires_at,retain_until,edge_node_id)
  VALUES($1,$2,1,'personal:'||$3,'terminal',$4,'build shell','Work laptop',ARRAY['terminal'],now(),now()+interval '5 minutes',now()+interval '7 days',$5)`, "flip_att_"+stamp, machine, owner, "flip_term_"+stamp, m1)
 	service := New(store, "edge-flip-test-key")
@@ -111,44 +116,43 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),CASE WHEN $1=$2 THEN $3 ELS
 	exec(`UPDATE paperboat.tunnel_leases SET lease_deadline=now()-interval '1 minute' WHERE tunnel_id=$1`, leased)
 	exec(`UPDATE paperboat.tunnels SET desired_state='paused' WHERE id=$1`, tunnel)
 
-	domain := func(id string) (target, recordType, value string, generation int64) {
+	domain := func(id string) (target string, generation int64) {
 		t.Helper()
-		if err := store.SQL().QueryRowContext(ctx, `SELECT dns_target,coalesce(expected_records->0->>'type',''),coalesce(expected_records->0->>'value',''),generation FROM paperboat.tunnel_domains WHERE id=$1`, id).Scan(&target, &recordType, &value, &generation); err != nil {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT dns_target,generation FROM paperboat.tunnel_domains WHERE id=$1`, id).Scan(&target, &generation); err != nil {
 			t.Fatal(err)
 		}
 		return
+	}
+	// The owner's DNS records stay right through every switch.
+	unchanged := func(when string) {
+		t.Helper()
+		for id, want := range map[string]string{"flip_td_" + stamp: tunnelTarget, "flip_pd_" + stamp: leasedTarget} {
+			if target, generation := domain(id); target != want || generation != 1 {
+				t.Fatalf("%s changed %s: target=%q generation %d, want %q", when, id, target, generation, want)
+			}
+		}
 	}
 	// 2. The new server has no verified public address: refused with its own message, nothing changed.
 	if _, err = service.SetPool(ctx, owner, "tunnel", selfHosted); !errors.Is(err, ErrNewEdgesNotAddressable) {
 		t.Fatalf("flip to servers without an address: %v", err)
 	}
-	if target, _, _, generation := domain("flip_td_" + stamp); target != managedTunnelTarget || generation != 1 {
-		t.Fatalf("a refused flip changed the domain: %q gen %d", target, generation)
-	}
+	unchanged("a refused flip")
 	if mode, _ := service.PoolScoped(ctx, owner, "tunnel", Scope{}); mode.Mode != "managed-only" {
 		t.Fatalf("a refused flip changed the pool: %+v", mode)
 	}
 
-	// 3. managed -> self-hosted: both domains point at the workspace's one name with a CNAME (never an A record); machines are woken.
+	// 3. managed -> self-hosted: both domains keep pointing at the workspace's one name; machines are woken.
 	exec(`UPDATE paperboat.control_tunnel_nodes SET endpoint_host='198.51.100.7',state='ready',ready=true,last_heartbeat_at=now(),registry_expires_at=now()+interval '1 hour',public_ingress_verified_at=now(),public_ingress_ipv4='198.51.100.7' WHERE id=$1`, installation.NodeID)
 	if _, err = service.SetPool(ctx, owner, "tunnel", selfHosted); err != nil {
 		t.Fatal(err)
 	}
-	var ownLabel string
-	if err = store.SQL().QueryRowContext(ctx, `SELECT paperboat.own_workspace_label_v1('account',$1)`, owner).Scan(&ownLabel); err != nil {
-		t.Fatal(err)
-	}
-	for id, want := range map[string]string{"flip_td_" + stamp: ownLabel + ".example.test", "flip_pd_" + stamp: ownLabel + ".tunnels.example.test"} {
-		if target, typ, value, generation := domain(id); target != want || typ != "CNAME" || value != want || generation != 2 {
-			t.Fatalf("%s after the flip to self-hosted: target=%q record=%s %q gen %d, want CNAME %q gen 2", id, target, typ, value, generation, want)
-		}
-	}
+	unchanged("the flip to self-hosted")
 	var woken int
 	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='tunnels'`, machine).Scan(&woken); err != nil || woken != 1 {
 		t.Fatalf("machine not woken by a pool flip: %d %v", woken, err)
 	}
 
-	// 4. self-hosted -> managed through a pair: the domains name the managed targets again.
+	// 4. self-hosted -> managed through a pair.
 	// The stopped tunnel's public port is another tunnel's on Paperboat's edges: refused with the port and the tunnel named.
 	other, otherTunnel := "flip_other_"+stamp, "flip_ot_"+stamp
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, other)
@@ -179,17 +183,10 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),CASE WHEN $1=$2 THEN $3 ELS
 	if _, err = service.SetEdgePair(ctx, owner, Scope{Kind: "account", ID: owner}, "managed", r1, r2); err != nil {
 		t.Fatal(err)
 	}
-	if target, typ, _, generation := domain("flip_td_" + stamp); target != managedTunnelTarget || typ != "CNAME" || generation != 3 {
-		t.Fatalf("tunnel domain after the flip to managed: target=%q type=%s gen %d", target, typ, generation)
-	}
-	if target, typ, _, generation := domain("flip_pd_" + stamp); target != managedLeasedTarget || typ != "CNAME" || generation != 3 {
-		t.Fatalf("temporary tunnel domain after the flip to managed: target=%q type=%s gen %d", target, typ, generation)
-	}
+	unchanged("the flip to managed")
 	// A pair that keeps the mode changes no domain.
 	if _, err = service.SetEdgePair(ctx, owner, Scope{Kind: "account", ID: owner}, "managed", r2, r1); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, generation := domain("flip_td_" + stamp); generation != 3 {
-		t.Fatalf("a pair change inside one mode bumped the domain generation: %d", generation)
-	}
+	unchanged("a pair change inside one mode")
 }

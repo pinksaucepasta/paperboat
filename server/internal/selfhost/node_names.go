@@ -242,7 +242,8 @@ WHERE coalesce(s.addresses,published.desired_addresses) IS NOT NULL ORDER BY r.h
 type workspaceName struct{ label, addresses string }
 
 // workspaceNames are the names of the workspaces with own edges, where their domains point, and what each answers now: every
-// live edge of all their regions, at most $2 addresses, one node of each region first. One that is down, draining or removed leaves at
+// live edge of the workspace's region pair, or of its other regions while the pair has none, at most $2 addresses, one node of each
+// region first. One that is down, draining or removed leaves at
 // once; a new one enters as soon as it is linked to another edge, so that it can pass visitors on, or when no other could be listed.
 // When none is live, the last addresses that are still the workspace's stay: without the record the wildcard above would send
 // its visitors to Paperboat's edges.
@@ -259,7 +260,9 @@ func (n *NodeNames) workspaceNames(ctx context.Context) ([]workspaceName, error)
  WHERE a.ip IS NOT NULL
 ), live AS (
  SELECT kind,id,node,region,ip,bool_or(named OR linked) OVER (PARTITION BY kind,id,node) AS enters,bool_or(named OR linked) OVER (PARTITION BY kind,id) AS any_enters
- FROM pool WHERE live IS TRUE
+ FROM (SELECT p.*,s.regions IS NULL OR p.region=ANY(s.regions) AS paired,bool_or(s.regions IS NULL OR p.region=ANY(s.regions)) OVER (PARTITION BY p.kind,p.id) AS any_paired
+  FROM pool p LEFT JOIN paperboat.workspace_edge_sets s ON s.scope_kind=p.kind AND s.scope_id=p.id AND s.mode='self-hosted-only' WHERE p.live IS TRUE) p
+ WHERE paired OR NOT any_paired
 ), ranked AS (
  SELECT kind,id,node,region,ip,row_number() OVER (PARTITION BY kind,id,region ORDER BY family(ip::inet),node) AS place FROM live WHERE enters OR NOT any_enters
 ), listed AS (

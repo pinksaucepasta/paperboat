@@ -318,7 +318,7 @@ ON CONFLICT(scope_kind,scope_id,capability) DO UPDATE SET mode=excluded.mode,ins
 		}
 	}
 	if current != mode {
-		if err := repointWorkspaceDomains(ctx, tx, ws.Account, team); err != nil {
+		if err := requireAddressableEdges(ctx, tx, ws.Account, team); err != nil {
 			return err
 		}
 	}

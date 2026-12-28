@@ -12,8 +12,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// TargetTx is the name a tunnel's own hostnames point at: its managed name, or on a workspace's own edges the one name of
-// all of them (selfhost.NodeNames keeps it in DNS), under the same base domain as endpoint.
+// TargetTx is the name a tunnel's own hostnames point at: the one name of its workspace, under the same base domain as endpoint. It
+// stays the same when the workspace moves between Paperboat's edges and its own: for its own the server keeps their addresses in it
+// (selfhost.NodeNames), without them the platform wildcard answers with Paperboat's.
 func TargetTx(ctx context.Context, tx *db.Tx, tunnel, endpoint string) (string, error) {
 	managed, err := Target(endpoint)
 	if err != nil {
@@ -21,9 +22,8 @@ func TargetTx(ctx context.Context, tx *db.Tx, tunnel, endpoint string) (string, 
 	}
 	_, base, _ := strings.Cut(managed, ".")
 	var target string
-	err = tx.QueryRow(ctx, `SELECT CASE WHEN paperboat.workspace_edge_mode(t.account_id,w.team)='managed-only' THEN $2::text
- ELSE paperboat.own_workspace_label_v1(CASE WHEN w.team IS NULL THEN 'account' ELSE 'team' END,coalesce(w.team,t.account_id))||'.'||$3::text END
- FROM paperboat.tunnels t CROSS JOIN LATERAL (SELECT paperboat.publication_workspace_team('tunnel',t.id) AS team) w WHERE t.id=$1`, tunnel, managed, base).Scan(&target)
+	err = tx.QueryRow(ctx, `SELECT paperboat.own_workspace_label_v1(CASE WHEN w.team IS NULL THEN 'account' ELSE 'team' END,coalesce(w.team,t.account_id))||'.'||$2::text
+ FROM paperboat.tunnels t CROSS JOIN LATERAL (SELECT paperboat.publication_workspace_team('tunnel',t.id) AS team) w WHERE t.id=$1`, tunnel, base).Scan(&target)
 	return target, err
 }
 
@@ -93,9 +93,9 @@ func DomainRecordType(hostname, provider string) string {
 	return "ANAME"
 }
 
-// WorkspaceTargetTx is where a workspace domain's names point: managedName for a workspace on Paperboat's edges, or the one
-// name under base of all its own. That one is ErrSelfhostPlacementRequired until it is published with an edge behind it.
-func WorkspaceTargetTx(ctx context.Context, tx *db.Tx, account string, team sql.NullString, base, managedName string) (string, error) {
+// WorkspaceTargetTx is where a workspace domain's names point: the one name of the workspace under base (TargetTx). On its own edges it
+// is ErrSelfhostPlacementRequired until the name is published with an edge behind it.
+func WorkspaceTargetTx(ctx context.Context, tx *db.Tx, account string, team sql.NullString, base string) (string, error) {
 	var own, published bool
 	var name string
 	if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode($1,$2)<>'managed-only',w.name,
@@ -103,10 +103,7 @@ func WorkspaceTargetTx(ctx context.Context, tx *db.Tx, account string, team sql.
  FROM (SELECT paperboat.own_workspace_label_v1(CASE WHEN $2::text IS NULL THEN 'account' ELSE 'team' END,coalesce($2::text,$1::text))||'.'||$3::text AS name) w`, account, team, base).Scan(&own, &name, &published); err != nil {
 		return "", err
 	}
-	if !own {
-		return managedName, nil
-	}
-	if !published {
+	if own && !published {
 		return "", ErrSelfhostPlacementRequired
 	}
 	return name, nil

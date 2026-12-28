@@ -14,7 +14,7 @@ import (
 )
 
 // A self-hosted workspace's domains point at one name under base (never IP addresses), and WorkspaceTargetTx returns
-// ErrSelfhostPlacementRequired until that name is published with at least one address. A managed workspace gets managedName.
+// ErrSelfhostPlacementRequired until that name is published with at least one address. A workspace on Paperboat's edges has its name too, which the wildcard answers.
 func TestWorkspaceTargetUsesOnePublishedName(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -34,15 +34,15 @@ func TestWorkspaceTargetUsesOnePublishedName(t *testing.T) {
 	}
 	stamp := strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
 	account, managedAccount := "pubdns_"+stamp, "pubdns_m_"+stamp
-	const base, managedName = "tunnels.example.test", "domains.tunnels.example.test"
+	const base = "tunnels.example.test"
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := database.SQL().ExecContext(ctx, query, args...); err != nil {
 			t.Fatalf("%v: %s", err, query)
 		}
 	}
-	var label string
-	if err = database.SQL().QueryRowContext(ctx, `SELECT paperboat.own_workspace_label_v1('account',$1)`, account).Scan(&label); err != nil {
+	var label, managedName string
+	if err = database.SQL().QueryRowContext(ctx, `SELECT paperboat.own_workspace_label_v1('account',$1),paperboat.own_workspace_label_v1('account',$2)||'.'||$3::text`, account, managedAccount, base).Scan(&label, &managedName); err != nil {
 		t.Fatal(err)
 	}
 	ownName := label + "." + base
@@ -73,7 +73,7 @@ func TestWorkspaceTargetUsesOnePublishedName(t *testing.T) {
 		var target string
 		err := database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 			var inner error
-			target, inner = WorkspaceTargetTx(ctx, tx, acct, sql.NullString{}, base, managedName)
+			target, inner = WorkspaceTargetTx(ctx, tx, acct, sql.NullString{}, base)
 			return inner
 		})
 		return target, err

@@ -994,8 +994,8 @@ func (s *NetworkService) relayGrants(nodes []relayNodeRow, self networkBinding, 
 		if !n.relay {
 			continue
 		}
-		if relays == 32 {
-			return nil, ErrResourceLimit
+		if relays == peernetwork.MaxRegionalCandidates {
+			break // the first ones of every list, as in regionalCandidates
 		}
 		relays++
 		nodeID, processEpoch, nodeGeneration := n.id, n.processEpoch, n.nodeGeneration

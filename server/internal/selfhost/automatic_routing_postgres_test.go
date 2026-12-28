@@ -1,12 +1,16 @@
 package selfhost
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 // Without region ids the server keeps the closest regions of the kind, the nearest first, and every own server is in the pool. Picking by
@@ -37,7 +41,7 @@ func TestAutomaticPairKeepsTheClosestOwnRegions(t *testing.T) {
 	if pair = f.set(f.owner, f.personal, "self_hosted", f.own1, f.own2); pair.Automatic || pair.Primary.ID != f.own1 {
 		t.Fatalf("picked by hand=%+v", pair)
 	}
-	if policy := f.pool(f.personal); !slices.Equal(sorted(policy.InstallationIDs...), sorted(f.s1, f.s1b, f.s2)) {
+	if policy := f.pool(f.personal); !slices.Equal(sorted(policy.InstallationIDs...), sorted(f.s1, f.s1b, f.s2, s3)) { // s3 keeps its region's ports
 		t.Fatalf("pool of a pair picked by hand=%v", policy.InstallationIDs)
 	}
 	if pair = f.set(f.owner, f.personal, "self_hosted", "", ""); !pair.Automatic || pair.Primary.ID != closest[0] || regionID(pair.Fallback) != closest[1] {
@@ -96,5 +100,83 @@ func TestRelayPoolIsEveryOwnRelay(t *testing.T) {
 	}
 	if _, err = f.service.SetPool(f.ctx, f.owner, "relay", Policy{Mode: "mixed", InstallationIDs: []string{first}}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a relay pool that names relays: %v", err)
+	}
+}
+
+// A TCP or UDP tunnel keeps its address when its region leaves the pair: the edges there keep its port and may forward to the ones that
+// hold the machine. By hand and for Paperboat's regions alike.
+func TestAPairWithoutTheEntryRegionKeepsItsPortsReachable(t *testing.T) {
+	f := newPairFixture(t)
+	own3 := "own3_" + f.stamp[:8]
+	f.own("s3", "account", f.owner, f.node("n3", own3, 0))
+	text := func(query string, args ...any) (out string) {
+		t.Helper()
+		if err := f.store.SQL().QueryRowContext(f.ctx, query, args...).Scan(&out); err != nil {
+			t.Fatalf("%v: %s", err, query)
+		}
+		return out
+	}
+	endpoint := testutil.EndpointID("ports:" + f.stamp)
+	tunnel := "tunnel_ports_" + f.stamp
+	f.exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,'game','paused',$3,$4,$5,'actor')`, tunnel, f.owner, endpoint, "https://"+testutil.EndpointLabel(endpoint)+".example.test", f.first)
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().Exec(`DELETE FROM paperboat.tunnels WHERE id=$1`, tunnel)
+		_, _ = f.store.SQL().Exec(`DELETE FROM paperboat.tunnel_public_ports WHERE owner='account:'||$1`, f.owner)
+	})
+	for _, c := range []struct{ kind, entry, node, a, b string }{{"self_hosted", f.own1, f.n1, f.own2, own3}, {"managed", f.ra, f.ma1, f.rb, f.rc}} {
+		f.exec(`UPDATE paperboat.tunnels SET desired_state='paused' WHERE id=$1`, tunnel)
+		f.exec(`DELETE FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, tunnel)
+		f.set(f.owner, f.personal, c.kind, c.entry, c.a)
+		f.exec(`UPDATE paperboat.tunnels SET entry_region=$2,desired_state='active' WHERE id=$1`, tunnel, c.entry)
+		f.exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id,public_tcp_listener_id,public_tcp_port) VALUES('ports_'||$1,$1,'tcp','tcp','managed','managed.example.test','tcp','127.0.0.1:22',false,'actor','actor','listener_'||$1,29017)`, tunnel)
+		f.set(f.owner, f.personal, c.kind, c.a, c.b)
+		if entry := text(`SELECT entry_region FROM paperboat.tunnels WHERE id=$1`, tunnel); entry != c.entry {
+			t.Errorf("%s: the tunnel moved from %s to %s", c.kind, c.entry, entry)
+		}
+		// The edge listens for the entries it is told; this one names the tunnel's region.
+		if held := text(`SELECT (paperboat.edge_entry_v1($2,t.account_id,NULL,t.entry_region)=ANY(paperboat.node_entries_v1($2)))::text FROM paperboat.tunnels t WHERE t.id=$1`, tunnel, c.node); held != "true" {
+			t.Errorf("%s: the edge of the entry region no longer has the tunnel's address", c.kind)
+		}
+		if c.kind == "self_hosted" {
+			if member := text(`SELECT EXISTS(SELECT 1 FROM paperboat.own_edge_members_v1 WHERE scope_id=$1 AND node_id=$2)::text`, f.owner, c.node); member != "true" {
+				t.Error("the edge of the entry region may no longer forward for the workspace")
+			}
+		}
+	}
+}
+
+// A region takes nodesPerRegion nodes; one more is refused before anything is stored, in another region it is not.
+func TestAFullRegionRefusesOneMoreNode(t *testing.T) {
+	f := newPairFixture(t)
+	room := func(scope Scope, region string) error {
+		return f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error { return regionHasRoom(findTx(ctx, tx), scope, region) })
+	}
+	for i := range nodesPerRegion - 2 { // s1 and s1b are there
+		if err := room(f.personal, f.own1); err != nil {
+			t.Fatalf("node %d: %v", i+3, err)
+		}
+		name := fmt.Sprintf("full%d", i)
+		f.own(name, "account", f.owner, f.node(name, f.own1, 0))
+	}
+	want := "This region already has 8 nodes, the most a region can have. Choose another region."
+	if err := room(f.personal, f.own1); !errors.Is(err, ErrLimit) || err.Error() != want {
+		t.Fatalf("a full region: %v", err)
+	}
+	if _, _, err := f.service.CreateJoin(f.ctx, f.owner, f.personal, f.own1, "9", "Ninth", false); !errors.Is(err, ErrLimit) {
+		t.Fatalf("an install line for a full region: %v", err)
+	}
+	if err := room(f.personal, f.own2); err != nil {
+		t.Fatalf("another region: %v", err)
+	}
+	if err := room(Scope{Kind: "account", ID: f.other}, f.own1); err != nil {
+		t.Fatalf("another account's region of the same name: %v", err)
+	}
+	for i := range nodesPerRegion {
+		name := fmt.Sprintf("managed%d", i)
+		id := f.own(name, "account", f.owner, f.node(name, f.rb, 0))
+		f.exec(`UPDATE paperboat.selfhost_installations SET scope_kind='global',scope_id='global' WHERE id=$1`, id)
+	}
+	if err := room(Scope{Kind: "global", ID: "global"}, f.rb); !errors.Is(err, ErrLimit) {
+		t.Fatalf("a full region of nodes for everyone: %v", err)
 	}
 }

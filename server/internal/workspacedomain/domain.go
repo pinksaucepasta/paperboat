@@ -620,29 +620,18 @@ func (s *Service) regionRecords(ctx context.Context, row dbsqlc.WorkspaceDomain)
 	})
 }
 
-// Target is the name the domain's names point at: RoutingTarget for managed edges, or the one of all the workspace's own; ""
-// while none of those can be reached.
+// Target is the name the domain's names point at, the one of the workspace; "" while it uses its own edges and none can be reached.
 func (s *Service) Target(ctx context.Context, row dbsqlc.WorkspaceDomain) (string, error) {
 	var target string
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var err error
-		target, err = publicationdns.WorkspaceTargetTx(ctx, tx, row.AccountID.String, row.OwnerTeamID, s.cfg.RoutingBase, RoutingTarget(s.cfg.RoutingBase))
+		target, err = publicationdns.WorkspaceTargetTx(ctx, tx, row.AccountID.String, row.OwnerTeamID, s.cfg.RoutingBase)
 		return err
 	})
 	if errors.Is(err, publicationdns.ErrSelfhostPlacementRequired) {
 		return "", nil // viewOf says it
 	}
 	return target, err
-}
-
-// RoutingLabel is the label under the tunnel base every managed custom domain points at; tunnel addresses
-// never take it (tunnelv1 reserves it).
-const RoutingLabel = "domains"
-
-// RoutingTarget is the one managed routing target of every workspace domain (as Vercel's cname.vercel-dns.com):
-// it resolves through the platform wildcard to the edges, which route by the visitor's hostname, not the target.
-func RoutingTarget(base string) string {
-	return RoutingLabel + "." + base
 }
 
 func viewOf(r dbsqlc.WorkspaceDomain, records []Record, edges []string) View {

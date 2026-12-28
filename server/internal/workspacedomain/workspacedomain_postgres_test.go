@@ -170,10 +170,14 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	challenge, _ := tunnelcert.WorkspaceChallengeTarget("account:"+owner, hostname, cfg.ChallengeZone)
+	var name string
+	if err := database.SQL().QueryRowContext(ctx, `SELECT paperboat.own_workspace_label_v1('account',$1)`, owner).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
 	if view.Hostname != hostname || view.State != "pending_dns" || len(view.Records) != 3 ||
 		!reflect.DeepEqual(view.Records[0], Record{Name: "_acme-challenge." + hostname, Type: "CNAME", Value: challenge, Purpose: "verification", Required: true,
 			Status: RecordPending, ObservedValues: []string{}}) || view.DNSHealth != HealthChecking || view.Records[2].Status != RecordNotChecked ||
-		view.Records[1].Name != "*."+hostname || view.Records[1].Value != RoutingTarget(cfg.RoutingBase) || view.Records[1].Type != "CNAME" {
+		view.Records[1].Name != "*."+hostname || view.Records[1].Value != name+"."+cfg.RoutingBase || view.Records[1].Type != "CNAME" {
 		t.Fatalf("added view = %+v", view)
 	}
 	if again, err := service.Add(personal, owner, owner, hostname, PurposeTunnels); err != nil || again.ID != view.ID {

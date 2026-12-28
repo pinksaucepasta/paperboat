@@ -212,7 +212,7 @@ func (s *Service) PoolScoped(ctx context.Context, actor, capability string, scop
 		out.Mode = "managed-only"
 	}
 	var raw []byte
-	err = s.database.SQL().QueryRowContext(ctx, `SELECT coalesce(p.mode,$4),array_to_json(CASE WHEN $3='relay' THEN ARRAY(`+ownRelaysSQL+` LIMIT 32) ELSE coalesce(p.installation_ids,'{}') END)
+	err = s.database.SQL().QueryRowContext(ctx, `SELECT coalesce(p.mode,$4),array_to_json(CASE WHEN $3='relay' THEN ARRAY(`+ownRelaysSQL+` LIMIT 256) ELSE coalesce(p.installation_ids,'{}') END)
  FROM (VALUES(1)) one LEFT JOIN paperboat.selfhost_pool_policies p ON p.scope_kind=$1 AND p.scope_id=$2 AND p.capability=$3`, scope.Kind, scope.ID, capability, out.Mode).Scan(&out.Mode, &raw)
 	if err != nil {
 		return out, err
@@ -271,7 +271,7 @@ func (s *Service) SetPoolScoped(ctx context.Context, actor, capability string, p
 	validMode := p.Mode == "managed-only" || p.Mode == "self-hosted-only" || capability == "relay" && p.Mode == "mixed"
 	// A relay pool is not told its relays: it is every one the account may use, also one added later.
 	named := capability == "tunnel" && p.Mode == "self-hosted-only"
-	if !validMode || len(p.InstallationIDs) > 32 || named != (len(p.InstallationIDs) > 0) {
+	if !validMode || len(p.InstallationIDs) > sharesPerScope || named != (len(p.InstallationIDs) > 0) {
 		return p, ErrInvalid
 	}
 	if p.InstallationIDs == nil {
@@ -362,7 +362,7 @@ func (s *Service) storePool(ctx context.Context, tx *db.Tx, actor, capability st
 		if err = edgeset.EnqueueWake(ctx, tx, ws); err != nil {
 			return false, err
 		}
-		if err = repointWorkspaceDomains(ctx, tx, actor, team); err != nil {
+		if err = requireAddressableEdges(ctx, tx, actor, team); err != nil {
 			return false, err
 		}
 	}
