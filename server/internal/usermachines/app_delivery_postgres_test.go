@@ -3,12 +3,14 @@ package usermachines
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
@@ -252,6 +254,52 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.phone_deliveries WHERE id=$1`, expired.DeliveryID).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("expired delivery kept: %d %v", left, err)
 	}
+	checkFileEvent := func(event, deliveryID, appID string, wantFiles int64) {
+		t.Helper()
+		rows, err := f.store.SQL().QueryContext(f.ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,resource_id,coalesce(metadata->>'machine_id',''),coalesce(metadata->>'count','0'),coalesce(targets::text,'[]')
+ FROM paperboat.audit_events WHERE event_type=$1 AND idempotency_key=$2`, event, event+":"+deliveryID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		count := 0
+		for rows.Next() {
+			var actorType, actorID, result, resourceType, resourceID, machineID, rawFiles, rawTargets string
+			if err := rows.Scan(&actorType, &actorID, &result, &resourceType, &resourceID, &machineID, &rawFiles, &rawTargets); err != nil {
+				t.Fatal(err)
+			}
+			var files int64
+			if err := json.Unmarshal([]byte(rawFiles), &files); err != nil {
+				t.Fatal(err)
+			}
+			var targets []audit.Target
+			if err := json.Unmarshal([]byte(rawTargets), &targets); err != nil {
+				t.Fatal(err)
+			}
+			if actorType != "user" || actorID != f.account || result != "success" || resourceType != "personal_inbox" || resourceID != f.account || machineID != f.machine || files != wantFiles || !slices.Equal(targets, []audit.Target{{Type: "machine", ID: appID}}) {
+				t.Fatalf("%s row = actor_type=%q actor_user_id=%q result=%q resource=%s/%s machine=%q count=%d targets=%+v", event, actorType, actorID, result, resourceType, resourceID, machineID, files, targets)
+			}
+			count++
+		}
+		if rows.Err() != nil || count != 1 {
+			t.Fatalf("%s count for %s = %d, want 1 (%v)", event, deliveryID, count, rows.Err())
+		}
+	}
+	checkFileEvent("file.requested", waiting.DeliveryID, phoneID(stale), 3)
+	checkFileEvent("file.received", grant.DeliveryID, phoneID(app), 2)
+	// A kept upload that is canceled before collection writes file.canceled.
+	keptCancel, err := f.service.SendToApp(ctx, f.account, f.machine, phoneID(app), desktop, "fb_rx_cancel", 4, intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.KeepAppDelivery(ctx, f.account, phoneID(app), keptCancel.DeliveryID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.CancelAppDelivery(ctx, f.account, phoneID(app), keptCancel.DeliveryID); err != nil {
+		t.Fatal(err)
+	}
+	checkFileEvent("file.requested", keptCancel.DeliveryID, phoneID(app), 4)
+	checkFileEvent("file.canceled", keptCancel.DeliveryID, phoneID(app), 4)
 }
 
 // One phone of the account sends to another: the upload goes to a machine the account owns, as the sending phone's own
