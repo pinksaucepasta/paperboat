@@ -23826,7 +23826,7 @@ export interface operations {
                         data: {
                             items: Record<string, never>[];
                             next_cursor?: string;
-                            failed_accounts?: unknown[] | null;
+                            failed_accounts?: components["schemas"]["GitHubAccountFailure"][];
                         };
                     };
                 };

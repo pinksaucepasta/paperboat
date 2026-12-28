@@ -325,7 +325,7 @@ func githubRepositories(service *pbgithub.Service) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: struct {
 			paging.Page[repositoryResponse]
-			Failed any `json:"failed_accounts"`
+			Failed []pbgithub.AccountFailure `json:"failed_accounts"`
 		}{paging.Page[repositoryResponse]{Items: out, NextCursor: page.NextCursor}, page.Failed}})
 	}
 }
