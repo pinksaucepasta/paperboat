@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -61,7 +62,23 @@ func (d *LocalhostDialer) DialContext(ctx context.Context, network, address stri
 		return originBlocked(target, d.Own, d.Device)
 	}
 	host, port, err := net.SplitHostPort(address)
-	if err != nil || !strings.EqualFold(host, "localhost") || !strings.HasPrefix(network, "tcp") {
+	if err != nil || !strings.HasPrefix(network, "tcp") {
+		return dialer.DialContext(ctx, network, address)
+	}
+	if !strings.EqualFold(host, "localhost") {
+		if d.Timeout > 0 { // for the lookup and the connect together
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, d.Timeout)
+			defer cancel()
+		}
+		// On Windows and some BSDs Go dials loopback for an unspecified address, and the check at the socket sees only that.
+		addresses, err := dialer.Resolver.LookupNetIP(ctx, "ip"+strings.TrimPrefix(network, "tcp"), host)
+		if err == nil && slices.ContainsFunc(addresses, func(ip netip.Addr) bool { return ip.Unmap().IsUnspecified() }) {
+			err = ErrOriginBlocked
+		}
+		if err != nil {
+			return nil, &net.OpError{Op: "dial", Net: network, Err: err}
+		}
 		return dialer.DialContext(ctx, network, address)
 	}
 	var failures error
