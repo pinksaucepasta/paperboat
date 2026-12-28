@@ -1,7 +1,7 @@
 // Browser check of the per-record DNS status on a custom domain's panel (Network page > Domains). It runs the console from this
 // checkout against a small stub control plane (no real server, nothing is sent or changed) and walks the domain states:
 //   healthy (every record verified), wrong (DNS answers something other than the target), missing (routing CNAME missing),
-//   checking (nothing looked up yet), own (workspace with own edges: CNAME/ALIAS to own-<hex>.<base> plus a region CNAME, no A/AAAA),
+//   checking (nothing looked up yet), own (workspace with own edges: CNAME/ALIAS to own-<hex>.<target base> plus a region CNAME, no A/AAAA),
 //   and own-waiting (own edges not reachable yet: routing_note, no routing records). The optional root-domain record is
 //   `not_checked` in the first four and `own`: it shows as optional.
 // usage: node scripts/check-dns-status.mjs          PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
@@ -109,9 +109,9 @@ const verification = (status) =>
     status,
     status === "pending" ? [] : ["token.challenge.example.test"],
   )
-const OWN_TARGET = "own-0123456789abcdef0123456789abcdef.example.test"
+const OWN_TARGET = "own-0123456789abcdef0123456789abcdef.targets.example.test"
 const VALUE = OWN_TARGET
-const OWN_REGION = "own-eu-1a2b3c4d.example.test"
+const OWN_REGION = "own-eu-1a2b3c4d.targets.example.test"
 const WAITING_NOTE =
   "None of your own nodes can be reached from the internet yet, so the records that send visitors to them are not listed. A new node is checked within a minute; its page under Network shows which ports are closed."
 const ADD = `Add it as ALIAS, ANAME or flattened CNAME. If your DNS provider refuses this for @, use www.${HOST} and forward ${HOST} to it, or move the domain's DNS to a provider that allows it.`

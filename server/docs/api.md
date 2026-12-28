@@ -368,8 +368,8 @@ the Team pool; members may read it.
 
 Paperboat-managed hostnames cannot be served by a
 self-hosted edge. Self-hosted browser publications require a customer domain,
-verified DNS pointing at the workspace's one `own-<32 hex>.<tunnel base>` name
-(the same target used on Paperboat's edges, so switching requires no DNS change),
+verified DNS pointing at the workspace's one `own-<32 hex>.<target base domain>` name
+(under `tunnel.target_base_domain`, default `targets.<domain>`, the same target used on Paperboat's edges, so switching requires no DNS change),
 and a ready certificate. Infrastructure public HTTPS uses its own trusted
 certificate, separately from the pinned carrier identity.
 
