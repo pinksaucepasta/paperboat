@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
@@ -72,6 +73,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 		c, done := context.WithTimeout(context.Background(), 20*time.Second)
 		defer done()
 		for _, q := range []string{`DELETE FROM paperboat.user_machine_access_sessions WHERE user_machine_id=$1`, `DELETE FROM paperboat.team_resource_bindings WHERE resource_id=$1`,
+			`DELETE FROM paperboat.flow_events WHERE dst_machine_id=$1`, `DELETE FROM paperboat.flow_ingest_hours WHERE machine_id=$1`,
 			`DELETE FROM paperboat.machine_port_names WHERE machine_id=$1`, `DELETE FROM paperboat.machine_service_snapshots WHERE machine_id=$1`, `DELETE FROM paperboat.user_machines WHERE id=$1`} {
 			_, _ = store.SQL().ExecContext(c, q, machine)
 		}
@@ -83,6 +85,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	resolver.Flows = flowlog.New(store, config.Default().Business)
 	protocol := "tcp"
 	grant := func(actor, kind, service, address string) (Target, error) {
 		_, port, _ := net.SplitHostPort(address)
@@ -397,6 +400,22 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.user_machines SET exit_node_offered=false WHERE id=$1`, machine)
 	if !revoked(memberExit.AccessSessionID) {
 		t.Fatal("ending the offer kept the exit session active")
+	}
+
+	// Every refusal above is in the network log with what was asked, an exit node's never with a destination.
+	var refusals []string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT json_agg(DISTINCT concat_ws(' ',consumer,reason,coalesce(target,'-'))) FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server'`, machine).Scan(jsonInto{&refusals}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"private_tcp port_not_allowed nas:8080", "private_tcp private_access_off nas:22", "private_tcp team_sso_required nas2:22", "exit_node policy -", "exit_node team_sso_required -"} {
+		if !slices.Contains(refusals, want) {
+			t.Errorf("refusal %q not logged: %q", want, refusals)
+		}
+	}
+	for _, line := range refusals {
+		if strings.HasPrefix(line, "exit_node ") && !strings.HasSuffix(line, " -") {
+			t.Errorf("an exit node refusal names a destination: %q", line)
+		}
 	}
 	if err := current(memberExit); !errors.Is(err, ErrDenied) {
 		t.Fatalf("exit stayed current after the offer ended: %v", err)

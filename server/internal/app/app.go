@@ -547,6 +547,7 @@ func New(opts Options) (*App, error) {
 		return nil, fmt.Errorf("configure native private target resolver: %w", err)
 	}
 	nativePrivateResolver.AdmissionLifetime = opts.Config.CLIAuth.MintProofLifetime
+	nativePrivateResolver.Flows = flowLog
 	nativePrivateService := &nativeprivateaccess.Service{Audit: auditWriter, Resolver: nativePrivateResolver, Signer: mintKeys, Issuer: config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL)}
 	managedSSHRepository, err := managedssh.NewSQLRepository(store, auditWriter)
 	if err != nil {
@@ -842,6 +843,7 @@ func New(opts Options) (*App, error) {
 			}
 			return resourceUsageService.RecordBrowserChannel(ctx, attachment, machine, node, actor, expires)
 		},
+		RecordChannelFlow: resourceUsageService.RecordBrowserFlow,
 		RecordUsageResumed: func(ctx context.Context, attachment, terminal, node string, since, until time.Time) error {
 			err := resourceUsageService.ResumeBrowserAttached(ctx, attachment, terminal, node, since, until)
 			if errors.Is(err, resourceusage.ErrDenied) {

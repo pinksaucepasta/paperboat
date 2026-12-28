@@ -29,7 +29,7 @@ import (
 // 263462f6e). Authority is re-checked at every use (machine_service_session_allowed compares the source
 // generation and team fence), so a grant that read authority just before a revocation is refused at use.
 // Deadlocks are still replayed.
-func (r *SQLResolver) resolveMachineService(ctx context.Context, in Request) (Target, error) {
+func (r *SQLResolver) resolveMachineService(ctx context.Context, in Request, refused *string) (Target, error) {
 	release, err := r.sessions.enter(ctx, in.UserID+"\x00"+in.CLIClientSessionID)
 	if err != nil {
 		return Target{}, err
@@ -38,13 +38,14 @@ func (r *SQLResolver) resolveMachineService(ctx context.Context, in Request) (Ta
 	var out Target
 	inserted := false // kept over a replay: what follows the commit is then still done
 	err = db.RetrySerializable(ctx, func() (e error) {
-		out, e = r.resolveMachineServiceAttempt(ctx, in, &inserted)
+		*refused = ""
+		out, e = r.resolveMachineServiceAttempt(ctx, in, &inserted, refused)
 		return e
 	})
 	return out, err
 }
 
-func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Request, inserted *bool) (target Target, returnErr error) {
+func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Request, inserted *bool, refused *string) (target Target, returnErr error) {
 	protocol, port, e := wire.ParseRoute(in.RouteID)
 	if e != nil || in.Protocol != protocol {
 		return Target{}, ErrInvalid
@@ -69,12 +70,14 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 	}
 	if e := auth.AuthorizeAPITokenSession(ctx, tx, in.UserID, in.CLIClientSessionID, in.ResourceID, "private_access", port); e != nil {
 		if e == auth.ErrOutsideTokenScope {
+			*refused = refusalReason(e)
 			return Target{}, ErrDenied
 		}
 		return Target{}, e
 	}
 	if e := auth.AuthorizeRecipeSession(ctx, tx, in.UserID, in.CLIClientSessionID, in.ResourceID, "private_access", port); e != nil {
 		if e == auth.ErrOutsideReach {
+			*refused = refusalReason(e)
 			return Target{}, ErrDenied
 		}
 		return Target{}, e
@@ -83,15 +86,19 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 	if e != nil {
 		if pureNativeRejection(e, machineservices.ErrDenied) {
 			if off, offErr := machineservices.TeamPrivateAccessOffTx(ctx, tx, in.UserID, in.ResourceID); offErr == nil && off {
+				*refused = refusalReason(machineservices.ErrTeamPrivateAccessOff)
 				return Target{}, machineservices.ErrTeamPrivateAccessOff
 			}
-			return Target{}, machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", port, ErrDenied)
+			e = machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", port, ErrDenied)
+			*refused = refusalReason(e)
+			return Target{}, e
 		}
 		return Target{}, e
 	}
 	if _, token := auth.SDKSessionFromContext(ctx); token {
 		scope, _ := workspace.FromContext(ctx)
 		if authority.TeamID != scope.TeamID {
+			*refused = "outside_token_scope"
 			return Target{}, ErrDenied
 		}
 	}

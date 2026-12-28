@@ -89,7 +89,7 @@ func targetDenied(address string, denied []string) bool {
 // resolveNetwork authorizes a grant to a published LAN service or through an exit node, as resolveMachineService does
 // for a port of the machine itself: one grant per CLI session at a time, READ COMMITTED, deadlocks replayed, and the
 // authority re-read at every use (machine_service_session_allowed).
-func (r *SQLResolver) resolveNetwork(ctx context.Context, in Request) (Target, error) {
+func (r *SQLResolver) resolveNetwork(ctx context.Context, in Request, refused *string) (Target, error) {
 	release, err := r.sessions.enter(ctx, in.UserID+"\x00"+in.CLIClientSessionID)
 	if err != nil {
 		return Target{}, err
@@ -98,13 +98,14 @@ func (r *SQLResolver) resolveNetwork(ctx context.Context, in Request) (Target, e
 	var out Target
 	inserted := false // kept over a replay: what follows the commit is then still done
 	err = db.RetrySerializable(ctx, func() (e error) {
-		out, e = r.resolveNetworkAttempt(ctx, in, &inserted)
+		*refused = ""
+		out, e = r.resolveNetworkAttempt(ctx, in, &inserted, refused)
 		return e
 	})
 	return out, err
 }
 
-func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, inserted *bool) (target Target, returnErr error) {
+func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, inserted *bool, refused *string) (target Target, returnErr error) {
 	protocol, port, e := wire.ParseRoute(in.RouteID)
 	_, targetPort, splitErr := net.SplitHostPort(in.TargetAddress)
 	if e != nil || splitErr != nil || targetPort != strconv.Itoa(port) || in.Protocol != protocol || !validRequest(in) {
@@ -136,6 +137,7 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 			return Target{}, e
 		}
 		if !serviceTargetHolds(kind, target, only, protocol, in.TargetAddress) {
+			*refused = "policy"
 			return Target{}, ErrDenied
 		}
 		if kind == wire.KindSubnet {
@@ -145,14 +147,19 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 			}
 		}
 		if e = authorizeSDKService(ctx, tx, in, port); e != nil {
+			if e == ErrDenied {
+				*refused = scopeReason(ctx)
+			}
 			return Target{}, e
 		}
 		rows, e = tx.QueryContext(ctx, `SELECT source_kind,source_id,source_generation,coalesce(team_id,'') FROM paperboat.machine_lan_service_authorities($1,$2,$3,$4) ORDER BY team_id NULLS FIRST`, in.UserID, in.ResourceID, in.ServiceID, port)
 	} else {
 		if e = auth.AuthorizeAPITokenSession(ctx, tx, in.UserID, in.CLIClientSessionID, in.ResourceID, "exit_node", 0); e != nil {
+			*refused = refusalReason(e)
 			return Target{}, sdkScopeError(e)
 		}
 		if e = auth.AuthorizeRecipeSession(ctx, tx, in.UserID, in.CLIClientSessionID, in.ResourceID, "exit_node", 0); e != nil {
+			*refused = refusalReason(e)
 			return Target{}, sdkScopeError(e)
 		}
 		rows, e = tx.QueryContext(ctx, `SELECT source_kind,source_id,source_generation,coalesce(team_id,'') FROM paperboat.machine_exit_authorities($1,$2) ORDER BY team_id NULLS FIRST`, in.UserID, in.ResourceID)
@@ -167,16 +174,19 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request, ins
 		e = machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", 0, ErrDenied)
 	}
 	if e != nil {
+		*refused = refusalReason(e)
 		return Target{}, e
 	}
 	if denied, e := deniedTargets(ctx, tx, in.UserID, authority.TeamID, in.ResourceID, port); e != nil {
 		return Target{}, e
 	} else if targetDenied(in.TargetAddress, denied) {
+		*refused = "policy"
 		return Target{}, ErrDeniedByRule
 	}
 	if _, token := auth.SDKSessionFromContext(ctx); token {
 		scope, _ := workspace.FromContext(ctx)
 		if authority.TeamID != scope.TeamID {
+			*refused = "outside_token_scope"
 			return Target{}, ErrDenied
 		}
 	}
@@ -317,6 +327,14 @@ func authorizeSDKService(ctx context.Context, tx *sql.Tx, in Request, port int) 
 		}
 	}
 	return nil
+}
+
+// scopeReason says which of the two limits a session without a person's full rights ran into.
+func scopeReason(ctx context.Context) string {
+	if _, ok := auth.APITokenFromContext(ctx); ok {
+		return "outside_token_scope"
+	}
+	return "outside_recipe_reach"
 }
 
 func sdkScopeError(e error) error {

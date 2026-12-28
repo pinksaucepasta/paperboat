@@ -36,6 +36,20 @@ func AuthorizeAPITokenSession(ctx context.Context, database interface {
 	return nil
 }
 
+type requestSourceKey struct{}
+
+// WithRequestSource notes where a request came from: a CLI or app sign-in by its session, "" for the console in a
+// browser.
+func WithRequestSource(ctx context.Context, cliSession string) context.Context {
+	return context.WithValue(ctx, requestSourceKey{}, cliSession)
+}
+
+// RequestSource is the request's sign-in, or console; neither for work no request asked for.
+func RequestSource(ctx context.Context) (cliSession string, console bool) {
+	session, ok := ctx.Value(requestSourceKey{}).(string)
+	return session, ok && session == ""
+}
+
 // SDKSessionFromContext returns the API token or recipe a request's session runs under: both act
 // as their creator and share the SDK limits and operation bookkeeping.
 func SDKSessionFromContext(ctx context.Context) (string, bool) {

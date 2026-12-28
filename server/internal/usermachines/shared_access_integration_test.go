@@ -215,10 +215,10 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	if !slices.Equal(events, want) {
 		t.Fatalf("machine access audit:\n got %v\nwant %v", events, want)
 	}
-	// L11: each policy refusal is also one final flow row (same once-a-minute key). The refusal before the share is
+	// L11: identical policy refusals are one final flow row that counts them. The refusal before the share is
 	// logged in the owner's personal workspace, which is on Free: Free keeps no flow logs by default.
 	var flows []string
-	flowRows, err := store.SQL().QueryContext(ctx, `SELECT workspace_id||' '||reason||' '||consumer||' '||src_account_id||' '||path_mode||' '||(final_sequence IS NOT NULL)::text FROM paperboat.flow_events WHERE dst_machine_id=$1 ORDER BY id`, machine)
+	flowRows, err := store.SQL().QueryContext(ctx, `SELECT workspace_id||' '||reason||' '||consumer||' '||src_account_id||' '||path_mode||' '||(final_sequence IS NOT NULL)::text||' '||count FROM paperboat.flow_events WHERE dst_machine_id=$1 ORDER BY id`, machine)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 		flows = append(flows, flow)
 	}
 	flowRows.Close()
-	if want := []string{"team:" + team + " policy exec " + member + " server true"}; !slices.Equal(flows, want) {
+	if want := []string{"team:" + team + " policy exec " + member + " server true 2"}; !slices.Equal(flows, want) {
 		t.Fatalf("server refusal flows:\n got %v\nwant %v", flows, want)
 	}
 	decide := func(actor, capability string) string {

@@ -1,5 +1,5 @@
-// Package flowlog is the network flow log (L11 part B): one row per native stream a host admitted
-// or refused, plus the server's own policy refusals. read.go is the read API (DESIGN B5).
+// Package flowlog is the network flow log (L11 part B): the native streams hosts admitted
+// or refused and the server's own refusals. read.go is the read API (DESIGN B5).
 package flowlog
 
 import (
@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 )
 

@@ -286,6 +286,13 @@ func (s *Service) ResumeBrowserAttached(ctx context.Context, attachment, termina
 	return nil
 }
 
+// RecordBrowserFlow records a console channel whose bytes are not counted (a machine's file lists, its inspector, a
+// recording its owner plays), so the network log can say whose it was. It grants nothing and counts nothing.
+func (s *Service) RecordBrowserFlow(ctx context.Context, attachment, machine, node, actor string, expires time.Time) error {
+	_, err := s.Store.SQL().ExecContext(ctx, `INSERT INTO native_usage_authorities(access_session_id,machine_id,installation_generation,workspace_id,resource_kind,resource_id,resource_name,machine_name,capabilities,admitted_at,expires_at,retain_until,edge_node_id,actor_account_id) SELECT $1,m.id,m.installation_generation,coalesce('team:'||m.owner_team_id,'personal:'||m.user_id),'channel',m.id,m.alias,m.alias,ARRAY[]::text[],now(),$3::timestamptz,$3::timestamptz+interval '7 days',$4,nullif($5,'') FROM user_machines m WHERE m.id=$2 ON CONFLICT(access_session_id) DO NOTHING`, attachment, machine, expires, node, actor)
+	return err
+}
+
 // RecordBrowserChannel records an attachment without a terminal whose bytes count (the machine's Inbox, a shared recording),
 // so its edge is told when the workspace is past its allowance. It attributes no use the machine itself reports.
 func (s *Service) RecordBrowserChannel(ctx context.Context, attachment, machine, node, actor string, expires time.Time) error {

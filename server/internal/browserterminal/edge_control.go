@@ -138,6 +138,8 @@ func (g *Gateway) admitEdge(ctx context.Context, input EdgeControlRequest, nodeI
 		if err == nil && admitted.counted() && g.RecordChannelUsage != nil {
 			admitted.AttachedUntil = time.Now().UTC().Add(recording.TicketLifetime)
 			err = g.RecordChannelUsage(ctx, attachmentID, decision.MachineID, nodeID, ticket.UserID, admitted.AttachedUntil)
+		} else if err == nil && g.RecordChannelFlow != nil {
+			err = g.RecordChannelFlow(ctx, attachmentID, decision.MachineID, nodeID, ticket.UserID, time.Now().UTC().Add(recording.TicketLifetime))
 		}
 		if err != nil {
 			release()

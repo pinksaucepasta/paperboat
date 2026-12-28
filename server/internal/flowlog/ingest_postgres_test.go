@@ -424,7 +424,7 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 			t.Fatal("a Pro flow was not stored")
 		}
 		// Server refusals follow the same switch.
-		if err := s.RecordServerDenied(context.Background(), f.freeMachine, f.stranger, "terminal", "machine_not_in_workspace", "personal:"+f.stranger, "k"); err != nil {
+		if err := s.RecordDenied(context.Background(), Refusal{Machine: f.freeMachine, Actor: f.stranger, Capability: "terminal", Reason: "machine_not_in_workspace", Workspace: "personal:" + f.stranger}); err != nil {
 			t.Fatal(err)
 		}
 		var n int
@@ -433,26 +433,24 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		}
 	})
 
-	t.Run("server refusal is one final row per key", func(t *testing.T) {
+	t.Run("identical server refusals are one final row that counts them", func(t *testing.T) {
 		s := f.service(nil)
-		for range 3 {
-			if err := s.RecordServerDenied(context.Background(), f.machine, f.member, "managed_ssh", "policy", "team:"+f.team, f.member+":managed_ssh:policy:1"); err != nil {
+		refuse := func(actor, capability, reason, workspace string) {
+			t.Helper()
+			if err := s.RecordDenied(context.Background(), Refusal{Machine: f.machine, Actor: actor, Capability: capability, Reason: reason, Workspace: workspace}); err != nil {
 				t.Fatal(err)
 			}
 		}
+		for range 3 {
+			refuse(f.member, "managed_ssh", "policy", "team:"+f.team)
+		}
 		// A decided workspace the machine is not in is not trusted: the machine's own workspace instead.
-		if err := s.RecordServerDenied(context.Background(), f.machine, f.member, "exec", "team_sso_required", "team:fl-team-other-"+f.s, "elsewhere"); err != nil {
-			t.Fatal(err)
-		}
-		// Not an access-policy refusal: no flow.
-		if err := s.RecordServerDenied(context.Background(), f.machine, f.member, "terminal", "outside_token_scope", "team:"+f.team, "other"); err != nil {
-			t.Fatal(err)
-		}
+		refuse(f.member, "exec", "team_sso_required", "team:fl-team-other-"+f.s)
+		// Not a refusal of access: no flow.
+		refuse(f.member, "terminal", "rate_limited", "team:"+f.team)
 		// An outsider's refusal is in the machine's own workspace.
-		if err := s.RecordServerDenied(context.Background(), f.machine, f.stranger, "files", "machine_not_in_workspace", "personal:"+f.stranger, "outsider"); err != nil {
-			t.Fatal(err)
-		}
-		rows, err := f.store.SQL().Query(`SELECT workspace_id,src_account_id,consumer,path_mode,reason,final_sequence IS NOT NULL FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' ORDER BY id`, f.machine)
+		refuse(f.stranger, "files", "machine_not_in_workspace", "personal:"+f.stranger)
+		rows, err := f.store.SQL().Query(`SELECT workspace_id,src_account_id,consumer,path_mode,reason,final_sequence IS NOT NULL,count FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' ORDER BY id`, f.machine)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -461,12 +459,13 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		for rows.Next() {
 			var ws, src, consumer, path, reason string
 			var final bool
-			if err := rows.Scan(&ws, &src, &consumer, &path, &reason, &final); err != nil {
+			var count int
+			if err := rows.Scan(&ws, &src, &consumer, &path, &reason, &final, &count); err != nil {
 				t.Fatal(err)
 			}
-			got = append(got, fmt.Sprintf("%v %v %v %s %s %v", ws == "team:"+f.team, ws == "personal:"+f.owner, src == f.member, consumer, reason, final))
+			got = append(got, fmt.Sprintf("%v %v %v %s %s %v %d", ws == "team:"+f.team, ws == "personal:"+f.owner, src == f.member, consumer, reason, final, count))
 		}
-		want := []string{"true false true ssh policy true", "false true true exec team_sso_required true", "false true false file_transfer machine_not_in_workspace true"}
+		want := []string{"true false true ssh policy true 3", "false true true exec team_sso_required true 1", "false true false file_transfer machine_not_in_workspace true 1"}
 		if fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Fatalf("server rows = %v, want %v", got, want)
 		}
@@ -487,7 +486,7 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i := range maxServerDenialsPerHour + 5 {
-			if err := s.RecordServerDenied(context.Background(), f.machine, f.stranger, "terminal", "machine_not_in_workspace", "personal:"+f.stranger, fmt.Sprint("probe", i)); err != nil {
+			if err := s.RecordDenied(context.Background(), Refusal{Machine: f.machine, Actor: f.stranger, Consumer: "private_tcp", Reason: "machine_not_in_workspace", Workspace: "personal:" + f.stranger, Target: fmt.Sprint("probe", i)}); err != nil {
 				t.Fatal(err)
 			}
 		}
